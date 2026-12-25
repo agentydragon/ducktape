@@ -1,0 +1,12 @@
+imports:
+  - { module: vendor/property-information/lib/util/schema }
+source_matches:
+  - match: |
+      function merge(definitions, space) {
+        const property = {},
+          normal = {};
+        for (const definition of definitions)
+          (Object.assign(property, definition.property), Object.assign(normal, definition.normal));
+        return new Schema(property, normal, space);
+      }
+    bindings: [merge]

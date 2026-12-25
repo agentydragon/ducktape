@@ -1,0 +1,18 @@
+imports: []
+source_matches:
+  - match: 'const re$hastUtilWhitespace = /[ \t\n\f\r]/g;'
+    bindings: [re$hastUtilWhitespace]
+  - match: |
+      function whitespace(thing) {
+        return typeof thing == "object"
+          ? thing.type === "text"
+            ? empty(thing.value)
+            : false
+          : empty(thing);
+      }
+    bindings: [whitespace]
+  - match: |
+      function empty(value) {
+        return value.replace(re$hastUtilWhitespace, "") === "";
+      }
+    bindings: [empty]

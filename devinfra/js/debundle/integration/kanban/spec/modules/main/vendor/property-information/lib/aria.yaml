@@ -1,0 +1,6 @@
+imports:
+  - { module: vendor/property-information/lib/util/types }
+  - { module: vendor/property-information/lib/util/create }
+source_matches:
+  - match: "const html$propertyInformation = merge([aria, html, xlink, xmlns, xml], ARGS);"
+    bindings: [aria]

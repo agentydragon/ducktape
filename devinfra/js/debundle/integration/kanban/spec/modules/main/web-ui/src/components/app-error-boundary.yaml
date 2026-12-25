@@ -1,0 +1,19 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/refresh-cw }
+  - { module: vendor/lucide-react/dist/esm/icons/rotate-ccw }
+  - { module: vendor/lucide-react/dist/esm/icons/triangle-alert }
+  - { module: web-ui/src/components/ui/button }
+  - { module: vendor/sentry/react/build/esm/errorboundary }
+source_matches:
+  - match: |
+      function AppErrorFallback(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("Cline hit an unexpected UI error.");
+      }
+    bindings: [AppErrorFallback]
+  - match: |
+      function AppErrorBoundary(ANYTHING) {
+        return AST_CONTAINS_STRING("boundary");
+      }
+    bindings: [AppErrorBoundary]

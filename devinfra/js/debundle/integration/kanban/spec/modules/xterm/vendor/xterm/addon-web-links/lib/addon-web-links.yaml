@@ -1,0 +1,48 @@
+imports: []
+source_matches:
+  - match: |
+      var v$1 = class class_ {
+        ANYTHING;
+        _addCallbacks(e) {
+          STMT_LIST;
+        }
+      };
+    bindings: [v$1]
+  - match: |
+      function k$1(l) {
+        try {
+          STMT_LIST;
+          return EXPR(t.toLocaleLowerCase());
+        } catch {
+          STMT_LIST;
+        }
+      }
+    bindings: [k$1]
+  - match: |
+      var g = class l {
+        ANYTHING;
+        static _mapStrIdx(e, t, n, o) {
+          STMT_LIST;
+        }
+      };
+    bindings: [g]
+  - match: |
+      var _2 = /(https?|HTTPS?):[/]{2}[^\s"'!*(){}|\\\^<>`]*[^\s"':,.!?{}|\\\^~\[\]`()<>]/;
+    bindings: [_2]
+  - match: |
+      function w(l, e) {
+        let t = window.open();
+        STMT_LIST;
+      }
+    bindings: [w]
+  - match: |
+      var L$1 = class class_ {
+        ANYTHING;
+        activate(e) {
+          STMT_LIST;
+        }
+        dispose() {
+          STMT_LIST;
+        }
+      };
+    bindings: [L$1]

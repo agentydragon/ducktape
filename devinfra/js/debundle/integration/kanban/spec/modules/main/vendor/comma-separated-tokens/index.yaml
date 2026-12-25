@@ -1,0 +1,10 @@
+imports: []
+source_matches:
+  - match: |
+      function stringify(values, options) {
+        const settings = {};
+        return (values[values.length - 1] === "" ? [...values, ""] : values)
+          .join((settings.padRight ? " " : "") + "," + (settings.padLeft === false ? "" : " "))
+          .trim();
+      }
+    bindings: [stringify]

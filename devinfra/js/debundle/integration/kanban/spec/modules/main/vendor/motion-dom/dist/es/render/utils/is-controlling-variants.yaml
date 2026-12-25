@@ -1,0 +1,15 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/render/utils/is-animation-controls }
+  - { module: vendor/motion-dom/dist/es/render/utils/is-variant-label }
+  - { module: vendor/motion-dom/dist/es/render/utils/variant-props }
+source_matches:
+  - match: |
+      function isControllingVariants(props) {
+        return isAnimationControls(props.animate) || variantProps.some((t) => isVariantLabel(props[t]));
+      }
+    bindings: [isControllingVariants]
+  - match: |
+      function isVariantNode(props) {
+        return !!(isControllingVariants(props) || props.variants);
+      }
+    bindings: [isVariantNode]

@@ -1,0 +1,24 @@
+imports: []
+source_matches:
+  - match: "var zeroGap = { left: 0, top: 0, right: 0, gap: 0 };"
+    bindings: [zeroGap]
+  - match: |
+      var getOffset = function (gapMode) {
+        STMT_LIST;
+        return [parse(left), EXPR, EXPR];
+      };
+    bindings: [getOffset, parse]
+  - match: |
+      var getGapWidth = function (gapMode) {
+        if ((gapMode === void 0 && (gapMode = "margin"), typeof window > "u")) return zeroGap;
+        var offsets = getOffset(gapMode),
+          documentWidth = document.documentElement.clientWidth,
+          windowWidth = window.innerWidth;
+        return {
+          left: offsets[0],
+          top: offsets[1],
+          right: offsets[2],
+          gap: Math.max(0, windowWidth - documentWidth + offsets[2] - offsets[0]),
+        };
+      };
+    bindings: [getGapWidth]

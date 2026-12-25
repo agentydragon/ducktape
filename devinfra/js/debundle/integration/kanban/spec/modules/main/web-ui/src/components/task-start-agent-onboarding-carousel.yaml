@@ -1,0 +1,74 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/check }
+  - { module: web-ui/src/components/ui/cn }
+  - { module: src/core/agent-catalog }
+  - { module: web-ui/src/runtime/native-agent }
+  - { module: web-ui/src/hooks/use-runtime-settings-cline-controller }
+  - { module: vendor/radix-ui/react-checkbox/dist/index }
+  - { module: web-ui/src/components/shared/cline-setup-section }
+source_matches:
+  - match: 'const TASK_START_ONBOARDING_SLIDES = AST_CONTAINS_STRING("Create tasks with Kanban");'
+    bindings: [TASK_START_ONBOARDING_SLIDES]
+  - match: 'const FALLBACK_ONBOARDING_SLIDE = { kind: "agent-selection", title: "", description: "" };'
+    bindings: [FALLBACK_ONBOARDING_SLIDE]
+  - match: 'const ONBOARDING_MEDIA_SLIDES = TASK_START_ONBOARDING_SLIDES.filter((e) => e.kind === "media");'
+    bindings: [ONBOARDING_MEDIA_SLIDES]
+  - match: |
+      const ONBOARDING_MEDIA_FRAME_REFERENCE_SLIDE =
+        ONBOARDING_MEDIA_SLIDES.reduce((tallestSlide, slide) => {
+          STMT_LIST;
+          const tallestRelativeHeight = EXPR / tallestSlide.assetWidthPx;
+          STMT_LIST;
+        }, ARGS) ?? EXPR;
+    bindings: [ONBOARDING_MEDIA_FRAME_REFERENCE_SLIDE]
+  - match: |
+      const ONBOARDING_MEDIA_FRAME_WIDTH_PX =
+        (ONBOARDING_MEDIA_FRAME_REFERENCE_SLIDE == null
+          ? void 0
+          : ONBOARDING_MEDIA_FRAME_REFERENCE_SLIDE.assetWidthPx) ?? 0;
+    bindings: [ONBOARDING_MEDIA_FRAME_WIDTH_PX]
+  - match: |
+      const ONBOARDING_MEDIA_FRAME_HEIGHT_PX =
+        (ONBOARDING_MEDIA_FRAME_REFERENCE_SLIDE == null
+          ? void 0
+          : ONBOARDING_MEDIA_FRAME_REFERENCE_SLIDE.assetHeightPx) ?? 0;
+    bindings: [ONBOARDING_MEDIA_FRAME_HEIGHT_PX]
+  - match: |
+      function isMediaOnboardingSlide(slide) {
+        return slide.kind === "media";
+      }
+    bindings: [isMediaOnboardingSlide]
+  - match: |
+      function AgentStatusBadge({ ANYTHING, statusClassName }) {
+        STMT_LIST;
+      }
+    bindings: [AgentStatusBadge]
+  - match: |
+      function OnboardingMedia(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("missing");
+      }
+    bindings: [OnboardingMedia]
+  - match: |
+      function resolveInstallInstructions(agentId) {
+        return AST_CONTAINS_STRING("Anthropic's coding agent CLI with access to Claude models.");
+      }
+    bindings: [resolveInstallInstructions]
+  - match: |
+      function getInstallLinkLabel(agentId) {
+        return agentId === "claude" || agentId === "codex" || agentId === "droid" || agentId === "kiro"
+          ? "Learn more"
+          : "Install guide";
+      }
+    bindings: [getInstallLinkLabel]
+  - match: |
+      function TaskStartAgentOnboardingCarousel(ANYTHING) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          onboardingAgents = reactExports.useMemo(() => ONBOARDING_AGENT_IDS.map(ARGS), ARGS),
+          DECLARATORS_2 = null;
+        return AST_CONTAINS_STRING("Authenticated");
+      }
+    bindings: [TaskStartAgentOnboardingCarousel, ONBOARDING_AGENT_IDS]

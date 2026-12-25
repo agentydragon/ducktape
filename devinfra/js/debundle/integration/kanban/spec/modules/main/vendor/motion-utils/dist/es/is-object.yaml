@@ -1,0 +1,7 @@
+imports: []
+source_matches:
+  - match: |
+      function isObject$isObject(value) {
+        return typeof value == "object" && value !== null;
+      }
+    bindings: [isObject$isObject]

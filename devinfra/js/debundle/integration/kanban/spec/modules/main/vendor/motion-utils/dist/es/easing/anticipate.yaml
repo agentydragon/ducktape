@@ -1,0 +1,7 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/easing/back }
+source_matches:
+  - match: |
+      const anticipate = (e) =>
+        e >= 1 ? 1 : (e *= 2) < 1 ? 0.5 * backIn(e) : 0.5 * (2 - Math.pow(2, -10 * (e - 1)));
+    bindings: [anticipate]

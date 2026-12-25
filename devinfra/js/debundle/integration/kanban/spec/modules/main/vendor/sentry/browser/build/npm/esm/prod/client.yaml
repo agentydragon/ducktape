@@ -1,0 +1,24 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/logs/internal }
+  - { module: vendor/sentry/core/build/esm/metrics/internal }
+  - { module: vendor/sentry/core/build/esm/client }
+  - { module: vendor/sentry/core/build/esm/utils/ipaddress }
+  - { module: vendor/sentry/core/build/esm/utils/sdkmetadata }
+  - { module: vendor/sentry/core/build/esm/utils/env }
+  - { module: vendor/sentry/browser/build/npm/esm/prod/helpers }
+  - { module: vendor/sentry/browser/build/npm/esm/prod/eventbuilder }
+source_matches:
+  - match: |
+      class BrowserClient extends Client {
+        ANYTHING;
+        _prepareEvent(event, hint, currentScope, isolationScope) {
+          STMT_LIST;
+        }
+      }
+    bindings: [BrowserClient]
+  - match: |
+      function applyDefaultOptions(optionsArg) {
+        STMT_LIST;
+        return { ANYTHING, parentSpanIsAlwaysRootSpan: EXPR, ANYTHING };
+      }
+    bindings: [applyDefaultOptions]

@@ -1,0 +1,6 @@
+imports: []
+source_matches:
+  - match: 'const modifierKeyLabel = isMacPlatform ? "Cmd" : "Ctrl";'
+    bindings: [modifierKeyLabel, isMacPlatform]
+  - match: "const pasteShortcutLabel = `${modifierKeyLabel}+V`;"
+    bindings: [pasteShortcutLabel]

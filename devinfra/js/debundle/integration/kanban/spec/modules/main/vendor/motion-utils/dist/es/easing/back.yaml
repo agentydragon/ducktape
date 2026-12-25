@@ -1,0 +1,11 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/easing/cubic-bezier }
+  - { module: vendor/motion-utils/dist/es/easing/modifiers/mirror }
+  - { module: vendor/motion-utils/dist/es/easing/modifiers/reverse }
+source_matches:
+  - match: "const backOut = cubicBezier(0.33, 1.53, 0.69, 0.99);"
+    bindings: [backOut]
+  - match: "const backIn = reverseEasing(backOut);"
+    bindings: [backIn]
+  - match: "const backInOut = mirrorEasing(backIn);"
+    bindings: [backInOut]

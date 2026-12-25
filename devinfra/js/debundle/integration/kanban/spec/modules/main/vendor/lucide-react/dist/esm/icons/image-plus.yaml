@@ -1,0 +1,7 @@
+imports:
+  - { module: vendor/lucide-react/dist/esm/createlucideicon }
+source_matches:
+  - match: 'const __iconNode$imagePlus = AST_CONTAINS_STRING("M16 5h6");'
+    bindings: [__iconNode$imagePlus]
+  - match: 'const ImagePlus = createLucideIcon("image-plus", __iconNode$imagePlus);'
+    bindings: [ImagePlus]

@@ -1,0 +1,65 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/arrow-big-up }
+  - { module: vendor/lucide-react/dist/esm/icons/check }
+  - { module: vendor/lucide-react/dist/esm/icons/command }
+  - { module: vendor/lucide-react/dist/esm/icons/corner-down-left }
+  - { module: web-ui/src/utils/react-use }
+  - { module: web-ui/src/components/ui/button }
+  - { module: vendor/react-hotkeys-hook/dist/index }
+  - { module: web-ui/src/utils/platform }
+  - { module: src/core/task-title }
+  - { module: vendor/radix-ui/react-checkbox/dist/index }
+  - { module: web-ui/src/components/ui/native-select }
+  - { module: web-ui/src/components/branch-select-dropdown }
+  - { module: web-ui/src/components/task-agent-model-picker }
+  - { module: web-ui/src/components/task-prompt-composer }
+source_matches:
+  - match: |
+      function ButtonShortcut$taskInlineCreateCard({ includeShift: ANYTHING }) {
+        STMT_LIST;
+      }
+    bindings: [ButtonShortcut$taskInlineCreateCard]
+  - match: |
+      function TaskInlineCreateCard(ANYTHING) {
+        const DECLARATORS = null,
+          isCompactActions = EXPR && EXPR < COMPACT_ACTIONS_WIDTH_THRESHOLD_PX,
+          DECLARATORS_2 = null;
+        return (
+          SEQ_EXPRS,
+          jsxRuntimeExports.jsxs(ARGS, {
+            ANYTHING,
+            children: [
+              EXPR,
+              jsxRuntimeExports.jsxs(ARGS, {
+                ANYTHING,
+                children: [
+                  EXPR,
+                  EXPR,
+                  jsxRuntimeExports.jsxs(ARGS, {
+                    ANYTHING,
+                    children: [
+                      EXPR,
+                      jsxRuntimeExports.jsx(NativeSelect, {
+                        ANYTHING,
+                        style: { width: `${AUTO_REVIEW_MODE_SELECT_WIDTH_CH}ch`, ANYTHING },
+                        children: AUTO_REVIEW_MODE_OPTIONS$taskInlineCreateCard.map(ARGS),
+                      }),
+                    ],
+                  }),
+                  EXPR,
+                ],
+              }),
+              EXPR,
+            ],
+          })
+        );
+      }
+    bindings:
+      [
+        TaskInlineCreateCard,
+        AUTO_REVIEW_MODE_OPTIONS$taskInlineCreateCard,
+        AUTO_REVIEW_MODE_SELECT_WIDTH_CH,
+        COMPACT_ACTIONS_WIDTH_THRESHOLD_PX,
+      ]

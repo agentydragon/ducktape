@@ -1,0 +1,23 @@
+imports:
+  - { module: vendor/mdast-util-to-markdown/lib/handle/blockquote }
+  - { module: vendor/mdast-util-to-markdown/lib/handle/break }
+  - { module: vendor/mdast-util-to-markdown/lib/handle/code }
+  - { module: vendor/mdast-util-to-markdown/lib/handle/definition }
+  - { module: vendor/mdast-util-to-markdown/lib/handle/emphasis }
+  - { module: vendor/mdast-util-to-markdown/lib/handle/heading }
+  - { module: vendor/mdast-util-to-markdown/lib/handle/html }
+  - { module: vendor/mdast-util-to-markdown/lib/handle/image }
+  - { module: vendor/mdast-util-to-markdown/lib/handle/image-reference }
+  - { module: vendor/mdast-util-to-markdown/lib/handle/inline-code }
+  - { module: vendor/mdast-util-to-markdown/lib/handle/link }
+  - { module: vendor/mdast-util-to-markdown/lib/handle/link-reference }
+  - { module: vendor/mdast-util-to-markdown/lib/handle/list }
+  - { module: vendor/mdast-util-to-markdown/lib/handle/list-item }
+  - { module: vendor/mdast-util-to-markdown/lib/handle/paragraph }
+  - { module: vendor/mdast-util-to-markdown/lib/handle/root }
+  - { module: vendor/mdast-util-to-markdown/lib/handle/strong }
+  - { module: vendor/mdast-util-to-markdown/lib/handle/text }
+  - { module: vendor/mdast-util-to-markdown/lib/handle/thematic-break }
+source_matches:
+  - match: "const handle = { ANYTHING, hardBreak: hardBreak$break, ANYTHING };"
+    bindings: [handle]

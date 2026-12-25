@@ -1,0 +1,8 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/value/types/numbers/index }
+  - { module: vendor/motion-dom/dist/es/value/types/numbers/units }
+  - { module: vendor/motion-dom/dist/es/value/types/int }
+  - { module: vendor/motion-dom/dist/es/value/types/maps/transform }
+source_matches:
+  - match: "const numberValueTypes = { ANYTHING, inset: px$units, ANYTHING };"
+    bindings: [numberValueTypes]

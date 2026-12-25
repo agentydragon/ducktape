@@ -1,0 +1,56 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/utils/mix/number }
+source_matches:
+  - match: "const SCALE_MIN = 1 - SCALE_PRECISION;"
+    bindings: [SCALE_MIN, SCALE_PRECISION]
+  - match: "const SCALE_MAX = 1 + SCALE_PRECISION;"
+    bindings: [SCALE_MAX]
+  - match: "const TRANSLATE_MIN = 0 - TRANSLATE_PRECISION;"
+    bindings: [TRANSLATE_MIN, TRANSLATE_PRECISION]
+  - match: "const TRANSLATE_MAX = 0 + TRANSLATE_PRECISION;"
+    bindings: [TRANSLATE_MAX]
+  - match: |
+      function calcLength(axis) {
+        return axis.max - axis.min;
+      }
+    bindings: [calcLength]
+  - match: |
+      function isNear(value, target, maxDistance) {
+        return Math.abs(value - target) <= maxDistance;
+      }
+    bindings: [isNear]
+  - match: |
+      function calcAxisDelta(delta, source, target, ANYTHING) {
+        (SEQ_EXPRS, (delta.originPoint = EXPR), SEQ_EXPRS);
+      }
+    bindings: [calcAxisDelta]
+  - match: |
+      function calcBoxDelta(delta, source, target, origin) {
+        (calcAxisDelta(delta.x, source.x, target.x, origin ? origin.originX : void 0),
+          calcAxisDelta(delta.y, source.y, target.y, origin ? origin.originY : void 0));
+      }
+    bindings: [calcBoxDelta]
+  - match: |
+      function calcRelativeAxis(target, relative, parent, anchor = 0) {
+        const anchorPoint = anchor ? mixNumber(parent.min, parent.max, anchor) : parent.min;
+        ((target.min = anchorPoint + relative.min), (target.max = target.min + calcLength(relative)));
+      }
+    bindings: [calcRelativeAxis]
+  - match: |
+      function calcRelativeBox(target, relative, parent, anchor) {
+        (calcRelativeAxis(target.x, relative.x, parent.x, anchor == null ? void 0 : anchor.x),
+          calcRelativeAxis(target.y, relative.y, parent.y, anchor == null ? void 0 : anchor.y));
+      }
+    bindings: [calcRelativeBox]
+  - match: |
+      function calcRelativeAxisPosition(target, layout, parent, anchor = 0) {
+        const anchorPoint = anchor ? mixNumber(parent.min, parent.max, anchor) : parent.min;
+        ((target.min = layout.min - anchorPoint), (target.max = target.min + calcLength(layout)));
+      }
+    bindings: [calcRelativeAxisPosition]
+  - match: |
+      function calcRelativePosition(target, layout, parent, anchor) {
+        (calcRelativeAxisPosition(target.x, layout.x, parent.x, anchor == null ? void 0 : anchor.x),
+          calcRelativeAxisPosition(target.y, layout.y, parent.y, anchor == null ? void 0 : anchor.y));
+      }
+    bindings: [calcRelativePosition]

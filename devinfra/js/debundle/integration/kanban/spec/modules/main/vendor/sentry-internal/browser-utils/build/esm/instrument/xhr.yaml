@@ -1,0 +1,27 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/instrument/handlers }
+  - { module: vendor/sentry/core/build/esm/utils/is }
+  - { module: vendor/sentry/core/build/esm/utils/time }
+  - { module: vendor/sentry-internal/browser-utils/build/esm/types }
+source_matches:
+  - match: 'const SENTRY_XHR_DATA_KEY = "__sentry_xhr_v3__";'
+    bindings: [SENTRY_XHR_DATA_KEY]
+  - match: |
+      function addXhrInstrumentationHandler(handler) {
+        (addHandler("xhr", handler), maybeInstrument("xhr", instrumentXHR));
+      }
+    bindings: [addXhrInstrumentationHandler]
+  - match: |
+      function instrumentXHR() {
+        STMT_LIST;
+        AST_CONTAINS_STRING("readystatechange");
+      }
+    bindings: [instrumentXHR]
+  - match: |
+      function parseXhrUrlArg(url) {
+        if (isString(url)) return url;
+        try {
+          return url.toString();
+        } catch {}
+      }
+    bindings: [parseXhrUrlArg]

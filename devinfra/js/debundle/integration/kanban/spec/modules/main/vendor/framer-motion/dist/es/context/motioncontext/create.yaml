@@ -1,0 +1,22 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/framer-motion/dist/es/context/motioncontext/index }
+  - { module: vendor/framer-motion/dist/es/context/motioncontext/utils }
+source_matches:
+  - match: |
+      function useCreateMotionContext(props) {
+        const { initial, animate } = getCurrentTreeVariants(
+          props,
+          reactExports.useContext(MotionContext),
+        );
+        return reactExports.useMemo(
+          () => ({ initial, animate }),
+          [variantLabelsAsDependency(initial), variantLabelsAsDependency(animate)],
+        );
+      }
+    bindings: [useCreateMotionContext]
+  - match: |
+      function variantLabelsAsDependency(prop) {
+        return Array.isArray(prop) ? prop.join(" ") : prop;
+      }
+    bindings: [variantLabelsAsDependency]

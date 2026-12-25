@@ -1,0 +1,10 @@
+imports: []
+source_matches:
+  - match: |
+      Prism.languages.sql = {
+        ANYTHING,
+        function:
+          /\b(?:AVG|COUNT|FIRST|FORMAT|LAST|LCASE|LEN|MAX|MID|MIN|MOD|NOW|ROUND|SUM|UCASE)(?=\s*\()/i,
+        ANYTHING,
+      };
+    claim_statement: true

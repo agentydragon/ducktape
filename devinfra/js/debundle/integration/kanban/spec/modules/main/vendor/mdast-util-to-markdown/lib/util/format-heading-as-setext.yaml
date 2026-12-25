@@ -1,0 +1,11 @@
+imports:
+  - { module: vendor/mdast-util-to-string/lib/index }
+  - { module: vendor/unist-util-visit-parents/lib/index }
+  - { module: vendor/unist-util-visit/lib/index }
+source_matches:
+  - match: |
+      function formatHeadingAsSetext(node, state) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("break");
+      }
+    bindings: [formatHeadingAsSetext]

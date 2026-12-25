@@ -1,0 +1,15 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/noop }
+  - { module: vendor/motion-dom/dist/es/render/feature }
+  - { module: vendor/framer-motion/dist/es/gestures/drag/visualelementdragcontrols }
+source_matches:
+  - match: |
+      class DragGesture extends Feature {
+        ANYTHING;
+        mount() {
+          const { dragControls } = EXPR;
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [DragGesture]

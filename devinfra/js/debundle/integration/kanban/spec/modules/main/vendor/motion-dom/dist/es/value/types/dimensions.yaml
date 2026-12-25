@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/value/types/numbers/index }
+  - { module: vendor/motion-dom/dist/es/value/types/numbers/units }
+  - { module: vendor/motion-dom/dist/es/value/types/auto }
+  - { module: vendor/motion-dom/dist/es/value/types/test }
+source_matches:
+  - match: "const dimensionValueTypes = [number$motionDom, px$units, percent, degrees, vw, vh$units, auto];"
+    bindings: [dimensionValueTypes]
+  - match: "const findDimensionValueType = (e) => dimensionValueTypes.find(testValueType(e));"
+    bindings: [findDimensionValueType]

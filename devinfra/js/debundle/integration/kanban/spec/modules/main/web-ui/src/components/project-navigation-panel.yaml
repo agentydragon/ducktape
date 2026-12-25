@@ -1,0 +1,106 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/chevron-down }
+  - { module: vendor/lucide-react/dist/esm/icons/chevron-up }
+  - { module: vendor/lucide-react/dist/esm/icons/ellipsis }
+  - { module: vendor/lucide-react/dist/esm/icons/external-link }
+  - { module: vendor/lucide-react/dist/esm/icons/info }
+  - { module: vendor/lucide-react/dist/esm/icons/lightbulb }
+  - { module: vendor/lucide-react/dist/esm/icons/plus }
+  - { module: vendor/lucide-react/dist/esm/icons/x }
+  - { module: web-ui/src/components/ui/cn }
+  - { module: web-ui/src/utils/react-use }
+  - { module: web-ui/src/components/ui/button }
+  - { module: web-ui/src/components/ui/dialog }
+  - { module: web-ui/src/components/ui/spinner }
+  - { module: web-ui/src/storage/local-storage-store }
+  - { module: web-ui/src/utils/platform }
+  - { module: vendor/radix-ui/react-collapsible/dist/index }
+  - { module: web-ui/src/utils/path-display }
+  - { module: web-ui/src/hooks/use-is-mobile }
+  - { module: vendor/radix-ui/react-dropdown-menu/dist/index }
+  - { module: web-ui/src/components/featurebase-feedback-button }
+  - { module: web-ui/src/components/ui/cline-icon }
+  - { module: web-ui/src/components/ui/kbd }
+source_matches:
+  - match: 'const GITHUB_ISSUES_URL = "https://github.com/cline/kanban/issues";'
+    bindings: [GITHUB_ISSUES_URL]
+  - match: |
+      function ProjectNavigationPanel(ANYTHING) {
+        STMT_LIST;
+        const handleMouseMove = reactExports.useCallback((V) => {
+            STMT_LIST;
+            if (newWidth < SIDEBAR_COLLAPSE_THRESHOLD) STMT;
+            STMT_LIST;
+          }, ARGS),
+          DECLARATORS = null;
+        STMT_LIST;
+        const collapsedWidth = COLLAPSED_WIDTH;
+        return isCollapsed
+          ? EXPR
+          : jsxRuntimeExports.jsxs(ARGS, {
+              ANYTHING,
+              style: isMobile
+                ? EXPR
+                : {
+                    ANYTHING,
+                    minWidth: SIDEBAR_MIN_EXPANDED_WIDTH,
+                    maxWidth: SIDEBAR_MAX_EXPANDED_WIDTH,
+                    ANYTHING,
+                  },
+              ANYTHING,
+            });
+      }
+    bindings:
+      [
+        ProjectNavigationPanel,
+        COLLAPSED_WIDTH,
+        SIDEBAR_COLLAPSE_THRESHOLD,
+        SIDEBAR_MIN_EXPANDED_WIDTH,
+        SIDEBAR_MAX_EXPANDED_WIDTH,
+      ]
+  - match: 'const TERMINAL_AGENT_HINTS = AST_CONTAINS_STRING("Create tasks");'
+    bindings: [TERMINAL_AGENT_HINTS]
+  - match: |
+      function TerminalAgentHints() {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("Show tips");
+      }
+    bindings: [TerminalAgentHints]
+  - match: |
+      function ProjectSupportFooter(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("4px 12px 12px");
+      }
+    bindings: [ProjectSupportFooter]
+  - match: 'const MOD = isMacPlatform ? "⌘" : modifierKeyLabel;'
+    bindings: [MOD]
+  - match: 'const ALT = isMacPlatform ? "⌥" : "Alt";'
+    bindings: [ALT]
+  - match: 'const ESSENTIAL_SHORTCUTS = AST_CONTAINS_STRING("Start backlog tasks");'
+    bindings: [ESSENTIAL_SHORTCUTS]
+  - match: 'const MORE_SHORTCUTS = AST_CONTAINS_STRING("Toggle plan / act");'
+    bindings: [MORE_SHORTCUTS]
+  - match: |
+      function ShortcutHint(ANYTHING) {
+        return AST_CONTAINS_STRING("flex justify-between items-center py-px");
+      }
+    bindings: [ShortcutHint]
+  - match: |
+      function ShortcutsCard() {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("All shortcuts");
+      }
+    bindings: [ShortcutsCard]
+  - match: |
+      function ProjectRowSkeleton() {
+        return AST_CONTAINS_STRING("kb-skeleton");
+      }
+    bindings: [ProjectRowSkeleton]
+  - match: |
+      function ProjectRow(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("kb-project-row-selected");
+      }
+    bindings: [ProjectRow]

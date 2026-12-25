@@ -1,0 +1,26 @@
+imports: []
+source_matches:
+  - match: 'const DEFAULT_TEXT_MEASURE_FONT = "500 14px sans-serif";'
+    bindings: [DEFAULT_TEXT_MEASURE_FONT]
+  - match: |
+      function getSharedMeasureContext() {
+        return typeof document > "u"
+          ? null
+          : (sharedMeasureContext !== void 0 ||
+              (sharedMeasureContext = document.createElement("canvas").getContext("2d")),
+            sharedMeasureContext);
+      }
+    bindings: [getSharedMeasureContext, sharedMeasureContext]
+  - match: |
+      function measureTextWidth(value, font) {
+        const context = getSharedMeasureContext();
+        return context ? ((context.font = font), context.measureText(value).width) : value.length;
+      }
+    bindings: [measureTextWidth]
+  - match: |
+      function readElementFontShorthand(element, ANYTHING) {
+        STMT_LIST;
+        const computed = window.getComputedStyle(element);
+        STMT_LIST;
+      }
+    bindings: [readElementFontShorthand]

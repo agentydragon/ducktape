@@ -1,0 +1,17 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/value/types/color/rgba }
+  - { module: vendor/motion-dom/dist/es/value/types/color/hex }
+  - { module: vendor/motion-dom/dist/es/value/types/color/hsla }
+source_matches:
+  - match: |
+      const color = {
+        test: (e) => rgba.test(e) || hex.test(e) || hsla.test(e),
+        parse: (e) => (rgba.test(e) ? rgba.parse(e) : hsla.test(e) ? hsla.parse(e) : hex.parse(e)),
+        transform: (e) =>
+          typeof e == "string" ? e : e.hasOwnProperty("red") ? rgba.transform(e) : hsla.transform(e),
+        getAnimatableNone: (e) => {
+          const parsed = color.parse(e);
+          return ((parsed.alpha = 0), color.transform(parsed));
+        },
+      };
+    bindings: [color]

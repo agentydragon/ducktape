@@ -1,0 +1,34 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/check }
+  - { module: vendor/lucide-react/dist/esm/icons/copy }
+  - { module: vendor/lucide-react/dist/esm/icons/external-link }
+  - { module: vendor/lucide-react/dist/esm/icons/pencil }
+  - { module: vendor/lucide-react/dist/esm/icons/plus }
+  - { module: vendor/lucide-react/dist/esm/icons/refresh-cw }
+  - { module: vendor/lucide-react/dist/esm/icons/x }
+  - { module: web-ui/src/utils/react-use }
+  - { module: web-ui/src/components/ui/button }
+  - { module: web-ui/src/components/ui/tooltip }
+  - { module: web-ui/src/components/detail-panels/cline-model-picker-options }
+  - { module: web-ui/src/runtime/runtime-config-query }
+  - { module: web-ui/src/utils/path-display }
+  - { module: vendor/radix-ui/react-checkbox/dist/index }
+  - { module: web-ui/src/components/search-select-dropdown }
+  - { module: web-ui/src/components/ui/native-select }
+  - { module: web-ui/src/components/shared/cline-add-provider-dialog }
+source_matches:
+  - match: |
+      function formatExpiry(value) {
+        STMT_LIST;
+        return EXPR ? trimmed : parsed.toLocaleString();
+      }
+    bindings: [formatExpiry]
+  - match: |
+      function ClineSetupSection(ANYTHING) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("Could not copy code automatically. Please copy it manually.");
+        STMT_LIST;
+      }
+    bindings: [ClineSetupSection]

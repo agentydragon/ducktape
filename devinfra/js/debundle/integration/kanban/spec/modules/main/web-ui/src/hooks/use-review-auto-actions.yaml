@@ -1,0 +1,25 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/stores/workspace-metadata-store }
+  - { module: web-ui/src/types/board }
+  - { module: web-ui/src/state/board-state }
+source_matches:
+  - match: |
+      function isTaskAutoReviewEnabled(task) {
+        return task.autoReviewEnabled === true;
+      }
+    bindings: [isTaskAutoReviewEnabled]
+  - match: |
+      function useReviewAutoActions(ANYTHING) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          scheduleAutoReviewAction = reactExports.useCallback((taskId, action, execute) => {
+            STMT_LIST;
+            EXPR ||
+              (SEQ_EXPRS,
+              (timerByTaskIdRef.current[taskId] = window.setTimeout(ARGS, AUTO_REVIEW_ACTION_DELAY_MS)));
+          }, ARGS);
+        STMT_LIST;
+        AST_CONTAINS_STRING("board_or_loading_change");
+      }
+    bindings: [useReviewAutoActions, AUTO_REVIEW_ACTION_DELAY_MS]

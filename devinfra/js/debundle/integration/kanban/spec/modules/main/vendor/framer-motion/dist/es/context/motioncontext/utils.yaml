@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/render/utils/is-variant-label }
+  - { module: vendor/motion-dom/dist/es/render/utils/is-controlling-variants }
+source_matches:
+  - match: |
+      function getCurrentTreeVariants(props, context) {
+        STMT_LIST;
+        return props.inherit !== EXPR ? context : EXPR;
+      }
+    bindings: [getCurrentTreeVariants]

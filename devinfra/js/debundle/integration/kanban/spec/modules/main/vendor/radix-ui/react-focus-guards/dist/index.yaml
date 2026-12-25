@@ -1,0 +1,17 @@
+imports:
+  - { module: vendor/react/index.es-import }
+source_matches:
+  - match: |
+      function useFocusGuards() {
+        reactExports.useEffect(() => {
+          STMT_LIST;
+          return (SEQ_EXPRS, count$reactFocusGuards++, SEQ_EXPRS);
+        }, ARGS);
+      }
+    bindings: [useFocusGuards, count$reactFocusGuards]
+  - match: |
+      function createFocusGuard() {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("data-radix-focus-guard");
+      }
+    bindings: [createFocusGuard]

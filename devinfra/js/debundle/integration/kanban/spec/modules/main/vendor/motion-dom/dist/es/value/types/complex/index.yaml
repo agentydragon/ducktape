@@ -1,0 +1,74 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/value/types/utils/sanitize }
+  - { module: vendor/motion-dom/dist/es/value/types/utils/float-regex }
+  - { module: vendor/motion-dom/dist/es/value/types/color/index }
+  - { module: vendor/motion-dom/dist/es/value/types/utils/color-regex }
+source_matches:
+  - match: |
+      function test(v) {
+        STMT_LIST;
+        return EXPR && EXPR == "string" && EXPR;
+      }
+    bindings: [test]
+  - match: 'const NUMBER_TOKEN = "number";'
+    bindings: [NUMBER_TOKEN]
+  - match: 'const COLOR_TOKEN = "color";'
+    bindings: [COLOR_TOKEN]
+  - match: 'const VAR_FUNCTION_TOKEN = "var(";'
+    bindings: [VAR_FUNCTION_TOKEN]
+  - match: 'const SPLIT_TOKEN = "${}";'
+    bindings: [SPLIT_TOKEN]
+  - match: |
+      const complexRegex =
+        /var\s*\(\s*--(?:[\w-]+\s*|[\w-]+\s*,(?:\s*[^)(\s]|\s*\((?:[^)(]|\([^)(]*\))*\))+\s*)\)|#[\da-f]{3,8}|(?:rgb|hsl)a?\((?:-?[\d.]+%?[,\s]+){2}-?[\d.]+%?\s*(?:[,/]\s*)?(?:\b\d+(?:\.\d+)?|\.\d+)?%?\)|-?(?:\d+(?:\.\d+)?|\.\d+)/giu;
+    bindings: [complexRegex]
+  - match: |
+      function analyseComplexValue(value) {
+        STMT_LIST;
+        const split = originalValue
+          .replace(
+            complexRegex,
+            (l) => (
+              EXPR ? EXPR : EXPR ? (SEQ_EXPRS, types_.push(VAR_TOKEN), SEQ_EXPRS) : EXPR,
+              SEQ_EXPRS
+            ),
+          )
+          .split(SPLIT_TOKEN);
+        return { ANYTHING, indexes, ANYTHING };
+      }
+    bindings: [analyseComplexValue, VAR_TOKEN]
+  - match: |
+      function parseComplexValue(v) {
+        return analyseComplexValue(v).values;
+      }
+    bindings: [parseComplexValue]
+  - match: |
+      function buildTransformer({ ANYTHING, types }) {
+        STMT_LIST;
+      }
+    bindings: [buildTransformer]
+  - match: |
+      function createTransformer(source) {
+        return buildTransformer(analyseComplexValue(source));
+      }
+    bindings: [createTransformer]
+  - match: |
+      const convertNumbersToZero = (e) =>
+        typeof e == "number" ? 0 : color.test(e) ? color.getAnimatableNone(e) : e;
+    bindings: [convertNumbersToZero]
+  - match: |
+      const convertToZero = (value, splitBefore) =>
+        typeof value == "number"
+          ? (splitBefore == null ? void 0 : splitBefore.trim().endsWith("/"))
+            ? value
+            : 0
+          : convertNumbersToZero(value);
+    bindings: [convertToZero]
+  - match: |
+      function getAnimatableNone(v) {
+        const info = analyseComplexValue(v);
+        return buildTransformer(info)(info.values.map((value, i) => convertToZero(value, info.split[i])));
+      }
+    bindings: [getAnimatableNone]
+  - match: "const complex = { test, parse: parseComplexValue, createTransformer, getAnimatableNone };"
+    bindings: [complex]

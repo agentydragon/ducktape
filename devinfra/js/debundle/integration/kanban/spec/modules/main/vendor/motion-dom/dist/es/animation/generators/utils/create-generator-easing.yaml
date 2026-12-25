@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/time-conversion }
+  - { module: vendor/motion-dom/dist/es/animation/generators/utils/calc-duration }
+source_matches:
+  - match: |
+      function createGeneratorEasing(options, ANYTHING, createGenerator) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("keyframes");
+      }
+    bindings: [createGeneratorEasing]

@@ -1,0 +1,24 @@
+imports:
+  - { module: vendor/react/index.es-import }
+source_matches:
+  - match: |
+      function getNearestCardTaskIdInColumn(columnElement, clientY) {
+        const cards = AST_CONTAINS_STRING("[data-task-id]");
+        STMT_LIST;
+        return nearestBelow && EXPR <= CARD_GAP_CAPTURE_PX ? EXPR : EXPR;
+      }
+    bindings: [getNearestCardTaskIdInColumn, CARD_GAP_CAPTURE_PX]
+  - match: |
+      function getTaskIdFromPoint(clientX, clientY) {
+        STMT_LIST;
+        const elementsAtPoint = document.elementsFromPoint(clientX, clientY);
+        STMT_LIST;
+      }
+    bindings: [getTaskIdFromPoint]
+  - match: |
+      function useDependencyLinking(ANYTHING) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("kb-dependency-link-mode");
+        STMT_LIST;
+      }
+    bindings: [useDependencyLinking]

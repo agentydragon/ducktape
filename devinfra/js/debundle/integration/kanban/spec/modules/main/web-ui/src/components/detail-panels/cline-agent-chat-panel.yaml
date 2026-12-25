@@ -1,0 +1,29 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/triangle-alert }
+  - { module: web-ui/src/components/ui/button }
+  - { module: web-ui/src/components/ui/spinner }
+  - { module: web-ui/src/components/detail-panels/cline-model-picker-options }
+  - { module: web-ui/src/components/detail-panels/cline-chat-composer }
+  - { module: web-ui/src/components/detail-panels/cline-chat-message-item }
+  - { module: web-ui/src/components/detail-panels/cline-thinking-indicator }
+  - { module: web-ui/src/components/ui/link }
+  - { module: web-ui/src/hooks/use-cline-chat-panel-controller }
+  - { module: web-ui/src/hooks/use-runtime-settings-cline-controller }
+source_matches:
+  - match: 'const CLINE_BUY_CREDITS_URL = "https://app.cline.bot/";'
+    bindings: [CLINE_BUY_CREDITS_URL]
+  - match: 'const ClineCreditLimitNotice = AST_CONTAINS_STRING("Out of Cline credits.");'
+    bindings: [ClineCreditLimitNotice]
+  - match: |
+      const ClineAgentChatPanel = React.forwardRef(function (ANYTHING, ref) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          isPinnedToBottom = reactExports.useCallback((De) => EXPR <= BOTTOM_LOCK_THRESHOLD_PX, ARGS),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      });
+    bindings: [ClineAgentChatPanel, BOTTOM_LOCK_THRESHOLD_PX]
+  - match: 'ClineAgentChatPanel.displayName = "ClineAgentChatPanel";'
+    claim_statement: true

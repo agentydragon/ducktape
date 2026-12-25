@@ -1,0 +1,156 @@
+imports: []
+source_matches:
+  - match: 'const sides = ["top", "right", "bottom", "left"];'
+    bindings: [sides]
+  - match: "const createCoords = (e) => ({ x: e, y: e });"
+    bindings: [createCoords]
+  - match: 'const oppositeSideMap = { left: "right", right: "left", bottom: "top", top: "bottom" };'
+    bindings: [oppositeSideMap]
+  - match: 'const oppositeAlignmentMap = { start: "end", end: "start" };'
+    bindings: [oppositeAlignmentMap]
+  - match: |
+      function clamp$floatingUiUtils(start, value, end) {
+        return max(start, min(value, end));
+      }
+    bindings: [clamp$floatingUiUtils, min, max]
+  - match: |
+      function getSide(placement) {
+        return placement.split("-")[0];
+      }
+    bindings: [getSide]
+  - match: |
+      function getAlignment(placement) {
+        return placement.split("-")[1];
+      }
+    bindings: [getAlignment]
+  - match: |
+      function getOppositeAxis(axis) {
+        return axis === "x" ? "y" : "x";
+      }
+    bindings: [getOppositeAxis]
+  - match: |
+      function getAxisLength(axis) {
+        return axis === "y" ? "height" : "width";
+      }
+    bindings: [getAxisLength]
+  - match: 'const yAxisSides = new Set(["top", "bottom"]);'
+    bindings: [yAxisSides]
+  - match: |
+      function getSideAxis(placement) {
+        return yAxisSides.has(getSide(placement)) ? "y" : "x";
+      }
+    bindings: [getSideAxis]
+  - match: |
+      function getAlignmentAxis(placement) {
+        return getOppositeAxis(getSideAxis(placement));
+      }
+    bindings: [getAlignmentAxis]
+  - match: |
+      function getAlignmentSides(placement, rects, rtl) {
+        STMT_LIST;
+        let mainAlignmentSide = AST_CONTAINS_STRING("start");
+        STMT_LIST;
+      }
+    bindings: [getAlignmentSides]
+  - match: |
+      function getExpandedPlacements(placement) {
+        const oppositePlacement = getOppositePlacement(placement);
+        return [
+          getOppositeAlignmentPlacement(placement),
+          oppositePlacement,
+          getOppositeAlignmentPlacement(oppositePlacement),
+        ];
+      }
+    bindings: [getExpandedPlacements]
+  - match: |
+      function getOppositeAlignmentPlacement(placement) {
+        return placement.replace(/start|end/g, (t) => oppositeAlignmentMap[t]);
+      }
+    bindings: [getOppositeAlignmentPlacement]
+  - match: 'const lrPlacement = ["left", "right"];'
+    bindings: [lrPlacement]
+  - match: 'const rlPlacement = ["right", "left"];'
+    bindings: [rlPlacement]
+  - match: 'const tbPlacement = ["top", "bottom"];'
+    bindings: [tbPlacement]
+  - match: 'const btPlacement = ["bottom", "top"];'
+    bindings: [btPlacement]
+  - match: |
+      function getSideList(side, isStart, rtl) {
+        switch (side) {
+          case CASE_REST:
+          case "right":
+            STMT_LIST;
+          case CASE_REST:
+        }
+      }
+    bindings: [getSideList]
+  - match: |
+      function getOppositeAxisPlacements(placement, flipAlignment, direction, rtl) {
+        const alignment = getAlignment(placement);
+        let list = getSideList(getSide(placement), direction === "start", rtl);
+        return (
+          alignment &&
+            ((list = list.map((o) => o + "-" + alignment)),
+            flipAlignment && (list = list.concat(list.map(getOppositeAlignmentPlacement)))),
+          list
+        );
+      }
+    bindings: [getOppositeAxisPlacements]
+  - match: |
+      function getOppositePlacement(placement) {
+        return placement.replace(/left|right|bottom|top/g, (t) => oppositeSideMap[t]);
+      }
+    bindings: [getOppositePlacement]
+  - match: |
+      function expandPaddingObject(padding) {
+        return { top: 0, right: 0, bottom: 0, left: 0, ...padding };
+      }
+    bindings: [expandPaddingObject]
+  - match: |
+      function getPaddingObject(padding) {
+        return typeof padding != "number"
+          ? expandPaddingObject(padding)
+          : { top: padding, right: padding, bottom: padding, left: padding };
+      }
+    bindings: [getPaddingObject]
+  - match: |
+      function rectToClientRect(rect) {
+        const { x, y, width, height } = rect;
+        return { width, height, top: y, left: x, right: x + width, bottom: y + height, x, y };
+      }
+    bindings: [rectToClientRect]
+  - match: |
+      async function detectOverflow(state, options) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          { ANYTHING } = evaluate(options, state),
+          DECLARATORS_2 = null,
+          element = AST_CONTAINS_STRING("floating"),
+          DECLARATORS_3 = null;
+        STMT_LIST;
+      }
+    bindings: [evaluate]
+  - match: |
+      function getCssDimensions(element) {
+        STMT_LIST;
+        const hasOffset = isHTMLElement(element),
+          DECLARATORS = null,
+          shouldFallback = round(width) !== offsetWidth || EXPR;
+        STMT_LIST;
+      }
+    bindings: [round]
+  - match: |
+      function observeMove(element, onMove) {
+        STMT_LIST;
+        const root = getDocumentElement(element);
+        STMT_LIST;
+        function refresh(skip, threshold) {
+          STMT_LIST;
+          const insetTop = floor(top),
+            DECLARATORS = null;
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [floor]

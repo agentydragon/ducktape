@@ -1,0 +1,14 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/pipe }
+  - { module: vendor/motion-dom/dist/es/render/feature }
+  - { module: vendor/motion-dom/dist/es/events/add-dom-event }
+source_matches:
+  - match: |
+      class FocusGesture extends Feature {
+        ANYTHING;
+        onBlur() {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [FocusGesture]

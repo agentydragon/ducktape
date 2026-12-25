@@ -1,0 +1,27 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/react-dom/index.es-import }
+  - { module: vendor/radix-ui/react-use-layout-effect/dist/index }
+  - { module: vendor/radix-ui/react-primitive/dist/index }
+source_matches:
+  - match: 'var PORTAL_NAME = "Portal";'
+    bindings: [PORTAL_NAME]
+  - match: |
+      var Portal = reactExports.forwardRef((props, forwardedRef) => {
+        STMT_LIST;
+        const { container: containerProp, ANYTHING } = props,
+          DECLARATORS = null;
+        STMT_LIST;
+      });
+    bindings: [Portal]
+  - match: |
+      var DECLARATORS = null,
+        Portal = reactExports.forwardRef((props, forwardedRef) => {
+          STMT_LIST;
+          const { container: containerProp, ANYTHING } = props,
+            DECLARATORS_2 = null;
+          STMT_LIST;
+        });
+      Portal.displayName = PORTAL_NAME;
+    claim_statement: true

@@ -1,0 +1,84 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/stacktrace }
+  - { module: vendor/sentry/core/build/esm/utils/object }
+  - { module: vendor/sentry/browser/build/npm/esm/prod/helpers }
+source_matches:
+  - match: |
+      const DEFAULT_EVENT_TARGET = [
+        EXPR,
+        "Window",
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+      ];
+    bindings: [DEFAULT_EVENT_TARGET]
+  - match: 'const INTEGRATION_NAME$browserapierrors = "BrowserApiErrors";'
+    bindings: [INTEGRATION_NAME$browserapierrors]
+  - match: 'const _browserApiErrorsIntegration = AST_CONTAINS_STRING("setTimeout");'
+    bindings: [_browserApiErrorsIntegration]
+  - match: "const browserApiErrorsIntegration = _browserApiErrorsIntegration;"
+    bindings: [browserApiErrorsIntegration]
+  - match: |
+      function _wrapTimeFunction(original) {
+        return function (ANYTHING) {
+          STMT_LIST;
+          return ((args[EXPR] = wrap$helpers(originalCallback, { mechanism: EXPR })), SEQ_EXPRS);
+        };
+      }
+    bindings: [_wrapTimeFunction]
+  - match: |
+      function _wrapRAF(original) {
+        return AST_CONTAINS_STRING("auto.browser.browserapierrors.requestAnimationFrame");
+      }
+    bindings: [_wrapRAF]
+  - match: |
+      function _wrapXHR(originalSend) {
+        return AST_CONTAINS_STRING("onload");
+      }
+    bindings: [_wrapXHR]
+  - match: |
+      function _wrapEventTarget(target, integrationOptions) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("auto.browser.browserapierrors.handleEvent");
+      }
+    bindings: [_wrapEventTarget]
+  - match: |
+      function isEventListenerObject(obj) {
+        return typeof obj.handleEvent == "function";
+      }
+    bindings: [isEventListenerObject]
+  - match: |
+      function unregisterOriginalCallback(target, eventName, fn) {
+        target &&
+          typeof target == "object" &&
+          "removeEventListener" in target &&
+          typeof target.removeEventListener == "function" &&
+          target.removeEventListener(eventName, fn);
+      }
+    bindings: [unregisterOriginalCallback]

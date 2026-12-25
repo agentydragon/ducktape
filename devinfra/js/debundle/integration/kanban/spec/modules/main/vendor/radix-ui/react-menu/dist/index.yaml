@@ -1,0 +1,456 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/radix-ui/react-context/dist/index }
+  - { module: vendor/radix-ui/react-compose-refs/dist/index }
+  - { module: vendor/radix-ui/primitive/dist/index }
+  - { module: vendor/radix-ui/react-slot/dist/index }
+  - { module: vendor/radix-ui/react-primitive/dist/index }
+  - { module: vendor/radix-ui/react-use-callback-ref/dist/index }
+  - { module: vendor/radix-ui/react-dismissable-layer/dist/index }
+  - { module: vendor/radix-ui/react-focus-scope/dist/index }
+  - { module: vendor/radix-ui/react-portal/dist/index }
+  - { module: vendor/radix-ui/react-presence/dist/index }
+  - { module: vendor/radix-ui/react-focus-guards/dist/index }
+  - { module: vendor/react-remove-scroll/dist/es2015/combination }
+  - { module: vendor/aria-hidden/dist/es2015/index }
+  - { module: vendor/radix-ui/react-popper/dist/index }
+  - { module: vendor/radix-ui/react-collection/dist/index }
+  - { module: vendor/radix-ui/react-direction/dist/index }
+  - { module: vendor/radix-ui/react-roving-focus/dist/index }
+source_matches:
+  - match: 'var SELECTION_KEYS = ["Enter", " "];'
+    bindings: [SELECTION_KEYS]
+  - match: 'var FIRST_KEYS = ["ArrowDown", "PageUp", "Home"];'
+    bindings: [FIRST_KEYS]
+  - match: 'var LAST_KEYS = ["ArrowUp", "PageDown", "End"];'
+    bindings: [LAST_KEYS]
+  - match: "var FIRST_LAST_KEYS = [...FIRST_KEYS, ...LAST_KEYS];"
+    bindings: [FIRST_LAST_KEYS]
+  - match: |
+      var SUB_OPEN_KEYS = {
+        ltr: [...SELECTION_KEYS, "ArrowRight"],
+        rtl: [...SELECTION_KEYS, "ArrowLeft"],
+      };
+    bindings: [SUB_OPEN_KEYS]
+  - match: 'var SUB_CLOSE_KEYS = { ltr: ["ArrowLeft"], rtl: ["ArrowRight"] };'
+    bindings: [SUB_CLOSE_KEYS]
+  - match: |
+      var DECLARATORS = null,
+        MENU_NAME = "Menu",
+        [Collection$reactMenu, useCollection$reactMenu, createCollectionScope$reactMenu] =
+          createCollection(MENU_NAME),
+        [createMenuContext, createMenuScope] = createContextScope(MENU_NAME, [
+          createCollectionScope$reactMenu,
+          createPopperScope,
+          createRovingFocusGroupScope,
+        ]),
+        usePopperScope$reactMenu = createPopperScope(),
+        useRovingFocusGroupScope = createRovingFocusGroupScope(),
+        [MenuProvider, useMenuContext] = createMenuContext(MENU_NAME),
+        [MenuRootProvider, useMenuRootContext] = createMenuContext(MENU_NAME),
+        DECLARATORS_2 = null;
+    bindings:
+      [
+        MENU_NAME,
+        Collection$reactMenu,
+        useCollection$reactMenu,
+        createCollectionScope$reactMenu,
+        createMenuContext,
+        createMenuScope,
+        usePopperScope$reactMenu,
+        useRovingFocusGroupScope,
+        MenuProvider,
+        useMenuContext,
+        MenuRootProvider,
+        useMenuRootContext,
+      ]
+  - match: "var Menu$reactMenu = AST_CONTAINS_BINDING(MenuProvider);"
+    bindings: [Menu$reactMenu]
+  - match: "AST_CONTAINS_BINDING(Menu$reactMenu);"
+    claim_statement: true
+  - match: 'var ANCHOR_NAME$reactMenu = "MenuAnchor";'
+    bindings: [ANCHOR_NAME$reactMenu]
+  - match: |
+      var MenuAnchor = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeMenu, ...anchorProps } = props,
+          popperScope = usePopperScope$reactMenu(__scopeMenu);
+        return jsxRuntimeExports.jsx(Anchor, { ...popperScope, ...anchorProps, ref: forwardedRef });
+      });
+    bindings: [MenuAnchor]
+  - match: |
+      var DECLARATORS = null,
+        MenuAnchor = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeMenu, ...anchorProps } = props,
+            popperScope = usePopperScope$reactMenu(__scopeMenu);
+          return jsxRuntimeExports.jsx(Anchor, { ...popperScope, ...anchorProps, ref: forwardedRef });
+        });
+      MenuAnchor.displayName = ANCHOR_NAME$reactMenu;
+    claim_statement: true
+  - match: 'var PORTAL_NAME$reactMenu = "MenuPortal";'
+    bindings: [PORTAL_NAME$reactMenu]
+  - match: |
+      var [PortalProvider$reactMenu, usePortalContext$reactMenu] = createMenuContext(
+        PORTAL_NAME$reactMenu,
+        { forceMount: void 0 },
+      );
+    bindings: [PortalProvider$reactMenu, usePortalContext$reactMenu]
+  - match: |
+      var MenuPortal = (e) => {
+        const DECLARATORS = null,
+          context = useMenuContext(PORTAL_NAME$reactMenu, __scopeMenu);
+        STMT_LIST;
+      };
+    bindings: [MenuPortal]
+  - match: |
+      var DECLARATORS = null,
+        MenuPortal = (e) => {
+          const DECLARATORS_2 = null,
+            context = useMenuContext(PORTAL_NAME$reactMenu, __scopeMenu);
+          STMT_LIST;
+        };
+      MenuPortal.displayName = PORTAL_NAME$reactMenu;
+    claim_statement: true
+  - match: 'var CONTENT_NAME$reactMenu = "MenuContent";'
+    bindings: [CONTENT_NAME$reactMenu]
+  - match: "var [MenuContentProvider, useMenuContentContext] = createMenuContext(CONTENT_NAME$reactMenu);"
+    bindings: [MenuContentProvider, useMenuContentContext]
+  - match: |
+      var MenuContent = reactExports.forwardRef((props, forwardedRef) => {
+        const portalContext = usePortalContext$reactMenu(CONTENT_NAME$reactMenu, props.__scopeMenu),
+          { forceMount = portalContext.forceMount, ...contentProps } = props,
+          context = useMenuContext(CONTENT_NAME$reactMenu, props.__scopeMenu),
+          rootContext = useMenuRootContext(CONTENT_NAME$reactMenu, props.__scopeMenu);
+        return jsxRuntimeExports.jsx(Collection$reactMenu.Provider, {
+          scope: props.__scopeMenu,
+          children: jsxRuntimeExports.jsx(Presence, {
+            present: forceMount || context.open,
+            children: jsxRuntimeExports.jsx(Collection$reactMenu.Slot, {
+              scope: props.__scopeMenu,
+              children: rootContext.modal
+                ? jsxRuntimeExports.jsx(MenuRootContentModal, { ...contentProps, ref: forwardedRef })
+                : jsxRuntimeExports.jsx(MenuRootContentNonModal, { ...contentProps, ref: forwardedRef }),
+            }),
+          }),
+        });
+      });
+    bindings: [MenuContent]
+  - match: |
+      var MenuRootContentModal = reactExports.forwardRef((props, forwardedRef) => {
+        const context = useMenuContext(CONTENT_NAME$reactMenu, props.__scopeMenu),
+          ref = reactExports.useRef(null),
+          composedRefs = useComposedRefs(forwardedRef, ref);
+        return (
+          reactExports.useEffect(() => {
+            const content = ref.current;
+            if (content) return hideOthers(content);
+          }, []),
+          jsxRuntimeExports.jsx(MenuContentImpl, {
+            ...props,
+            ref: composedRefs,
+            trapFocus: context.open,
+            disableOutsidePointerEvents: context.open,
+            disableOutsideScroll: true,
+            onFocusOutside: composeEventHandlers(props.onFocusOutside, (i) => i.preventDefault(), {
+              checkForDefaultPrevented: false,
+            }),
+            onDismiss: () => context.onOpenChange(false),
+          })
+        );
+      });
+    bindings: [MenuRootContentModal]
+  - match: |
+      var MenuRootContentNonModal = reactExports.forwardRef((props, forwardedRef) => {
+        const context = useMenuContext(ARGS);
+        STMT_LIST;
+      });
+    bindings: [MenuRootContentNonModal]
+  - match: 'var Slot$reactMenu = createSlot("MenuContent.ScrollLock");'
+    bindings: [Slot$reactMenu]
+  - match: 'var MenuContentImpl = AST_CONTAINS_STRING("[data-radix-menu-content]");'
+    bindings: [MenuContentImpl]
+  - match: "AST_CONTAINS_BINDING(MenuContent);"
+    claim_statement: true
+  - match: 'var GROUP_NAME$reactMenu = "MenuGroup";'
+    bindings: [GROUP_NAME$reactMenu]
+  - match: |
+      var MenuGroup = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeMenu, ...groupProps } = props;
+        return jsxRuntimeExports.jsx(Primitive.div, { role: "group", ...groupProps, ref: forwardedRef });
+      });
+    bindings: [MenuGroup]
+  - match: |
+      var DECLARATORS = null,
+        MenuGroup = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeMenu, ...groupProps } = props;
+          return jsxRuntimeExports.jsx(Primitive.div, {
+            role: "group",
+            ...groupProps,
+            ref: forwardedRef,
+          });
+        });
+      MenuGroup.displayName = GROUP_NAME$reactMenu;
+    claim_statement: true
+  - match: 'var LABEL_NAME = "MenuLabel";'
+    bindings: [LABEL_NAME]
+  - match: |
+      var MenuLabel = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeMenu, ...labelProps } = props;
+        return jsxRuntimeExports.jsx(Primitive.div, { ...labelProps, ref: forwardedRef });
+      });
+    bindings: [MenuLabel]
+  - match: |
+      var DECLARATORS = null,
+        MenuLabel = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeMenu, ...labelProps } = props;
+          return jsxRuntimeExports.jsx(Primitive.div, { ...labelProps, ref: forwardedRef });
+        });
+      MenuLabel.displayName = LABEL_NAME;
+    claim_statement: true
+  - match: 'var ITEM_NAME$reactMenu = "MenuItem";'
+    bindings: [ITEM_NAME$reactMenu]
+  - match: 'var ITEM_SELECT = "menu.itemSelect";'
+    bindings: [ITEM_SELECT]
+  - match: "var MenuItem = AST_CONTAINS_BINDING(ITEM_SELECT);"
+    bindings: [MenuItem]
+  - match: |
+      var DECLARATORS = null,
+        MenuItem = AST_CONTAINS_BINDING(ITEM_SELECT);
+      MenuItem.displayName = ITEM_NAME$reactMenu;
+    claim_statement: true
+  - match: 'var MenuItemImpl = AST_CONTAINS_STRING("menuitem");'
+    bindings: [MenuItemImpl]
+  - match: 'var CHECKBOX_ITEM_NAME = "MenuCheckboxItem";'
+    bindings: [CHECKBOX_ITEM_NAME]
+  - match: |
+      var MenuCheckboxItem = reactExports.forwardRef((props, forwardedRef) => {
+        const { ANYTHING, onCheckedChange, ANYTHING } = props;
+        return jsxRuntimeExports.jsx(ItemIndicatorProvider, {
+          ANYTHING,
+          children: jsxRuntimeExports.jsx(MenuItem, {
+            ANYTHING,
+            "data-state": getCheckedState(checked),
+            ANYTHING,
+          }),
+        });
+      });
+    bindings: [MenuCheckboxItem, getCheckedState]
+  - match: |
+      var DECLARATORS = null,
+        MenuCheckboxItem = AST_CONTAINS_STRING("menuitemcheckbox");
+      MenuCheckboxItem.displayName = CHECKBOX_ITEM_NAME;
+    claim_statement: true
+  - match: 'var RADIO_GROUP_NAME = "MenuRadioGroup";'
+    bindings: [RADIO_GROUP_NAME]
+  - match: |
+      var [RadioGroupProvider, useRadioGroupContext] = createMenuContext(RADIO_GROUP_NAME, {
+        value: void 0,
+        onValueChange: () => {},
+      });
+    bindings: [RadioGroupProvider, useRadioGroupContext]
+  - match: |
+      var MenuRadioGroup = reactExports.forwardRef((props, forwardedRef) => {
+        const { ANYTHING, onValueChange, ANYTHING } = props,
+          DECLARATORS = null;
+        STMT_LIST;
+      });
+    bindings: [MenuRadioGroup]
+  - match: |
+      var DECLARATORS = null,
+        MenuRadioGroup = reactExports.forwardRef((props, forwardedRef) => {
+          const { ANYTHING, onValueChange, ANYTHING } = props,
+            DECLARATORS_2 = null;
+          STMT_LIST;
+        });
+      MenuRadioGroup.displayName = RADIO_GROUP_NAME;
+    claim_statement: true
+  - match: 'var RADIO_ITEM_NAME = "MenuRadioItem";'
+    bindings: [RADIO_ITEM_NAME]
+  - match: 'var MenuRadioItem = AST_CONTAINS_STRING("menuitemradio");'
+    bindings: [MenuRadioItem]
+  - match: |
+      var DECLARATORS = null,
+        MenuRadioItem = AST_CONTAINS_STRING("menuitemradio");
+      MenuRadioItem.displayName = RADIO_ITEM_NAME;
+    claim_statement: true
+  - match: 'var ITEM_INDICATOR_NAME = "MenuItemIndicator";'
+    bindings: [ITEM_INDICATOR_NAME]
+  - match: |
+      var [ItemIndicatorProvider, useItemIndicatorContext] = createMenuContext(ITEM_INDICATOR_NAME, {
+        checked: false,
+      });
+    bindings: [ItemIndicatorProvider, useItemIndicatorContext]
+  - match: |
+      var MenuItemIndicator = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeMenu, forceMount, ANYTHING } = props,
+          DECLARATORS = null;
+        return jsxRuntimeExports.jsx(Presence, {
+          present: forceMount || isIndeterminate(ARGS) || EXPR,
+          ANYTHING,
+        });
+      });
+    bindings: [MenuItemIndicator, isIndeterminate]
+  - match: |
+      var DECLARATORS = null,
+        MenuItemIndicator = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeMenu, forceMount, ANYTHING } = props,
+            DECLARATORS_2 = null;
+          STMT_LIST;
+        });
+      MenuItemIndicator.displayName = ITEM_INDICATOR_NAME;
+    claim_statement: true
+  - match: 'var SEPARATOR_NAME = "MenuSeparator";'
+    bindings: [SEPARATOR_NAME]
+  - match: |
+      var MenuSeparator = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeMenu, ...separatorProps } = props;
+        return jsxRuntimeExports.jsx(Primitive.div, {
+          role: "separator",
+          "aria-orientation": "horizontal",
+          ...separatorProps,
+          ref: forwardedRef,
+        });
+      });
+    bindings: [MenuSeparator]
+  - match: |
+      var DECLARATORS = null,
+        MenuSeparator = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeMenu, ...separatorProps } = props;
+          return jsxRuntimeExports.jsx(Primitive.div, {
+            role: "separator",
+            "aria-orientation": "horizontal",
+            ...separatorProps,
+            ref: forwardedRef,
+          });
+        });
+      MenuSeparator.displayName = SEPARATOR_NAME;
+    claim_statement: true
+  - match: 'var ARROW_NAME$reactMenu = "MenuArrow";'
+    bindings: [ARROW_NAME$reactMenu]
+  - match: |
+      var MenuArrow = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeMenu, ...arrowProps } = props,
+          popperScope = usePopperScope$reactMenu(__scopeMenu);
+        return jsxRuntimeExports.jsx(Arrow$reactPopper, {
+          ...popperScope,
+          ...arrowProps,
+          ref: forwardedRef,
+        });
+      });
+    bindings: [MenuArrow]
+  - match: |
+      var DECLARATORS = null,
+        MenuArrow = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeMenu, ...arrowProps } = props,
+            popperScope = usePopperScope$reactMenu(__scopeMenu);
+          return jsxRuntimeExports.jsx(Arrow$reactPopper, {
+            ...popperScope,
+            ...arrowProps,
+            ref: forwardedRef,
+          });
+        });
+      MenuArrow.displayName = ARROW_NAME$reactMenu;
+    claim_statement: true
+  - match: 'var SUB_NAME = "MenuSub";'
+    bindings: [SUB_NAME]
+  - match: "var [MenuSubProvider, useMenuSubContext] = createMenuContext(SUB_NAME);"
+    bindings: [MenuSubProvider, useMenuSubContext]
+  - match: 'var SUB_TRIGGER_NAME = "MenuSubTrigger";'
+    bindings: [SUB_TRIGGER_NAME]
+  - match: |
+      var MenuSubTrigger = reactExports.forwardRef((props, forwardedRef) => {
+        STMT_LIST;
+        return (
+          SEQ_EXPRS,
+          jsxRuntimeExports.jsx(MenuAnchor, {
+            ANYTHING,
+            children: jsxRuntimeExports.jsx(MenuItemImpl, {
+              ANYTHING,
+              "data-state": getOpenState(ARGS),
+              ANYTHING,
+            }),
+          })
+        );
+      });
+    bindings: [MenuSubTrigger, getOpenState]
+  - match: |
+      var DECLARATORS = null,
+        MenuSubTrigger = AST_CONTAINS_BINDING(SUB_OPEN_KEYS);
+      MenuSubTrigger.displayName = SUB_TRIGGER_NAME;
+    claim_statement: true
+  - match: 'var SUB_CONTENT_NAME = "MenuSubContent";'
+    bindings: [SUB_CONTENT_NAME]
+  - match: "var MenuSubContent = AST_CONTAINS_BINDING(SUB_CLOSE_KEYS);"
+    bindings: [MenuSubContent]
+  - match: |
+      var DECLARATORS = null,
+        MenuSubContent = AST_CONTAINS_BINDING(SUB_CLOSE_KEYS);
+      MenuSubContent.displayName = SUB_CONTENT_NAME;
+    claim_statement: true
+  - match: |
+      function focusFirst$reactMenu(candidates) {
+        const PREVIOUSLY_FOCUSED_ELEMENT = document.activeElement;
+        for (const candidate of candidates)
+          if (
+            candidate === PREVIOUSLY_FOCUSED_ELEMENT ||
+            (candidate.focus(), document.activeElement !== PREVIOUSLY_FOCUSED_ELEMENT)
+          )
+            return;
+      }
+    bindings: [focusFirst$reactMenu]
+  - match: |
+      function getNextMatch(values, search, currentMatch) {
+        const normalizedSearch =
+            search.length > 1 && Array.from(search).every((u) => u === search[0]) ? search[0] : search,
+          currentMatchIndex = currentMatch ? values.indexOf(currentMatch) : -1;
+        let wrappedValues = wrapArray$reactMenu(values, Math.max(currentMatchIndex, 0));
+        normalizedSearch.length === 1 &&
+          (wrappedValues = wrappedValues.filter((u) => u !== currentMatch));
+        const nextMatch = wrappedValues.find((u) =>
+          u.toLowerCase().startsWith(normalizedSearch.toLowerCase()),
+        );
+        return nextMatch !== currentMatch ? nextMatch : void 0;
+      }
+    bindings: [getNextMatch, wrapArray$reactMenu]
+  - match: |
+      function isPointerInGraceArea(event, area) {
+        if (!area) return false;
+        const cursorPos = { x: event.clientX, y: event.clientY };
+        return isPointInPolygon$reactMenu(cursorPos, area);
+      }
+    bindings: [isPointerInGraceArea, isPointInPolygon$reactMenu]
+  - match: |
+      function whenMouse(handler) {
+        return (t) => (t.pointerType === "mouse" ? handler(t) : void 0);
+      }
+    bindings: [whenMouse]
+  - match: "var Root3$reactMenu = Menu$reactMenu;"
+    bindings: [Root3$reactMenu]
+  - match: "var Anchor2$reactMenu = MenuAnchor;"
+    bindings: [Anchor2$reactMenu]
+  - match: "var Portal$reactMenu = MenuPortal;"
+    bindings: [Portal$reactMenu]
+  - match: "var Content2$reactMenu = MenuContent;"
+    bindings: [Content2$reactMenu]
+  - match: "var Group = MenuGroup;"
+    bindings: [Group]
+  - match: "var Label = MenuLabel;"
+    bindings: [Label]
+  - match: "var Item2 = MenuItem;"
+    bindings: [Item2]
+  - match: "var CheckboxItem = MenuCheckboxItem;"
+    bindings: [CheckboxItem]
+  - match: "var RadioGroup = MenuRadioGroup;"
+    bindings: [RadioGroup]
+  - match: "var RadioItem = MenuRadioItem;"
+    bindings: [RadioItem]
+  - match: "var ItemIndicator = MenuItemIndicator;"
+    bindings: [ItemIndicator]
+  - match: "var Separator = MenuSeparator;"
+    bindings: [Separator]
+  - match: "var Arrow2 = MenuArrow;"
+    bindings: [Arrow2]
+  - match: "var SubTrigger = MenuSubTrigger;"
+    bindings: [SubTrigger]
+  - match: "var SubContent = MenuSubContent;"
+    bindings: [SubContent]

@@ -1,0 +1,47 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/posthog-js/dist/module }
+source_matches:
+  - match: "var PostHogContext = reactExports.createContext({ client: ea, bootstrap: void 0 });"
+    bindings: [PostHogContext]
+  - match: |
+      function isDeepEqual(obj1, obj2, visited) {
+        STMT_LIST;
+        if (AST_CONTAINS_STRING("object")) STMT;
+        STMT_LIST;
+      }
+    bindings: [isDeepEqual]
+  - match: |
+      function PostHogProvider(_a) {
+        var DECLARATORS = null,
+          apiKey = _a.apiKey,
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [PostHogProvider]
+  - match: |
+      var isFunction$react = function (f) {
+        return typeof f == "function";
+      };
+    bindings: [isFunction$react]
+  - match: |
+      var extendStatics = function (d, b) {
+        return ((extendStatics = Object.setPrototypeOf || EXPR || EXPR), SEQ_EXPRS);
+      };
+    bindings: [extendStatics]
+  - match: |
+      function __extends(d, b) {
+        if (EXPR) throw AST_CONTAINS_STRING("Class extends value ");
+        STMT_LIST;
+      }
+    bindings: [__extends]
+  - match: "var INITIAL_STATE$react = { componentStack: null, exceptionEvent: null, error: null };"
+    bindings: [INITIAL_STATE$react]
+  - match: |
+      var __POSTHOG_ERROR_MESSAGES = {
+        INVALID_FALLBACK:
+          "[PostHog.js][PostHogErrorBoundary] Invalid fallback prop, provide a valid React element or a function that returns a valid React element.",
+      };
+    bindings: [__POSTHOG_ERROR_MESSAGES]
+  - match: 'AST_CONTAINS_STRING("object");'
+    claim_statement: true

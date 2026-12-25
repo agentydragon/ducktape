@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function blockquote(state, node) {
+        const result = AST_CONTAINS_STRING("blockquote");
+        STMT_LIST;
+      }
+    bindings: [blockquote]

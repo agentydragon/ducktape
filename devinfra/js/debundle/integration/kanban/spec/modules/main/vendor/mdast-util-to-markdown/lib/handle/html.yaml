@@ -1,0 +1,11 @@
+imports: []
+source_matches:
+  - match: "html$html2.peek = htmlPeek;"
+    claim_statement: true
+  - match: "html$html2.peek = htmlPeek;"
+    bindings: [htmlPeek]
+  - match: |
+      function html$html2(node) {
+        return node.value || "";
+      }
+    bindings: [html$html2]

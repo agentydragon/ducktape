@@ -1,0 +1,15 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/bug }
+  - { module: vendor/lucide-react/dist/esm/icons/rotate-ccw }
+  - { module: web-ui/src/components/ui/button }
+  - { module: web-ui/src/components/ui/dialog }
+  - { module: web-ui/src/components/ui/spinner }
+source_matches:
+  - match: |
+      function DebugDialog(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("Debug tools");
+      }
+    bindings: [DebugDialog]

@@ -1,0 +1,65 @@
+imports:
+  - { module: src/core/agent-catalog }
+source_matches:
+  - match: |
+      function isNativeClineAgentSelected(agentId) {
+        return agentId === "cline";
+      }
+    bindings: [isNativeClineAgentSelected]
+  - match: |
+      function getRuntimeClineProviderSettings(config) {
+        return EXPR ?? { ANYTHING, oauthAccountId: EXPR, ANYTHING };
+      }
+    bindings: [getRuntimeClineProviderSettings]
+  - match: |
+      function isClineProviderAuthenticated(settings) {
+        STMT_LIST;
+        return EXPR ? EXPR : settings.apiKeyConfigured || EXPR;
+      }
+    bindings: [isClineProviderAuthenticated]
+  - match: |
+      function isClineOauthAuthenticated(settings) {
+        return settings
+          ? settings.oauthProvider === "cline" &&
+              settings.oauthAccessTokenConfigured === true &&
+              settings.oauthRefreshTokenConfigured === true
+          : false;
+      }
+    bindings: [isClineOauthAuthenticated]
+  - match: |
+      function isTaskAgentSetupSatisfied(config) {
+        return config
+          ? isNativeClineAgentSelected(config.selectedAgentId)
+            ? isClineProviderAuthenticated(getRuntimeClineProviderSettings(config))
+              ? true
+              : config.agents.some(
+                  (t) => t.id !== "cline" && isRuntimeAgentLaunchSupported(t.id) && t.installed,
+                )
+            : config.agents.some((t) => isRuntimeAgentLaunchSupported(t.id) && t.installed)
+          : null;
+      }
+    bindings: [isTaskAgentSetupSatisfied]
+  - match: |
+      function getTaskAgentNavbarHint(config, options) {
+        if (options == null ? void 0 : options.shouldUseNavigationPath) return;
+        const isTaskAgentReady = isTaskAgentSetupSatisfied(config);
+        if (!(isTaskAgentReady === null || isTaskAgentReady)) return "No agent configured";
+      }
+    bindings: [getTaskAgentNavbarHint]
+  - match: |
+      function selectLatestTaskChatMessageForTask(taskId, latestTaskChatMessage) {
+        return !taskId || !latestTaskChatMessage || latestTaskChatMessage.taskId !== taskId
+          ? null
+          : latestTaskChatMessage.message;
+      }
+    bindings: [selectLatestTaskChatMessageForTask]
+  - match: |
+      function selectLatestTaskChatMessageForTask(taskId, latestTaskChatMessage) {
+        return !taskId || !latestTaskChatMessage || latestTaskChatMessage.taskId !== taskId
+          ? null
+          : latestTaskChatMessage.message;
+      }
+      function selectTaskChatMessagesForTask(taskId, taskChatMessagesByTaskId) {
+        return taskId ? (taskChatMessagesByTaskId[taskId] ?? null) : null;
+      }
+    bindings: [selectTaskChatMessagesForTask]

@@ -1,0 +1,73 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/tslib/tslib.es6 }
+  - { module: vendor/react-style-singleton/dist/es2015/component }
+  - { module: vendor/react-remove-scroll-bar/dist/es2015/component }
+  - { module: vendor/react-remove-scroll/dist/es2015/aggresivecapture }
+  - { module: vendor/react-remove-scroll/dist/es2015/handlescroll }
+source_matches:
+  - match: |
+      var getTouchXY = function (event) {
+        return "changedTouches" in event
+          ? [event.changedTouches[0].clientX, event.changedTouches[0].clientY]
+          : [0, 0];
+      };
+    bindings: [getTouchXY]
+  - match: |
+      var getDeltaXY = function (event) {
+        return [event.deltaX, event.deltaY];
+      };
+    bindings: [getDeltaXY]
+  - match: |
+      var extractRef = function (ref) {
+        return ref && "current" in ref ? ref.current : ref;
+      };
+    bindings: [extractRef]
+  - match: |
+      var generateStyle = function (id) {
+        return `
+        .block-interactivity-`
+          .concat(
+            id,
+            ` {pointer-events: none;}
+        .allow-interactivity-`,
+          )
+          .concat(
+            id,
+            ` {pointer-events: all;}
+      `,
+          );
+      };
+    bindings: [generateStyle]
+  - match: |
+      function RemoveScrollSideCar(props) {
+        var DECLARATORS = null,
+          id = reactExports.useState(idCounter++)[EXPR],
+          DECLARATORS_2 = null;
+        AST_CONTAINS_STRING("block-interactivity-");
+        var DECLARATORS_3 = null,
+          shouldPrevent = reactExports.useCallback(function (_event) {
+            STMT_LIST;
+            if (EXPR) {
+              var DECLARATORS_4 = null,
+                sourceEvent = shouldPreventQueue.current.filter(function (e) {
+                  return EXPR && deltaCompare(ARGS);
+                })[EXPR];
+              STMT_LIST;
+            }
+          }, ARGS),
+          DECLARATORS_5 = null;
+        reactExports.useEffect(function () {
+          return (lockStack.push(Style_), SEQ_EXPRS);
+        }, ARGS);
+        STMT_LIST;
+      }
+    bindings: [RemoveScrollSideCar, deltaCompare, idCounter, lockStack]
+  - match: |
+      function getOutermostShadowParent(node) {
+        for (var shadowParent = null; node !== null;)
+          (node instanceof ShadowRoot && ((shadowParent = node.host), (node = node.host)),
+            (node = node.parentNode));
+        return shadowParent;
+      }
+    bindings: [getOutermostShadowParent]

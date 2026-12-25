@@ -1,0 +1,7 @@
+imports:
+  - { module: vendor/lucide-react/dist/esm/createlucideicon }
+source_matches:
+  - match: 'const __iconNode$check = [["path", { d: "M20 6 9 17l-5-5", key: "1gmf2c" }]];'
+    bindings: [__iconNode$check]
+  - match: 'const Check = createLucideIcon("check", __iconNode$check);'
+    bindings: [Check]

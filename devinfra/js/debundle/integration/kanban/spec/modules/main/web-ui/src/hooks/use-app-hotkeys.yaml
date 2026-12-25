@@ -1,0 +1,15 @@
+imports:
+  - { module: vendor/react-hotkeys-hook/dist/index }
+source_matches:
+  - match: |
+      function useAppHotkeys(ANYTHING) {
+        (SEQ_EXPRS,
+          fe$reactHotkeysHook(
+            ARGS,
+            (x) => {
+              EXPR || isEventInsideDialog$useAppHotkeys(ARGS) || EXPR;
+            },
+            ARGS,
+          ));
+      }
+    bindings: [useAppHotkeys, isEventInsideDialog$useAppHotkeys]

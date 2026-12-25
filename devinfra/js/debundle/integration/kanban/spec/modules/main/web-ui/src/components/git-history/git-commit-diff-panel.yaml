@@ -1,0 +1,56 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/chevron-down }
+  - { module: vendor/lucide-react/dist/esm/icons/chevron-right }
+  - { module: vendor/lucide-react/dist/esm/icons/circle-alert }
+  - { module: vendor/lucide-react/dist/esm/icons/git-commit-horizontal }
+  - { module: vendor/lucide-react/dist/esm/icons/git-compare }
+  - { module: web-ui/src/components/shared/diff-renderer }
+  - { module: web-ui/src/utils/is-binary-file-path }
+  - { module: web-ui/src/components/detail-panels/file-tree-panel }
+  - { module: web-ui/src/resize/resize-handle }
+  - { module: web-ui/src/resize/use-resize-drag }
+  - { module: web-ui/src/resize/use-git-commit-diff-layout }
+source_matches:
+  - match: |
+      function getFileRows(source, path) {
+        STMT_LIST;
+        return file ? buildUnifiedDiffRows(file.oldText, ARGS) : EXPR;
+      }
+    bindings: [getFileRows]
+  - match: |
+      function getFileStats(source, path) {
+        STMT_LIST;
+        return { ANYTHING, deletions: EXPR };
+      }
+    bindings: [getFileStats]
+  - match: |
+      function toWorkspaceFileChangeFormat(source) {
+        return AST_CONTAINS_STRING("renamed");
+      }
+    bindings: [toWorkspaceFileChangeFormat]
+  - match: |
+      function getCommitFile(source, path) {
+        return !source || source.type !== "commit"
+          ? null
+          : (source.files.find((n) => n.path === path) ?? null);
+      }
+    bindings: [getCommitFile]
+  - match: |
+      function GitCommitDiffPanel(ANYTHING) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          scrollToPath = reactExports.useCallback((P) => {
+            STMT_LIST;
+            const DECLARATORS_2 = null,
+              targetScrollTop = Math.max(
+                ARGS,
+                getSectionTopWithinScrollContainer$gitCommitDiffPanel(container, section) - marginTop,
+              );
+            STMT_LIST;
+          }, ARGS);
+        STMT_LIST;
+        return AST_CONTAINS_STRING("8px 12px 0");
+      }
+    bindings: [GitCommitDiffPanel, getSectionTopWithinScrollContainer$gitCommitDiffPanel]

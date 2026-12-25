@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/react/index.es-import }
+source_matches:
+  - match: |
+      function useTaskBranchOptions(ANYTHING) {
+        const createTaskBranchOptions = AST_CONTAINS_STRING("(current)"),
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [useTaskBranchOptions]

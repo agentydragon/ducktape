@@ -1,0 +1,4 @@
+imports: []
+source_matches:
+  - match: 'const SDK_VERSION = "10.45.0";'
+    bindings: [SDK_VERSION]

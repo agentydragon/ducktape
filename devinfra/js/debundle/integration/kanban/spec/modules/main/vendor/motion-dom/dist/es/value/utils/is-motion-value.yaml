@@ -1,0 +1,4 @@
+imports: []
+source_matches:
+  - match: "const isMotionValue = (e) => !!(e && e.getVelocity);"
+    bindings: [isMotionValue]

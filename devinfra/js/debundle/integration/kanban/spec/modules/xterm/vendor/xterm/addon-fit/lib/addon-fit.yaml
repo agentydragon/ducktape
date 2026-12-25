@@ -1,0 +1,11 @@
+imports: []
+source_matches:
+  - match: |
+      var o = class {
+        ANYTHING;
+        proposeDimensions() {
+          STMT_LIST;
+          return { cols: Math.max(h, ARGS), rows: Math.max(_$2, ARGS) };
+        }
+      };
+    bindings: [o, h, _$2]

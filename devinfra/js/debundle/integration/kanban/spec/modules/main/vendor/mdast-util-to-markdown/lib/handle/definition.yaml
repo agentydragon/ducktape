@@ -1,0 +1,9 @@
+imports:
+  - { module: vendor/mdast-util-to-markdown/lib/util/check-quote }
+source_matches:
+  - match: |
+      function definition$definition(node, _, state, info) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("]: ");
+      }
+    bindings: [definition$definition]

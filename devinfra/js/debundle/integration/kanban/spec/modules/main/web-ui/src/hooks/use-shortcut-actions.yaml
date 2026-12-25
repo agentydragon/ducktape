@@ -1,0 +1,41 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/components/app-toaster }
+  - { module: web-ui/src/terminal/terminal-controller-registry }
+  - { module: web-ui/src/runtime/runtime-config-query }
+source_matches:
+  - match: |
+      function useShortcutActions(ANYTHING) {
+        const DECLARATORS = null,
+          saveSelectedShortcutPreference = AST_CONTAINS_STRING("shortcut-selection-save-failed"),
+          DECLARATORS_2 = null,
+          handleRunShortcut = reactExports.useCallback(async (shortcutLabel) => {
+            STMT_LIST;
+            if (EXPR) {
+              STMT_LIST;
+              try {
+                STMT_LIST;
+                const waitForLikelyPrompt = waitForTerminalLikelyPrompt(
+                  ARGS,
+                  TERMINAL_PROMPT_WAIT_TIMEOUT_MS,
+                );
+                if (EXPR) {
+                  const interruptResult = await sendTaskSessionInput(
+                    ARGS,
+                    TERMINAL_INTERRUPT_SEQUENCE,
+                    ARGS,
+                  );
+                  STMT_LIST;
+                }
+                STMT_LIST;
+              } catch (error) {
+                STMT_LIST;
+              } finally {
+                STMT_LIST;
+              }
+            }
+          }, ARGS),
+          DECLARATORS_3 = null;
+        STMT_LIST;
+      }
+    bindings: [useShortcutActions, TERMINAL_INTERRUPT_SEQUENCE, TERMINAL_PROMPT_WAIT_TIMEOUT_MS]

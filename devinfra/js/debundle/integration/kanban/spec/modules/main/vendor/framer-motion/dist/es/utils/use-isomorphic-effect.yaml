@@ -1,0 +1,9 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/framer-motion/dist/es/utils/is-browser }
+source_matches:
+  - match: |
+      const useIsomorphicLayoutEffect$useIsomorphicEffect = isBrowser$isBrowser
+        ? reactExports.useLayoutEffect
+        : reactExports.useEffect;
+    bindings: [useIsomorphicLayoutEffect$useIsomorphicEffect]

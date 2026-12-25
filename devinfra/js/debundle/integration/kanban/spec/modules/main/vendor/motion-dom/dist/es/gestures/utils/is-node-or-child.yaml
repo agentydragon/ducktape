@@ -1,0 +1,6 @@
+imports: []
+source_matches:
+  - match: |
+      const isNodeOrChild = (parent, child) =>
+        child ? (parent === child ? true : isNodeOrChild(parent, child.parentElement)) : false;
+    bindings: [isNodeOrChild]

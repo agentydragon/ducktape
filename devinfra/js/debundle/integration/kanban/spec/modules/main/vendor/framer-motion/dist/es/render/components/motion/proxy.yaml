@@ -1,0 +1,7 @@
+imports:
+  - { module: vendor/framer-motion/dist/es/render/components/create-proxy }
+  - { module: vendor/framer-motion/dist/es/render/dom/create-visual-element }
+  - { module: vendor/framer-motion/dist/es/render/components/motion/feature-bundle }
+source_matches:
+  - match: "const motion = createMotionProxy(featureBundle, createDomVisualElement);"
+    bindings: [motion]

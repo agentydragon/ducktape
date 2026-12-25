@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/global-config }
+  - { module: vendor/motion-dom/dist/es/value/will-change/is }
+source_matches:
+  - match: |
+      function addValueToWillChange(visualElement, key) {
+        const willChange = visualElement.getValue("willChange");
+        STMT_LIST;
+      }
+    bindings: [addValueToWillChange]

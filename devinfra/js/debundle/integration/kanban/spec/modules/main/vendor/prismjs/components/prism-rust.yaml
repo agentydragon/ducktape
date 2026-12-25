@@ -1,0 +1,21 @@
+imports: []
+source_matches:
+  - match: |
+      function requirePrismRust() {
+        return AST_CONTAINS_STRING("namespace");
+      }
+    bindings: [requirePrismRust]
+  - match: |
+      var prismRustCjs = {},
+        hasRequiredPrismRust;
+      function requirePrismRust() {
+        return AST_CONTAINS_STRING("namespace");
+      }
+    bindings: [prismRustCjs]
+  - match: |
+      var DECLARATORS = null,
+        hasRequiredPrismRust;
+      function requirePrismRust() {
+        return AST_CONTAINS_STRING("namespace");
+      }
+    bindings: [hasRequiredPrismRust]

@@ -1,0 +1,20 @@
+imports:
+  - { module: vendor/mdast-util-to-markdown/lib/util/encode-character-reference }
+  - { module: vendor/mdast-util-to-markdown/lib/util/encode-info }
+  - { module: vendor/mdast-util-to-markdown/lib/util/check-strong }
+source_matches:
+  - match: "strong$strong.peek = strongPeek;"
+    claim_statement: true
+  - match: |
+      function strong$strong(node, _, state, info) {
+        const DECLARATORS = null,
+          exit = state.enter("strong"),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [strong$strong]
+  - match: |
+      function strongPeek(_, _1, state) {
+        return state.options.strong || "*";
+      }
+    bindings: [strongPeek]

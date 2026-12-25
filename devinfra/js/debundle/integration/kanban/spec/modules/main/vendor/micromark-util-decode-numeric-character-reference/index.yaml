@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function decodeNumericCharacterReference(value, base) {
+        const code = Number.parseInt(value, base);
+        STMT_LIST;
+      }
+    bindings: [decodeNumericCharacterReference]

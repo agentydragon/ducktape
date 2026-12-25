@@ -1,0 +1,21 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/debug-build }
+  - { module: vendor/sentry/core/build/esm/utils/debug-logger }
+  - { module: vendor/sentry/core/build/esm/utils/envelope }
+  - { module: vendor/sentry/core/build/esm/utils/promisebuffer }
+  - { module: vendor/sentry/core/build/esm/utils/ratelimit }
+source_matches:
+  - match: |
+      function createTransport(
+        options,
+        makeRequest,
+        buffer = makePromiseBuffer(EXPR || DEFAULT_TRANSPORT_BUFFER_SIZE),
+      ) {
+        STMT_LIST;
+        function send(envelope) {
+          STMT_LIST;
+          return AST_CONTAINS_STRING("Skipped sending event because buffer is full.");
+        }
+        STMT_LIST;
+      }
+    bindings: [createTransport, DEFAULT_TRANSPORT_BUFFER_SIZE]

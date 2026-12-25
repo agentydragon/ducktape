@@ -1,0 +1,5 @@
+imports:
+  - { module: vendor/framer-motion/dist/es/render/html/utils/create-render-state }
+source_matches:
+  - match: "const createSvgRenderState = () => ({ ...createHtmlRenderState(), attrs: {} });"
+    bindings: [createSvgRenderState]

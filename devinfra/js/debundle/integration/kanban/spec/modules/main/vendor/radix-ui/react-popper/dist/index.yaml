@@ -1,0 +1,108 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/radix-ui/react-context/dist/index }
+  - { module: vendor/radix-ui/react-compose-refs/dist/index }
+  - { module: vendor/radix-ui/react-use-layout-effect/dist/index }
+  - { module: vendor/radix-ui/react-primitive/dist/index }
+  - { module: vendor/radix-ui/react-use-callback-ref/dist/index }
+  - { module: vendor/floating-ui/dom/dist/floating-ui.dom }
+  - { module: vendor/floating-ui/react-dom/dist/floating-ui.react-dom }
+  - { module: vendor/radix-ui/react-arrow/dist/index }
+  - { module: vendor/radix-ui/react-use-size/dist/index }
+source_matches:
+  - match: 'var POPPER_NAME = "Popper";'
+    bindings: [POPPER_NAME]
+  - match: "var [createPopperContext, createPopperScope] = createContextScope(POPPER_NAME);"
+    bindings: [createPopperContext, createPopperScope]
+  - match: "var [PopperProvider, usePopperContext] = createPopperContext(POPPER_NAME);"
+    bindings: [PopperProvider, usePopperContext]
+  - match: |
+      var Popper = (e) => {
+        const { __scopePopper, children } = e,
+          [anchor, setAnchor] = reactExports.useState(null);
+        return jsxRuntimeExports.jsx(PopperProvider, {
+          scope: __scopePopper,
+          anchor,
+          onAnchorChange: setAnchor,
+          children,
+        });
+      };
+    bindings: [Popper]
+  - match: |
+      var DECLARATORS = null,
+        Popper = (e) => {
+          const { __scopePopper, children } = e,
+            [anchor, setAnchor] = reactExports.useState(null);
+          return jsxRuntimeExports.jsx(PopperProvider, {
+            scope: __scopePopper,
+            anchor,
+            onAnchorChange: setAnchor,
+            children,
+          });
+        };
+      Popper.displayName = POPPER_NAME;
+    claim_statement: true
+  - match: 'var ANCHOR_NAME = "PopperAnchor";'
+    bindings: [ANCHOR_NAME]
+  - match: |
+      var PopperAnchor = reactExports.forwardRef((props, forwardedRef) => {
+        const { ANYTHING, virtualRef, ANYTHING } = props,
+          DECLARATORS = null;
+        STMT_LIST;
+      });
+    bindings: [PopperAnchor]
+  - match: |
+      var DECLARATORS = null,
+        PopperAnchor = reactExports.forwardRef((props, forwardedRef) => {
+          const { ANYTHING, virtualRef, ANYTHING } = props,
+            DECLARATORS_2 = null;
+          STMT_LIST;
+        });
+      PopperAnchor.displayName = ANCHOR_NAME;
+    claim_statement: true
+  - match: 'var CONTENT_NAME$reactPopper = "PopperContent";'
+    bindings: [CONTENT_NAME$reactPopper]
+  - match: "var [PopperContentProvider, useContentContext] = createPopperContext(CONTENT_NAME$reactPopper);"
+    bindings: [PopperContentProvider, useContentContext]
+  - match: |
+      var PopperContent = reactExports.forwardRef((props, forwardedRef) => {
+        STMT_LIST;
+        const DECLARATORS = null,
+          detectOverflowOptions = { ANYTHING, boundary: boundary.filter(isNotNull), ANYTHING },
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      });
+    bindings: [PopperContent, isNotNull]
+  - match: |
+      var DECLARATORS = null,
+        PopperContent = AST_CONTAINS_STRING("partial");
+      PopperContent.displayName = CONTENT_NAME$reactPopper;
+    claim_statement: true
+  - match: 'var ARROW_NAME = "PopperArrow";'
+    bindings: [ARROW_NAME]
+  - match: 'var OPPOSITE_SIDE = { top: "bottom", right: "left", bottom: "top", left: "right" };'
+    bindings: [OPPOSITE_SIDE]
+  - match: 'var PopperArrow = AST_CONTAINS_STRING("0 0");'
+    bindings: [PopperArrow]
+  - match: |
+      var DECLARATORS = null,
+        PopperArrow = AST_CONTAINS_STRING("0 0");
+      PopperArrow.displayName = ARROW_NAME;
+    claim_statement: true
+  - match: 'var transformOrigin = AST_CONTAINS_STRING("transformOrigin");'
+    bindings: [transformOrigin]
+  - match: |
+      function getSideAndAlignFromPlacement(placement) {
+        const [side, align = "center"] = placement.split("-");
+        return [side, align];
+      }
+    bindings: [getSideAndAlignFromPlacement]
+  - match: "var Root2$reactPopper = Popper;"
+    bindings: [Root2$reactPopper]
+  - match: "var Anchor = PopperAnchor;"
+    bindings: [Anchor]
+  - match: "var Content$reactPopper = PopperContent;"
+    bindings: [Content$reactPopper]
+  - match: "var Arrow$reactPopper = PopperArrow;"
+    bindings: [Arrow$reactPopper]

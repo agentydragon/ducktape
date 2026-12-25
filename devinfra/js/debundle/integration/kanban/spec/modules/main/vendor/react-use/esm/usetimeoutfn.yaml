@@ -1,0 +1,14 @@
+imports:
+  - { module: vendor/react/index.es-import }
+source_matches:
+  - match: |
+      function useTimeoutFn(fn, ms) {
+        STMT_LIST;
+        var DECLARATORS = null,
+          timeout = reactExports.useRef(),
+          DECLARATORS_2 = null,
+          isReady = reactExports.useCallback(ARGS),
+          DECLARATORS_3 = null;
+        return (reactExports.useEffect(ARGS), SEQ_EXPRS);
+      }
+    bindings: [useTimeoutFn]

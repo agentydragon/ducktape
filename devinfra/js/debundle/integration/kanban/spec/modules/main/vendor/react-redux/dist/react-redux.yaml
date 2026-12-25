@@ -1,0 +1,330 @@
+imports:
+  - { module: vendor/react/index.es-import }
+source_matches:
+  - match: 'var IS_REACT_19 = reactExports.version.startsWith("19");'
+    bindings: [IS_REACT_19]
+  - match: 'var REACT_ELEMENT_TYPE = Symbol.for(IS_REACT_19 ? "react.transitional.element" : "react.element");'
+    bindings: [REACT_ELEMENT_TYPE]
+  - match: 'var REACT_PORTAL_TYPE = Symbol.for("react.portal");'
+    bindings: [REACT_PORTAL_TYPE]
+  - match: 'var REACT_FRAGMENT_TYPE = Symbol.for("react.fragment");'
+    bindings: [REACT_FRAGMENT_TYPE]
+  - match: 'var REACT_STRICT_MODE_TYPE = Symbol.for("react.strict_mode");'
+    bindings: [REACT_STRICT_MODE_TYPE]
+  - match: 'var REACT_PROFILER_TYPE = Symbol.for("react.profiler");'
+    bindings: [REACT_PROFILER_TYPE]
+  - match: 'var REACT_CONSUMER_TYPE = Symbol.for("react.consumer");'
+    bindings: [REACT_CONSUMER_TYPE]
+  - match: 'var REACT_CONTEXT_TYPE = Symbol.for("react.context");'
+    bindings: [REACT_CONTEXT_TYPE]
+  - match: 'var REACT_FORWARD_REF_TYPE = Symbol.for("react.forward_ref");'
+    bindings: [REACT_FORWARD_REF_TYPE]
+  - match: 'var REACT_SUSPENSE_TYPE = Symbol.for("react.suspense");'
+    bindings: [REACT_SUSPENSE_TYPE]
+  - match: 'var REACT_SUSPENSE_LIST_TYPE = Symbol.for("react.suspense_list");'
+    bindings: [REACT_SUSPENSE_LIST_TYPE]
+  - match: 'var REACT_MEMO_TYPE = Symbol.for("react.memo");'
+    bindings: [REACT_MEMO_TYPE]
+  - match: 'var REACT_LAZY_TYPE = Symbol.for("react.lazy");'
+    bindings: [REACT_LAZY_TYPE]
+  - match: "var ForwardRef = REACT_FORWARD_REF_TYPE;"
+    bindings: [ForwardRef]
+  - match: "var Memo = REACT_MEMO_TYPE;"
+    bindings: [Memo]
+  - match: |
+      function typeOf$reactRedux(object) {
+        if (AST_CONTAINS_STRING("object")) STMT;
+      }
+    bindings: [typeOf$reactRedux]
+  - match: |
+      function isMemo(object) {
+        return typeOf$reactRedux(object) === REACT_MEMO_TYPE;
+      }
+    bindings: [isMemo]
+  - match: |
+      function pureFinalPropsSelectorFactory(
+        mapStateToProps,
+        mapDispatchToProps,
+        mergeProps,
+        dispatch,
+        { areStatesEqual, ANYTHING },
+      ) {
+        STMT_LIST;
+      }
+    bindings: [pureFinalPropsSelectorFactory]
+  - match: |
+      function finalPropsSelectorFactory(dispatch, { ANYTHING, initMergeProps, ANYTHING }) {
+        STMT_LIST;
+      }
+    bindings: [finalPropsSelectorFactory]
+  - match: |
+      function bindActionCreators$reactRedux(actionCreators, dispatch) {
+        const boundActionCreators = {};
+        for (const key in actionCreators) {
+          const actionCreator = actionCreators[key];
+          typeof actionCreator == "function" &&
+            (boundActionCreators[key] = (...args) => dispatch(actionCreator(...args)));
+        }
+        return boundActionCreators;
+      }
+    bindings: [bindActionCreators$reactRedux]
+  - match: |
+      function wrapMapToPropsConstant(getConstant) {
+        return function (dispatch) {
+          STMT_LIST;
+          return ((constantSelector.dependsOnOwnProps = EXPR), SEQ_EXPRS);
+        };
+      }
+    bindings: [wrapMapToPropsConstant]
+  - match: |
+      function getDependsOnOwnProps(mapToProps) {
+        return mapToProps.dependsOnOwnProps ? !!mapToProps.dependsOnOwnProps : mapToProps.length !== 1;
+      }
+    bindings: [getDependsOnOwnProps]
+  - match: |
+      function wrapMapToPropsFunc(mapToProps, methodName) {
+        return function (dispatch, ANYTHING) {
+          STMT_LIST;
+          return (SEQ_EXPRS, (proxy.mapToProps = EXPR), SEQ_EXPRS);
+        };
+      }
+    bindings: [wrapMapToPropsFunc]
+  - match: |
+      function createInvalidArgFactory(arg, name) {
+        return (dispatch, options) => {
+          throw new Error(
+            `Invalid value of type ${EXPR} for ${name} argument when connecting component ${options.wrappedComponentName}.`,
+          );
+        };
+      }
+    bindings: [createInvalidArgFactory]
+  - match: |
+      function mapDispatchToPropsFactory(mapDispatchToProps) {
+        return AST_CONTAINS_STRING("mapDispatchToProps");
+      }
+    bindings: [mapDispatchToPropsFactory]
+  - match: |
+      function mapStateToPropsFactory(mapStateToProps) {
+        return mapStateToProps
+          ? typeof mapStateToProps == "function"
+            ? wrapMapToPropsFunc(mapStateToProps)
+            : createInvalidArgFactory(mapStateToProps, "mapStateToProps")
+          : wrapMapToPropsConstant(() => ({}));
+      }
+    bindings: [mapStateToPropsFactory]
+  - match: |
+      function wrapMergePropsFunc(mergeProps) {
+        return function (dispatch, { ANYTHING, areMergedPropsEqual }) {
+          STMT_LIST;
+        };
+      }
+    bindings: [wrapMergePropsFunc]
+  - match: |
+      function mergePropsFactory(mergeProps) {
+        return mergeProps
+          ? typeof mergeProps == "function"
+            ? wrapMergePropsFunc(mergeProps)
+            : createInvalidArgFactory(mergeProps, "mergeProps")
+          : () => defaultMergeProps;
+      }
+    bindings: [mergePropsFactory, defaultMergeProps]
+  - match: |
+      function createListenerCollection() {
+        STMT_LIST;
+        return {
+          ANYTHING,
+          notify() {
+            defaultNoopBatch(ARGS);
+          },
+          ANYTHING,
+        };
+      }
+    bindings: [createListenerCollection, defaultNoopBatch]
+  - match: "var nullListeners = { notify() {}, get: () => [] };"
+    bindings: [nullListeners]
+  - match: |
+      function createSubscription(store, parentSub) {
+        STMT_LIST;
+        const subscription = { addNestedSub, ANYTHING };
+        STMT_LIST;
+      }
+    bindings: [createSubscription]
+  - match: |
+      var canUseDOM = () =>
+        typeof window < "u" && typeof window.document < "u" && typeof window.document.createElement < "u";
+    bindings: [canUseDOM]
+  - match: "var isDOM = canUseDOM();"
+    bindings: [isDOM]
+  - match: 'var isRunningInReactNative = () => typeof navigator < "u" && navigator.product === "ReactNative";'
+    bindings: [isRunningInReactNative]
+  - match: "var isReactNative = isRunningInReactNative();"
+    bindings: [isReactNative]
+  - match: |
+      var getUseIsomorphicLayoutEffect = () =>
+        isDOM || isReactNative ? reactExports.useLayoutEffect : reactExports.useEffect;
+    bindings: [getUseIsomorphicLayoutEffect]
+  - match: "var useIsomorphicLayoutEffect$reactRedux = getUseIsomorphicLayoutEffect();"
+    bindings: [useIsomorphicLayoutEffect$reactRedux]
+  - match: |
+      function shallowEqual(objA, objB) {
+        if (is(objA, objB)) STMT;
+        if (EXPR || EXPR != "object" || EXPR) STMT;
+        STMT_LIST;
+      }
+    bindings: [shallowEqual, is]
+  - match: "var REACT_STATICS = { ANYTHING, mixins: EXPR, ANYTHING };"
+    bindings: [REACT_STATICS]
+  - match: |
+      var KNOWN_STATICS = {
+        name: true,
+        length: true,
+        prototype: true,
+        caller: true,
+        callee: true,
+        arguments: true,
+        arity: true,
+      };
+    bindings: [KNOWN_STATICS]
+  - match: |
+      var FORWARD_REF_STATICS = {
+        $$typeof: true,
+        render: true,
+        defaultProps: true,
+        displayName: true,
+        propTypes: true,
+      };
+    bindings: [FORWARD_REF_STATICS]
+  - match: |
+      var MEMO_STATICS = {
+        $$typeof: true,
+        compare: true,
+        defaultProps: true,
+        displayName: true,
+        propTypes: true,
+        type: true,
+      };
+    bindings: [MEMO_STATICS]
+  - match: "var TYPE_STATICS = { [ForwardRef]: FORWARD_REF_STATICS, [Memo]: MEMO_STATICS };"
+    bindings: [TYPE_STATICS]
+  - match: |
+      function getStatics(component) {
+        return isMemo(component) ? MEMO_STATICS : TYPE_STATICS[component.$$typeof] || REACT_STATICS;
+      }
+    bindings: [getStatics]
+  - match: "var getOwnPropertySymbols = Object.getOwnPropertySymbols;"
+    bindings: [getOwnPropertySymbols]
+  - match: |
+      function hoistNonReactStatics(targetComponent, sourceComponent) {
+        if (EXPR != "string") {
+          if (objectPrototype) {
+            const inheritedComponent = getPrototypeOf(sourceComponent);
+            STMT_LIST;
+          }
+          let keys = getOwnPropertyNames(sourceComponent);
+          getOwnPropertySymbols && (keys = keys.concat(ARGS));
+          STMT_LIST;
+          for (let i = EXPR; EXPR; EXPR) {
+            STMT_LIST;
+            if (EXPR) {
+              const descriptor = getOwnPropertyDescriptor(sourceComponent, key);
+              try {
+                defineProperty(targetComponent, key, descriptor);
+              } catch {}
+            }
+          }
+        }
+        STMT_LIST;
+      }
+    bindings:
+      [
+        hoistNonReactStatics,
+        defineProperty,
+        getOwnPropertyNames,
+        getOwnPropertyDescriptor,
+        getPrototypeOf,
+        objectPrototype,
+      ]
+  - match: 'var ContextKey = Symbol.for("react-redux-context");'
+    bindings: [ContextKey]
+  - match: |
+      function getContext() {
+        STMT_LIST;
+        const contextMap = gT$reactRedux[ContextKey] ?? EXPR;
+        let realContext = contextMap.get(reactExports.createContext);
+        STMT_LIST;
+      }
+    bindings: [getContext, gT$reactRedux]
+  - match: "var ReactReduxContext = getContext();"
+    bindings: [ReactReduxContext]
+  - match: |
+      function useIsomorphicLayoutEffectWithArgs(effectFunc, effectArgs, dependencies) {
+        useIsomorphicLayoutEffect$reactRedux(() => effectFunc(...effectArgs), dependencies);
+      }
+    bindings: [useIsomorphicLayoutEffectWithArgs]
+  - match: |
+      function captureWrapperProps(
+        lastWrapperProps,
+        lastChildProps,
+        renderIsScheduled,
+        wrapperProps,
+        childPropsFromStoreUpdate,
+        notifyNestedSubs,
+      ) {
+        ((lastWrapperProps.current = wrapperProps),
+          (renderIsScheduled.current = false),
+          childPropsFromStoreUpdate.current &&
+            ((childPropsFromStoreUpdate.current = null), notifyNestedSubs()));
+      }
+    bindings: [captureWrapperProps]
+  - match: |
+      function subscribeUpdates(
+        shouldHandleStateChanges,
+        store,
+        subscription,
+        childPropsSelector,
+        lastWrapperProps,
+        lastChildProps,
+        renderIsScheduled,
+        isMounted,
+        childPropsFromStoreUpdate,
+        notifyNestedSubs,
+        additionalSubscribeListener,
+      ) {
+        STMT_LIST;
+        return (SEQ_EXPRS, subscription.trySubscribe(), SEQ_EXPRS);
+      }
+    bindings: [subscribeUpdates]
+  - match: |
+      function connect(
+        mapStateToProps,
+        mapDispatchToProps,
+        mergeProps,
+        { ANYTHING, areStatesEqual = strictEqual, ANYTHING } = EXPR,
+      ) {
+        STMT_LIST;
+        return (w) => {
+          STMT_LIST;
+          function ConnectFunction(props) {
+            const DECLARATORS = null,
+              [subscription, notifyNestedSubs] = reactExports.useMemo(() => {
+                if (EXPR) return NO_SUBSCRIPTION_ARRAY;
+                STMT_LIST;
+              }, ARGS),
+              DECLARATORS_2 = null;
+            STMT_LIST;
+          }
+          STMT_LIST;
+        };
+      }
+    bindings: [connect, NO_SUBSCRIPTION_ARRAY, strictEqual]
+  - match: "var connect_default = connect;"
+    bindings: [connect_default]
+  - match: |
+      function Provider$reactRedux(providerProps) {
+        const { ANYTHING, serverState, ANYTHING } = providerProps,
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [Provider$reactRedux]
+  - match: "var Provider_default = Provider$reactRedux;"
+    bindings: [Provider_default]

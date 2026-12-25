@@ -1,0 +1,7 @@
+imports: []
+source_matches:
+  - match: |
+      function isGenerator(type) {
+        return typeof type == "function" && "applyToOptions" in type;
+      }
+    bindings: [isGenerator]

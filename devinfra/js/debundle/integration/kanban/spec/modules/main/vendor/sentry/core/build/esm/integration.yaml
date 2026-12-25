@@ -1,0 +1,50 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/debug-build }
+  - { module: vendor/sentry/core/build/esm/utils/debug-logger }
+source_matches:
+  - match: |
+      function filterDuplicates(integrations) {
+        STMT_LIST;
+        return (
+          integrations.forEach((n) => {
+            STMT_LIST;
+            (EXPR && n.isDefaultInstance) || EXPR;
+          }),
+          SEQ_EXPRS
+        );
+      }
+    bindings: [filterDuplicates]
+  - match: |
+      function getIntegrationsToSetup(options) {
+        const DECLARATORS = null,
+          userIntegrations = options.integrations;
+        STMT_LIST;
+      }
+    bindings: [getIntegrationsToSetup]
+  - match: |
+      function setupIntegrations(client, integrations) {
+        const integrationIndex = {};
+        return (
+          integrations.forEach((r) => {
+            r && setupIntegration(client, r, integrationIndex);
+          }),
+          integrationIndex
+        );
+      }
+    bindings: [setupIntegrations]
+  - match: |
+      function afterSetupIntegrations(client, integrations) {
+        for (const integration of integrations)
+          (integration == null ? void 0 : integration.afterAllSetup) && integration.afterAllSetup(client);
+      }
+    bindings: [afterSetupIntegrations]
+  - match: |
+      function setupIntegration(client, integration, integrationIndex) {
+        STMT_LIST;
+        if ((SEQ_EXPRS, EXPR && (SEQ_EXPRS, installedIntegrations.push(ARGS)), SEQ_EXPRS)) {
+          STMT_LIST;
+          client.on("preprocessEvent", ARGS);
+        }
+        STMT_LIST;
+      }
+    bindings: [setupIntegration, installedIntegrations]

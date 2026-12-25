@@ -1,0 +1,12 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/animation/generators/spring }
+  - { module: vendor/motion-dom/dist/es/animation/generators/inertia }
+  - { module: vendor/motion-dom/dist/es/animation/generators/keyframes }
+source_matches:
+  - match: "const transitionTypeMap = { decay: inertia, inertia, tween: keyframes, keyframes, spring };"
+    bindings: [transitionTypeMap]
+  - match: |
+      function replaceTransitionType(transition) {
+        typeof transition.type == "string" && (transition.type = transitionTypeMap[transition.type]);
+      }
+    bindings: [replaceTransitionType]

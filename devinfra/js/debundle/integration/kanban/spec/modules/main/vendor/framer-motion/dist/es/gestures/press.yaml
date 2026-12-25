@@ -1,0 +1,22 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/frameloop/frame }
+  - { module: vendor/motion-dom/dist/es/gestures/press/index }
+  - { module: vendor/motion-dom/dist/es/render/feature }
+  - { module: vendor/framer-motion/dist/es/events/event-info }
+source_matches:
+  - match: |
+      function handlePressEvent(node, event, lifecycle) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("whileTap");
+        STMT_LIST;
+      }
+    bindings: [handlePressEvent]
+  - match: |
+      class PressGesture extends Feature {
+        mount() {
+          STMT_LIST;
+          AST_CONTAINS_STRING("Cancel");
+        }
+        unmount() {}
+      }
+    bindings: [PressGesture]

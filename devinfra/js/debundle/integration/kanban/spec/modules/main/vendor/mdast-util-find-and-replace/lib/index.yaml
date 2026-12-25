@@ -1,0 +1,33 @@
+imports:
+  - { module: vendor/unist-util-is/lib/index }
+  - { module: vendor/unist-util-visit-parents/lib/index }
+  - { module: vendor/escape-string-regexp/index }
+source_matches:
+  - match: |
+      function findAndReplace(tree, list, options) {
+        const ignored = convert(EXPR.ignore || EXPR),
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [findAndReplace]
+  - match: |
+      function toPairs(tupleOrList) {
+        STMT_LIST;
+        if (EXPR) throw new TypeError("Expected find and replace tuple or list of tuples");
+        STMT_LIST;
+      }
+    bindings: [toPairs]
+  - match: |
+      function toExpression(find) {
+        return typeof find == "string" ? new RegExp(escapeStringRegexp(find), "g") : find;
+      }
+    bindings: [toExpression]
+  - match: |
+      function toFunction(replace) {
+        return typeof replace == "function"
+          ? replace
+          : function () {
+              return replace;
+            };
+      }
+    bindings: [toFunction]

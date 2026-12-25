@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function checkQuote(state) {
+        const marker = state.options.quote || EXPR;
+        STMT_LIST;
+      }
+    bindings: [checkQuote]

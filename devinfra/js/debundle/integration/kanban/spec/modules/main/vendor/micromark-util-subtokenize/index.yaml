@@ -1,0 +1,22 @@
+imports:
+  - { module: vendor/micromark-util-chunked/index }
+  - { module: vendor/micromark-util-subtokenize/lib/splice-buffer }
+source_matches:
+  - match: |
+      function subtokenize(eventsArray) {
+        STMT_LIST;
+        for (; EXPR;) {
+          STMT_LIST;
+          if (AST_CONTAINS_STRING("chunkFlow")) STMT;
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [subtokenize]
+  - match: |
+      function subcontent(events, eventIndex) {
+        STMT_LIST;
+        let tokenizer = token._tokenizer;
+        STMT_LIST;
+      }
+    bindings: [subcontent]

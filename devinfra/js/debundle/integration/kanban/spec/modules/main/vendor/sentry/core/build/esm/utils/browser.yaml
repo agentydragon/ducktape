@@ -1,0 +1,39 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/worldwide }
+  - { module: vendor/sentry/core/build/esm/utils/is }
+source_matches:
+  - match: |
+      function htmlTreeAsString(elem, ANYTHING) {
+        if (EXPR) return "<unknown>";
+        try {
+          STMT_LIST;
+          const DECLARATORS = null,
+            maxStringLength = EXPR || DEFAULT_MAX_STRING_LENGTH;
+          STMT_LIST;
+        } catch {
+          STMT_LIST;
+        }
+      }
+    bindings: [htmlTreeAsString, DEFAULT_MAX_STRING_LENGTH]
+  - match: |
+      function _htmlElementAsString(el, keyAttrs) {
+        STMT_LIST;
+        for (const k of [EXPR, EXPR, EXPR, "title", EXPR]) STMT;
+        STMT_LIST;
+      }
+    bindings: [_htmlElementAsString]
+  - match: |
+      function getLocationHref() {
+        try {
+          return WINDOW.document.location.href;
+        } catch {
+          STMT_LIST;
+        }
+      }
+    bindings: [getLocationHref, WINDOW]
+  - match: |
+      function getComponentName(elem) {
+        if (!WINDOW.HTMLElement) STMT;
+        STMT_LIST;
+      }
+    bindings: [getComponentName]

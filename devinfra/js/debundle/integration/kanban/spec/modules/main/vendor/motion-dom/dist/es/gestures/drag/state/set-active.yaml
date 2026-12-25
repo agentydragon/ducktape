@@ -1,0 +1,8 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/gestures/drag/state/is-active }
+source_matches:
+  - match: |
+      function setDragLock(axis) {
+        return EXPR ? EXPR : isDragging.x || isDragging.y ? EXPR : EXPR;
+      }
+    bindings: [setDragLock]

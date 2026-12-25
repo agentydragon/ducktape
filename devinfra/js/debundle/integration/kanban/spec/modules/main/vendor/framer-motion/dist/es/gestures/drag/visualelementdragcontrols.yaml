@@ -1,0 +1,59 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/frameloop/frame }
+  - { module: vendor/motion-dom/dist/es/value/types/numbers/units }
+  - { module: vendor/motion-dom/dist/es/utils/mix/number }
+  - { module: vendor/motion-dom/dist/es/animation/interfaces/motion-value }
+  - { module: vendor/motion-dom/dist/es/value/will-change/add-will-change }
+  - { module: vendor/motion-dom/dist/es/gestures/drag/state/set-active }
+  - { module: vendor/motion-dom/dist/es/gestures/press/utils/is-keyboard-accessible }
+  - { module: vendor/motion-dom/dist/es/resize/index }
+  - { module: vendor/motion-dom/dist/es/projection/geometry/models }
+  - { module: vendor/motion-dom/dist/es/projection/geometry/conversion }
+  - { module: vendor/motion-dom/dist/es/projection/utils/measure }
+  - { module: vendor/motion-dom/dist/es/projection/geometry/delta-calc }
+  - { module: vendor/motion-dom/dist/es/projection/utils/each-axis }
+  - { module: vendor/motion-dom/dist/es/events/add-dom-event }
+  - { module: vendor/framer-motion/dist/es/utils/is-ref-object }
+  - { module: vendor/framer-motion/dist/es/events/event-info }
+  - { module: vendor/framer-motion/dist/es/events/add-pointer-event }
+  - { module: vendor/framer-motion/dist/es/utils/get-context-window }
+  - { module: vendor/framer-motion/dist/es/gestures/pan/pansession }
+  - { module: vendor/framer-motion/dist/es/gestures/drag/utils/constraints }
+source_matches:
+  - match: |
+      class VisualElementDragControls {
+        ANYTHING;
+        updateAxis(axis, _point, offset) {
+          STMT_LIST;
+          if (EXPR || !shouldDrag(ARGS)) STMT;
+          STMT_LIST;
+        }
+        ANYTHING;
+        addListeners() {
+          STMT_LIST;
+          elementDragControls.set(ARGS);
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [VisualElementDragControls, elementDragControls, shouldDrag]
+  - match: |
+      function startResizeObservers(element, constraintsElement, onResize) {
+        const stopElement = resize(element, skipFirstCall(onResize)),
+          stopContainer = resize(constraintsElement, skipFirstCall(onResize));
+        return () => {
+          (stopElement(), stopContainer());
+        };
+      }
+    bindings: [startResizeObservers, skipFirstCall]
+  - match: |
+      function getCurrentDirection(offset, lockThreshold = 10) {
+        let direction = null;
+        return (
+          Math.abs(offset.y) > lockThreshold
+            ? (direction = "y")
+            : Math.abs(offset.x) > lockThreshold && (direction = "x"),
+          direction
+        );
+      }
+    bindings: [getCurrentDirection]

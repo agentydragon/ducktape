@@ -1,0 +1,7 @@
+imports:
+  - { module: vendor/property-information/lib/util/types }
+  - { module: vendor/property-information/lib/util/create }
+  - { module: vendor/property-information/lib/util/case-insensitive-transform }
+source_matches:
+  - match: 'const html = AST_CONTAINS_STRING("accept-charset");'
+    bindings: [html]

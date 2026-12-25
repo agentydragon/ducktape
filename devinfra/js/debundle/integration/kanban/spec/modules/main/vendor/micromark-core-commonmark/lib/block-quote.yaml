@@ -1,0 +1,33 @@
+imports:
+  - { module: vendor/micromark-util-character/index }
+  - { module: vendor/micromark-factory-space/index }
+source_matches:
+  - match: |
+      const blockQuote = {
+        continuation: { tokenize: tokenizeBlockQuoteContinuation },
+        exit,
+        name: "blockQuote",
+        tokenize: tokenizeBlockQuoteStart,
+      };
+    bindings: [blockQuote]
+  - match: |
+      function tokenizeBlockQuoteStart(effects, ok, nok) {
+        STMT_LIST;
+        function after(code) {
+          return AST_CONTAINS_STRING("blockQuotePrefixWhitespace");
+        }
+      }
+    bindings: [tokenizeBlockQuoteStart]
+  - match: |
+      function tokenizeBlockQuoteContinuation(effects, ok, nok) {
+        STMT_LIST;
+        function contBefore(code) {
+          return effects.attempt(blockQuote, ok, nok)(code);
+        }
+      }
+    bindings: [tokenizeBlockQuoteContinuation]
+  - match: |
+      function exit(effects) {
+        effects.exit("blockQuote");
+      }
+    bindings: [exit]

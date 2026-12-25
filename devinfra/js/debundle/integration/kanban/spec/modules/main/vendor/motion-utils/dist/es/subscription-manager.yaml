@@ -1,0 +1,12 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/array }
+source_matches:
+  - match: |
+      class SubscriptionManager {
+        ANYTHING;
+        getSize() {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [SubscriptionManager]

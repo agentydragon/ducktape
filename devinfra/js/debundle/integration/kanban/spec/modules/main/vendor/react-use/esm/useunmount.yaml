@@ -1,0 +1,15 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/react-use/esm/useeffectonce }
+source_matches:
+  - match: |
+      var useUnmount$useunmount = function (fn) {
+        var fnRef = reactExports.useRef(fn);
+        ((fnRef.current = fn),
+          useEffectOnce(function () {
+            return function () {
+              return fnRef.current();
+            };
+          }));
+      };
+    bindings: [useUnmount$useunmount]

@@ -1,0 +1,15 @@
+imports: []
+source_matches:
+  - match: 'const DEFAULT_POSTHOG_HOST = "https://data.cline.bot";'
+    bindings: [DEFAULT_POSTHOG_HOST]
+  - match: 'const posthogApiKey = getTrimmedEnvValue(STR_LITERAL_MATCHING_RE("^phc_"));'
+    bindings: [posthogApiKey, getTrimmedEnvValue]
+  - match: 'const posthogHost = getTrimmedEnvValue("") ?? DEFAULT_POSTHOG_HOST;'
+    bindings: [posthogHost]
+  - match: 'const posthogOptions = AST_CONTAINS_STRING("2026-01-30");'
+    bindings: [posthogOptions]
+  - match: |
+      function isTelemetryEnabled() {
+        return !!posthogApiKey;
+      }
+    bindings: [isTelemetryEnabled]

@@ -1,0 +1,2113 @@
+imports: []
+source_matches:
+  - match: 'var i$posthogJs = typeof globalThis < "u" ? globalThis : t$posthogJs;'
+    bindings: [i$posthogJs, t$posthogJs]
+  - match: |
+      (typeof self > "u" && (i$posthogJs.self = i$posthogJs),
+        typeof File > "u" && (i$posthogJs.File = function () {}));
+    claim_statement: true
+  - match: "var e$posthogJs = Array.prototype;"
+    bindings: [e$posthogJs]
+  - match: "var r$posthogJs = e$posthogJs.forEach;"
+    bindings: [r$posthogJs]
+  - match: "var s$posthogJs = e$posthogJs.indexOf;"
+    bindings: [s$posthogJs]
+  - match: "var n$posthogJs = i$posthogJs == null ? void 0 : i$posthogJs.navigator;"
+    bindings: [n$posthogJs]
+  - match: "var o$posthogJs = i$posthogJs == null ? void 0 : i$posthogJs.document;"
+    bindings: [o$posthogJs]
+  - match: "var a$posthogJs = i$posthogJs == null ? void 0 : i$posthogJs.location;"
+    bindings: [a$posthogJs]
+  - match: "var l$posthogJs = i$posthogJs == null ? void 0 : i$posthogJs.fetch;"
+    bindings: [l$posthogJs]
+  - match: |
+      var u$posthogJs =
+        i$posthogJs != null &&
+        i$posthogJs.XMLHttpRequest &&
+        "withCredentials" in new i$posthogJs.XMLHttpRequest()
+          ? i$posthogJs.XMLHttpRequest
+          : void 0;
+    bindings: [u$posthogJs]
+  - match: "var h$posthogJs = i$posthogJs == null ? void 0 : i$posthogJs.AbortController;"
+    bindings: [h$posthogJs]
+  - match: "var d$posthogJs = n$posthogJs == null ? void 0 : n$posthogJs.userAgent;"
+    bindings: [d$posthogJs]
+  - match: "var v$posthogJs = t$posthogJs ?? {};"
+    bindings: [v$posthogJs]
+  - match: 'var c$posthogJs = { DEBUG: false, LIB_VERSION: "1.357.1" };'
+    bindings: [c$posthogJs]
+  - match: |
+      function f$posthogJs(t, i, e, r, s, n, o) {
+        STMT_LIST;
+        a.done ? EXPR : Promise.resolve(l).then(r, s);
+      }
+    bindings: [f$posthogJs]
+  - match: |
+      function p$posthogJs(t) {
+        return AST_CONTAINS_STRING("throw");
+      }
+    bindings: [p$posthogJs]
+  - match: |
+      function g$posthogJs(t, i) {
+        STMT_LIST;
+        for (var r in t) if (EXPR.hasOwnProperty.call(t, r)) STMT;
+        STMT_LIST;
+      }
+    bindings: [g$posthogJs]
+  - match: |
+      var m$posthogJs = [
+        "$snapshot",
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+      ];
+    bindings: [m$posthogJs]
+  - match: |
+      var b$posthogJs = [
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        "bot/",
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+      ];
+    bindings: [b$posthogJs]
+  - match: |
+      var y$posthogJs = function (t, i) {
+        STMT_LIST;
+        var e = t.toLowerCase();
+        return b$posthogJs.concat(i).some(ARGS);
+      };
+    bindings: [y$posthogJs]
+  - match: |
+      var E$posthogJs = function (t) {
+        return t.replace(/^\$/, "");
+      };
+    bindings: [E$posthogJs]
+  - match: "var P$posthogJs = k$posthogJs.hasOwnProperty;"
+    bindings: [P$posthogJs, k$posthogJs]
+  - match: "var T$posthogJs = k$posthogJs.toString;"
+    bindings: [T$posthogJs]
+  - match: |
+      var C$posthogJs =
+        S$posthogJs ||
+        function (t) {
+          return T$posthogJs.call(t) === "[object Array]";
+        };
+    bindings: [C$posthogJs, S$posthogJs]
+  - match: 'var I$posthogJs = (e) => typeof e == "function";'
+    bindings: [I$posthogJs]
+  - match: "var R$posthogJs = (e) => e === Object(e) && !C$posthogJs(e);"
+    bindings: [R$posthogJs]
+  - match: |
+      var F$posthogJs = (e) => {
+        if (R$posthogJs(e)) {
+          for (var i in e) if (P$posthogJs.call(e, i)) return false;
+          return true;
+        }
+        return false;
+      };
+    bindings: [F$posthogJs]
+  - match: 'var M$posthogJs = (e) => T$posthogJs.call(e) == "[object String]";'
+    bindings: [M$posthogJs]
+  - match: "var A$posthogJs = (e) => M$posthogJs(e) && e.trim().length === 0;"
+    bindings: [A$posthogJs]
+  - match: "var j$posthogJs = (e) => O$posthogJs(e) || D$posthogJs(e);"
+    bindings: [j$posthogJs, O$posthogJs, D$posthogJs]
+  - match: 'var L$posthogJs = (e) => T$posthogJs.call(e) == "[object Number]" && e == e;'
+    bindings: [L$posthogJs]
+  - match: "var N$posthogJs = (e) => L$posthogJs(e) && e > 0;"
+    bindings: [N$posthogJs]
+  - match: 'var U$posthogJs = (e) => T$posthogJs.call(e) === "[object Boolean]";'
+    bindings: [U$posthogJs]
+  - match: "var H$posthogJs = (e) => w$posthogJs(m$posthogJs, e);"
+    bindings: [H$posthogJs, w$posthogJs]
+  - match: |
+      function q$posthogJs(t) {
+        return t === null || typeof t != "object";
+      }
+    bindings: [q$posthogJs]
+  - match: |
+      function B$posthogJs(t, i) {
+        return Object.prototype.toString.call(t) === "[object " + i + "]";
+      }
+    bindings: [B$posthogJs]
+  - match: |
+      function W$posthogJs(t) {
+        return (
+          !O$posthogJs(Event) &&
+          (function (t_, i) {
+            try {
+              return t_ instanceof i;
+            } catch {
+              return false;
+            }
+          })(t, Event)
+        );
+      }
+    bindings: [W$posthogJs]
+  - match: 'var G$posthogJs = [true, "true", 1, "1", "yes"];'
+    bindings: [G$posthogJs]
+  - match: "var V$posthogJs = (e) => w$posthogJs(G$posthogJs, e);"
+    bindings: [V$posthogJs]
+  - match: 'var J$posthogJs = [false, "false", 0, "0", "no"];'
+    bindings: [J$posthogJs]
+  - match: |
+      function K$posthogJs(t, i, e, r, s) {
+        return AST_CONTAINS_STRING("min cannot be greater than max.");
+      }
+    bindings: [K$posthogJs]
+  - match: |
+      class Y$posthogJs {
+        ANYTHING;
+        consumeRateLimit(t) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [Y$posthogJs]
+  - match: 'var X$posthogJs = "Mobile";'
+    bindings: [X$posthogJs]
+  - match: 'var Q$posthogJs = "iOS";'
+    bindings: [Q$posthogJs]
+  - match: 'var Z$posthogJs = "Android";'
+    bindings: [Z$posthogJs]
+  - match: 'var tt$posthogJs = "Tablet";'
+    bindings: [tt$posthogJs]
+  - match: 'var it$posthogJs = Z$posthogJs + " " + tt$posthogJs;'
+    bindings: [it$posthogJs]
+  - match: 'var et$posthogJs = "iPad";'
+    bindings: [et$posthogJs]
+  - match: 'var rt = "Apple";'
+    bindings: [rt]
+  - match: 'var st$posthogJs = rt + " Watch";'
+    bindings: [st$posthogJs]
+  - match: 'var nt$posthogJs = "Safari";'
+    bindings: [nt$posthogJs]
+  - match: 'var ot$posthogJs = "BlackBerry";'
+    bindings: [ot$posthogJs]
+  - match: 'var at$posthogJs = "Samsung";'
+    bindings: [at$posthogJs]
+  - match: 'var lt = at$posthogJs + "Browser";'
+    bindings: [lt]
+  - match: 'var ut = at$posthogJs + " Internet";'
+    bindings: [ut]
+  - match: 'var ht$posthogJs = "Chrome";'
+    bindings: [ht$posthogJs]
+  - match: 'var dt$posthogJs = ht$posthogJs + " OS";'
+    bindings: [dt$posthogJs]
+  - match: 'var vt$posthogJs = ht$posthogJs + " " + Q$posthogJs;'
+    bindings: [vt$posthogJs]
+  - match: 'var ct$posthogJs = "Internet Explorer";'
+    bindings: [ct$posthogJs]
+  - match: 'var ft$posthogJs = ct$posthogJs + " " + X$posthogJs;'
+    bindings: [ft$posthogJs]
+  - match: 'var pt = "Opera";'
+    bindings: [pt]
+  - match: 'var _t$posthogJs = pt + " Mini";'
+    bindings: [_t$posthogJs]
+  - match: 'var gt = "Edge";'
+    bindings: [gt]
+  - match: 'var mt$posthogJs = "Microsoft " + gt;'
+    bindings: [mt$posthogJs]
+  - match: 'var bt = "Firefox";'
+    bindings: [bt]
+  - match: 'var yt$posthogJs = bt + " " + Q$posthogJs;'
+    bindings: [yt$posthogJs]
+  - match: 'var wt$posthogJs = "Nintendo";'
+    bindings: [wt$posthogJs]
+  - match: 'var xt$posthogJs = "PlayStation";'
+    bindings: [xt$posthogJs]
+  - match: 'var $t$posthogJs = "Xbox";'
+    bindings: [$t$posthogJs]
+  - match: 'var Et$posthogJs = Z$posthogJs + " " + X$posthogJs;'
+    bindings: [Et$posthogJs]
+  - match: 'var St = X$posthogJs + " " + nt$posthogJs;'
+    bindings: [St]
+  - match: 'var kt$posthogJs = "Windows";'
+    bindings: [kt$posthogJs]
+  - match: 'var Pt$posthogJs = kt$posthogJs + " Phone";'
+    bindings: [Pt$posthogJs]
+  - match: 'var Tt$posthogJs = "Nokia";'
+    bindings: [Tt$posthogJs]
+  - match: 'var Ct$posthogJs = "Ouya";'
+    bindings: [Ct$posthogJs]
+  - match: 'var It$posthogJs = "Generic";'
+    bindings: [It$posthogJs]
+  - match: 'var Rt$posthogJs = It$posthogJs + " " + X$posthogJs.toLowerCase();'
+    bindings: [Rt$posthogJs]
+  - match: 'var Ft$posthogJs = It$posthogJs + " " + tt$posthogJs.toLowerCase();'
+    bindings: [Ft$posthogJs]
+  - match: 'var Ot$posthogJs = "Konqueror";'
+    bindings: [Ot$posthogJs]
+  - match: 'var Mt$posthogJs = "(\\d+(\\.\\d+)?)";'
+    bindings: [Mt$posthogJs]
+  - match: 'var At$posthogJs = new RegExp("Version/" + Mt$posthogJs);'
+    bindings: [At$posthogJs]
+  - match: 'var Dt$posthogJs = new RegExp($t$posthogJs, "i");'
+    bindings: [Dt$posthogJs]
+  - match: 'var jt$posthogJs = new RegExp(xt$posthogJs + " \\w+", "i");'
+    bindings: [jt$posthogJs]
+  - match: 'var Lt$posthogJs = new RegExp(wt$posthogJs + " \\w+", "i");'
+    bindings: [Lt$posthogJs]
+  - match: 'var Nt$posthogJs = new RegExp(ot$posthogJs + "|PlayBook|BB10", "i");'
+    bindings: [Nt$posthogJs]
+  - match: |
+      var Ut$posthogJs = {
+        "NT3.51": "NT 3.11",
+        "NT4.0": "NT 4.0",
+        "5.0": "2000",
+        5.1: "XP",
+        5.2: "XP",
+        "6.0": "Vista",
+        6.1: "7",
+        6.2: "8",
+        6.3: "8.1",
+        6.4: "10",
+        "10.0": "10",
+      };
+    bindings: [Ut$posthogJs]
+  - match: |
+      var Bt$posthogJs = (t, i) =>
+        (i && w$posthogJs(i, rt)) ||
+        (function (t_) {
+          return (
+            w$posthogJs(t_, nt$posthogJs) &&
+            !w$posthogJs(t_, ht$posthogJs) &&
+            !w$posthogJs(t_, Z$posthogJs)
+          );
+        })(t);
+    bindings: [Bt$posthogJs]
+  - match: 'var Wt$posthogJs = AST_CONTAINS_STRING(" OPR/");'
+    bindings: [Wt$posthogJs]
+  - match: 'var Gt$posthogJs = AST_CONTAINS_STRING("rv:");'
+    bindings: [Gt$posthogJs]
+  - match: |
+      var Vt$posthogJs = function (t, i) {
+        var e = Wt$posthogJs(t, i),
+          r = Gt$posthogJs[e];
+        if (O$posthogJs(r)) return null;
+        for (var s = 0; s < r.length; s++) {
+          var n = r[s],
+            o = t.match(n);
+          if (o) return parseFloat(o[o.length - 2]);
+        }
+        return null;
+      };
+    bindings: [Vt$posthogJs]
+  - match: 'var Jt$posthogJs = AST_CONTAINS_STRING(" (.*?)[);]");'
+    bindings: [Jt$posthogJs]
+  - match: 'var Kt = AST_CONTAINS_STRING("|WPDesktop)");'
+    bindings: [Kt]
+  - match: |
+      function Xt$posthogJs(t) {
+        var i = globalThis._posthogChunkIds;
+        if (i) {
+          STMT_LIST;
+          return (
+            (qt$posthogJs && EXPR === Ht$posthogJs) ||
+              (SEQ_EXPRS,
+              (qt$posthogJs = e.reduce((e_, r) => {
+                zt$posthogJs || EXPR;
+                STMT_LIST;
+              }, ARGS))),
+            SEQ_EXPRS
+          );
+        }
+      }
+    bindings: [Xt$posthogJs, zt$posthogJs, Ht$posthogJs, qt$posthogJs]
+  - match: |
+      class Qt$posthogJs {
+        ANYTHING;
+        modifyFrames(t) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [Qt$posthogJs]
+  - match: |
+      function ti$posthogJs(t, i, e, r, s) {
+        var n = AST_CONTAINS_STRING("<anonymous>");
+        STMT_LIST;
+      }
+    bindings: [ti$posthogJs]
+  - match: 'var ii$posthogJs = AST_CONTAINS_STRING("safari-extension:");'
+    bindings: [ii$posthogJs]
+  - match: 'var ei$posthogJs = /^\s*at (\S+?)(?::(\d+))(?::(\d+))\s*$/i;'
+    bindings: [ei$posthogJs]
+  - match: |
+      var ri$posthogJs =
+        /^\s*at (?:(.+?\)(?: \[.+\])?|.*?) ?\((?:address at )?)?(?:async )?((?:<anonymous>|[-a-z]+:|.*bundle|\/)?.*?)(?::(\d+))?(?::(\d+))?\)?\s*$/i;
+    bindings: [ri$posthogJs]
+  - match: 'var si$posthogJs = /\((\S*)(?::(\d+))(?::(\d+))\)/;'
+    bindings: [si$posthogJs]
+  - match: |
+      var ni$posthogJs = (t, i) => {
+        var e = ei$posthogJs.exec(t);
+        if (e) {
+          var [, r, s, n] = e;
+          return ti$posthogJs(i, r, Zt$posthogJs, +s, +n);
+        }
+        var o = ri$posthogJs.exec(t);
+        if (o) {
+          if (o[2] && o[2].indexOf("eval") === 0) {
+            var a = si$posthogJs.exec(o[2]);
+            a && ((o[2] = a[1]), (o[3] = a[2]), (o[4] = a[3]));
+          }
+          var [l, u] = ii$posthogJs(o[1] || Zt$posthogJs, o[2]);
+          return ti$posthogJs(i, u, l, o[3] ? +o[3] : void 0, o[4] ? +o[4] : void 0);
+        }
+      };
+    bindings: [ni$posthogJs, Zt$posthogJs]
+  - match: |
+      var oi$posthogJs =
+        /^\s*(.*?)(?:\((.*?)\))?(?:^|@)?((?:[-a-z]+)?:\/.*?|\[native code\]|[^@]*(?:bundle|\d+\.js)|\/[\w\-. /=]+)(?::(\d+))?(?::(\d+))?\s*$/i;
+    bindings: [oi$posthogJs]
+  - match: 'var ai$posthogJs = /(\S+) line (\d+)(?: > eval line \d+)* > eval/i;'
+    bindings: [ai$posthogJs]
+  - match: 'var li$posthogJs = AST_CONTAINS_STRING(" > eval");'
+    bindings: [li$posthogJs]
+  - match: 'var ui$posthogJs = /\(error: (.*)\)/;'
+    bindings: [ui$posthogJs]
+  - match: |
+      function di$posthogJs() {
+        return (function (t) {
+          STMT_LIST;
+          return function (i, r) {
+            STMT_LIST;
+            return (function (t_) {
+              STMT_LIST;
+              return (SEQ_EXPRS, i_.slice(ARGS, hi$posthogJs).map(ARGS));
+            })(s);
+          };
+        })("web:javascript", ni$posthogJs, li$posthogJs);
+      }
+    bindings: [di$posthogJs, hi$posthogJs]
+  - match: |
+      class vi {
+        ANYTHING;
+        isDOMError(t) {
+          STMT_LIST;
+        }
+      }
+    bindings: [vi]
+  - match: |
+      class ci$posthogJs {
+        ANYTHING;
+        getMessage(t, i) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [ci$posthogJs]
+  - match: |
+      class fi$posthogJs {
+        ANYTHING;
+        match(t) {
+          return AST_CONTAINS_STRING("ErrorEvent");
+        }
+        ANYTHING;
+      }
+    bindings: [fi$posthogJs]
+  - match: |
+      var pi$posthogJs =
+        /^(?:[Uu]ncaught (?:exception: )?)?(?:((?:Eval|Internal|Range|Reference|Syntax|Type|URI|)Error): )?(.*)$/i;
+    bindings: [pi$posthogJs]
+  - match: |
+      class _i {
+        ANYTHING;
+        getInfos(t) {
+          STMT_LIST;
+        }
+      }
+    bindings: [_i]
+  - match: 'var gi = ["fatal", "error", "warning", "log", "info", "debug"];'
+    bindings: [gi]
+  - match: |
+      function mi(t, i) {
+        STMT_LIST;
+        if (EXPR) return "[object has no keys]";
+        STMT_LIST;
+      }
+    bindings: [mi]
+  - match: |
+      class bi {
+        ANYTHING;
+        isSeverityLevel(t) {
+          STMT_LIST;
+        }
+        getErrorPropertyFromObject(t) {
+          for (var i in t)
+            if (EXPR) {
+              STMT_LIST;
+              if (Yt$posthogJs(e)) STMT;
+            }
+        }
+        ANYTHING;
+      }
+    bindings: [bi, Yt$posthogJs]
+  - match: |
+      class yi {
+        ANYTHING;
+        coerce(t, i) {
+          STMT_LIST;
+          return AST_CONTAINS_STRING(" captured as exception with keys: ");
+        }
+      }
+    bindings: [yi]
+  - match: |
+      class wi {
+        ANYTHING;
+        coerce(t, i) {
+          STMT_LIST;
+          return AST_CONTAINS_STRING("Primitive value captured as exception: ");
+        }
+      }
+    bindings: [wi]
+  - match: |
+      class xi {
+        ANYTHING;
+        getUnhandledRejectionReason(t) {
+          STMT_LIST;
+        }
+      }
+    bindings: [xi]
+  - match: 'var $i$posthogJs = AST_CONTAINS_STRING("__rrweb_original__");'
+    bindings: [$i$posthogJs]
+  - match: 'var Ei$posthogJs = $i$posthogJs("[PostHog.js]");'
+    bindings: [Ei$posthogJs]
+  - match: "var Si = Ei$posthogJs.createLogger;"
+    bindings: [Si]
+  - match: 'var ki = Si("[ExternalScriptsLoader]");'
+    bindings: [ki]
+  - match: |
+      var Pi$posthogJs = AST_CONTAINS_STRING(
+        " was requested but loading of external scripts is disabled.",
+      );
+    bindings: [Pi$posthogJs]
+  - match: 'AST_CONTAINS_STRING("/static/");'
+    claim_statement: true
+  - match: |
+      function Ci$posthogJs(t, i, e) {
+        if (EXPR) {
+          if (EXPR) STMT;
+          else if (AST_CONTAINS_STRING("length")) STMT;
+        }
+      }
+    bindings: [Ci$posthogJs]
+  - match: |
+      function Ii$posthogJs(t, i, e) {
+        if (!j$posthogJs(t)) {
+          if (C$posthogJs(t)) return Ci$posthogJs(t, i, e);
+          if (z$posthogJs(t)) {
+            for (var r of t.entries()) if (i.call(e, r[1], r[0]) === Ti$posthogJs) return;
+          } else
+            for (var s in t) if (P$posthogJs.call(t, s) && i.call(e, t[s], s) === Ti$posthogJs) return;
+        }
+      }
+    bindings: [Ii$posthogJs, z$posthogJs, Ti$posthogJs]
+  - match: |
+      var Ri$posthogJs = function (t) {
+        for (var i = arguments.length, e = new Array(i > 1 ? i - 1 : 0), r = 1; r < i; r++)
+          e[r - 1] = arguments[r];
+        return (
+          Ci$posthogJs(e, function (i_) {
+            for (var e_ in i_) i_[e_] !== void 0 && (t[e_] = i_[e_]);
+          }),
+          t
+        );
+      };
+    bindings: [Ri$posthogJs]
+  - match: |
+      var Fi$posthogJs = function (t) {
+        for (var i = arguments.length, e = new Array(i > 1 ? i - 1 : 0), r = 1; r < i; r++)
+          e[r - 1] = arguments[r];
+        return (
+          Ci$posthogJs(e, function (i_) {
+            Ci$posthogJs(i_, function (i_3) {
+              t.push(i_3);
+            });
+          }),
+          t
+        );
+      };
+    bindings: [Fi$posthogJs]
+  - match: |
+      function Oi$posthogJs(t) {
+        for (var i = Object.keys(t), e = i.length, r = new Array(e); e--;) r[e] = [i[e], t[i[e]]];
+        return r;
+      }
+    bindings: [Oi$posthogJs]
+  - match: |
+      var Ai$posthogJs = function (t) {
+        return function () {
+          try {
+            for (var i = arguments.length, e = new Array(i), r = 0; r < i; r++) e[r] = arguments[r];
+            return t.apply(this, e);
+          } catch (t_) {
+            (Ei$posthogJs.critical(
+              "Implementation error. Please turn on debug mode and open a ticket on https://app.posthog.com/home#panel=support%3Asupport%3A.",
+            ),
+              Ei$posthogJs.critical(t_));
+          }
+        };
+      };
+    bindings: [Ai$posthogJs]
+  - match: |
+      var Di$posthogJs = function (t) {
+        var i = {};
+        return (
+          Ii$posthogJs(t, function (t_, e) {
+            ((M$posthogJs(t_) && t_.length > 0) || L$posthogJs(t_)) && (i[e] = t_);
+          }),
+          i
+        );
+      };
+    bindings: [Di$posthogJs]
+  - match: |
+      function ji$posthogJs(t, i) {
+        return (
+          (e = t),
+          (r = (i_) => (M$posthogJs(i_) && !D$posthogJs(i) ? i_.slice(0, i) : i_)),
+          (s = new Set()),
+          (function t_(i_, e_) {
+            return i_ !== Object(i_)
+              ? r
+                ? r(i_, e_)
+                : i_
+              : s.has(i_)
+                ? void 0
+                : (s.add(i_),
+                  C$posthogJs(i_)
+                    ? ((n = []),
+                      Ci$posthogJs(i_, (u) => {
+                        n.push(t_(u));
+                      }))
+                    : ((n = {}),
+                      Ii$posthogJs(i_, (i_3, e_3) => {
+                        s.has(i_3) || (n[e_3] = t_(i_3, e_3));
+                      })),
+                  n);
+            var n;
+          })(e)
+        );
+        var e, r, s;
+      }
+    bindings: [ji$posthogJs]
+  - match: 'var Li$posthogJs = ["herokuapp.com", "vercel.app", "netlify.app"];'
+    bindings: [Li$posthogJs]
+  - match: |
+      function Ni$posthogJs(t) {
+        var i = EXPR ? EXPR : t.hostname;
+        STMT_LIST;
+      }
+    bindings: [Ni$posthogJs]
+  - match: |
+      function zi$posthogJs(t, i, e, r) {
+        var { capture: s = false, passive: n = true } = r ?? {};
+        t == null ? void 0 : t.addEventListener(i, e, { capture: s, passive: n });
+      }
+    bindings: [zi$posthogJs]
+  - match: |
+      function Hi$posthogJs(t) {
+        return t.name === "ph_toolbar_internal";
+      }
+    bindings: [Hi$posthogJs]
+  - match: 'var qi$posthogJs = "$people_distinct_id";'
+    bindings: [qi$posthogJs]
+  - match: 'var Bi$posthogJs = "__alias";'
+    bindings: [Bi$posthogJs]
+  - match: 'var Wi$posthogJs = "__timers";'
+    bindings: [Wi$posthogJs]
+  - match: 'var Gi$posthogJs = "$autocapture_disabled_server_side";'
+    bindings: [Gi$posthogJs]
+  - match: 'var Vi$posthogJs = "$heatmaps_enabled_server_side";'
+    bindings: [Vi$posthogJs]
+  - match: 'var Ji = "$exception_capture_enabled_server_side";'
+    bindings: [Ji]
+  - match: 'var Ki$posthogJs = "$error_tracking_suppression_rules";'
+    bindings: [Ki$posthogJs]
+  - match: 'var Yi$posthogJs = "$error_tracking_capture_extension_exceptions";'
+    bindings: [Yi$posthogJs]
+  - match: 'var Xi = "$web_vitals_enabled_server_side";'
+    bindings: [Xi]
+  - match: 'var Qi = "$dead_clicks_enabled_server_side";'
+    bindings: [Qi]
+  - match: 'var Zi = "$product_tours_enabled_server_side";'
+    bindings: [Zi]
+  - match: 'var te$posthogJs = "$web_vitals_allowed_metrics";'
+    bindings: [te$posthogJs]
+  - match: 'var ie$posthogJs = "$session_recording_remote_config";'
+    bindings: [ie$posthogJs]
+  - match: 'var ee$posthogJs = "$sesid";'
+    bindings: [ee$posthogJs]
+  - match: 'var re$posthogJs = "$session_is_sampled";'
+    bindings: [re$posthogJs]
+  - match: 'var se$posthogJs = "$enabled_feature_flags";'
+    bindings: [se$posthogJs]
+  - match: 'var ne$posthogJs = "$early_access_features";'
+    bindings: [ne$posthogJs]
+  - match: 'var oe$posthogJs = "$feature_flag_details";'
+    bindings: [oe$posthogJs]
+  - match: 'var ae = "$stored_person_properties";'
+    bindings: [ae]
+  - match: 'var le$posthogJs = "$stored_group_properties";'
+    bindings: [le$posthogJs]
+  - match: 'var ue$posthogJs = "$surveys";'
+    bindings: [ue$posthogJs]
+  - match: 'var he = "$flag_call_reported";'
+    bindings: [he]
+  - match: 'var de$posthogJs = "$feature_flag_errors";'
+    bindings: [de$posthogJs]
+  - match: 'var ve$posthogJs = "$feature_flag_evaluated_at";'
+    bindings: [ve$posthogJs]
+  - match: 'var ce$posthogJs = "$user_state";'
+    bindings: [ce$posthogJs]
+  - match: 'var fe$posthogJs = "$client_session_props";'
+    bindings: [fe$posthogJs]
+  - match: 'var pe = "$capture_rate_limit";'
+    bindings: [pe]
+  - match: 'var _e$posthogJs = "$initial_campaign_params";'
+    bindings: [_e$posthogJs]
+  - match: 'var ge = "$initial_referrer_info";'
+    bindings: [ge]
+  - match: 'var me$posthogJs = "$initial_person_info";'
+    bindings: [me$posthogJs]
+  - match: 'var be$posthogJs = "$epp";'
+    bindings: [be$posthogJs]
+  - match: 'var ye$posthogJs = "__POSTHOG_TOOLBAR__";'
+    bindings: [ye$posthogJs]
+  - match: 'var we$posthogJs = "$posthog_cookieless";'
+    bindings: [we$posthogJs]
+  - match: |
+      var xe$posthogJs = [
+        qi$posthogJs,
+        Bi$posthogJs,
+        "__cmpns",
+        Wi$posthogJs,
+        "$session_recording_enabled_server_side",
+        Vi$posthogJs,
+        ee$posthogJs,
+        se$posthogJs,
+        Ki$posthogJs,
+        ce$posthogJs,
+        ne$posthogJs,
+        oe$posthogJs,
+        le$posthogJs,
+        ae,
+        ue$posthogJs,
+        he,
+        de$posthogJs,
+        ve$posthogJs,
+        fe$posthogJs,
+        pe,
+        _e$posthogJs,
+        ge,
+        be$posthogJs,
+        me$posthogJs,
+      ];
+    bindings: [xe$posthogJs]
+  - match: "(Math.trunc || EXPR, SEQ_EXPRS);"
+    claim_statement: true
+  - match: 'var $e$posthogJs = "0123456789abcdef";'
+    bindings: [$e$posthogJs]
+  - match: |
+      class Ee {
+        ANYTHING;
+        compareTo(t) {
+          STMT_LIST;
+        }
+      }
+    bindings: [Ee]
+  - match: |
+      class Se$posthogJs {
+        ANYTHING;
+        generateOrAbort() {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [Se$posthogJs]
+  - match: 'var Pe$posthogJs = AST_CONTAINS_STRING("no cryptographically strong RNG available");'
+    bindings: [Pe$posthogJs]
+  - match: |
+      t$posthogJs &&
+        !O$posthogJs(t$posthogJs.crypto) &&
+        crypto.getRandomValues &&
+        (Pe$posthogJs = (e) => crypto.getRandomValues(e));
+    claim_statement: true
+  - match: |
+      class Te$posthogJs {
+        ANYTHING;
+        nextUint32() {
+          STMT_LIST;
+        }
+      }
+    bindings: [Te$posthogJs]
+  - match: "var Ce = () => Ie$posthogJs().toString();"
+    bindings: [Ce]
+  - match: "var Ie$posthogJs = () => (ke$posthogJs || (ke$posthogJs = new Se$posthogJs())).generate();"
+    bindings: [Ie$posthogJs, ke$posthogJs]
+  - match: 'var Fe$posthogJs = /[a-z0-9][a-z0-9-]+\.[a-z]{2,}$/i;'
+    bindings: [Fe$posthogJs]
+  - match: |
+      function Oe$posthogJs(t, i) {
+        if (i) {
+          var e = (function (t_, i_) {
+            STMT_LIST;
+            return Re$posthogJs;
+          })(t);
+          STMT_LIST;
+          return AST_CONTAINS_STRING("; domain=.");
+        }
+        STMT_LIST;
+      }
+    bindings: [Oe$posthogJs, Re$posthogJs]
+  - match: 'var Me$posthogJs = AST_CONTAINS_STRING("cookieStore error: ");'
+    bindings: [Me$posthogJs]
+  - match: |
+      var De$posthogJs = {
+        O: function () {
+          if (EXPR) return Ae$posthogJs;
+          STMT_LIST;
+        },
+        M: function (t) {
+          Ei$posthogJs.error("localStorage error: " + t);
+        },
+        ANYTHING,
+      };
+    bindings: [De$posthogJs, Ae$posthogJs]
+  - match: |
+      var je = [
+        "$device_id",
+        "distinct_id",
+        ee$posthogJs,
+        re$posthogJs,
+        be$posthogJs,
+        me$posthogJs,
+        ce$posthogJs,
+      ];
+    bindings: [je]
+  - match: |
+      var Ne$posthogJs = {
+        ANYTHING,
+        A: function (t) {
+          return Le$posthogJs[t] || EXPR;
+        },
+        ANYTHING,
+      };
+    bindings: [Ne$posthogJs, Le$posthogJs]
+  - match: |
+      var ze$posthogJs = {
+        O: function () {
+          STMT_LIST;
+          return Ue$posthogJs;
+        },
+        ANYTHING,
+      };
+    bindings: [ze$posthogJs, Ue$posthogJs]
+  - match: |
+      var He$posthogJs = (function (t) {
+        return (
+          (t[(t.PENDING = -1)] = "PENDING"),
+          (t[(t.DENIED = 0)] = "DENIED"),
+          (t[(t.GRANTED = 1)] = "GRANTED"),
+          t
+        );
+      })({});
+    bindings: [He$posthogJs]
+  - match: |
+      class qe {
+        ANYTHING;
+        optInOut(t) {
+          STMT_LIST;
+        }
+        ANYTHING;
+        U() {
+          return EXPR && !!Ui$posthogJs(ARGS);
+        }
+      }
+    bindings: [qe, Ui$posthogJs]
+  - match: 'var Be$posthogJs = Si("[Dead Clicks]");'
+    bindings: [Be$posthogJs]
+  - match: |
+      var Ge = (e) => {
+        var DECLARATORS = null,
+          r = e.instance.config.capture_dead_clicks;
+        STMT_LIST;
+      };
+    bindings: [Ge]
+  - match: |
+      class Ve$posthogJs {
+        get lazyLoadedDeadClicksAutocapture() {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [Ve$posthogJs]
+  - match: 'var Je$posthogJs = Si("[SegmentIntegration]");'
+    bindings: [Je$posthogJs]
+  - match: |
+      function Ke$posthogJs(t, i) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("No userId set, resetting PostHog");
+      }
+    bindings: [Ke$posthogJs]
+  - match: 'var Ye$posthogJs = "posthog-js";'
+    bindings: [Ye$posthogJs]
+  - match: |
+      function Xe$posthogJs(t, i) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("/person/");
+      }
+    bindings: [Xe$posthogJs]
+  - match: |
+      class Qe$posthogJs {
+        constructor(t, i, e, r, s, n) {
+          (SEQ_EXPRS, (this.setupOnce = EXPR));
+        }
+      }
+    bindings: [Qe$posthogJs]
+  - match: |
+      var Ze$posthogJs = (e) => {
+        var i = o$posthogJs == null ? void 0 : o$posthogJs.createElement("a");
+        return O$posthogJs(i) ? null : ((i.href = e), i);
+      };
+    bindings: [Ze$posthogJs]
+  - match: 'var tr$posthogJs = AST_CONTAINS_STRING("undefined");'
+    bindings: [tr$posthogJs]
+  - match: 'var ir$posthogJs = AST_CONTAINS_STRING("Skipping decoding for malformed query param: ");'
+    bindings: [ir$posthogJs]
+  - match: |
+      var er$posthogJs = function (t, i, e) {
+        STMT_LIST;
+        for (
+          var r = t.split(ARGS),
+            s = EXPR,
+            n = EXPR,
+            o = EXPR,
+            a = EXPR,
+            l = EXPR,
+            u = EXPR,
+            h = EXPR,
+            d = EXPR;
+          EXPR;
+          EXPR
+        ) {
+          STMT_LIST;
+          EXPR && (i.includes(ARGS) ? EXPR : EXPR);
+        }
+        STMT_LIST;
+        return (EXPR && (c += EXPR + h.join(ARGS)), SEQ_EXPRS);
+      };
+    bindings: [er$posthogJs]
+  - match: |
+      var rr$posthogJs = function (t, i) {
+        var e = t.match(new RegExp(i + "=([^&]*)"));
+        return e ? e[1] : null;
+      };
+    bindings: [rr$posthogJs]
+  - match: |
+      var sr$posthogJs =
+        t$posthogJs != null && t$posthogJs.location
+          ? rr$posthogJs(t$posthogJs.location.hash, "__posthog") || rr$posthogJs(location.hash, "state")
+          : null;
+    bindings: [sr$posthogJs]
+  - match: 'var nr$posthogJs = "_postHogToolbarParams";'
+    bindings: [nr$posthogJs]
+  - match: 'var or$posthogJs = Si("[Toolbar]");'
+    bindings: [or$posthogJs]
+  - match: |
+      var ar$posthogJs = (function (t) {
+        return (
+          (t[(t.UNINITIALIZED = 0)] = "UNINITIALIZED"),
+          (t[(t.LOADING = 1)] = "LOADING"),
+          (t[(t.LOADED = 2)] = "LOADED"),
+          t
+        );
+      })(ar$posthogJs || {});
+    bindings: [ar$posthogJs]
+  - match: |
+      class lr$posthogJs {
+        ANYTHING;
+        maybeLoadToolbar(i, e, r) {
+          STMT_LIST;
+          try {
+            STMT_LIST;
+            var DECLARATORS = null,
+              a = n ? Mi$posthogJs(ARGS) || EXPR : EXPR;
+            STMT_LIST;
+          } catch {
+            STMT_LIST;
+          }
+        }
+        ANYTHING;
+        maybeLoadEditor(t, i, e) {
+          STMT_LIST;
+        }
+      }
+    bindings: [lr$posthogJs, Mi$posthogJs]
+  - match: |
+      class ur$posthogJs {
+        ANYTHING;
+        doEvent() {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [ur$posthogJs]
+  - match: |
+      var dr$posthogJs = (function (t) {
+        return ((t.GZipJS = "gzip-js"), (t.Base64 = "base64"), t);
+      })({});
+    bindings: [dr$posthogJs]
+  - match: |
+      var pr$posthogJs = new vr([
+        0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0, 0, 0, 0,
+      ]);
+    bindings: [pr$posthogJs, vr]
+  - match: |
+      var _r$posthogJs = new vr([
+        0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13,
+        0, 0,
+      ]);
+    bindings: [_r$posthogJs]
+  - match: "var gr$posthogJs = new vr([16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]);"
+    bindings: [gr$posthogJs]
+  - match: |
+      var mr$posthogJs = function (t, i) {
+        for (var e = new cr$posthogJs(31), r = 0; r < 31; ++r) e[r] = i += 1 << t[r - 1];
+        var s = new fr$posthogJs(e[30]);
+        for (r = 1; r < 30; ++r) for (var n = e[r]; n < e[r + 1]; ++n) s[n] = ((n - e[r]) << 5) | r;
+        return [e, s];
+      };
+    bindings: [mr$posthogJs, cr$posthogJs, fr$posthogJs]
+  - match: "var br$posthogJs = mr$posthogJs(pr$posthogJs, 2);"
+    bindings: [br$posthogJs]
+  - match: "var yr = br$posthogJs[0];"
+    bindings: [yr]
+  - match: "var wr$posthogJs = br$posthogJs[1];"
+    bindings: [wr$posthogJs]
+  - match: "((yr[28] = 258), (wr$posthogJs[258] = 28));"
+    claim_statement: true
+  - match: |
+      for (
+        var xr = mr$posthogJs(_r$posthogJs, 0)[1], $r = new cr$posthogJs(32768), Er = 0;
+        Er < 32768;
+        ++Er
+      ) {
+        var Sr = ((43690 & Er) >>> 1) | ((21845 & Er) << 1);
+        ((Sr = ((61680 & (Sr = ((52428 & Sr) >>> 2) | ((13107 & Sr) << 2))) >>> 4) | ((3855 & Sr) << 4)),
+          ($r[Er] = (((65280 & Sr) >>> 8) | ((255 & Sr) << 8)) >>> 1));
+      }
+    claim_statement: true
+  - match: |
+      var kr$posthogJs = function (t, i, e) {
+        for (var r = t.length, s = 0, n = new cr$posthogJs(i); s < r; ++s) ++n[t[s] - 1];
+        var o,
+          a = new cr$posthogJs(i);
+        for (s = 0; s < i; ++s) a[s] = (a[s - 1] + n[s - 1]) << 1;
+        for (o = new cr$posthogJs(r), s = 0; s < r; ++s) o[s] = $r[a[t[s] - 1]++] >>> (15 - t[s]);
+        return o;
+      };
+    bindings: [kr$posthogJs]
+  - match: "var Pr$posthogJs = new vr(288);"
+    bindings: [Pr$posthogJs]
+  - match: "for (Er = 0; Er < 144; ++Er) Pr$posthogJs[Er] = 8;"
+    claim_statement: true
+  - match: "for (Er = 144; Er < 256; ++Er) Pr$posthogJs[Er] = 9;"
+    claim_statement: true
+  - match: "for (Er = 256; Er < 280; ++Er) Pr$posthogJs[Er] = 7;"
+    claim_statement: true
+  - match: "for (Er = 280; Er < 288; ++Er) Pr$posthogJs[Er] = 8;"
+    claim_statement: true
+  - match: "var Tr = new vr(32);"
+    bindings: [Tr]
+  - match: "for (Er = 0; Er < 32; ++Er) Tr[Er] = 5;"
+    claim_statement: true
+  - match: "var Cr$posthogJs = kr$posthogJs(Pr$posthogJs, 9);"
+    bindings: [Cr$posthogJs]
+  - match: "var Ir$posthogJs = kr$posthogJs(Tr, 5);"
+    bindings: [Ir$posthogJs]
+  - match: |
+      var Fr$posthogJs = function (t, i, e) {
+        STMT_LIST;
+        return (r.set(t.subarray(i, e)), SEQ_EXPRS);
+      };
+    bindings: [Fr$posthogJs]
+  - match: |
+      var Ar$posthogJs = function (t, i) {
+        STMT_LIST;
+        for (e[EXPR] = { ANYTHING, f: EXPR, l: a, ANYTHING }; EXPR;) STMT;
+        var v = EXPR.s;
+        STMT_LIST;
+      };
+    bindings: [Ar$posthogJs]
+  - match: |
+      var Dr$posthogJs = function (t, i, e) {
+        return t.s == -1
+          ? Math.max(Dr$posthogJs(t.l, i, e + 1), Dr$posthogJs(t.r, i, e + 1))
+          : (i[t.s] = e);
+      };
+    bindings: [Dr$posthogJs]
+  - match: |
+      var jr$posthogJs = function (t) {
+        STMT_LIST;
+        return [e.subarray(ARGS), i];
+      };
+    bindings: [jr$posthogJs]
+  - match: |
+      var Nr$posthogJs = function (t, i, e) {
+        var r = e.length,
+          s = Rr$posthogJs(i + 2);
+        ((t[s] = 255 & r), (t[s + 1] = r >>> 8), (t[s + 2] = 255 ^ t[s]), (t[s + 3] = 255 ^ t[s + 1]));
+        for (var n = 0; n < r; ++n) t[s + n + 4] = e[n];
+        return 8 * (s + 4 + r);
+      };
+    bindings: [Nr$posthogJs, Rr$posthogJs]
+  - match: |
+      var Ur = function (t, i, e, r, s, n, o, a, l, u, h) {
+        (Or$posthogJs(ARGS), SEQ_EXPRS);
+        STMT_LIST;
+        var DECLARATORS = null,
+          A = Lr$posthogJs(s, Pr$posthogJs) + EXPR + o,
+          DECLARATORS_2 = null;
+        if (EXPR) return Nr$posthogJs(i, h, t.subarray(ARGS));
+        STMT_LIST;
+        return (Mr$posthogJs(ARGS), SEQ_EXPRS);
+      };
+    bindings: [Ur, Or$posthogJs, Mr$posthogJs, Lr$posthogJs]
+  - match: |
+      var zr$posthogJs = new fr$posthogJs([
+        65540, 131080, 131088, 131104, 262176, 1048704, 1048832, 2114560, 2117632,
+      ]);
+    bindings: [zr$posthogJs]
+  - match: |
+      var Hr = (function () {
+        for (var t = new fr$posthogJs(256), i = 0; i < 256; ++i) {
+          for (var e = i, r = 9; --r;) e = (1 & e && 3988292384) ^ (e >>> 1);
+          t[i] = e;
+        }
+        return t;
+      })();
+    bindings: [Hr]
+  - match: |
+      var qr$posthogJs = function (t, i, e, r, s) {
+        return EXPR(ARGS, i.mem == EXPR ? EXPR : EXPR, ARGS);
+      };
+    bindings: [qr$posthogJs]
+  - match: |
+      function Wr$posthogJs(t, i) {
+        STMT_LIST;
+        e.p(t);
+        var DECLARATORS = null,
+          n = qr$posthogJs(ARGS, EXPR + ((EXPR.filename && EXPR) || EXPR), ARGS),
+          DECLARATORS_2 = null;
+        return (SEQ_EXPRS, Br$posthogJs(ARGS), SEQ_EXPRS);
+      }
+    bindings: [Wr$posthogJs, Br$posthogJs]
+  - match: |
+      var Gr$posthogJs = function (t) {
+        STMT_LIST;
+        for (SEQ_EXPRS, r = (t = EXPR(/\r/g, ARGS)).length, SEQ_EXPRS; EXPR; EXPR) STMT;
+        STMT_LIST;
+      };
+    bindings: [Gr$posthogJs]
+  - match: "var Vr$posthogJs = !!u$posthogJs || !!l$posthogJs;"
+    bindings: [Vr$posthogJs]
+  - match: |
+      var Jr$posthogJs = function (t, i, e) {
+        STMT_LIST;
+        var [s, n] = t.split(ARGS),
+          DECLARATORS = null;
+        return (l && a.push(l), EXPR + a.join(ARGS));
+      };
+    bindings: [Jr$posthogJs]
+  - match: |
+      var Kr$posthogJs = (t, i) =>
+        JSON.stringify(t, (t_, i_) => (typeof i_ == "bigint" ? i_.toString() : i_), i);
+    bindings: [Kr$posthogJs]
+  - match: |
+      var Yr$posthogJs = AST_CONTAINS_STRING(
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=",
+      );
+    bindings: [Yr$posthogJs]
+  - match: 'AST_CONTAINS_STRING("XHR");'
+    claim_statement: true
+  - match: "(l$posthogJs && Xr$posthogJs.push(ARGS), SEQ_EXPRS);"
+    bindings: [Xr$posthogJs]
+  - match: |
+      function Zr$posthogJs(t, i, e) {
+        return Kr$posthogJs({ distinct_id: t, userPropertiesToSet: i, userPropertiesToSetOnce: e });
+      }
+    bindings: [Zr$posthogJs]
+  - match: |
+      var ts$posthogJs = {
+        exact: EXPR,
+        ANYTHING,
+        icontains: (t, i) => i.map(is$posthogJs).some(ARGS),
+        ANYTHING,
+      };
+    bindings: [ts$posthogJs, is$posthogJs]
+  - match: |
+      function es$posthogJs(t, i) {
+        return (
+          EXPR ||
+          EXPR.every((n) => {
+            STMT_LIST;
+            var DECLARATORS = null,
+              o = ts$posthogJs[r.operator];
+            STMT_LIST;
+          })
+        );
+      }
+    bindings: [es$posthogJs]
+  - match: 'var rs = Si("[Error tracking]");'
+    bindings: [rs]
+  - match: |
+      class ss {
+        ANYTHING;
+        buildProperties(t, i) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [ss]
+  - match: 'var ns$posthogJs = "https?://(.*)";'
+    bindings: [ns$posthogJs]
+  - match: |
+      var os = [
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        "_kx",
+      ];
+    bindings: [os]
+  - match: |
+      var as$posthogJs = Fi$posthogJs(
+        ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "gad_source", "mc_cid"],
+        os,
+      );
+    bindings: [as$posthogJs]
+  - match: 'var ls$posthogJs = "<masked>";'
+    bindings: [ls$posthogJs]
+  - match: 'var us$posthogJs = ["li_fat_id"];'
+    bindings: [us$posthogJs]
+  - match: |
+      function hs$posthogJs(t, i, e) {
+        STMT_LIST;
+        var DECLARATORS = null,
+          n = ds$posthogJs(er$posthogJs(o$posthogJs.URL, s, ls$posthogJs), t),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [hs$posthogJs]
+  - match: |
+      function ds$posthogJs(t, i) {
+        var e = as$posthogJs.concat(i || []),
+          r = {};
+        return (
+          Ii$posthogJs(e, function (i_) {
+            var e_ = ir$posthogJs(t, i_);
+            r[i_] = e_ || null;
+          }),
+          r
+        );
+      }
+    bindings: [ds$posthogJs]
+  - match: |
+      function vs$posthogJs(t) {
+        var i = AST_CONTAINS_STRING("google.([^/?]*)"),
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [vs$posthogJs]
+  - match: |
+      function cs$posthogJs() {
+        return navigator.language || navigator.userLanguage;
+      }
+    bindings: [cs$posthogJs]
+  - match: |
+      function fs$posthogJs() {
+        return (o$posthogJs == null ? void 0 : o$posthogJs.referrer) || "$direct";
+      }
+    bindings: [fs$posthogJs]
+  - match: |
+      function ps$posthogJs(t, i) {
+        var DECLARATORS = null,
+          r = EXPR ? EXPR : a$posthogJs.href.substring(ARGS);
+        return { r: EXPR, u: EXPR };
+      }
+    bindings: [ps$posthogJs]
+  - match: |
+      function _s(t) {
+        var DECLARATORS = null,
+          s = AST_CONTAINS_STRING("$direct");
+        STMT_LIST;
+      }
+    bindings: [_s]
+  - match: |
+      function gs$posthogJs() {
+        try {
+          return EXPR.timeZone;
+        } catch {
+          STMT_LIST;
+        }
+      }
+    bindings: [gs$posthogJs]
+  - match: |
+      function ms$posthogJs() {
+        try {
+          return EXPR.getTimezoneOffset();
+        } catch {
+          STMT_LIST;
+        }
+      }
+    bindings: [ms$posthogJs]
+  - match: |
+      function bs$posthogJs(i, e) {
+        STMT_LIST;
+        var DECLARATORS = null,
+          v = AST_CONTAINS_STRING("Console");
+        STMT_LIST;
+      }
+    bindings: [bs$posthogJs]
+  - match: 'var ys$posthogJs = Si("[FeatureFlags]");'
+    bindings: [ys$posthogJs]
+  - match: 'var ws$posthogJs = Si("[FeatureFlags]", { debugEnabled: true });'
+    bindings: [ws$posthogJs]
+  - match: 'var xs$posthogJs = "errors_while_computing_flags";'
+    bindings: [xs$posthogJs]
+  - match: 'var $s$posthogJs = "flag_missing";'
+    bindings: [$s$posthogJs]
+  - match: 'var Es = "quota_limited";'
+    bindings: [Es]
+  - match: 'var Ss = "timeout";'
+    bindings: [Ss]
+  - match: 'var ks = "connection_error";'
+    bindings: [ks]
+  - match: 'var Ps$posthogJs = "unknown_error";'
+    bindings: [Ps$posthogJs]
+  - match: 'var Ts = (e) => "api_error_" + e;'
+    bindings: [Ts]
+  - match: 'var Cs = "$active_feature_flags";'
+    bindings: [Cs]
+  - match: 'var Is = "$override_feature_flags";'
+    bindings: [Is]
+  - match: 'var Rs = "$feature_flag_payloads";'
+    bindings: [Rs]
+  - match: 'var Fs$posthogJs = "$override_feature_flag_payloads";'
+    bindings: [Fs$posthogJs]
+  - match: 'var Os$posthogJs = "$feature_flag_request_id";'
+    bindings: [Os$posthogJs]
+  - match: |
+      var Ms$posthogJs = (e) => {
+        var i = {};
+        for (var [e_, r] of Oi$posthogJs(e || {})) r && (i[e_] = r);
+        return i;
+      };
+    bindings: [Ms$posthogJs]
+  - match: |
+      var As$posthogJs = (e) => {
+        var i = e.flags;
+        STMT_LIST;
+      };
+    bindings: [As$posthogJs]
+  - match: |
+      var Ds$posthogJs = (function (t) {
+        return ((t.FeatureFlags = "feature_flags"), (t.Recordings = "recordings"), t);
+      })({});
+    bindings: [Ds$posthogJs]
+  - match: |
+      class js$posthogJs {
+        ANYTHING;
+        getFlags() {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [js$posthogJs]
+  - match: 'var Ls$posthogJs = ["cookie", "localstorage", "localstorage+cookie", "sessionstorage", "memory"];'
+    bindings: [Ls$posthogJs]
+  - match: |
+      class Ns$posthogJs {
+        ANYTHING;
+        safe_merge(t) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [Ns$posthogJs]
+  - match: |
+      var Us$posthogJs = (function (t) {
+        return ((t.Activation = "events"), (t.Cancellation = "cancelEvents"), t);
+      })({});
+    bindings: [Us$posthogJs]
+  - match: |
+      (function (t) {
+        return ((t.Button = "button"), (t.Tab = "tab"), (t.Selector = "selector"), t);
+      })({});
+    claim_statement: true
+  - match: 'AST_CONTAINS_STRING("top_left");'
+    claim_statement: true
+  - match: |
+      (function (t) {
+        return ((t.Top = "top"), (t.Left = "left"), (t.Right = "right"), (t.Bottom = "bottom"), t);
+      })({});
+    claim_statement: true
+  - match: |
+      var Bs$posthogJs = (function (t) {
+        return (
+          (t.Popover = "popover"),
+          (t.API = "api"),
+          (t.Widget = "widget"),
+          (t.ExternalSurvey = "external_survey"),
+          t
+        );
+      })({});
+    bindings: [Bs$posthogJs]
+  - match: |
+      (function (t) {
+        return (
+          (t.Open = "open"),
+          (t.MultipleChoice = "multiple_choice"),
+          (t.SingleChoice = "single_choice"),
+          (t.Rating = "rating"),
+          (t.Link = "link"),
+          t
+        );
+      })({});
+    claim_statement: true
+  - match: |
+      (function (t) {
+        return (
+          (t.NextQuestion = "next_question"),
+          (t.End = "end"),
+          (t.ResponseBased = "response_based"),
+          (t.SpecificQuestion = "specific_question"),
+          t
+        );
+      })({});
+    claim_statement: true
+  - match: |
+      (function (t) {
+        return ((t.Once = "once"), (t.Recurring = "recurring"), (t.Always = "always"), t);
+      })({});
+    claim_statement: true
+  - match: |
+      var Js = (function (t) {
+        return (
+          (t.SHOWN = "survey shown"),
+          (t.DISMISSED = "survey dismissed"),
+          (t.SENT = "survey sent"),
+          (t.ABANDONED = "survey abandoned"),
+          t
+        );
+      })({});
+    bindings: [Js]
+  - match: 'var Ks = AST_CONTAINS_STRING("$survey_id");'
+    bindings: [Ks]
+  - match: |
+      var Ys = (function (t) {
+        return ((t.Popover = "popover"), (t.Inline = "inline"), t);
+      })({});
+    bindings: [Ys]
+  - match: 'var Xs = Si("[Surveys]");'
+    bindings: [Xs]
+  - match: 'var Qs = "seenSurvey_";'
+    bindings: [Qs]
+  - match: 'var Zs = AST_CONTAINS_STRING("$survey_");'
+    bindings: [Zs]
+  - match: |
+      var tn$posthogJs = (e) =>
+        ((t, i) => {
+          var e_ = "" + t + i.id;
+          return (
+            i.current_iteration &&
+              i.current_iteration > 0 &&
+              (e_ = "" + t + i.id + "_" + i.current_iteration),
+            e_
+          );
+        })(Qs, e);
+    bindings: [tn$posthogJs]
+  - match: "var en$posthogJs = [Bs$posthogJs.Popover, Bs$posthogJs.Widget, Bs$posthogJs.API];"
+    bindings: [en$posthogJs]
+  - match: "var rn$posthogJs = { ignoreConditions: false, ignoreDelay: false, displayType: Ys.Popover };"
+    bindings: [rn$posthogJs]
+  - match: |
+      class sn$posthogJs {
+        ANYTHING;
+        emit(t, i) {
+          STMT_LIST;
+        }
+      }
+    bindings: [sn$posthogJs]
+  - match: |
+      function nn$posthogJs(t, i, e) {
+        STMT_LIST;
+        switch (e) {
+          case CASE_REST:
+          case "regex":
+            STMT_LIST;
+          case CASE_REST:
+        }
+      }
+    bindings: [nn$posthogJs]
+  - match: |
+      class on$posthogJs {
+        ANYTHING;
+        onAction(t, i) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [on$posthogJs]
+  - match: |
+      class an$posthogJs {
+        ANYTHING;
+        onEvent(t, i) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [an$posthogJs]
+  - match: |
+      class ln$posthogJs extends an$posthogJs {
+        ANYTHING;
+        getEventToSurveys() {
+          STMT_LIST;
+        }
+      }
+    bindings: [ln$posthogJs]
+  - match: |
+      class un$posthogJs {
+        ANYTHING;
+        renderSurvey(t, i, e) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [un$posthogJs]
+  - match: 'var hn$posthogJs = Si("[Conversations]");'
+    bindings: [hn$posthogJs]
+  - match: |
+      class dn$posthogJs {
+        ANYTHING;
+        markAsRead(t) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [dn$posthogJs]
+  - match: 'var cn$posthogJs = AST_CONTAINS_STRING("product tour shown");'
+    bindings: [cn$posthogJs]
+  - match: 'var fn$posthogJs = AST_CONTAINS_STRING("$product_tour_name");'
+    bindings: [fn$posthogJs]
+  - match: |
+      class pn$posthogJs {
+        ANYTHING;
+        loadIfEnabled() {
+          STMT_LIST;
+        }
+      }
+    bindings: [pn$posthogJs]
+  - match: 'var _n$posthogJs = Si("[RateLimiter]");'
+    bindings: [_n$posthogJs]
+  - match: |
+      class gn$posthogJs {
+        ANYTHING;
+        get captureEventsPerSecond() {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [gn$posthogJs]
+  - match: 'var mn$posthogJs = Si("[RemoteConfig]");'
+    bindings: [mn$posthogJs]
+  - match: |
+      class bn$posthogJs {
+        ANYTHING;
+        get remoteConfig() {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [bn$posthogJs]
+  - match: |
+      class wn {
+        ANYTHING;
+        enable() {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [wn]
+  - match: 'var xn$posthogJs = ["retriesPerformedSoFar"];'
+    bindings: [xn$posthogJs]
+  - match: |
+      class $n$posthogJs {
+        ANYTHING;
+        unload() {
+          STMT_LIST;
+        }
+      }
+    bindings: [$n$posthogJs]
+  - match: |
+      class En$posthogJs {
+        ANYTHING;
+        resetContext() {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [En$posthogJs]
+  - match: |
+      var Sn$posthogJs = (e) =>
+        ps$posthogJs(
+          e == null ? void 0 : e.config.mask_personal_data_properties,
+          e == null ? void 0 : e.config.custom_personal_data_properties,
+        );
+    bindings: [Sn$posthogJs]
+  - match: |
+      class kn$posthogJs {
+        ANYTHING;
+        getSetOnceProps() {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [kn$posthogJs]
+  - match: 'var Pn$posthogJs = Si("[SessionId]");'
+    bindings: [Pn$posthogJs]
+  - match: |
+      class Tn$posthogJs {
+        ANYTHING;
+        get sessionTimeoutMs() {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [Tn$posthogJs]
+  - match: |
+      var Cn$posthogJs = function (t, i) {
+        STMT_LIST;
+        var e = t.userAgent;
+        STMT_LIST;
+      };
+    bindings: [Cn$posthogJs]
+  - match: |
+      var In$posthogJs = (function (t) {
+        return ((t.US = "us"), (t.EU = "eu"), (t.CUSTOM = "custom"), t);
+      })({});
+    bindings: [In$posthogJs]
+  - match: 'var Rn$posthogJs = "i.posthog.com";'
+    bindings: [Rn$posthogJs]
+  - match: |
+      class Fn$posthogJs {
+        ANYTHING;
+        get uiHost() {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [Fn$posthogJs]
+  - match: |
+      var On$posthogJs = {
+        ANYTHING,
+        regex: (i, e) => EXPR && Qr$posthogJs(ARGS),
+        ANYTHING,
+        is_not: EXPR,
+      };
+    bindings: [On$posthogJs, Qr$posthogJs]
+  - match: |
+      class Mn$posthogJs {
+        ANYTHING;
+        getWebExperiments(t, i, e) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [Mn$posthogJs]
+  - match: 'var An$posthogJs = Si("[PostHog ExternalIntegrations]");'
+    bindings: [An$posthogJs]
+  - match: 'var Dn$posthogJs = { intercom: "intercom-integration", crispChat: "crisp-chat-integration" };'
+    bindings: [Dn$posthogJs]
+  - match: |
+      class jn$posthogJs {
+        ANYTHING;
+        startIfEnabledOrStop() {
+          STMT_LIST;
+        }
+      }
+    bindings: [jn$posthogJs]
+  - match: 'var zn$posthogJs = "posthog";'
+    bindings: [zn$posthogJs]
+  - match: |
+      var Hn$posthogJs =
+        !Vr$posthogJs &&
+        (d$posthogJs == null ? void 0 : d$posthogJs.indexOf("MSIE")) === -1 &&
+        (d$posthogJs == null ? void 0 : d$posthogJs.indexOf("Mozilla")) === -1;
+    bindings: [Hn$posthogJs]
+  - match: |
+      var qn$posthogJs = (e) => {
+        STMT_LIST;
+        return _$posthogJs(
+          {
+            ANYTHING,
+            loaded: Un$posthogJs,
+            ANYTHING,
+            request_queue_config: { flush_interval_ms: yn$posthogJs },
+            ANYTHING,
+          },
+          ARGS,
+        );
+      };
+    bindings: [qn$posthogJs, yn$posthogJs, Un$posthogJs]
+  - match: 'var Bn$posthogJs = AST_CONTAINS_STRING("Invalid value for property_denylist config: ");'
+    bindings: [Bn$posthogJs]
+  - match: |
+      class Wn$posthogJs {
+        ANYTHING;
+        get He() {
+          return this.__forceAllowLocalhost;
+        }
+        ANYTHING;
+      }
+    bindings: [Wn$posthogJs]
+  - match: |
+      class Gn$posthogJs {
+        ANYTHING;
+        _execute_array(t) {
+          Nn$posthogJs++;
+          STMT_LIST;
+        }
+        ANYTHING;
+        updateFlags(t, i, e) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [Gn$posthogJs, Nn$posthogJs]
+  - match: |
+      ((Gn$posthogJs.__defaultExtensionClasses = {}),
+        (function (t, i) {
+          for (var e = 0; e < i.length; e++) t.prototype[i[e]] = Ai$posthogJs(t.prototype[i[e]]);
+        })(Gn$posthogJs, ["identify"]));
+    claim_statement: true
+  - match: |
+      function Vn$posthogJs(t) {
+        return (
+          t instanceof Element &&
+          (t.id === ye$posthogJs || !(t.closest == null || !t.closest(".toolbar-global-fade-container")))
+        );
+      }
+    bindings: [Vn$posthogJs]
+  - match: |
+      function Kn$posthogJs(t, i) {
+        return !!t && !!t.tagName && t.tagName.toLowerCase() === i.toLowerCase();
+      }
+    bindings: [Kn$posthogJs]
+  - match: |
+      function Qn$posthogJs(t) {
+        return t ? x$posthogJs(t).split(/\s+/) : [];
+      }
+    bindings: [Qn$posthogJs, x$posthogJs]
+  - match: |
+      function Zn$posthogJs(i) {
+        var e = t$posthogJs == null ? void 0 : t$posthogJs.location.href;
+        return !!(e && i && i.some((n) => e.match(n)));
+      }
+    bindings: [Zn$posthogJs]
+  - match: |
+      function to$posthogJs(t) {
+        STMT_LIST;
+        switch (EXPR) {
+          case CASE_REST:
+          case EXPR:
+            AST_CONTAINS_STRING("baseVal");
+            STMT_LIST;
+          case CASE_REST:
+        }
+        STMT_LIST;
+      }
+    bindings: [to$posthogJs]
+  - match: |
+      function io$posthogJs(t) {
+        return j$posthogJs(t)
+          ? null
+          : x$posthogJs(t)
+              .split(/(\s+)/)
+              .filter((t_) => $o$posthogJs(t_))
+              .join("")
+              .replace(/[\r\n]/g, " ")
+              .replace(/[ ]+/g, " ")
+              .substring(0, 255);
+      }
+    bindings: [io$posthogJs]
+  - match: |
+      function eo$posthogJs(t) {
+        var i = "";
+        return (
+          po$posthogJs(t) &&
+            !_o$posthogJs(t) &&
+            t.childNodes &&
+            t.childNodes.length &&
+            Ii$posthogJs(t.childNodes, function (t_) {
+              var e;
+              Yn$posthogJs(t_) &&
+                t_.textContent &&
+                (i += (e = io$posthogJs(t_.textContent)) !== null && e !== void 0 ? e : "");
+            }),
+          x$posthogJs(i)
+        );
+      }
+    bindings: [eo$posthogJs, Yn$posthogJs]
+  - match: |
+      function ro$posthogJs(t) {
+        return O$posthogJs(t.target)
+          ? t.srcElement || null
+          : (i = t.target) != null && i.shadowRoot
+            ? t.composedPath()[0] || null
+            : t.target || null;
+        var i;
+      }
+    bindings: [ro$posthogJs]
+  - match: 'var so = ["a", "button", "form", "input", "select", "textarea", "label"];'
+    bindings: [so]
+  - match: |
+      function no$posthogJs(t, i) {
+        STMT_LIST;
+        var DECLARATORS = null,
+          r = function (t_) {
+            if (i.some(ARGS)) STMT;
+          };
+        for (var s of t) if (EXPR) return e.v;
+        STMT_LIST;
+      }
+    bindings: [no$posthogJs]
+  - match: |
+      function oo$posthogJs(t) {
+        var i = t.parentNode;
+        return !(!i || !Jn$posthogJs(i)) && i;
+      }
+    bindings: [oo$posthogJs, Jn$posthogJs]
+  - match: 'var ao = ["next", "previous", "prev", ">", "<"];'
+    bindings: [ao]
+  - match: 'var uo$posthogJs = [".ph-no-rageclick", ".ph-no-capture"];'
+    bindings: [uo$posthogJs]
+  - match: |
+      function ho$posthogJs(i, e) {
+        STMT_LIST;
+        return (
+          !(function (t, i_) {
+            STMT_LIST;
+            if (EXPR) STMT;
+            else {
+              STMT_LIST;
+              if (EXPR > lo$posthogJs) STMT;
+              STMT_LIST;
+            }
+            STMT_LIST;
+          })(ARGS) && EXPR
+        );
+      }
+    bindings: [ho$posthogJs, lo$posthogJs]
+  - match: 'var vo$posthogJs = (e) => !e || Kn$posthogJs(e, "html") || !Jn$posthogJs(e);'
+    bindings: [vo$posthogJs]
+  - match: 'var co$posthogJs = AST_CONTAINS_STRING("cursor");'
+    bindings: [co$posthogJs]
+  - match: |
+      function fo$posthogJs(i, e, r, s, n) {
+        STMT_LIST;
+        var { parentIsUsefulElement: d, ANYTHING } = EXPR;
+        STMT_LIST;
+      }
+    bindings: [fo$posthogJs]
+  - match: |
+      function po$posthogJs(t) {
+        STMT_LIST;
+        if (w$posthogJs(ARGS, "ph-include")) STMT;
+        STMT_LIST;
+      }
+    bindings: [po$posthogJs]
+  - match: |
+      function _o$posthogJs(t) {
+        return AST_CONTAINS_STRING("contenteditable");
+      }
+    bindings: [_o$posthogJs]
+  - match: |
+      var go$posthogJs =
+        "(4[0-9]{12}(?:[0-9]{3})?)|(5[1-5][0-9]{14})|(6(?:011|5[0-9]{2})[0-9]{12})|(3[47][0-9]{13})|(3(?:0[0-5]|[68][0-9])[0-9]{11})|((?:2131|1800|35[0-9]{3})[0-9]{11})";
+    bindings: [go$posthogJs]
+  - match: 'var mo$posthogJs = new RegExp("^(?:" + go$posthogJs + ")$");'
+    bindings: [mo$posthogJs]
+  - match: "var bo$posthogJs = new RegExp(go$posthogJs);"
+    bindings: [bo$posthogJs]
+  - match: 'var yo$posthogJs = "\\d{3}-?\\d{2}-?\\d{4}";'
+    bindings: [yo$posthogJs]
+  - match: 'var wo$posthogJs = new RegExp("^(" + yo$posthogJs + ")$");'
+    bindings: [wo$posthogJs]
+  - match: 'var xo$posthogJs = new RegExp("(" + yo$posthogJs + ")");'
+    bindings: [xo$posthogJs]
+  - match: |
+      function $o$posthogJs(t, i) {
+        return (
+          i === void 0 && (i = true),
+          !(
+            j$posthogJs(t) ||
+            (M$posthogJs(t) &&
+              ((t = x$posthogJs(t)),
+              (i ? mo$posthogJs : bo$posthogJs).test((t || "").replace(/[- ]/g, "")) ||
+                (i ? wo$posthogJs : xo$posthogJs).test(t)))
+          )
+        );
+      }
+    bindings: [$o$posthogJs]
+  - match: |
+      function Eo$posthogJs(t) {
+        var i = eo$posthogJs(t);
+        return $o$posthogJs((i = (i + " " + So$posthogJs(t)).trim())) ? i : "";
+      }
+    bindings: [Eo$posthogJs]
+  - match: |
+      function So$posthogJs(t) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("[AutoCapture]");
+      }
+    bindings: [So$posthogJs]
+  - match: |
+      function ko$posthogJs(t) {
+        return AST_CONTAINS_STRING("attr__");
+      }
+    bindings: [ko$posthogJs]
+  - match: |
+      function Po$posthogJs(t) {
+        return t.replace(/"|\\"/g, '\\"');
+      }
+    bindings: [Po$posthogJs]
+  - match: |
+      function To$posthogJs(t) {
+        var i = t.attr__class;
+        return i ? (C$posthogJs(i) ? i : Qn$posthogJs(i)) : void 0;
+      }
+    bindings: [To$posthogJs]
+  - match: |
+      class Co$posthogJs {
+        ANYTHING;
+        isRageClick(t, i, e) {
+          STMT_LIST;
+        }
+      }
+    bindings: [Co$posthogJs]
+  - match: 'var Io$posthogJs = "$copy_autocapture";'
+    bindings: [Io$posthogJs]
+  - match: 'var Ro$posthogJs = Si("[AutoCapture]");'
+    bindings: [Ro$posthogJs]
+  - match: |
+      function Fo$posthogJs(t, i) {
+        return i.length > t ? i.slice(0, t) + "..." : i;
+      }
+    bindings: [Fo$posthogJs]
+  - match: |
+      function Oo$posthogJs(t) {
+        if (t.previousElementSibling) STMT;
+        STMT_LIST;
+      }
+    bindings: [Oo$posthogJs]
+  - match: |
+      function Mo$posthogJs(t, i, e, r) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("_ngcontent");
+        STMT_LIST;
+      }
+    bindings: [Mo$posthogJs]
+  - match: |
+      function Ao$posthogJs(i, e) {
+        for (var r, s, { ANYTHING } = e, h = EXPR, d = i; EXPR;) Xn$posthogJs(ARGS) ? EXPR : EXPR;
+        STMT_LIST;
+        if (AST_CONTAINS_STRING("data-ph-capture-attribute")) STMT;
+        STMT_LIST;
+      }
+    bindings: [Ao$posthogJs, Xn$posthogJs]
+  - match: 'var Do$posthogJs = Si("[ExceptionAutocapture]");'
+    bindings: [Do$posthogJs]
+  - match: |
+      function jo$posthogJs(t, i, e) {
+        try {
+          if (!(i in t)) return () => {};
+          var r = t[i],
+            s = e(r);
+          return (
+            I$posthogJs(s) &&
+              ((s.prototype = s.prototype || {}),
+              Object.defineProperties(s, { __posthog_wrapped__: { enumerable: false, value: true } })),
+            (t[i] = s),
+            () => {
+              t[i] = r;
+            }
+          );
+        } catch {
+          return () => {};
+        }
+      }
+    bindings: [jo$posthogJs]
+  - match: 'var Lo$posthogJs = Si("[TracingHeaders]");'
+    bindings: [Lo$posthogJs]
+  - match: 'var No$posthogJs = Si("[Web Vitals]");'
+    bindings: [No$posthogJs]
+  - match: 'Si("[SessionRecording]");'
+    claim_statement: true
+  - match: 'var zo$posthogJs = "[SessionRecording]";'
+    bindings: [zo$posthogJs]
+  - match: "var Ho$posthogJs = Si(zo$posthogJs);"
+    bindings: [Ho$posthogJs]
+  - match: 'var qo$posthogJs = Si("[Heatmaps]");'
+    bindings: [qo$posthogJs]
+  - match: |
+      function Bo$posthogJs(t) {
+        return (
+          R$posthogJs(t) &&
+          "clientX" in t &&
+          "clientY" in t &&
+          L$posthogJs(t.clientX) &&
+          L$posthogJs(t.clientY)
+        );
+      }
+    bindings: [Bo$posthogJs]
+  - match: 'var Wo$posthogJs = Si("[Product Tours]");'
+    bindings: [Wo$posthogJs]
+  - match: 'var Go$posthogJs = "ph_product_tours";'
+    bindings: [Go$posthogJs]
+  - match: 'var Vo$posthogJs = ["$set_once", "$set"];'
+    bindings: [Vo$posthogJs]
+  - match: 'var Jo$posthogJs = Si("[SiteApps]");'
+    bindings: [Jo$posthogJs]
+  - match: 'var Ko$posthogJs = AST_CONTAINS_STRING("lazy_loading");'
+    bindings: [Ko$posthogJs]
+  - match: |
+      var Yo$posthogJs = {
+        ANYTHING,
+        heatmaps: class {
+          ANYTHING;
+          qr() {
+            EXPR && (SEQ_EXPRS, (this.Qr = new Ve$posthogJs(ARGS, We$posthogJs, ARGS)), SEQ_EXPRS);
+          }
+          ANYTHING;
+        },
+        ANYTHING,
+        webVitalsAutocapture: class {
+          ANYTHING;
+          get us() {
+            STMT_LIST;
+            return EXPR ? Uo$posthogJs : t;
+          }
+          ANYTHING;
+        },
+      };
+    bindings: [Yo$posthogJs, We$posthogJs, Uo$posthogJs]
+  - match: 'var Xo$posthogJs = AST_CONTAINS_STRING("failed to start");'
+    bindings: [Xo$posthogJs]
+  - match: 'var Qo$posthogJs = AST_CONTAINS_STRING("productTours");'
+    bindings: [Qo$posthogJs]
+  - match: 'var Zo$posthogJs = AST_CONTAINS_STRING("Event payload is required");'
+    bindings: [Zo$posthogJs]
+  - match: "var ta = _$posthogJs(ARGS, Ko$posthogJs, ARGS);"
+    bindings: [ta, _$posthogJs]
+  - match: "Gn$posthogJs.__defaultExtensionClasses = _$posthogJs({}, ta);"
+    claim_statement: true
+  - match: "var ea = ((ia$posthogJs = Ln$posthogJs[zn$posthogJs] = EXPR), SEQ_EXPRS);"
+    bindings: [ea, Ln$posthogJs, ia$posthogJs]

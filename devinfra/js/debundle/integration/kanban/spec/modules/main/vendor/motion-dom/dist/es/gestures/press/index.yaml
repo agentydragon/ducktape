@@ -1,0 +1,26 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/utils/is-html-element }
+  - { module: vendor/motion-dom/dist/es/gestures/drag/state/is-active }
+  - { module: vendor/motion-dom/dist/es/gestures/utils/setup }
+  - { module: vendor/motion-dom/dist/es/gestures/utils/is-node-or-child }
+  - { module: vendor/motion-dom/dist/es/gestures/utils/is-primary-pointer }
+  - { module: vendor/motion-dom/dist/es/gestures/press/utils/is-keyboard-accessible }
+  - { module: vendor/motion-dom/dist/es/gestures/press/utils/state }
+  - { module: vendor/motion-dom/dist/es/gestures/press/utils/keyboard }
+source_matches:
+  - match: |
+      function isValidPressEvent(event) {
+        return isPrimaryPointer(event) && !isDragActive();
+      }
+    bindings: [isValidPressEvent]
+  - match: |
+      function press(targetOrSelector, onPressStart, ANYTHING) {
+        const DECLARATORS = null,
+          startPress = (a) => {
+            STMT_LIST;
+            (SEQ_EXPRS, EXPR && claimedPointerDownEvents.add(a));
+            STMT_LIST;
+          };
+        return AST_CONTAINS_STRING("tabindex");
+      }
+    bindings: [press, claimedPointerDownEvents]

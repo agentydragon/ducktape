@@ -1,0 +1,8 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/is-object }
+source_matches:
+  - match: |
+      function isSVGElement(element) {
+        return isObject$isObject(element) && "ownerSVGElement" in element;
+      }
+    bindings: [isSVGElement]

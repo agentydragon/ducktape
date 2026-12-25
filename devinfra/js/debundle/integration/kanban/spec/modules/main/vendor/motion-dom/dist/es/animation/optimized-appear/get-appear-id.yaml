@@ -1,0 +1,8 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/animation/optimized-appear/data-id }
+source_matches:
+  - match: |
+      function getOptimisedAppearId(visualElement) {
+        return visualElement.props[optimizedAppearDataAttribute];
+      }
+    bindings: [getOptimisedAppearId]

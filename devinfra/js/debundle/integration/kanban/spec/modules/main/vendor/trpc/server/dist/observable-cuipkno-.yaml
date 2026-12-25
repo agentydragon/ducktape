@@ -1,0 +1,31 @@
+imports:
+  - { module: vendor/trpc/server/dist/observable-umo3vua_ }
+source_matches:
+  - match: |
+      function share(_opts) {
+        return (t) => {
+          STMT_LIST;
+          return observable(
+            (a) => (
+              SEQ_EXPRS,
+              {
+                unsubscribe() {
+                  STMT_LIST;
+                },
+              }
+            ),
+          );
+        };
+      }
+    bindings: [share]
+  - match: |
+      function behaviorSubject(initialValue) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          removeObserver = (o) => {
+            observerList.splice(ARGS);
+          },
+          DECLARATORS_2 = null;
+        return ((obs.next = EXPR), (obs.get = EXPR), SEQ_EXPRS);
+      }
+    bindings: [behaviorSubject]

@@ -1,0 +1,15 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/gestures/drag/state/is-active }
+  - { module: vendor/motion-dom/dist/es/gestures/utils/setup }
+source_matches:
+  - match: |
+      function isValidHover(event) {
+        return !(event.pointerType === "touch" || isDragActive());
+      }
+    bindings: [isValidHover]
+  - match: |
+      function hover(elementOrSelector, onHoverStart, ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("pointerenter");
+      }
+    bindings: [hover]

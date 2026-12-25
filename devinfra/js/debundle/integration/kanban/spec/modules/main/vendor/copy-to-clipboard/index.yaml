@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/toggle-selection/index }
+source_matches:
+  - match: |
+      function requireCopyToClipboard() {
+        STMT_LIST;
+        hasRequiredCopyToClipboard = EXPR;
+        var DECLARATORS = null,
+          defaultMessage = "Copy to clipboard: #{key}, Enter";
+        STMT_LIST;
+        return (SEQ_EXPRS, copyToClipboardResult);
+      }
+    bindings: [requireCopyToClipboard, copyToClipboardResult, hasRequiredCopyToClipboard]

@@ -1,0 +1,40 @@
+imports: []
+source_matches:
+  - match: |
+      function stripOuterXmlTag(text) {
+        return text
+          .replace(/^<[^>]+>/u, "")
+          .replace(/<\/[^>]+>$/u, "")
+          .trim();
+      }
+    bindings: [stripOuterXmlTag]
+  - match: |
+      function getTaskPromptDescription(prompt, title) {
+        STMT_LIST;
+        if (EXPR) {
+          const remainder = EXPR(/^[\s:;,.!?-]+/u, ARGS).trim();
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [getTaskPromptDescription]
+  - match: |
+      function wrapTextByWidth(text, options) {
+        STMT_LIST;
+        const maxWidth = Math.max(ARGS, options.maxWidthPx);
+        STMT_LIST;
+      }
+    bindings: [wrapTextByWidth]
+  - match: |
+      function truncateTaskPromptLabel(prompt, maxChars = DEFAULT_TASK_PROMPT_LABEL_MAX_CHARS) {
+        if (maxChars <= 0) return "";
+        const normalized = normalizePromptForDisplay(prompt);
+        return normalized.length <= maxChars ? normalized : `${normalized.slice(0, maxChars).trimEnd()}…`;
+      }
+    bindings: [truncateTaskPromptLabel, DEFAULT_TASK_PROMPT_LABEL_MAX_CHARS, normalizePromptForDisplay]
+  - match: |
+      function clampTextWithInlineSuffix(text, options) {
+        STMT_LIST;
+        return { ANYTHING, isTruncated: EXPR };
+      }
+    bindings: [clampTextWithInlineSuffix]

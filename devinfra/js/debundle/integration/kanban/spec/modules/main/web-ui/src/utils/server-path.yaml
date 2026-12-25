@@ -1,0 +1,18 @@
+imports: []
+source_matches:
+  - match: |
+      function toServerAbsolute(rootPath, uiPath) {
+        const root = normalizeServerPath(rootPath).replace(/\/+$/, ""),
+          parts = normalizeServerPath(uiPath).split("/").filter(Boolean);
+        return [root, ...parts].join("/");
+      }
+    bindings: [toServerAbsolute, normalizeServerPath]
+  - match: |
+      function toUiRelative(rootPath, absolutePath) {
+        const normalizedRoot = normalizeServerPath(rootPath).replace(/\/+$/, ""),
+          normalizedAbsolute = normalizeServerPath(absolutePath);
+        return normalizedAbsolute === normalizedRoot
+          ? ""
+          : normalizedAbsolute.slice(normalizedRoot.length).replace(/^\/+/, "");
+      }
+    bindings: [toUiRelative]

@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/animation/utils/is-css-variable }
+  - { module: vendor/motion-dom/dist/es/render/utils/keys-transform }
+  - { module: vendor/motion-dom/dist/es/value/types/maps/number }
+  - { module: vendor/motion-dom/dist/es/value/types/utils/get-as-type }
+  - { module: vendor/motion-dom/dist/es/render/html/utils/build-transform }
+source_matches:
+  - match: |
+      function buildHTMLStyles(state, latestValues, transformTemplate) {
+        const { ANYTHING, vars, ANYTHING } = state;
+        STMT_LIST;
+      }
+    bindings: [buildHTMLStyles]

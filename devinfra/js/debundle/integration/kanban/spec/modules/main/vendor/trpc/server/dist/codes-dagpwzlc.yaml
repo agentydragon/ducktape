@@ -1,0 +1,12 @@
+imports: []
+source_matches:
+  - match: |
+      function isObject(value) {
+        return !!value && !Array.isArray(value) && typeof value == "object";
+      }
+    bindings: [isObject]
+  - match: |
+      function emptyObject() {
+        return Object.create(null);
+      }
+    bindings: [emptyObject]

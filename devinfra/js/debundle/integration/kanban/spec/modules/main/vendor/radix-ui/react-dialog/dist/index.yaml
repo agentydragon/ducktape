@@ -1,0 +1,308 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/radix-ui/react-context/dist/index }
+  - { module: vendor/radix-ui/react-compose-refs/dist/index }
+  - { module: vendor/radix-ui/primitive/dist/index }
+  - { module: vendor/radix-ui/react-id/dist/index }
+  - { module: vendor/radix-ui/react-use-controllable-state/dist/index }
+  - { module: vendor/radix-ui/react-slot/dist/index }
+  - { module: vendor/radix-ui/react-primitive/dist/index }
+  - { module: vendor/radix-ui/react-dismissable-layer/dist/index }
+  - { module: vendor/radix-ui/react-focus-scope/dist/index }
+  - { module: vendor/radix-ui/react-portal/dist/index }
+  - { module: vendor/radix-ui/react-presence/dist/index }
+  - { module: vendor/radix-ui/react-focus-guards/dist/index }
+  - { module: vendor/react-remove-scroll/dist/es2015/combination }
+  - { module: vendor/aria-hidden/dist/es2015/index }
+source_matches:
+  - match: 'var DIALOG_NAME = "Dialog";'
+    bindings: [DIALOG_NAME]
+  - match: "var [createDialogContext, createDialogScope] = createContextScope(DIALOG_NAME);"
+    bindings: [createDialogContext, createDialogScope]
+  - match: "var [DialogProvider, useDialogContext] = createDialogContext(DIALOG_NAME);"
+    bindings: [DialogProvider, useDialogContext]
+  - match: |
+      var Dialog$reactDialog = (e) => {
+        STMT_LIST;
+        return jsxRuntimeExports.jsx(DialogProvider, { ANYTHING, titleId: EXPR, ANYTHING });
+      };
+    bindings: [Dialog$reactDialog]
+  - match: "AST_CONTAINS_BINDING(Dialog$reactDialog);"
+    claim_statement: true
+  - match: 'var TRIGGER_NAME = "DialogTrigger";'
+    bindings: [TRIGGER_NAME]
+  - match: |
+      var DialogTrigger = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeDialog, ...triggerProps } = props,
+          context = useDialogContext(TRIGGER_NAME, __scopeDialog),
+          composedTriggerRef = useComposedRefs(forwardedRef, context.triggerRef);
+        return jsxRuntimeExports.jsx(Primitive.button, {
+          type: "button",
+          "aria-haspopup": "dialog",
+          "aria-expanded": context.open,
+          "aria-controls": context.contentId,
+          "data-state": getState(context.open),
+          ...triggerProps,
+          ref: composedTriggerRef,
+          onClick: composeEventHandlers(props.onClick, context.onOpenToggle),
+        });
+      });
+    bindings: [DialogTrigger, getState]
+  - match: |
+      var DECLARATORS = null,
+        DialogTrigger = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeDialog, ...triggerProps } = props,
+            context = useDialogContext(TRIGGER_NAME, __scopeDialog),
+            composedTriggerRef = useComposedRefs(forwardedRef, context.triggerRef);
+          return jsxRuntimeExports.jsx(Primitive.button, {
+            type: "button",
+            "aria-haspopup": "dialog",
+            "aria-expanded": context.open,
+            "aria-controls": context.contentId,
+            "data-state": getState(context.open),
+            ...triggerProps,
+            ref: composedTriggerRef,
+            onClick: composeEventHandlers(props.onClick, context.onOpenToggle),
+          });
+        });
+      DialogTrigger.displayName = TRIGGER_NAME;
+    claim_statement: true
+  - match: 'var PORTAL_NAME$reactDialog = "DialogPortal";'
+    bindings: [PORTAL_NAME$reactDialog]
+  - match: |
+      var [PortalProvider, usePortalContext] = createDialogContext(PORTAL_NAME$reactDialog, {
+        forceMount: void 0,
+      });
+    bindings: [PortalProvider, usePortalContext]
+  - match: |
+      var DialogPortal = (e) => {
+        const { __scopeDialog, ANYTHING, container } = e,
+          DECLARATORS = null;
+        STMT_LIST;
+      };
+    bindings: [DialogPortal]
+  - match: |
+      var DECLARATORS = null,
+        DialogPortal = (e) => {
+          const { __scopeDialog, ANYTHING, container } = e,
+            DECLARATORS_2 = null;
+          STMT_LIST;
+        };
+      DialogPortal.displayName = PORTAL_NAME$reactDialog;
+    claim_statement: true
+  - match: 'var OVERLAY_NAME = "DialogOverlay";'
+    bindings: [OVERLAY_NAME]
+  - match: |
+      var DialogOverlay = reactExports.forwardRef((props, forwardedRef) => {
+        STMT_LIST;
+        return context.modal ? EXPR : EXPR;
+      });
+    bindings: [DialogOverlay]
+  - match: |
+      var DECLARATORS = null,
+        DialogOverlay = reactExports.forwardRef((props, forwardedRef) => {
+          STMT_LIST;
+          return context.modal ? EXPR : EXPR;
+        });
+      DialogOverlay.displayName = OVERLAY_NAME;
+    claim_statement: true
+  - match: 'var Slot = createSlot("DialogOverlay.RemoveScroll");'
+    bindings: [Slot]
+  - match: |
+      var DialogOverlayImpl = reactExports.forwardRef((props, forwardedRef) => {
+        STMT_LIST;
+        return jsxRuntimeExports.jsx(ReactRemoveScroll, { ANYTHING, shards: EXPR, ANYTHING });
+      });
+    bindings: [DialogOverlayImpl]
+  - match: 'var CONTENT_NAME = "DialogContent";'
+    bindings: [CONTENT_NAME]
+  - match: |
+      var DialogContent = reactExports.forwardRef((props, forwardedRef) => {
+        const DECLARATORS = null,
+          { forceMount: ANYTHING, ANYTHING } = props,
+          context = useDialogContext(CONTENT_NAME, props.__scopeDialog);
+        return jsxRuntimeExports.jsx(Presence, {
+          present: EXPR,
+          children: EXPR ? EXPR : jsxRuntimeExports.jsx(DialogContentNonModal, ARGS),
+        });
+      });
+    bindings: [DialogContent, DialogContentNonModal]
+  - match: "AST_CONTAINS_BINDING(DialogContent);"
+    claim_statement: true
+  - match: |
+      var DialogContentModal = reactExports.forwardRef((props, forwardedRef) => {
+        const DECLARATORS = null,
+          composedRefs = useComposedRefs(forwardedRef, context.contentRef, contentRef);
+        STMT_LIST;
+      });
+    bindings: [DialogContentModal]
+  - match: |
+      var DialogContentImpl = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeDialog, trapFocus, onOpenAutoFocus, onCloseAutoFocus, ...contentProps } = props,
+          context = useDialogContext(CONTENT_NAME, __scopeDialog),
+          contentRef = reactExports.useRef(null),
+          composedRefs = useComposedRefs(forwardedRef, contentRef);
+        return (
+          useFocusGuards(),
+          jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, {
+            children: [
+              jsxRuntimeExports.jsx(FocusScope, {
+                asChild: true,
+                loop: true,
+                trapped: trapFocus,
+                onMountAutoFocus: onOpenAutoFocus,
+                onUnmountAutoFocus: onCloseAutoFocus,
+                children: jsxRuntimeExports.jsx(DismissableLayer, {
+                  role: "dialog",
+                  id: context.contentId,
+                  "aria-describedby": context.descriptionId,
+                  "aria-labelledby": context.titleId,
+                  "data-state": getState(context.open),
+                  ...contentProps,
+                  ref: composedRefs,
+                  onDismiss: () => context.onOpenChange(false),
+                }),
+              }),
+              jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, {
+                children: [
+                  jsxRuntimeExports.jsx(TitleWarning, { titleId: context.titleId }),
+                  jsxRuntimeExports.jsx(DescriptionWarning, {
+                    contentRef,
+                    descriptionId: context.descriptionId,
+                  }),
+                ],
+              }),
+            ],
+          })
+        );
+      });
+    bindings: [DialogContentImpl]
+  - match: 'var TITLE_NAME = "DialogTitle";'
+    bindings: [TITLE_NAME]
+  - match: |
+      var DialogTitle = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeDialog, ...titleProps } = props,
+          context = useDialogContext(TITLE_NAME, __scopeDialog);
+        return jsxRuntimeExports.jsx(Primitive.h2, {
+          id: context.titleId,
+          ...titleProps,
+          ref: forwardedRef,
+        });
+      });
+    bindings: [DialogTitle]
+  - match: |
+      var DECLARATORS = null,
+        DialogTitle = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeDialog, ...titleProps } = props,
+            context = useDialogContext(TITLE_NAME, __scopeDialog);
+          return jsxRuntimeExports.jsx(Primitive.h2, {
+            id: context.titleId,
+            ...titleProps,
+            ref: forwardedRef,
+          });
+        });
+      DialogTitle.displayName = TITLE_NAME;
+    claim_statement: true
+  - match: 'var DESCRIPTION_NAME = "DialogDescription";'
+    bindings: [DESCRIPTION_NAME]
+  - match: |
+      var DialogDescription = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeDialog, ...descriptionProps } = props,
+          context = useDialogContext(DESCRIPTION_NAME, __scopeDialog);
+        return jsxRuntimeExports.jsx(Primitive.p, {
+          id: context.descriptionId,
+          ...descriptionProps,
+          ref: forwardedRef,
+        });
+      });
+    bindings: [DialogDescription]
+  - match: |
+      var DECLARATORS = null,
+        DialogDescription = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeDialog, ...descriptionProps } = props,
+            context = useDialogContext(DESCRIPTION_NAME, __scopeDialog);
+          return jsxRuntimeExports.jsx(Primitive.p, {
+            id: context.descriptionId,
+            ...descriptionProps,
+            ref: forwardedRef,
+          });
+        });
+      DialogDescription.displayName = DESCRIPTION_NAME;
+    claim_statement: true
+  - match: 'var CLOSE_NAME = "DialogClose";'
+    bindings: [CLOSE_NAME]
+  - match: |
+      var DialogClose = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeDialog, ...closeProps } = props,
+          context = useDialogContext(CLOSE_NAME, __scopeDialog);
+        return jsxRuntimeExports.jsx(Primitive.button, {
+          type: "button",
+          ...closeProps,
+          ref: forwardedRef,
+          onClick: composeEventHandlers(props.onClick, () => context.onOpenChange(false)),
+        });
+      });
+    bindings: [DialogClose]
+  - match: |
+      var DECLARATORS = null,
+        DialogClose = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeDialog, ...closeProps } = props,
+            context = useDialogContext(CLOSE_NAME, __scopeDialog);
+          return jsxRuntimeExports.jsx(Primitive.button, {
+            type: "button",
+            ...closeProps,
+            ref: forwardedRef,
+            onClick: composeEventHandlers(props.onClick, () => context.onOpenChange(false)),
+          });
+        });
+      DialogClose.displayName = CLOSE_NAME;
+    claim_statement: true
+  - match: 'var TITLE_WARNING_NAME = "DialogTitleWarning";'
+    bindings: [TITLE_WARNING_NAME]
+  - match: |
+      var [WarningProvider, useWarningContext] = createContext2(TITLE_WARNING_NAME, {
+        contentName: CONTENT_NAME,
+        titleName: TITLE_NAME,
+        docsSlug: "dialog",
+      });
+    bindings: [WarningProvider, useWarningContext]
+  - match: |
+      var TitleWarning = ({ titleId }) => {
+        STMT_LIST;
+      };
+    bindings: [TitleWarning]
+  - match: 'var DESCRIPTION_WARNING_NAME = "DialogDescriptionWarning";'
+    bindings: [DESCRIPTION_WARNING_NAME]
+  - match: |
+      var DescriptionWarning = ({ contentRef, descriptionId }) => {
+        const MESSAGE = `Warning: Missing \`Description\` or \`aria-describedby={undefined}\` for {${useWarningContext(DESCRIPTION_WARNING_NAME).contentName}}.`;
+        return (
+          reactExports.useEffect(() => {
+            var _a2;
+            const describedById =
+              (_a2 = contentRef.current) == null ? void 0 : _a2.getAttribute("aria-describedby");
+            descriptionId &&
+              describedById &&
+              (document.getElementById(descriptionId) || console.warn(MESSAGE));
+          }, [MESSAGE, contentRef, descriptionId]),
+          null
+        );
+      };
+    bindings: [DescriptionWarning]
+  - match: "var Root = Dialog$reactDialog;"
+    bindings: [Root]
+  - match: "var Trigger = DialogTrigger;"
+    bindings: [Trigger]
+  - match: "var Portal$reactDialog = DialogPortal;"
+    bindings: [Portal$reactDialog]
+  - match: "var Overlay = DialogOverlay;"
+    bindings: [Overlay]
+  - match: "var Content = DialogContent;"
+    bindings: [Content]
+  - match: "var Title = DialogTitle;"
+    bindings: [Title]
+  - match: "var Description = DialogDescription;"
+    bindings: [Description]
+  - match: "var Close = DialogClose;"
+    bindings: [Close]

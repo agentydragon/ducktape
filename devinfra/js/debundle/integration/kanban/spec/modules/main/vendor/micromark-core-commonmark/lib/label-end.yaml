@@ -1,0 +1,77 @@
+imports:
+  - { module: vendor/micromark-util-chunked/index }
+  - { module: vendor/micromark-util-normalize-identifier/index }
+  - { module: vendor/micromark-util-character/index }
+  - { module: vendor/micromark-util-resolve-all/index }
+  - { module: vendor/micromark-factory-destination/index }
+  - { module: vendor/micromark-factory-label/index }
+  - { module: vendor/micromark-factory-title/index }
+  - { module: vendor/micromark-factory-whitespace/index }
+source_matches:
+  - match: |
+      const labelEnd = {
+        name: "labelEnd",
+        resolveAll: resolveAllLabelEnd,
+        resolveTo: resolveToLabelEnd,
+        tokenize: tokenizeLabelEnd,
+      };
+    bindings: [labelEnd]
+  - match: "const resourceConstruct = { tokenize: tokenizeResource };"
+    bindings: [resourceConstruct]
+  - match: "const referenceFullConstruct = { tokenize: tokenizeReferenceFull };"
+    bindings: [referenceFullConstruct]
+  - match: "const referenceCollapsedConstruct = { tokenize: tokenizeReferenceCollapsed };"
+    bindings: [referenceCollapsedConstruct]
+  - match: |
+      function resolveAllLabelEnd(events) {
+        STMT_LIST;
+        for (; EXPR;) {
+          STMT_LIST;
+          if (AST_CONTAINS_STRING("labelEnd")) STMT;
+        }
+        STMT_LIST;
+      }
+    bindings: [resolveAllLabelEnd]
+  - match: |
+      function resolveToLabelEnd(events, context) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          text = AST_CONTAINS_STRING("labelText");
+        STMT_LIST;
+      }
+    bindings: [resolveToLabelEnd]
+  - match: |
+      function tokenizeLabelEnd(effects, ok, nok) {
+        STMT_LIST;
+        function start(code) {
+          return AST_CONTAINS_STRING("labelEnd");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeLabelEnd]
+  - match: |
+      function tokenizeResource(effects, ok, nok) {
+        STMT_LIST;
+        function resourceStart(code) {
+          return AST_CONTAINS_STRING("resource");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeResource]
+  - match: |
+      function tokenizeReferenceFull(effects, ok, nok) {
+        STMT_LIST;
+        function referenceFull(code) {
+          return AST_CONTAINS_STRING("referenceString");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeReferenceFull]
+  - match: |
+      function tokenizeReferenceCollapsed(effects, ok, nok) {
+        STMT_LIST;
+        function referenceCollapsedOpen(code) {
+          return AST_CONTAINS_STRING("referenceMarker");
+        }
+      }
+    bindings: [tokenizeReferenceCollapsed]

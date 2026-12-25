@@ -1,0 +1,18 @@
+imports:
+  - { module: vendor/longest-streak/index }
+  - { module: vendor/mdast-util-to-markdown/lib/util/format-code-as-indented }
+  - { module: vendor/mdast-util-to-markdown/lib/util/check-fence }
+source_matches:
+  - match: |
+      function code$code(node, _, state, info) {
+        STMT_LIST;
+        if (EXPR) {
+          const DECLARATORS = null,
+            value = state.indentLines(raw, map$code);
+          STMT_LIST;
+        }
+        const DECLARATORS_2 = null,
+          exit = state.enter("codeFenced");
+        STMT_LIST;
+      }
+    bindings: [code$code, map$code]

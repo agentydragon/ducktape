@@ -1,0 +1,7 @@
+imports:
+  - { module: vendor/lucide-react/dist/esm/createlucideicon }
+source_matches:
+  - match: 'const __iconNode$keyRound = AST_CONTAINS_STRING("1s6t7t");'
+    bindings: [__iconNode$keyRound]
+  - match: 'const KeyRound = createLucideIcon("key-round", __iconNode$keyRound);'
+    bindings: [KeyRound]

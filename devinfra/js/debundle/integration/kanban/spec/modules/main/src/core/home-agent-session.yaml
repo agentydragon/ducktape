@@ -1,0 +1,16 @@
+imports: []
+source_matches:
+  - match: 'const HOME_AGENT_SESSION_NAMESPACE = "__home_agent__";'
+    bindings: [HOME_AGENT_SESSION_NAMESPACE]
+  - match: "const HOME_AGENT_SESSION_PREFIX = `${HOME_AGENT_SESSION_NAMESPACE}:`;"
+    bindings: [HOME_AGENT_SESSION_PREFIX]
+  - match: |
+      function createHomeAgentSessionId(workspaceId, agentId) {
+        return `${HOME_AGENT_SESSION_PREFIX}${workspaceId}:${agentId}`;
+      }
+    bindings: [createHomeAgentSessionId]
+  - match: |
+      function isHomeAgentSessionIdForWorkspace(sessionId, workspaceId) {
+        return sessionId.startsWith(`${HOME_AGENT_SESSION_PREFIX}${workspaceId}:`);
+      }
+    bindings: [isHomeAgentSessionIdForWorkspace]

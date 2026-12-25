@@ -1,0 +1,18 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/debug-logger }
+  - { module: vendor/sentry/core/build/esm/utils/supports }
+  - { module: vendor/sentry-internal/browser-utils/build/esm/debug-build }
+  - { module: vendor/sentry-internal/browser-utils/build/esm/types }
+source_matches:
+  - match: |
+      function getNativeImplementation(name) {
+        STMT_LIST;
+        const document = WINDOW$types.document;
+        STMT_LIST;
+      }
+    bindings: [getNativeImplementation]
+  - match: |
+      function clearCachedImplementation(name) {
+        cachedImplementations[name] = void 0;
+      }
+    bindings: [clearCachedImplementation, cachedImplementations]

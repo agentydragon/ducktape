@@ -1,0 +1,12 @@
+imports:
+  - { module: vendor/property-information/lib/util/create }
+source_matches:
+  - match: |
+      const xml = create({
+        properties: { xmlBase: null, xmlLang: null, xmlSpace: null },
+        space: "xml",
+        transform(_, property) {
+          return "xml:" + property.slice(3).toLowerCase();
+        },
+      });
+    bindings: [xml]

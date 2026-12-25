@@ -1,0 +1,4 @@
+imports: []
+source_matches:
+  - match: 'const auto = { test: (e) => e === "auto", parse: (e) => e };'
+    bindings: [auto]

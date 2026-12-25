@@ -1,0 +1,11 @@
+imports: []
+source_matches:
+  - match: |
+      class Diff {
+        ANYTHING;
+        addToPath(path, added, removed, oldPosInc, options) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [Diff]

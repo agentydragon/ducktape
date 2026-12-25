@@ -1,0 +1,16 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/tslib/tslib.es6 }
+source_matches:
+  - match: |
+      var SideCar = AST_CONTAINS_STRING(
+        "Sidecar: please provide `sideCar` property to import the right car",
+      );
+    bindings: [SideCar]
+  - match: "SideCar.isSideCarExport = true;"
+    claim_statement: true
+  - match: |
+      function exportSidecar(medium, exported) {
+        return (medium.useMedium(exported), SideCar);
+      }
+    bindings: [exportSidecar]

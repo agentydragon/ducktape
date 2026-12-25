@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function checkBullet(state) {
+        const marker = state.options.bullet || EXPR;
+        STMT_LIST;
+      }
+    bindings: [checkBullet]

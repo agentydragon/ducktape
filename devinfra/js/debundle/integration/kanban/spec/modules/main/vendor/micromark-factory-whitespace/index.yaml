@@ -1,0 +1,12 @@
+imports:
+  - { module: vendor/micromark-util-character/index }
+  - { module: vendor/micromark-factory-space/index }
+source_matches:
+  - match: |
+      function factoryWhitespace(effects, ok) {
+        STMT_LIST;
+        function start(code) {
+          return AST_CONTAINS_STRING("lineSuffix");
+        }
+      }
+    bindings: [factoryWhitespace]

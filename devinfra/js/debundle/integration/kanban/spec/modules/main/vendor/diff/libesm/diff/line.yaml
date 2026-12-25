@@ -1,0 +1,26 @@
+imports:
+  - { module: vendor/diff/libesm/diff/base }
+source_matches:
+  - match: |
+      class LineDiff extends Diff {
+        ANYTHING;
+        equals(left, right, options) {
+          STMT_LIST;
+        }
+      }
+    bindings: [LineDiff]
+  - match: "const lineDiff = new LineDiff();"
+    bindings: [lineDiff]
+  - match: |
+      function diffLines(oldStr, newStr, options) {
+        return lineDiff.diff(oldStr, newStr, options);
+      }
+    bindings: [diffLines]
+  - match: |
+      function tokenize(value, options) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          linesAndNewlines = value.split(/(\n|\r\n)/);
+        STMT_LIST;
+      }
+    bindings: [tokenize]

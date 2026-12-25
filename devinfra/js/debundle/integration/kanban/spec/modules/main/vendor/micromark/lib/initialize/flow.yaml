@@ -1,0 +1,17 @@
+imports:
+  - { module: vendor/micromark-factory-space/index }
+  - { module: vendor/micromark-core-commonmark/lib/blank-line }
+  - { module: vendor/micromark-core-commonmark/lib/content }
+source_matches:
+  - match: "const flow = { tokenize: initializeFlow };"
+    bindings: [flow]
+  - match: |
+      function initializeFlow(effects) {
+        STMT_LIST;
+        function atBlankEnding(code) {
+          STMT_LIST;
+          return AST_CONTAINS_STRING("lineEndingBlank");
+        }
+        STMT_LIST;
+      }
+    bindings: [initializeFlow]

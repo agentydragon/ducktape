@@ -1,0 +1,11 @@
+imports: []
+source_matches:
+  - match: 'const nameRe = /^[$_\p{ID_Start}][$_\u{200C}\u{200D}\p{ID_Continue}]*$/u;'
+    bindings: [nameRe]
+  - match: 'const nameReJsx = /^[$_\p{ID_Start}][-$_\u{200C}\u{200D}\p{ID_Continue}]*$/u;'
+    bindings: [nameReJsx]
+  - match: |
+      function name(name_, options) {
+        return (emptyOptions.jsx ? nameReJsx : nameRe).test(name_);
+      }
+    bindings: [name, emptyOptions]

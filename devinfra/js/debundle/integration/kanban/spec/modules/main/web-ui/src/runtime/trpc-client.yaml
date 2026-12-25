@@ -1,0 +1,31 @@
+imports:
+  - { module: vendor/trpc/client/dist/trpcclienterror-apv8gw59 }
+  - { module: vendor/trpc/client/dist/httpbatchlink-fq1nai-e }
+  - { module: vendor/trpc/client/dist/index }
+source_matches:
+  - match: |
+      function getRuntimeTrpcClient(workspaceId) {
+        const DECLARATORS = null,
+          existing = clientByWorkspaceId.get(key);
+        STMT_LIST;
+        const created = AST_CONTAINS_STRING("/api/trpc");
+        STMT_LIST;
+      }
+    bindings: [getRuntimeTrpcClient, clientByWorkspaceId]
+  - match: |
+      function createWorkspaceTrpcClient(workspaceId) {
+        return getRuntimeTrpcClient(workspaceId);
+      }
+    bindings: [createWorkspaceTrpcClient]
+  - match: |
+      function readTrpcErrorData(error) {
+        const data = error.data;
+        return !data || typeof data != "object" ? null : data;
+      }
+    bindings: [readTrpcErrorData]
+  - match: |
+      function readTrpcConflictRevision(error) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("CONFLICT");
+      }
+    bindings: [readTrpcConflictRevision]

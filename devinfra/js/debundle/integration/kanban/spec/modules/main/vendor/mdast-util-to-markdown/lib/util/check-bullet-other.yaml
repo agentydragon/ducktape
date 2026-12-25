@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/mdast-util-to-markdown/lib/util/check-bullet }
+source_matches:
+  - match: |
+      function checkBulletOther(state) {
+        const DECLARATORS = null,
+          bulletOther = state.options.bulletOther;
+        STMT_LIST;
+      }
+    bindings: [checkBulletOther]

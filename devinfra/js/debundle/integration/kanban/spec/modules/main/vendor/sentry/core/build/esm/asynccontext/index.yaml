@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/carrier }
+  - { module: vendor/sentry/core/build/esm/asynccontext/stackstrategy }
+source_matches:
+  - match: |
+      function getAsyncContextStrategy(carrier) {
+        const sentry = getSentryCarrier(carrier);
+        return sentry.acs ? sentry.acs : getStackAsyncContextStrategy();
+      }
+    bindings: [getAsyncContextStrategy]

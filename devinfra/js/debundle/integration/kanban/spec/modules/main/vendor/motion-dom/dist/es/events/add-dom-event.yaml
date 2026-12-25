@@ -1,0 +1,10 @@
+imports: []
+source_matches:
+  - match: |
+      function addDomEvent(target, eventName, handler, options = { passive: true }) {
+        return (
+          target.addEventListener(eventName, handler, options),
+          () => target.removeEventListener(eventName, handler)
+        );
+      }
+    bindings: [addDomEvent]

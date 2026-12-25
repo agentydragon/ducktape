@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function thematicBreak$thematicBreak(state, node) {
+        const result = { type: "element", tagName: "hr", properties: {}, children: [] };
+        return (state.patch(node, result), state.applyData(node, result));
+      }
+    bindings: [thematicBreak$thematicBreak]

@@ -1,0 +1,24 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/value/utils/is-motion-value }
+  - { module: vendor/framer-motion/dist/es/motion/utils/valid-prop }
+source_matches:
+  - match: "let jB = (e) => !isValidMotionProp(e);"
+    bindings: [jB]
+  - match: |
+      function loadExternalIsValidProp(isValidProp) {
+        typeof isValidProp == "function" &&
+          (jB = (t) => (t.startsWith("on") ? !isValidMotionProp(t) : isValidProp(t)));
+      }
+    bindings: [loadExternalIsValidProp]
+  - match: |
+      try {
+        loadExternalIsValidProp(require("@emotion/is-prop-valid").default);
+      } catch {}
+    claim_statement: true
+  - match: |
+      function filterProps(props, isDom, forwardMotionProps) {
+        STMT_LIST;
+        for (const key in props) AST_CONTAINS_STRING("values");
+        STMT_LIST;
+      }
+    bindings: [filterProps]

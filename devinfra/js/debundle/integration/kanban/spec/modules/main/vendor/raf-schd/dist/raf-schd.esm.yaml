@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      var rafSchd = function (fn) {
+        STMT_LIST;
+        return ((wrapperFn.cancel = EXPR), SEQ_EXPRS);
+      };
+    bindings: [rafSchd]

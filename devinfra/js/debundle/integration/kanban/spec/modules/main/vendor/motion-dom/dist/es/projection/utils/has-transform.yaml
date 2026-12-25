@@ -1,0 +1,26 @@
+imports: []
+source_matches:
+  - match: |
+      function hasScale({ scale, scaleX, scaleY }) {
+        return !isIdentityScale(scale) || !isIdentityScale(scaleX) || !isIdentityScale(scaleY);
+      }
+    bindings: [hasScale, isIdentityScale]
+  - match: |
+      function hasTransform(values) {
+        return (
+          hasScale(values) ||
+          has2DTranslate(values) ||
+          values.z ||
+          values.rotate ||
+          values.rotateX ||
+          values.rotateY ||
+          values.skewX ||
+          values.skewY
+        );
+      }
+    bindings: [hasTransform]
+  - match: |
+      function has2DTranslate(values) {
+        return is2DTranslate(values.x) || is2DTranslate(values.y);
+      }
+    bindings: [has2DTranslate, is2DTranslate]

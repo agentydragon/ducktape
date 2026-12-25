@@ -1,0 +1,33 @@
+imports:
+  - { module: vendor/micromark-util-chunked/index }
+  - { module: vendor/micromark-util-classify-character/index }
+  - { module: vendor/micromark-util-resolve-all/index }
+source_matches:
+  - match: |
+      const attention = {
+        name: "attention",
+        resolveAll: resolveAllAttention,
+        tokenize: tokenizeAttention,
+      };
+    bindings: [attention]
+  - match: |
+      function resolveAllAttention(events, context) {
+        STMT_LIST;
+        for (EXPR; EXPR;) AST_CONTAINS_STRING("attentionSequence");
+        STMT_LIST;
+      }
+    bindings: [resolveAllAttention]
+  - match: |
+      function tokenizeAttention(effects, ok) {
+        STMT_LIST;
+        function start(code) {
+          return AST_CONTAINS_STRING("attentionSequence");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeAttention]
+  - match: |
+      function movePoint(point, offset) {
+        ((point.column += offset), (point.offset += offset), (point._bufferIndex += offset));
+      }
+    bindings: [movePoint]

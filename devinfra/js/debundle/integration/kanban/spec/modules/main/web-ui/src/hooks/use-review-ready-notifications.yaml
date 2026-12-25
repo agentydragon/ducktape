@@ -1,0 +1,54 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/utils/react-use }
+  - { module: web-ui/src/utils/task-prompt }
+  - { module: web-ui/src/state/board-state }
+  - { module: web-ui/src/utils/notification-permission }
+  - { module: web-ui/src/utils/notification-badge-sync }
+  - { module: web-ui/src/utils/tab-visibility-presence }
+source_matches:
+  - match: |
+      function canShowBrowserNotifications() {
+        return getBrowserNotificationPermission() === "granted";
+      }
+    bindings: [canShowBrowserNotifications]
+  - match: |
+      function isDocumentCurrentlyVisible(fallbackValue) {
+        return typeof document > "u" ? fallbackValue : document.visibilityState === "visible";
+      }
+    bindings: [isDocumentCurrentlyVisible]
+  - match: |
+      function resolveReviewReadyNotificationBody(taskId, taskTitle, taskSessions) {
+        var _a2, _b, _c;
+        return (
+          ((_c =
+            (_b = (_a2 = taskSessions[taskId]) == null ? void 0 : _a2.latestHookActivity) == null
+              ? void 0
+              : _b.finalMessage) == null
+            ? void 0
+            : _c.trim()) || taskTitle
+        );
+      }
+    bindings: [resolveReviewReadyNotificationBody]
+  - match: |
+      function showReadyForReviewNotification(taskId, notificationTitle, notificationBody) {
+        if (EXPR)
+          try {
+            const notification = AST_CONTAINS_STRING("/assets/icon-notification.png");
+            STMT_LIST;
+          } catch {}
+      }
+    bindings: [showReadyForReviewNotification]
+  - match: |
+      function useReviewReadyNotifications(ANYTHING) {
+        STMT_LIST;
+        (SEQ_EXPRS,
+          useInterval(ARGS, EXPR ? TAB_VISIBILITY_HEARTBEAT_INTERVAL_MS : EXPR),
+          reactExports.useEffect(() => {
+            STMT_LIST;
+            if ((SEQ_EXPRS, EXPR > MAX_HANDLED_READY_EVENT_KEYS)) STMT;
+            STMT_LIST;
+          }, ARGS));
+        STMT_LIST;
+      }
+    bindings: [useReviewReadyNotifications, MAX_HANDLED_READY_EVENT_KEYS, TAB_VISIBILITY_HEARTBEAT_INTERVAL_MS]

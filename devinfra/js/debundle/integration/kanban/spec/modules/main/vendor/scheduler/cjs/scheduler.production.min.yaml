@@ -1,0 +1,22 @@
+imports:
+  - { module: vendor/scheduler/index }
+source_matches:
+  - match: |
+      function requireSchedulerProductionMin() {
+        return AST_CONTAINS_STRING("object");
+      }
+    bindings: [requireSchedulerProductionMin]
+  - match: |
+      var DECLARATORS = null,
+        schedulerProductionMinCjs = {};
+      var hasRequiredSchedulerProductionMin;
+      function requireSchedulerProductionMin() {
+        return AST_CONTAINS_STRING("object");
+      }
+    bindings: [schedulerProductionMinCjs]
+  - match: |
+      var hasRequiredSchedulerProductionMin;
+      function requireSchedulerProductionMin() {
+        return AST_CONTAINS_STRING("object");
+      }
+    bindings: [hasRequiredSchedulerProductionMin]

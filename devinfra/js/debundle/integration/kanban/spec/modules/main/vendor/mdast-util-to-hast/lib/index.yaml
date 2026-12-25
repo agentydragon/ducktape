@@ -1,0 +1,12 @@
+imports:
+  - { module: vendor/mdast-util-to-hast/lib/footer }
+  - { module: vendor/mdast-util-to-hast/lib/state }
+source_matches:
+  - match: |
+      function toHast(tree, options) {
+        const DECLARATORS = null,
+          node = state.one(ARGS),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [toHast]

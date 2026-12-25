@@ -1,0 +1,9 @@
+imports:
+  - { module: vendor/react/index.es-import }
+source_matches:
+  - match: |
+      function useCallbackRef(callback) {
+        const callbackRef = reactExports.useRef(callback);
+        return (reactExports.useEffect(ARGS), reactExports.useMemo(ARGS));
+      }
+    bindings: [useCallbackRef]

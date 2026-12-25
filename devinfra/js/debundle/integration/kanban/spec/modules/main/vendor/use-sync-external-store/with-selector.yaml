@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/use-sync-external-store/cjs/use-sync-external-store-with-selector.production }
+source_matches:
+  - match: |
+      function requireWithSelector() {
+        return (
+          hasRequiredWithSelector ||
+            ((hasRequiredWithSelector = 1),
+            (withSelectorModule.exports = requireUseSyncExternalStoreWithSelectorProduction())),
+          withSelectorModule.exports
+        );
+      }
+    bindings: [requireWithSelector, withSelectorModule, hasRequiredWithSelector]

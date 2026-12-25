@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/property-information/lib/util/merge }
+  - { module: vendor/property-information/lib/aria }
+  - { module: vendor/property-information/lib/html }
+  - { module: vendor/property-information/lib/svg }
+  - { module: vendor/property-information/lib/xlink }
+  - { module: vendor/property-information/lib/xmlns }
+  - { module: vendor/property-information/lib/xml }
+source_matches:
+  - match: 'const html$propertyInformation = merge([aria, html, xlink, xmlns, xml], "html");'
+    bindings: [html$propertyInformation]
+  - match: 'const svg$propertyInformation = merge([aria, svg, xlink, xmlns, xml], "svg");'
+    bindings: [svg$propertyInformation]

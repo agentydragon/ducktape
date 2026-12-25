@@ -1,0 +1,12 @@
+imports: []
+source_matches:
+  - match: |
+      const mergeClasses = (...classes) =>
+        classes
+          .filter(
+            (className, index, array) =>
+              !!className && className.trim() !== "" && array.indexOf(className) === index,
+          )
+          .join(" ")
+          .trim();
+    bindings: [mergeClasses]

@@ -1,0 +1,47 @@
+imports:
+  - { module: vendor/markdown-table/index }
+  - { module: vendor/mdast-util-to-markdown/lib/handle/index }
+source_matches:
+  - match: |
+      function gfmTableFromMarkdown() {
+        return {
+          enter: { ANYTHING, tableData: enterCell, ANYTHING },
+          exit: { ANYTHING, tableData: exit$mdastUtilGfmTable, ANYTHING },
+        };
+      }
+    bindings: [gfmTableFromMarkdown, exit$mdastUtilGfmTable]
+  - match: |
+      function enterTable(token) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("table");
+      }
+    bindings: [enterTable]
+  - match: |
+      function exitTable(token) {
+        (this.exit(token), (this.data.inTable = void 0));
+      }
+    bindings: [exitTable]
+  - match: |
+      function enterRow(token) {
+        this.enter({ type: "tableRow", children: [] }, token);
+      }
+    bindings: [enterRow]
+  - match: |
+      function enterCell(token) {
+        this.enter({ type: "tableCell", children: [] }, token);
+      }
+    bindings: [enterCell]
+  - match: |
+      function exitCodeText(token) {
+        STMT_LIST;
+        EXPR.inTable && (value = value.replace(ARGS, replace));
+        STMT_LIST;
+      }
+    bindings: [exitCodeText, replace]
+  - match: |
+      function gfmTableToMarkdown(options) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("tableCell");
+        STMT_LIST;
+      }
+    bindings: [gfmTableToMarkdown]

@@ -1,0 +1,12 @@
+imports:
+  - { module: vendor/micromark-util-chunked/index }
+  - { module: vendor/micromark-util-classify-character/index }
+  - { module: vendor/micromark-util-resolve-all/index }
+source_matches:
+  - match: |
+      function gfmStrikethrough(options) {
+        STMT_LIST;
+        const tokenizer = AST_CONTAINS_STRING("strikethrough");
+        STMT_LIST;
+      }
+    bindings: [gfmStrikethrough]

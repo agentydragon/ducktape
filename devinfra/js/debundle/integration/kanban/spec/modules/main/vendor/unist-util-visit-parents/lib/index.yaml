@@ -1,0 +1,36 @@
+imports:
+  - { module: vendor/unist-util-is/lib/index }
+source_matches:
+  - match: |
+      function visitParents(tree, test, visitor, reverse) {
+        STMT_LIST;
+        function factory(node, index, parents) {
+          STMT_LIST;
+          if (EXPR) {
+            STMT_LIST;
+            AST_CONTAINS_STRING("node (");
+          }
+          STMT_LIST;
+          function visit() {
+            STMT_LIST;
+            if (EXPR && (SEQ_EXPRS, EXPR === EXIT)) STMT;
+            if (EXPR) {
+              STMT_LIST;
+              if (EXPR && EXPR !== SKIP) STMT;
+            }
+            STMT_LIST;
+          }
+        }
+      }
+    bindings: [visitParents, EXIT, SKIP]
+  - match: |
+      function toResult(value) {
+        return Array.isArray(value)
+          ? value
+          : typeof value == "number"
+            ? [CONTINUE, value]
+            : value == null
+              ? empty$unistUtilVisitParents
+              : [value];
+      }
+    bindings: [toResult, empty$unistUtilVisitParents, CONTINUE]

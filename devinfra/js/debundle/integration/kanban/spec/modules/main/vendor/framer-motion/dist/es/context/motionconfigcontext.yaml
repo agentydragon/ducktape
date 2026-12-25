@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/react/index.es-import }
+source_matches:
+  - match: |
+      const MotionConfigContext = reactExports.createContext({
+        transformPagePoint: (e) => e,
+        isStatic: false,
+        reducedMotion: "never",
+      });
+    bindings: [MotionConfigContext]

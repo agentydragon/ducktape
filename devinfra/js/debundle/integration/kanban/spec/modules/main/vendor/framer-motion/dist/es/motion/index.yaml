@@ -1,0 +1,45 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/framer-motion/dist/es/context/layoutgroupcontext }
+  - { module: vendor/framer-motion/dist/es/context/motionconfigcontext }
+  - { module: vendor/framer-motion/dist/es/context/lazycontext }
+  - { module: vendor/framer-motion/dist/es/motion/features/definitions }
+  - { module: vendor/framer-motion/dist/es/motion/features/load-features }
+  - { module: vendor/framer-motion/dist/es/context/motioncontext/index }
+  - { module: vendor/framer-motion/dist/es/context/motioncontext/create }
+  - { module: vendor/framer-motion/dist/es/render/dom/utils/is-svg-component }
+  - { module: vendor/framer-motion/dist/es/render/dom/use-render }
+  - { module: vendor/framer-motion/dist/es/render/html/use-html-visual-state }
+  - { module: vendor/framer-motion/dist/es/render/svg/use-svg-visual-state }
+  - { module: vendor/framer-motion/dist/es/motion/utils/symbol }
+  - { module: vendor/framer-motion/dist/es/motion/utils/use-motion-ref }
+  - { module: vendor/framer-motion/dist/es/motion/utils/use-visual-element }
+source_matches:
+  - match: |
+      function createMotionComponent(
+        Component,
+        { forwardMotionProps: ANYTHING, ANYTHING } = EXPR,
+        preloadedFeatures,
+        createVisualElement,
+      ) {
+        STMT_LIST;
+      }
+    bindings: [createMotionComponent]
+  - match: |
+      function useLayoutId({ layoutId }) {
+        const layoutGroupId = reactExports.useContext(LayoutGroupContext).id;
+        return layoutGroupId && layoutId !== void 0 ? layoutGroupId + "-" + layoutId : layoutId;
+      }
+    bindings: [useLayoutId]
+  - match: |
+      function useStrictMode(configAndProps, preloadedFeatures) {
+        reactExports.useContext(LazyContext).strict;
+      }
+    bindings: [useStrictMode]
+  - match: |
+      function getProjectionFunctionality(props) {
+        STMT_LIST;
+        return { MeasureLayout: EXPR, ANYTHING };
+      }
+    bindings: [getProjectionFunctionality]

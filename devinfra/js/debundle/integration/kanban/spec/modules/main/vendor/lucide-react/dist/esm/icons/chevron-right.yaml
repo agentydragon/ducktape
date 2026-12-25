@@ -1,0 +1,7 @@
+imports:
+  - { module: vendor/lucide-react/dist/esm/createlucideicon }
+source_matches:
+  - match: 'const __iconNode$chevronRight = [["path", { d: "m9 18 6-6-6-6", key: "mthhwq" }]];'
+    bindings: [__iconNode$chevronRight]
+  - match: 'const ChevronRight = createLucideIcon("chevron-right", __iconNode$chevronRight);'
+    bindings: [ChevronRight]

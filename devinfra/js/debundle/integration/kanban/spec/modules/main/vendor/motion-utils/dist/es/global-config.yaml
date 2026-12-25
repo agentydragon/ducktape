@@ -1,0 +1,10 @@
+imports: []
+source_matches:
+  - match: |
+      function createMixers(output, ease, customMixer) {
+        const DECLARATORS = null,
+          mixerFactory = customMixer || MotionGlobalConfig.mix || mix,
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [MotionGlobalConfig]

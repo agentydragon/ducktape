@@ -1,0 +1,66 @@
+imports:
+  - { module: vendor/floating-ui/utils/dist/floating-ui.utils }
+source_matches:
+  - match: |
+      function computeCoordsFromPlacement(_ref, placement, rtl) {
+        let { reference, ANYTHING } = _ref;
+        STMT_LIST;
+      }
+    bindings: [computeCoordsFromPlacement]
+  - match: |
+      async function detectOverflow(state, options) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          element = AST_CONTAINS_STRING("floating"),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [detectOverflow]
+  - match: |
+      const computePosition = async (reference, floating, config) => {
+        const { ANYTHING, middleware: ANYTHING, ANYTHING } = config,
+          DECLARATORS = null;
+        STMT_LIST;
+      };
+    bindings: [computePosition]
+  - match: 'const arrow = AST_CONTAINS_STRING("clientHeight");'
+    bindings: [arrow]
+  - match: 'const flip = AST_CONTAINS_STRING("bestFit");'
+    bindings: [flip]
+  - match: |
+      function getSideOffsets(overflow, rect) {
+        return {
+          top: overflow.top - rect.height,
+          right: overflow.right - rect.width,
+          bottom: overflow.bottom - rect.height,
+          left: overflow.left - rect.width,
+        };
+      }
+    bindings: [getSideOffsets]
+  - match: |
+      function isAnySideFullyClipped(overflow) {
+        return sides.some((t) => overflow[t] >= 0);
+      }
+    bindings: [isAnySideFullyClipped]
+  - match: 'const hide = AST_CONTAINS_STRING("escaped");'
+    bindings: [hide]
+  - match: 'const originSides = new Set(["left", "top"]);'
+    bindings: [originSides]
+  - match: |
+      async function convertValueToCoords(state, options) {
+        STMT_LIST;
+        let { ANYTHING, alignmentAxis } = EXPR;
+        STMT_LIST;
+      }
+    bindings: [convertValueToCoords]
+  - match: 'const offset = AST_CONTAINS_STRING("offset");'
+    bindings: [offset]
+  - match: |
+      const offset = AST_CONTAINS_STRING("offset"),
+        shift = AST_CONTAINS_BINDING(clamp$floatingUiUtils),
+        DECLARATORS = null;
+    bindings: [shift]
+  - match: "const limitShift = AST_CONTAINS_BINDING(originSides);"
+    bindings: [limitShift]
+  - match: "const size = AST_CONTAINS_BINDING(max);"
+    bindings: [size]

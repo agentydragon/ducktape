@@ -1,0 +1,9 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/utils/supports/memo }
+source_matches:
+  - match: |
+      const supportsScrollTimeline = memoSupports(
+        () => window.ScrollTimeline !== void 0,
+        "scrollTimeline",
+      );
+    bindings: [supportsScrollTimeline]

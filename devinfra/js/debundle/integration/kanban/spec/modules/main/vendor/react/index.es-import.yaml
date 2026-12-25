@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/rollup/commonjs-helpers }
+  - { module: vendor/react/index }
+source_matches:
+  - match: "var reactExports = requireReact();"
+    bindings: [reactExports]
+  - match: "const React = getDefaultExportFromCjs(reactExports);"
+    bindings: [React]
+  - match: "const ReactNamespace = mergeNamespaces({ __proto__: null, default: React }, [reactExports]);"
+    bindings: [ReactNamespace]

@@ -1,0 +1,23 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/frameloop/frame }
+  - { module: vendor/motion-dom/dist/es/gestures/hover }
+  - { module: vendor/motion-dom/dist/es/render/feature }
+  - { module: vendor/framer-motion/dist/es/events/event-info }
+source_matches:
+  - match: |
+      function handleHoverEvent(node, event, lifecycle) {
+        STMT_LIST;
+        const eventName = "onHover" + lifecycle,
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [handleHoverEvent]
+  - match: |
+      class HoverGesture extends Feature {
+        mount() {
+          const { ANYTHING } = this.node;
+          AST_CONTAINS_STRING("Start");
+        }
+        unmount() {}
+      }
+    bindings: [HoverGesture]

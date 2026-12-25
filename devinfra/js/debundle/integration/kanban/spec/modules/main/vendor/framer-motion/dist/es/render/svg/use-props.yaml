@@ -1,0 +1,16 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/motion-dom/dist/es/render/svg/utils/build-attrs }
+  - { module: vendor/motion-dom/dist/es/render/svg/utils/is-svg-tag }
+  - { module: vendor/framer-motion/dist/es/render/html/use-props }
+  - { module: vendor/framer-motion/dist/es/render/svg/utils/create-render-state }
+source_matches:
+  - match: |
+      function useSVGProps(props, visualState, _isStatic, Component) {
+        const visualProps = reactExports.useMemo(() => {
+          STMT_LIST;
+          return (buildSVGAttrs(ARGS, props.transformTemplate, ARGS), SEQ_EXPRS);
+        }, ARGS);
+        STMT_LIST;
+      }
+    bindings: [useSVGProps]

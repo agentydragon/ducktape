@@ -1,0 +1,25 @@
+imports: []
+source_matches:
+  - match: |
+      const transformPropOrder = [
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        "skewX",
+        EXPR,
+      ];
+    bindings: [transformPropOrder]
+  - match: "const transformProps = new Set(transformPropOrder);"
+    bindings: [transformProps]

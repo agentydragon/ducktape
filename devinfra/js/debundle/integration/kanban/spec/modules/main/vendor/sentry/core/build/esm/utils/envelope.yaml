@@ -1,0 +1,88 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/worldwide }
+  - { module: vendor/sentry/core/build/esm/carrier }
+  - { module: vendor/sentry/core/build/esm/utils/dsn }
+  - { module: vendor/sentry/core/build/esm/utils/normalize }
+source_matches:
+  - match: |
+      function envelopeContainsItemType(envelope, types) {
+        return forEachEnvelopeItem(envelope, (_, type) => types.includes(type));
+      }
+    bindings: [envelopeContainsItemType, forEachEnvelopeItem]
+  - match: |
+      function encodeUTF8(input) {
+        const carrier = getSentryCarrier(GLOBAL_OBJ);
+        return carrier.encodePolyfill ? carrier.encodePolyfill(input) : new TextEncoder().encode(input);
+      }
+    bindings: [encodeUTF8]
+  - match: |
+      function serializeEnvelope(envelope) {
+        STMT_LIST;
+        function append(next) {
+          AST_CONTAINS_STRING("string");
+        }
+        STMT_LIST;
+      }
+    bindings: [serializeEnvelope]
+  - match: |
+      function concatBuffers(buffers) {
+        const totalLength = buffers.reduce((acc, buf) => acc + buf.length, 0),
+          merged = new Uint8Array(totalLength);
+        let offset = 0;
+        for (const buffer of buffers) (merged.set(buffer, offset), (offset += buffer.length));
+        return merged;
+      }
+    bindings: [concatBuffers]
+  - match: |
+      function createAttachmentEnvelopeItem(attachment) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("attachment");
+      }
+    bindings: [createAttachmentEnvelopeItem]
+  - match: 'const DATA_CATEGORY_OVERRIDES = AST_CONTAINS_STRING("monitor");'
+    bindings: [DATA_CATEGORY_OVERRIDES]
+  - match: |
+      function _isOverriddenType(type) {
+        return type in DATA_CATEGORY_OVERRIDES;
+      }
+    bindings: [_isOverriddenType]
+  - match: |
+      function envelopeItemTypeToDataCategory(type) {
+        return _isOverriddenType(type) ? DATA_CATEGORY_OVERRIDES[type] : type;
+      }
+    bindings: [envelopeItemTypeToDataCategory]
+  - match: |
+      function getSdkMetadataForEnvelopeHeader(metadataOrEvent) {
+        if (!(metadataOrEvent == null ? void 0 : metadataOrEvent.sdk)) return;
+        const { name, version } = metadataOrEvent.sdk;
+        return { name, version };
+      }
+    bindings: [getSdkMetadataForEnvelopeHeader]
+  - match: |
+      function createEventEnvelopeHeaders(event, sdkInfo, tunnel, dsn) {
+        STMT_LIST;
+        return { ANYTHING, sent_at: EXPR, ANYTHING };
+      }
+    bindings: [createEventEnvelopeHeaders]
+  - match: |
+      function createSessionEnvelope(session, dsn, metadata, tunnel) {
+        const DECLARATORS = null,
+          envelopeItem = AST_CONTAINS_STRING("sessions");
+        return createEnvelope(ARGS);
+      }
+    bindings: [createEnvelope]
+  - match: |
+      class Client {
+        ANYTHING;
+        sendEvent(event, ANYTHING) {
+          STMT_LIST;
+          for (const attachment of EXPR) env_ = addItemToEnvelope(ARGS);
+          STMT_LIST;
+        }
+        ANYTHING;
+        _process(taskProducer, dataCategory) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [addItemToEnvelope]

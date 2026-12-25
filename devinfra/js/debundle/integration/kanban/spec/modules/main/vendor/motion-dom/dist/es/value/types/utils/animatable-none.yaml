@@ -1,0 +1,17 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/value/types/complex/index }
+  - { module: vendor/motion-dom/dist/es/value/types/complex/filter }
+  - { module: vendor/motion-dom/dist/es/value/types/complex/mask }
+  - { module: vendor/motion-dom/dist/es/value/types/maps/defaults }
+source_matches:
+  - match: "const customTypes = new Set([filter, mask]);"
+    bindings: [customTypes]
+  - match: |
+      function getAnimatableNone$animatableNone(key, value) {
+        let defaultValueType = getDefaultValueType(key);
+        return (
+          customTypes.has(defaultValueType) || (defaultValueType = complex),
+          defaultValueType.getAnimatableNone ? defaultValueType.getAnimatableNone(value) : void 0
+        );
+      }
+    bindings: [getAnimatableNone$animatableNone]

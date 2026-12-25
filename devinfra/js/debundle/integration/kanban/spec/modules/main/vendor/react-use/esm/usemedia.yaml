@@ -1,0 +1,30 @@
+imports:
+  - { module: vendor/react/index.es-import }
+source_matches:
+  - match: |
+      var useMedia$usemedia = function (query, defaultState) {
+        var _a = reactExports.useState(getInitialState(query, defaultState)),
+          state = _a[0],
+          setState = _a[1];
+        return (
+          reactExports.useEffect(
+            function () {
+              var mounted = true,
+                mql = window.matchMedia(query),
+                onChange = function () {
+                  mounted && setState(!!mql.matches);
+                };
+              return (
+                mql.addEventListener("change", onChange),
+                setState(mql.matches),
+                function () {
+                  ((mounted = false), mql.removeEventListener("change", onChange));
+                }
+              );
+            },
+            [query],
+          ),
+          state
+        );
+      };
+    bindings: [useMedia$usemedia, getInitialState]

@@ -1,0 +1,22 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/noop }
+  - { module: vendor/motion-dom/dist/es/frameloop/frame }
+  - { module: vendor/motion-dom/dist/es/render/feature }
+  - { module: vendor/framer-motion/dist/es/events/add-pointer-event }
+  - { module: vendor/framer-motion/dist/es/utils/get-context-window }
+  - { module: vendor/framer-motion/dist/es/gestures/pan/pansession }
+source_matches:
+  - match: |
+      const asyncHandler = (e) => (event, info) => {
+        e && frame.update(() => e(event, info), false, true);
+      };
+    bindings: [asyncHandler]
+  - match: |
+      class PanGesture extends Feature {
+        ANYTHING;
+        createPanHandlers() {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [PanGesture]

@@ -1,0 +1,8 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/is-object }
+source_matches:
+  - match: |
+      function isHTMLElement$isHtmlElement(element) {
+        return isObject$isObject(element) && "offsetHeight" in element && !("ownerSVGElement" in element);
+      }
+    bindings: [isHTMLElement$isHtmlElement]

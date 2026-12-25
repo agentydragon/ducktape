@@ -1,0 +1,33 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/currentscopes }
+  - { module: vendor/sentry/core/build/esm/semanticattributes }
+  - { module: vendor/sentry/core/build/esm/tracing/utils }
+  - { module: vendor/sentry/core/build/esm/utils/baggage }
+  - { module: vendor/sentry/core/build/esm/utils/dsn }
+  - { module: vendor/sentry/core/build/esm/utils/spanutils }
+  - { module: vendor/sentry/core/build/esm/utils/hasspansenabled }
+  - { module: vendor/sentry/core/build/esm/constants }
+source_matches:
+  - match: 'const FROZEN_DSC_FIELD = "_frozenDsc";'
+    bindings: [FROZEN_DSC_FIELD]
+  - match: |
+      function getDynamicSamplingContextFromClient(trace_id, client) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("createDsc");
+      }
+    bindings: [getDynamicSamplingContextFromClient]
+  - match: |
+      function getDynamicSamplingContextFromScope(client, scope) {
+        const propagationContext = scope.getPropagationContext();
+        return (
+          propagationContext.dsc ||
+          getDynamicSamplingContextFromClient(propagationContext.traceId, client)
+        );
+      }
+    bindings: [getDynamicSamplingContextFromScope]
+  - match: |
+      function getDynamicSamplingContextFromSpan(span) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("sentry.sample_rand");
+      }
+    bindings: [getDynamicSamplingContextFromSpan]

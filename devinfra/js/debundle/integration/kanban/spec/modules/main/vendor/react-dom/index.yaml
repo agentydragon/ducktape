@@ -1,0 +1,14 @@
+imports:
+  - { module: vendor/react-dom/client }
+  - { module: vendor/react-dom/cjs/react-dom.production.min }
+source_matches:
+  - match: |
+      function requireReactDom() {
+        STMT_LIST;
+        hasRequiredReactDom = EXPR;
+        function checkDCE() {
+          if (AST_CONTAINS_STRING("function")) STMT;
+        }
+        return (SEQ_EXPRS, reactDomModule.exports);
+      }
+    bindings: [requireReactDom, reactDomModule, hasRequiredReactDom]

@@ -1,0 +1,32 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/external-link }
+  - { module: vendor/lucide-react/dist/esm/icons/refresh-cw }
+  - { module: web-ui/src/components/ui/button }
+  - { module: web-ui/src/components/ui/spinner }
+  - { module: web-ui/src/components/ui/tooltip }
+  - { module: web-ui/src/runtime/runtime-config-query }
+  - { module: web-ui/src/components/search-select-dropdown }
+  - { module: web-ui/src/utils/format-balance }
+source_matches:
+  - match: 'const CLINE_APP_BASE_URL = "https://app.cline.bot";'
+    bindings: [CLINE_APP_BASE_URL]
+  - match: |
+      function getCreditsUrl(isOrg) {
+        return `${CLINE_APP_BASE_URL}/${isOrg ? "organization" : "account"}?tab=credits&redirect=true`;
+      }
+    bindings: [getCreditsUrl]
+  - match: |
+      function AccountOrganizationSection(ANYTHING) {
+        STMT_LIST;
+        (SEQ_EXPRS,
+          reactExports.useEffect(() => {
+            STMT_LIST;
+            const intervalId = window.setInterval(ARGS, BALANCE_REFRESH_INTERVAL_MS);
+            STMT_LIST;
+          }, ARGS));
+        STMT_LIST;
+        return AST_CONTAINS_STRING("Account");
+      }
+    bindings: [AccountOrganizationSection, BALANCE_REFRESH_INTERVAL_MS]

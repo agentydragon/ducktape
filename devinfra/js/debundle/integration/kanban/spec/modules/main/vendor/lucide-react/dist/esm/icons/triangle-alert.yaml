@@ -1,0 +1,7 @@
+imports:
+  - { module: vendor/lucide-react/dist/esm/createlucideicon }
+source_matches:
+  - match: 'const __iconNode$triangleAlert = AST_CONTAINS_STRING("wmoenq");'
+    bindings: [__iconNode$triangleAlert]
+  - match: 'const TriangleAlert = createLucideIcon("triangle-alert", __iconNode$triangleAlert);'
+    bindings: [TriangleAlert]

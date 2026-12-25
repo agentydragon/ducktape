@@ -1,0 +1,11 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/value/index }
+  - { module: vendor/motion-dom/dist/es/value/utils/is-motion-value }
+source_matches:
+  - match: |
+      function updateMotionValuesFromProps(element, next, prev) {
+        STMT_LIST;
+        for (const key in prev) EXPR && element.removeValue(key);
+        STMT_LIST;
+      }
+    bindings: [updateMotionValuesFromProps]

@@ -1,0 +1,12 @@
+imports: []
+source_matches:
+  - match: |
+      function areRuntimeProjectShortcutsEqual(left, right) {
+        STMT_LIST;
+        for (let index = EXPR; EXPR; EXPR) {
+          STMT_LIST;
+          if (EXPR || leftItem.command !== EXPR || EXPR) STMT;
+        }
+        STMT_LIST;
+      }
+    bindings: [areRuntimeProjectShortcutsEqual]

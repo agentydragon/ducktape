@@ -1,0 +1,11 @@
+imports:
+  - { module: vendor/lucide-react/dist/esm/createlucideicon }
+source_matches:
+  - match: |
+      const __iconNode$terminal = [
+        ["path", { d: "M12 19h8", key: "baeox8" }],
+        ["path", { d: "m4 17 6-6-6-6", key: "1yngyt" }],
+      ];
+    bindings: [__iconNode$terminal]
+  - match: 'const Terminal = createLucideIcon("terminal", __iconNode$terminal);'
+    bindings: [Terminal]

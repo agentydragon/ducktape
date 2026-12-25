@@ -1,0 +1,32 @@
+imports:
+  - { module: vendor/property-information/lib/normalize }
+  - { module: vendor/property-information/lib/util/info }
+  - { module: vendor/property-information/lib/util/defined-info }
+source_matches:
+  - match: "const dash = /-[a-z]/g;"
+    bindings: [dash]
+  - match: 'const valid = /^data[-\w.:]+$/i;'
+    bindings: [valid]
+  - match: |
+      function find(schema, value) {
+        STMT_LIST;
+        if (normal in schema.normal) STMT;
+        if (EXPR) {
+          if (EXPR) STMT;
+          else {
+            STMT_LIST;
+            if (EXPR) {
+              let dashes = rest.replace(cap, kebab);
+              STMT_LIST;
+            }
+          }
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [find, cap, kebab]
+  - match: |
+      function camelcase($0) {
+        return $0.charAt(1).toUpperCase();
+      }
+    bindings: [camelcase]

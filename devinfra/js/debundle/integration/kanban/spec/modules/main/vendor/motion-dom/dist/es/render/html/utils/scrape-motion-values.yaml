@@ -1,0 +1,14 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/value/utils/is-motion-value }
+  - { module: vendor/motion-dom/dist/es/render/utils/is-forced-motion-value }
+source_matches:
+  - match: |
+      function scrapeMotionValuesFromProps(props, prevProps, visualElement) {
+        STMT_LIST;
+        const style = props.style,
+          DECLARATORS = null;
+        STMT_LIST;
+        for (const key in style) (EXPR || (EXPR ? EXPR : visualElement_.liveStyle) !== EXPR) && EXPR;
+        STMT_LIST;
+      }
+    bindings: [scrapeMotionValuesFromProps]

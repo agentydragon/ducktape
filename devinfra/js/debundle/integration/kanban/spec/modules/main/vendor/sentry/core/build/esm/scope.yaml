@@ -1,0 +1,28 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/debug-build }
+  - { module: vendor/sentry/core/build/esm/utils/debug-logger }
+  - { module: vendor/sentry/core/build/esm/utils/is }
+  - { module: vendor/sentry/core/build/esm/utils/randomsafecontext }
+  - { module: vendor/sentry/core/build/esm/utils/string }
+  - { module: vendor/sentry/core/build/esm/utils/misc }
+  - { module: vendor/sentry/core/build/esm/utils/time }
+  - { module: vendor/sentry/core/build/esm/session }
+  - { module: vendor/sentry/core/build/esm/utils/merge }
+  - { module: vendor/sentry/core/build/esm/utils/propagationcontext }
+  - { module: vendor/sentry/core/build/esm/utils/spanonscope }
+source_matches:
+  - match: |
+      class Scope {
+        ANYTHING;
+        setUser(user) {
+          STMT_LIST;
+        }
+        ANYTHING;
+        addBreadcrumb(breadcrumb, maxBreadcrumbs) {
+          STMT_LIST;
+          const maxCrumbs = EXPR ? maxBreadcrumbs : DEFAULT_MAX_BREADCRUMBS;
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [Scope, DEFAULT_MAX_BREADCRUMBS]

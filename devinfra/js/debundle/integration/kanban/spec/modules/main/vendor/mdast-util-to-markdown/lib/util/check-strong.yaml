@@ -1,0 +1,9 @@
+imports: []
+source_matches:
+  - match: |
+      function checkStrong(state) {
+        STMT_LIST;
+        if (EXPR) throw AST_CONTAINS_STRING("Cannot serialize strong with `");
+        STMT_LIST;
+      }
+    bindings: [checkStrong]

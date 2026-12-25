@@ -1,0 +1,9 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/velocity-per-second }
+source_matches:
+  - match: |
+      function getGeneratorVelocity(resolveValue, t, current) {
+        const prevT = Math.max(t - velocitySampleDuration, 0);
+        return velocityPerSecond(current - resolveValue(prevT), t - prevT);
+      }
+    bindings: [getGeneratorVelocity, velocitySampleDuration]

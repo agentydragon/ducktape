@@ -1,0 +1,63 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/stacktrace }
+source_matches:
+  - match: |
+      function createFrame(filename, func, lineno, colno) {
+        const frame = AST_CONTAINS_STRING("<anonymous>");
+        STMT_LIST;
+      }
+    bindings: [createFrame]
+  - match: 'const chromeRegexNoFnName = /^\s*at (\S+?)(?::(\d+))(?::(\d+))\s*$/i;'
+    bindings: [chromeRegexNoFnName]
+  - match: |
+      const chromeRegex =
+        /^\s*at (?:(.+?\)(?: \[.+\])?|.*?) ?\((?:address at )?)?(?:async )?((?:<anonymous>|[-a-z]+:|.*bundle|\/)?.*?)(?::(\d+))?(?::(\d+))?\)?\s*$/i;
+    bindings: [chromeRegex]
+  - match: 'const chromeEvalRegex = /\((\S*)(?::(\d+))(?::(\d+))\)/;'
+    bindings: [chromeEvalRegex]
+  - match: 'const chromeDataUriRegex = /at (.+?) ?\(data:(.+?),/;'
+    bindings: [chromeDataUriRegex]
+  - match: |
+      const chromeStackParserFn = (e) => {
+        var _a2;
+        const dataUriMatch = e.match(chromeDataUriRegex);
+        if (dataUriMatch) return { filename: `<data:${dataUriMatch[2]}>`, function: dataUriMatch[1] };
+        const noFnParts = chromeRegexNoFnName.exec(e);
+        if (noFnParts) {
+          const [, filename, line, col] = noFnParts;
+          return createFrame(filename, UNKNOWN_FUNCTION, +line, +col);
+        }
+        const parts = chromeRegex.exec(e);
+        if (parts) {
+          if (((_a2 = parts[2]) == null ? void 0 : _a2.indexOf("eval")) === 0) {
+            const subMatch = chromeEvalRegex.exec(parts[2]);
+            subMatch && ((parts[2] = subMatch[1]), (parts[3] = subMatch[2]), (parts[4] = subMatch[3]));
+          }
+          const [func, filename] = extractSafariExtensionDetails(parts[1] || UNKNOWN_FUNCTION, parts[2]);
+          return createFrame(
+            filename,
+            func,
+            parts[3] ? +parts[3] : void 0,
+            parts[4] ? +parts[4] : void 0,
+          );
+        }
+      };
+    bindings: [chromeStackParserFn]
+  - match: "const chromeStackLineParser = [CHROME_PRIORITY, chromeStackParserFn];"
+    bindings: [chromeStackLineParser, CHROME_PRIORITY]
+  - match: |
+      const geckoREgex =
+        /^\s*(.*?)(?:\((.*?)\))?(?:^|@)?((?:[-a-z]+)?:\/.*?|\[native code\]|[^@]*(?:bundle|\d+\.js)|\/[\w\-. /=]+)(?::(\d+))?(?::(\d+))?\s*$/i;
+    bindings: [geckoREgex]
+  - match: 'const geckoEvalRegex = /(\S+) line (\d+)(?: > eval line \d+)* > eval/i;'
+    bindings: [geckoEvalRegex]
+  - match: 'const gecko = AST_CONTAINS_STRING(" > eval");'
+    bindings: [gecko]
+  - match: "const geckoStackLineParser = [GECKO_PRIORITY, gecko];"
+    bindings: [geckoStackLineParser, GECKO_PRIORITY]
+  - match: "const defaultStackLineParsers = [chromeStackLineParser, geckoStackLineParser];"
+    bindings: [defaultStackLineParsers]
+  - match: "const defaultStackParser = createStackParser(...defaultStackLineParsers);"
+    bindings: [defaultStackParser]
+  - match: 'const extractSafariExtensionDetails = AST_CONTAINS_STRING("safari-extension");'
+    bindings: [extractSafariExtensionDetails]

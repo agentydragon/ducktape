@@ -1,0 +1,6 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/projection/node/htmlprojectionnode }
+  - { module: vendor/framer-motion/dist/es/motion/features/layout/measurelayout }
+source_matches:
+  - match: "const layout = { layout: { ProjectionNode: HTMLProjectionNode, MeasureLayout } };"
+    bindings: [layout]

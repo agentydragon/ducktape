@@ -1,0 +1,27 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/render/utils/keys-transform }
+source_matches:
+  - match: 'const underDampedSpring = { type: "spring", stiffness: 500, damping: 25, restSpeed: 10 };'
+    bindings: [underDampedSpring]
+  - match: |
+      const criticallyDampedSpring = (e) => ({
+        type: "spring",
+        stiffness: 550,
+        damping: e === 0 ? 2 * Math.sqrt(550) : 30,
+        restSpeed: 10,
+      });
+    bindings: [criticallyDampedSpring]
+  - match: 'const keyframesTransition = { type: "keyframes", duration: 0.8 };'
+    bindings: [keyframesTransition]
+  - match: 'const ease = { type: "keyframes", ease: [0.25, 0.1, 0.35, 1], duration: 0.3 };'
+    bindings: [ease]
+  - match: |
+      const getDefaultTransition = (valueKey, { keyframes }) =>
+        keyframes.length > 2
+          ? keyframesTransition
+          : transformProps.has(valueKey)
+            ? valueKey.startsWith("scale")
+              ? criticallyDampedSpring(keyframes[1])
+              : underDampedSpring
+            : ease;
+    bindings: [getDefaultTransition]

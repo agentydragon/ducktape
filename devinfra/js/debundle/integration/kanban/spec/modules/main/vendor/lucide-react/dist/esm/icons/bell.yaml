@@ -1,0 +1,7 @@
+imports:
+  - { module: vendor/lucide-react/dist/esm/createlucideicon }
+source_matches:
+  - match: 'const __iconNode$bell = AST_CONTAINS_STRING("M10.268 21a2 2 0 0 0 3.464 0");'
+    bindings: [__iconNode$bell]
+  - match: 'const Bell = createLucideIcon("bell", __iconNode$bell);'
+    bindings: [Bell]

@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/radix-ui/react-use-callback-ref/dist/index }
+source_matches:
+  - match: |
+      function useEscapeKeydown(onEscapeKeyDownProp, ANYTHING) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("Escape");
+      }
+    bindings: [useEscapeKeydown]

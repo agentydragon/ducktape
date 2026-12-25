@@ -1,0 +1,15 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/noop }
+  - { module: vendor/motion-dom/dist/es/frameloop/batcher }
+source_matches:
+  - match: |
+      const {
+        schedule: frame,
+        cancel: cancelFrame,
+        state: frameData,
+        steps: frameSteps,
+      } = createRenderBatcher(
+        typeof requestAnimationFrame < "u" ? requestAnimationFrame : noop$noop,
+        true,
+      );
+    bindings: [frame, cancelFrame, frameData, frameSteps]

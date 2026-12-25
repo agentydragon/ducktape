@@ -1,0 +1,25 @@
+imports:
+  - { module: vendor/sentry/browser/build/npm/esm/prod/helpers }
+source_matches:
+  - match: 'const INTEGRATION_NAME$culturecontext = "CultureContext";'
+    bindings: [INTEGRATION_NAME$culturecontext]
+  - match: |
+      const _cultureContextIntegration = () => ({
+        name: INTEGRATION_NAME$culturecontext,
+        preprocessEvent(event) {
+          STMT_LIST;
+        },
+      });
+    bindings: [_cultureContextIntegration]
+  - match: "const cultureContextIntegration = _cultureContextIntegration;"
+    bindings: [cultureContextIntegration]
+  - match: |
+      function getCultureContext() {
+        try {
+          const intl = WINDOW$helpers.Intl;
+          STMT_LIST;
+        } catch {
+          STMT_LIST;
+        }
+      }
+    bindings: [getCultureContext]

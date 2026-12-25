@@ -1,0 +1,25 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/worldwide }
+  - { module: vendor/sentry/core/build/esm/utils/version }
+source_matches:
+  - match: |
+      function getMainCarrier() {
+        return (getSentryCarrier(GLOBAL_OBJ), GLOBAL_OBJ);
+      }
+    bindings: [getMainCarrier]
+  - match: |
+      function getSentryCarrier(carrier) {
+        const __SENTRY__ = (carrier.__SENTRY__ = carrier.__SENTRY__ || {});
+        return (
+          (__SENTRY__.version = __SENTRY__.version || SDK_VERSION),
+          (__SENTRY__[SDK_VERSION] = __SENTRY__[SDK_VERSION] || {})
+        );
+      }
+    bindings: [getSentryCarrier]
+  - match: |
+      function getGlobalSingleton(name, creator, obj = GLOBAL_OBJ) {
+        const __SENTRY__ = (obj.__SENTRY__ = obj.__SENTRY__ || {}),
+          carrier = (__SENTRY__[SDK_VERSION] = __SENTRY__[SDK_VERSION] || {});
+        return carrier[name] || (carrier[name] = creator());
+      }
+    bindings: [getGlobalSingleton]

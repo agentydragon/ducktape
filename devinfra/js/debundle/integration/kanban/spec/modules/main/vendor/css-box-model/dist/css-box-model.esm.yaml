@@ -1,0 +1,93 @@
+imports:
+  - { module: vendor/tiny-invariant/dist/esm/tiny-invariant }
+source_matches:
+  - match: |
+      var getRect = function (_ref) {
+        var DECLARATORS = null,
+          rect = { ANYTHING, center: EXPR };
+        STMT_LIST;
+      };
+    bindings: [getRect]
+  - match: |
+      var expand = function (target, expandBy) {
+        return {
+          top: target.top - expandBy.top,
+          left: target.left - expandBy.left,
+          bottom: target.bottom + expandBy.bottom,
+          right: target.right + expandBy.right,
+        };
+      };
+    bindings: [expand]
+  - match: |
+      var shrink = function (target, shrinkBy) {
+        return {
+          top: target.top + shrinkBy.top,
+          left: target.left + shrinkBy.left,
+          bottom: target.bottom - shrinkBy.bottom,
+          right: target.right - shrinkBy.right,
+        };
+      };
+    bindings: [shrink]
+  - match: |
+      var shift$cssBoxModelEsm = function (target, shiftBy) {
+        return {
+          top: target.top + shiftBy.y,
+          left: target.left + shiftBy.x,
+          bottom: target.bottom + shiftBy.y,
+          right: target.right + shiftBy.x,
+        };
+      };
+    bindings: [shift$cssBoxModelEsm]
+  - match: "var noSpacing = { top: 0, right: 0, bottom: 0, left: 0 };"
+    bindings: [noSpacing]
+  - match: |
+      var createBox$cssBoxModelEsm = function (_ref2) {
+        STMT_LIST;
+        return { ANYTHING, paddingBox, ANYTHING };
+      };
+    bindings: [createBox$cssBoxModelEsm]
+  - match: |
+      var parse$cssBoxModelEsm = function (raw) {
+        var value = raw.slice(0, -2),
+          suffix = raw.slice(-2);
+        if (suffix !== "px") return 0;
+        var result = Number(value);
+        return (isNaN(result) && invariant$tinyInvariant(), result);
+      };
+    bindings: [parse$cssBoxModelEsm]
+  - match: |
+      var getWindowScroll = function () {
+        return { x: window.pageXOffset, y: window.pageYOffset };
+      };
+    bindings: [getWindowScroll]
+  - match: |
+      var offset$cssBoxModelEsm = function (original, change) {
+        var borderBox = original.borderBox,
+          border = original.border,
+          margin = original.margin,
+          padding = original.padding,
+          shifted = shift$cssBoxModelEsm(borderBox, change);
+        return createBox$cssBoxModelEsm({ borderBox: shifted, border, margin, padding });
+      };
+    bindings: [offset$cssBoxModelEsm]
+  - match: |
+      var withScroll = function (original, scroll) {
+        return (
+          scroll === void 0 && (scroll = getWindowScroll()),
+          offset$cssBoxModelEsm(original, scroll)
+        );
+      };
+    bindings: [withScroll]
+  - match: |
+      var calculateBox = function (borderBox, styles) {
+        STMT_LIST;
+        return createBox$cssBoxModelEsm({ ANYTHING, border });
+      };
+    bindings: [calculateBox]
+  - match: |
+      var getBox = function (el) {
+        var borderBox = el.getBoundingClientRect(),
+          styles = window.getComputedStyle(el);
+        return calculateBox(borderBox, styles);
+      };
+    bindings: [getBox]

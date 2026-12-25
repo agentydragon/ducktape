@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/misc }
+source_matches:
+  - match: |
+      function generateTraceId() {
+        return uuid4();
+      }
+    bindings: [generateTraceId]
+  - match: |
+      function generateSpanId() {
+        return uuid4().substring(16);
+      }
+    bindings: [generateSpanId]

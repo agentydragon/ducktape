@@ -1,0 +1,13 @@
+imports: []
+source_matches:
+  - match: |
+      function hslaToRgba({ hue, ANYTHING }) {
+        STMT_LIST;
+        if (EXPR) STMT;
+        else {
+          STMT_LIST;
+          ((red = hueToRgb(ARGS)), SEQ_EXPRS);
+        }
+        STMT_LIST;
+      }
+    bindings: [hslaToRgba, hueToRgb]

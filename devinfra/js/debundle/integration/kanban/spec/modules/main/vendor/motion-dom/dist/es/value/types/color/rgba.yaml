@@ -1,0 +1,12 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/clamp }
+  - { module: vendor/motion-dom/dist/es/value/types/numbers/index }
+  - { module: vendor/motion-dom/dist/es/value/types/utils/sanitize }
+  - { module: vendor/motion-dom/dist/es/value/types/color/utils }
+source_matches:
+  - match: "const clampRgbUnit = (e) => clamp$clamp(0, 255, e);"
+    bindings: [clampRgbUnit]
+  - match: "const rgbUnit = { ...number$motionDom, transform: (e) => Math.round(clampRgbUnit(e)) };"
+    bindings: [rgbUnit]
+  - match: 'const rgba = AST_CONTAINS_STRING("green");'
+    bindings: [rgba]

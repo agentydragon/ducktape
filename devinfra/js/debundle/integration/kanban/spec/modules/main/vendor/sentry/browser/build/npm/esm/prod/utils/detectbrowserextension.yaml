@@ -1,0 +1,27 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/debug-logger }
+  - { module: vendor/sentry/core/build/esm/utils/browser }
+  - { module: vendor/sentry/browser/build/npm/esm/prod/helpers }
+  - { module: vendor/sentry/browser/build/npm/esm/prod/debug-build }
+source_matches:
+  - match: |
+      function checkAndWarnIfIsEmbeddedBrowserExtension() {
+        return _isEmbeddedBrowserExtension()
+          ? (DEBUG_BUILD$debugBuild2 &&
+              consoleSandbox(() => {
+                console.error(
+                  "[Sentry] You cannot use Sentry.init() in a browser extension, see: https://docs.sentry.io/platforms/javascript/best-practices/browser-extensions/",
+                );
+              }),
+            true)
+          : false;
+      }
+    bindings: [checkAndWarnIfIsEmbeddedBrowserExtension]
+  - match: |
+      function _isEmbeddedBrowserExtension() {
+        STMT_LIST;
+        const DECLARATORS = null,
+          extensionProtocols = [EXPR, "moz-extension", EXPR, EXPR];
+        STMT_LIST;
+      }
+    bindings: [_isEmbeddedBrowserExtension]

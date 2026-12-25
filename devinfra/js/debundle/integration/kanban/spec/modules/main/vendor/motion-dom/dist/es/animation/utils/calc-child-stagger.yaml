@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function calcChildStagger(children, child, delayChildren, ANYTHING, ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("function");
+      }
+    bindings: [calcChildStagger]

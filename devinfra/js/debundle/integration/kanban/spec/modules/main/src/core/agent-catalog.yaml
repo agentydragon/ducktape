@@ -1,0 +1,24 @@
+imports: []
+source_matches:
+  - match: 'const RUNTIME_AGENT_CATALOG = AST_CONTAINS_STRING("Claude Code");'
+    bindings: [RUNTIME_AGENT_CATALOG]
+  - match: |
+      const RUNTIME_AGENT_CATALOG = AST_CONTAINS_STRING("Claude Code"),
+        RUNTIME_LAUNCH_SUPPORTED_AGENT_IDS = ["cline", "claude", "codex", "droid", "kiro"],
+        DECLARATORS = null;
+    bindings: [RUNTIME_LAUNCH_SUPPORTED_AGENT_IDS]
+  - match: |
+      function isRuntimeAgentLaunchSupported(agentId) {
+        return RUNTIME_LAUNCH_SUPPORTED_AGENT_ID_SET.has(agentId);
+      }
+    bindings: [isRuntimeAgentLaunchSupported, RUNTIME_LAUNCH_SUPPORTED_AGENT_ID_SET]
+  - match: |
+      function getRuntimeLaunchSupportedAgentCatalog() {
+        return RUNTIME_AGENT_CATALOG.filter((e) => isRuntimeAgentLaunchSupported(e.id));
+      }
+    bindings: [getRuntimeLaunchSupportedAgentCatalog]
+  - match: |
+      function getRuntimeAgentCatalogEntry(agentId) {
+        return RUNTIME_AGENT_CATALOG.find((t) => t.id === agentId) ?? null;
+      }
+    bindings: [getRuntimeAgentCatalogEntry]

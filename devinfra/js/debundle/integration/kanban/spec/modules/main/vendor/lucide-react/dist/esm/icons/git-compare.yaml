@@ -1,0 +1,7 @@
+imports:
+  - { module: vendor/lucide-react/dist/esm/createlucideicon }
+source_matches:
+  - match: 'const __iconNode$gitCompare = AST_CONTAINS_STRING("1xkwt0");'
+    bindings: [__iconNode$gitCompare]
+  - match: 'const GitCompare = createLucideIcon("git-compare", __iconNode$gitCompare);'
+    bindings: [GitCompare]

@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/react/cjs/react-jsx-runtime.production.min }
+source_matches:
+  - match: |
+      function requireJsxRuntime() {
+        return (
+          hasRequiredJsxRuntime ||
+            ((hasRequiredJsxRuntime = 1),
+            (jsxRuntimeModule.exports = requireReactJsxRuntimeProductionMin())),
+          jsxRuntimeModule.exports
+        );
+      }
+    bindings: [requireJsxRuntime, jsxRuntimeModule, hasRequiredJsxRuntime]

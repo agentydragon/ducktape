@@ -1,0 +1,6 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/events/add-dom-event }
+  - { module: vendor/motion-dom/dist/es/projection/node/create-projection-node }
+source_matches:
+  - match: 'const DocumentProjectionNode = AST_CONTAINS_STRING("resize");'
+    bindings: [DocumentProjectionNode]

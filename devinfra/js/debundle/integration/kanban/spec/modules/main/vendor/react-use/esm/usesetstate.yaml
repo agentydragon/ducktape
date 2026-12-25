@@ -1,0 +1,12 @@
+imports:
+  - { module: vendor/react/index.es-import }
+source_matches:
+  - match: |
+      var useSetState = function (initialState) {
+        STMT_LIST;
+        var _a = reactExports.useState(initialState),
+          DECLARATORS = null,
+          setState = reactExports.useCallback(ARGS);
+        STMT_LIST;
+      };
+    bindings: [useSetState]

@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function getGeneratorVelocity(resolveValue, t, current) {
+        const prevT = Math.max(ARGS);
+        return velocityPerSecond(ARGS);
+      }
+    bindings: [velocityPerSecond]

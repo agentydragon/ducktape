@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/debug-logger }
+  - { module: vendor/sentry/core/build/esm/utils/time }
+  - { module: vendor/sentry/core/build/esm/currentscopes }
+source_matches:
+  - match: |
+      function addBreadcrumb(breadcrumb, hint) {
+        STMT_LIST;
+        const { ANYTHING, maxBreadcrumbs = DEFAULT_BREADCRUMBS } = EXPR;
+        STMT_LIST;
+        AST_CONTAINS_STRING("beforeAddBreadcrumb");
+      }
+    bindings: [addBreadcrumb, DEFAULT_BREADCRUMBS]

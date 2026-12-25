@@ -1,0 +1,5 @@
+imports:
+  - { module: vendor/use-sidecar/dist/es2015/medium }
+source_matches:
+  - match: "var effectCar = createSidecarMedium();"
+    bindings: [effectCar]

@@ -1,0 +1,10 @@
+imports: []
+source_matches:
+  - match: |
+      const mixColor = (from, to) => {
+        const fromRGBA = asRGBA(from),
+          DECLARATORS = null;
+        if (EXPR) return mixImmediate(from, to);
+        STMT_LIST;
+      };
+    bindings: [mixImmediate]

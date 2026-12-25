@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/micromark-util-sanitize-uri/index }
+  - { module: vendor/mdast-util-to-hast/lib/revert }
+source_matches:
+  - match: |
+      function linkReference(state, node) {
+        const DECLARATORS = null,
+          definition = state.definitionById.get(id);
+        STMT_LIST;
+        const properties = { href: EXPR };
+        STMT_LIST;
+      }
+    bindings: [linkReference]

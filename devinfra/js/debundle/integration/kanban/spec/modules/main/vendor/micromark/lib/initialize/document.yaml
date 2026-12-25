@@ -1,0 +1,24 @@
+imports:
+  - { module: vendor/micromark-util-chunked/index }
+  - { module: vendor/micromark-util-character/index }
+  - { module: vendor/micromark-factory-space/index }
+source_matches:
+  - match: "const document$document = { tokenize: initializeDocument };"
+    bindings: [document$document]
+  - match: "const containerConstruct = { tokenize: tokenizeContainer };"
+    bindings: [containerConstruct]
+  - match: |
+      function initializeDocument(effects) {
+        STMT_LIST;
+        function flowStart(code) {
+          STMT_LIST;
+          return AST_CONTAINS_STRING("chunkFlow");
+        }
+        STMT_LIST;
+      }
+    bindings: [initializeDocument]
+  - match: |
+      function tokenizeContainer(effects, ok, nok) {
+        return AST_CONTAINS_STRING("codeIndented");
+      }
+    bindings: [tokenizeContainer]

@@ -1,0 +1,16 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/sentry/core/build/esm/exports }
+  - { module: vendor/sentry/core/build/esm/utils/sdkmetadata }
+  - { module: vendor/sentry/browser/build/npm/esm/prod/sdk }
+source_matches:
+  - match: |
+      function init$sdk(options) {
+        const opts = { ...options };
+        return (
+          applySdkMetadata(opts, "react"),
+          setContext("react", { version: reactExports.version }),
+          init(opts)
+        );
+      }
+    bindings: [init$sdk]

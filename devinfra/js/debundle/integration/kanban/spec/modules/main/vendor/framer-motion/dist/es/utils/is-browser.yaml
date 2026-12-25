@@ -1,0 +1,7 @@
+imports: []
+source_matches:
+  - match: |
+      const useIsomorphicLayoutEffect$useIsomorphicEffect = isBrowser$isBrowser
+        ? reactExports.useLayoutEffect
+        : EXPR;
+    bindings: [isBrowser$isBrowser]

@@ -1,0 +1,118 @@
+imports:
+  - { chunk: xterm }
+  - { module: vendor/esbuild/helpers }
+  - { module: web-ui/src/runtime/trpc-client }
+  - { module: web-ui/src/hooks/use-theme }
+  - { module: web-ui/src/runtime/task-session-geometry }
+  - { module: web-ui/src/terminal/terminal-geometry-registry }
+  - { module: web-ui/src/terminal/terminal-options }
+  - { module: web-ui/src/terminal/terminal-prompt-heuristics }
+  - { module: web-ui/src/utils/platform }
+source_matches:
+  - match: 'const PARKING_ROOT_ID = "kb-persistent-terminal-parking-root";'
+    bindings: [PARKING_ROOT_ID]
+  - match: |
+      function generateTerminalClientId() {
+        return typeof crypto < "u" && typeof crypto.randomUUID == "function"
+          ? crypto.randomUUID()
+          : `terminal-${Math.random().toString(36).slice(2, 10)}`;
+      }
+    bindings: [generateTerminalClientId]
+  - match: |
+      function getTerminalIoWebSocketUrl(taskId, workspaceId, clientId) {
+        const protocol = AST_CONTAINS_STRING("https:"),
+          url = new URL(`${protocol}//${window.location.host}/api/terminal/io`);
+        return AST_CONTAINS_STRING("taskId");
+      }
+    bindings: [getTerminalIoWebSocketUrl]
+  - match: |
+      function getTerminalControlWebSocketUrl(taskId, workspaceId, clientId) {
+        const protocol = AST_CONTAINS_STRING("https:"),
+          url = new URL(`${protocol}//${window.location.host}/api/terminal/control`);
+        return AST_CONTAINS_STRING("taskId");
+      }
+    bindings: [getTerminalControlWebSocketUrl]
+  - match: |
+      function decodeTerminalSocketChunk(decoder, data) {
+        return typeof data == "string"
+          ? data
+          : data instanceof ArrayBuffer
+            ? decoder.decode(new Uint8Array(data), { stream: true })
+            : "";
+      }
+    bindings: [decodeTerminalSocketChunk]
+  - match: |
+      function getTerminalSocketWriteData(data) {
+        return typeof data == "string" ? data : data instanceof ArrayBuffer ? new Uint8Array(data) : null;
+      }
+    bindings: [getTerminalSocketWriteData]
+  - match: |
+      function getTerminalSocketChunkByteLength(data) {
+        return typeof data == "string"
+          ? new TextEncoder().encode(data).byteLength
+          : data instanceof ArrayBuffer
+            ? data.byteLength
+            : 0;
+      }
+    bindings: [getTerminalSocketChunkByteLength]
+  - match: |
+      function isCopyShortcut(event) {
+        return AST_CONTAINS_STRING("keydown");
+      }
+    bindings: [isCopyShortcut]
+  - match: |
+      function getParkingRoot() {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("-10000px");
+      }
+    bindings: [getParkingRoot]
+  - match: |
+      class PersistentTerminal {
+        constructor(taskId, workspaceId, appearance) {
+          STMT_LIST;
+          (SEQ_EXPRS, EXPR((i) => (EXPR ? (EXPR && EXPR(SHIFT_ENTER_SEQUENCE), SEQ_EXPRS) : EXPR)));
+          STMT_LIST;
+        }
+        ANYTHING;
+        connectIo() {
+          STMT_LIST;
+        }
+        ANYTHING;
+        mount(container, appearance, options) {
+          EXPR ||
+            (SEQ_EXPRS,
+            (this.resizeObserver = new ResizeObserver(() => {
+              (SEQ_EXPRS, (this.resizeTimer = setTimeout(ARGS, RESIZE_DEBOUNCE_MS)));
+            })),
+            SEQ_EXPRS);
+        }
+        ANYTHING;
+        waitForLikelyPrompt(timeoutMs) {
+          return EXPR
+            ? EXPR
+            : new Promise((n) => {
+                STMT_LIST;
+                const DECLARATORS = null,
+                  scheduleIdleCompletion = () => {
+                    sawInterruptAcknowledgement &&
+                      (SEQ_EXPRS, (idleTimer = window.setTimeout(ARGS, INTERRUPT_IDLE_SETTLE_MS)));
+                  },
+                  DECLARATORS_2 = null;
+              });
+        }
+        ANYTHING;
+      }
+    bindings: [PersistentTerminal, SHIFT_ENTER_SEQUENCE, RESIZE_DEBOUNCE_MS, INTERRUPT_IDLE_SETTLE_MS]
+  - match: |
+      function ensurePersistentTerminal(input) {
+        const key = buildKey(ARGS, input.taskId);
+        STMT_LIST;
+      }
+    bindings: [ensurePersistentTerminal, buildKey]
+  - match: |
+      function disposePersistentTerminal(workspaceId, taskId) {
+        const key = buildKey(workspaceId, taskId),
+          terminal = terminals.get(key);
+        terminal && (terminal.dispose(), terminals.delete(key));
+      }
+    bindings: [disposePersistentTerminal, terminals]

@@ -1,0 +1,15 @@
+imports:
+  - { module: vendor/micromark-util-combine-extensions/index }
+  - { module: vendor/micromark/lib/initialize/content }
+  - { module: vendor/micromark/lib/initialize/document }
+  - { module: vendor/micromark/lib/initialize/flow }
+  - { module: vendor/micromark/lib/initialize/text }
+  - { module: vendor/micromark/lib/constructs }
+  - { module: vendor/micromark/lib/create-tokenizer }
+source_matches:
+  - match: |
+      function parse$parse(options) {
+        const parser = { ANYTHING, flow: EXPR, ANYTHING };
+        STMT_LIST;
+      }
+    bindings: [parse$parse]

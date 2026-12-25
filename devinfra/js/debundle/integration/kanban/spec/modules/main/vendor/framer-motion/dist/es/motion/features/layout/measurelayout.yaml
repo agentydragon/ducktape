@@ -1,0 +1,29 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/framer-motion/dist/es/context/layoutgroupcontext }
+  - { module: vendor/motion-dom/dist/es/frameloop/frame }
+  - { module: vendor/motion-dom/dist/es/frameloop/microtask }
+  - { module: vendor/motion-dom/dist/es/projection/node/state }
+  - { module: vendor/framer-motion/dist/es/components/animatepresence/use-presence }
+  - { module: vendor/framer-motion/dist/es/context/switchlayoutgroupcontext }
+source_matches:
+  - match: |
+      class MeasureLayoutWithContext extends EXPR {
+        ANYTHING;
+        componentWillUnmount() {
+          STMT_LIST;
+          ((hasTakenAnySnapshot = EXPR), SEQ_EXPRS);
+        }
+        safeToRemove() {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [MeasureLayoutWithContext, hasTakenAnySnapshot]
+  - match: |
+      function MeasureLayout(props) {
+        STMT_LIST;
+        return jsxRuntimeExports.jsx(MeasureLayoutWithContext, { ANYTHING, layoutGroup, ANYTHING });
+      }
+    bindings: [MeasureLayout]

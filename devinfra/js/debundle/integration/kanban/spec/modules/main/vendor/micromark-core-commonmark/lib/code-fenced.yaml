@@ -1,0 +1,27 @@
+imports:
+  - { module: vendor/micromark-util-character/index }
+  - { module: vendor/micromark-factory-space/index }
+source_matches:
+  - match: "const nonLazyContinuation = { partial: true, tokenize: tokenizeNonLazyContinuation };"
+    bindings: [nonLazyContinuation]
+  - match: 'const codeFenced = { concrete: true, name: "codeFenced", tokenize: tokenizeCodeFenced };'
+    bindings: [codeFenced]
+  - match: |
+      function tokenizeCodeFenced(effects, ok, nok) {
+        STMT_LIST;
+        function beforeSequenceOpen(code) {
+          STMT_LIST;
+          return AST_CONTAINS_STRING("codeFencedFence");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeCodeFenced]
+  - match: |
+      function tokenizeNonLazyContinuation(effects, ok, nok) {
+        STMT_LIST;
+        function start(code) {
+          return EXPR ? EXPR : (effects.enter("lineEnding"), SEQ_EXPRS);
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeNonLazyContinuation]

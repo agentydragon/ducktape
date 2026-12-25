@@ -1,0 +1,4 @@
+imports: []
+source_matches:
+  - match: 'const floatRegex = /-?(?:\d+(?:\.\d+)?|\.\d+)/gu;'
+    bindings: [floatRegex]

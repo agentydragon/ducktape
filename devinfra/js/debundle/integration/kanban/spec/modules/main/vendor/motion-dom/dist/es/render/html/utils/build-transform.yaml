@@ -1,0 +1,27 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/render/utils/keys-transform }
+  - { module: vendor/motion-dom/dist/es/value/types/maps/number }
+  - { module: vendor/motion-dom/dist/es/value/types/utils/get-as-type }
+source_matches:
+  - match: |
+      const translateAlias = {
+        x: "translateX",
+        y: "translateY",
+        z: "translateZ",
+        transformPerspective: "perspective",
+      };
+    bindings: [translateAlias]
+  - match: "const numTransforms = transformPropOrder.length;"
+    bindings: [numTransforms]
+  - match: |
+      function buildTransform(latestValues, transform, transformTemplate) {
+        STMT_LIST;
+        for (let i = EXPR; EXPR; EXPR) {
+          STMT_LIST;
+          if (EXPR) AST_CONTAINS_STRING("scale");
+          else STMT;
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [buildTransform]

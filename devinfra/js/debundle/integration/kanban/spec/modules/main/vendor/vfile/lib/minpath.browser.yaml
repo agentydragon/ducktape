@@ -1,0 +1,70 @@
+imports: []
+source_matches:
+  - match: 'const minpath = { basename, dirname, extname, join, sep: "/" };'
+    bindings: [minpath]
+  - match: |
+      function basename(path, extname) {
+        if (EXPR) throw new TypeError('"ext" argument must be a string');
+        STMT_LIST;
+      }
+    bindings: [basename]
+  - match: |
+      function dirname(path) {
+        STMT_LIST;
+        for (; EXPR;)
+          if (path.codePointAt(index_) === EXPR) STMT;
+          else STMT;
+        STMT_LIST;
+      }
+    bindings: [dirname]
+  - match: |
+      function extname(path) {
+        STMT_LIST;
+        for (; EXPR;) {
+          const code = path.codePointAt(index_);
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [extname]
+  - match: |
+      function join(...segments) {
+        let index = -1,
+          joined;
+        for (; ++index < segments.length;)
+          (assertPath(segments[index]),
+            segments[index] &&
+              (joined = joined === void 0 ? segments[index] : joined + "/" + segments[index]));
+        return joined === void 0 ? "." : normalize$minpathBrowser(joined);
+      }
+    bindings: [join]
+  - match: |
+      function normalize$minpathBrowser(path) {
+        STMT_LIST;
+        const absolute = path.codePointAt(ARGS) === EXPR;
+        STMT_LIST;
+      }
+    bindings: [normalize$minpathBrowser]
+  - match: |
+      function normalizeString(path, allowAboveRoot) {
+        STMT_LIST;
+        for (; EXPR;) {
+          STMT_LIST;
+          if (EXPR) {
+            if (EXPR)
+              if (EXPR) {
+                STMT_LIST;
+                AST_CONTAINS_STRING("/..");
+              } else STMT;
+            STMT_LIST;
+          } else STMT;
+        }
+        STMT_LIST;
+      }
+    bindings: [normalizeString]
+  - match: |
+      function assertPath(path) {
+        if (typeof path != "string")
+          throw new TypeError("Path must be a string. Received " + JSON.stringify(path));
+      }
+    bindings: [assertPath]

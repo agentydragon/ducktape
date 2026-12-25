@@ -1,0 +1,18 @@
+imports: []
+source_matches:
+  - match: 'Prism.languages.javascript = Prism.languages.extend("clike", ARGS);'
+    claim_statement: true
+  - match: |
+      Prism.languages.javascript["class-name"][0].pattern =
+        /(\b(?:class|extends|implements|instanceof|interface|new)\s+)[\w.\\]+/;
+    claim_statement: true
+  - match: 'AST_CONTAINS_STRING("language-regex");'
+    claim_statement: true
+  - match: 'Prism.languages.insertBefore(ARGS, { ANYTHING, "template-string": EXPR, ANYTHING });'
+    claim_statement: true
+  - match: 'Prism.languages.insertBefore(ARGS, "operator", ARGS);'
+    claim_statement: true
+  - match: 'AST_CONTAINS_STRING("script");'
+    claim_statement: true
+  - match: "Prism.languages.js = Prism.languages.javascript;"
+    claim_statement: true

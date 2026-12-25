@@ -1,0 +1,9 @@
+imports:
+  - { module: vendor/micromark-util-character/index }
+source_matches:
+  - match: |
+      function factorySpace(effects, ok, type, max) {
+        const limit = max ? EXPR : Number.POSITIVE_INFINITY;
+        STMT_LIST;
+      }
+    bindings: [factorySpace]

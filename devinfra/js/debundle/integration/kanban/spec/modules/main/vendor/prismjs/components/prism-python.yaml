@@ -1,0 +1,10 @@
+imports: []
+source_matches:
+  - match: |
+      function requirePrismPython() {
+        return (
+          hasRequiredPrismPython || (SEQ_EXPRS, (Prism.languages.python = EXPR), SEQ_EXPRS),
+          prismPythonCjs
+        );
+      }
+    bindings: [requirePrismPython, prismPythonCjs, hasRequiredPrismPython]

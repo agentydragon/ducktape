@@ -1,0 +1,15 @@
+imports:
+  - { module: vendor/micromark-util-character/index }
+  - { module: vendor/micromark-factory-space/index }
+source_matches:
+  - match: 'const thematicBreak = { name: "thematicBreak", tokenize: tokenizeThematicBreak };'
+    bindings: [thematicBreak]
+  - match: |
+      function tokenizeThematicBreak(effects, ok, nok) {
+        STMT_LIST;
+        function atBreak(code) {
+          return AST_CONTAINS_STRING("thematicBreakSequence");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeThematicBreak]

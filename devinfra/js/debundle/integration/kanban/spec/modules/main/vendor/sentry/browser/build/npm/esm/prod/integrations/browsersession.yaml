@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/debug-logger }
+  - { module: vendor/sentry/core/build/esm/currentscopes }
+  - { module: vendor/sentry/core/build/esm/exports }
+  - { module: vendor/sentry/browser/build/npm/esm/prod/helpers }
+  - { module: vendor/sentry-internal/browser-utils/build/esm/instrument/history }
+  - { module: vendor/sentry/browser/build/npm/esm/prod/debug-build }
+source_matches:
+  - match: 'const browserSessionIntegration = AST_CONTAINS_STRING("route");'
+    bindings: [browserSessionIntegration]

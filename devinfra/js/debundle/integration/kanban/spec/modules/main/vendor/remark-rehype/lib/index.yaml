@@ -1,0 +1,15 @@
+imports:
+  - { module: vendor/mdast-util-to-hast/lib/index }
+source_matches:
+  - match: |
+      function remarkRehype(destination, options) {
+        return destination && "run" in destination
+          ? async function (tree, file) {
+              const hastTree = toHast(tree, { file, ...options });
+              await destination.run(hastTree, file);
+            }
+          : function (tree, file) {
+              return toHast(tree, { file, ...(destination || options) });
+            };
+      }
+    bindings: [remarkRehype]

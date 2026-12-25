@@ -1,0 +1,6 @@
+imports: []
+source_matches:
+  - match: |
+      const getValueAsType = (value, type) =>
+        type && typeof value == "number" ? type.transform(value) : value;
+    bindings: [getValueAsType]

@@ -1,0 +1,4 @@
+imports: []
+source_matches:
+  - match: 'const acceleratedValues = new Set(["opacity", "clipPath", "filter", "transform"]);'
+    bindings: [acceleratedValues]

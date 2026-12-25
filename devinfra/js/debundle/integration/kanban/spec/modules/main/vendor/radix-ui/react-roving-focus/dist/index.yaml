@@ -1,0 +1,130 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/radix-ui/react-context/dist/index }
+  - { module: vendor/radix-ui/react-compose-refs/dist/index }
+  - { module: vendor/radix-ui/primitive/dist/index }
+  - { module: vendor/radix-ui/react-id/dist/index }
+  - { module: vendor/radix-ui/react-use-controllable-state/dist/index }
+  - { module: vendor/radix-ui/react-primitive/dist/index }
+  - { module: vendor/radix-ui/react-use-callback-ref/dist/index }
+  - { module: vendor/radix-ui/react-collection/dist/index }
+  - { module: vendor/radix-ui/react-direction/dist/index }
+source_matches:
+  - match: 'var ENTRY_FOCUS = "rovingFocusGroup.onEntryFocus";'
+    bindings: [ENTRY_FOCUS]
+  - match: 'var GROUP_NAME = "RovingFocusGroup";'
+    bindings: [GROUP_NAME]
+  - match: "var [Collection, useCollection, createCollectionScope] = createCollection(GROUP_NAME);"
+    bindings: [Collection, useCollection, createCollectionScope]
+  - match: |
+      var [createRovingFocusGroupContext, createRovingFocusGroupScope] = createContextScope(GROUP_NAME, [
+        createCollectionScope,
+      ]);
+    bindings: [createRovingFocusGroupContext, createRovingFocusGroupScope]
+  - match: "var [RovingFocusProvider, useRovingFocusContext] = createRovingFocusGroupContext(GROUP_NAME);"
+    bindings: [RovingFocusProvider, useRovingFocusContext]
+  - match: |
+      var RovingFocusGroup = reactExports.forwardRef((props, forwardedRef) =>
+        jsxRuntimeExports.jsx(Collection.Provider, ARGS),
+      );
+    bindings: [RovingFocusGroup]
+  - match: "AST_CONTAINS_BINDING(RovingFocusGroup);"
+    claim_statement: true
+  - match: |
+      var RovingFocusGroupImpl = reactExports.forwardRef((props, forwardedRef) => {
+        const { ANYTHING, defaultCurrentTabStopId, ANYTHING } = props,
+          DECLARATORS = null;
+        return (
+          SEQ_EXPRS,
+          jsxRuntimeExports.jsx(RovingFocusProvider, {
+            ANYTHING,
+            children: jsxRuntimeExports.jsx(ARGS, {
+              ANYTHING,
+              onFocus: composeEventHandlers(ARGS, (D) => {
+                STMT_LIST;
+                if (EXPR) {
+                  const entryFocusEvent = new CustomEvent(ENTRY_FOCUS, EVENT_OPTIONS$reactRovingFocus);
+                  STMT_LIST;
+                }
+                STMT_LIST;
+              }),
+              ANYTHING,
+            }),
+          })
+        );
+      });
+    bindings: [RovingFocusGroupImpl, EVENT_OPTIONS$reactRovingFocus]
+  - match: 'var ITEM_NAME = "RovingFocusGroupItem";'
+    bindings: [ITEM_NAME]
+  - match: |
+      var RovingFocusGroupItem = reactExports.forwardRef((props, forwardedRef) => {
+        STMT_LIST;
+        return (
+          SEQ_EXPRS,
+          jsxRuntimeExports.jsx(ARGS, {
+            ANYTHING,
+            children: jsxRuntimeExports.jsx(ARGS, {
+              ANYTHING,
+              onKeyDown: composeEventHandlers(ARGS, (w) => {
+                STMT_LIST;
+                if (EXPR) {
+                  STMT_LIST;
+                  if (EXPR) STMT;
+                  else if (EXPR) {
+                    STMT_LIST;
+                    candidateNodes = EXPR ? wrapArray(ARGS) : EXPR;
+                  }
+                  STMT_LIST;
+                }
+              }),
+              ANYTHING,
+            }),
+          })
+        );
+      });
+    bindings: [RovingFocusGroupItem, wrapArray]
+  - match: |
+      var DECLARATORS = null,
+        RovingFocusGroupItem = AST_CONTAINS_BINDING(getFocusIntent);
+      RovingFocusGroupItem.displayName = ITEM_NAME;
+    claim_statement: true
+  - match: |
+      var MAP_KEY_TO_FOCUS_INTENT = {
+        ArrowLeft: "prev",
+        ArrowUp: "prev",
+        ArrowRight: "next",
+        ArrowDown: "next",
+        PageUp: "first",
+        Home: "first",
+        PageDown: "last",
+        End: "last",
+      };
+    bindings: [MAP_KEY_TO_FOCUS_INTENT]
+  - match: |
+      function getDirectionAwareKey(key, dir) {
+        return dir !== "rtl"
+          ? key
+          : key === "ArrowLeft"
+            ? "ArrowRight"
+            : key === "ArrowRight"
+              ? "ArrowLeft"
+              : key;
+      }
+    bindings: [getDirectionAwareKey]
+  - match: |
+      function getFocusIntent(event, orientation, dir) {
+        STMT_LIST;
+        if (AST_CONTAINS_STRING("ArrowLeft")) STMT;
+      }
+    bindings: [getFocusIntent]
+  - match: |
+      function focusFirst$reactRovingFocus(candidates, ANYTHING) {
+        const PREVIOUSLY_FOCUSED_ELEMENT = document.activeElement;
+        for (const candidate of candidates) if (EXPR || (candidate.focus(ARGS), SEQ_EXPRS)) STMT;
+      }
+    bindings: [focusFirst$reactRovingFocus]
+  - match: "var Root$reactRovingFocus = RovingFocusGroup;"
+    bindings: [Root$reactRovingFocus]
+  - match: "var Item = RovingFocusGroupItem;"
+    bindings: [Item]

@@ -1,0 +1,56 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/animation/utils/calc-child-stagger }
+  - { module: vendor/motion-dom/dist/es/render/utils/resolve-dynamic-variants }
+  - { module: vendor/motion-dom/dist/es/render/utils/is-keyframes-target }
+  - { module: vendor/motion-dom/dist/es/animation/interfaces/visual-element }
+  - { module: vendor/motion-dom/dist/es/render/utils/is-animation-controls }
+  - { module: vendor/motion-dom/dist/es/render/utils/is-variant-label }
+  - { module: vendor/motion-dom/dist/es/render/utils/variant-props }
+  - { module: vendor/motion-dom/dist/es/render/utils/get-variant-context }
+  - { module: vendor/motion-dom/dist/es/render/utils/shallow-compare }
+source_matches:
+  - match: "const reversePriorityOrder = [...variantPriorityOrder].reverse();"
+    bindings: [reversePriorityOrder]
+  - match: "const numAnimationTypes = variantPriorityOrder.length;"
+    bindings: [numAnimationTypes]
+  - match: |
+      function createAnimateFunction(visualElement) {
+        return (t) =>
+          Promise.all(
+            t.map(({ animation, options }) => animateVisualElement(visualElement, animation, options)),
+          );
+      }
+    bindings: [createAnimateFunction]
+  - match: |
+      function createAnimationState(visualElement) {
+        STMT_LIST;
+        return { ANYTHING, setAnimateFunction, ANYTHING };
+      }
+    bindings: [createAnimationState]
+  - match: |
+      function checkVariantsDidChange(prev, next) {
+        return typeof next == "string"
+          ? next !== prev
+          : Array.isArray(next)
+            ? !shallowCompare(next, prev)
+            : false;
+      }
+    bindings: [checkVariantsDidChange]
+  - match: |
+      function createTypeState(isActive = false) {
+        return { isActive, protectedKeys: {}, needsAnimating: {}, prevResolvedValues: {} };
+      }
+    bindings: [createTypeState]
+  - match: |
+      function createState$animationState() {
+        return {
+          animate: createTypeState(true),
+          whileInView: createTypeState(),
+          whileHover: createTypeState(),
+          whileTap: createTypeState(),
+          whileDrag: createTypeState(),
+          whileFocus: createTypeState(),
+          exit: createTypeState(),
+        };
+      }
+    bindings: [createState$animationState]

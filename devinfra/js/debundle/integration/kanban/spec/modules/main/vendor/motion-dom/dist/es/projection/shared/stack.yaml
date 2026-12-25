@@ -1,0 +1,12 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/array }
+source_matches:
+  - match: |
+      class NodeStack {
+        ANYTHING;
+        promote(node, preserveFollowOpacity) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [NodeStack]

@@ -1,0 +1,7 @@
+imports: []
+source_matches:
+  - match: |
+      function selectNewestTaskSessionSummary(left, right) {
+        return left ? (right ? (left.updatedAt >= right.updatedAt ? left : right) : left) : right;
+      }
+    bindings: [selectNewestTaskSessionSummary]

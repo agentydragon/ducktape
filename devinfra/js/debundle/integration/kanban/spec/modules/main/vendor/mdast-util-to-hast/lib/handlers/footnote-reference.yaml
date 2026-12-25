@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/micromark-util-sanitize-uri/index }
+source_matches:
+  - match: |
+      function footnoteReference(state, node) {
+        STMT_LIST;
+        const link = AST_CONTAINS_STRING("fn-");
+        STMT_LIST;
+      }
+    bindings: [footnoteReference]

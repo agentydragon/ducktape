@@ -1,0 +1,39 @@
+imports:
+  - { module: vendor/trpc/server/dist/codes-dagpwzlc }
+  - { module: vendor/trpc/server/dist/geterrorshape-vc8muxjd }
+source_matches:
+  - match: "__toESM$geterrorshapeVc8muxjd(require_defineProperty$geterrorshapeVc8muxjd());"
+    claim_statement: true
+  - match: |
+      var import_objectSpread2$1 = __toESM$geterrorshapeVc8muxjd(
+        require_objectSpread2$geterrorshapeVc8muxjd(),
+      );
+    bindings: [import_objectSpread2$1]
+  - match: |
+      function transformResultInner(response, transformer) {
+        STMT_LIST;
+        return { ANYTHING, result: EXPR };
+      }
+    bindings: [transformResultInner]
+  - match: |
+      var TransformResultError = class extends Error {
+        constructor() {
+          super("Unable to transform response from server");
+        }
+      };
+    bindings: [TransformResultError]
+  - match: |
+      function transformResult(response, transformer) {
+        STMT_LIST;
+        if (AST_CONTAINS_STRING("number")) STMT;
+        STMT_LIST;
+      }
+    bindings: [transformResult]
+  - match: |
+      function transformResult(response, transformer) {
+        STMT_LIST;
+        if (AST_CONTAINS_STRING("number")) STMT;
+        STMT_LIST;
+      }
+      __toESM$geterrorshapeVc8muxjd(require_objectSpread2$geterrorshapeVc8muxjd());
+    claim_statement: true

@@ -1,0 +1,60 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/is }
+source_matches:
+  - match: |
+      function applyAggregateErrorsToEvent(
+        exceptionFromErrorImplementation,
+        parser,
+        key,
+        limit,
+        event,
+        hint,
+      ) {
+        STMT_LIST;
+        originalException &&
+          (event.exception.values = aggregateExceptionsFromError(ARGS, hint.originalException, ARGS));
+      }
+    bindings: [applyAggregateErrorsToEvent]
+  - match: |
+      function aggregateExceptionsFromError(
+        exceptionFromErrorImplementation,
+        parser,
+        limit,
+        error,
+        key,
+        prevExceptions,
+        exception,
+        exceptionId,
+      ) {
+        STMT_LIST;
+        return (EXPR && error.errors.forEach(ARGS), SEQ_EXPRS);
+      }
+    bindings: [aggregateExceptionsFromError]
+  - match: |
+      function isExceptionGroup(error) {
+        return Array.isArray(error.errors);
+      }
+    bindings: [isExceptionGroup]
+  - match: |
+      function applyExceptionGroupFieldsForParentException(exception, exceptionId, error) {
+        exception.mechanism = {
+          handled: true,
+          type: "auto.core.linked_errors",
+          ...(isExceptionGroup(error) && { is_exception_group: true }),
+          ...exception.mechanism,
+          exception_id: exceptionId,
+        };
+      }
+    bindings: [applyExceptionGroupFieldsForParentException]
+  - match: |
+      function applyExceptionGroupFieldsForChildException(exception, source, exceptionId, parentId) {
+        exception.mechanism = {
+          handled: true,
+          ...exception.mechanism,
+          type: "chained",
+          source,
+          exception_id: exceptionId,
+          parent_id: parentId,
+        };
+      }
+    bindings: [applyExceptionGroupFieldsForChildException]

@@ -1,0 +1,16 @@
+imports: []
+source_matches:
+  - match: 'const keyboardAccessibleElements = new Set(["BUTTON", "INPUT", "SELECT", "TEXTAREA", "A"]);'
+    bindings: [keyboardAccessibleElements]
+  - match: |
+      function isElementKeyboardAccessible(element) {
+        return keyboardAccessibleElements.has(element.tagName) || element.isContentEditable === true;
+      }
+    bindings: [isElementKeyboardAccessible]
+  - match: 'const textInputElements = new Set(["INPUT", "SELECT", "TEXTAREA"]);'
+    bindings: [textInputElements]
+  - match: |
+      function isElementTextInput(element) {
+        return textInputElements.has(element.tagName) || element.isContentEditable === true;
+      }
+    bindings: [isElementTextInput]

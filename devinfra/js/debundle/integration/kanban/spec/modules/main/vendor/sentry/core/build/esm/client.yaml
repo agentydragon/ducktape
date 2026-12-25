@@ -1,0 +1,156 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/debug-build }
+  - { module: vendor/sentry/core/build/esm/utils/debug-logger }
+  - { module: vendor/sentry/core/build/esm/utils/is }
+  - { module: vendor/sentry/core/build/esm/utils/randomsafecontext }
+  - { module: vendor/sentry/core/build/esm/utils/misc }
+  - { module: vendor/sentry/core/build/esm/session }
+  - { module: vendor/sentry/core/build/esm/utils/merge }
+  - { module: vendor/sentry/core/build/esm/currentscopes }
+  - { module: vendor/sentry/core/build/esm/utils/dsn }
+  - { module: vendor/sentry/core/build/esm/utils/parsesamplerate }
+  - { module: vendor/sentry/core/build/esm/utils/spanutils }
+  - { module: vendor/sentry/core/build/esm/utils/should-ignore-span }
+  - { module: vendor/sentry/core/build/esm/constants }
+  - { module: vendor/sentry/core/build/esm/tracing/dynamicsamplingcontext }
+  - { module: vendor/sentry/core/build/esm/utils/envelope }
+  - { module: vendor/sentry/core/build/esm/envelope }
+  - { module: vendor/sentry/core/build/esm/utils/syncpromise }
+  - { module: vendor/sentry/core/build/esm/utils/prepareevent }
+  - { module: vendor/sentry/core/build/esm/api }
+  - { module: vendor/sentry/core/build/esm/integration }
+  - { module: vendor/sentry/core/build/esm/logs/internal }
+  - { module: vendor/sentry/core/build/esm/metrics/internal }
+  - { module: vendor/sentry/core/build/esm/utils/timer }
+  - { module: vendor/sentry/core/build/esm/utils/promisebuffer }
+  - { module: vendor/sentry/core/build/esm/transports/base }
+  - { module: vendor/sentry/core/build/esm/utils/clientreport }
+  - { module: vendor/sentry/core/build/esm/utils/eventutils }
+  - { module: vendor/sentry/core/build/esm/utils/transactionevent }
+source_matches:
+  - match: |
+      const ALREADY_SEEN_ERROR = "Not capturing exception because it's already been captured.";
+    bindings: [ALREADY_SEEN_ERROR]
+  - match: |
+      const MISSING_RELEASE_FOR_SESSION_ERROR =
+        "Discarded session because of missing or non-string release";
+    bindings: [MISSING_RELEASE_FOR_SESSION_ERROR]
+  - match: 'const INTERNAL_ERROR_SYMBOL = Symbol.for("SentryInternalError");'
+    bindings: [INTERNAL_ERROR_SYMBOL]
+  - match: 'const DO_NOT_SEND_EVENT_SYMBOL = Symbol.for("SentryDoNotSendEventError");'
+    bindings: [DO_NOT_SEND_EVENT_SYMBOL]
+  - match: |
+      function _makeInternalError(message) {
+        return { message, [INTERNAL_ERROR_SYMBOL]: true };
+      }
+    bindings: [_makeInternalError]
+  - match: |
+      function _makeDoNotSendEventError(message) {
+        return { message, [DO_NOT_SEND_EVENT_SYMBOL]: true };
+      }
+    bindings: [_makeDoNotSendEventError]
+  - match: |
+      function _isInternalError(error) {
+        return !!error && typeof error == "object" && INTERNAL_ERROR_SYMBOL in error;
+      }
+    bindings: [_isInternalError]
+  - match: |
+      function _isDoNotSendEventError(error) {
+        return !!error && typeof error == "object" && DO_NOT_SEND_EVENT_SYMBOL in error;
+      }
+    bindings: [_isDoNotSendEventError]
+  - match: |
+      function setupWeightBasedFlushing(client, afterCaptureHook, flushHook, estimateSizeFn, flushFn) {
+        STMT_LIST;
+        (SEQ_EXPRS,
+          client.on(afterCaptureHook, (l) => {
+            (SEQ_EXPRS,
+              EXPR
+                ? EXPR
+                : isTimerActive ||
+                  (SEQ_EXPRS, (flushTimeout = safeUnref(setTimeout(ARGS, DEFAULT_FLUSH_INTERVAL)))));
+          }),
+          SEQ_EXPRS);
+      }
+    bindings: [setupWeightBasedFlushing, DEFAULT_FLUSH_INTERVAL]
+  - match: |
+      class Client {
+        ANYTHING;
+        _process(taskProducer, dataCategory) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [Client]
+  - match: |
+      function getDataCategoryByType(type) {
+        return type === "replay_event" ? "replay" : type || "error";
+      }
+    bindings: [getDataCategoryByType]
+  - match: |
+      function _validateBeforeSendResult(beforeSendResult, beforeSendLabel) {
+        const invalidValueError = `${beforeSendLabel} must return \`null\` or a valid event.`;
+        if (isThenable(beforeSendResult))
+          return beforeSendResult.then(
+            (r) => {
+              if (!isPlainObject$is(r) && r !== null) throw _makeInternalError(invalidValueError);
+              return r;
+            },
+            (r) => {
+              throw _makeInternalError(`${beforeSendLabel} rejected with ${r}`);
+            },
+          );
+        if (!isPlainObject$is(beforeSendResult) && beforeSendResult !== null)
+          throw _makeInternalError(invalidValueError);
+        return beforeSendResult;
+      }
+    bindings: [_validateBeforeSendResult]
+  - match: |
+      function processBeforeSend(client, options, event, hint) {
+        const { beforeSend, ANYTHING } = options;
+        STMT_LIST;
+        if (isErrorEvent$client(processedEvent) && beforeSend) STMT;
+        STMT_LIST;
+      }
+    bindings: [processBeforeSend, isErrorEvent$client]
+  - match: |
+      function isTransactionEvent(event) {
+        return event.type === "transaction";
+      }
+    bindings: [isTransactionEvent]
+  - match: |
+      function estimateMetricSizeInBytes(metric) {
+        let weight = 0;
+        return (
+          metric.name && (weight += metric.name.length * 2),
+          (weight += 8),
+          weight + estimateAttributesSizeInBytes(metric.attributes)
+        );
+      }
+    bindings: [estimateMetricSizeInBytes]
+  - match: |
+      function estimateLogSizeInBytes(log) {
+        let weight = 0;
+        return (
+          log.message && (weight += log.message.length * 2),
+          weight + estimateAttributesSizeInBytes(log.attributes)
+        );
+      }
+    bindings: [estimateLogSizeInBytes]
+  - match: |
+      function estimateAttributesSizeInBytes(attributes) {
+        STMT_LIST;
+        return (Object.values(attributes).forEach(ARGS), SEQ_EXPRS);
+      }
+    bindings: [estimateAttributesSizeInBytes]
+  - match: |
+      function estimatePrimitiveSizeInBytes(value) {
+        return typeof value == "string"
+          ? value.length * 2
+          : typeof value == "number"
+            ? 8
+            : typeof value == "boolean"
+              ? 4
+              : 0;
+      }
+    bindings: [estimatePrimitiveSizeInBytes]

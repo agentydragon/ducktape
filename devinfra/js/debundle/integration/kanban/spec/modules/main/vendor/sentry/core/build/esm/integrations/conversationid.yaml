@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/currentscopes }
+  - { module: vendor/sentry/core/build/esm/semanticattributes }
+source_matches:
+  - match: 'const INTEGRATION_NAME$conversationid = "ConversationId";'
+    bindings: [INTEGRATION_NAME$conversationid]
+  - match: 'const _conversationIdIntegration = AST_CONTAINS_STRING("spanStart");'
+    bindings: [_conversationIdIntegration]
+  - match: "const conversationIdIntegration = _conversationIdIntegration;"
+    bindings: [conversationIdIntegration]

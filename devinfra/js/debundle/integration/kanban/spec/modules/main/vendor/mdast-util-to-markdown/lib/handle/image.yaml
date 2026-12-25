@@ -1,0 +1,14 @@
+imports:
+  - { module: vendor/mdast-util-to-markdown/lib/util/check-quote }
+source_matches:
+  - match: "image$image.peek = imagePeek;"
+    claim_statement: true
+  - match: "image$image.peek = imagePeek;"
+    bindings: [imagePeek]
+  - match: |
+      function image$image(node, _, state, info) {
+        const DECLARATORS = null,
+          exit = state.enter("image");
+        STMT_LIST;
+      }
+    bindings: [image$image]

@@ -1,0 +1,33 @@
+imports:
+  - { module: vendor/micromark-util-character/index }
+  - { module: vendor/micromark-factory-space/index }
+source_matches:
+  - match: 'const codeIndented = { name: "codeIndented", tokenize: tokenizeCodeIndented };'
+    bindings: [codeIndented]
+  - match: "const furtherStart = { partial: true, tokenize: tokenizeFurtherStart };"
+    bindings: [furtherStart]
+  - match: |
+      function tokenizeCodeIndented(effects, ok, nok) {
+        STMT_LIST;
+        function start(code) {
+          return AST_CONTAINS_STRING("codeIndented");
+        }
+        STMT_LIST;
+        function atBreak(code) {
+          return AST_CONTAINS_STRING("codeFlowValue");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeCodeIndented]
+  - match: |
+      function tokenizeFurtherStart(effects, ok, nok) {
+        STMT_LIST;
+        function furtherStart(code) {
+          return AST_CONTAINS_STRING("lineEnding");
+        }
+        function afterPrefix(code) {
+          const tail = self.events[EXPR];
+          return AST_CONTAINS_STRING("linePrefix");
+        }
+      }
+    bindings: [tokenizeFurtherStart]

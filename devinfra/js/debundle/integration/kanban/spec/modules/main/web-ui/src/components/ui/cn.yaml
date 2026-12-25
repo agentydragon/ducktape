@@ -1,0 +1,7 @@
+imports: []
+source_matches:
+  - match: |
+      function getNativeSelectClassName(ANYTHING) {
+        return cn$cn(nativeSelectBaseClassName, ARGS);
+      }
+    bindings: [cn$cn]

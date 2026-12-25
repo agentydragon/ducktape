@@ -1,0 +1,114 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/arrow-down }
+  - { module: vendor/lucide-react/dist/esm/icons/arrow-up }
+  - { module: vendor/lucide-react/dist/esm/icons/cloud }
+  - { module: vendor/lucide-react/dist/esm/icons/git-branch }
+  - { module: vendor/lucide-react/dist/esm/icons/locate }
+  - { module: web-ui/src/components/ui/button }
+  - { module: web-ui/src/components/ui/spinner }
+  - { module: vendor/react-hotkeys-hook/dist/index }
+  - { module: vendor/react-virtuoso/dist/index }
+source_matches:
+  - match: |
+      function formatRelativeDate(isoDate) {
+        STMT_LIST;
+        if (EXPR) return "just now";
+        STMT_LIST;
+      }
+    bindings: [formatRelativeDate]
+  - match: |
+      function getInitials(name) {
+        const parts = EXPR(/\s+/);
+        STMT_LIST;
+      }
+    bindings: [getInitials]
+  - match: |
+      function hashToColor(str) {
+        let hash = 0;
+        for (let i = 0; i < str.length; i++) hash = str.charCodeAt(i) + ((hash << 5) - hash);
+        return `oklch(0.65 0.12 ${Math.abs(hash) % 360})`;
+      }
+    bindings: [hashToColor]
+  - match: 'const GRAPH_LANE_COLORS = [EXPR, EXPR, EXPR, EXPR, "var(--color-status-rose)", EXPR, EXPR, EXPR];'
+    bindings: [GRAPH_LANE_COLORS]
+  - match: 'const REMOTE_LANE_COLOR = "color-mix(in srgb, var(--color-status-blue) 75%, white 10%)";'
+    bindings: [REMOTE_LANE_COLOR]
+  - match: 'const REF_BADGE_BACKGROUND_SELECTED = "color-mix(in srgb, white 20%, transparent)";'
+    bindings: [REF_BADGE_BACKGROUND_SELECTED]
+  - match: 'const REF_BADGE_BACKGROUND_REMOTE = "color-mix(in srgb, var(--color-status-blue) 12%, transparent)";'
+    bindings: [REF_BADGE_BACKGROUND_REMOTE]
+  - match: 'const REF_BADGE_BACKGROUND_DEFAULT = "color-mix(in srgb, white 6%, transparent)";'
+    bindings: [REF_BADGE_BACKGROUND_DEFAULT]
+  - match: |
+      function buildGraph(commits) {
+        STMT_LIST;
+        for (let ci = EXPR; EXPR; EXPR) {
+          STMT_LIST;
+          AST_CONTAINS_STRING("upstream");
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [buildGraph]
+  - match: |
+      function laneX(lane) {
+        return GRAPH_LEFT_PAD + lane * LANE_WIDTH + LANE_WIDTH / 2;
+      }
+    bindings: [laneX, LANE_WIDTH, GRAPH_LEFT_PAD]
+  - match: |
+      function graphContentLeft(row) {
+        let rightmostLane = row.commitLane;
+        STMT_LIST;
+      }
+    bindings: [graphContentLeft]
+  - match: |
+      function GraphSvg({ ANYTHING, maxLanes }) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          centerY = ROW_HEIGHT / EXPR,
+          DECLARATORS_2 = null;
+        return jsxRuntimeExports.jsxs(ARGS, {
+          ANYTHING,
+          children: [
+            EXPR,
+            EXPR,
+            EXPR,
+            EXPR,
+            jsxRuntimeExports.jsx(ARGS, { ANYTHING, r: isUpstreamCommit ? EXPR : NODE_RADIUS, ANYTHING }),
+          ],
+        });
+      }
+    bindings: [GraphSvg, ROW_HEIGHT, NODE_RADIUS]
+  - match: |
+      function getRefDisplayOrder(ref) {
+        return ref.isHead ? 0 : ref.type === "detached" ? 1 : ref.type === "branch" ? 2 : 3;
+      }
+    bindings: [getRefDisplayOrder]
+  - match: |
+      function getRefBadgeBackground(ref, isSelected) {
+        return isSelected
+          ? REF_BADGE_BACKGROUND_SELECTED
+          : ref.isHead
+            ? REF_BADGE_BACKGROUND_HEAD
+            : ref.type === "remote"
+              ? REF_BADGE_BACKGROUND_REMOTE
+              : REF_BADGE_BACKGROUND_DEFAULT;
+      }
+    bindings: [getRefBadgeBackground, REF_BADGE_BACKGROUND_HEAD]
+  - match: |
+      function getRefBadgeColor(ref, isSelected) {
+        return isSelected
+          ? "var(--color-text-primary)"
+          : ref.isHead
+            ? "var(--color-status-blue)"
+            : "var(--color-text-secondary)";
+      }
+    bindings: [getRefBadgeColor]
+  - match: |
+      function GitCommitListPanel(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("up,down");
+      }
+    bindings: [GitCommitListPanel]

@@ -1,0 +1,11 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/worldwide }
+source_matches:
+  - match: |
+      function getNativeImplementation(name) {
+        STMT_LIST;
+        let impl = WINDOW$types[name];
+        if (isNativeFunction(impl)) STMT;
+        STMT_LIST;
+      }
+    bindings: [WINDOW$types]

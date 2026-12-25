@@ -1,0 +1,14 @@
+imports: []
+source_matches:
+  - match: |
+      class Processor extends CallableInstance {
+        ANYTHING;
+        processSync(file) {
+          STMT_LIST;
+          function realDone(error, file_) {
+            (SEQ_EXPRS, bail(error), SEQ_EXPRS);
+          }
+        }
+        ANYTHING;
+      }
+    bindings: [bail]

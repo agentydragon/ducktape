@@ -1,0 +1,7 @@
+imports: []
+source_matches:
+  - match: |
+      function safeUnref(timer) {
+        return (typeof timer == "object" && typeof timer.unref == "function" && timer.unref(), timer);
+      }
+    bindings: [safeUnref]

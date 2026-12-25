@@ -1,0 +1,28 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/runtime/trpc-client }
+  - { module: web-ui/src/components/ui/spinner }
+  - { module: web-ui/src/components/detail-panels/agent-terminal-panel }
+  - { module: web-ui/src/runtime/native-agent }
+  - { module: web-ui/src/components/detail-panels/cline-agent-chat-panel }
+  - { module: web-ui/src/hooks/use-is-mobile }
+  - { module: web-ui/src/terminal/theme-colors }
+  - { module: web-ui/src/hooks/app-utils }
+  - { module: web-ui/src/hooks/home-sidebar-agent-panel-session-summary }
+  - { module: web-ui/src/hooks/use-cline-chat-runtime-actions }
+  - { module: web-ui/src/hooks/use-home-agent-session }
+source_matches:
+  - match: |
+      async function stopHomeSidebarTaskSession(workspaceId, taskId) {
+        try {
+          await getRuntimeTrpcClient(workspaceId).runtime.stopTaskSession.mutate({ taskId });
+        } catch {}
+      }
+    bindings: [stopHomeSidebarTaskSession]
+  - match: |
+      function useHomeSidebarAgentPanel(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("No runnable ");
+      }
+    bindings: [useHomeSidebarAgentPanel]

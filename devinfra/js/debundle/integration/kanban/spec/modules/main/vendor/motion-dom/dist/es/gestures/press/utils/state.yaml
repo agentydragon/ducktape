@@ -1,0 +1,13 @@
+imports: []
+source_matches:
+  - match: |
+      function press(targetOrSelector, onPressStart, ANYTHING) {
+        const DECLARATORS = null,
+          startPress = (a) => {
+            STMT_LIST;
+            (isPressing.add(target), SEQ_EXPRS);
+            STMT_LIST;
+          };
+        return AST_CONTAINS_BINDING(isHTMLElement$isHtmlElement);
+      }
+    bindings: [isPressing]

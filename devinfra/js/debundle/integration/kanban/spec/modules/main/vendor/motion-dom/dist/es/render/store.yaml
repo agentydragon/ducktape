@@ -1,0 +1,16 @@
+imports: []
+source_matches:
+  - match: |
+      class VisualElement {
+        ANYTHING;
+        mount(instance) {
+          STMT_LIST;
+          (SEQ_EXPRS, visualElementStore.set(instance, this), SEQ_EXPRS);
+        }
+        ANYTHING;
+        addChild(child) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [visualElementStore]

@@ -1,0 +1,54 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/worldwide }
+  - { module: vendor/sentry/core/build/esm/instrument/handlers }
+  - { module: vendor/sentry/core/build/esm/utils/is }
+  - { module: vendor/sentry/core/build/esm/utils/object }
+  - { module: vendor/sentry/core/build/esm/utils/time }
+  - { module: vendor/sentry/core/build/esm/currentscopes }
+  - { module: vendor/sentry/core/build/esm/utils/supports }
+source_matches:
+  - match: |
+      function addFetchInstrumentationHandler(handler, skipNativeFetchCheck) {
+        const type = "fetch";
+        (addHandler(type, handler),
+          maybeInstrument(type, () => instrumentFetch(void 0, skipNativeFetchCheck)));
+      }
+    bindings: [addFetchInstrumentationHandler]
+  - match: |
+      function instrumentFetch(onFetchResolved, ANYTHING) {
+        AST_CONTAINS_STRING("framesToPop");
+      }
+    bindings: [instrumentFetch]
+  - match: |
+      function hasProp(obj, prop) {
+        return !!obj && typeof obj == "object" && !!obj[prop];
+      }
+    bindings: [hasProp]
+  - match: |
+      function getUrlFromResource(resource) {
+        return typeof resource == "string"
+          ? resource
+          : resource
+            ? hasProp(resource, "url")
+              ? resource.url
+              : resource.toString
+                ? resource.toString()
+                : ""
+            : "";
+      }
+    bindings: [getUrlFromResource]
+  - match: |
+      function parseFetchArgs(fetchArgs) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("method");
+      }
+    bindings: [parseFetchArgs]
+  - match: |
+      function getHeadersFromFetchArgs(fetchArgs) {
+        STMT_LIST;
+        try {
+          if (AST_CONTAINS_STRING("headers")) STMT;
+          STMT_LIST;
+        } catch {}
+      }
+    bindings: [getHeadersFromFetchArgs]

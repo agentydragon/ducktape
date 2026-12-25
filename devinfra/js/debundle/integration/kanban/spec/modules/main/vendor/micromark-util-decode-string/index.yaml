@@ -1,0 +1,23 @@
+imports:
+  - { module: vendor/decode-named-character-reference/index.dom }
+  - { module: vendor/micromark-util-decode-numeric-character-reference/index }
+source_matches:
+  - match: |
+      const characterEscapeOrReference =
+        /\\([!-/:-@[-`{-~])|&(#(?:\d{1,7}|x[\da-f]{1,6})|[\da-z]{1,31});/gi;
+    bindings: [characterEscapeOrReference]
+  - match: |
+      function decodeString(value) {
+        return value.replace(characterEscapeOrReference, decode);
+      }
+    bindings: [decodeString]
+  - match: |
+      function decode($0, $1, $2) {
+        STMT_LIST;
+        if ($2.charCodeAt(ARGS) === EXPR) {
+          STMT_LIST;
+          return decodeNumericCharacterReference($2.slice(ARGS), ARGS);
+        }
+        STMT_LIST;
+      }
+    bindings: [decode]

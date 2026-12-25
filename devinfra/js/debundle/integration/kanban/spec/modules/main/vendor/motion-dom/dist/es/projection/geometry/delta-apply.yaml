@@ -1,0 +1,69 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/utils/mix/number }
+  - { module: vendor/motion-dom/dist/es/projection/utils/has-transform }
+source_matches:
+  - match: |
+      function applyPointDelta(point, translate, scale, originPoint, boxScale) {
+        return (
+          boxScale !== void 0 && (point = scalePoint(point, boxScale, originPoint)),
+          scalePoint(point, scale, originPoint) + translate
+        );
+      }
+    bindings: [applyPointDelta, scalePoint]
+  - match: |
+      function applyAxisDelta(axis, translate = 0, scale = 1, originPoint, boxScale) {
+        ((axis.min = applyPointDelta(axis.min, translate, scale, originPoint, boxScale)),
+          (axis.max = applyPointDelta(axis.max, translate, scale, originPoint, boxScale)));
+      }
+    bindings: [applyAxisDelta]
+  - match: |
+      function applyBoxDelta(box, { x, y }) {
+        (applyAxisDelta(box.x, x.translate, x.scale, x.originPoint),
+          applyAxisDelta(box.y, y.translate, y.scale, y.originPoint));
+      }
+    bindings: [applyBoxDelta]
+  - match: |
+      function applyTreeDeltas(box, treeScale, treePath, ANYTHING) {
+        STMT_LIST;
+        for (let i = EXPR; EXPR; EXPR) {
+          STMT_LIST;
+          AST_CONTAINS_STRING("contents");
+        }
+        (EXPR < TREE_SCALE_SNAP_MAX && EXPR > TREE_SCALE_SNAP_MIN && EXPR, SEQ_EXPRS);
+      }
+    bindings: [applyTreeDeltas, TREE_SCALE_SNAP_MIN, TREE_SCALE_SNAP_MAX]
+  - match: |
+      function translateAxis(axis, distance) {
+        ((axis.min += distance), (axis.max += distance));
+      }
+    bindings: [translateAxis]
+  - match: |
+      function transformAxis(axis, axisTranslate, axisScale, boxScale, axisOrigin = 0.5) {
+        const originPoint = mixNumber(axis.min, axis.max, axisOrigin);
+        applyAxisDelta(axis, axisTranslate, axisScale, originPoint, boxScale);
+      }
+    bindings: [transformAxis]
+  - match: |
+      function resolveAxisTranslate(value, axis) {
+        return typeof value == "string" ? (parseFloat(value) / 100) * (axis.max - axis.min) : value;
+      }
+    bindings: [resolveAxisTranslate]
+  - match: |
+      function transformBox(box, transform, sourceBox) {
+        const resolveBox = sourceBox ?? box;
+        (transformAxis(
+          box.x,
+          resolveAxisTranslate(transform.x, resolveBox.x),
+          transform.scaleX,
+          transform.scale,
+          transform.originX,
+        ),
+          transformAxis(
+            box.y,
+            resolveAxisTranslate(transform.y, resolveBox.y),
+            transform.scaleY,
+            transform.scale,
+            transform.originY,
+          ));
+      }
+    bindings: [transformBox]

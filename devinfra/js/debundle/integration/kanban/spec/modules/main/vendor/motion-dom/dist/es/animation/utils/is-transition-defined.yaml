@@ -1,0 +1,22 @@
+imports: []
+source_matches:
+  - match: |
+      const orchestrationKeys = new Set([
+        "when",
+        "delay",
+        "delayChildren",
+        "staggerChildren",
+        "staggerDirection",
+        "repeat",
+        "repeatType",
+        "repeatDelay",
+        "from",
+        "elapsed",
+      ]);
+    bindings: [orchestrationKeys]
+  - match: |
+      function isTransitionDefined(transition) {
+        for (const key in transition) if (!orchestrationKeys.has(key)) return true;
+        return false;
+      }
+    bindings: [isTransitionDefined]

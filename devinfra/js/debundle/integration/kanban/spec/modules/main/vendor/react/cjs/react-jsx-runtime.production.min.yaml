@@ -1,0 +1,16 @@
+imports:
+  - { module: vendor/react/jsx-runtime }
+  - { module: vendor/react/index }
+source_matches:
+  - match: |
+      function requireReactJsxRuntimeProductionMin() {
+        STMT_LIST;
+        hasRequiredReactJsxRuntimeProductionMin = EXPR;
+        var DECLARATORS = null,
+          n = f.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED.ReactCurrentOwner,
+          DECLARATORS_2 = null;
+        STMT_LIST;
+        return (SEQ_EXPRS, reactJsxRuntimeProductionMinCjs);
+      }
+    bindings:
+      [requireReactJsxRuntimeProductionMin, reactJsxRuntimeProductionMinCjs, hasRequiredReactJsxRuntimeProductionMin]

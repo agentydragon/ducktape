@@ -1,0 +1,4 @@
+imports: []
+source_matches:
+  - match: "const getContextWindow = ({ current }) => (current ? current.ownerDocument.defaultView : null);"
+    bindings: [getContextWindow]

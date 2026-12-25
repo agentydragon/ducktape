@@ -1,0 +1,14 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/render/utils/is-animation-controls }
+  - { module: vendor/motion-dom/dist/es/render/feature }
+  - { module: vendor/motion-dom/dist/es/render/utils/animation-state }
+source_matches:
+  - match: |
+      class AnimationFeature extends Feature {
+        ANYTHING;
+        updateAnimationControlsSubscription() {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [AnimationFeature]

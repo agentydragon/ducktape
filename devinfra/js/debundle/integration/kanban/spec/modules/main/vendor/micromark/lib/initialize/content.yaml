@@ -1,0 +1,15 @@
+imports:
+  - { module: vendor/micromark-util-character/index }
+  - { module: vendor/micromark-factory-space/index }
+source_matches:
+  - match: "const content = { tokenize: initializeContent };"
+    bindings: [content]
+  - match: |
+      function initializeContent(effects) {
+        STMT_LIST;
+        function data(code) {
+          STMT_LIST;
+          return AST_CONTAINS_STRING("chunkText");
+        }
+      }
+    bindings: [initializeContent]

@@ -1,0 +1,17 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/chevron-down }
+  - { module: web-ui/src/components/ui/cn }
+source_matches:
+  - match: |
+      const nativeSelectBaseClassName =
+        "rounded-md border border-border-bright bg-surface-2 text-text-primary hover:bg-surface-3 hover:border-border-bright focus:border-border-focus focus:outline-none cursor-pointer disabled:cursor-default disabled:opacity-40";
+    bindings: [nativeSelectBaseClassName]
+  - match: |
+      function getNativeSelectClassName(ANYTHING) {
+        return AST_CONTAINS_STRING("appearance-none pl-2 pr-7");
+      }
+    bindings: [getNativeSelectClassName]
+  - match: 'const NativeSelect = AST_CONTAINS_STRING("relative inline-flex max-w-full");'
+    bindings: [NativeSelect]

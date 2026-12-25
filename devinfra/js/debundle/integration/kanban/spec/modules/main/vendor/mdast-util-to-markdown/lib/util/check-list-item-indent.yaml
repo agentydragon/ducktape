@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function checkListItemIndent(state) {
+        const style = state.options.listItemIndent || EXPR;
+        STMT_LIST;
+      }
+    bindings: [checkListItemIndent]

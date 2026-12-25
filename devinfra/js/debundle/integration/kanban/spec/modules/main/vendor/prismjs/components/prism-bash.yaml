@@ -1,0 +1,4 @@
+imports: []
+source_matches:
+  - match: 'AST_CONTAINS_STRING("(\\{)");'
+    claim_statement: true

@@ -1,0 +1,40 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/chevron-down }
+  - { module: web-ui/src/components/ui/cn }
+  - { module: web-ui/src/components/detail-panels/cline-model-picker-options }
+  - { module: web-ui/src/components/detail-panels/cline-chat-model-selector }
+  - { module: vendor/radix-ui/react-collapsible/dist/index }
+  - { module: src/core/agent-catalog }
+  - { module: web-ui/src/runtime/runtime-config-query }
+  - { module: web-ui/src/components/search-select-dropdown }
+  - { module: web-ui/src/components/ui/native-select }
+source_matches:
+  - match: |
+      function useTaskAgentModelPicker(ANYTHING) {
+        STMT_LIST;
+        const agentOptions = AST_CONTAINS_STRING("Default"),
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [useTaskAgentModelPicker]
+  - match: |
+      function cloneTaskClineSettings$taskAgentModelPicker(settings) {
+        var _a2, _b;
+        if (settings === void 0) return;
+        const providerId = (_a2 = settings.providerId) == null ? void 0 : _a2.trim(),
+          modelId = (_b = settings.modelId) == null ? void 0 : _b.trim();
+        return {
+          ...(providerId ? { providerId } : {}),
+          ...(modelId ? { modelId } : {}),
+          ...(settings.reasoningEffort ? { reasoningEffort: settings.reasoningEffort } : {}),
+        };
+      }
+    bindings: [cloneTaskClineSettings$taskAgentModelPicker]
+  - match: |
+      function TaskAgentModelPicker(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("transition-transform");
+      }
+    bindings: [TaskAgentModelPicker]

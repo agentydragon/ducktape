@@ -1,0 +1,26 @@
+imports: []
+source_matches:
+  - match: |
+      function mergeNamespaces(e, t) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("Module");
+      }
+    bindings: [mergeNamespaces]
+  - match: |
+      function getDefaultExportFromCjs(e) {
+        return e && e.__esModule && Object.prototype.hasOwnProperty.call(e, "default") ? e.default : e;
+      }
+    bindings: [getDefaultExportFromCjs]
+  - match: |
+      function requirePrismjsPrism() {
+        return (
+          hasRequiredPrismjsPrism ||
+            (SEQ_EXPRS,
+            (function (e) {
+              STMT_LIST;
+              (SEQ_EXPRS, EXPR && (commonjsGlobal.Prism = Prism), SEQ_EXPRS);
+            })(prismjsPrismModule)),
+          prismjsPrismModule.exports
+        );
+      }
+    bindings: [commonjsGlobal]

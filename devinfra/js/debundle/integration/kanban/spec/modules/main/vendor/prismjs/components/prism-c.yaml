@@ -1,0 +1,19 @@
+imports: []
+source_matches:
+  - match: 'Prism.languages.c = Prism.languages.extend("clike", ARGS);'
+    claim_statement: true
+  - match: |
+      Prism.languages.insertBefore("c", "string", {
+        char: { pattern: /'(?:\\(?:\r\n|[\s\S])|[^'\\\r\n]){0,32}'/, greedy: true },
+      });
+    claim_statement: true
+  - match: "Prism.languages.insertBefore(ARGS, { macro: EXPR });"
+    claim_statement: true
+  - match: |
+      Prism.languages.insertBefore(ARGS, {
+        constant:
+          /\b(?:EOF|NULL|SEEK_CUR|SEEK_END|SEEK_SET|__DATE__|__FILE__|__LINE__|__TIMESTAMP__|__TIME__|__func__|stderr|stdin|stdout)\b/,
+      });
+    claim_statement: true
+  - match: "delete Prism.languages.c.boolean;"
+    claim_statement: true

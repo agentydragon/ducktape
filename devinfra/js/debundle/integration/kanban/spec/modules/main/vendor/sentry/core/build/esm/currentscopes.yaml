@@ -1,0 +1,42 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/carrier }
+  - { module: vendor/sentry/core/build/esm/utils/propagationcontext }
+  - { module: vendor/sentry/core/build/esm/scope }
+  - { module: vendor/sentry/core/build/esm/asynccontext/index }
+source_matches:
+  - match: |
+      function getCurrentScope() {
+        const carrier = getMainCarrier();
+        return getAsyncContextStrategy(carrier).getCurrentScope();
+      }
+    bindings: [getCurrentScope]
+  - match: |
+      function getIsolationScope() {
+        const carrier = getMainCarrier();
+        return getAsyncContextStrategy(carrier).getIsolationScope();
+      }
+    bindings: [getIsolationScope]
+  - match: |
+      function getGlobalScope() {
+        return getGlobalSingleton("globalScope", () => new Scope());
+      }
+    bindings: [getGlobalScope]
+  - match: |
+      function withScope$currentscopes(ANYTHING) {
+        STMT_LIST;
+        return acs.withScope(ARGS);
+      }
+    bindings: [withScope$currentscopes]
+  - match: |
+      function getClient$currentscopes() {
+        return getCurrentScope().getClient();
+      }
+    bindings: [getClient$currentscopes]
+  - match: |
+      function getTraceContextFromScope(scope) {
+        const DECLARATORS = null,
+          { ANYTHING, parentSpanId, ANYTHING } = propagationContext,
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [getTraceContextFromScope]

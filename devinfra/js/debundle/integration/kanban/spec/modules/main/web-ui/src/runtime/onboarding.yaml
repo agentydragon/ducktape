@@ -1,0 +1,7 @@
+imports: []
+source_matches:
+  - match: |
+      function shouldShowStartupOnboardingDialog(input) {
+        return !input.hasShownOnboardingDialog;
+      }
+    bindings: [shouldShowStartupOnboardingDialog]

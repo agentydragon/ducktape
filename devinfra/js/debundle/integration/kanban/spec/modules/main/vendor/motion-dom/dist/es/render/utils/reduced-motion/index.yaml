@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/render/utils/reduced-motion/state }
+source_matches:
+  - match: |
+      function initPrefersReducedMotion() {
+        if ((SEQ_EXPRS, !!isBrowser$motionDom))
+          if (window.matchMedia) STMT;
+          else STMT;
+      }
+    bindings: [initPrefersReducedMotion, isBrowser$motionDom]

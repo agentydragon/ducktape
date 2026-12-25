@@ -1,0 +1,108 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/debug-build }
+  - { module: vendor/sentry/core/build/esm/utils/debug-logger }
+  - { module: vendor/sentry/core/build/esm/utils/string }
+  - { module: vendor/sentry/core/build/esm/utils/misc }
+  - { module: vendor/sentry/core/build/esm/utils/eventutils }
+source_matches:
+  - match: |
+      const DEFAULT_IGNORE_ERRORS = [
+        /^Script error\.?$/,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+      ];
+    bindings: [DEFAULT_IGNORE_ERRORS]
+  - match: 'const INTEGRATION_NAME$eventfilters = "EventFilters";'
+    bindings: [INTEGRATION_NAME$eventfilters]
+  - match: |
+      const eventFiltersIntegration = (ANYTHING) => {
+        STMT_LIST;
+        return {
+          ANYTHING,
+          processEvent(event, _hint, client) {
+            STMT_LIST;
+          },
+        };
+      };
+    bindings: [eventFiltersIntegration]
+  - match: |
+      const inboundFiltersIntegration = (options = {}) => ({
+        ...eventFiltersIntegration(options),
+        name: "InboundFilters",
+      });
+    bindings: [inboundFiltersIntegration]
+  - match: |
+      function _mergeOptions(ANYTHING, ANYTHING) {
+        return { ANYTHING, denyUrls: EXPR, ANYTHING };
+      }
+    bindings: [_mergeOptions]
+  - match: |
+      function _shouldDropEvent(event, options) {
+        if (EXPR) {
+          if (AST_CONTAINS_STRING("transaction")) STMT;
+        } else STMT;
+        STMT_LIST;
+      }
+    bindings: [_shouldDropEvent]
+  - match: |
+      function _isIgnoredError(event, ignoreErrors) {
+        return (ignoreErrors == null ? void 0 : ignoreErrors.length)
+          ? getPossibleEventMessages(event).some((n) => stringMatchesSomePattern(n, ignoreErrors))
+          : false;
+      }
+    bindings: [_isIgnoredError]
+  - match: |
+      function _isIgnoredTransaction(event, ignoreTransactions) {
+        if (!(ignoreTransactions == null ? void 0 : ignoreTransactions.length)) return false;
+        const name = event.transaction;
+        return name ? stringMatchesSomePattern(name, ignoreTransactions) : false;
+      }
+    bindings: [_isIgnoredTransaction]
+  - match: |
+      function _isDeniedUrl(event, denyUrls) {
+        if (!(denyUrls == null ? void 0 : denyUrls.length)) return false;
+        const url = _getEventFilterUrl(event);
+        return url ? stringMatchesSomePattern(url, denyUrls) : false;
+      }
+    bindings: [_isDeniedUrl]
+  - match: |
+      function _isAllowedUrl(event, allowUrls) {
+        if (!(allowUrls == null ? void 0 : allowUrls.length)) return true;
+        const url = _getEventFilterUrl(event);
+        return url ? stringMatchesSomePattern(url, allowUrls) : true;
+      }
+    bindings: [_isAllowedUrl]
+  - match: |
+      function _getLastValidUrl(ANYTHING) {
+        for (let i = EXPR; EXPR; EXPR) {
+          STMT_LIST;
+          if (AST_CONTAINS_STRING("[native code]")) STMT;
+        }
+        STMT_LIST;
+      }
+    bindings: [_getLastValidUrl]
+  - match: |
+      function _getEventFilterUrl(event) {
+        STMT_LIST;
+        try {
+          const frames = EXPR ? EXPR : _c.frames;
+          STMT_LIST;
+        } catch {
+          STMT_LIST;
+        }
+      }
+    bindings: [_getEventFilterUrl]
+  - match: |
+      function _isUselessError(event) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("Error");
+      }
+    bindings: [_isUselessError]

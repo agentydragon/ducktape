@@ -1,0 +1,22 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/render/feature }
+  - { module: vendor/framer-motion/dist/es/motion/features/viewport/observers }
+source_matches:
+  - match: |
+      class InViewFeature extends Feature {
+        ANYTHING;
+        startObserver() {
+          STMT_LIST;
+          const DECLARATORS = null,
+            options = { ANYTHING, threshold: EXPR ? amount : thresholdNames[amount] },
+            DECLARATORS_2 = null;
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [InViewFeature, thresholdNames]
+  - match: |
+      function hasViewportOptionChanged({ viewport = {} }, { viewport: prevViewport = {} } = {}) {
+        return (n) => viewport[n] !== prevViewport[n];
+      }
+    bindings: [hasViewportOptionChanged]

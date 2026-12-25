@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      class Feature {
+        ANYTHING;
+        update() {}
+      }
+    bindings: [Feature]

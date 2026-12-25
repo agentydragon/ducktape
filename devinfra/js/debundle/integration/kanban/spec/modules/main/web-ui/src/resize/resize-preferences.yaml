@@ -1,0 +1,40 @@
+imports:
+  - { module: web-ui/src/storage/local-storage-store }
+  - { module: web-ui/src/resize/resize-persistence }
+source_matches:
+  - match: |
+      function getResizePreferenceDefaultValue(preference) {
+        return typeof preference.defaultValue == "function"
+          ? preference.defaultValue()
+          : preference.defaultValue;
+      }
+    bindings: [getResizePreferenceDefaultValue]
+  - match: |
+      function loadResizePreference(preference) {
+        return readPersistedResizeNumber({
+          key: preference.key,
+          fallback: getResizePreferenceDefaultValue(preference),
+          normalize: preference.normalize,
+        });
+      }
+    bindings: [loadResizePreference]
+  - match: |
+      function persistResizePreference(preference, value) {
+        return writePersistedResizeNumber({
+          key: preference.key,
+          value,
+          normalize: preference.normalize,
+        });
+      }
+    bindings: [persistResizePreference]
+  - match: |
+      function loadBooleanResizePreference(preference) {
+        const storedValue = readLocalStorageItem(preference.key);
+        return storedValue === null ? preference.defaultValue : storedValue === "true";
+      }
+    bindings: [loadBooleanResizePreference]
+  - match: |
+      function persistBooleanResizePreference(preference, value) {
+        return (writeLocalStorageItem(preference.key, String(value)), value);
+      }
+    bindings: [persistBooleanResizePreference]

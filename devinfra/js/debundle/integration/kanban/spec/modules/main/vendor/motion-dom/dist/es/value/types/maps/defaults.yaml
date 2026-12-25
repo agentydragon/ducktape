@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/value/types/color/index }
+  - { module: vendor/motion-dom/dist/es/value/types/complex/filter }
+  - { module: vendor/motion-dom/dist/es/value/types/complex/mask }
+  - { module: vendor/motion-dom/dist/es/value/types/maps/number }
+source_matches:
+  - match: "const defaultValueTypes = { ANYTHING, WebkitMask: mask };"
+    bindings: [defaultValueTypes]
+  - match: "const getDefaultValueType = (e) => defaultValueTypes[e];"
+    bindings: [getDefaultValueType]

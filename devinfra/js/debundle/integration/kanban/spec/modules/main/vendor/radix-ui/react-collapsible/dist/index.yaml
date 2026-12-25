@@ -1,0 +1,82 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/radix-ui/react-context/dist/index }
+  - { module: vendor/radix-ui/react-compose-refs/dist/index }
+  - { module: vendor/radix-ui/primitive/dist/index }
+  - { module: vendor/radix-ui/react-use-layout-effect/dist/index }
+  - { module: vendor/radix-ui/react-id/dist/index }
+  - { module: vendor/radix-ui/react-use-controllable-state/dist/index }
+  - { module: vendor/radix-ui/react-primitive/dist/index }
+  - { module: vendor/radix-ui/react-presence/dist/index }
+source_matches:
+  - match: 'var COLLAPSIBLE_NAME = "Collapsible";'
+    bindings: [COLLAPSIBLE_NAME]
+  - match: "var [createCollapsibleContext] = createContextScope(COLLAPSIBLE_NAME);"
+    bindings: [createCollapsibleContext]
+  - match: "var [CollapsibleProvider, useCollapsibleContext] = createCollapsibleContext(COLLAPSIBLE_NAME);"
+    bindings: [CollapsibleProvider, useCollapsibleContext]
+  - match: |
+      var Collapsible = reactExports.forwardRef((props, forwardedRef) => {
+        const { ANYTHING, defaultOpen, ANYTHING } = props,
+          DECLARATORS = null;
+        STMT_LIST;
+      });
+    bindings: [Collapsible]
+  - match: "AST_CONTAINS_BINDING(Collapsible);"
+    claim_statement: true
+  - match: 'var TRIGGER_NAME$reactCollapsible = "CollapsibleTrigger";'
+    bindings: [TRIGGER_NAME$reactCollapsible]
+  - match: |
+      var CollapsibleTrigger = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeCollapsible, ANYTHING } = props,
+          DECLARATORS = null;
+        return jsxRuntimeExports.jsx(ARGS, {
+          ANYTHING,
+          "aria-controls": EXPR,
+          ANYTHING,
+          "data-state": getState$reactCollapsible(ARGS),
+          ANYTHING,
+        });
+      });
+    bindings: [CollapsibleTrigger, getState$reactCollapsible]
+  - match: |
+      var DECLARATORS = null,
+        CollapsibleTrigger = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeCollapsible, ANYTHING } = props,
+            DECLARATORS_2 = null;
+          return jsxRuntimeExports.jsx(ARGS, { ANYTHING, "aria-controls": EXPR, ANYTHING });
+        });
+      CollapsibleTrigger.displayName = TRIGGER_NAME$reactCollapsible;
+    claim_statement: true
+  - match: 'var CONTENT_NAME$reactCollapsible = "CollapsibleContent";'
+    bindings: [CONTENT_NAME$reactCollapsible]
+  - match: |
+      var CollapsibleContent = reactExports.forwardRef((props, forwardedRef) => {
+        const { forceMount, ANYTHING } = props,
+          DECLARATORS = null;
+        STMT_LIST;
+      });
+    bindings: [CollapsibleContent]
+  - match: |
+      var DECLARATORS = null,
+        CollapsibleContent = reactExports.forwardRef((props, forwardedRef) => {
+          const { forceMount, ANYTHING } = props,
+            DECLARATORS_2 = null;
+          STMT_LIST;
+        });
+      CollapsibleContent.displayName = CONTENT_NAME$reactCollapsible;
+    claim_statement: true
+  - match: |
+      var CollapsibleContentImpl = reactExports.forwardRef((props, forwardedRef) => {
+        const { ANYTHING, present, ANYTHING } = props,
+          DECLARATORS = null;
+        STMT_LIST;
+      });
+    bindings: [CollapsibleContentImpl]
+  - match: "var Root$reactCollapsible = Collapsible;"
+    bindings: [Root$reactCollapsible]
+  - match: "var Trigger$reactCollapsible = CollapsibleTrigger;"
+    bindings: [Trigger$reactCollapsible]
+  - match: "var Content$reactCollapsible = CollapsibleContent;"
+    bindings: [Content$reactCollapsible]

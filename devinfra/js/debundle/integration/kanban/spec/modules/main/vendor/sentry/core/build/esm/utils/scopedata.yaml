@@ -1,0 +1,67 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/merge }
+  - { module: vendor/sentry/core/build/esm/currentscopes }
+  - { module: vendor/sentry/core/build/esm/utils/spanutils }
+  - { module: vendor/sentry/core/build/esm/tracing/dynamicsamplingcontext }
+source_matches:
+  - match: |
+      function applyScopeDataToEvent(event, data) {
+        const { fingerprint, span, breadcrumbs, sdkProcessingMetadata } = data;
+        (applyDataToEvent(event, data),
+          span && applySpanToEvent(event, span),
+          applyFingerprintToEvent(event, fingerprint),
+          applyBreadcrumbsToEvent(event, breadcrumbs),
+          applySdkMetadataToEvent(event, sdkProcessingMetadata));
+      }
+    bindings: [applyScopeDataToEvent]
+  - match: |
+      function mergeScopeData(data, mergeData) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("attributes");
+      }
+    bindings: [mergeScopeData]
+  - match: |
+      function mergeAndOverwriteScopeData(data, prop, mergeVal) {
+        data[prop] = merge$merge(data[prop], mergeVal, 1);
+      }
+    bindings: [mergeAndOverwriteScopeData]
+  - match: |
+      function getCombinedScopeData(isolationScope, currentScope) {
+        const scopeData = getGlobalScope().getScopeData();
+        return (
+          isolationScope && mergeScopeData(scopeData, isolationScope.getScopeData()),
+          currentScope && mergeScopeData(scopeData, currentScope.getScopeData()),
+          scopeData
+        );
+      }
+    bindings: [getCombinedScopeData]
+  - match: |
+      function applyDataToEvent(event, data) {
+        const { ANYTHING, transactionName } = data;
+        STMT_LIST;
+      }
+    bindings: [applyDataToEvent]
+  - match: |
+      function applyBreadcrumbsToEvent(event, breadcrumbs) {
+        const mergedBreadcrumbs = [...(event.breadcrumbs || []), ...breadcrumbs];
+        event.breadcrumbs = mergedBreadcrumbs.length ? mergedBreadcrumbs : void 0;
+      }
+    bindings: [applyBreadcrumbsToEvent]
+  - match: |
+      function applySdkMetadataToEvent(event, sdkProcessingMetadata) {
+        event.sdkProcessingMetadata = { ...event.sdkProcessingMetadata, ...sdkProcessingMetadata };
+      }
+    bindings: [applySdkMetadataToEvent]
+  - match: |
+      function applySpanToEvent(event, span) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          transactionName = EXPR.description;
+        STMT_LIST;
+      }
+    bindings: [applySpanToEvent]
+  - match: |
+      function applyFingerprintToEvent(event, fingerprint) {
+        ((event.fingerprint = EXPR), SEQ_EXPRS);
+      }
+    bindings: [applyFingerprintToEvent]

@@ -1,0 +1,16 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/folder }
+  - { module: vendor/lucide-react/dist/esm/icons/git-branch }
+  - { module: web-ui/src/components/ui/cn }
+  - { module: web-ui/src/runtime/trpc-client }
+  - { module: web-ui/src/utils/react-use }
+  - { module: web-ui/src/utils/server-path }
+source_matches:
+  - match: |
+      function DirectoryAutocomplete(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("hover:bg-surface-2");
+      }
+    bindings: [DirectoryAutocomplete]

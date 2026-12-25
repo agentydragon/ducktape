@@ -1,0 +1,99 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/react-use/esm/usecopytoclipboard }
+  - { module: vendor/react-use/esm/usedebounce }
+  - { module: vendor/react-use/esm/useevent }
+  - { module: vendor/react-use/esm/useinterval }
+  - { module: vendor/react-use/esm/uselocalstorage }
+  - { module: vendor/react-use/esm/usemedia }
+  - { module: vendor/react-use/esm/useunmount }
+  - { module: vendor/react-use/esm/usetitle }
+  - { module: vendor/react-use/esm/usemeasure }
+source_matches:
+  - match: |
+      function getWindowTarget() {
+        return typeof window > "u" ? null : window;
+      }
+      function getDocumentTarget() {
+        return typeof document > "u" ? null : document;
+      }
+    bindings: [getDocumentTarget]
+  - match: |
+      function useInterval(callback, delayMs) {
+        useInterval$useinterval(callback, delayMs);
+      }
+    bindings: [useInterval]
+  - match: |
+      function getWindowTarget() {
+        return typeof window > "u" ? null : window;
+      }
+      STMT_LIST;
+      function useInterval(callback, delayMs) {
+        useInterval$useinterval(callback, delayMs);
+      }
+    bindings: [getWindowTarget]
+  - match: |
+      function useDebouncedEffect(effect, delayMs, deps) {
+        useDebounce(effect, delayMs, deps);
+      }
+    bindings: [useDebouncedEffect]
+  - match: |
+      function useCopyToClipboard() {
+        return useCopyToClipboard$usecopytoclipboard();
+      }
+    bindings: [useCopyToClipboard]
+  - match: |
+      function useBooleanLocalStorageValue(key, initialValue) {
+        const [storedValue, setStoredValue] = useLocalStorage(key, initialValue, {
+            ANYTHING,
+            serializer: EXPR,
+            ANYTHING,
+          }),
+          DECLARATORS = null,
+          setValue = reactExports.useCallback((o) => {
+            setStoredValue((a) => resolveNextValue(ARGS));
+          }, ARGS);
+        STMT_LIST;
+      }
+    bindings: [useBooleanLocalStorageValue, resolveNextValue]
+  - match: |
+      function useRawLocalStorageValue(key, initialValue, normalize) {
+        const [storedValue, setStoredValue] = useLocalStorage(key, initialValue, { raw: EXPR }),
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [useRawLocalStorageValue]
+  - match: |
+      function useDocumentTitle(title) {
+        useReactUseTitle(title);
+      }
+    bindings: [useDocumentTitle]
+  - match: |
+      function useMeasure() {
+        return useReactUseMeasure();
+      }
+    bindings: [useMeasure]
+  - match: |
+      function useUnmount(fn) {
+        useUnmount$useunmount(fn);
+      }
+    bindings: [useUnmount]
+  - match: |
+      function useMedia(query, defaultState) {
+        return useMedia$usemedia(query, defaultState);
+      }
+    bindings: [useMedia]
+  - match: |
+      function ResizableBottomPane(ANYTHING) {
+        STMT_LIST;
+        (useWindowEvent(ARGS), SEQ_EXPRS);
+        STMT_LIST;
+        return AST_CONTAINS_STRING("65svh");
+      }
+    bindings: [useWindowEvent]
+  - match: |
+      function useDocumentVisibility() {
+        const [isDocumentVisible, setIsDocumentVisible] = AST_CONTAINS_STRING("visible");
+        return (useDocumentEvent(ARGS), SEQ_EXPRS);
+      }
+    bindings: [useDocumentEvent]

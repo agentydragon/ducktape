@@ -1,0 +1,17 @@
+imports:
+  - { module: vendor/style-to-object/cjs/index }
+  - { module: vendor/style-to-js/cjs/utilities }
+source_matches:
+  - match: |
+      function requireStyleToJs() {
+        STMT_LIST;
+        hasRequiredStyleToJs = EXPR;
+        var __importDefault = (styleToJsResult && styleToJsResult.__importDefault) || EXPR,
+          DECLARATORS = null;
+        function StyleToJS(style, options) {
+          STMT_LIST;
+          return AST_CONTAINS_STRING("string");
+        }
+        STMT_LIST;
+      }
+    bindings: [requireStyleToJs, styleToJsResult, hasRequiredStyleToJs]

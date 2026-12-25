@@ -1,0 +1,47 @@
+imports: []
+source_matches:
+  - match: |
+      const constructsWithoutStrikethrough = [
+        "autolink",
+        "destinationLiteral",
+        "destinationRaw",
+        "reference",
+        "titleQuote",
+        "titleApostrophe",
+      ];
+    bindings: [constructsWithoutStrikethrough]
+  - match: "handleDelete.peek = peekDelete;"
+    claim_statement: true
+  - match: "handleDelete.peek = peekDelete;"
+    bindings: [peekDelete]
+  - match: |
+      function gfmStrikethroughFromMarkdown() {
+        return {
+          canContainEols: ["delete"],
+          enter: { strikethrough: enterStrikethrough },
+          exit: { strikethrough: exitStrikethrough },
+        };
+      }
+    bindings: [gfmStrikethroughFromMarkdown, exitStrikethrough]
+  - match: |
+      function gfmStrikethroughToMarkdown() {
+        return {
+          unsafe: [
+            { character: "~", inConstruct: "phrasing", notInConstruct: constructsWithoutStrikethrough },
+          ],
+          handlers: { delete: handleDelete },
+        };
+      }
+    bindings: [gfmStrikethroughToMarkdown]
+  - match: |
+      function enterStrikethrough(token) {
+        this.enter({ type: "delete", children: [] }, token);
+      }
+    bindings: [enterStrikethrough]
+  - match: |
+      function handleDelete(node, _, state, info) {
+        const DECLARATORS = null,
+          exit = state.enter("strikethrough");
+        STMT_LIST;
+      }
+    bindings: [handleDelete]

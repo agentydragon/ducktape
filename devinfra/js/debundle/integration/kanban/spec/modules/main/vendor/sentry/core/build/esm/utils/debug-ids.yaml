@@ -1,0 +1,17 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/worldwide }
+source_matches:
+  - match: |
+      function getFilenameToDebugIdMap(stackParser) {
+        const DECLARATORS = null,
+          nativeDebugIdMap = GLOBAL_OBJ._debugIds;
+        STMT_LIST;
+        ((lastSentryKeysCount = EXPR),
+          (lastNativeKeysCount = EXPR),
+          SEQ_EXPRS,
+          parsedStackResults || EXPR);
+        STMT_LIST;
+        return (SEQ_EXPRS, cachedFilenameDebugIds);
+      }
+    bindings:
+      [getFilenameToDebugIdMap, parsedStackResults, lastSentryKeysCount, lastNativeKeysCount, cachedFilenameDebugIds]

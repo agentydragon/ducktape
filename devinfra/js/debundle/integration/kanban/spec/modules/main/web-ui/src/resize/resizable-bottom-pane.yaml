@@ -1,0 +1,39 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/utils/react-use }
+  - { module: web-ui/src/hooks/use-is-mobile }
+source_matches:
+  - match: |
+      function getDefaultPaneHeight(minHeight) {
+        if (typeof window > "u") return minHeight;
+        const candidate = Math.floor(window.innerHeight * 0.5 - NAVBAR_HEIGHT_PX);
+        return Math.max(minHeight, candidate);
+      }
+    bindings: [getDefaultPaneHeight, NAVBAR_HEIGHT_PX]
+  - match: |
+      function getMaxPaneHeight(minHeight) {
+        return typeof window > "u"
+          ? minHeight
+          : Math.max(minHeight, Math.floor(window.innerHeight - NAVBAR_HEIGHT_PX));
+      }
+    bindings: [getMaxPaneHeight]
+  - match: |
+      function clampHeight(value, minHeight) {
+        return Math.max(minHeight, Math.min(value, getMaxPaneHeight(minHeight)));
+      }
+    bindings: [clampHeight]
+  - match: |
+      function shouldCollapsePane(rawNextHeight, minHeight, deltaY, pointerY) {
+        if (typeof window > "u") return false;
+        const hasReachedMinimumHeight = rawNextHeight <= minHeight,
+          isNearBottomScreenEdge = pointerY >= window.innerHeight - COLLAPSE_SCREEN_EDGE_THRESHOLD_PX;
+        return deltaY > 0 && hasReachedMinimumHeight && isNearBottomScreenEdge;
+      }
+    bindings: [shouldCollapsePane, COLLAPSE_SCREEN_EDGE_THRESHOLD_PX]
+  - match: |
+      function ResizableBottomPane(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("65svh");
+      }
+    bindings: [ResizableBottomPane]

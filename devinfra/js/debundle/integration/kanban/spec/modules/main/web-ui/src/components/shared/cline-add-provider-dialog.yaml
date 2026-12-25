@@ -1,0 +1,33 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/check }
+  - { module: vendor/lucide-react/dist/esm/icons/eye-off }
+  - { module: vendor/lucide-react/dist/esm/icons/eye }
+  - { module: vendor/lucide-react/dist/esm/icons/plus }
+  - { module: vendor/lucide-react/dist/esm/icons/trash-2 }
+  - { module: vendor/lucide-react/dist/esm/icons/x }
+  - { module: web-ui/src/components/ui/cn }
+  - { module: web-ui/src/components/ui/button }
+  - { module: web-ui/src/components/ui/dialog }
+  - { module: web-ui/src/components/ui/native-select }
+source_matches:
+  - match: 'const CAPABILITY_OPTIONS = ["streaming", "tools", "reasoning", "vision", "prompt-cache"];'
+    bindings: [CAPABILITY_OPTIONS]
+  - match: |
+      function createInitialFormState(initialValues) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("streaming");
+      }
+    bindings: [createInitialFormState]
+  - match: |
+      function createHeaderEntry() {
+        return { id: `header-${nextHeaderEntryId++}`, key: "", value: "" };
+      }
+    bindings: [createHeaderEntry, nextHeaderEntryId]
+  - match: |
+      function ClineAddProviderDialog(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("Edit OpenAI-compatible provider");
+      }
+    bindings: [ClineAddProviderDialog]

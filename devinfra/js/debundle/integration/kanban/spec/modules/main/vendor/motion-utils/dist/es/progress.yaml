@@ -1,0 +1,11 @@
+imports: []
+source_matches:
+  - match: |
+      function fillOffset(offset, remaining) {
+        STMT_LIST;
+        for (let i = EXPR; EXPR; EXPR) {
+          const offsetProgress = progress(ARGS);
+          offset.push(ARGS);
+        }
+      }
+    bindings: [progress]

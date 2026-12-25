@@ -1,0 +1,7 @@
+imports:
+  - { module: vendor/lucide-react/dist/esm/createlucideicon }
+source_matches:
+  - match: 'const __iconNode = AST_CONTAINS_STRING("lh0v7k");'
+    bindings: [__iconNode]
+  - match: 'const ArrowBigUp = createLucideIcon("arrow-big-up", __iconNode);'
+    bindings: [ArrowBigUp]

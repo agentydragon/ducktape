@@ -1,0 +1,27 @@
+imports:
+  - { module: vendor/micromark-util-character/index }
+  - { module: vendor/micromark-factory-space/index }
+source_matches:
+  - match: |
+      const setextUnderline = {
+        name: "setextUnderline",
+        resolveTo: resolveToSetextUnderline,
+        tokenize: tokenizeSetextUnderline,
+      };
+    bindings: [setextUnderline]
+  - match: |
+      function resolveToSetextUnderline(events, context) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("setextHeadingText");
+      }
+    bindings: [resolveToSetextUnderline]
+  - match: |
+      function tokenizeSetextUnderline(effects, ok, nok) {
+        STMT_LIST;
+        function start(code) {
+          STMT_LIST;
+          return AST_CONTAINS_STRING("setextHeadingLine");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeSetextUnderline]

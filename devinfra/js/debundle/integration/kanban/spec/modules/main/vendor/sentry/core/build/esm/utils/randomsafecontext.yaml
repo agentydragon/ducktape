@@ -1,0 +1,21 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/worldwide }
+source_matches:
+  - match: |
+      function withRandomSafeContext(cb) {
+        if (RESOLVED_RUNNER !== EXPR) STMT;
+        const sym = Symbol.for("__SENTRY_SAFE_RANDOM_ID_WRAPPER__"),
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [withRandomSafeContext, RESOLVED_RUNNER]
+  - match: |
+      function safeMathRandom() {
+        return withRandomSafeContext(() => Math.random());
+      }
+    bindings: [safeMathRandom]
+  - match: |
+      function safeDateNow() {
+        return withRandomSafeContext(() => Date.now());
+      }
+    bindings: [safeDateNow]

@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/stores/workspace-metadata-store }
+  - { module: web-ui/src/hooks/use-cline-chat-session }
+source_matches:
+  - match: |
+      function useClineChatPanelController({ ANYTHING, showMoveToTrash: ANYTHING }) {
+        STMT_LIST;
+      }
+    bindings: [useClineChatPanelController]

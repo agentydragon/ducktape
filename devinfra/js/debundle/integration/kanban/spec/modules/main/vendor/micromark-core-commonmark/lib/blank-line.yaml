@@ -1,0 +1,15 @@
+imports:
+  - { module: vendor/micromark-util-character/index }
+  - { module: vendor/micromark-factory-space/index }
+source_matches:
+  - match: "const blankLine = { partial: true, tokenize: tokenizeBlankLine };"
+    bindings: [blankLine]
+  - match: |
+      function tokenizeBlankLine(effects, ok, nok) {
+        STMT_LIST;
+        function start(code) {
+          return EXPR ? factorySpace(effects, after, "linePrefix")(code) : EXPR;
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeBlankLine]

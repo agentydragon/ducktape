@@ -1,0 +1,7 @@
+imports:
+  - { module: vendor/lucide-react/dist/esm/createlucideicon }
+source_matches:
+  - match: 'const __iconNode$minimize2 = AST_CONTAINS_STRING("m14 10 7-7");'
+    bindings: [__iconNode$minimize2]
+  - match: 'const Minimize2 = createLucideIcon("minimize-2", __iconNode$minimize2);'
+    bindings: [Minimize2]

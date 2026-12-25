@@ -1,0 +1,7 @@
+imports:
+  - { module: vendor/use-sidecar/dist/es2015/exports }
+  - { module: vendor/react-remove-scroll/dist/es2015/medium }
+  - { module: vendor/react-remove-scroll/dist/es2015/sideeffect }
+source_matches:
+  - match: "const SideCar$sidecar = exportSidecar(effectCar, RemoveScrollSideCar);"
+    bindings: [SideCar$sidecar]

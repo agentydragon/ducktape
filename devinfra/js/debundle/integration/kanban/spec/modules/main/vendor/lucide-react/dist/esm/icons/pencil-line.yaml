@@ -1,0 +1,7 @@
+imports:
+  - { module: vendor/lucide-react/dist/esm/createlucideicon }
+source_matches:
+  - match: 'const __iconNode$pencilLine = AST_CONTAINS_STRING("M13 21h8");'
+    bindings: [__iconNode$pencilLine]
+  - match: 'const PencilLine = createLucideIcon("pencil-line", __iconNode$pencilLine);'
+    bindings: [PencilLine]

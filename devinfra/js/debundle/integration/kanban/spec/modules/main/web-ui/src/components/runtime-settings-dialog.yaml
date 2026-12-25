@@ -1,0 +1,134 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/bell }
+  - { module: vendor/lucide-react/dist/esm/icons/bot }
+  - { module: vendor/lucide-react/dist/esm/icons/check }
+  - { module: vendor/lucide-react/dist/esm/icons/chevron-down }
+  - { module: vendor/lucide-react/dist/esm/icons/circle-dot }
+  - { module: vendor/lucide-react/dist/esm/icons/circle }
+  - { module: vendor/lucide-react/dist/esm/icons/external-link }
+  - { module: vendor/lucide-react/dist/esm/icons/folder-open }
+  - { module: vendor/lucide-react/dist/esm/icons/git-commit-horizontal }
+  - { module: vendor/lucide-react/dist/esm/icons/palette }
+  - { module: vendor/lucide-react/dist/esm/icons/plus }
+  - { module: vendor/lucide-react/dist/esm/icons/settings }
+  - { module: vendor/lucide-react/dist/esm/icons/sliders-horizontal }
+  - { module: vendor/lucide-react/dist/esm/icons/x }
+  - { module: web-ui/src/components/ui/cn }
+  - { module: web-ui/src/utils/react-use }
+  - { module: web-ui/src/components/ui/button }
+  - { module: web-ui/src/components/ui/dialog }
+  - { module: web-ui/src/hooks/use-theme }
+  - { module: vendor/radix-ui/react-popover/dist/index }
+  - { module: src/core/agent-catalog }
+  - { module: web-ui/src/runtime/runtime-config-query }
+  - { module: web-ui/src/hooks/use-runtime-settings-cline-controller }
+  - { module: web-ui/src/utils/path-display }
+  - { module: web-ui/src/resize/layout-customizations }
+  - { module: vendor/radix-ui/react-checkbox/dist/index }
+  - { module: vendor/radix-ui/react-select/dist/index }
+  - { module: vendor/radix-ui/react-switch/dist/index }
+  - { module: src/config/shortcut-utils }
+  - { module: web-ui/src/components/shared/account-organization-section }
+  - { module: web-ui/src/components/ui/native-select }
+  - { module: web-ui/src/components/shared/cline-setup-section }
+  - { module: web-ui/src/components/shared/runtime-shortcut-icons }
+  - { module: web-ui/src/git-actions/build-task-git-action-prompt }
+  - { module: web-ui/src/hooks/use-runtime-settings-cline-mcp-controller }
+  - { module: web-ui/src/runtime/use-runtime-config }
+  - { module: web-ui/src/utils/notification-permission }
+source_matches:
+  - match: |
+      function quoteCommandPartForDisplay(part) {
+        return /^[A-Za-z0-9_./:@%+=,-]+$/.test(part) ? part : JSON.stringify(part);
+      }
+    bindings: [quoteCommandPartForDisplay]
+  - match: |
+      function buildDisplayedAgentCommand(agentId, binary, autonomousModeEnabled) {
+        STMT_LIST;
+        if (agentId === "cline") STMT;
+        STMT_LIST;
+      }
+    bindings: [buildDisplayedAgentCommand]
+  - match: |
+      function normalizeTemplateForComparison(value) {
+        return value
+          .replaceAll(
+            `\r
+      `,
+            `
+      `,
+          )
+          .trim();
+      }
+    bindings: [normalizeTemplateForComparison]
+  - match: |
+      const GIT_PROMPT_VARIANT_OPTIONS = [
+        { value: "commit", label: "Commit" },
+        { value: "pr", label: "Make PR" },
+      ];
+    bindings: [GIT_PROMPT_VARIANT_OPTIONS]
+  - match: 'const SETTINGS_NAV_ITEMS = AST_CONTAINS_STRING("general");'
+    bindings: [SETTINGS_NAV_ITEMS]
+  - match: |
+      function getShortcutIconOption(icon) {
+        return getRuntimeShortcutPickerOption(icon);
+      }
+    bindings: [getShortcutIconOption]
+  - match: |
+      function ShortcutIconComponent({ icon, size = 14 }) {
+        const Component = getRuntimeShortcutIconComponent(icon);
+        return jsxRuntimeExports.jsx(Component, { size });
+      }
+    bindings: [ShortcutIconComponent]
+  - match: |
+      function formatNotificationPermissionStatus(permission) {
+        return permission === "default" ? "not requested yet" : permission;
+      }
+    bindings: [formatNotificationPermissionStatus]
+  - match: |
+      function getNextShortcutLabel(shortcuts, baseLabel) {
+        const normalizedTakenLabels = new Set(EXPR.filter(ARGS)),
+          normalizedBaseLabel = EXPR.toLowerCase();
+        STMT_LIST;
+        for (; normalizedTakenLabels.has(ARGS);) STMT;
+        STMT_LIST;
+      }
+    bindings: [getNextShortcutLabel]
+  - match: |
+      function AgentRow(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("Installed");
+      }
+    bindings: [AgentRow]
+  - match: |
+      function InlineUtilityButton(ANYTHING) {
+        return AST_CONTAINS_STRING("middle");
+      }
+    bindings: [InlineUtilityButton]
+  - match: |
+      function ShortcutIconPicker(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(ShortcutIconComponent);
+      }
+    bindings: [ShortcutIconPicker]
+  - match: |
+      function SettingsNav(ANYTHING) {
+        return AST_CONTAINS_STRING("shrink-0 opacity-80");
+      }
+    bindings: [SettingsNav]
+  - match: |
+      function RuntimeSettingsDialog(ANYTHING) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          supportedAgents = reactExports.useMemo(() => {
+            const DECLARATORS_2 = null,
+              orderIndexByAgentId = new Map(SETTINGS_AGENT_ORDER.map(ARGS));
+            STMT_LIST;
+          }, ARGS),
+          DECLARATORS_3 = null;
+        STMT_LIST;
+        return AST_CONTAINS_STRING("!max-w-[780px]");
+      }
+    bindings: [RuntimeSettingsDialog, SETTINGS_AGENT_ORDER]

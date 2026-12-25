@@ -1,0 +1,33 @@
+imports: []
+source_matches:
+  - match: |
+      class Info$info {
+        constructor(property, attribute) {
+          ((this.attribute = attribute), (this.property = property));
+        }
+      }
+    bindings: [Info$info]
+  - match: 'Info$info.prototype.attribute = "";'
+    claim_statement: true
+  - match: "Info$info.prototype.booleanish = false;"
+    claim_statement: true
+  - match: "Info$info.prototype.boolean = false;"
+    claim_statement: true
+  - match: "Info$info.prototype.commaOrSpaceSeparated = false;"
+    claim_statement: true
+  - match: "Info$info.prototype.commaSeparated = false;"
+    claim_statement: true
+  - match: "Info$info.prototype.defined = false;"
+    claim_statement: true
+  - match: "Info$info.prototype.mustUseProperty = false;"
+    claim_statement: true
+  - match: "Info$info.prototype.number = false;"
+    claim_statement: true
+  - match: "Info$info.prototype.overloadedBoolean = false;"
+    claim_statement: true
+  - match: 'Info$info.prototype.property = "";'
+    claim_statement: true
+  - match: "Info$info.prototype.spaceSeparated = false;"
+    claim_statement: true
+  - match: "Info$info.prototype.space = void 0;"
+    claim_statement: true

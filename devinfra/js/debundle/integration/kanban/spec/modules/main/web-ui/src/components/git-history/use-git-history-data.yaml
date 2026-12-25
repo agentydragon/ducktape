@@ -1,0 +1,31 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/runtime/trpc-client }
+  - { module: web-ui/src/runtime/use-trpc-query }
+source_matches:
+  - match: |
+      function useGitHistoryData(ANYTHING) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          isAbortError = AST_CONTAINS_STRING("aborterror"),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+        const refs = isScopeTransitioning ? EMPTY_REFS : EXPR,
+          DECLARATORS_3 = null,
+          logRefs = reactExports.useMemo(() => {
+            if (EXPR) return EMPTY_LOG_REFS;
+            STMT_LIST;
+          }, ARGS),
+          DECLARATORS_4 = null;
+        STMT_LIST;
+        const loadMoreCommits = reactExports.useCallback(() => {
+            EXPR || loadCommits({ ANYTHING, maxCount: COMMIT_PAGE_SIZE, ANYTHING });
+          }, ARGS),
+          refreshCommits = reactExports.useCallback((ke) => {
+            EXPR ||
+              loadCommits({ ANYTHING, maxCount: Math.max(ARGS, INITIAL_COMMIT_PAGE_SIZE), ANYTHING });
+          }, ARGS),
+          DECLARATORS_5 = null;
+        STMT_LIST;
+      }
+    bindings: [useGitHistoryData, INITIAL_COMMIT_PAGE_SIZE, COMMIT_PAGE_SIZE, EMPTY_REFS, EMPTY_LOG_REFS]

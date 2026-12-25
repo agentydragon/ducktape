@@ -1,0 +1,14 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/animation/utils/resolve-transition }
+source_matches:
+  - match: |
+      function getValueTransition(transition, key) {
+        const valueTransition =
+          (transition == null ? void 0 : transition[key]) ??
+          (transition == null ? void 0 : transition.default) ??
+          transition;
+        return valueTransition !== transition
+          ? resolveTransition(valueTransition, transition)
+          : valueTransition;
+      }
+    bindings: [getValueTransition]

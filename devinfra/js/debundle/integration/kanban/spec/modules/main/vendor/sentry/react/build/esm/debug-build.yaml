@@ -1,0 +1,11 @@
+imports: []
+source_matches:
+  - match: |
+      class ErrorBoundary extends reactExports.Component {
+        ANYTHING;
+        render() {
+          STMT_LIST;
+          return EXPR ? element_ : (fallback && DEBUG_BUILD$debugBuild3 && EXPR, SEQ_EXPRS);
+        }
+      }
+    bindings: [DEBUG_BUILD$debugBuild3]

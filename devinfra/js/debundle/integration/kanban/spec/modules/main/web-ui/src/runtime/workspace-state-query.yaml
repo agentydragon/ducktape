@@ -1,0 +1,28 @@
+imports:
+  - { module: vendor/esbuild/helpers }
+  - { module: vendor/trpc/client/dist/trpcclienterror-apv8gw59 }
+  - { module: web-ui/src/runtime/trpc-client }
+source_matches:
+  - match: |
+      class WorkspaceStateConflictError extends Error {
+        constructor(currentRevision, ANYTHING) {
+          STMT_LIST;
+          AST_CONTAINS_STRING("WorkspaceStateConflictError");
+        }
+      }
+    bindings: [WorkspaceStateConflictError]
+  - match: |
+      async function fetchWorkspaceState(workspaceId) {
+        return await createWorkspaceTrpcClient(workspaceId).workspace.getState.query();
+      }
+    bindings: [fetchWorkspaceState]
+  - match: |
+      async function saveWorkspaceState(workspaceId, payload) {
+        STMT_LIST;
+        try {
+          return await trpcClient.workspace.saveState.mutate(payload);
+        } catch (error) {
+          STMT_LIST;
+        }
+      }
+    bindings: [saveWorkspaceState]

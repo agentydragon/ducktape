@@ -1,0 +1,15 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/runtime/workspace-state-query }
+source_matches:
+  - match: |
+      function useWorkspacePersistence({ ANYTHING, hydrationNonce, ANYTHING }) {
+        STMT_LIST;
+        (SEQ_EXPRS,
+          reactExports.useEffect(() => {
+            STMT_LIST;
+            const timeoutId = window.setTimeout(ARGS, WORKSPACE_STATE_PERSIST_DEBOUNCE_MS);
+            STMT_LIST;
+          }, ARGS));
+      }
+    bindings: [useWorkspacePersistence, WORKSPACE_STATE_PERSIST_DEBOUNCE_MS]

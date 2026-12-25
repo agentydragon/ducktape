@@ -1,0 +1,9 @@
+imports:
+  - { module: vendor/react/index.es-import }
+source_matches:
+  - match: |
+      function usePrevious$reactUsePrevious(value) {
+        const ref = reactExports.useRef({ ANYTHING, previous: value });
+        STMT_LIST;
+      }
+    bindings: [usePrevious$reactUsePrevious]

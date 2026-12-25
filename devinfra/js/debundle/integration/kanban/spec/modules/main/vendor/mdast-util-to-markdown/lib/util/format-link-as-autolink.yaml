@@ -1,0 +1,9 @@
+imports:
+  - { module: vendor/mdast-util-to-string/lib/index }
+source_matches:
+  - match: |
+      function formatLinkAsAutolink(node, state) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("mailto:");
+      }
+    bindings: [formatLinkAsAutolink]

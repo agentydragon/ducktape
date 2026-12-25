@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function checkRuleRepetition(state) {
+        const repetition = state.options.ruleRepetition || EXPR;
+        STMT_LIST;
+      }
+    bindings: [checkRuleRepetition]

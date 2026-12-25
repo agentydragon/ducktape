@@ -1,0 +1,11 @@
+imports: []
+source_matches:
+  - match: |
+      function composeEventHandlers(
+        originalEventHandler,
+        ourEventHandler,
+        { checkForDefaultPrevented: ANYTHING } = EXPR,
+      ) {
+        STMT_LIST;
+      }
+    bindings: [composeEventHandlers]

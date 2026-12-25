@@ -1,0 +1,12 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/value/types/complex/index }
+source_matches:
+  - match: |
+      const mask = {
+        ANYTHING,
+        getAnimatableNone: (e) => {
+          STMT_LIST;
+          return complex.createTransformer(e)(ARGS);
+        },
+      };
+    bindings: [mask]

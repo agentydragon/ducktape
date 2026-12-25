@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/framer-motion/dist/es/render/svg/lowercase-elements }
+source_matches:
+  - match: |
+      function isSVGComponent(Component) {
+        return typeof Component != "string" || Component.includes("-")
+          ? false
+          : !!(lowercaseSVGElements.indexOf(Component) > -1 || /[A-Z]/u.test(Component));
+      }
+    bindings: [isSVGComponent]

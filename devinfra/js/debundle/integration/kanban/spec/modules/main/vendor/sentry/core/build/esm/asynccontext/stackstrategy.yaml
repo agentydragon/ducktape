@@ -1,0 +1,45 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/carrier }
+  - { module: vendor/sentry/core/build/esm/utils/is }
+  - { module: vendor/sentry/core/build/esm/scope }
+  - { module: vendor/sentry/core/build/esm/defaultscopes }
+source_matches:
+  - match: |
+      class AsyncContextStack {
+        ANYTHING;
+        _popScope() {
+          STMT_LIST;
+        }
+      }
+    bindings: [AsyncContextStack]
+  - match: |
+      function getAsyncContextStack() {
+        const registry = getMainCarrier(),
+          sentry = getSentryCarrier(registry);
+        return (sentry.stack =
+          sentry.stack || new AsyncContextStack(getDefaultCurrentScope(), getDefaultIsolationScope()));
+      }
+    bindings: [getAsyncContextStack]
+  - match: |
+      function withScope(callback) {
+        return getAsyncContextStack().withScope(callback);
+      }
+    bindings: [withScope]
+  - match: |
+      function withSetScope(scope, callback) {
+        const stack = getAsyncContextStack();
+        return stack.withScope(() => ((stack.getStackTop().scope = scope), callback(scope)));
+      }
+    bindings: [withSetScope]
+  - match: |
+      function withIsolationScope(callback) {
+        return getAsyncContextStack().withScope(() =>
+          callback(getAsyncContextStack().getIsolationScope()),
+        );
+      }
+    bindings: [withIsolationScope]
+  - match: |
+      function getStackAsyncContextStrategy() {
+        return { withIsolationScope, ANYTHING };
+      }
+    bindings: [getStackAsyncContextStrategy]

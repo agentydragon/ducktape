@@ -1,0 +1,29 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/randomsafecontext }
+source_matches:
+  - match: |
+      function parseRetryAfterHeader(header, now = safeDateNow()) {
+        const headerDelay = parseInt(`${header}`, 10);
+        if (!isNaN(headerDelay)) return headerDelay * 1e3;
+        const headerDate = Date.parse(`${header}`);
+        return isNaN(headerDate) ? DEFAULT_RETRY_AFTER : headerDate - now;
+      }
+    bindings: [parseRetryAfterHeader, DEFAULT_RETRY_AFTER]
+  - match: |
+      function disabledUntil(limits, dataCategory) {
+        return limits[dataCategory] || limits.all || 0;
+      }
+    bindings: [disabledUntil]
+  - match: |
+      function isRateLimited(limits, dataCategory, now = safeDateNow()) {
+        return disabledUntil(limits, dataCategory) > now;
+      }
+    bindings: [isRateLimited]
+  - match: |
+      function updateRateLimits(limits, ANYTHING, ANYTHING) {
+        const DECLARATORS = null,
+          rateLimitHeader = AST_CONTAINS_STRING("x-sentry-rate-limits"),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [updateRateLimits]

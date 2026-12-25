@@ -1,0 +1,12 @@
+imports:
+  - { module: vendor/micromark-util-character/index }
+source_matches:
+  - match: |
+      function factoryLabel(effects, ok, nok, type, markerType, stringType) {
+        STMT_LIST;
+        function atBreak(code) {
+          return AST_CONTAINS_STRING("_hiddenFootnoteSupport");
+        }
+        STMT_LIST;
+      }
+    bindings: [factoryLabel]

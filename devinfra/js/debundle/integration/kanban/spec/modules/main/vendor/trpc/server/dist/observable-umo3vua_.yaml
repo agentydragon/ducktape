@@ -1,0 +1,19 @@
+imports: []
+source_matches:
+  - match: |
+      function observable(subscribe) {
+        const self = {
+          ANYTHING,
+          pipe(ANYTHING) {
+            return operations.reduce(pipeReducer, self);
+          },
+        };
+        STMT_LIST;
+      }
+    bindings: [observable, pipeReducer]
+  - match: |
+      function observableToPromise(observable$1) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("abort");
+      }
+    bindings: [observableToPromise]

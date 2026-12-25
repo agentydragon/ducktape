@@ -1,0 +1,7 @@
+imports: []
+source_matches:
+  - match: |
+      function formatCodeAsIndented(node, state) {
+        return !!(EXPR && !/^[\t ]*(?:[\r\n]|$)|(?:^|[\r\n])[\t ]*$/.test(ARGS));
+      }
+    bindings: [formatCodeAsIndented]

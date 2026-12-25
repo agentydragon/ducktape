@@ -1,0 +1,25 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/components/app-toaster }
+  - { module: web-ui/src/runtime/trpc-client }
+  - { module: web-ui/src/stores/workspace-metadata-store }
+  - { module: web-ui/src/runtime/native-agent }
+  - { module: web-ui/src/state/board-state }
+  - { module: web-ui/src/git-actions/build-task-git-action-prompt }
+  - { module: web-ui/src/components/git-history/use-git-history-data }
+source_matches:
+  - match: |
+      function matchesWorkspaceInfoSelection(workspaceInfo, card) {
+        return !workspaceInfo || !card
+          ? false
+          : workspaceInfo.taskId === card.id && workspaceInfo.baseRef === card.baseRef;
+      }
+    bindings: [matchesWorkspaceInfoSelection]
+  - match: |
+      function useGitActions(ANYTHING) {
+        const DECLARATORS = null,
+          setTaskGitActionLoading = AST_CONTAINS_STRING("commitSource"),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [useGitActions]

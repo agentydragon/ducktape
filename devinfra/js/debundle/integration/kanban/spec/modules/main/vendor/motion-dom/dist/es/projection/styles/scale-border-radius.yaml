@@ -1,0 +1,17 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/value/types/numbers/units }
+source_matches:
+  - match: |
+      function pixelsToPercent(pixels, axis) {
+        return axis.max === axis.min ? 0 : (pixels / (axis.max - axis.min)) * 100;
+      }
+    bindings: [pixelsToPercent]
+  - match: |
+      const correctBorderRadius = {
+        correct: (latest, node) => {
+          STMT_LIST;
+          if (EXPR == "string") STMT;
+          STMT_LIST;
+        },
+      };
+    bindings: [correctBorderRadius]

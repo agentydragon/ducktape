@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/framer-motion/dist/es/motion/features/animation/index }
+  - { module: vendor/framer-motion/dist/es/motion/features/animation/exit }
+source_matches:
+  - match: |
+      const animations = {
+        animation: { Feature: AnimationFeature },
+        exit: { Feature: ExitAnimationFeature },
+      };
+    bindings: [animations]

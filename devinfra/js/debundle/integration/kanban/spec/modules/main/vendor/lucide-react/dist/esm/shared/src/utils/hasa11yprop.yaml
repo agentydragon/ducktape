@@ -1,0 +1,9 @@
+imports: []
+source_matches:
+  - match: |
+      const hasA11yProp = (e) => {
+        for (const prop in e)
+          if (prop.startsWith("aria-") || prop === "role" || prop === "title") return true;
+        return false;
+      };
+    bindings: [hasA11yProp]

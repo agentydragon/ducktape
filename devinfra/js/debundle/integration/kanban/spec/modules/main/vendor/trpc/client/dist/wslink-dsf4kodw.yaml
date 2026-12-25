@@ -1,0 +1,68 @@
+imports:
+  - { module: vendor/trpc/client/dist/objectspread2-bvkfp-_y }
+  - { module: vendor/trpc/server/dist/observable-cuipkno- }
+source_matches:
+  - match: 'const resultOf = (value, ...args) => (typeof value == "function" ? value(...args) : value);'
+    bindings: [resultOf]
+  - match: |
+      const resultOf = (value, ...args) => (typeof value == "function" ? value(...args) : value);
+      __toESM(require_defineProperty());
+    claim_statement: true
+  - match: |
+      function withResolvers() {
+        let resolve, reject;
+        return {
+          promise: new Promise((res, rej) => {
+            ((resolve = res), (reject = rej));
+          }),
+          resolve,
+          reject,
+        };
+      }
+    bindings: [withResolvers]
+  - match: |
+      async function prepareUrl(urlOptions) {
+        const url = await resultOf(urlOptions.url);
+        if (!urlOptions.connectionParams) return url;
+        const connectionParams = `${url.includes("?") ? "&" : "?"}connectionParams=1`;
+        return url + connectionParams;
+      }
+    bindings: [prepareUrl]
+  - match: |
+      async function buildConnectionMessage(connectionParams, encoder) {
+        const message = { method: "connectionParams", data: await resultOf(connectionParams) };
+        return encoder.encode(message);
+      }
+    bindings: [buildConnectionMessage]
+  - match: |
+      async function buildConnectionMessage(connectionParams, encoder) {
+        const message = { method: "connectionParams", data: await resultOf(connectionParams) };
+        return encoder.encode(message);
+      }
+      __toESM(require_defineProperty());
+    claim_statement: true
+  - match: |
+      function asyncWsOpen(ws) {
+        const { promise, ANYTHING } = EXPR;
+        STMT_LIST;
+      }
+    bindings: [asyncWsOpen]
+  - match: |
+      function setupPingInterval(ws, { intervalMs, ANYTHING }) {
+        STMT_LIST;
+      }
+    bindings: [setupPingInterval]
+  - match: 'var WsConnection = AST_CONTAINS_STRING("WebSocketPonyfill");'
+    bindings: [WsConnection]
+  - match: '(0, import_defineProperty$1.default)(WsConnection, "connectCount", 0);'
+    claim_statement: true
+  - match: "(0, import_defineProperty$1.default)(WsConnection, ARGS);"
+    bindings: [import_defineProperty$1]
+  - match: |
+      (0, import_defineProperty$1.default)(WsConnection, "connectCount", 0);
+      __toESM(require_defineProperty());
+    claim_statement: true
+  - match: |
+      __toESM(require_defineProperty());
+      __toESM(require_objectSpread2());
+    claim_statement: true

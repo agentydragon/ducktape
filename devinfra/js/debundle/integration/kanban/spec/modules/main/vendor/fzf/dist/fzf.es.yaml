@@ -1,0 +1,278 @@
+imports: []
+source_matches:
+  - match: |
+      for (let i = EXPR; EXPR; EXPR) {
+        STMT_LIST;
+        for (const asciiChar of "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz") STMT;
+      }
+    claim_statement: true
+  - match: "const ranges = { a: [7844, 7863], e: [7870, 7879], o: [7888, 7907], u: [7912, 7921] };"
+    bindings: [ranges]
+  - match: |
+      for (const lowerChar of Object.keys(ranges)) {
+        const upperChar = lowerChar.toUpperCase();
+        for (let i = ranges[lowerChar][0]; i <= ranges[lowerChar][1]; ++i)
+          normalized[i] = i % 2 === 0 ? upperChar : lowerChar;
+      }
+    claim_statement: true
+  - match: |
+      function normalizeRune(rune) {
+        if (rune < 192 || rune > 8580) return rune;
+        const normalizedChar = normalized[rune];
+        return normalizedChar !== void 0 ? normalizedChar.codePointAt(0) : rune;
+      }
+    bindings: [normalizeRune, normalized]
+  - match: 'const strToRunes = (e) => e.split("").map((t) => t.codePointAt(0));'
+    bindings: [strToRunes]
+  - match: 'const whitespaceRunes = new Set(EXPR.split("").map(ARGS));'
+    bindings: [whitespaceRunes]
+  - match: |
+      for (let codePoint = "\u2000".codePointAt(0); codePoint <= "\u200a".codePointAt(0); codePoint++)
+        whitespaceRunes.add(codePoint);
+    claim_statement: true
+  - match: 'const MAX_ASCII = "\x7f".codePointAt(0);'
+    bindings: [MAX_ASCII]
+  - match: 'const CAPITAL_A_RUNE = "A".codePointAt(0);'
+    bindings: [CAPITAL_A_RUNE]
+  - match: 'const CAPITAL_Z_RUNE = "Z".codePointAt(0);'
+    bindings: [CAPITAL_Z_RUNE]
+  - match: 'const SMALL_A_RUNE = "a".codePointAt(0);'
+    bindings: [SMALL_A_RUNE]
+  - match: 'const SMALL_Z_RUNE = "z".codePointAt(0);'
+    bindings: [SMALL_Z_RUNE]
+  - match: 'const NUMERAL_ZERO_RUNE = "0".codePointAt(0);'
+    bindings: [NUMERAL_ZERO_RUNE]
+  - match: 'const NUMERAL_NINE_RUNE = "9".codePointAt(0);'
+    bindings: [NUMERAL_NINE_RUNE]
+  - match: |
+      function alloc16(offset, slab2, size) {
+        if (EXPR) {
+          const subarray = slab2.i16.subarray(ARGS);
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [alloc16]
+  - match: |
+      function alloc32(offset, slab2, size) {
+        if (EXPR && slab2.i32.length > EXPR) STMT;
+        STMT_LIST;
+      }
+    bindings: [alloc32]
+  - match: |
+      function charClassOfAscii(rune) {
+        return rune >= SMALL_A_RUNE && rune <= SMALL_Z_RUNE
+          ? 1
+          : rune >= CAPITAL_A_RUNE && rune <= CAPITAL_Z_RUNE
+            ? 2
+            : rune >= NUMERAL_ZERO_RUNE && rune <= NUMERAL_NINE_RUNE
+              ? 4
+              : 0;
+      }
+    bindings: [charClassOfAscii]
+  - match: |
+      function charClassOfNonAscii(rune) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("\\p{Number}");
+      }
+    bindings: [charClassOfNonAscii]
+  - match: |
+      function charClassOf(rune) {
+        return rune <= MAX_ASCII ? charClassOfAscii(rune) : charClassOfNonAscii(rune);
+      }
+    bindings: [charClassOf]
+  - match: |
+      function bonusFor(prevClass, currClass) {
+        return prevClass === 0 && currClass !== 0
+          ? BONUS_BOUNDARY
+          : (prevClass === 1 && currClass === 2) || (prevClass !== 4 && currClass === 4)
+            ? BONUS_CAMEL_123
+            : currClass === 0
+              ? BONUS_NON_WORD
+              : 0;
+      }
+    bindings: [bonusFor, BONUS_BOUNDARY, BONUS_NON_WORD, BONUS_CAMEL_123]
+  - match: |
+      function bonusAt(input, idx) {
+        return idx === 0
+          ? BONUS_BOUNDARY
+          : bonusFor(charClassOf(input[idx - 1]), charClassOf(input[idx]));
+      }
+    bindings: [bonusAt]
+  - match: |
+      function trySkip(input, caseSensitive, char, from) {
+        let rest = input.slice(from),
+          idx = rest.indexOf(char);
+        STMT_LIST;
+      }
+    bindings: [trySkip]
+  - match: |
+      function asciiFuzzyIndex(input, pattern, caseSensitive) {
+        if (!isAscii(input)) return 0;
+        if (!isAscii(pattern)) return -1;
+        let firstIdx = 0,
+          idx = 0;
+        for (let pidx = 0; pidx < pattern.length; pidx++) {
+          if (((idx = trySkip(input, caseSensitive, pattern[pidx], idx)), idx < 0)) return -1;
+          (pidx === 0 && idx > 0 && (firstIdx = idx - 1), idx++);
+        }
+        return firstIdx;
+      }
+    bindings: [asciiFuzzyIndex, isAscii]
+  - match: |
+      const fuzzyMatchV2 = (caseSensitive, normalize, forward, input, pattern, withPos, slab2) => {
+        STMT_LIST;
+        if (EXPR) return fuzzyMatchV1(caseSensitive, normalize, forward, input, pattern, withPos);
+        STMT_LIST;
+        let DECLARATORS = null,
+          Tsub = T.subarray(idx),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      };
+    bindings: [fuzzyMatchV2, fuzzyMatchV1]
+  - match: |
+      function calculateScore(caseSensitive, normalize, text, pattern, sidx, eidx, withPos) {
+        let pidx = 0,
+          score = 0,
+          inGap = false,
+          consecutive = 0,
+          firstBonus = 0;
+        const pos = createPosSet(withPos);
+        let prevCharClass = 0;
+        sidx > 0 && (prevCharClass = charClassOf(text[sidx - 1]));
+        for (let idx = sidx; idx < eidx; idx++) {
+          let rune = text[idx];
+          const charClass = charClassOf(rune);
+          if (
+            (caseSensitive ||
+              (rune >= CAPITAL_A_RUNE && rune <= CAPITAL_Z_RUNE
+                ? (rune += 32)
+                : rune > MAX_ASCII && (rune = String.fromCodePoint(rune).toLowerCase().codePointAt(0))),
+            normalize && (rune = normalizeRune(rune)),
+            rune === pattern[pidx])
+          ) {
+            (withPos && pos !== null && pos.add(idx), (score += SCORE_MATCH));
+            let bonus = bonusFor(prevCharClass, charClass);
+            (consecutive === 0
+              ? (firstBonus = bonus)
+              : (bonus === BONUS_BOUNDARY && (firstBonus = bonus),
+                (bonus = maxInt16(maxInt16(bonus, firstBonus), BONUS_CONSECUTIVE))),
+              pidx === 0 ? (score += bonus * BONUS_FIRST_CHAR_MULTIPLIER) : (score += bonus),
+              (inGap = false),
+              consecutive++,
+              pidx++);
+          } else
+            (inGap ? (score += SCORE_GAP_EXTENTION) : (score += SCORE_GAP_START),
+              (inGap = true),
+              (consecutive = 0),
+              (firstBonus = 0));
+          prevCharClass = charClass;
+        }
+        return [score, pos];
+      }
+    bindings:
+      [
+        calculateScore,
+        maxInt16,
+        SCORE_MATCH,
+        SCORE_GAP_START,
+        SCORE_GAP_EXTENTION,
+        BONUS_CONSECUTIVE,
+        BONUS_FIRST_CHAR_MULTIPLIER,
+        createPosSet,
+      ]
+  - match: |
+      const exactMatchNaive = (caseSensitive, normalize, forward, text, pattern, withPos, slab2) => {
+        STMT_LIST;
+        for (let index = EXPR; EXPR; EXPR) {
+          const index_ = indexAt(index, lenRunes, forward);
+          STMT_LIST;
+        }
+        STMT_LIST;
+      };
+    bindings: [exactMatchNaive, indexAt]
+  - match: |
+      function makeSlab(size16, size32) {
+        return { i16: new Int16Array(size16), i32: new Int32Array(size32) };
+      }
+    bindings: [makeSlab]
+  - match: "const slab = makeSlab(SLAB_16_SIZE, SLAB_32_SIZE);"
+    bindings: [slab, SLAB_16_SIZE, SLAB_32_SIZE]
+  - match: 'const buildPatternForBasicMatch = AST_CONTAINS_STRING("case-sensitive");'
+    bindings: [buildPatternForBasicMatch]
+  - match: |
+      function getResultFromScoreMap(scoreMap, limit) {
+        const scoresInDesc = Object.keys(scoreMap).map(ARGS).sort(ARGS);
+        STMT_LIST;
+      }
+    bindings: [getResultFromScoreMap]
+  - match: |
+      function getBasicMatchIter(scoreMap, queryRunes, caseSensitive) {
+        return (r) => {
+          const itemRunes = this.runesList[r];
+          STMT_LIST;
+        };
+      }
+    bindings: [getBasicMatchIter]
+  - match: |
+      function basicMatch(query) {
+        const { queryRunes, ANYTHING } = EXPR,
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [basicMatch]
+  - match: |
+      const defaultOpts = {
+        limit: 1 / 0,
+        selector: (e) => e,
+        casing: "smart-case",
+        normalize: true,
+        fuzzy: "v2",
+        tiebreakers: [],
+        sort: true,
+        forward: true,
+      };
+    bindings: [defaultOpts]
+  - match: |
+      class BaseFinder {
+        constructor(list, ANYTHING) {
+          switch ((SEQ_EXPRS, EXPR.fuzzy)) {
+            case CASE_REST:
+          }
+        }
+      }
+    bindings: [BaseFinder]
+  - match: "const syncDefaultOpts = { ...defaultOpts, match: basicMatch };"
+    bindings: [syncDefaultOpts]
+  - match: |
+      class SyncFinder extends BaseFinder {
+        ANYTHING;
+        find(query) {
+          STMT_LIST;
+          return postProcessResultItems(result, this.opts);
+        }
+      }
+    bindings: [SyncFinder]
+  - match: |
+      const createResultItemWithEmptyPos = (e) => ({
+        item: e,
+        start: -1,
+        end: -1,
+        score: 0,
+        positions: new Set(),
+      });
+    bindings: [createResultItemWithEmptyPos]
+  - match: |
+      function postProcessResultItems(result, opts) {
+        STMT_LIST;
+        return (Number.isFinite(opts.limit) && EXPR, SEQ_EXPRS);
+      }
+    bindings: [postProcessResultItems]
+  - match: |
+      class Fzf {
+        constructor(list, ...optionsTuple) {
+          ((this.finder = new SyncFinder(list, ...optionsTuple)),
+            (this.find = this.finder.find.bind(this.finder)));
+        }
+      }
+    bindings: [Fzf]

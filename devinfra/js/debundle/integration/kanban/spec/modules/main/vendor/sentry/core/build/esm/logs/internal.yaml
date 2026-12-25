@@ -1,0 +1,20 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/carrier }
+  - { module: vendor/sentry/core/build/esm/logs/envelope }
+source_matches:
+  - match: |
+      function _INTERNAL_flushLogsBuffer(client, maybeLogBuffer) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("flushLogs");
+      }
+    bindings: [_INTERNAL_flushLogsBuffer]
+  - match: |
+      function _INTERNAL_getLogBuffer(client) {
+        return _getBufferMap().get(client);
+      }
+    bindings: [_INTERNAL_getLogBuffer]
+  - match: |
+      function _getBufferMap() {
+        return getGlobalSingleton("clientToLogBufferMap", () => new WeakMap());
+      }
+    bindings: [_getBufferMap]

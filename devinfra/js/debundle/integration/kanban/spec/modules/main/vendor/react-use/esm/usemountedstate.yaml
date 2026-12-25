@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/react/index.es-import }
+source_matches:
+  - match: |
+      function useMountedState() {
+        var mountedRef = reactExports.useRef(ARGS),
+          get_ = reactExports.useCallback(ARGS);
+        return (reactExports.useEffect(ARGS), SEQ_EXPRS);
+      }
+    bindings: [useMountedState]

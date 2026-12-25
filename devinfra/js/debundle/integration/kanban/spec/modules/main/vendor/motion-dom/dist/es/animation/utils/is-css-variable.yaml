@@ -1,0 +1,21 @@
+imports: []
+source_matches:
+  - match: 'const checkStringStartsWith = (e) => (t) => typeof t == "string" && t.startsWith(e);'
+    bindings: [checkStringStartsWith]
+  - match: 'const isCSSVariableName = checkStringStartsWith("--");'
+    bindings: [isCSSVariableName]
+  - match: 'const startsAsVariableToken = checkStringStartsWith("var(--");'
+    bindings: [startsAsVariableToken]
+  - match: |
+      const isCSSVariableToken = (e) =>
+        startsAsVariableToken(e) ? singleCssVariableRegex.test(e.split("/*")[0].trim()) : false;
+    bindings: [isCSSVariableToken]
+  - match: |
+      const singleCssVariableRegex =
+        /var\(--(?:[\w-]+\s*|[\w-]+\s*,(?:\s*[^)(\s]|\s*\((?:[^)(]|\([^)(]*\))*\))+\s*)\)$/iu;
+    bindings: [singleCssVariableRegex]
+  - match: |
+      function containsCSSVariable(value) {
+        return typeof value != "string" ? false : value.split("/*")[0].includes("var(--");
+      }
+    bindings: [containsCSSVariable]

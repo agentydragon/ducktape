@@ -1,0 +1,46 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/framer-motion/dist/es/utils/use-isomorphic-effect }
+  - { module: vendor/framer-motion/dist/es/context/presencecontext }
+  - { module: vendor/motion-dom/dist/es/animation/optimized-appear/data-id }
+  - { module: vendor/framer-motion/dist/es/context/motionconfigcontext }
+  - { module: vendor/framer-motion/dist/es/context/lazycontext }
+  - { module: vendor/framer-motion/dist/es/context/motioncontext/index }
+  - { module: vendor/framer-motion/dist/es/context/switchlayoutgroupcontext }
+  - { module: vendor/framer-motion/dist/es/utils/is-ref-object }
+source_matches:
+  - match: |
+      function useVisualElement(
+        Component,
+        visualState,
+        props,
+        createVisualElement,
+        ProjectionNodeConstructor,
+        isSVG,
+      ) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          reducedMotionConfig = motionConfig.reducedMotion,
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [useVisualElement]
+  - match: |
+      function createProjectionNode$useVisualElement(
+        visualElement,
+        props,
+        ProjectionNodeConstructor,
+        initialPromotionConfig,
+      ) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("data-framer-portal-id");
+      }
+    bindings: [createProjectionNode$useVisualElement]
+  - match: |
+      function getClosestProjectingNode(visualElement) {
+        if (visualElement)
+          return visualElement.options.allowProjection !== false
+            ? visualElement.projection
+            : getClosestProjectingNode(visualElement.parent);
+      }
+    bindings: [getClosestProjectingNode]

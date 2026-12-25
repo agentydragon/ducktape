@@ -1,0 +1,31 @@
+imports:
+  - { module: vendor/micromark-util-normalize-identifier/index }
+  - { module: vendor/micromark-util-character/index }
+  - { module: vendor/micromark-factory-space/index }
+  - { module: vendor/micromark-factory-destination/index }
+  - { module: vendor/micromark-factory-label/index }
+  - { module: vendor/micromark-factory-title/index }
+  - { module: vendor/micromark-factory-whitespace/index }
+source_matches:
+  - match: 'const definition = { name: "definition", tokenize: tokenizeDefinition };'
+    bindings: [definition]
+  - match: "const titleBefore = { partial: true, tokenize: tokenizeTitleBefore };"
+    bindings: [titleBefore]
+  - match: |
+      function tokenizeDefinition(effects, ok, nok) {
+        STMT_LIST;
+        function before(code) {
+          return AST_CONTAINS_STRING("definitionLabel");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeDefinition]
+  - match: |
+      function tokenizeTitleBefore(effects, ok, nok) {
+        STMT_LIST;
+        function beforeMarker(code) {
+          return AST_CONTAINS_STRING("definitionTitle");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeTitleBefore]

@@ -1,0 +1,9 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/hooks/app-utils }
+source_matches:
+  - match: |
+      function useProjectUiState({ ANYTHING, streamError, ANYTHING }) {
+        STMT_LIST;
+      }
+    bindings: [useProjectUiState]

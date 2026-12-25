@@ -1,0 +1,40 @@
+imports: []
+source_matches:
+  - match: 'const ACCEPTED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];'
+    bindings: [ACCEPTED_IMAGE_TYPES]
+  - match: "const ACCEPTED_IMAGE_TYPE_SET = new Set(ACCEPTED_IMAGE_TYPES);"
+    bindings: [ACCEPTED_IMAGE_TYPE_SET]
+  - match: 'const ACCEPTED_TASK_IMAGE_INPUT_ACCEPT = ACCEPTED_IMAGE_TYPES.join(",");'
+    bindings: [ACCEPTED_TASK_IMAGE_INPUT_ACCEPT]
+  - match: |
+      function isAcceptedTaskImageFile(file) {
+        return ACCEPTED_IMAGE_TYPE_SET.has(file.type);
+      }
+    bindings: [isAcceptedTaskImageFile]
+  - match: |
+      async function fileToTaskImage(file) {
+        return await new Promise((t) => {
+          STMT_LIST;
+          if (EXPR > MAX_IMAGE_SIZE_BYTES) STMT;
+          STMT_LIST;
+        });
+      }
+    bindings: [fileToTaskImage, MAX_IMAGE_SIZE_BYTES]
+  - match: |
+      function collectImageFilesFromDataTransfer(dataTransfer) {
+        STMT_LIST;
+        if (dataTransfer.items && EXPR) STMT;
+        STMT_LIST;
+      }
+    bindings: [collectImageFilesFromDataTransfer]
+  - match: |
+      async function extractImagesFromDataTransfer(dataTransfer) {
+        const files = collectImageFilesFromDataTransfer(dataTransfer),
+          images = [];
+        for (const file of files) {
+          const image = await fileToTaskImage(file);
+          image && images.push(image);
+        }
+        return images;
+      }
+    bindings: [extractImagesFromDataTransfer]

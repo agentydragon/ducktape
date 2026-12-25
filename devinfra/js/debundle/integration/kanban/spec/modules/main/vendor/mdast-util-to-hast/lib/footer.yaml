@@ -1,0 +1,27 @@
+imports:
+  - { module: vendor/micromark-util-sanitize-uri/index }
+  - { module: vendor/ungap/structured-clone/esm/index }
+source_matches:
+  - match: |
+      function defaultFootnoteBackContent(_, rereferenceIndex) {
+        const result = AST_CONTAINS_STRING("text");
+        return AST_CONTAINS_STRING("element");
+      }
+    bindings: [defaultFootnoteBackContent]
+  - match: |
+      function defaultFootnoteBackLabel(referenceIndex, rereferenceIndex) {
+        return (
+          "Back to reference " +
+          (referenceIndex + 1) +
+          (rereferenceIndex > 1 ? "-" + rereferenceIndex : "")
+        );
+      }
+    bindings: [defaultFootnoteBackLabel]
+  - match: |
+      function footer(state) {
+        const DECLARATORS = null,
+          footnoteLabel = EXPR || "Footnotes",
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [footer]

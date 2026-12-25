@@ -1,0 +1,24 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/render/utils/resolve-dynamic-variants }
+  - { module: vendor/motion-dom/dist/es/value/index }
+  - { module: vendor/motion-dom/dist/es/render/utils/is-keyframes-target }
+source_matches:
+  - match: |
+      function setMotionValue(visualElement, key, value) {
+        visualElement.hasValue(key)
+          ? visualElement.getValue(key).set(value)
+          : visualElement.addValue(key, motionValue(value));
+      }
+    bindings: [setMotionValue]
+  - match: |
+      function resolveFinalValueInKeyframes(v) {
+        return isKeyframesTarget(v) ? v[v.length - 1] || 0 : v;
+      }
+    bindings: [resolveFinalValueInKeyframes]
+  - match: |
+      function setTarget(visualElement, definition) {
+        STMT_LIST;
+        let { transitionEnd: ANYTHING, ANYTHING } = EXPR;
+        STMT_LIST;
+      }
+    bindings: [setTarget]

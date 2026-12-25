@@ -1,0 +1,58 @@
+imports: []
+source_matches:
+  - match: 'const WEBPACK_ERROR_REGEXP = /\(error: (.*)\)/;'
+    bindings: [WEBPACK_ERROR_REGEXP]
+  - match: "const STRIP_FRAME_REGEXP = /captureMessage|captureException/;"
+    bindings: [STRIP_FRAME_REGEXP]
+  - match: |
+      function createStackParser(ANYTHING) {
+        STMT_LIST;
+        return (stack, ANYTHING, ANYTHING) => {
+          STMT_LIST;
+          for (let i = skipFirstLines; EXPR; EXPR) {
+            STMT_LIST;
+            if (!cleanedLine.match(/\S*Error: /)) STMT;
+          }
+          STMT_LIST;
+        };
+      }
+    bindings: [createStackParser]
+  - match: |
+      function stackParserFromStackParserOptions(stackParser) {
+        return Array.isArray(stackParser) ? createStackParser(...stackParser) : stackParser;
+      }
+    bindings: [stackParserFromStackParserOptions]
+  - match: |
+      function stripSentryFramesAndReverse(stack) {
+        STMT_LIST;
+        return (
+          /sentryWrapped/.test(getLastStackFrame(localStack).function || EXPR) && EXPR,
+          SEQ_EXPRS,
+          localStack
+            .slice(ARGS, STACKTRACE_FRAME_LIMIT)
+            .map((n) => ({ ANYTHING, function: EXPR || UNKNOWN_FUNCTION }))
+        );
+      }
+    bindings: [stripSentryFramesAndReverse, STACKTRACE_FRAME_LIMIT, UNKNOWN_FUNCTION, getLastStackFrame]
+  - match: 'const defaultFunctionName = "<anonymous>";'
+    bindings: [defaultFunctionName]
+  - match: |
+      function getFunctionName(fn) {
+        try {
+          return AST_CONTAINS_STRING("function");
+        } catch {
+          STMT_LIST;
+        }
+      }
+    bindings: [getFunctionName]
+  - match: |
+      function getFramesFromEvent(event) {
+        const exception = event.exception;
+        STMT_LIST;
+      }
+    bindings: [getFramesFromEvent]
+  - match: |
+      function getVueInternalName(value) {
+        return "__v_isVNode" in value && value.__v_isVNode ? "[VueVNode]" : "[VueViewModel]";
+      }
+    bindings: [getVueInternalName]

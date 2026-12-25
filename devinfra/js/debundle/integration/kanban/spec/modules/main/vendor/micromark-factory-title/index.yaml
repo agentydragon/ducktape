@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/micromark-util-character/index }
+  - { module: vendor/micromark-factory-space/index }
+source_matches:
+  - match: |
+      function factoryTitle(effects, ok, nok, type, markerType, stringType) {
+        STMT_LIST;
+        function atBreak(code) {
+          return AST_CONTAINS_STRING("linePrefix");
+        }
+        STMT_LIST;
+      }
+    bindings: [factoryTitle]

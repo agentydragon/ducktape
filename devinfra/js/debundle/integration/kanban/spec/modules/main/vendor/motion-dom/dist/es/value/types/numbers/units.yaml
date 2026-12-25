@@ -1,0 +1,26 @@
+imports: []
+source_matches:
+  - match: |
+      const createUnitType = (e) => ({
+        test: (t) => typeof t == "string" && t.endsWith(e) && t.split(" ").length === 1,
+        parse: parseFloat,
+        transform: (t) => `${t}${e}`,
+      });
+    bindings: [createUnitType]
+  - match: 'const degrees = createUnitType("deg");'
+    bindings: [degrees]
+  - match: 'const percent = createUnitType("%");'
+    bindings: [percent]
+  - match: 'const px$units = createUnitType("px");'
+    bindings: [px$units]
+  - match: 'const vh$units = createUnitType("vh");'
+    bindings: [vh$units]
+  - match: 'const vw = createUnitType("vw");'
+    bindings: [vw]
+  - match: |
+      const progressPercentage = {
+        ...percent,
+        parse: (e) => percent.parse(e) / 100,
+        transform: (e) => percent.transform(e * 100),
+      };
+    bindings: [progressPercentage]

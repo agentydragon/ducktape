@@ -1,0 +1,12 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/framer-motion/dist/es/context/presencecontext }
+source_matches:
+  - match: |
+      function usePresence$usePresence(ANYTHING) {
+        STMT_LIST;
+        const { ANYTHING, onExitComplete, ANYTHING } = context,
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [usePresence$usePresence]

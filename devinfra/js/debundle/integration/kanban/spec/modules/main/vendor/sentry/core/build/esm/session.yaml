@@ -1,0 +1,28 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/misc }
+  - { module: vendor/sentry/core/build/esm/utils/time }
+source_matches:
+  - match: |
+      function makeSession(context) {
+        const DECLARATORS = null,
+          session = { sid: EXPR, ANYTHING };
+        STMT_LIST;
+      }
+    bindings: [makeSession]
+  - match: |
+      function updateSession(session, ANYTHING) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("number");
+      }
+    bindings: [updateSession]
+  - match: |
+      function closeSession(session, status) {
+        let context = {};
+        (session.status === "ok" && (context = { status: "exited" }), updateSession(session, context));
+      }
+    bindings: [closeSession]
+  - match: |
+      function sessionToJSON(session) {
+        return { ANYTHING, did: EXPR, ANYTHING };
+      }
+    bindings: [sessionToJSON]

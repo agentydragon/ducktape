@@ -1,0 +1,15 @@
+imports: []
+source_matches:
+  - match: |
+      function parseUrl(url) {
+        STMT_LIST;
+        const match = url.match(/^(([^:/?#]+):)?(\/\/([^/?#]*))?([^?#]*)(\?([^#]*))?(#(.*))?$/);
+        STMT_LIST;
+      }
+    bindings: [parseUrl]
+  - match: |
+      function stripDataUrlContent(url, ANYTHING) {
+        if (url.startsWith("data:")) STMT;
+        STMT_LIST;
+      }
+    bindings: [stripDataUrlContent]

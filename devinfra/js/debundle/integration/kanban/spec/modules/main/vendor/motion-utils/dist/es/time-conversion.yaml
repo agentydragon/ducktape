@@ -1,0 +1,21 @@
+imports: []
+source_matches:
+  - match: |
+      function spring(ANYTHING, ANYTHING) {
+        STMT_LIST;
+        AST_CONTAINS_BINDING(springDefaults);
+        STMT_LIST;
+        const generator = { ANYTHING, velocity: (P) => secondsToMilliseconds(ARGS), ANYTHING };
+        STMT_LIST;
+      }
+    bindings: [secondsToMilliseconds]
+  - match: |
+      function spring(ANYTHING, ANYTHING) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          undampedAngularFreq = millisecondsToSeconds(ARGS),
+          DECLARATORS_2 = null;
+        AST_CONTAINS_BINDING(springDefaults);
+        STMT_LIST;
+      }
+    bindings: [millisecondsToSeconds]

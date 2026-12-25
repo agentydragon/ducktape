@@ -1,0 +1,20 @@
+imports: []
+source_matches:
+  - match: |
+      class SpliceBuffer {
+        ANYTHING;
+        pushMany(items) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [SpliceBuffer]
+  - match: |
+      function chunkedPush(list, right) {
+        let chunkStart = 0;
+        if (right.length < 1e4) list.push(...right);
+        else
+          for (; chunkStart < right.length;)
+            (list.push(...right.slice(chunkStart, chunkStart + 1e4)), (chunkStart += 1e4));
+      }
+    bindings: [chunkedPush]

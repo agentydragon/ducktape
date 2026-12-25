@@ -1,0 +1,63 @@
+imports:
+  - { module: vendor/bail/index }
+  - { module: vendor/extend/index.es-import }
+  - { module: vendor/is-plain-obj/index }
+  - { module: vendor/trough/lib/index }
+  - { module: vendor/vfile/lib/index }
+  - { module: vendor/unified/lib/callable-instance }
+source_matches:
+  - match: |
+      class Processor extends CallableInstance {
+        ANYTHING;
+        copy() {
+          STMT_LIST;
+        }
+        data(key, value) {
+          return EXPR ? (EXPR ? EXPR : (own$unified.call(ARGS) && EXPR) || EXPR) : EXPR;
+        }
+        ANYTHING;
+      }
+    bindings: [Processor, own$unified]
+  - match: "const unified = new Processor().freeze();"
+    bindings: [unified]
+  - match: |
+      function assertParser(name, value) {
+        if (typeof value != "function") throw new TypeError("Cannot `" + name + "` without `parser`");
+      }
+    bindings: [assertParser]
+  - match: |
+      function assertCompiler(name, value) {
+        if (typeof value != "function") throw new TypeError("Cannot `" + name + "` without `compiler`");
+      }
+    bindings: [assertCompiler]
+  - match: |
+      function assertUnfrozen(name, frozen) {
+        if (frozen) throw AST_CONTAINS_STRING("Cannot call `");
+      }
+    bindings: [assertUnfrozen]
+  - match: |
+      function assertNode(node) {
+        if (!isPlainObject(node) || typeof node.type != "string")
+          throw new TypeError("Expected node, got `" + node + "`");
+      }
+    bindings: [assertNode]
+  - match: |
+      function assertDone(name, asyncName, complete) {
+        if (!complete) throw new Error("`" + name + "` finished async. Use `" + asyncName + "` instead");
+      }
+    bindings: [assertDone]
+  - match: |
+      function vfile(value) {
+        return looksLikeAVFile(value) ? value : new VFile(value);
+      }
+    bindings: [vfile]
+  - match: |
+      function looksLikeAVFile(value) {
+        return !!(value && typeof value == "object" && "message" in value && "messages" in value);
+      }
+    bindings: [looksLikeAVFile]
+  - match: |
+      function looksLikeAValue(value) {
+        return typeof value == "string" || isUint8Array$unified(value);
+      }
+    bindings: [looksLikeAValue, isUint8Array$unified]

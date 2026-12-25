@@ -1,0 +1,57 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/worldwide }
+  - { module: vendor/sentry/core/build/esm/session }
+  - { module: vendor/sentry/core/build/esm/currentscopes }
+  - { module: vendor/sentry/core/build/esm/utils/scopedata }
+  - { module: vendor/sentry/core/build/esm/utils/prepareevent }
+source_matches:
+  - match: |
+      function captureException(exception, hint) {
+        return getCurrentScope().captureException(exception, parseEventHintOrCaptureContext(hint));
+      }
+    bindings: [captureException]
+  - match: |
+      function captureEvent(event, hint) {
+        return getCurrentScope().captureEvent(event, hint);
+      }
+    bindings: [captureEvent]
+  - match: |
+      function setContext(name, context) {
+        getIsolationScope().setContext(name, context);
+      }
+    bindings: [setContext]
+  - match: |
+      function lastEventId() {
+        return getIsolationScope().lastEventId();
+      }
+    bindings: [lastEventId]
+  - match: |
+      function startSession(context) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("exited");
+      }
+    bindings: [startSession]
+  - match: |
+      function endSession() {
+        const isolationScope = getIsolationScope(),
+          session = getCurrentScope().getSession() || isolationScope.getSession();
+        (session && closeSession(session), _sendSessionUpdate(), isolationScope.setSession());
+      }
+    bindings: [endSession]
+  - match: |
+      function _sendSessionUpdate() {
+        const isolationScope = getIsolationScope(),
+          client = getClient$currentscopes(),
+          session = isolationScope.getSession();
+        session && client && client.captureSession(session);
+      }
+    bindings: [_sendSessionUpdate]
+  - match: |
+      function captureSession(end = false) {
+        if (end) {
+          endSession();
+          return;
+        }
+        _sendSessionUpdate();
+      }
+    bindings: [captureSession]

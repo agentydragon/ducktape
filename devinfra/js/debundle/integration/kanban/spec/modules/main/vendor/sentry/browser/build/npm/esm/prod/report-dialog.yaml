@@ -1,0 +1,15 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/debug-logger }
+  - { module: vendor/sentry/core/build/esm/currentscopes }
+  - { module: vendor/sentry/core/build/esm/exports }
+  - { module: vendor/sentry/core/build/esm/api }
+  - { module: vendor/sentry/browser/build/npm/esm/prod/helpers }
+  - { module: vendor/sentry/browser/build/npm/esm/prod/debug-build }
+source_matches:
+  - match: |
+      function showReportDialog(ANYTHING) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("anonymous");
+        STMT_LIST;
+      }
+    bindings: [showReportDialog]

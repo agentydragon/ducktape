@@ -1,0 +1,34 @@
+imports:
+  - { module: vendor/react/index.es-import }
+source_matches:
+  - match: |
+      function areMessagesEqual(left, right) {
+        return EXPR && left.createdAt === EXPR && EXPR;
+      }
+    bindings: [areMessagesEqual]
+  - match: |
+      function upsertMessage(currentMessages, nextMessage) {
+        const existingIndex = currentMessages.findIndex((i) => i.id === nextMessage.id);
+        if (existingIndex < 0) return [...currentMessages, nextMessage];
+        const existingMessage = currentMessages[existingIndex];
+        if (!existingMessage || areMessagesEqual(existingMessage, nextMessage)) return currentMessages;
+        const nextMessages = [...currentMessages];
+        return ((nextMessages[existingIndex] = nextMessage), nextMessages);
+      }
+    bindings: [upsertMessage]
+  - match: |
+      function mergeMessages(baseMessages, additionalMessages) {
+        return additionalMessages.reduce(
+          (nextMessages, message) => upsertMessage(nextMessages, message),
+          [...baseMessages],
+        );
+      }
+    bindings: [mergeMessages]
+  - match: |
+      function useClineChatSession(ANYTHING) {
+        STMT_LIST;
+        const cancelTurn = AST_CONTAINS_STRING("Could not cancel turn."),
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [useClineChatSession]

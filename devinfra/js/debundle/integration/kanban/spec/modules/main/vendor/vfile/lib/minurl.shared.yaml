@@ -1,0 +1,15 @@
+imports: []
+source_matches:
+  - match: |
+      function isUrl(fileUrlOrPath) {
+        return !!(
+          fileUrlOrPath !== null &&
+          typeof fileUrlOrPath == "object" &&
+          "href" in fileUrlOrPath &&
+          fileUrlOrPath.href &&
+          "protocol" in fileUrlOrPath &&
+          fileUrlOrPath.protocol &&
+          fileUrlOrPath.auth === void 0
+        );
+      }
+    bindings: [isUrl]

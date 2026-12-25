@@ -1,0 +1,25 @@
+imports: []
+source_matches:
+  - match: |
+      function listItem(state, node, parent) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("element");
+        STMT_LIST;
+      }
+    bindings: [listItem]
+  - match: |
+      function listLoose(node) {
+        STMT_LIST;
+        if (EXPR) {
+          loose = node.spread || EXPR;
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [listLoose]
+  - match: |
+      function listItemLoose(node) {
+        const spread = node.spread;
+        return spread ?? node.children.length > 1;
+      }
+    bindings: [listItemLoose]

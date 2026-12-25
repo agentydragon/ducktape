@@ -1,0 +1,25 @@
+imports: []
+source_matches:
+  - match: |
+      function estimateTaskSessionGeometry(viewportWidth, viewportHeight) {
+        const DECLARATORS = null,
+          safeViewportHeight = Math.max(ARGS, viewportHeight - APP_TOP_BAR_HEIGHT_PX),
+          terminalWidthPx = safeViewportWidth * DETAIL_TERMINAL_WIDTH_FRACTION;
+        return {
+          cols: Math.max(MIN_TERMINAL_COLS, Math.floor(terminalWidthPx / APPROX_TERMINAL_CELL_WIDTH_PX)),
+          rows: Math.max(
+            MIN_TERMINAL_ROWS,
+            Math.floor(safeViewportHeight / APPROX_TERMINAL_CELL_HEIGHT_PX),
+          ),
+        };
+      }
+    bindings:
+      [
+        estimateTaskSessionGeometry,
+        DETAIL_TERMINAL_WIDTH_FRACTION,
+        APPROX_TERMINAL_CELL_WIDTH_PX,
+        APPROX_TERMINAL_CELL_HEIGHT_PX,
+        APP_TOP_BAR_HEIGHT_PX,
+        MIN_TERMINAL_COLS,
+        MIN_TERMINAL_ROWS,
+      ]

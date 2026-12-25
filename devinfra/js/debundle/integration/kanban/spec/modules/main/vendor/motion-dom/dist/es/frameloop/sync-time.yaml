@@ -1,0 +1,11 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/global-config }
+  - { module: vendor/motion-dom/dist/es/frameloop/frame }
+source_matches:
+  - match: |
+      function clearTime() {
+        now = void 0;
+      }
+    bindings: [clearTime, now]
+  - match: "const time = { now: EXPR, set: EXPR };"
+    bindings: [time]

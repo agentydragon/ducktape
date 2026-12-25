@@ -1,0 +1,30 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/clamp }
+  - { module: vendor/motion-utils/dist/es/pipe }
+  - { module: vendor/motion-utils/dist/es/time-conversion }
+  - { module: vendor/motion-dom/dist/es/frameloop/sync-time }
+  - { module: vendor/motion-dom/dist/es/utils/mix/index }
+  - { module: vendor/motion-dom/dist/es/animation/drivers/frame }
+  - { module: vendor/motion-dom/dist/es/animation/generators/utils/calc-duration }
+  - { module: vendor/motion-dom/dist/es/animation/generators/utils/velocity }
+  - { module: vendor/motion-dom/dist/es/animation/generators/inertia }
+  - { module: vendor/motion-dom/dist/es/animation/generators/keyframes }
+  - { module: vendor/motion-dom/dist/es/animation/keyframes/get-final }
+  - { module: vendor/motion-dom/dist/es/animation/utils/replace-transition-type }
+  - { module: vendor/motion-dom/dist/es/animation/utils/withpromise }
+source_matches:
+  - match: |
+      class JSAnimation extends WithPromise {
+        ANYTHING;
+        initAnimation() {
+          STMT_LIST;
+          EXPR && ((this.mixKeyframes = pipe(percentToProgress, ARGS)), SEQ_EXPRS);
+          STMT_LIST;
+        }
+        ANYTHING;
+        tick(timestamp, ANYTHING) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [JSAnimation, percentToProgress]

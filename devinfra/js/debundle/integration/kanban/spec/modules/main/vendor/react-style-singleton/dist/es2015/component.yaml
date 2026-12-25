@@ -1,0 +1,14 @@
+imports:
+  - { module: vendor/react-style-singleton/dist/es2015/hook }
+source_matches:
+  - match: |
+      var styleSingleton = function () {
+        var DECLARATORS = null,
+          Sheet = function (_a) {
+            var DECLARATORS_2 = null,
+              dynamic = _a.dynamic;
+            STMT_LIST;
+          };
+        STMT_LIST;
+      };
+    bindings: [styleSingleton]

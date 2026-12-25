@@ -1,0 +1,20 @@
+imports:
+  - { module: vendor/mdast-util-to-markdown/lib/util/check-emphasis }
+  - { module: vendor/mdast-util-to-markdown/lib/util/encode-character-reference }
+  - { module: vendor/mdast-util-to-markdown/lib/util/encode-info }
+source_matches:
+  - match: "emphasis$emphasis.peek = emphasisPeek;"
+    claim_statement: true
+  - match: |
+      function emphasis$emphasis(node, _, state, info) {
+        const DECLARATORS = null,
+          exit = state.enter("emphasis"),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [emphasis$emphasis]
+  - match: |
+      function emphasisPeek(_, _1, state) {
+        return state.options.emphasis || "*";
+      }
+    bindings: [emphasisPeek]

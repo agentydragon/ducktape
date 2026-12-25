@@ -1,0 +1,43 @@
+imports:
+  - { module: vendor/mdast-util-to-markdown/lib/handle/index }
+source_matches:
+  - match: |
+      function gfmTaskListItemFromMarkdown() {
+        return {
+          exit: {
+            taskListCheckValueChecked: exitCheck,
+            taskListCheckValueUnchecked: exitCheck,
+            paragraph: exitParagraphWithTaskListItem,
+          },
+        };
+      }
+    bindings: [gfmTaskListItemFromMarkdown]
+  - match: |
+      function gfmTaskListItemToMarkdown() {
+        return {
+          unsafe: [{ atBreak: true, character: "-", after: "[:|-]" }],
+          handlers: { listItem: listItemWithTaskListItem },
+        };
+      }
+    bindings: [gfmTaskListItemToMarkdown]
+  - match: |
+      function exitCheck(token) {
+        const node = this.stack[this.stack.length - 2];
+        (node.type, (node.checked = token.type === "taskListCheckValueChecked"));
+      }
+    bindings: [exitCheck]
+  - match: |
+      function exitParagraphWithTaskListItem(token) {
+        STMT_LIST;
+        if (AST_CONTAINS_STRING("listItem")) STMT;
+        STMT_LIST;
+      }
+    bindings: [exitParagraphWithTaskListItem]
+  - match: |
+      function listItemWithTaskListItem(node, parent, state, info) {
+        const DECLARATORS = null,
+          checkable = AST_CONTAINS_STRING("boolean"),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [listItemWithTaskListItem]

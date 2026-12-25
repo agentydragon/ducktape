@@ -1,0 +1,4 @@
+imports: []
+source_matches:
+  - match: "const easeCrossfadeOut = compress(0.5, 0.95, noop$noop);"
+    bindings: [noop$noop]

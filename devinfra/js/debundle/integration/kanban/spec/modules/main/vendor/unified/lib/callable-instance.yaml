@@ -1,0 +1,12 @@
+imports: []
+source_matches:
+  - match: |
+      const CallableInstance = function (property) {
+        const proto = this.constructor.prototype,
+          value = proto[property],
+          apply = function () {
+            return value.apply(apply, arguments);
+          };
+        return (Object.setPrototypeOf(apply, proto), apply);
+      };
+    bindings: [CallableInstance]

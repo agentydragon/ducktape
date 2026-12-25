@@ -1,0 +1,45 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/image-plus }
+  - { module: vendor/lucide-react/dist/esm/icons/paperclip }
+  - { module: web-ui/src/components/ui/cn }
+  - { module: web-ui/src/runtime/trpc-client }
+  - { module: web-ui/src/utils/react-use }
+  - { module: web-ui/src/components/ui/button }
+  - { module: web-ui/src/components/detail-panels/cline-chat-composer-completion }
+  - { module: web-ui/src/components/inline-completion-picker }
+  - { module: web-ui/src/components/task-image-input-utils }
+  - { module: web-ui/src/components/task-image-strip }
+source_matches:
+  - match: |
+      function TaskPromptComposer(ANYTHING) {
+        const DECLARATORS = null,
+          autoResizeTextarea = reactExports.useCallback(() => {
+            STMT_LIST;
+            textarea && (SEQ_EXPRS, (textarea.style.height = `${Math.min(ARGS, TEXTAREA_MAX_HEIGHT)}px`));
+          }, ARGS);
+        STMT_LIST;
+        (SEQ_EXPRS,
+          useDebouncedEffect(
+            () => {
+              STMT_LIST;
+              (SEQ_EXPRS,
+                (async () => {
+                  try {
+                    const payload = await EXPR({ ANYTHING, limit: FILE_MENTION_LIMIT });
+                    STMT_LIST;
+                  } catch {
+                    STMT_LIST;
+                  } finally {
+                    STMT_LIST;
+                  }
+                })());
+            },
+            MENTION_QUERY_DEBOUNCE_MS,
+            ARGS,
+          ));
+        STMT_LIST;
+        return AST_CONTAINS_STRING("Describe the task");
+      }
+    bindings: [TaskPromptComposer, FILE_MENTION_LIMIT, MENTION_QUERY_DEBOUNCE_MS, TEXTAREA_MAX_HEIGHT]

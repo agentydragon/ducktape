@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: 'Prism.languages.json = { ANYTHING, number: /-?\b\d+(?:\.\d+)?(?:e[+-]?\d+)?\b/i, ANYTHING };'
+    claim_statement: true
+  - match: "Prism.languages.webmanifest = Prism.languages.json;"
+    claim_statement: true
+  - match: 'AST_CONTAINS_STRING("language-javascript");'
+    claim_statement: true

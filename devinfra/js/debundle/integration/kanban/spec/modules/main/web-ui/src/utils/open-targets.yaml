@@ -1,0 +1,140 @@
+imports:
+  - { module: web-ui/src/storage/local-storage-store }
+  - { module: web-ui/src/assets/open-targets/cursor.svg }
+  - { module: web-ui/src/assets/open-targets/finder.svg }
+  - { module: web-ui/src/assets/open-targets/ghostty.svg }
+  - { module: web-ui/src/assets/open-targets/intellijidea.svg }
+  - { module: web-ui/src/assets/open-targets/iterm2.svg }
+  - { module: web-ui/src/assets/open-targets/terminal.svg }
+  - { module: web-ui/src/assets/open-targets/vscode.svg }
+  - { module: web-ui/src/assets/open-targets/warp.svg }
+  - { module: web-ui/src/assets/open-targets/windsurf.svg }
+  - { module: web-ui/src/assets/open-targets/xcode.svg }
+  - { module: web-ui/src/assets/open-targets/zed.svg }
+source_matches:
+  - match: "const PREFERRED_OPEN_TARGET_STORAGE_KEY = LocalStorageKey.PreferredOpenTarget;"
+    bindings: [PREFERRED_OPEN_TARGET_STORAGE_KEY]
+  - match: 'const DEFAULT_OPEN_TARGET = { id: "vscode", label: "VS Code", iconSrc: vscodeIcon };'
+    bindings: [DEFAULT_OPEN_TARGET]
+  - match: 'const OPEN_TARGET_OPTIONS = AST_CONTAINS_STRING("VS Code Insiders");'
+    bindings: [OPEN_TARGET_OPTIONS]
+  - match: "const OPEN_TARGET_IDS_BY_PLATFORM = { mac: EXPR, ANYTHING };"
+    bindings: [OPEN_TARGET_IDS_BY_PLATFORM]
+  - match: "const openTargetById = new Map(OPEN_TARGET_OPTIONS.map((e) => [e.id, e]));"
+    bindings: [openTargetById]
+  - match: |
+      function resolveOpenTargetPlatform() {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("darwin");
+      }
+    bindings: [resolveOpenTargetPlatform]
+  - match: |
+      function getDefaultOpenTargetId(platform) {
+        return OPEN_TARGET_IDS_BY_PLATFORM[platform][0] ?? DEFAULT_OPEN_TARGET.id;
+      }
+    bindings: [getDefaultOpenTargetId]
+  - match: |
+      function getOpenTargetLabel(targetId, platform) {
+        STMT_LIST;
+        if (targetId === "finder") STMT;
+        STMT_LIST;
+      }
+    bindings: [getOpenTargetLabel]
+  - match: |
+      function isOpenTargetSupported(targetId, platform) {
+        return OPEN_TARGET_IDS_BY_PLATFORM[platform].includes(targetId);
+      }
+    bindings: [isOpenTargetSupported]
+  - match: |
+      function isOpenTargetId(value) {
+        return value ? openTargetById.has(value) : false;
+      }
+    bindings: [isOpenTargetId]
+  - match: |
+      function normalizeOpenTargetId(value) {
+        return value
+          ? value === "ghostie"
+            ? "ghostty"
+            : value === "intellij_idea"
+              ? "intellijidea"
+              : isOpenTargetId(value)
+                ? value
+                : null
+          : null;
+      }
+    bindings: [normalizeOpenTargetId]
+  - match: |
+      function quoteShellArgument(value) {
+        return `'${value.replaceAll("'", `'"'"'`)}'`;
+      }
+    bindings: [quoteShellArgument]
+  - match: |
+      function quoteWindowsShellArgument(value) {
+        return `"${value.replaceAll('"', '""')}"`;
+      }
+    bindings: [quoteWindowsShellArgument]
+  - match: |
+      function buildOpenAppCommand(path, ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING(" || ");
+      }
+    bindings: [buildOpenAppCommand]
+  - match: |
+      function buildOpenLinuxCommand(targetId, path) {
+        const quotedPath = quoteShellArgument(path);
+        return targetId === "finder"
+          ? `xdg-open ${quotedPath}`
+          : targetId === "vscode"
+            ? `code ${quotedPath}`
+            : targetId === "vscode-insiders"
+              ? `code-insiders ${quotedPath}`
+              : targetId === "cursor"
+                ? `cursor ${quotedPath}`
+                : targetId === "windsurf"
+                  ? `windsurf ${quotedPath}`
+                  : targetId === "zed"
+                    ? `zed ${quotedPath}`
+                    : `xdg-open ${quotedPath}`;
+      }
+    bindings: [buildOpenLinuxCommand]
+  - match: |
+      function buildOpenWindowsCommand(targetId, path) {
+        const quotedPath = quoteWindowsShellArgument(path);
+        return targetId === "finder"
+          ? `explorer ${quotedPath}`
+          : targetId === "vscode"
+            ? `code ${quotedPath}`
+            : targetId === "vscode-insiders"
+              ? `code-insiders ${quotedPath}`
+              : targetId === "cursor"
+                ? `cursor ${quotedPath}`
+                : targetId === "windsurf"
+                  ? `windsurf ${quotedPath}`
+                  : targetId === "zed"
+                    ? `zed ${quotedPath}`
+                    : `explorer ${quotedPath}`;
+      }
+    bindings: [buildOpenWindowsCommand]
+  - match: |
+      function getOpenTargetOptions(platform) {
+        return OPEN_TARGET_IDS_BY_PLATFORM[platform].map((t) => ({
+          ...(openTargetById.get(t) ?? DEFAULT_OPEN_TARGET),
+          label: getOpenTargetLabel(t, platform),
+        }));
+      }
+    bindings: [getOpenTargetOptions]
+  - match: |
+      function getOpenTargetOption(targetId, platform) {
+        const fallbackId = getDefaultOpenTargetId(platform),
+          resolvedTargetId = isOpenTargetSupported(targetId, platform) ? targetId : fallbackId;
+        return {
+          ...(openTargetById.get(resolvedTargetId) ?? DEFAULT_OPEN_TARGET),
+          label: getOpenTargetLabel(resolvedTargetId, platform),
+        };
+      }
+    bindings: [getOpenTargetOption]
+  - match: |
+      function buildOpenCommand(targetId, path, platform) {
+        return AST_CONTAINS_STRING("Visual Studio Code");
+      }
+    bindings: [buildOpenCommand]

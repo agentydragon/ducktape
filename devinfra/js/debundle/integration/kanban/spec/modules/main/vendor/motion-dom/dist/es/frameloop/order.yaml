@@ -1,0 +1,14 @@
+imports: []
+source_matches:
+  - match: |
+      const stepsOrder = [
+        "setup",
+        "read",
+        "resolveKeyframes",
+        "preUpdate",
+        "update",
+        "preRender",
+        "render",
+        "postRender",
+      ];
+    bindings: [stepsOrder]

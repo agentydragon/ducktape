@@ -1,0 +1,20 @@
+imports: []
+source_matches:
+  - match: |
+      const columnOrder = [
+        { id: "backlog", title: "Backlog" },
+        { id: "in_progress", title: "In Progress" },
+        { id: "review", title: "Review" },
+        { id: "trash", title: "Done" },
+      ];
+    bindings: [columnOrder]
+  - match: |
+      function createEmptyColumn(id, title) {
+        return { id, title, cards: [] };
+      }
+    bindings: [createEmptyColumn]
+  - match: |
+      function createInitialBoardData() {
+        return { columns: columnOrder.map((e) => createEmptyColumn(e.id, e.title)), dependencies: [] };
+      }
+    bindings: [createInitialBoardData]

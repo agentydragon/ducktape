@@ -1,0 +1,11 @@
+imports: []
+source_matches:
+  - match: 'const element$indexDom = document.createElement("i");'
+    bindings: [element$indexDom]
+  - match: |
+      function decodeNamedCharacterReference(value) {
+        STMT_LIST;
+        element$indexDom.innerHTML = characterReference_;
+        STMT_LIST;
+      }
+    bindings: [decodeNamedCharacterReference]

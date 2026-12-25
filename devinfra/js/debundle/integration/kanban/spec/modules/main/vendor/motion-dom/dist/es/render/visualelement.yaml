@@ -1,0 +1,55 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/is-numerical-string }
+  - { module: vendor/motion-utils/dist/es/is-zero-value-string }
+  - { module: vendor/motion-utils/dist/es/subscription-manager }
+  - { module: vendor/motion-utils/dist/es/time-conversion }
+  - { module: vendor/motion-dom/dist/es/frameloop/frame }
+  - { module: vendor/motion-dom/dist/es/frameloop/sync-time }
+  - { module: vendor/motion-dom/dist/es/value/types/complex/index }
+  - { module: vendor/motion-dom/dist/es/render/utils/keys-transform }
+  - { module: vendor/motion-dom/dist/es/animation/keyframes/keyframesresolver }
+  - { module: vendor/motion-dom/dist/es/animation/nativeanimation }
+  - { module: vendor/motion-dom/dist/es/animation/waapi/utils/accelerated-values }
+  - { module: vendor/motion-dom/dist/es/render/utils/resolve-variants }
+  - { module: vendor/motion-dom/dist/es/value/index }
+  - { module: vendor/motion-dom/dist/es/value/utils/is-motion-value }
+  - { module: vendor/motion-dom/dist/es/value/types/utils/animatable-none }
+  - { module: vendor/motion-dom/dist/es/frameloop/microtask }
+  - { module: vendor/motion-dom/dist/es/value/types/utils/find }
+  - { module: vendor/motion-dom/dist/es/projection/geometry/models }
+  - { module: vendor/motion-dom/dist/es/render/store }
+  - { module: vendor/motion-dom/dist/es/render/utils/is-controlling-variants }
+  - { module: vendor/motion-dom/dist/es/render/utils/motion-values }
+  - { module: vendor/motion-dom/dist/es/render/utils/reduced-motion/state }
+  - { module: vendor/motion-dom/dist/es/render/utils/reduced-motion/index }
+source_matches:
+  - match: |
+      const propEventHandlers = [
+        "AnimationStart",
+        "AnimationComplete",
+        "Update",
+        "BeforeLayoutMeasure",
+        "LayoutMeasure",
+        "LayoutAnimationStart",
+        "LayoutAnimationComplete",
+      ];
+    bindings: [propEventHandlers]
+  - match: |
+      function setFeatureDefinitions(definitions) {
+        featureDefinitions = definitions;
+      }
+    bindings: [setFeatureDefinitions, featureDefinitions]
+  - match: |
+      class VisualElement {
+        ANYTHING;
+        addChild(child) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [VisualElement]
+  - match: |
+      function getInitializedFeatureDefinitions() {
+        return (requireDefinitions(), getFeatureDefinitions());
+      }
+    bindings: [getFeatureDefinitions]

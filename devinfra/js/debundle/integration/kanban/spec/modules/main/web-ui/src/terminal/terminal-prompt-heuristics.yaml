@@ -1,0 +1,73 @@
+imports: []
+source_matches:
+  - match: 'const ESC = "\\u001b";'
+    bindings: [ESC]
+  - match: 'const BEL = "\\u0007";'
+    bindings: [BEL]
+  - match: 'const CSI_ESCAPE_PATTERN = new RegExp(`${ESC}\\[[0-9;?]*[ -/]*[@-~]`, "g");'
+    bindings: [CSI_ESCAPE_PATTERN]
+  - match: 'const OSC_ESCAPE_PATTERN = new RegExp(`${ESC}\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)`, "g");'
+    bindings: [OSC_ESCAPE_PATTERN]
+  - match: 'const SINGLE_ESCAPE_PATTERN = new RegExp(`${ESC}[@-Z\\\\-_]`, "g");'
+    bindings: [SINGLE_ESCAPE_PATTERN]
+  - match: |
+      const INTERRUPT_ACK_PATTERN =
+        /(?:\^C|keyboardinterrupt|terminated|canceled|cancelled|aborted|interrupt)/i;
+    bindings: [INTERRUPT_ACK_PATTERN]
+  - match: 'const POWER_SHELL_PROMPT_PATTERN = /(?:^|\n)PS [^\n\r>]{0,200}> $/;'
+    bindings: [POWER_SHELL_PROMPT_PATTERN]
+  - match: 'const CMD_PROMPT_PATTERN = /(?:^|\n)[A-Za-z]:\\[^\n\r]{0,200}> $/;'
+    bindings: [CMD_PROMPT_PATTERN]
+  - match: 'const POSIX_PROMPT_PATTERN = /(?:^|\n)[^\n\r]{0,200}[%#$] $/;'
+    bindings: [POSIX_PROMPT_PATTERN]
+  - match: 'const GLYPH_PROMPT_PATTERN = /(?:^|\n)[^\n\r]{0,200}[❯➜λ] $/;'
+    bindings: [GLYPH_PROMPT_PATTERN]
+  - match: 'const GENERIC_PATH_PROMPT_PATTERN = /(?:^|\n)(?:~|\.?\.?(?:[\\/][^\n\r ]+)*) ?> $/;'
+    bindings: [GENERIC_PATH_PROMPT_PATTERN]
+  - match: |
+      function stripAnsiSequences(text) {
+        return text
+          .replace(OSC_ESCAPE_PATTERN, "")
+          .replace(CSI_ESCAPE_PATTERN, "")
+          .replace(SINGLE_ESCAPE_PATTERN, "");
+      }
+    bindings: [stripAnsiSequences]
+  - match: |
+      function sanitizeTerminalHeuristicText(text) {
+        return stripAnsiSequences(text)
+          .replace(
+            /\r\n/g,
+            `
+      `,
+          )
+          .replace(
+            /\r/g,
+            `
+      `,
+          );
+      }
+    bindings: [sanitizeTerminalHeuristicText]
+  - match: |
+      function appendTerminalHeuristicText(buffer, chunk) {
+        const combined = `${buffer}${sanitizeTerminalHeuristicText(chunk)}`;
+        return combined.length > MAX_HEURISTIC_BUFFER_CHARS
+          ? combined.slice(-MAX_HEURISTIC_BUFFER_CHARS)
+          : combined;
+      }
+    bindings: [appendTerminalHeuristicText, MAX_HEURISTIC_BUFFER_CHARS]
+  - match: |
+      function hasInterruptAcknowledgement(text) {
+        return INTERRUPT_ACK_PATTERN.test(text);
+      }
+    bindings: [hasInterruptAcknowledgement]
+  - match: |
+      function hasLikelyShellPrompt(text) {
+        return (
+          POWER_SHELL_PROMPT_PATTERN.test(text) ||
+          CMD_PROMPT_PATTERN.test(text) ||
+          POSIX_PROMPT_PATTERN.test(text) ||
+          GLYPH_PROMPT_PATTERN.test(text) ||
+          GENERIC_PATH_PROMPT_PATTERN.test(text)
+        );
+      }
+    bindings: [hasLikelyShellPrompt]

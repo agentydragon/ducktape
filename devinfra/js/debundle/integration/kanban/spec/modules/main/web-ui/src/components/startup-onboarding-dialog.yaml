@@ -1,0 +1,17 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/chevron-left }
+  - { module: vendor/lucide-react/dist/esm/icons/chevron-right }
+  - { module: vendor/lucide-react/dist/esm/icons/circle-dot }
+  - { module: vendor/lucide-react/dist/esm/icons/circle }
+  - { module: web-ui/src/components/ui/button }
+  - { module: web-ui/src/components/ui/dialog }
+  - { module: web-ui/src/components/task-start-agent-onboarding-carousel }
+source_matches:
+  - match: |
+      function StartupOnboardingDialog(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("Get started");
+      }
+    bindings: [StartupOnboardingDialog]

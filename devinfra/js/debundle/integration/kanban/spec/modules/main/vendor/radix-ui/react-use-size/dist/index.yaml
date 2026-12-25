@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/radix-ui/react-use-layout-effect/dist/index }
+source_matches:
+  - match: |
+      function useSize(element) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("borderBoxSize");
+      }
+    bindings: [useSize]

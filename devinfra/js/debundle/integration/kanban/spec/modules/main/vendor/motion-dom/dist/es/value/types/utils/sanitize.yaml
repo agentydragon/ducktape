@@ -1,0 +1,9 @@
+imports: []
+source_matches:
+  - match: |
+      const rgba = {
+        ANYTHING,
+        parse: splitColor(ARGS, "green", ARGS),
+        transform: (ANYTHING) => EXPR + sanitize(ARGS) + EXPR,
+      };
+    bindings: [sanitize]

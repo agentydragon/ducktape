@@ -1,0 +1,22 @@
+imports: []
+source_matches:
+  - match: 'const pointEnd = point("end");'
+    bindings: [pointEnd]
+  - match: 'const pointStart = point("start");'
+    bindings: [pointStart]
+  - match: |
+      function point(type) {
+        STMT_LIST;
+        function point_(node) {
+          STMT_LIST;
+          if (AST_CONTAINS_STRING("number")) STMT;
+        }
+      }
+    bindings: [point]
+  - match: |
+      function position(node) {
+        const start = pointStart(node),
+          end = pointEnd(node);
+        if (start && end) return { start, end };
+      }
+    bindings: [position]

@@ -1,0 +1,95 @@
+imports:
+  - { module: vendor/trpc/client/dist/objectspread2-bvkfp-_y }
+  - { module: vendor/trpc/server/dist/observable-umo3vua_ }
+  - { module: vendor/trpc/server/dist/observable-cuipkno- }
+  - { module: vendor/trpc/client/dist/splitlink-b7cuf2c_ }
+  - { module: vendor/trpc/server/dist/geterrorshape-vc8muxjd }
+  - { module: vendor/trpc/client/dist/trpcclienterror-apv8gw59 }
+source_matches:
+  - match: |
+      var TRPCUntypedClient = class {
+        constructor(opts) {
+          ((0, import_defineProperty$client.default)(ARGS), SEQ_EXPRS);
+        }
+        $request(opts) {
+          STMT_LIST;
+          return createChain({ ANYTHING, op: (0, import_objectSpread2$4.default)(ARGS) }).pipe(ARGS);
+        }
+        ANYTHING;
+      };
+    bindings: [TRPCUntypedClient, import_defineProperty$client, import_objectSpread2$4]
+  - match: 'const untypedClientSymbol = Symbol.for("trpc_untypedClient");'
+    bindings: [untypedClientSymbol]
+  - match: 'const clientCallTypeMap = { query: "query", mutate: "mutation", subscribe: "subscription" };'
+    bindings: [clientCallTypeMap]
+  - match: "const clientCallTypeToProcedureType = (e) => clientCallTypeMap[e];"
+    bindings: [clientCallTypeToProcedureType]
+  - match: |
+      function createTRPCClientProxy(client) {
+        const proxy = createRecursiveProxy(({ ANYTHING, args }) => {
+          STMT_LIST;
+        });
+        STMT_LIST;
+      }
+    bindings: [createTRPCClientProxy]
+  - match: |
+      function createTRPCClient(opts) {
+        const client = new TRPCUntypedClient(opts);
+        return createTRPCClientProxy(client);
+      }
+    bindings: [createTRPCClient]
+  - match: |
+      function createTRPCClient(opts) {
+        const client = new TRPCUntypedClient(opts);
+        return createTRPCClientProxy(client);
+      }
+      __toESM(require_objectSpread2());
+    claim_statement: true
+  - match: |
+      __toESM(require_objectSpread2());
+      __toESM(require_objectSpread2());
+    claim_statement: true
+  - match: 'var require_asyncIterator = AST_CONTAINS_STRING("Object is not async iterable");'
+    bindings: [require_asyncIterator]
+  - match: "__toESM(require_asyncIterator());"
+    claim_statement: true
+  - match: |
+      __toESM(require_asyncIterator());
+      __toESM(require_objectSpread2());
+    claim_statement: true
+  - match: 'var require_usingCtx = AST_CONTAINS_STRING("SuppressedError");'
+    bindings: [require_usingCtx]
+  - match: |
+      var require_OverloadYield = __commonJS({
+        "../../node_modules/.pnpm/@oxc-project+runtime@0.72.2/node_modules/@oxc-project/runtime/src/helpers/OverloadYield.js"(
+          exports,
+          module,
+        ) {
+          STMT_LIST;
+          (SEQ_EXPRS, (module.exports.__esModule = EXPR), SEQ_EXPRS);
+        },
+      });
+    bindings: [require_OverloadYield]
+  - match: |
+      var require_awaitAsyncGenerator = __commonJS({
+        "../../node_modules/.pnpm/@oxc-project+runtime@0.72.2/node_modules/@oxc-project/runtime/src/helpers/awaitAsyncGenerator.js"(
+          exports,
+          module,
+        ) {
+          STMT_LIST;
+          (SEQ_EXPRS, (module.exports.__esModule = EXPR), SEQ_EXPRS);
+        },
+      });
+    bindings: [require_awaitAsyncGenerator]
+  - match: 'var require_wrapAsyncGenerator = AST_CONTAINS_STRING("return");'
+    bindings: [require_wrapAsyncGenerator]
+  - match: "__toESM(require_usingCtx());"
+    claim_statement: true
+  - match: "__toESM(require_awaitAsyncGenerator());"
+    claim_statement: true
+  - match: "__toESM(require_wrapAsyncGenerator());"
+    claim_statement: true
+  - match: |
+      __toESM(require_wrapAsyncGenerator());
+      __toESM(require_objectSpread2());
+    claim_statement: true

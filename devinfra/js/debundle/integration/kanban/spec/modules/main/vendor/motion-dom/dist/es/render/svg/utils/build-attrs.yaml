@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/render/html/utils/build-styles }
+  - { module: vendor/motion-dom/dist/es/render/svg/utils/path }
+source_matches:
+  - match: 'const cssMotionPathProperties = ["offsetDistance", "offsetPath", "offsetRotate", "offsetAnchor"];'
+    bindings: [cssMotionPathProperties]
+  - match: |
+      function buildSVGAttrs(state, ANYTHING, isSVGTag, transformTemplate, styleProp) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("50% 50%");
+        STMT_LIST;
+      }
+    bindings: [buildSVGAttrs]

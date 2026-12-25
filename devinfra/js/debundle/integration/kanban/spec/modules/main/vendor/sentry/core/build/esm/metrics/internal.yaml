@@ -1,0 +1,20 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/carrier }
+  - { module: vendor/sentry/core/build/esm/metrics/envelope }
+source_matches:
+  - match: |
+      function _INTERNAL_flushMetricsBuffer(client, maybeMetricBuffer) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("flushMetrics");
+      }
+    bindings: [_INTERNAL_flushMetricsBuffer]
+  - match: |
+      function _INTERNAL_getMetricBuffer(client) {
+        return _getBufferMap$internal().get(client);
+      }
+    bindings: [_INTERNAL_getMetricBuffer]
+  - match: |
+      function _getBufferMap$internal() {
+        return getGlobalSingleton("clientToMetricBufferMap", () => new WeakMap());
+      }
+    bindings: [_getBufferMap$internal]

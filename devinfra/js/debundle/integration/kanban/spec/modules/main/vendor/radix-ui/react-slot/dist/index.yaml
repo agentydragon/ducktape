@@ -1,0 +1,64 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/radix-ui/react-compose-refs/dist/index }
+source_matches:
+  - match: |
+      function createSlot(ownerName) {
+        const DECLARATORS = null,
+          Slot2 = reactExports.forwardRef((props, forwardedRef) => {
+            const DECLARATORS_2 = null,
+              childrenArray = reactExports.Children.toArray(children),
+              DECLARATORS_3 = null;
+            STMT_LIST;
+          });
+        STMT_LIST;
+      }
+    bindings: [createSlot]
+  - match: |
+      function createSlotClone(ownerName) {
+        const SlotClone = reactExports.forwardRef((props, forwardedRef) => {
+          STMT_LIST;
+          if (EXPR) {
+            const childrenRef = getElementRef(children),
+              DECLARATORS = null;
+            STMT_LIST;
+          }
+          STMT_LIST;
+        });
+        STMT_LIST;
+      }
+    bindings: [createSlotClone, getElementRef]
+  - match: 'var SLOTTABLE_IDENTIFIER = Symbol("radix.slottable");'
+    bindings: [SLOTTABLE_IDENTIFIER]
+  - match: |
+      function createSlottable(ownerName) {
+        const Slottable2 = ({ children }) =>
+          jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children });
+        return (
+          (Slottable2.displayName = `${ownerName}.Slottable`),
+          (Slottable2.__radixId = SLOTTABLE_IDENTIFIER),
+          Slottable2
+        );
+      }
+    bindings: [createSlottable]
+  - match: |
+      function isSlottable(child) {
+        return (
+          reactExports.isValidElement(child) &&
+          typeof child.type == "function" &&
+          "__radixId" in child.type &&
+          child.type.__radixId === SLOTTABLE_IDENTIFIER
+        );
+      }
+    bindings: [isSlottable]
+  - match: |
+      function mergeProps(slotProps, childProps) {
+        STMT_LIST;
+        for (const propName in childProps) {
+          STMT_LIST;
+          AST_CONTAINS_STRING("className");
+        }
+        STMT_LIST;
+      }
+    bindings: [mergeProps]

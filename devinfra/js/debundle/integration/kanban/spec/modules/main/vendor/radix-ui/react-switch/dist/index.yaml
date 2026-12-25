@@ -1,0 +1,126 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/radix-ui/react-context/dist/index }
+  - { module: vendor/radix-ui/react-compose-refs/dist/index }
+  - { module: vendor/radix-ui/primitive/dist/index }
+  - { module: vendor/radix-ui/react-use-controllable-state/dist/index }
+  - { module: vendor/radix-ui/react-primitive/dist/index }
+  - { module: vendor/radix-ui/react-use-size/dist/index }
+  - { module: vendor/radix-ui/react-use-previous/dist/index }
+source_matches:
+  - match: 'var SWITCH_NAME = "Switch";'
+    bindings: [SWITCH_NAME]
+  - match: "var [createSwitchContext] = createContextScope(SWITCH_NAME);"
+    bindings: [createSwitchContext]
+  - match: "var [SwitchProvider, useSwitchContext] = createSwitchContext(SWITCH_NAME);"
+    bindings: [SwitchProvider, useSwitchContext]
+  - match: 'var Switch = AST_CONTAINS_STRING("switch");'
+    bindings: [Switch]
+  - match: "AST_CONTAINS_BINDING(Switch);"
+    claim_statement: true
+  - match: 'var THUMB_NAME = "SwitchThumb";'
+    bindings: [THUMB_NAME]
+  - match: |
+      var SwitchThumb = reactExports.forwardRef((props, forwardedRef) => {
+        STMT_LIST;
+        return jsxRuntimeExports.jsx(ARGS, { "data-state": EXPR, ANYTHING });
+      });
+    bindings: [SwitchThumb]
+  - match: |
+      var DECLARATORS = null,
+        SwitchThumb = reactExports.forwardRef((props, forwardedRef) => {
+          STMT_LIST;
+          return jsxRuntimeExports.jsx(ARGS, { "data-state": EXPR, ANYTHING });
+        });
+      SwitchThumb.displayName = THUMB_NAME;
+    claim_statement: true
+  - match: 'var BUBBLE_INPUT_NAME$reactSwitch = "SwitchBubbleInput";'
+    bindings: [BUBBLE_INPUT_NAME$reactSwitch]
+  - match: |
+      var SwitchBubbleInput = reactExports.forwardRef(
+        ({ __scopeSwitch, control, checked, bubbles = true, ...props }, forwardedRef) => {
+          const ref = reactExports.useRef(null),
+            composedRefs = useComposedRefs(ref, forwardedRef),
+            prevChecked = usePrevious$reactUsePrevious(checked),
+            controlSize = useSize(control);
+          return (
+            reactExports.useEffect(() => {
+              const input = ref.current;
+              if (!input) return;
+              const inputProto = window.HTMLInputElement.prototype,
+                setChecked = Object.getOwnPropertyDescriptor(inputProto, "checked").set;
+              if (prevChecked !== checked && setChecked) {
+                const event = new Event("click", { bubbles });
+                (setChecked.call(input, checked), input.dispatchEvent(event));
+              }
+            }, [prevChecked, checked, bubbles]),
+            jsxRuntimeExports.jsx("input", {
+              type: "checkbox",
+              "aria-hidden": true,
+              defaultChecked: checked,
+              ...props,
+              tabIndex: -1,
+              ref: composedRefs,
+              style: {
+                ...props.style,
+                ...controlSize,
+                position: "absolute",
+                pointerEvents: "none",
+                opacity: 0,
+                margin: 0,
+              },
+            })
+          );
+        },
+      );
+    bindings: [SwitchBubbleInput]
+  - match: |
+      var DECLARATORS = null,
+        SwitchBubbleInput = reactExports.forwardRef(
+          ({ __scopeSwitch, control, checked, bubbles = true, ...props }, forwardedRef) => {
+            const ref = reactExports.useRef(null),
+              composedRefs = useComposedRefs(ref, forwardedRef),
+              prevChecked = usePrevious$reactUsePrevious(checked),
+              controlSize = useSize(control);
+            return (
+              reactExports.useEffect(() => {
+                const input = ref.current;
+                if (!input) return;
+                const inputProto = window.HTMLInputElement.prototype,
+                  setChecked = Object.getOwnPropertyDescriptor(inputProto, "checked").set;
+                if (prevChecked !== checked && setChecked) {
+                  const event = new Event("click", { bubbles });
+                  (setChecked.call(input, checked), input.dispatchEvent(event));
+                }
+              }, [prevChecked, checked, bubbles]),
+              jsxRuntimeExports.jsx("input", {
+                type: "checkbox",
+                "aria-hidden": true,
+                defaultChecked: checked,
+                ...props,
+                tabIndex: -1,
+                ref: composedRefs,
+                style: {
+                  ...props.style,
+                  ...controlSize,
+                  position: "absolute",
+                  pointerEvents: "none",
+                  opacity: 0,
+                  margin: 0,
+                },
+              })
+            );
+          },
+        );
+      SwitchBubbleInput.displayName = BUBBLE_INPUT_NAME$reactSwitch;
+    claim_statement: true
+  - match: |
+      function getState$reactSwitch(checked) {
+        return checked ? "checked" : "unchecked";
+      }
+    bindings: [getState$reactSwitch]
+  - match: "var Root$reactSwitch = Switch;"
+    bindings: [Root$reactSwitch]
+  - match: "var Thumb = SwitchThumb;"
+    bindings: [Thumb]

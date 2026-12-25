@@ -1,0 +1,264 @@
+imports:
+  - { module: vendor/micromark-util-character/index }
+source_matches:
+  - match: "const wwwPrefix = { tokenize: tokenizeWwwPrefix, partial: true };"
+    bindings: [wwwPrefix]
+  - match: "const domain = { tokenize: tokenizeDomain, partial: true };"
+    bindings: [domain]
+  - match: "const path = { tokenize: tokenizePath, partial: true };"
+    bindings: [path]
+  - match: "const trail = { tokenize: tokenizeTrail, partial: true };"
+    bindings: [trail]
+  - match: "const emailDomainDotTrail = { tokenize: tokenizeEmailDomainDotTrail, partial: true };"
+    bindings: [emailDomainDotTrail]
+  - match: 'const wwwAutolink = { name: "wwwAutolink", tokenize: tokenizeWwwAutolink, previous: previousWww };'
+    bindings: [wwwAutolink]
+  - match: |
+      const protocolAutolink = {
+        name: "protocolAutolink",
+        tokenize: tokenizeProtocolAutolink,
+        previous: previousProtocol,
+      };
+    bindings: [protocolAutolink]
+  - match: |
+      const emailAutolink = {
+        name: "emailAutolink",
+        tokenize: tokenizeEmailAutolink,
+        previous: previousEmail,
+      };
+    bindings: [emailAutolink]
+  - match: |
+      function gfmAutolinkLiteral() {
+        return { text: text$syntax };
+      }
+    bindings: [gfmAutolinkLiteral, text$syntax]
+  - match: |
+      for (; code$syntax < 123;)
+        ((text$syntax[code$syntax] = emailAutolink),
+          code$syntax++,
+          code$syntax === 58 ? (code$syntax = 65) : code$syntax === 91 && (code$syntax = 97));
+    claim_statement: true
+  - match: "for (; code$syntax < EXPR;) AST_CONTAINS_BINDING(emailAutolink);"
+    bindings: [code$syntax]
+  - match: "text$syntax[43] = emailAutolink;"
+    claim_statement: true
+  - match: "text$syntax[45] = emailAutolink;"
+    claim_statement: true
+  - match: "text$syntax[46] = emailAutolink;"
+    claim_statement: true
+  - match: "text$syntax[95] = emailAutolink;"
+    claim_statement: true
+  - match: "text$syntax[72] = [emailAutolink, protocolAutolink];"
+    claim_statement: true
+  - match: "text$syntax[104] = [emailAutolink, protocolAutolink];"
+    claim_statement: true
+  - match: "text$syntax[87] = [emailAutolink, wwwAutolink];"
+    claim_statement: true
+  - match: "text$syntax[119] = [emailAutolink, wwwAutolink];"
+    claim_statement: true
+  - match: |
+      function tokenizeEmailAutolink(effects, ok, nok) {
+        STMT_LIST;
+        function start(code) {
+          return AST_CONTAINS_STRING("literalAutolinkEmail");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeEmailAutolink]
+  - match: |
+      function tokenizeWwwAutolink(effects, ok, nok) {
+        STMT_LIST;
+        function wwwStart(code) {
+          return AST_CONTAINS_STRING("literalAutolinkWww");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeWwwAutolink]
+  - match: |
+      function tokenizeProtocolAutolink(effects, ok, nok) {
+        STMT_LIST;
+        function protocolStart(code) {
+          return AST_CONTAINS_STRING("literalAutolinkHttp");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeProtocolAutolink]
+  - match: |
+      function tokenizeWwwPrefix(effects, ok, nok) {
+        let size = 0;
+        return wwwPrefixInside;
+        function wwwPrefixInside(code) {
+          return (code === 87 || code === 119) && size < 3
+            ? (size++, effects.consume(code), wwwPrefixInside)
+            : code === 46 && size === 3
+              ? (effects.consume(code), wwwPrefixAfter)
+              : nok(code);
+        }
+        function wwwPrefixAfter(code) {
+          return code === null ? nok(code) : ok(code);
+        }
+      }
+    bindings: [tokenizeWwwPrefix]
+  - match: |
+      function tokenizeDomain(effects, ok, nok) {
+        let underscoreInLastSegment, underscoreInLastLastSegment, seen;
+        return domainInside;
+        function domainInside(code) {
+          return code === 46 || code === 95
+            ? effects.check(trail, domainAfter, domainAtPunctuation)(code)
+            : code === null ||
+                markdownLineEndingOrSpace(code) ||
+                unicodeWhitespace(code) ||
+                (code !== 45 && unicodePunctuation(code))
+              ? domainAfter(code)
+              : ((seen = true), effects.consume(code), domainInside);
+        }
+        function domainAtPunctuation(code) {
+          return (
+            code === 95
+              ? (underscoreInLastSegment = true)
+              : ((underscoreInLastLastSegment = underscoreInLastSegment),
+                (underscoreInLastSegment = void 0)),
+            effects.consume(code),
+            domainInside
+          );
+        }
+        function domainAfter(code) {
+          return underscoreInLastLastSegment || underscoreInLastSegment || !seen ? nok(code) : ok(code);
+        }
+      }
+    bindings: [tokenizeDomain]
+  - match: |
+      function tokenizePath(effects, ok) {
+        let sizeOpen = 0,
+          sizeClose = 0;
+        return pathInside;
+        function pathInside(code) {
+          return code === 40
+            ? (sizeOpen++, effects.consume(code), pathInside)
+            : code === 41 && sizeClose < sizeOpen
+              ? pathAtPunctuation(code)
+              : code === 33 ||
+                  code === 34 ||
+                  code === 38 ||
+                  code === 39 ||
+                  code === 41 ||
+                  code === 42 ||
+                  code === 44 ||
+                  code === 46 ||
+                  code === 58 ||
+                  code === 59 ||
+                  code === 60 ||
+                  code === 63 ||
+                  code === 93 ||
+                  code === 95 ||
+                  code === 126
+                ? effects.check(trail, ok, pathAtPunctuation)(code)
+                : code === null || markdownLineEndingOrSpace(code) || unicodeWhitespace(code)
+                  ? ok(code)
+                  : (effects.consume(code), pathInside);
+        }
+        function pathAtPunctuation(code) {
+          return (code === 41 && sizeClose++, effects.consume(code), pathInside);
+        }
+      }
+    bindings: [tokenizePath]
+  - match: |
+      function tokenizeTrail(effects, ok, nok) {
+        return trail;
+        function trail(code) {
+          return code === 33 ||
+            code === 34 ||
+            code === 39 ||
+            code === 41 ||
+            code === 42 ||
+            code === 44 ||
+            code === 46 ||
+            code === 58 ||
+            code === 59 ||
+            code === 63 ||
+            code === 95 ||
+            code === 126
+            ? (effects.consume(code), trail)
+            : code === 38
+              ? (effects.consume(code), trailCharacterReferenceStart)
+              : code === 93
+                ? (effects.consume(code), trailBracketAfter)
+                : code === 60 ||
+                    code === null ||
+                    markdownLineEndingOrSpace(code) ||
+                    unicodeWhitespace(code)
+                  ? ok(code)
+                  : nok(code);
+        }
+        function trailBracketAfter(code) {
+          return code === null ||
+            code === 40 ||
+            code === 91 ||
+            markdownLineEndingOrSpace(code) ||
+            unicodeWhitespace(code)
+            ? ok(code)
+            : trail(code);
+        }
+        function trailCharacterReferenceStart(code) {
+          return asciiAlpha(code) ? trailCharacterReferenceInside(code) : nok(code);
+        }
+        function trailCharacterReferenceInside(code) {
+          return code === 59
+            ? (effects.consume(code), trail)
+            : asciiAlpha(code)
+              ? (effects.consume(code), trailCharacterReferenceInside)
+              : nok(code);
+        }
+      }
+    bindings: [tokenizeTrail]
+  - match: |
+      function tokenizeEmailDomainDotTrail(effects, ok, nok) {
+        return start;
+        function start(code) {
+          return (effects.consume(code), after);
+        }
+        function after(code) {
+          return asciiAlphanumeric(code) ? nok(code) : ok(code);
+        }
+      }
+    bindings: [tokenizeEmailDomainDotTrail]
+  - match: |
+      function previousWww(code) {
+        return (
+          code === null ||
+          code === 40 ||
+          code === 42 ||
+          code === 95 ||
+          code === 91 ||
+          code === 93 ||
+          code === 126 ||
+          markdownLineEndingOrSpace(code)
+        );
+      }
+    bindings: [previousWww]
+  - match: |
+      function previousProtocol(code) {
+        return !asciiAlpha(code);
+      }
+    bindings: [previousProtocol]
+  - match: |
+      function previousEmail(code) {
+        return !(code === 47 || gfmAtext(code));
+      }
+    bindings: [previousEmail]
+  - match: |
+      function gfmAtext(code) {
+        return code === 43 || code === 45 || code === 46 || code === 95 || asciiAlphanumeric(code);
+      }
+    bindings: [gfmAtext]
+  - match: |
+      function previousUnbalanced(events) {
+        STMT_LIST;
+        for (; EXPR;) {
+          STMT_LIST;
+          if (token._gfmAutolinkLiteralWalkedInto) STMT;
+        }
+        STMT_LIST;
+      }
+    bindings: [previousUnbalanced]

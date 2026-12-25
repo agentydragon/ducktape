@@ -1,0 +1,41 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/noop }
+  - { module: vendor/motion-utils/dist/es/progress }
+  - { module: vendor/motion-utils/dist/es/easing/circ }
+  - { module: vendor/motion-dom/dist/es/value/types/numbers/units }
+  - { module: vendor/motion-dom/dist/es/utils/mix/number }
+source_matches:
+  - match: |
+      const borderLabels = [
+        "borderTopLeftRadius",
+        "borderTopRightRadius",
+        "borderBottomLeftRadius",
+        "borderBottomRightRadius",
+      ];
+    bindings: [borderLabels]
+  - match: "const numBorders = borderLabels.length;"
+    bindings: [numBorders]
+  - match: 'const asNumber = (e) => (typeof e == "string" ? parseFloat(e) : e);'
+    bindings: [asNumber]
+  - match: 'const isPx = (e) => typeof e == "number" || px$units.test(e);'
+    bindings: [isPx]
+  - match: |
+      function mixValues(target, follow, lead, progress, shouldCrossfadeOpacity, isOnlyMember) {
+        STMT_LIST;
+        (follow.rotate || EXPR) && EXPR;
+      }
+    bindings: [mixValues]
+  - match: |
+      function getRadius(values, radiusName) {
+        return values[radiusName] !== void 0 ? values[radiusName] : values.borderRadius;
+      }
+    bindings: [getRadius]
+  - match: "const easeCrossfadeIn = compress(0, 0.5, circOut);"
+    bindings: [easeCrossfadeIn]
+  - match: "const easeCrossfadeOut = compress(0.5, 0.95, noop$noop);"
+    bindings: [easeCrossfadeOut]
+  - match: |
+      function compress(min, max, easing) {
+        return (r) => (r < min ? 0 : r > max ? 1 : easing(progress(min, max, r)));
+      }
+    bindings: [compress]

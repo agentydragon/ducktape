@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function PublicDraggable(props) {
+        STMT_LIST;
+        return React.createElement(PrivateDraggable, _extends(ARGS));
+      }
+    bindings: [_extends]

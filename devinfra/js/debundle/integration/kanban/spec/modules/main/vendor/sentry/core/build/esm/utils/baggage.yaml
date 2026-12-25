@@ -1,0 +1,22 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/is }
+source_matches:
+  - match: 'const SENTRY_BAGGAGE_KEY_PREFIX = "sentry-";'
+    bindings: [SENTRY_BAGGAGE_KEY_PREFIX]
+  - match: |
+      function baggageHeaderToDynamicSamplingContext(baggageHeader) {
+        STMT_LIST;
+        const dynamicSamplingContext = Object.entries(baggageObject).reduce(ARGS);
+        if (Object.keys(dynamicSamplingContext).length > EXPR) STMT;
+      }
+    bindings: [baggageHeaderToDynamicSamplingContext]
+  - match: |
+      function parseBaggageHeader(baggageHeader) {
+        if (EXPR) return Array.isArray(baggageHeader) ? baggageHeader.reduce(ARGS) : EXPR;
+      }
+    bindings: [parseBaggageHeader]
+  - match: |
+      function baggageHeaderToObject(baggageHeader) {
+        return baggageHeader.split(ARGS).map(ARGS).reduce(ARGS);
+      }
+    bindings: [baggageHeaderToObject]

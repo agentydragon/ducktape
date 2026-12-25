@@ -1,0 +1,7 @@
+imports:
+  - { module: vendor/lucide-react/dist/esm/createlucideicon }
+source_matches:
+  - match: 'const __iconNode$gitBranch = AST_CONTAINS_STRING("M15 6a9 9 0 0 0-9 9V3");'
+    bindings: [__iconNode$gitBranch]
+  - match: 'const GitBranch = createLucideIcon("git-branch", __iconNode$gitBranch);'
+    bindings: [GitBranch]

@@ -1,0 +1,5 @@
+imports:
+  - { module: vendor/sentry/browser/build/npm/esm/prod/helpers }
+source_matches:
+  - match: 'const httpContextIntegration = AST_CONTAINS_STRING("HttpContext");'
+    bindings: [httpContextIntegration]

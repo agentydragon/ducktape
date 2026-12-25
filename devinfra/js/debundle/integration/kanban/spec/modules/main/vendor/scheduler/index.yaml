@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/react-dom/cjs/react-dom.production.min }
+  - { module: vendor/scheduler/cjs/scheduler.production.min }
+source_matches:
+  - match: |
+      function requireScheduler() {
+        return (
+          hasRequiredScheduler ||
+            ((hasRequiredScheduler = 1), (schedulerModule.exports = requireSchedulerProductionMin())),
+          schedulerModule.exports
+        );
+      }
+    bindings: [requireScheduler, schedulerModule, hasRequiredScheduler]

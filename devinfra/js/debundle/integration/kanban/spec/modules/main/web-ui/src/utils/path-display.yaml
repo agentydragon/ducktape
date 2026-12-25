@@ -1,0 +1,22 @@
+imports: []
+source_matches:
+  - match: |
+      function detectHomePrefix(path) {
+        const DECLARATORS = null,
+          unixMatch = normalized_.match(/^\/(?:Users|home)\/[^/]+/);
+        STMT_LIST;
+      }
+    bindings: [detectHomePrefix]
+  - match: |
+      function formatPathForDisplay(path) {
+        const normalized = normalizeDisplayPath(path),
+          homePrefix = detectHomePrefix(normalized);
+        return homePrefix
+          ? normalized === homePrefix
+            ? "~"
+            : normalized.startsWith(`${homePrefix}/`)
+              ? `~/${normalized.slice(homePrefix.length + 1)}`
+              : normalized
+          : normalized;
+      }
+    bindings: [formatPathForDisplay, normalizeDisplayPath]

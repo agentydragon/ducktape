@@ -1,0 +1,11 @@
+imports:
+  - { module: vendor/lucide-react/dist/esm/createlucideicon }
+source_matches:
+  - match: |
+      const __iconNode$arrowDown = [
+        ["path", { d: "M12 5v14", key: "s699le" }],
+        ["path", { d: "m19 12-7 7-7-7", key: "1idqje" }],
+      ];
+    bindings: [__iconNode$arrowDown]
+  - match: 'const ArrowDown = createLucideIcon("arrow-down", __iconNode$arrowDown);'
+    bindings: [ArrowDown]

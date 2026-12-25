@@ -1,0 +1,8 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/value/types/numbers/index }
+  - { module: vendor/motion-dom/dist/es/value/types/utils/sanitize }
+  - { module: vendor/motion-dom/dist/es/value/types/color/utils }
+  - { module: vendor/motion-dom/dist/es/value/types/numbers/units }
+source_matches:
+  - match: 'const hsla = AST_CONTAINS_STRING("saturation");'
+    bindings: [hsla]

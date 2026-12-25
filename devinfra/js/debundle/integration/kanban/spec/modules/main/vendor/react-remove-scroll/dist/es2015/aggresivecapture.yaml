@@ -1,0 +1,13 @@
+imports: []
+source_matches:
+  - match: |
+      if (EXPR)
+        try {
+          var options = Object.defineProperty(ARGS, "passive", ARGS);
+          STMT_LIST;
+        } catch {
+          STMT_LIST;
+        }
+    claim_statement: true
+  - match: "var nonPassive = passiveSupported ? { passive: false } : false;"
+    bindings: [nonPassive, passiveSupported]

@@ -1,0 +1,36 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/worldwide }
+  - { module: vendor/sentry/core/build/esm/utils/browser }
+  - { module: vendor/sentry/core/build/esm/utils/object }
+  - { module: vendor/sentry/core/build/esm/utils/misc }
+  - { module: vendor/sentry/core/build/esm/currentscopes }
+  - { module: vendor/sentry/core/build/esm/exports }
+source_matches:
+  - match: |
+      function shouldIgnoreOnError() {
+        return ignoreOnError > 0;
+      }
+    bindings: [shouldIgnoreOnError, ignoreOnError]
+  - match: |
+      function ignoreNextOnError() {
+        (ignoreOnError++,
+          setTimeout(() => {
+            ignoreOnError--;
+          }));
+      }
+    bindings: [ignoreNextOnError]
+  - match: |
+      function wrap$helpers(fn, ANYTHING) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("__sentry_wrapped__");
+        STMT_LIST;
+      }
+    bindings: [wrap$helpers]
+  - match: |
+      function getHttpRequestData() {
+        const DECLARATORS = null,
+          { referrer } = WINDOW$helpers.document || EXPR,
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [getHttpRequestData, WINDOW$helpers]

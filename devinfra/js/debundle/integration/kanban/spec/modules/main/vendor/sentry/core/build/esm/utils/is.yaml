@@ -1,0 +1,109 @@
+imports: []
+source_matches:
+  - match: "const objectToString = Object.prototype.toString;"
+    bindings: [objectToString]
+  - match: |
+      function isError(wat) {
+        switch (EXPR) {
+          case "[object Error]":
+          case CASE_REST:
+        }
+      }
+    bindings: [isError]
+  - match: |
+      function isBuiltin(wat, className) {
+        return objectToString.call(wat) === `[object ${className}]`;
+      }
+    bindings: [isBuiltin]
+  - match: |
+      function isErrorEvent(wat) {
+        return isBuiltin(wat, "ErrorEvent");
+      }
+    bindings: [isErrorEvent]
+  - match: |
+      function isDOMError(wat) {
+        return isBuiltin(wat, "DOMError");
+      }
+    bindings: [isDOMError]
+  - match: |
+      function isDOMException(wat) {
+        return isBuiltin(wat, "DOMException");
+      }
+    bindings: [isDOMException]
+  - match: |
+      function isString(wat) {
+        return isBuiltin(wat, "String");
+      }
+    bindings: [isString]
+  - match: |
+      function isParameterizedString(wat) {
+        return (
+          typeof wat == "object" &&
+          wat !== null &&
+          "__sentry_template_string__" in wat &&
+          "__sentry_template_values__" in wat
+        );
+      }
+    bindings: [isParameterizedString]
+  - match: |
+      function isPrimitive(wat) {
+        return (
+          wat === null ||
+          isParameterizedString(wat) ||
+          (typeof wat != "object" && typeof wat != "function")
+        );
+      }
+    bindings: [isPrimitive]
+  - match: |
+      function isPlainObject$is(wat) {
+        return isBuiltin(wat, "Object");
+      }
+    bindings: [isPlainObject$is]
+  - match: |
+      function isEvent(wat) {
+        return typeof Event < "u" && isInstanceOf(wat, Event);
+      }
+    bindings: [isEvent, isInstanceOf]
+  - match: |
+      function isRegExp(wat) {
+        return isBuiltin(wat, "RegExp");
+      }
+    bindings: [isRegExp]
+  - match: |
+      function isThenable(wat) {
+        return !!((wat == null ? void 0 : wat.then) && typeof wat.then == "function");
+      }
+    bindings: [isThenable]
+  - match: |
+      function isSyntheticEvent(wat) {
+        return (
+          isPlainObject$is(wat) &&
+          "nativeEvent" in wat &&
+          "preventDefault" in wat &&
+          "stopPropagation" in wat
+        );
+      }
+    bindings: [isSyntheticEvent]
+  - match: |
+      function isVueViewModel(wat) {
+        return !!(
+          typeof wat == "object" &&
+          wat !== null &&
+          (wat.__isVue || wat._isVue || wat.__v_isVNode)
+        );
+      }
+    bindings: [isVueViewModel]
+  - match: |
+      function isRequest(request) {
+        return typeof Request < "u" && isInstanceOf(request, Request);
+      }
+    bindings: [isRequest]
+  - match: |
+      function serializeEventTarget(target) {
+        try {
+          return isElement$is(target) ? EXPR : EXPR;
+        } catch {
+          return "<unknown>";
+        }
+      }
+    bindings: [isElement$is]

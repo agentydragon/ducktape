@@ -1,0 +1,171 @@
+imports: []
+source_matches:
+  - match: |
+      const typeOf = (e) => {
+        STMT_LIST;
+        switch (asString) {
+          case CASE_REST:
+          case "Map":
+            STMT_LIST;
+          case CASE_REST:
+        }
+        return EXPR ? [ARRAY, asString] : EXPR;
+      };
+    bindings: [ARRAY]
+  - match: |
+      const typeOf = (e) => {
+        const type = typeof e;
+        if (type !== "object" || !e) return [PRIMITIVE, type];
+        const asString = toString$serialize.call(e).slice(8, -1);
+        switch (asString) {
+          case "Array":
+            return [ARRAY, EMPTY];
+          case "Object":
+            return [OBJECT, EMPTY];
+          case "Date":
+            return [DATE, EMPTY];
+          case "RegExp":
+            return [REGEXP, EMPTY];
+          case "Map":
+            return [MAP, EMPTY];
+          case "Set":
+            return [SET, EMPTY];
+          case "DataView":
+            return [ARRAY, asString];
+        }
+        return asString.includes("Array")
+          ? [ARRAY, asString]
+          : asString.includes("Error")
+            ? [ERROR, asString]
+            : [OBJECT, asString];
+      };
+    bindings: [OBJECT]
+  - match: |
+      const typeOf = (e) => {
+        const type = typeof e;
+        if (type !== "object" || !e) return [PRIMITIVE, type];
+        const asString = toString$serialize.call(e).slice(8, -1);
+        switch (asString) {
+          case "Array":
+            return [ARRAY, EMPTY];
+          case "Object":
+            return [OBJECT, EMPTY];
+          case "Date":
+            return [DATE, EMPTY];
+          case "RegExp":
+            return [REGEXP, EMPTY];
+          case "Map":
+            return [MAP, EMPTY];
+          case "Set":
+            return [SET, EMPTY];
+          case "DataView":
+            return [ARRAY, asString];
+        }
+        return asString.includes("Array")
+          ? [ARRAY, asString]
+          : asString.includes("Error")
+            ? [ERROR, asString]
+            : [OBJECT, asString];
+      };
+    bindings: [DATE]
+  - match: |
+      const typeOf = (e) => {
+        STMT_LIST;
+        switch (asString) {
+          case CASE_REST:
+          case EXPR:
+            return [REGEXP, EMPTY];
+          case "Map":
+            STMT_LIST;
+          case CASE_REST:
+        }
+        STMT_LIST;
+      };
+    bindings: [REGEXP]
+  - match: |
+      const typeOf = (e) => {
+        STMT_LIST;
+        switch (asString) {
+          case CASE_REST:
+          case "Map":
+            return [MAP, EMPTY];
+          case CASE_REST:
+        }
+        STMT_LIST;
+      };
+    bindings: [MAP]
+  - match: |
+      const typeOf = (e) => {
+        STMT_LIST;
+        switch (asString) {
+          case CASE_REST:
+          case "Map":
+            STMT_LIST;
+          case EXPR:
+            return [SET, EMPTY];
+          case CASE_REST:
+        }
+        STMT_LIST;
+      };
+    bindings: [SET]
+  - match: |
+      const typeOf = (e) => {
+        STMT_LIST;
+        switch (asString) {
+          case CASE_REST:
+          case "Map":
+            STMT_LIST;
+          case CASE_REST:
+        }
+        return EXPR ? EXPR : EXPR ? [ERROR, asString] : EXPR;
+      };
+    bindings: [ERROR]
+  - match: 'const shouldSkip = (ANYTHING) => TYPE === PRIMITIVE && (EXPR || type === "symbol");'
+    bindings: [PRIMITIVE]
+  - match: |
+      const serializer = (strict, json, $, _) => {
+        const DECLARATORS = null,
+          pair = (o) => {
+            STMT_LIST;
+            let [TYPE, type] = typeOf(o);
+            switch (TYPE) {
+              case PRIMITIVE: {
+                STMT_LIST;
+                switch (type) {
+                  case CASE_REST:
+                  case EXPR:
+                    return as([VOID], o);
+                }
+                STMT_LIST;
+              }
+              case CASE_REST:
+            }
+            STMT_LIST;
+          };
+        STMT_LIST;
+      };
+    bindings: [VOID]
+  - match: |
+      const serializer = (strict, json, $, _) => {
+        const DECLARATORS = null,
+          pair = (o) => {
+            STMT_LIST;
+            let [TYPE, type] = typeOf(o);
+            switch (TYPE) {
+              case PRIMITIVE: {
+                STMT_LIST;
+                switch (type) {
+                  case EXPR:
+                    ((TYPE = BIGINT), SEQ_EXPRS);
+                    STMT_LIST;
+                  case CASE_REST:
+                }
+                STMT_LIST;
+              }
+              case CASE_REST:
+            }
+            STMT_LIST;
+          };
+        STMT_LIST;
+      };
+    bindings: [BIGINT]

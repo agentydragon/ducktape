@@ -1,0 +1,15 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/worldwide }
+  - { module: vendor/sentry/core/build/esm/instrument/handlers }
+source_matches:
+  - match: |
+      function addGlobalErrorInstrumentationHandler(handler) {
+        const type = "error";
+        (addHandler(type, handler), maybeInstrument(type, instrumentError));
+      }
+    bindings: [addGlobalErrorInstrumentationHandler]
+  - match: |
+      function instrumentError() {
+        ((_oldOnErrorHandler = GLOBAL_OBJ.onerror), SEQ_EXPRS);
+      }
+    bindings: [instrumentError, _oldOnErrorHandler]

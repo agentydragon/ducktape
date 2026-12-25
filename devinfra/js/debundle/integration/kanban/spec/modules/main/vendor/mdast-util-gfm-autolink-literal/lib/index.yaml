@@ -1,0 +1,84 @@
+imports:
+  - { module: vendor/micromark-util-character/index }
+  - { module: vendor/ccount/index }
+  - { module: vendor/mdast-util-find-and-replace/lib/index }
+source_matches:
+  - match: 'const inConstruct = "phrasing";'
+    bindings: [inConstruct]
+  - match: 'const notInConstruct = ["autolink", "link", "image", "label"];'
+    bindings: [notInConstruct]
+  - match: |
+      function gfmAutolinkLiteralFromMarkdown() {
+        return { transforms: EXPR, ANYTHING, exit: { literalAutolink: exitLiteralAutolink, ANYTHING } };
+      }
+    bindings: [gfmAutolinkLiteralFromMarkdown, exitLiteralAutolink]
+  - match: |
+      function gfmAutolinkLiteralToMarkdown() {
+        return AST_CONTAINS_STRING("[+\\-.\\w]");
+      }
+    bindings: [gfmAutolinkLiteralToMarkdown]
+  - match: |
+      function enterLiteralAutolink(token) {
+        this.enter({ type: "link", title: null, url: "", children: [] }, token);
+      }
+    bindings: [enterLiteralAutolink]
+  - match: |
+      function enterLiteralAutolinkValue(token) {
+        this.config.enter.autolinkProtocol.call(this, token);
+      }
+    bindings: [enterLiteralAutolinkValue]
+  - match: |
+      function exitLiteralAutolinkHttp(token) {
+        this.config.exit.autolinkProtocol.call(this, token);
+      }
+    bindings: [exitLiteralAutolinkHttp]
+  - match: |
+      function exitLiteralAutolinkWww(token) {
+        this.config.exit.data.call(this, token);
+        const node = this.stack[this.stack.length - 1];
+        (node.type, (node.url = "http://" + this.sliceSerialize(token)));
+      }
+    bindings: [exitLiteralAutolinkWww]
+  - match: |
+      function exitLiteralAutolinkEmail(token) {
+        this.config.exit.autolinkEmail.call(this, token);
+      }
+    bindings: [exitLiteralAutolinkEmail]
+  - match: |
+      function transformGfmAutolinkLiterals(tree) {
+        AST_CONTAINS_STRING("(?<=^|\\s|\\p{P}|\\p{S})([-.\\w+]+)@([-\\w]+(?:\\.[-\\w]+)+)");
+      }
+    bindings: [transformGfmAutolinkLiterals]
+  - match: |
+      function findUrl(_, protocol, domain, path, match) {
+        STMT_LIST;
+        if (AST_CONTAINS_STRING("http://")) STMT;
+        STMT_LIST;
+      }
+    bindings: [findUrl]
+  - match: |
+      function findEmail(_, atext, label, match) {
+        return AST_CONTAINS_STRING("mailto:");
+      }
+    bindings: [findEmail]
+  - match: |
+      function isCorrectDomain(domain) {
+        STMT_LIST;
+        return !(EXPR || (EXPR && (/_/.test(ARGS) || EXPR)));
+      }
+    bindings: [isCorrectDomain]
+  - match: |
+      function splitUrl(url) {
+        const trailExec = /[!"&'),.:;<>?\]}]+$/.exec(url);
+        STMT_LIST;
+      }
+    bindings: [splitUrl]
+  - match: |
+      function previous$mdastUtilGfmAutolinkLiteral(match, email) {
+        const code = match.input.charCodeAt(match.index - 1);
+        return (
+          (match.index === 0 || unicodeWhitespace(code) || unicodePunctuation(code)) &&
+          (!email || code !== 47)
+        );
+      }
+    bindings: [previous$mdastUtilGfmAutolinkLiteral]

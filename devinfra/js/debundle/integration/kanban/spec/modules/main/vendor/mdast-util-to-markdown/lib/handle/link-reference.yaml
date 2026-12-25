@@ -1,0 +1,13 @@
+imports: []
+source_matches:
+  - match: "linkReference$linkReference.peek = linkReferencePeek;"
+    claim_statement: true
+  - match: "linkReference$linkReference.peek = linkReferencePeek;"
+    bindings: [linkReferencePeek]
+  - match: |
+      function linkReference$linkReference(node, _, state, info) {
+        const DECLARATORS = null,
+          exit = state.enter("linkReference");
+        STMT_LIST;
+      }
+    bindings: [linkReference$linkReference]

@@ -1,0 +1,37 @@
+imports: []
+source_matches:
+  - match: |
+      function requireToggleSelection() {
+        return (
+          hasRequiredToggleSelection ||
+            ((hasRequiredToggleSelection = 1),
+            (Gw = function () {
+              var selection = document.getSelection();
+              if (!selection.rangeCount) return function () {};
+              for (var active = document.activeElement, ranges = [], i = 0; i < selection.rangeCount; i++)
+                ranges.push(selection.getRangeAt(i));
+              switch (active.tagName.toUpperCase()) {
+                case "INPUT":
+                case "TEXTAREA":
+                  active.blur();
+                  break;
+                default:
+                  active = null;
+                  break;
+              }
+              return (
+                selection.removeAllRanges(),
+                function () {
+                  (selection.type === "Caret" && selection.removeAllRanges(),
+                    selection.rangeCount ||
+                      ranges.forEach(function (range) {
+                        selection.addRange(range);
+                      }),
+                    active && active.focus());
+                }
+              );
+            })),
+          Gw
+        );
+      }
+    bindings: [requireToggleSelection, Gw, hasRequiredToggleSelection]

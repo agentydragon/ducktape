@@ -1,0 +1,30 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/components/app-toaster }
+  - { module: web-ui/src/storage/local-storage-store }
+source_matches:
+  - match: |
+      function LayoutCustomizationsProvider(ANYTHING) {
+        const DECLARATORS = null,
+          resetLayoutCustomizations = AST_CONTAINS_STRING("Layout reset to defaults."),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [LayoutCustomizationsProvider]
+  - match: |
+      function useLayoutCustomizations() {
+        const value = reactExports.useContext(LayoutCustomizationsContext);
+        if (!value)
+          throw new Error("useLayoutCustomizations must be used within a LayoutCustomizationsProvider.");
+        return value;
+      }
+    bindings: [useLayoutCustomizations, LayoutCustomizationsContext]
+  - match: |
+      function useLayoutResetEffect(onReset) {
+        STMT_LIST;
+        const layoutResetNonce = (EXPR ? EXPR : useContext.layoutResetNonce) ?? EXPR,
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [useLayoutResetEffect]

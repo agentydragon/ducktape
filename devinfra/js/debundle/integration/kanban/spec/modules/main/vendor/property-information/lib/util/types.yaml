@@ -1,0 +1,24 @@
+imports: []
+source_matches:
+  - match: |
+      function increment() {
+        return 2 ** ++powers;
+      }
+    bindings: [increment, powers]
+  - match: "const types = Object.freeze(Object.defineProperty({ ANYTHING, boolean, ANYTHING }, ARGS));"
+    bindings: [boolean]
+  - match: "const types = Object.freeze(Object.defineProperty({ ANYTHING, booleanish, ANYTHING }, ARGS));"
+    bindings: [booleanish]
+  - match: "const types = Object.freeze(Object.defineProperty({ ANYTHING, overloadedBoolean, ANYTHING }, ARGS));"
+    bindings: [overloadedBoolean]
+  - match: "const types = Object.freeze(Object.defineProperty({ ANYTHING, number, ANYTHING }, ARGS));"
+    bindings: [number]
+  - match: "const types = Object.freeze(Object.defineProperty({ ANYTHING, spaceSeparated }, ARGS));"
+    bindings: [spaceSeparated]
+  - match: "const types = Object.freeze(Object.defineProperty({ ANYTHING, commaSeparated, ANYTHING }, ARGS));"
+    bindings: [commaSeparated]
+  - match: |
+      const types = Object.freeze(
+        Object.defineProperty({ ANYTHING, commaOrSpaceSeparated, ANYTHING }, ARGS),
+      );
+    bindings: [commaOrSpaceSeparated]

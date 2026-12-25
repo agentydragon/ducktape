@@ -1,0 +1,10 @@
+imports: []
+source_matches:
+  - match: |
+      function find(schema, value) {
+        const normal = normalize(value);
+        let DECLARATORS = null,
+          Type = Info$info;
+        STMT_LIST;
+      }
+    bindings: [normalize]

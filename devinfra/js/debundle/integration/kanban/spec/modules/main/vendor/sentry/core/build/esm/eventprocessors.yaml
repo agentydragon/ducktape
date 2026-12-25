@@ -1,0 +1,22 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/debug-build }
+  - { module: vendor/sentry/core/build/esm/utils/debug-logger }
+  - { module: vendor/sentry/core/build/esm/utils/is }
+  - { module: vendor/sentry/core/build/esm/utils/syncpromise }
+source_matches:
+  - match: |
+      function notifyEventProcessors(processors, event, hint, index = 0) {
+        try {
+          const result = _notifyEventProcessors(event, hint, processors, index);
+          return isThenable(result) ? result : resolvedSyncPromise(result);
+        } catch (error) {
+          return rejectedSyncPromise(error);
+        }
+      }
+    bindings: [notifyEventProcessors]
+  - match: |
+      function _notifyEventProcessors(event, hint, processors, index) {
+        STMT_LIST;
+        return (EXPR && debug.log(ARGS), SEQ_EXPRS);
+      }
+    bindings: [_notifyEventProcessors]

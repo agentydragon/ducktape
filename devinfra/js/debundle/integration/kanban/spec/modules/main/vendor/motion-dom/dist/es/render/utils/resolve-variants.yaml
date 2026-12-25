@@ -1,0 +1,21 @@
+imports: []
+source_matches:
+  - match: |
+      function getValueState(visualElement) {
+        const state = [{}, {}];
+        return (
+          visualElement == null
+            ? void 0
+            : visualElement.values.forEach((value, key) => {
+                ((state[0][key] = value.get()), (state[1][key] = value.getVelocity()));
+              }),
+          state
+        );
+      }
+    bindings: [getValueState]
+  - match: |
+      function resolveVariantFromProps(props, definition, custom, visualElement) {
+        if (EXPR == "function") STMT;
+        STMT_LIST;
+      }
+    bindings: [resolveVariantFromProps]

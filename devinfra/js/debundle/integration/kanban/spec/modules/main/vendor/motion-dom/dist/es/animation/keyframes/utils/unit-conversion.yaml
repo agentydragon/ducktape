@@ -1,0 +1,37 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/value/types/numbers/index }
+  - { module: vendor/motion-dom/dist/es/value/types/numbers/units }
+  - { module: vendor/motion-dom/dist/es/render/dom/parse-transform }
+  - { module: vendor/motion-dom/dist/es/render/utils/keys-transform }
+source_matches:
+  - match: "const isNumOrPxType = (e) => e === number$motionDom || e === px$units;"
+    bindings: [isNumOrPxType]
+  - match: 'const transformKeys = new Set(["x", "y", "z"]);'
+    bindings: [transformKeys]
+  - match: "const nonTranslationalTransformKeys = transformPropOrder.filter((e) => !transformKeys.has(e));"
+    bindings: [nonTranslationalTransformKeys]
+  - match: |
+      function removeNonTranslationalTransform(visualElement) {
+        const removedTransforms = [];
+        return (
+          nonTranslationalTransformKeys.forEach((n) => {
+            const value = visualElement.getValue(n);
+            value !== void 0 &&
+              (removedTransforms.push([n, value.get()]), value.set(n.startsWith("scale") ? 1 : 0));
+          }),
+          removedTransforms
+        );
+      }
+    bindings: [removeNonTranslationalTransform]
+  - match: |
+      const positionalValues = {
+        width: (ANYTHING, { ANYTHING, boxSizing }) => {
+          STMT_LIST;
+        },
+        ANYTHING,
+      };
+    bindings: [positionalValues]
+  - match: "positionalValues.translateX = positionalValues.x;"
+    claim_statement: true
+  - match: "positionalValues.translateY = positionalValues.y;"
+    claim_statement: true

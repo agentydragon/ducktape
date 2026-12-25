@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/react/index.es-import }
+source_matches:
+  - match: |
+      function useMotionRef(visualState, visualElement, externalRef) {
+        STMT_LIST;
+        reactExports.useInsertionEffect(ARGS);
+        STMT_LIST;
+      }
+    bindings: [useMotionRef]

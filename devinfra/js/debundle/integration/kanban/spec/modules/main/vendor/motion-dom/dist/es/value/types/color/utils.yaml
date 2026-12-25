@@ -1,0 +1,18 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/value/types/utils/float-regex }
+  - { module: vendor/motion-dom/dist/es/value/types/utils/is-nullish }
+  - { module: vendor/motion-dom/dist/es/value/types/utils/single-color-regex }
+source_matches:
+  - match: |
+      const isColorString = (type, testProp) => (n) =>
+        !!(
+          (typeof n == "string" && singleColorRegex.test(n) && n.startsWith(type)) ||
+          (testProp && !isNullish(n) && Object.prototype.hasOwnProperty.call(n, testProp))
+        );
+    bindings: [isColorString]
+  - match: |
+      const splitColor = (aName, bName, cName) => (r) => {
+        STMT_LIST;
+        return { ANYTHING, alpha: EXPR };
+      };
+    bindings: [splitColor]

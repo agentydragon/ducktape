@@ -1,0 +1,17 @@
+imports: []
+source_matches:
+  - match: |
+      function requirePrismRuby() {
+        return (
+          hasRequiredPrismRuby ||
+            (SEQ_EXPRS,
+            (function (Prism_) {
+              STMT_LIST;
+              var DECLARATORS = null,
+                symbolName = /(?:"(?:\\.|[^"\\\r\n])*"|(?:\b[a-zA-Z_]\w*|[^\s\0-\x7F]+)[?!]?|\$.)/.source;
+              STMT_LIST;
+            })(Prism)),
+          prismRubyCjs
+        );
+      }
+    bindings: [requirePrismRuby, prismRubyCjs, hasRequiredPrismRuby]

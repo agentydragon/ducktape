@@ -1,0 +1,206 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/radix-ui/react-context/dist/index }
+  - { module: vendor/radix-ui/react-compose-refs/dist/index }
+  - { module: vendor/radix-ui/primitive/dist/index }
+  - { module: vendor/radix-ui/react-id/dist/index }
+  - { module: vendor/radix-ui/react-use-controllable-state/dist/index }
+  - { module: vendor/radix-ui/react-slot/dist/index }
+  - { module: vendor/radix-ui/react-primitive/dist/index }
+  - { module: vendor/radix-ui/react-dismissable-layer/dist/index }
+  - { module: vendor/radix-ui/react-focus-scope/dist/index }
+  - { module: vendor/radix-ui/react-portal/dist/index }
+  - { module: vendor/radix-ui/react-presence/dist/index }
+  - { module: vendor/radix-ui/react-focus-guards/dist/index }
+  - { module: vendor/react-remove-scroll/dist/es2015/combination }
+  - { module: vendor/aria-hidden/dist/es2015/index }
+  - { module: vendor/radix-ui/react-popper/dist/index }
+source_matches:
+  - match: 'var POPOVER_NAME = "Popover";'
+    bindings: [POPOVER_NAME]
+  - match: "var [createPopoverContext] = createContextScope(POPOVER_NAME, [createPopperScope]);"
+    bindings: [createPopoverContext]
+  - match: "var [PopoverProvider, usePopoverContext] = createPopoverContext(POPOVER_NAME);"
+    bindings: [PopoverProvider, usePopoverContext]
+  - match: |
+      var Popover = (e) => {
+        const { __scopePopover, ANYTHING, modal: ANYTHING } = e,
+          DECLARATORS = null;
+        STMT_LIST;
+      };
+    bindings: [Popover]
+  - match: "AST_CONTAINS_BINDING(Popover);"
+    claim_statement: true
+  - match: 'var ANCHOR_NAME$reactPopover = "PopoverAnchor";'
+    bindings: [ANCHOR_NAME$reactPopover]
+  - match: |
+      var PopoverAnchor = reactExports.forwardRef((props, forwardedRef) => {
+        const DECLARATORS = null,
+          { onCustomAnchorAdd, ANYTHING } = context;
+        STMT_LIST;
+      });
+    bindings: [PopoverAnchor]
+  - match: |
+      var DECLARATORS = null,
+        PopoverAnchor = reactExports.forwardRef((props, forwardedRef) => {
+          const DECLARATORS_2 = null,
+            { onCustomAnchorAdd, ANYTHING } = context;
+          STMT_LIST;
+        });
+      PopoverAnchor.displayName = ANCHOR_NAME$reactPopover;
+    claim_statement: true
+  - match: 'var TRIGGER_NAME$reactPopover = "PopoverTrigger";'
+    bindings: [TRIGGER_NAME$reactPopover]
+  - match: |
+      var PopoverTrigger = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopePopover, ...triggerProps } = props,
+          context = usePopoverContext(TRIGGER_NAME$reactPopover, __scopePopover),
+          popperScope = usePopperScope$reactPopover(__scopePopover),
+          composedTriggerRef = useComposedRefs(forwardedRef, context.triggerRef),
+          trigger = jsxRuntimeExports.jsx(Primitive.button, {
+            type: "button",
+            "aria-haspopup": "dialog",
+            "aria-expanded": context.open,
+            "aria-controls": context.contentId,
+            "data-state": getState$reactPopover(context.open),
+            ...triggerProps,
+            ref: composedTriggerRef,
+            onClick: composeEventHandlers(props.onClick, context.onOpenToggle),
+          });
+        return context.hasCustomAnchor
+          ? trigger
+          : jsxRuntimeExports.jsx(Anchor, { asChild: true, ...popperScope, children: trigger });
+      });
+    bindings: [PopoverTrigger, usePopperScope$reactPopover, getState$reactPopover]
+  - match: |
+      var DECLARATORS = null,
+        PopoverTrigger = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopePopover, ...triggerProps } = props,
+            context = usePopoverContext(TRIGGER_NAME$reactPopover, __scopePopover),
+            popperScope = usePopperScope$reactPopover(__scopePopover),
+            composedTriggerRef = useComposedRefs(forwardedRef, context.triggerRef),
+            trigger = jsxRuntimeExports.jsx(Primitive.button, {
+              type: "button",
+              "aria-haspopup": "dialog",
+              "aria-expanded": context.open,
+              "aria-controls": context.contentId,
+              "data-state": getState$reactPopover(context.open),
+              ...triggerProps,
+              ref: composedTriggerRef,
+              onClick: composeEventHandlers(props.onClick, context.onOpenToggle),
+            });
+          return context.hasCustomAnchor
+            ? trigger
+            : jsxRuntimeExports.jsx(Anchor, { asChild: true, ...popperScope, children: trigger });
+        });
+      PopoverTrigger.displayName = TRIGGER_NAME$reactPopover;
+    claim_statement: true
+  - match: 'var PORTAL_NAME$reactPopover = "PopoverPortal";'
+    bindings: [PORTAL_NAME$reactPopover]
+  - match: |
+      var [PortalProvider$reactPopover, usePortalContext$reactPopover] = createPopoverContext(
+        PORTAL_NAME$reactPopover,
+        { forceMount: void 0 },
+      );
+    bindings: [PortalProvider$reactPopover, usePortalContext$reactPopover]
+  - match: |
+      var PopoverPortal = (e) => {
+        const { __scopePopover, ANYTHING, container } = e,
+          DECLARATORS = null;
+        STMT_LIST;
+      };
+    bindings: [PopoverPortal]
+  - match: |
+      var DECLARATORS = null,
+        PopoverPortal = (e) => {
+          const { __scopePopover, ANYTHING, container } = e,
+            DECLARATORS_2 = null;
+          STMT_LIST;
+        };
+      PopoverPortal.displayName = PORTAL_NAME$reactPopover;
+    claim_statement: true
+  - match: 'var CONTENT_NAME$reactPopover = "PopoverContent";'
+    bindings: [CONTENT_NAME$reactPopover]
+  - match: |
+      var PopoverContent = reactExports.forwardRef((props, forwardedRef) => {
+        const DECLARATORS = null,
+          context = usePopoverContext(CONTENT_NAME$reactPopover, props.__scopePopover);
+        return jsxRuntimeExports.jsx(Presence, {
+          ANYTHING,
+          children: EXPR ? EXPR : jsxRuntimeExports.jsx(PopoverContentNonModal, ARGS),
+        });
+      });
+    bindings: [PopoverContent, PopoverContentNonModal]
+  - match: "AST_CONTAINS_BINDING(PopoverContent);"
+    claim_statement: true
+  - match: 'var Slot$reactPopover = createSlot("PopoverContent.RemoveScroll");'
+    bindings: [Slot$reactPopover]
+  - match: |
+      var PopoverContentModal = reactExports.forwardRef((props, forwardedRef) => {
+        STMT_LIST;
+        return (
+          SEQ_EXPRS,
+          jsxRuntimeExports.jsx(ReactRemoveScroll, { ANYTHING, allowPinchZoom: EXPR, ANYTHING })
+        );
+      });
+    bindings: [PopoverContentModal]
+  - match: |
+      var PopoverContentNonModal = reactExports.forwardRef((props, forwardedRef) => {
+        const context = usePopoverContext(CONTENT_NAME$reactPopover, ARGS),
+          DECLARATORS = null;
+        return jsxRuntimeExports.jsx(PopoverContentImpl, ARGS);
+      });
+    bindings: [PopoverContentImpl]
+  - match: 'var CLOSE_NAME$reactPopover = "PopoverClose";'
+    bindings: [CLOSE_NAME$reactPopover]
+  - match: |
+      var PopoverClose = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopePopover, ...closeProps } = props,
+          context = usePopoverContext(CLOSE_NAME$reactPopover, __scopePopover);
+        return jsxRuntimeExports.jsx(Primitive.button, {
+          type: "button",
+          ...closeProps,
+          ref: forwardedRef,
+          onClick: composeEventHandlers(props.onClick, () => context.onOpenChange(false)),
+        });
+      });
+    bindings: [PopoverClose]
+  - match: "AST_CONTAINS_BINDING(PopoverClose);"
+    claim_statement: true
+  - match: 'var ARROW_NAME$reactPopover = "PopoverArrow";'
+    bindings: [ARROW_NAME$reactPopover]
+  - match: |
+      var PopoverArrow = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopePopover, ...arrowProps } = props,
+          popperScope = usePopperScope$reactPopover(__scopePopover);
+        return jsxRuntimeExports.jsx(Arrow$reactPopper, {
+          ...popperScope,
+          ...arrowProps,
+          ref: forwardedRef,
+        });
+      });
+    bindings: [PopoverArrow]
+  - match: |
+      var DECLARATORS = null,
+        PopoverArrow = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopePopover, ...arrowProps } = props,
+            popperScope = usePopperScope$reactPopover(__scopePopover);
+          return jsxRuntimeExports.jsx(Arrow$reactPopper, {
+            ...popperScope,
+            ...arrowProps,
+            ref: forwardedRef,
+          });
+        });
+      PopoverArrow.displayName = ARROW_NAME$reactPopover;
+    claim_statement: true
+  - match: "var Root2$reactPopover = Popover;"
+    bindings: [Root2$reactPopover]
+  - match: "var Anchor2 = PopoverAnchor;"
+    bindings: [Anchor2]
+  - match: "var Trigger$reactPopover = PopoverTrigger;"
+    bindings: [Trigger$reactPopover]
+  - match: "var Portal$reactPopover = PopoverPortal;"
+    bindings: [Portal$reactPopover]
+  - match: "var Content2$reactPopover = PopoverContent;"
+    bindings: [Content2$reactPopover]

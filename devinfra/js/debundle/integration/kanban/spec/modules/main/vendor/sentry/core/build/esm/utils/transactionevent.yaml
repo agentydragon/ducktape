@@ -1,0 +1,14 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/semanticattributes }
+source_matches:
+  - match: |
+      function convertTransactionEventToSpanJson(event) {
+        STMT_LIST;
+        return { ANYTHING, is_segment: EXPR };
+      }
+    bindings: [convertTransactionEventToSpanJson]
+  - match: |
+      function convertSpanJsonToTransactionEvent(span) {
+        return { type: "transaction", ANYTHING };
+      }
+    bindings: [convertSpanJsonToTransactionEvent]

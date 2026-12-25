@@ -16,23 +16,25 @@ copy_to_directory(
     ],
 )
 
-js_library(
-    name = "source_layout",
-    srcs = ["source_layout.mjs"],
-    deps = ["//:node_modules/acorn"],
+# One tree artifact, so each consumer stages one input instead of a thousand.
+copy_to_directory(
+    name = "spec",
+    srcs = glob(["spec/**"]),
+    root_paths = ["devinfra/js/debundle/integration/kanban/spec"],
 )
 
 # `split OUTPUT REPORT`, both absolute paths: run Debundle on the published bundle.
 js_binary(
     name = "split",
     data = [
-        ":source_layout",
+        ":spec",
         ":web_ui",
         "//devinfra/js/debundle",
     ],
     entry_point = "split.mjs",
     env = {
         "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
+        "KANBAN_SPEC": "$(rootpath :spec)",
         "KANBAN_WEB_UI": "$(rootpath :web_ui)",
     },
 )
@@ -40,9 +42,15 @@ js_binary(
 js_test(
     name = "equivalence_test",
     size = "medium",
-    data = [":split"],
+    data = [
+        ":spec",
+        ":split",
+    ],
     entry_point = "equivalence_test.mjs",
-    env = {"KANBAN_SPLIT": "$(rootpath :split)"},
+    env = {
+        "KANBAN_SPEC": "$(rootpath :spec)",
+        "KANBAN_SPLIT": "$(rootpath :split)",
+    },
 )
 
 py_test(

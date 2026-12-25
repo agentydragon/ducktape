@@ -1,0 +1,27 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/git-branch }
+  - { module: vendor/lucide-react/dist/esm/icons/trash-2 }
+  - { module: web-ui/src/utils/react-use }
+  - { module: web-ui/src/components/ui/button }
+  - { module: web-ui/src/components/ui/dialog }
+  - { module: web-ui/src/components/ui/spinner }
+  - { module: web-ui/src/resize/resize-handle }
+  - { module: web-ui/src/resize/use-resize-drag }
+  - { module: web-ui/src/components/git-history/git-commit-diff-panel }
+  - { module: web-ui/src/components/git-history/git-commit-list-panel }
+  - { module: web-ui/src/components/git-history/git-refs-panel }
+  - { module: web-ui/src/resize/use-git-history-layout }
+source_matches:
+  - match: |
+      function CommitDiffHeader(ANYTHING) {
+        return AST_CONTAINS_STRING("short");
+      }
+    bindings: [CommitDiffHeader]
+  - match: |
+      function GitHistoryView(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("Resize git refs and commits panels");
+      }
+    bindings: [GitHistoryView]

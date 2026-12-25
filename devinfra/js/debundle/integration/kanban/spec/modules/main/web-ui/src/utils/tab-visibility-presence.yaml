@@ -1,0 +1,66 @@
+imports:
+  - { module: web-ui/src/storage/local-storage-store }
+source_matches:
+  - match: "const TAB_VISIBILITY_PRESENCE_STORAGE_KEY = LocalStorageKey.TabVisibilityPresence;"
+    bindings: [TAB_VISIBILITY_PRESENCE_STORAGE_KEY]
+  - match: |
+      function readPresence() {
+        STMT_LIST;
+        try {
+          STMT_LIST;
+          for (const [key, value] of EXPR) {
+            STMT_LIST;
+            const DECLARATORS = null,
+              timestamp = AST_CONTAINS_STRING("timestamp");
+            STMT_LIST;
+          }
+          STMT_LIST;
+        } catch {
+          STMT_LIST;
+        }
+      }
+    bindings: [readPresence]
+  - match: |
+      function writePresence(presence) {
+        writeLocalStorageItem(TAB_VISIBILITY_PRESENCE_STORAGE_KEY, JSON.stringify(presence));
+      }
+    bindings: [writePresence]
+  - match: |
+      function pruneStaleEntries(presence, now, staleMs = TAB_VISIBILITY_STALE_MS) {
+        const next = {};
+        for (const [tabId, entry] of Object.entries(presence))
+          now - entry.timestamp <= staleMs && (next[tabId] = entry);
+        return next;
+      }
+    bindings: [pruneStaleEntries, TAB_VISIBILITY_STALE_MS]
+  - match: |
+      function createTabPresenceId() {
+        return typeof crypto < "u" && typeof crypto.randomUUID == "function"
+          ? crypto.randomUUID()
+          : `tab-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      }
+    bindings: [createTabPresenceId]
+  - match: |
+      function markTabVisible(tabId, workspaceId) {
+        STMT_LIST;
+        ((next[tabId] = { ANYTHING, timestamp: now_ }), SEQ_EXPRS);
+      }
+    bindings: [markTabVisible]
+  - match: |
+      function markTabHidden(tabId) {
+        if (!tabId || typeof window > "u") return;
+        const now = Date.now(),
+          next = pruneStaleEntries(readPresence(), now);
+        (delete next[tabId], writePresence(next));
+      }
+    bindings: [markTabHidden]
+  - match: |
+      function hasVisibleKanbanTabForWorkspace(workspaceId, excludeTabId) {
+        const normalizedWorkspaceId = EXPR ? EXPR : workspaceId.trim();
+        STMT_LIST;
+        const DECLARATORS = null,
+          now = Date.now(),
+          DECLARATORS_2 = null;
+        return (SEQ_EXPRS, EXPR ? EXPR : EXPR.some(ARGS));
+      }
+    bindings: [hasVisibleKanbanTabForWorkspace]

@@ -1,0 +1,11 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/value/types/complex/index }
+  - { module: vendor/motion-dom/dist/es/utils/mix/number }
+source_matches:
+  - match: |
+      const correctBoxShadow = {
+        correct: (latest, { treeScale, ANYTHING }) => {
+          STMT_LIST;
+        },
+      };
+    bindings: [correctBoxShadow]

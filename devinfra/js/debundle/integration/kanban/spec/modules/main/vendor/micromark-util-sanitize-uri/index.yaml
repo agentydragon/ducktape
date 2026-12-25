@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/micromark-util-character/index }
+source_matches:
+  - match: |
+      function normalizeUri(value) {
+        STMT_LIST;
+        for (; EXPR;) {
+          const code = value.charCodeAt(index_);
+          STMT_LIST;
+        }
+        return result.join(ARGS) + value.slice(start);
+      }
+    bindings: [normalizeUri]

@@ -1,0 +1,9 @@
+imports: []
+source_matches:
+  - match: |
+      function getFinalKeyframe(keyframes, { ANYTHING, repeatType: ANYTHING }, finalKeyframe, ANYTHING) {
+        const resolvedKeyframes = keyframes.filter(isNotNull$getFinal),
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [getFinalKeyframe, isNotNull$getFinal]

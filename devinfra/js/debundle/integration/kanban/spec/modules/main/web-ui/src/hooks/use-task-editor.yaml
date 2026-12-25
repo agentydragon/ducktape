@@ -1,0 +1,14 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/utils/react-use }
+  - { module: web-ui/src/types/board }
+  - { module: src/core/task-title }
+  - { module: web-ui/src/state/board-state }
+  - { module: web-ui/src/hooks/app-utils }
+  - { module: web-ui/src/telemetry/events }
+source_matches:
+  - match: |
+      function useTaskEditor({ ANYTHING, queueTaskStartAfterEdit }) {
+        STMT_LIST;
+      }
+    bindings: [useTaskEditor]

@@ -1,0 +1,12 @@
+imports:
+  - { module: vendor/property-information/lib/util/create }
+  - { module: vendor/property-information/lib/util/case-insensitive-transform }
+source_matches:
+  - match: |
+      const xmlns = create({
+        attributes: { xmlnsxlink: "xmlns:xlink" },
+        properties: { xmlnsXLink: null, xmlns: null },
+        space: "xmlns",
+        transform: caseInsensitiveTransform,
+      });
+    bindings: [xmlns]

@@ -1,0 +1,15 @@
+imports:
+  - { module: vendor/inline-style-parser/cjs/index }
+source_matches:
+  - match: |
+      function requireStyleToObject() {
+        STMT_LIST;
+        hasRequiredStyleToObject = EXPR;
+        STMT_LIST;
+        function StyleToObject(style, iterator) {
+          STMT_LIST;
+          return AST_CONTAINS_STRING("declaration");
+        }
+        return styleToObjectCjs;
+      }
+    bindings: [requireStyleToObject, styleToObjectCjs, hasRequiredStyleToObject]

@@ -1,0 +1,533 @@
+imports: []
+source_matches:
+  - match: |
+      var DECLARATORS = null,
+        o = AST_CONTAINS_STRING("height");
+      var ue$1 = EXPR,
+        DECLARATORS_2 = null;
+    bindings: [ue$1]
+  - match: |
+      function He$1(r, e) {
+        let t = 0,
+          n = e.length - 1,
+          o;
+        if (r < e[0][0] || r > e[n][1]) return false;
+        for (; n >= t;)
+          if (((o = (t + n) >> 1), r > e[o][1])) t = o + 1;
+          else if (r < e[o][0]) n = o - 1;
+          else return true;
+        return false;
+      }
+      var H$2 = AST_CONTAINS_BINDING(A);
+    bindings: [H$2]
+  - match: |
+      var de$1 = class class_ {
+        constructor() {
+          (SEQ_EXPRS,
+            (this.unexpectedErrorHandler = function (e) {
+              setTimeout(() => {
+                throw EXPR ? (EXPR ? new J$2(ARGS) : EXPR) : e;
+              }, ARGS);
+            }));
+        }
+        ANYTHING;
+        emit(e) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [de$1, J$2]
+  - match: |
+      var DECLARATORS = null,
+        qe$2 = [
+          [68097, 68099],
+          [68101, 68102],
+          [68108, 68111],
+          [68152, 68154],
+          [68159, 68159],
+          [119143, 119145],
+          [119155, 119170],
+          [119173, 119179],
+          [119210, 119213],
+          [119362, 119364],
+          [917505, 917505],
+          [917536, 917631],
+          [917760, 917999],
+        ],
+        DECLARATORS_2 = null;
+      STMT_LIST;
+      var de$1 = class class_ {
+          ANYTHING;
+          emit(e) {
+            STMT_LIST;
+          }
+          ANYTHING;
+        },
+        DECLARATORS_3 = null;
+    bindings: [qe$2]
+  - match: |
+      var DECLARATORS = null,
+        A;
+      function He$1(r, e) {
+        STMT_LIST;
+      }
+      var H$2 = AST_CONTAINS_BINDING(ue$1);
+      var de$1 = class class_ {
+          ANYTHING;
+          emit(e) {
+            STMT_LIST;
+          }
+          ANYTHING;
+        },
+        DECLARATORS_2 = null;
+    bindings: [A]
+  - match: |
+      function He$1(r, e) {
+        let t = 0,
+          n = e.length - 1,
+          o;
+        if (r < e[0][0] || r > e[n][1]) return false;
+        for (; n >= t;)
+          if (((o = (t + n) >> 1), r > e[o][1])) t = o + 1;
+          else if (r < e[o][0]) n = o - 1;
+          else return true;
+        return false;
+      }
+      var H$2 = AST_CONTAINS_BINDING(A);
+      var de$1 = class class_ {
+          ANYTHING;
+          emit(e) {
+            STMT_LIST;
+          }
+          ANYTHING;
+        },
+        DECLARATORS = null;
+    bindings: [He$1]
+  - match: "var Ge$1 = new de$1();"
+    bindings: [Ge$1]
+  - match: |
+      function Y$2(r) {
+        Je$1(r) || Ge$1.onUnexpectedError(r);
+      }
+    bindings: [Y$2, Je$1]
+  - match: |
+      function Y$2(r) {
+        Je$1(r) || Ge$1.onUnexpectedError(r);
+      }
+      var ce$1 = "Canceled";
+    bindings: [ce$1]
+  - match: |
+      function Y$2(r) {
+        Je$1(r) || Ge$1.onUnexpectedError(r);
+      }
+      var ce$1 = "Canceled";
+      function Je$1(r) {
+        return r instanceof G$1 ? true : r instanceof Error && r.name === ce$1 && r.message === ce$1;
+      }
+      var G$1 = class class_ extends Error {
+        constructor() {
+          (super(ce$1), (this.name = this.message));
+        }
+      };
+    bindings: [G$1]
+  - match: |
+      var G$1 = class class_ extends Error {
+        constructor() {
+          (super(ce$1), (this.name = this.message));
+        }
+      };
+      var J$2 = AST_CONTAINS_STRING("CodeExpectedError");
+      function pe$2(r, e) {
+        let t = this,
+          n = false,
+          o;
+        return function () {
+          if (n) return o;
+          if (((n = true), e));
+          else o = r.apply(t, arguments);
+          return o;
+        };
+      }
+    bindings: [pe$2]
+  - match: |
+      var G$1 = class class_ extends Error {
+        constructor() {
+          (super(ce$1), (this.name = this.message));
+        }
+      };
+      var J$2 = AST_CONTAINS_STRING("CodeExpectedError");
+      function pe$2(r, e) {
+        let t = this,
+          n = false,
+          o;
+        return function () {
+          if (n) return o;
+          if (((n = true), e));
+          else o = r.apply(t, arguments);
+          return o;
+        };
+      }
+      var Be$1;
+    bindings: [Be$1]
+  - match: |
+      var Be$1;
+      AST_CONTAINS_BINDING(Be$1);
+    claim_statement: true
+  - match: |
+      AST_CONTAINS_BINDING(Be$1);
+      var fe$2;
+    bindings: [fe$2]
+  - match: |
+      var fe$2;
+      AST_CONTAINS_BINDING(fe$2);
+    claim_statement: true
+  - match: |
+      AST_CONTAINS_BINDING(fe$2);
+      function Te$2(r) {
+        return r;
+      }
+    bindings: [Te$2]
+  - match: |
+      function Te$2(r) {
+        return r;
+      }
+      function he$2(r, e) {}
+      function Pe$1(r) {
+        if (AST_CONTAINS_BINDING(fe$2)) STMT;
+        else STMT;
+      }
+    bindings: [Pe$1]
+  - match: |
+      function Te$2(r) {
+        return r;
+      }
+      STMT_LIST;
+      function me$1(r) {
+        let e = Te$2({
+          dispose: pe$2(() => {
+            r();
+          }),
+        });
+        return e;
+      }
+    bindings: [me$1]
+  - match: |
+      function Pe$1(r) {
+        if (AST_CONTAINS_BINDING(fe$2)) STMT;
+        else STMT;
+      }
+      STMT_LIST;
+      var te$1 = AST_CONTAINS_BINDING(Pe$1);
+    bindings: [te$1]
+  - match: |
+      var te$1 = AST_CONTAINS_BINDING(Pe$1);
+      te$1.DISABLE_DISPOSED_WARNING = false;
+    claim_statement: true
+  - match: |
+      var _$1 = class class_ {
+        constructor() {
+          this._store = new U$2();
+          he$2(ARGS);
+        }
+        ANYTHING;
+        _register(e) {
+          STMT_LIST;
+        }
+      };
+    bindings: [he$2]
+  - match: "_$1.None = Object.freeze({ dispose() {} });"
+    claim_statement: true
+  - match: |
+      _$1.None = Object.freeze({ dispose() {} });
+      var tt$1 = globalThis.performance && typeof globalThis.performance.now == "function",
+        DECLARATORS = null;
+    bindings: [tt$1]
+  - match: |
+      var tt$1 = globalThis.performance && typeof globalThis.performance.now == "function",
+        ne$1 = AST_CONTAINS_BINDING(tt$1);
+    bindings: [ne$1]
+  - match: "AST_CONTAINS_BINDING(C$2);"
+    claim_statement: true
+  - match: |
+      ((Q) => {
+        STMT_LIST;
+        function p(ANYTHING) {
+          return (i, ANYTHING, s) => {
+            let x = Me$1(ARGS);
+            STMT_LIST;
+          };
+        }
+        STMT_LIST;
+        function D(l, i) {
+          STMT_LIST;
+          let x = new C$2(s_);
+          STMT_LIST;
+        }
+        STMT_LIST;
+      })(ARGS);
+    bindings: [Me$1]
+  - match: |
+      ((Q) => {
+        STMT_LIST;
+        function D(l, i) {
+          STMT_LIST;
+          let x = new C$2(s);
+          STMT_LIST;
+        }
+        STMT_LIST;
+        function dt(l) {
+          return (i, a, s_) => {
+            STMT_LIST;
+            return (s_ instanceof U$2 ? EXPR : EXPR, SEQ_EXPRS);
+          };
+        }
+        STMT_LIST;
+      })(ARGS);
+    bindings: [U$2]
+  - match: |
+      ((Q) => {
+        Q.None = () => _$1.None;
+        STMT_LIST;
+        function D(l, i) {
+          STMT_LIST;
+          let x = new C$2(s);
+          STMT_LIST;
+        }
+        STMT_LIST;
+      })(ARGS);
+    bindings: [_$1]
+  - match: |
+      ((Q) => {
+        STMT_LIST;
+        function D(l, i) {
+          STMT_LIST;
+          let x = new C$2(s);
+          STMT_LIST;
+        }
+        STMT_LIST;
+      })(it$1 || EXPR);
+    bindings: [it$1]
+  - match: |
+      var DECLARATORS = null,
+        ne$1 = AST_CONTAINS_BINDING(tt$1);
+      STMT_LIST;
+      var M$1 = AST_CONTAINS_BINDING(ne$1);
+    bindings: [M$1]
+  - match: |
+      var M$1 = AST_CONTAINS_BINDING(ne$1);
+      ((M$1.all = new Set()), (M$1._idPool = 0));
+    claim_statement: true
+  - match: |
+      var M$1 = AST_CONTAINS_BINDING(ne$1);
+      STMT_LIST;
+      var be = M$1,
+        DECLARATORS = null;
+    bindings: [be]
+  - match: |
+      var be = M$1,
+        We = -1;
+    bindings: [We]
+  - match: |
+      var be = M$1,
+        We = -1;
+      var ie$1 = class ie {
+        ANYTHING;
+        dispose() {
+          STMT_LIST;
+        }
+        check(e, t) {
+          STMT_LIST;
+        }
+        getMostFrequentStack() {
+          STMT_LIST;
+        }
+      };
+    bindings: [ie$1]
+  - match: |
+      var be = M$1,
+        We = -1;
+      var ie$1 = class ie {
+        ANYTHING;
+        dispose() {
+          STMT_LIST;
+        }
+        check(e, t) {
+          STMT_LIST;
+        }
+        getMostFrequentStack() {
+          STMT_LIST;
+        }
+      };
+      ie$1._idPool = 1;
+    claim_statement: true
+  - match: |
+      ie$1._idPool = 1;
+      var Ee$2 = ie$1,
+        DECLARATORS = null;
+    bindings: [Ee$2]
+  - match: |
+      var Ee$2 = ie$1,
+        K$2 = class r {
+          constructor(e) {
+            this.value = e;
+          }
+          static create() {
+            let e = new Error();
+            return new r(e.stack ?? "");
+          }
+          print() {
+            console.warn(
+              this.value
+                .split(
+                  `
+      `,
+                )
+                .slice(2).join(`
+      `),
+            );
+          }
+        },
+        DECLARATORS = null;
+    bindings: [K$2]
+  - match: |
+      var Ee$2 = ie$1,
+        K$2 = class r {
+          constructor(e) {
+            this.value = e;
+          }
+          static create() {
+            let e = new Error();
+            return new r(e.stack ?? "");
+          }
+          print() {
+            console.warn(
+              this.value
+                .split(
+                  `
+      `,
+                )
+                .slice(2).join(`
+      `),
+            );
+          }
+        },
+        De$2 = class class_ extends Error {
+          constructor(e, t) {
+            (super(e), (this.name = "ListenerLeakError"), (this.stack = t));
+          }
+        },
+        DECLARATORS = null;
+    bindings: [De$2]
+  - match: |
+      var Ee$2 = ie$1,
+        K$2 = class r {
+          constructor(e) {
+            this.value = e;
+          }
+          static create() {
+            let e = new Error();
+            return new r(e.stack ?? "");
+          }
+          print() {
+            console.warn(
+              this.value
+                .split(
+                  `
+      `,
+                )
+                .slice(2).join(`
+      `),
+            );
+          }
+        },
+        De$2 = class class_ extends Error {
+          constructor(e, t) {
+            (super(e), (this.name = "ListenerLeakError"), (this.stack = t));
+          }
+        },
+        Ae$2 = class class_ extends Error {
+          constructor(e, t) {
+            (super(e), (this.name = "ListenerRefusalError"), (this.stack = t));
+          }
+        },
+        DECLARATORS = null;
+    bindings: [Ae$2]
+  - match: |
+      var Ee$2 = ie$1,
+        DECLARATORS = null,
+        st$2 = 0,
+        DECLARATORS_2 = null;
+    bindings: [st$2]
+  - match: |
+      var DECLARATORS = null,
+        N = class {
+          constructor(e) {
+            this.value = e;
+            this.id = st$2++;
+          }
+        },
+        ot = 2,
+        DECLARATORS_2 = null;
+    bindings: [ot]
+  - match: "var C$2 = AST_CONTAINS_BINDING(Fe$1);"
+    bindings: [C$2]
+  - match: |
+      var DECLARATORS = null,
+        N = class {
+          constructor(e) {
+            this.value = e;
+            this.id = st$2++;
+          }
+        },
+        ot = 2,
+        re$2;
+      var C$2 = AST_CONTAINS_BINDING(Fe$1);
+    bindings: [N]
+  - match: |
+      var DECLARATORS = null,
+        re$2;
+      var C$2 = AST_CONTAINS_BINDING(Fe$1);
+    bindings: [re$2]
+  - match: |
+      var Fe$1 = class Fe {
+        ANYTHING;
+        enqueue(e, t, n) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [Fe$1]
+  - match: "var w$1 = AST_CONTAINS_BINDING(C$2);"
+    bindings: [w$1]
+  - match: |
+      var se$1 = class class_ {
+        constructor() {
+          STMT_LIST;
+          if (!I) {
+            STMT_LIST;
+            for (let e = EXPR; e < ye$2.length; EXPR) STMT;
+            for (let e = EXPR; e < ge$2.length; EXPR) STMT;
+          }
+        }
+        wcwidth(e) {
+          return EXPR
+            ? EXPR
+            : EXPR
+              ? EXPR
+              : EXPR
+                ? EXPR
+                : je$1(e, lt$2)
+                  ? EXPR
+                  : je$1(e, xt)
+                    ? EXPR
+                    : EXPR;
+        }
+        ANYTHING;
+      };
+    bindings: [se$1, xt, I, je$1, lt$2, ge$2, ye$2]
+  - match: |
+      var Ke = class {
+        ANYTHING;
+        dispose() {}
+      };
+    bindings: [Ke]

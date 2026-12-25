@@ -1,0 +1,14 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/carrier }
+  - { module: vendor/sentry/core/build/esm/scope }
+source_matches:
+  - match: |
+      function getDefaultCurrentScope() {
+        return getGlobalSingleton("defaultCurrentScope", () => new Scope());
+      }
+    bindings: [getDefaultCurrentScope]
+  - match: |
+      function getDefaultIsolationScope() {
+        return getGlobalSingleton("defaultIsolationScope", () => new Scope());
+      }
+    bindings: [getDefaultIsolationScope]

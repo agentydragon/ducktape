@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/motion-dom/dist/es/value/utils/is-motion-value }
+  - { module: vendor/framer-motion/dist/es/render/dom/utils/filter-props }
+  - { module: vendor/framer-motion/dist/es/render/html/use-props }
+  - { module: vendor/framer-motion/dist/es/render/svg/use-props }
+  - { module: vendor/framer-motion/dist/es/render/dom/utils/is-svg-component }
+source_matches:
+  - match: |
+      function useRender(Component, props, ref, { latestValues }, isStatic, ANYTHING, isSVG) {
+        STMT_LIST;
+      }
+    bindings: [useRender]

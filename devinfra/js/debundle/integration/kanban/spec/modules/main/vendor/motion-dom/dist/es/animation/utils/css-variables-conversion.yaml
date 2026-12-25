@@ -1,0 +1,21 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/is-numerical-string }
+  - { module: vendor/motion-dom/dist/es/animation/utils/is-css-variable }
+source_matches:
+  - match: 'const splitCSSVariableRegex = /^var\(--(?:([\w-]+)|([\w-]+), ?([a-zA-Z\d ()%#.,-]+))\)/u;'
+    bindings: [splitCSSVariableRegex]
+  - match: |
+      function parseCSSVariable(current) {
+        const match = splitCSSVariableRegex.exec(current);
+        if (!match) return [,];
+        const [, token1, token2, fallback] = match;
+        return [`--${token1 ?? token2}`, fallback];
+      }
+    bindings: [parseCSSVariable]
+  - match: |
+      function getVariableValue(current, element, ANYTHING) {
+        STMT_LIST;
+        const resolved = EXPR.getPropertyValue(token);
+        STMT_LIST;
+      }
+    bindings: [getVariableValue]

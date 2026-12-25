@@ -1,0 +1,8 @@
+imports:
+  - { module: vendor/rollup/commonjs-helpers }
+  - { module: vendor/react-dom/client }
+source_matches:
+  - match: "var reactDomClientExports = requireReactDomClient();"
+    bindings: [reactDomClientExports]
+  - match: "const ReactDOMClient = getDefaultExportFromCjs(reactDomClientExports);"
+    bindings: [ReactDOMClient]

@@ -1,0 +1,74 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/debug-build }
+  - { module: vendor/sentry/core/build/esm/utils/worldwide }
+  - { module: vendor/sentry/core/build/esm/carrier }
+source_matches:
+  - match: 'const CONSOLE_LEVELS = ["debug", "info", "warn", "error", "log", "assert", "trace"];'
+    bindings: [CONSOLE_LEVELS]
+  - match: 'const PREFIX = "Sentry Logger ";'
+    bindings: [PREFIX]
+  - match: |
+      function consoleSandbox(callback) {
+        STMT_LIST;
+        const console = GLOBAL_OBJ.console,
+          DECLARATORS = null,
+          wrappedLevels = Object.keys(originalConsoleMethods);
+        STMT_LIST;
+      }
+    bindings: [consoleSandbox, originalConsoleMethods]
+  - match: |
+      function enable() {
+        _getLoggerSettings().enabled = true;
+      }
+    bindings: [enable]
+  - match: |
+      function disable$debugLogger() {
+        _getLoggerSettings().enabled = false;
+      }
+    bindings: [disable$debugLogger]
+  - match: |
+      function isEnabled() {
+        return _getLoggerSettings().enabled;
+      }
+    bindings: [isEnabled]
+  - match: |
+      function log$debugLogger(...args) {
+        _maybeLog("log", ...args);
+      }
+    bindings: [log$debugLogger]
+  - match: |
+      function warn(...args) {
+        _maybeLog("warn", ...args);
+      }
+    bindings: [warn]
+  - match: |
+      function error(...args) {
+        _maybeLog("error", ...args);
+      }
+    bindings: [error]
+  - match: |
+      function _maybeLog(level, ...args) {
+        DEBUG_BUILD &&
+          isEnabled() &&
+          consoleSandbox(() => {
+            GLOBAL_OBJ.console[level](`${PREFIX}[${level}]:`, ...args);
+          });
+      }
+    bindings: [_maybeLog]
+  - match: |
+      function _getLoggerSettings() {
+        return DEBUG_BUILD
+          ? getGlobalSingleton("loggerSettings", () => ({ enabled: false }))
+          : { enabled: false };
+      }
+    bindings: [_getLoggerSettings]
+  - match: |
+      const debug = {
+        enable,
+        disable: disable$debugLogger,
+        isEnabled,
+        log: log$debugLogger,
+        warn,
+        error,
+      };
+    bindings: [debug]

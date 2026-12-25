@@ -1,0 +1,11 @@
+imports:
+  - { module: vendor/property-information/lib/util/schema }
+  - { module: vendor/property-information/lib/normalize }
+  - { module: vendor/property-information/lib/util/defined-info }
+source_matches:
+  - match: |
+      function create(definition) {
+        STMT_LIST;
+        return new Schema(properties, normals, definition.space);
+      }
+    bindings: [create]

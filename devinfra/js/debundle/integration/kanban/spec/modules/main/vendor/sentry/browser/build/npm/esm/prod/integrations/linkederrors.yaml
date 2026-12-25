@@ -1,0 +1,22 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/aggregate-errors }
+  - { module: vendor/sentry/browser/build/npm/esm/prod/eventbuilder }
+source_matches:
+  - match: 'const DEFAULT_KEY = "cause";'
+    bindings: [DEFAULT_KEY]
+  - match: 'const INTEGRATION_NAME$linkederrors = "LinkedErrors";'
+    bindings: [INTEGRATION_NAME$linkederrors]
+  - match: |
+      const _linkedErrorsIntegration = (ANYTHING) => {
+        const limit = EXPR || DEFAULT_LIMIT,
+          DECLARATORS = null;
+        return {
+          ANYTHING,
+          preprocessEvent(event, hint, client) {
+            STMT_LIST;
+          },
+        };
+      };
+    bindings: [_linkedErrorsIntegration, DEFAULT_LIMIT]
+  - match: "const linkedErrorsIntegration = _linkedErrorsIntegration;"
+    bindings: [linkedErrorsIntegration]

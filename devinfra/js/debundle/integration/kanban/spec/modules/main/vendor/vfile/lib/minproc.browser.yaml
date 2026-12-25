@@ -1,0 +1,4 @@
+imports: []
+source_matches:
+  - match: "const minproc = { cwd };"
+    bindings: [minproc, cwd]

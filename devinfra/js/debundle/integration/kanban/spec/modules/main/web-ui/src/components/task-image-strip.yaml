@@ -1,0 +1,11 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/x }
+  - { module: web-ui/src/components/ui/cn }
+  - { module: web-ui/src/components/ui/tooltip }
+source_matches:
+  - match: |
+      function TaskImageStrip(ANYTHING) {
+        return AST_CONTAINS_STRING("attached image");
+      }
+    bindings: [TaskImageStrip]

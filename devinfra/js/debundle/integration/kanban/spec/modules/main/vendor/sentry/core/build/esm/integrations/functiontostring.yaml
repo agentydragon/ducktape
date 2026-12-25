@@ -1,0 +1,20 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/object }
+  - { module: vendor/sentry/core/build/esm/currentscopes }
+source_matches:
+  - match: 'const INTEGRATION_NAME = "FunctionToString";'
+    bindings: [INTEGRATION_NAME]
+  - match: |
+      const _functionToStringIntegration = () => ({
+        ANYTHING,
+        setupOnce() {
+          originalFunctionToString = EXPR;
+          STMT_LIST;
+        },
+        setup(client) {
+          SETUP_CLIENTS.set(ARGS);
+        },
+      });
+    bindings: [_functionToStringIntegration, originalFunctionToString, SETUP_CLIENTS]
+  - match: "const functionToStringIntegration = _functionToStringIntegration;"
+    bindings: [functionToStringIntegration]

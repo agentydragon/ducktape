@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/unist-util-position/lib/index }
+source_matches:
+  - match: |
+      function table(state, node) {
+        STMT_LIST;
+        const result = AST_CONTAINS_STRING("table");
+        STMT_LIST;
+      }
+    bindings: [table]

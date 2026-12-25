@@ -1,0 +1,8 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/utils/is-svg-element }
+source_matches:
+  - match: |
+      function isSVGSVGElement(element) {
+        return isSVGElement(element) && element.tagName === "svg";
+      }
+    bindings: [isSVGSVGElement]

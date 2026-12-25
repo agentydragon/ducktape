@@ -1,0 +1,32 @@
+imports:
+  - { module: vendor/micromark-util-character/index }
+  - { module: vendor/micromark-factory-space/index }
+  - { module: vendor/micromark-util-subtokenize/index }
+source_matches:
+  - match: "const content$content = { resolve: resolveContent, tokenize: tokenizeContent };"
+    bindings: [content$content]
+  - match: "const continuationConstruct = { partial: true, tokenize: tokenizeContinuation };"
+    bindings: [continuationConstruct]
+  - match: |
+      function resolveContent(events) {
+        return (subtokenize(events), events);
+      }
+    bindings: [resolveContent]
+  - match: |
+      function tokenizeContent(effects, ok) {
+        STMT_LIST;
+        function chunkStart(code) {
+          return AST_CONTAINS_STRING("chunkContent");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeContent]
+  - match: |
+      function tokenizeContinuation(effects, ok, nok) {
+        STMT_LIST;
+        function startLookahead(code) {
+          return AST_CONTAINS_STRING("chunkContent");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeContinuation]

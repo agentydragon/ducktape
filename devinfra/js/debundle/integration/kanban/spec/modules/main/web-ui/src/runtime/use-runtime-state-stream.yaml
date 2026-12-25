@@ -1,0 +1,67 @@
+imports:
+  - { module: vendor/react/index.es-import }
+source_matches:
+  - match: |
+      function mergeTaskSessionSummaries(currentSessions, summaries) {
+        STMT_LIST;
+        for (const summary of summaries) {
+          const existing = nextSessions[summary.taskId];
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [mergeTaskSessionSummaries]
+  - match: |
+      function getRuntimeStreamUrl(workspaceId) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("workspaceId");
+      }
+    bindings: [getRuntimeStreamUrl]
+  - match: |
+      function createInitialRuntimeStateStreamStore(requestedWorkspaceId) {
+        return { ANYTHING, workspaceState: EXPR, ANYTHING };
+      }
+    bindings: [createInitialRuntimeStateStreamStore]
+  - match: |
+      function upsertTaskChatMessage(currentMessages, nextMessage) {
+        const existingIndex = currentMessages.findIndex(ARGS);
+        STMT_LIST;
+        if (EXPR && existingMessage.createdAt === EXPR && EXPR) STMT;
+        STMT_LIST;
+      }
+    bindings: [upsertTaskChatMessage]
+  - match: |
+      function resolveProjectIdAfterProjectsUpdate(currentProjectId, payload) {
+        return currentProjectId && payload.projects.some((n) => n.id === currentProjectId)
+          ? currentProjectId
+          : payload.currentProjectId;
+      }
+    bindings: [resolveProjectIdAfterProjectsUpdate]
+  - match: |
+      function runtimeStateStreamReducer(state, action) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("task_sessions_updated");
+      }
+    bindings: [runtimeStateStreamReducer]
+  - match: |
+      function useRuntimeStateStream(requestedWorkspaceId) {
+        STMT_LIST;
+        return (
+          reactExports.useEffect(() => {
+            STMT_LIST;
+            const DECLARATORS = null,
+              scheduleReconnect = () => {
+                STMT_LIST;
+                const delay = Math.min(
+                  STREAM_RECONNECT_MAX_DELAY_MS,
+                  STREAM_RECONNECT_BASE_DELAY_MS * EXPR,
+                );
+                STMT_LIST;
+              },
+              DECLARATORS_2 = null;
+            STMT_LIST;
+          }, ARGS),
+          SEQ_EXPRS
+        );
+      }
+    bindings: [useRuntimeStateStream, STREAM_RECONNECT_BASE_DELAY_MS, STREAM_RECONNECT_MAX_DELAY_MS]

@@ -1,0 +1,54 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/hast-util-to-jsx-runtime/lib/index }
+  - { module: vendor/html-url-attributes/lib/index }
+  - { module: vendor/remark-parse/lib/index }
+  - { module: vendor/unist-util-visit/lib/index }
+  - { module: vendor/remark-rehype/lib/index }
+  - { module: vendor/vfile/lib/index }
+  - { module: vendor/unified/lib/index }
+source_matches:
+  - match: 'const changelog = "https://github.com/remarkjs/react-markdown/blob/main/changelog.md";'
+    bindings: [changelog]
+  - match: "const emptyRemarkRehypeOptions = { allowDangerousHtml: true };"
+    bindings: [emptyRemarkRehypeOptions]
+  - match: "const safeProtocol = /^(https?|ircs?|mailto|xmpp)$/i;"
+    bindings: [safeProtocol]
+  - match: 'const deprecations = AST_CONTAINS_STRING("astPlugins");'
+    bindings: [deprecations]
+  - match: |
+      function Markdown(options) {
+        const processor = createProcessor(options),
+          file = createFile(options);
+        return post(processor.runSync(processor.parse(file), file), options);
+      }
+    bindings: [Markdown]
+  - match: |
+      function createProcessor(options) {
+        const rehypePlugins = EXPR || emptyPlugins,
+          DECLARATORS = null;
+        return EXPR.use(rehypePlugins);
+      }
+    bindings: [createProcessor, emptyPlugins]
+  - match: |
+      function createFile(options) {
+        const children = options.children || "",
+          file = new VFile();
+        return (typeof children == "string" && (file.value = children), file);
+      }
+    bindings: [createFile]
+  - match: |
+      function post(tree, options) {
+        const DECLARATORS = null,
+          skipHtml = options.skipHtml,
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [post]
+  - match: |
+      function defaultUrlTransform(value) {
+        const colon = value.indexOf(ARGS),
+          DECLARATORS = null;
+        return EXPR || safeProtocol.test(value.slice(ARGS)) ? value : EXPR;
+      }
+    bindings: [defaultUrlTransform]

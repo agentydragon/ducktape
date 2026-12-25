@@ -1,0 +1,19 @@
+imports:
+  - { module: vendor/micromark-core-commonmark/lib/label-end }
+source_matches:
+  - match: |
+      const labelStartLink = {
+        name: "labelStartLink",
+        resolveAll: labelEnd.resolveAll,
+        tokenize: tokenizeLabelStartLink,
+      };
+    bindings: [labelStartLink]
+  - match: |
+      function tokenizeLabelStartLink(effects, ok, nok) {
+        STMT_LIST;
+        function start(code) {
+          return AST_CONTAINS_STRING("labelLink");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeLabelStartLink]

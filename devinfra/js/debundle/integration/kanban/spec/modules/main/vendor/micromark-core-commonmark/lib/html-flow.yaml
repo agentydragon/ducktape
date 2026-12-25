@@ -1,0 +1,55 @@
+imports:
+  - { module: vendor/micromark-util-character/index }
+  - { module: vendor/micromark-core-commonmark/lib/blank-line }
+  - { module: vendor/micromark-util-html-tag-name/index }
+source_matches:
+  - match: |
+      const htmlFlow = {
+        concrete: true,
+        name: "htmlFlow",
+        resolveTo: resolveToHtmlFlow,
+        tokenize: tokenizeHtmlFlow,
+      };
+    bindings: [htmlFlow]
+  - match: "const blankLineBefore = { partial: true, tokenize: tokenizeBlankLineBefore };"
+    bindings: [blankLineBefore]
+  - match: "const nonLazyContinuationStart = { partial: true, tokenize: tokenizeNonLazyContinuationStart };"
+    bindings: [nonLazyContinuationStart]
+  - match: |
+      function resolveToHtmlFlow(events) {
+        STMT_LIST;
+        for (; AST_CONTAINS_STRING("htmlFlow");) STMT;
+        STMT_LIST;
+      }
+    bindings: [resolveToHtmlFlow]
+  - match: |
+      function tokenizeHtmlFlow(effects, ok, nok) {
+        STMT_LIST;
+        function before(code) {
+          return AST_CONTAINS_STRING("htmlFlowData");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeHtmlFlow]
+  - match: |
+      function tokenizeNonLazyContinuationStart(effects, ok, nok) {
+        STMT_LIST;
+        function start(code) {
+          return EXPR ? (effects.enter("lineEnding"), SEQ_EXPRS) : EXPR;
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeNonLazyContinuationStart]
+  - match: |
+      function tokenizeBlankLineBefore(effects, ok, nok) {
+        return start;
+        function start(code) {
+          return (
+            effects.enter("lineEnding"),
+            effects.consume(code),
+            effects.exit("lineEnding"),
+            effects.attempt(blankLine, ok, nok)
+          );
+        }
+      }
+    bindings: [tokenizeBlankLineBefore]

@@ -1,0 +1,182 @@
+imports:
+  - { module: vendor/trpc/server/dist/codes-dagpwzlc }
+source_matches:
+  - match: |
+      var __create$geterrorshapeVc8muxjd = Object.create,
+        __defProp$geterrorshapeVc8muxjd = Object.defineProperty,
+        __getOwnPropDesc$geterrorshapeVc8muxjd = Object.getOwnPropertyDescriptor,
+        __getOwnPropNames$geterrorshapeVc8muxjd = Object.getOwnPropertyNames,
+        __getProtoOf$geterrorshapeVc8muxjd = Object.getPrototypeOf,
+        __hasOwnProp$geterrorshapeVc8muxjd = Object.prototype.hasOwnProperty,
+        __commonJS$geterrorshapeVc8muxjd = (cb, mod) =>
+          function () {
+            return (
+              mod ||
+                (0, cb[__getOwnPropNames$geterrorshapeVc8muxjd(cb)[0]])(
+                  (mod = { exports: {} }).exports,
+                  mod,
+                ),
+              mod.exports
+            );
+          },
+        __copyProps$geterrorshapeVc8muxjd = (to, from, except, desc) => {
+          if ((from && typeof from == "object") || typeof from == "function")
+            for (
+              var keys = __getOwnPropNames$geterrorshapeVc8muxjd(from), i = 0, n = keys.length, key;
+              i < n;
+              i++
+            )
+              ((key = keys[i]),
+                !__hasOwnProp$geterrorshapeVc8muxjd.call(to, key) &&
+                  key !== except &&
+                  __defProp$geterrorshapeVc8muxjd(to, key, {
+                    get: ((l) => from[l]).bind(null, key),
+                    enumerable:
+                      !(desc = __getOwnPropDesc$geterrorshapeVc8muxjd(from, key)) || desc.enumerable,
+                  }));
+          return to;
+        },
+        __toESM$geterrorshapeVc8muxjd = (mod, isNodeMode, target) => (
+          (target =
+            mod != null ? __create$geterrorshapeVc8muxjd(__getProtoOf$geterrorshapeVc8muxjd(mod)) : {}),
+          __copyProps$geterrorshapeVc8muxjd(
+            __defProp$geterrorshapeVc8muxjd(target, "default", { value: mod, enumerable: true }),
+            mod,
+          )
+        );
+      const noop = () => {},
+        freezeIfAvailable = (e) => {
+          Object.freeze && Object.freeze(e);
+        };
+    bindings:
+      [
+        __create$geterrorshapeVc8muxjd,
+        __defProp$geterrorshapeVc8muxjd,
+        __getOwnPropDesc$geterrorshapeVc8muxjd,
+        __getOwnPropNames$geterrorshapeVc8muxjd,
+        __getProtoOf$geterrorshapeVc8muxjd,
+        __hasOwnProp$geterrorshapeVc8muxjd,
+        __commonJS$geterrorshapeVc8muxjd,
+        __copyProps$geterrorshapeVc8muxjd,
+        __toESM$geterrorshapeVc8muxjd,
+        noop,
+        freezeIfAvailable,
+      ]
+  - match: |
+      function createInnerProxy(callback, path, memo) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("apply");
+      }
+    bindings: [createInnerProxy]
+  - match: "const createRecursiveProxy = (e) => createInnerProxy(e, [], emptyObject());"
+    bindings: [createRecursiveProxy]
+  - match: |
+      const createFlatProxy = (e) =>
+        new Proxy(noop, {
+          get(_obj, name) {
+            if (name !== "then") return e(name);
+          },
+        });
+    bindings: [createFlatProxy]
+  - match: |
+      var require_typeof$geterrorshapeVc8muxjd = __commonJS$geterrorshapeVc8muxjd({
+        "../../node_modules/.pnpm/@oxc-project+runtime@0.72.2/node_modules/@oxc-project/runtime/src/helpers/typeof.js"(
+          exports,
+          module,
+        ) {
+          function _typeof$2(o) {
+            "@babel/helpers - typeof";
+            return (
+              (module.exports = _typeof$2 =
+                typeof Symbol == "function" && typeof Symbol.iterator == "symbol"
+                  ? function (o$1) {
+                      return typeof o$1;
+                    }
+                  : function (o$1) {
+                      return o$1 &&
+                        typeof Symbol == "function" &&
+                        o$1.constructor === Symbol &&
+                        o$1 !== Symbol.prototype
+                        ? "symbol"
+                        : typeof o$1;
+                    }),
+              (module.exports.__esModule = true),
+              (module.exports.default = module.exports),
+              _typeof$2(o)
+            );
+          }
+          ((module.exports = _typeof$2),
+            (module.exports.__esModule = true),
+            (module.exports.default = module.exports));
+        },
+      });
+    bindings: [require_typeof$geterrorshapeVc8muxjd]
+  - match: |
+      var require_toPrimitive$geterrorshapeVc8muxjd = __commonJS$geterrorshapeVc8muxjd({
+        "../../node_modules/.pnpm/@oxc-project+runtime@0.72.2/node_modules/@oxc-project/runtime/src/helpers/toPrimitive.js"(
+          exports,
+          module,
+        ) {
+          var _typeof$1 = require_typeof$geterrorshapeVc8muxjd().default;
+          function toPrimitive$1(t, r) {
+            if (_typeof$1(t) != "object" || !t) return t;
+            var e = t[Symbol.toPrimitive];
+            if (e !== void 0) {
+              var i = e.call(t, r || "default");
+              if (_typeof$1(i) != "object") return i;
+              throw new TypeError("@@toPrimitive must return a primitive value.");
+            }
+            return (r === "string" ? String : Number)(t);
+          }
+          ((module.exports = toPrimitive$1),
+            (module.exports.__esModule = true),
+            (module.exports.default = module.exports));
+        },
+      });
+    bindings: [require_toPrimitive$geterrorshapeVc8muxjd]
+  - match: |
+      var require_toPropertyKey$geterrorshapeVc8muxjd = __commonJS$geterrorshapeVc8muxjd({
+        "../../node_modules/.pnpm/@oxc-project+runtime@0.72.2/node_modules/@oxc-project/runtime/src/helpers/toPropertyKey.js"(
+          exports,
+          module,
+        ) {
+          STMT_LIST;
+          (SEQ_EXPRS, (module.exports.__esModule = EXPR), SEQ_EXPRS);
+        },
+      });
+    bindings: [require_toPropertyKey$geterrorshapeVc8muxjd]
+  - match: |
+      var require_defineProperty$geterrorshapeVc8muxjd = __commonJS$geterrorshapeVc8muxjd({
+        "../../node_modules/.pnpm/@oxc-project+runtime@0.72.2/node_modules/@oxc-project/runtime/src/helpers/defineProperty.js"(
+          exports,
+          module,
+        ) {
+          STMT_LIST;
+          (SEQ_EXPRS, (module.exports.__esModule = EXPR), SEQ_EXPRS);
+        },
+      });
+    bindings: [require_defineProperty$geterrorshapeVc8muxjd]
+  - match: |
+      var require_objectSpread2$geterrorshapeVc8muxjd = __commonJS$geterrorshapeVc8muxjd({
+        "../../node_modules/.pnpm/@oxc-project+runtime@0.72.2/node_modules/@oxc-project/runtime/src/helpers/objectSpread2.js"(
+          exports,
+          module,
+        ) {
+          STMT_LIST;
+          (SEQ_EXPRS, (module.exports.__esModule = EXPR), SEQ_EXPRS);
+        },
+      });
+    bindings: [require_objectSpread2$geterrorshapeVc8muxjd]
+  - match: |
+      var DECLARATORS = null,
+        require_objectSpread2$geterrorshapeVc8muxjd = __commonJS$geterrorshapeVc8muxjd({
+          "../../node_modules/.pnpm/@oxc-project+runtime@0.72.2/node_modules/@oxc-project/runtime/src/helpers/objectSpread2.js"(
+            exports,
+            module,
+          ) {
+            STMT_LIST;
+            (SEQ_EXPRS, (module.exports.__esModule = EXPR), SEQ_EXPRS);
+          },
+        });
+      __toESM$geterrorshapeVc8muxjd(require_objectSpread2$geterrorshapeVc8muxjd());
+    claim_statement: true

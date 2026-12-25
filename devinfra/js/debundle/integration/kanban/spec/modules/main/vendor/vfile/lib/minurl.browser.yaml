@@ -1,0 +1,17 @@
+imports:
+  - { module: vendor/vfile/lib/minurl.shared }
+source_matches:
+  - match: |
+      function urlToPath(path) {
+        STMT_LIST;
+        if (EXPR !== "file:") STMT;
+        STMT_LIST;
+      }
+    bindings: [urlToPath]
+  - match: |
+      function getPathFromURLPosix(url) {
+        STMT_LIST;
+        const pathname = url.pathname;
+        STMT_LIST;
+      }
+    bindings: [getPathFromURLPosix]

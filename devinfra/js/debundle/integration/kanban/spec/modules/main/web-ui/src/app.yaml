@@ -1,0 +1,66 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/folder-open }
+  - { module: web-ui/src/components/app-toaster }
+  - { module: web-ui/src/components/ui/button }
+  - { module: web-ui/src/components/ui/dialog }
+  - { module: web-ui/src/components/ui/spinner }
+  - { module: web-ui/src/components/add-project-dialog }
+  - { module: web-ui/src/stores/workspace-metadata-store }
+  - { module: web-ui/src/components/detail-panels/agent-terminal-panel }
+  - { module: web-ui/src/runtime/native-agent }
+  - { module: web-ui/src/resize/resizable-bottom-pane }
+  - { module: web-ui/src/resize/layout-customizations }
+  - { module: web-ui/src/terminal/theme-colors }
+  - { module: web-ui/src/components/card-detail-view }
+  - { module: web-ui/src/components/clear-trash-dialog }
+  - { module: web-ui/src/components/debug-dialog }
+  - { module: web-ui/src/components/git-history-view }
+  - { module: web-ui/src/data/board-data }
+  - { module: web-ui/src/state/board-state }
+  - { module: web-ui/src/components/kanban-board }
+  - { module: web-ui/src/components/project-navigation-panel }
+  - { module: web-ui/src/components/runtime-settings-dialog }
+  - { module: web-ui/src/components/startup-onboarding-dialog }
+  - { module: web-ui/src/components/task-create-dialog }
+  - { module: web-ui/src/components/task-inline-create-card }
+  - { module: web-ui/src/components/top-bar }
+  - { module: web-ui/src/components/update-notification-controller }
+  - { module: web-ui/src/hooks/app-utils }
+  - { module: web-ui/src/hooks/kanban-access-blocked-fallback }
+  - { module: web-ui/src/hooks/runtime-disconnected-fallback }
+  - { module: web-ui/src/hooks/use-app-hotkeys }
+  - { module: web-ui/src/hooks/use-terminal-panels }
+  - { module: web-ui/src/hooks/use-board-interactions }
+  - { module: web-ui/src/hooks/use-debug-tools }
+  - { module: web-ui/src/hooks/use-detail-task-navigation }
+  - { module: web-ui/src/hooks/use-document-visibility }
+  - { module: web-ui/src/hooks/use-featurebase-feedback-widget }
+  - { module: web-ui/src/hooks/use-git-actions }
+  - { module: web-ui/src/hooks/use-home-sidebar-agent-panel }
+  - { module: web-ui/src/hooks/use-kanban-access-gate }
+  - { module: web-ui/src/hooks/use-open-workspace }
+  - { module: web-ui/src/hooks/use-project-navigation }
+  - { module: web-ui/src/hooks/use-project-ui-state }
+  - { module: web-ui/src/hooks/use-review-ready-notifications }
+  - { module: web-ui/src/hooks/use-shortcut-actions }
+  - { module: web-ui/src/hooks/use-startup-onboarding }
+  - { module: web-ui/src/hooks/use-task-branch-options }
+  - { module: web-ui/src/hooks/use-task-editor }
+  - { module: web-ui/src/hooks/use-task-sessions }
+  - { module: web-ui/src/hooks/use-task-start-actions }
+  - { module: web-ui/src/runtime/workspace-state-query }
+  - { module: web-ui/src/hooks/use-workspace-sync }
+  - { module: web-ui/src/resize/use-project-navigation-layout }
+  - { module: web-ui/src/runtime/use-runtime-project-config }
+  - { module: web-ui/src/runtime/use-terminal-connection-ready }
+  - { module: web-ui/src/runtime/use-workspace-persistence }
+source_matches:
+  - match: |
+      function App() {
+        STMT_LIST;
+        AST_CONTAINS_STRING("Project no longer exists and was removed.");
+        STMT_LIST;
+      }
+    bindings: [App]

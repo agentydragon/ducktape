@@ -1,0 +1,9 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/animation/generators/spring }
+  - { module: vendor/motion-dom/dist/es/animation/generators/utils/velocity }
+source_matches:
+  - match: |
+      function inertia({ ANYTHING, power: ANYTHING, ANYTHING }) {
+        STMT_LIST;
+      }
+    bindings: [inertia]

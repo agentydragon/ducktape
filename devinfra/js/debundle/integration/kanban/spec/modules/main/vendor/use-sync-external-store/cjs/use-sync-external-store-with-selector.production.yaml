@@ -1,0 +1,19 @@
+imports:
+  - { module: vendor/use-sync-external-store/with-selector }
+  - { module: vendor/react/index }
+source_matches:
+  - match: |
+      function requireUseSyncExternalStoreWithSelectorProduction() {
+        STMT_LIST;
+        hasRequiredUseSyncExternalStoreWithSelectorProduction = EXPR;
+        STMT_LIST;
+        var DECLARATORS = null,
+          useDebugValue = React_.useDebugValue;
+        return (SEQ_EXPRS, useSyncExternalStoreWithSelectorProductionCjs);
+      }
+    bindings:
+      [
+        requireUseSyncExternalStoreWithSelectorProduction,
+        useSyncExternalStoreWithSelectorProductionCjs,
+        hasRequiredUseSyncExternalStoreWithSelectorProduction,
+      ]

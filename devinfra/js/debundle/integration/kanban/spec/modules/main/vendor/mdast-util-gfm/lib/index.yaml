@@ -1,0 +1,31 @@
+imports:
+  - { module: vendor/mdast-util-gfm-autolink-literal/lib/index }
+  - { module: vendor/mdast-util-gfm-footnote/lib/index }
+  - { module: vendor/mdast-util-gfm-strikethrough/lib/index }
+  - { module: vendor/mdast-util-gfm-table/lib/index }
+  - { module: vendor/mdast-util-gfm-task-list-item/lib/index }
+source_matches:
+  - match: |
+      function gfmFromMarkdown() {
+        return [
+          gfmAutolinkLiteralFromMarkdown(),
+          gfmFootnoteFromMarkdown(),
+          gfmStrikethroughFromMarkdown(),
+          gfmTableFromMarkdown(),
+          gfmTaskListItemFromMarkdown(),
+        ];
+      }
+    bindings: [gfmFromMarkdown]
+  - match: |
+      function gfmToMarkdown(options) {
+        return {
+          extensions: [
+            gfmAutolinkLiteralToMarkdown(),
+            gfmFootnoteToMarkdown(options),
+            gfmStrikethroughToMarkdown(),
+            gfmTableToMarkdown(options),
+            gfmTaskListItemToMarkdown(),
+          ],
+        };
+      }
+    bindings: [gfmToMarkdown]

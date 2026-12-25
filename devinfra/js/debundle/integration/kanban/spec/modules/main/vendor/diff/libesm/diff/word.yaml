@@ -1,0 +1,25 @@
+imports:
+  - { module: vendor/diff/libesm/diff/base }
+source_matches:
+  - match: |
+      const extendedWordChars =
+        "a-zA-Z0-9_\\u{AD}\\u{C0}-\\u{D6}\\u{D8}-\\u{F6}\\u{F8}-\\u{2C6}\\u{2C8}-\\u{2D7}\\u{2DE}-\\u{2FF}\\u{1E00}-\\u{1EFF}";
+    bindings: [extendedWordChars]
+  - match: |
+      class WordsWithSpaceDiff extends Diff {
+        tokenize(value) {
+          const regex = new RegExp(
+            `(\\r?\\n)|[${extendedWordChars}]+|[^\\S\\n\\r]+|[^${extendedWordChars}]`,
+            "ug",
+          );
+          return value.match(regex) || [];
+        }
+      }
+    bindings: [WordsWithSpaceDiff]
+  - match: "const wordsWithSpaceDiff = new WordsWithSpaceDiff();"
+    bindings: [wordsWithSpaceDiff]
+  - match: |
+      function diffWordsWithSpace(oldStr, newStr, options) {
+        return wordsWithSpaceDiff.diff(oldStr, newStr, options);
+      }
+    bindings: [diffWordsWithSpace]

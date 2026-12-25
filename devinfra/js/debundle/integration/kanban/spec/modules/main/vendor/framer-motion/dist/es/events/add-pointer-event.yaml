@@ -1,0 +1,9 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/events/add-dom-event }
+  - { module: vendor/framer-motion/dist/es/events/event-info }
+source_matches:
+  - match: |
+      function addPointerEvent(target, eventName, handler, options) {
+        return addDomEvent(target, eventName, addPointerInfo(handler), options);
+      }
+    bindings: [addPointerEvent]

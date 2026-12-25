@@ -1,0 +1,33 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/value/types/color/rgba }
+  - { module: vendor/motion-dom/dist/es/value/types/color/hex }
+  - { module: vendor/motion-dom/dist/es/value/types/color/hsla }
+  - { module: vendor/motion-dom/dist/es/value/types/color/hsla-to-rgba }
+  - { module: vendor/motion-dom/dist/es/utils/mix/immediate }
+  - { module: vendor/motion-dom/dist/es/utils/mix/number }
+source_matches:
+  - match: |
+      const mixLinearColor = (from, to, v) => {
+        const fromExpo = from * from,
+          expo = v * (to * to - fromExpo) + fromExpo;
+        return expo < 0 ? 0 : Math.sqrt(expo);
+      };
+    bindings: [mixLinearColor]
+  - match: "const colorTypes = [hex, rgba, hsla];"
+    bindings: [colorTypes]
+  - match: "const getColorType = (e) => colorTypes.find((t) => t.test(e));"
+    bindings: [getColorType]
+  - match: |
+      function asRGBA(color) {
+        const type = getColorType(color);
+        if (!type) return false;
+        let model = type.parse(color);
+        return (type === hsla && (model = hslaToRgba(model)), model);
+      }
+    bindings: [asRGBA]
+  - match: |
+      const mixColor = (from, to) => {
+        STMT_LIST;
+        return (i) => ((blended.red = EXPR), SEQ_EXPRS);
+      };
+    bindings: [mixColor]

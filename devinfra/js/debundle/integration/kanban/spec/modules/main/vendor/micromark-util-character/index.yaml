@@ -1,0 +1,77 @@
+imports: []
+source_matches:
+  - match: "const asciiAlpha = regexCheck(/[A-Za-z]/);"
+    bindings: [asciiAlpha]
+  - match: 'const asciiAlphanumeric = regexCheck(/[\dA-Za-z]/);'
+    bindings: [asciiAlphanumeric]
+  - match: |
+      const asciiAtext = regexCheck(/[#-'*+\--9=?A-Z^-~]/);
+    bindings: [asciiAtext]
+  - match: 'const asciiDigit = regexCheck(/\d/);'
+    bindings: [asciiDigit]
+  - match: 'const asciiHexDigit = regexCheck(/[\dA-Fa-f]/);'
+    bindings: [asciiHexDigit]
+  - match: "const asciiPunctuation = regexCheck(/[!-/:-@[-`{-~]/);"
+    bindings: [asciiPunctuation]
+  - match: 'const unicodePunctuation = regexCheck(new RegExp("\\p{P}|\\p{S}", "u"));'
+    bindings: [unicodePunctuation]
+  - match: 'const unicodeWhitespace = regexCheck(/\s/);'
+    bindings: [unicodeWhitespace]
+  - match: |
+      function regexCheck(regex) {
+        return check;
+        function check(code) {
+          return code !== null && code > -1 && regex.test(String.fromCharCode(code));
+        }
+      }
+    bindings: [regexCheck]
+  - match: |
+      function factorySpace(effects, ok, type, max) {
+        const limit = max ? EXPR : Number.POSITIVE_INFINITY;
+        STMT_LIST;
+        function start(code) {
+          return markdownSpace(code) ? EXPR : EXPR;
+        }
+        STMT_LIST;
+      }
+    bindings: [markdownSpace]
+  - match: |
+      function initializeContent(effects) {
+        STMT_LIST;
+        function paragraphInitial(code) {
+          return AST_CONTAINS_STRING("paragraph");
+        }
+        STMT_LIST;
+        function data(code) {
+          STMT_LIST;
+          return markdownLineEnding(code) ? EXPR : EXPR;
+        }
+      }
+    bindings: [markdownLineEnding]
+  - match: |
+      function tokenizeAutolink(effects, ok, nok) {
+        STMT_LIST;
+        function start(code) {
+          return AST_CONTAINS_STRING("autolinkMarker");
+        }
+        STMT_LIST;
+        function urlInside(code) {
+          return EXPR ? EXPR : EXPR || asciiControl(code) ? EXPR : EXPR;
+        }
+        STMT_LIST;
+      }
+    bindings: [asciiControl]
+  - match: |
+      function previousWww(code) {
+        return (
+          code === null ||
+          code === 40 ||
+          code === 42 ||
+          code === 95 ||
+          code === 91 ||
+          code === 93 ||
+          code === 126 ||
+          markdownLineEndingOrSpace(code)
+        );
+      }
+    bindings: [markdownLineEndingOrSpace]

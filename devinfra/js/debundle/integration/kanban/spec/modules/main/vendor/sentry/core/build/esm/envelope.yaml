@@ -1,0 +1,25 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/dsn }
+  - { module: vendor/sentry/core/build/esm/utils/envelope }
+source_matches:
+  - match: |
+      function _enhanceEventWithSdkInfo(event, newSdkInfo) {
+        STMT_LIST;
+        const eventSdkInfo = event.sdk || EXPR;
+        STMT_LIST;
+      }
+    bindings: [_enhanceEventWithSdkInfo]
+  - match: |
+      function createSessionEnvelope(session, dsn, metadata, tunnel) {
+        const DECLARATORS = null,
+          envelopeItem = AST_CONTAINS_STRING("sessions");
+        STMT_LIST;
+      }
+    bindings: [createSessionEnvelope]
+  - match: |
+      function createEventEnvelope(event, dsn, metadata, tunnel) {
+        const DECLARATORS = null,
+          eventType = AST_CONTAINS_STRING("replay_event");
+        STMT_LIST;
+      }
+    bindings: [createEventEnvelope]

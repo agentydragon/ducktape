@@ -1,0 +1,64 @@
+imports:
+  - { module: vendor/micromark-util-normalize-identifier/index }
+  - { module: vendor/micromark-util-character/index }
+  - { module: vendor/micromark-factory-space/index }
+  - { module: vendor/micromark-core-commonmark/lib/blank-line }
+source_matches:
+  - match: "const indent = { tokenize: tokenizeIndent$syntax, partial: true };"
+    bindings: [indent]
+  - match: |
+      function gfmFootnote() {
+        return AST_CONTAINS_STRING("gfmPotentialFootnoteCall");
+      }
+    bindings: [gfmFootnote]
+  - match: |
+      function tokenizePotentialGfmFootnoteCall(effects, ok, nok) {
+        STMT_LIST;
+        function start(code) {
+          STMT_LIST;
+          return AST_CONTAINS_STRING("gfmFootnoteCallLabelMarker");
+        }
+      }
+    bindings: [tokenizePotentialGfmFootnoteCall]
+  - match: |
+      function resolveToPotentialGfmFootnoteCall(events, context) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("gfmFootnoteCallLabelMarker");
+        STMT_LIST;
+      }
+    bindings: [resolveToPotentialGfmFootnoteCall]
+  - match: |
+      function tokenizeGfmFootnoteCall(effects, ok, nok) {
+        STMT_LIST;
+        function callStart(code) {
+          return AST_CONTAINS_STRING("gfmFootnoteCallMarker");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeGfmFootnoteCall]
+  - match: |
+      function tokenizeDefinitionStart(effects, ok, nok) {
+        STMT_LIST;
+        function start(code) {
+          return AST_CONTAINS_STRING("gfmFootnoteDefinitionLabel");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeDefinitionStart]
+  - match: |
+      function tokenizeDefinitionContinuation(effects, ok, nok) {
+        return effects.check(blankLine, ok, effects.attempt(indent, ok, nok));
+      }
+    bindings: [tokenizeDefinitionContinuation]
+  - match: |
+      function gfmFootnoteDefinitionEnd(effects) {
+        effects.exit("gfmFootnoteDefinition");
+      }
+    bindings: [gfmFootnoteDefinitionEnd]
+  - match: |
+      function tokenizeIndent$syntax(effects, ok, nok) {
+        STMT_LIST;
+        return factorySpace(ARGS, "gfmFootnoteDefinitionIndent", ARGS);
+        STMT_LIST;
+      }
+    bindings: [tokenizeIndent$syntax]

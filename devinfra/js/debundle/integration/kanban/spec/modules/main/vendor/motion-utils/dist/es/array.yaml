@@ -1,0 +1,13 @@
+imports: []
+source_matches:
+  - match: |
+      function addUniqueItem(arr, item) {
+        arr.indexOf(item) === -1 && arr.push(item);
+      }
+    bindings: [addUniqueItem]
+  - match: |
+      function removeItem(arr, item) {
+        const index = arr.indexOf(item);
+        index > -1 && arr.splice(index, 1);
+      }
+    bindings: [removeItem]

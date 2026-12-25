@@ -1,0 +1,14 @@
+imports:
+  - { module: vendor/micromark-util-character/index }
+source_matches:
+  - match: 'const autolink = { name: "autolink", tokenize: tokenizeAutolink };'
+    bindings: [autolink]
+  - match: |
+      function tokenizeAutolink(effects, ok, nok) {
+        STMT_LIST;
+        function start(code) {
+          return AST_CONTAINS_STRING("autolinkMarker");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeAutolink]

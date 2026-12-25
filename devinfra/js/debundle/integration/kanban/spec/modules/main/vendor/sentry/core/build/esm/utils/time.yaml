@@ -1,0 +1,23 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/worldwide }
+  - { module: vendor/sentry/core/build/esm/utils/randomsafecontext }
+source_matches:
+  - match: |
+      function dateTimestampInSeconds() {
+        return safeDateNow() / ONE_SECOND_IN_MS;
+      }
+    bindings: [dateTimestampInSeconds, ONE_SECOND_IN_MS]
+  - match: |
+      function createUnixTimestampInSecondsFunc() {
+        STMT_LIST;
+        const timeOrigin = performance_.timeOrigin;
+        STMT_LIST;
+      }
+    bindings: [createUnixTimestampInSecondsFunc]
+  - match: |
+      function timestampInSeconds() {
+        return (
+          _cachedTimestampInSeconds ?? (_cachedTimestampInSeconds = createUnixTimestampInSecondsFunc())
+        )();
+      }
+    bindings: [timestampInSeconds, _cachedTimestampInSeconds]

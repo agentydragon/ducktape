@@ -1,0 +1,30 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/sentry/core/build/esm/utils/is }
+  - { module: vendor/sentry/core/build/esm/currentscopes }
+  - { module: vendor/sentry/core/build/esm/exports }
+source_matches:
+  - match: |
+      function isAtLeastReact17(reactVersion) {
+        const reactMajor = reactVersion.match(/^([^.]+)/);
+        return reactMajor !== null && parseInt(reactMajor[0]) >= 17;
+      }
+    bindings: [isAtLeastReact17]
+  - match: |
+      function setCause(error, cause) {
+        STMT_LIST;
+        function recurse(error_, cause_) {
+          if (EXPR) {
+            STMT_LIST;
+            error_.cause = cause_;
+          }
+        }
+        STMT_LIST;
+      }
+    bindings: [setCause]
+  - match: |
+      function captureReactException(error, ANYTHING, hint) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("react");
+      }
+    bindings: [captureReactException]

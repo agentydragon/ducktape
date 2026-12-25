@@ -1,0 +1,18 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/easing/ease }
+  - { module: vendor/motion-utils/dist/es/easing/utils/is-easing-array }
+  - { module: vendor/motion-utils/dist/es/easing/utils/map }
+  - { module: vendor/motion-dom/dist/es/utils/interpolate }
+  - { module: vendor/motion-dom/dist/es/animation/keyframes/offsets/default }
+  - { module: vendor/motion-dom/dist/es/animation/keyframes/offsets/time }
+source_matches:
+  - match: |
+      function defaultEasing(values, easing) {
+        return values.map(() => easing || easeInOut).splice(0, values.length - 1);
+      }
+    bindings: [defaultEasing]
+  - match: |
+      function keyframes({ ANYTHING, ease = "easeInOut" }) {
+        STMT_LIST;
+      }
+    bindings: [keyframes]

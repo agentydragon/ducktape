@@ -1,0 +1,19 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/easing/back }
+  - { module: vendor/motion-utils/dist/es/easing/anticipate }
+  - { module: vendor/motion-utils/dist/es/easing/circ }
+source_matches:
+  - match: "const unsupportedEasingFunctions = { anticipate, backInOut, circInOut };"
+    bindings: [unsupportedEasingFunctions]
+  - match: |
+      function isUnsupportedEase(key) {
+        return key in unsupportedEasingFunctions;
+      }
+    bindings: [isUnsupportedEase]
+  - match: |
+      function replaceStringEasing(transition) {
+        typeof transition.ease == "string" &&
+          isUnsupportedEase(transition.ease) &&
+          (transition.ease = unsupportedEasingFunctions[transition.ease]);
+      }
+    bindings: [replaceStringEasing]

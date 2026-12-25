@@ -1,0 +1,14 @@
+imports:
+  - { module: vendor/micromark-util-character/index }
+source_matches:
+  - match: 'const characterEscape = { name: "characterEscape", tokenize: tokenizeCharacterEscape };'
+    bindings: [characterEscape]
+  - match: |
+      function tokenizeCharacterEscape(effects, ok, nok) {
+        STMT_LIST;
+        function start(code) {
+          return AST_CONTAINS_STRING("escapeMarker");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeCharacterEscape]

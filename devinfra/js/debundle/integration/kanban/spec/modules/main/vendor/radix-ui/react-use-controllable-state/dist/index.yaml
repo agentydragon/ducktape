@@ -1,0 +1,30 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/radix-ui/react-use-layout-effect/dist/index }
+source_matches:
+  - match: |
+      var useInsertionEffect =
+        ReactNamespace[" useInsertionEffect ".trim().toString()] || useLayoutEffect2;
+    bindings: [useInsertionEffect]
+  - match: |
+      function useControllableState(ANYTHING) {
+        STMT_LIST;
+        {
+          STMT_LIST;
+          AST_CONTAINS_STRING("controlled");
+        }
+        const setValue = reactExports.useCallback((f) => {
+          STMT_LIST;
+          if (isControlled) {
+            const value2 = isFunction$reactUseControllableState(f) ? EXPR : f;
+            STMT_LIST;
+          } else STMT;
+        }, ARGS);
+        STMT_LIST;
+      }
+    bindings: [useControllableState, isFunction$reactUseControllableState]
+  - match: |
+      function useUncontrolledState({ defaultProp, ANYTHING }) {
+        STMT_LIST;
+      }
+    bindings: [useUncontrolledState]

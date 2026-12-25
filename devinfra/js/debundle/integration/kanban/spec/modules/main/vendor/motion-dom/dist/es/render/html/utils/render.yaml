@@ -1,0 +1,7 @@
+imports: []
+source_matches:
+  - match: |
+      function renderHTML(element, { ANYTHING, vars }, styleProp, projection) {
+        STMT_LIST;
+      }
+    bindings: [renderHTML]

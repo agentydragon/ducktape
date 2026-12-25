@@ -1,0 +1,39 @@
+imports:
+  - { module: vendor/vfile-message/lib/index }
+  - { module: vendor/vfile/lib/minpath.browser }
+  - { module: vendor/vfile/lib/minproc.browser }
+  - { module: vendor/vfile/lib/minurl.shared }
+  - { module: vendor/vfile/lib/minurl.browser }
+source_matches:
+  - match: 'const order = ["history", "path", "basename", "stem", "extname", "dirname"];'
+    bindings: [order]
+  - match: |
+      class VFile {
+        constructor(value) {
+          STMT_LIST;
+          (value ? (EXPR ? EXPR : EXPR || isUint8Array(value) ? EXPR : EXPR) : EXPR, SEQ_EXPRS);
+          STMT_LIST;
+        }
+        ANYTHING;
+        get stem() {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [VFile, isUint8Array]
+  - match: |
+      function assertPart(part, name) {
+        if (part && part.includes(minpath.sep))
+          throw new Error("`" + name + "` cannot be a path: did not expect `" + minpath.sep + "`");
+      }
+    bindings: [assertPart]
+  - match: |
+      function assertNonEmpty(part, name) {
+        if (!part) throw new Error("`" + name + "` cannot be empty");
+      }
+    bindings: [assertNonEmpty]
+  - match: |
+      function assertPath$vfile(path, name) {
+        if (!path) throw new Error("Setting `" + name + "` requires `path` to be set too");
+      }
+    bindings: [assertPath$vfile]

@@ -1,0 +1,27 @@
+imports:
+  - { module: vendor/mdast-util-to-hast/lib/handlers/blockquote }
+  - { module: vendor/mdast-util-to-hast/lib/handlers/break }
+  - { module: vendor/mdast-util-to-hast/lib/handlers/code }
+  - { module: vendor/mdast-util-to-hast/lib/handlers/delete }
+  - { module: vendor/mdast-util-to-hast/lib/handlers/emphasis }
+  - { module: vendor/mdast-util-to-hast/lib/handlers/footnote-reference }
+  - { module: vendor/mdast-util-to-hast/lib/handlers/heading }
+  - { module: vendor/mdast-util-to-hast/lib/handlers/html }
+  - { module: vendor/mdast-util-to-hast/lib/handlers/image-reference }
+  - { module: vendor/mdast-util-to-hast/lib/handlers/image }
+  - { module: vendor/mdast-util-to-hast/lib/handlers/inline-code }
+  - { module: vendor/mdast-util-to-hast/lib/handlers/link-reference }
+  - { module: vendor/mdast-util-to-hast/lib/handlers/link }
+  - { module: vendor/mdast-util-to-hast/lib/handlers/list-item }
+  - { module: vendor/mdast-util-to-hast/lib/handlers/list }
+  - { module: vendor/mdast-util-to-hast/lib/handlers/paragraph }
+  - { module: vendor/mdast-util-to-hast/lib/handlers/root }
+  - { module: vendor/mdast-util-to-hast/lib/handlers/strong }
+  - { module: vendor/mdast-util-to-hast/lib/handlers/table }
+  - { module: vendor/mdast-util-to-hast/lib/handlers/table-row }
+  - { module: vendor/mdast-util-to-hast/lib/handlers/table-cell }
+  - { module: vendor/mdast-util-to-hast/lib/handlers/text }
+  - { module: vendor/mdast-util-to-hast/lib/handlers/thematic-break }
+source_matches:
+  - match: "const handlers = { ANYTHING, toml: ignore, ANYTHING };"
+    bindings: [handlers, ignore]

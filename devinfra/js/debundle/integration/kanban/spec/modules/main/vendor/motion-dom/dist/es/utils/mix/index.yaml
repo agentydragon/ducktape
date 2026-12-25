@@ -1,0 +1,11 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/utils/mix/number }
+  - { module: vendor/motion-dom/dist/es/utils/mix/complex }
+source_matches:
+  - match: |
+      function mix(from, to, p) {
+        return typeof from == "number" && typeof to == "number" && typeof p == "number"
+          ? mixNumber(from, to, p)
+          : getMixer(from)(from, to);
+      }
+    bindings: [mix]
