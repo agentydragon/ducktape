@@ -241,11 +241,11 @@
       "sha256": "4YgyqUO81eHHF4BnVBUhbfFM2y33uvKTL7XZ3H1UfUg="
     },
     "dashboard-desktop": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdashboard-desktop%2Fsha256-a8ccfa897053/dashboard_desktop-0.1.0-py3-none-any.whl",
-      "sha256": "jPWht0EW5GocP1ac2miC+kZSC7A0Yvii2LYW5+8Ur+g="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdashboard-desktop%2Fsha256-84129c5a2466/dashboard_desktop-0.1.0-py3-none-any.whl",
+      "sha256": "0LMolYSSn7VuwowAjJAMM4VNxZMyXiiVtz2wm5YZlRk="
     },
     "dashboard-extension": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdashboard-desktop%2Fsha256-a8ccfa897053/dashboard.zip",
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdashboard-desktop%2Fsha256-84129c5a2466/dashboard.zip",
       "sha256": "X8pL+P9pdbcWe2inntvLPTVlB66/DvR1WYjCeuRrkYE="
     }
   }
