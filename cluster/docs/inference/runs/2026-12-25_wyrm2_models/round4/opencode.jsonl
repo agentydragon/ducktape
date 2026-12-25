@@ -1,0 +1,5 @@
+{"case": "code", "tools": ["read"], "usage": [{"input": 12413, "output": 25, "reasoning": 45, "cache": {"read": 0, "write": 0}}, {"input": 48, "output": 56, "reasoning": 197, "cache": {"read": 12482, "write": 0}}], "answer": "return sum(amount if kind == \"credit\" else -amount for kind, amount in entries if kind in (\"credit\", \"debit\"))"}
+{"case": "long520000", "tools": [], "usage": [{"input": 520545, "output": 17, "reasoning": 58, "cache": {"read": 0, "write": 0}}], "answer": "Slate-361 Mint-707 Rust-492"}
+{"case": "follow520000", "tools": [], "usage": [{"input": 27, "output": 7, "reasoning": 32, "cache": {"read": 520619, "write": 0}}], "answer": "Mint-707"}
+{"case": "long990001", "tools": [], "usage": [{"input": 990546, "output": 17, "reasoning": 102, "cache": {"read": 0, "write": 0}}], "answer": "Slate-361 Mint-707 Rust-492"}
+{"case": "follow990001", "tools": [], "usage": [{"input": 27, "output": 7, "reasoning": 25, "cache": {"read": 990664, "write": 0}}], "answer": "Mint-707"}

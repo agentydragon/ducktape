@@ -5,6 +5,27 @@ See also the [updated model and runtime survey](survey.md).
 This is the fourth window on December 25. [Earlier measurements](../README.md)
 cover the model picker, single histories and stock Qwen4. Times are UTC.
 
+## Decision
+
+Keep the three Basalt routes. No deployment change in this run.
+
+- Use **abliterated Qwen4** for several long agent threads. Four
+  million-token histories stayed warm. [Start returning agents
+  first](#start-returning-agents-first) when scheduling a replacement.
+- **Muse** remains the first coding choice for short prompts. For
+  [repeated cold 1M reads](#a-faster-million-token-read), patched vLLM
+  cut time to first delta from 666 to 340 seconds. It took 223 seconds
+  to start with a fresh compiler cache.
+- **Nano** is a middle ground for long inputs. It resumed two 1M
+  sessions with host memory. At 512K, two had lower latency than three.
+- [OpenCode](#opencode-on-the-restored-router) can compact a large paste
+  before it reaches the server. We verified a 990K-token turn with
+  automatic compaction disabled in the test profile.
+
+These are operating points on one host. For quality see the
+[published coding results](../candidates.md#evidence-for-the-daily-models).
+[Normal serving resumed](#restoration-and-storage) after 51 minutes.
+
 ## Plan and decision criteria
 
 - Test the client path with synthetic data. Check tool execution and reuse
@@ -236,4 +257,71 @@ response while prefill is in progress.
 At 512K all twelve warm requests kept more than 99.98% of their prompts.
 One returning session lost its prefix despite at least [8,969 MiB
 free on each card](qhalf/memory.csv). Shortening the prompts alone did
-not eliminate the miss. The next check reverses arrival order at 4 × 1M.
+not eliminate the miss. We then reversed arrival order at 4 × 1M.
+
+### Start returning agents first
+
+[Reversing the order](qwarm/warm.jsonl) at 4 × 1M retained **all three**
+returning prompts. First deltas took 698–726 ms and the 256-token turns
+finished within 3.3 s. The new prompt took 25.0 s to first delta and
+returned the correct label. The three preceding steady bursts delivered
+635 / 446 / 480 tok/s. To repeat, use the four-history command and
+in the mixed phase submit the warm burst to the executor, sleep one
+second, then make the cold request in the foreground and join the burst.
+
+If a scheduler knows both are pending, start warm turns before admitting
+the large new read. This single reversal tests a planned handoff. It cannot
+protect requests that arrive after prefill starts. No scheduler changed.
+
+## OpenCode on the restored router
+
+OpenCode 2.5.0 standalone used the evaluated Wyrm2 provider configuration
+with isolated state, through LiteLLM and the abliterated Qwen4 high route.
+A synthetic coding session read a Python ledger using its file tool and
+gave a correct expression for credits, debits and unknown kinds. It added
+an explanation despite the request for just the statement. See
+[tool, answers and usage](opencode.jsonl).
+
+For a new conversation, paste a synthetic log via stdin, with three labels
+at 5%, 50% and 95%. Ask for all three, then the middle one in the same
+session. Counts below come from OpenCode step-finish events.
+
+| Auto compaction   |   Words | Result                                                                               | Cached on follow-up |
+| ----------------- | ------: | ------------------------------------------------------------------------------------ | ------------------: |
+| Default           | 990,000 | Compacted before first answer. Stopped after the agent searched for the missing log. |                   — |
+| Default           | 520,000 | Exact at 520,545 input tokens                                                        |             520,619 |
+| Off for this test | 990,001 | Exact at 990,546 input tokens                                                        |             990,664 |
+
+The initial CLI run recorded an automatic compaction before the assistant
+turn. Despite the no-tools prompt it listed the fixture directory, read
+the ledger and searched the surrounding experiment directory. The two
+successful retrieval tests explicitly denied tools. Both follow-ups were
+exact and each added 27 uncached input tokens.
+
+OpenCode [estimates new text](https://github.com/anomalyco/opencode/blob/v2.5.0/packages/core/src/util/token.ts)
+at four characters per token. The first log was 6,435,850 characters,
+about 1.61M estimated tokens. The [default compaction calculation](https://github.com/anomalyco/opencode/blob/v2.5.0/packages/core/src/session/compaction.ts#L1221-L1248)
+reserves 15% of this 1,048,576-token window, leaving 891,290. This
+explains the early summary. The estimate depends on the text and prior
+measured usage. Keep compaction on for routine sessions. A large one-shot
+paste can behave differently from a thread that grows over many turns.
+
+## Restoration and storage
+
+- At 18:14:46 UTC Basalt was ready again. Its deployment spec matched
+  the saved one, the pause annotation was absent and Flux was ready.
+  Cancelled the recovery timer after verification. No trial containers remain.
+- Agentplane staging had both sampler replicas available. The live sampler
+  settings and authenticated LiteLLM catalog matched the three evaluated
+  OpenCode routes. The [live Agentplane suite](../../../../../../agentplane/system_tests/README.md)
+  needs an operator token unavailable here. No end-to-end Agentplane thread
+  was exercised.
+- At 18:19 UTC a [Muse tool round trip](proxy-tools.jsonl) through public
+  LiteLLM passed after the Qwen4 client checks. Muse was loaded again.
+  GPU 0 had 30,842 MiB free and GPU 1 had 12,188 MiB free.
+- Both trial downloads ran from NVMe. After verifying all 44 files at
+  destination we parked them under `/mnt/tankshare/llm-models/` in
+  `wyrm-dec25-muse-exl3` and `wyrm-dec25-muse-nvfp4`. The adjacent
+  `.sha256` manifests cover targets and assistants. Copy back to SSD
+  before a repeat. The games SSD returned to 116 GiB free and root to
+  67 GiB after removal of the temporary images and their build layers.
