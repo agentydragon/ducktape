@@ -102,15 +102,19 @@ def _exercise_provider(client: httpx.Client, context: BrowserContext, desktop: P
     page.wait_for_url(origin + "/app")
     _state(client, "ready")
     assert client.post(_EVALUATE, headers=_HEADERS, json=_CALL).json() == {"id": "alice"}
-    # The compiled example handles the synthetic read site. Only the page
-    # supplies its cookie and client header, even when the caller supplies others.
+    # The page supplies the cookie and client header. The proxy forwards arbitrary bytes.
     response = client.get(_ITEMS, headers={**_READ, "X-Client": "untrusted"})
     assert response.status_code == 200
-    assert response.json() == [{"name": "fixture"}]
+    assert response.content == b"\x00\xff\x01"
+    assert response.headers["Content-Type"] == "application/octet-stream"
     assert response.headers["Cache-Control"] == "no-store"
-    denied = client.get("/proxy/example/me", headers=_READ)
-    assert denied.status_code == 403
-    assert denied.json() == {"error": "upstream_error"}
+    assert "X-Private" not in response.headers
+    assert client.get("/proxy/example/me", headers=_READ).status_code == 403
+    failure = client.get(_ITEMS + "/missing", headers=_READ)
+    assert failure.status_code == 404
+    assert failure.content == b"not found"
+    assert failure.headers["Content-Type"] == "text/plain; charset=us-ascii"
+    assert client.get(_ITEMS + "/redirect", headers=_READ).status_code == 502
     assert _value(client, "connection_ready", connection="example") == 1
     page.evaluate("client.verificationRequired=true; client.dispatchEvent(new Event('sessionchange'))")
     _state(client, "challenge_required")
@@ -173,17 +177,28 @@ class Site(BaseHTTPRequestHandler):
     logged_in = Event()
 
     def do_GET(self) -> None:
-        if self.path.startswith("/items"):
+        if self.path == "/items/redirect":
+            self.send_response(302)
+            self.send_header("Location", "/me")
+            self.end_headers()
+            return
+        if self.path == "/items/missing":
+            self.send_response(404)
+            self.send_header("Content-Type", "text/plain; charset=us-ascii")
+            self.end_headers()
+            self.wfile.write(b"not found")
+            return
+        if self.path == "/items":
             ok = (
-                self.path == "/items"
-                and self.headers.get("Cookie") == "session=alice"
+                self.headers.get("Cookie") == "session=alice"
                 and self.headers.get("X-Client") == "fixture"
                 and not self.headers.get("Authorization")
             )
             self.send_response(200 if ok else 403)
-            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("X-Private", "hidden")
             self.end_headers()
-            self.wfile.write(b'[{"name":"fixture"}]' if ok else b'{"detail":"sensitive"}')
+            self.wfile.write(b"\x00\xff\x01")
             return
         if self.path == "/me":
             ok = self.headers.get("Cookie") == "session=alice" and self.headers.get("X-Client") == "fixture"
@@ -287,6 +302,7 @@ def test_persistent_profiles(tmp_path: Path) -> None:
         .with_volume_mapping(_config(tmp_path, site.server_port), "/config", mode="ro")
         .with_env("ATTENDANT_OWNER_TOKEN", _TOKEN)
         .with_env("ATTENDANT_READ_TOKEN", _READ_TOKEN)
+        .with_env("ATTENDANT_READ_PATHS", '{"example":["/items","/items/missing","/items/redirect"]}')
         .with_exposed_ports(8080) as container,
         sync_playwright() as playwright,
     ):

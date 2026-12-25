@@ -115,26 +115,26 @@ result directly. Requests are limited to 1 MiB and results to 4 MiB. HTTP 409
 means the function was refused before dispatch. A timeout, lost connection or
 HTTP 502 can mean the operation already took effect. Attendant never replays it.
 
-## Delegate provider reads
+## Delegate reads through the managed page
 
 Set a distinct `ATTENDANT_READ_TOKEN` with the same length rules to enable
-`GET /proxy/{name}/{path}` on the private service. By default this endpoint is
-disabled. Exclude `/proxy` from the public gateway.
+`GET /proxy/{name}/{path}` on the private service. Keep `/proxy` off the public
+gateway. By default the endpoint is disabled and no paths are allowed.
 
-Attendant passes a credentialed GET Request to the installation's optional
-`read` method. For example, the [sample provider](example.ts) allows only
-`/items`. A call to `/proxy/shop/items` asks the shop installation to read
-`/items` on its configured API origin. The caller can supply only simple path
-segments. No query, caller headers or body pass through. The request disables
-redirects and caching and carries the per-call cancellation signal.
+Set `ATTENDANT_READ_PATHS` to a JSON object mapping connection names to lists
+of Python regular expressions. For example, `{"shop":["/items","/items/[0-9]+"]}`
+allows `GET /proxy/shop/items` and `GET /proxy/shop/items/12`. Each pattern must
+match the whole decoded path including the initial slash. Only simple unescaped
+path segments are accepted. Queries, dot segments and redirects are rejected.
+Every read-token holder can access every configured path.
 
-The provider must check the path before sending the request and return 403
-for any path it declines. An installation without `read` denies all reads.
-**Every read-token holder can read every path approved by any installation.**
-The provider must ensure successful responses contain only shareable JSON.
-Attendant relays HTTP 200 bodies verbatim and strips upstream error bodies.
-Reads queue behind other reads on the same profile and obey the usual
-pause, manual login and readiness checks.
+The managed page uses the installation's usual fetch with the request path
+resolved from the root of the configured API origin. Caller headers and
+bodies stay out of the browser. Attendant returns the status, Content-Type
+and bytes from the browser response, including error bodies. The 4 MiB
+evaluation result limit includes base64 encoding for transport. Reads
+queue behind other reads on the same profile and obey the usual pause,
+manual login and readiness checks.
 
 ## Attach a debugger
 

@@ -9,14 +9,6 @@
   let stream;
   let latest;
 
-  function requestFor(path, init, call) {
-    const target = new URL(path, apiBase);
-    if (target.origin !== new URL(apiBase).origin) throw new Error("Unexpected API origin");
-    const requestSignal = init.signal ? AbortSignal.any([init.signal, call]) : call;
-    requestSignal.throwIfAborted();
-    return new Request(target, { ...init, credentials: "include", signal: requestSignal });
-  }
-
   async function setup() {
     const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
     try {
@@ -47,12 +39,13 @@
       void stream?.return?.();
     },
     read(input) {
-      return this.run(async ({ signal }, path) => {
-        if (!provider.read) return { status: 403 };
-        const request = requestFor(path, { redirect: "error", cache: "no-store" }, signal);
-        const response = await provider.read(request);
-        if (!response.ok) return { status: response.status };
-        return { status: response.status, body: await response.text() };
+      return this.run(async (attendant, path) => {
+        const response = await attendant.fetch(path, { redirect: "error", cache: "no-store" });
+        return {
+          status: response.status,
+          content_type: response.headers.get("content-type"),
+          body: new Uint8Array(await response.arrayBuffer()).toBase64(),
+        };
       }, input);
     },
     async run(fn, { args, account, timeout, limit }) {
@@ -64,7 +57,11 @@
       const attendant = {
         signal: call,
         fetch(path, init = {}) {
-          const request = requestFor(path, init, call);
+          const target = new URL(path, apiBase);
+          if (target.origin !== new URL(apiBase).origin) throw new Error("Unexpected API origin");
+          const requestSignal = init.signal ? AbortSignal.any([init.signal, call]) : call;
+          requestSignal.throwIfAborted();
+          const request = new Request(target, { ...init, credentials: "include", signal: requestSignal });
           return provider.fetch ? provider.fetch(request) : window.fetch(request);
         },
       };
