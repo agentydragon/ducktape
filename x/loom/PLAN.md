@@ -16,8 +16,9 @@ pipeline proposals do not gate Augur's current experiments or override its
 - `x/loom/wayback/proxy/` and `x/loom/wayback/cache/` provide dated web access
   for agent evals. Operational follow-ups live in `gym/TODO.md` and
   `wayback/cache/PLAN.md`.
-- `x/loom/plans/market_harvest.md` is the source survey and pipeline design for
-  the market-resolved task family.
+- The market-task harvest remains planned; active work is tracked in
+  `plans/market_harvest.md`, with dated source evidence and the proposed
+  task/dossier contract in `docs/market_harvest.md`.
 - The WorldSet-producing pipeline is still plan-stage. No durable `WorldSet`,
   `MarketConstraint`, `BaseMeasure`, or `EventGrammar` implementation exists in
   `x/loom/` yet.
@@ -60,9 +61,11 @@ pipeline proposals do not gate Augur's current experiments or override its
 These retain the earlier design, not a fresh dispatch or an Augur priority order.
 Current gym/Wayback operations remain with the local trackers linked below.
 
-1. **Market task harvesting.** Turn `plans/market_harvest.md` into the
-   market-resolved gym family: Manifold backfill, Polymarket post-CLOB history,
-   Kalshi forward capture, platform quality filters, and crowd baselines.
+1. **Market task harvesting.** Complete the active work in
+   `plans/market_harvest.md`: Manifold backfill, Polymarket post-CLOB history,
+   Kalshi historical coverage and capture, platform quality filters, and crowd
+   baselines. Source observations and leakage constraints are in
+   `docs/market_harvest.md`.
 2. **Event/task schema split.** Separate durable events from forecast tasks.
    One event should support many `as_of` tasks and many marginal/joint queries;
    bundle tasks are the current approximation.
@@ -105,6 +108,8 @@ Current gym/Wayback operations remain with the local trackers linked below.
 - `wayback/cache/README.md`: cache service contract and parked status;
   `wayback/cache/PLAN.md`: open follow-ups.
 - `docs/archive_org_apis.md`: Internet Archive API behavior notes.
-- `plans/market_harvest.md`: market source survey and harvest design.
+- `plans/market_harvest.md`: active market-task harvesting work.
+- `docs/market_harvest.md`: source survey, dated measurements and proposed
+  task/dossier contract.
 - `../../finance/augur/docs/calibration.md` and `../../finance/augur/docs/private_equity_model.md`:
   what matching market quotes and sparse company fits do and do not establish.
