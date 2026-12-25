@@ -27,7 +27,7 @@ import { useQueries } from "@tanstack/react-query";
 
 import { ActionRequestDetail } from "../actions/detail";
 import { ActionHistory } from "../actions/history";
-import { actionRequestQuery, ActionRequestsContext } from "../actions/requests";
+import { actionRequestQuery } from "../actions/requests";
 import { ActionsAttentionBar, PendingActionsQueue } from "../actions/sidebar";
 import "./dock.css";
 import {
@@ -70,16 +70,13 @@ const PANE_TOGGLES: readonly { pane: DockPane; label: string }[] = [
 /** What each open pane is called in its tab and in the phone pane picker. */
 function usePaneLabels(panes: readonly DockPane[]): ReadonlyMap<string, string> {
   const threads = useRequiredThreadsLive().snapshot?.threads;
-  const actions = useContext(ActionRequestsContext);
-  if (actions === null) throw new Error("The dock requires an ActionRequestsProvider.");
   // Shares the cache entries the Action detail panes fetch, so labels cost no extra requests.
   const requestTitles = useQueries(
     {
       queries: panes.flatMap((pane) => (pane.kind === "action" ? [actionRequestQuery(pane.requestId)] : [])),
       combine: (results) =>
         new Map(results.flatMap((result) => (result.data === undefined ? [] : [[result.data.id, result.data.title]]))),
-    },
-    actions.queryClient
+    }
   );
   return useMemo(() => {
     const labels = new Map<string, string>();
