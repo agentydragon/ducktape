@@ -853,6 +853,8 @@ registerRoutes(
     const identity = identityName ? identities.find((item) => item.identity?.name === identityName)?.identity : null;
     return rpcWatch([identity ? { identity: { name: identity.name, uid: identity.uid } } : {}], signal);
   }),
+  // A Wake on message change stays in flight, so a scene can show the mark beside the checkbox.
+  rpcRoute(EnvironmentService.method.setEnvironmentWakeOnSend, () => UNANSWERED),
   rpcRoute(EnvironmentService.method.setEnvironmentIdentity, (input) => {
     const sandbox = sandboxByUid(input.environmentUid);
     if (!sandbox) return fail(Code.NotFound, "environment not found");

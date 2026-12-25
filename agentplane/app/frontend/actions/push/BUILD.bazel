@@ -35,6 +35,7 @@ ts_library(
         "//agentplane/app/frontend/transport:watch_collection",
         "//agentplane/app/frontend/ui:change_failure",
         "//agentplane/app/frontend/ui:last_seen",
+        "//agentplane/app/frontend/ui:pending_mark",
         "//agentplane/app/frontend/ui:placeholder",
     ],
 )

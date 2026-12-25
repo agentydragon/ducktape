@@ -80,11 +80,12 @@ Follow react-query's mutation model and the records the services already watch; 
   itself with `meta: { label }`.
 - Read progress and failure with `useMutationProgress` (by that key, or `[<resource>, <item id>]` for every change to
   the item) and show them at the item's own control (`loading` on its Button or ActionIcon, the error beside it), on
-  every view of the item. Pass its `shownBy` as that control's `ref`: while one is on screen the topbar leaves the
-  change out, and once a change has run 1 s with none on screen, the topbar's spinner lists it by its label
-  (`transport/change_views.ts`). No component-level busy flags (`useState<string | null>` of the id in flight) or page-wide
-  error slots: they track one change at a time and lose the others. Example: `useActionDecision` in
-  `actions/requests.tsx`.
+  every view of the item. A control that cannot spin (a checkbox, a switch, a text field) gets a `PendingMark`
+  (`ui/pending_mark.tsx`) in its right section or beside it, which names the change and its age. Pass `shownBy` as that
+  control's `ref`: while one is on screen the topbar leaves the change out, and once a change has run 1 s with none on
+  screen, the topbar's spinner lists it by its label (`transport/change_views.ts`). No component-level busy flags
+  (`useState<string | null>` of the id in flight) or page-wide error slots: they track one change at a time and lose the
+  others. Example: `useActionDecision` in `actions/requests.tsx`.
 - Work that outlives its RPC (a Sandbox starting or suspending, a Session closing) shows the item's watched status from
   its record or operation record, not the request's pending state. Where the backend has no status to watch, add one to
   the owning service instead of tracking the work in the browser.

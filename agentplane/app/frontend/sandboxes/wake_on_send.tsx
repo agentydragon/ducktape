@@ -1,9 +1,10 @@
 import type { EnvironmentDescriptor } from "../../../controlplane/environments/v1/environment_service_pb";
-import { Checkbox } from "@mantine/core";
+import { Checkbox, Group } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useState } from "react";
 
 import { itemMutation, useMutationProgress } from "../transport/query";
+import { PendingMark } from "../ui/pending_mark";
 import { setEnvironmentWakeOnSend } from "./client";
 
 /**
@@ -34,17 +35,20 @@ export function WakeOnSendCheckbox({
   const { pending, error, shownBy } = useMutationProgress(change.mutationKey);
 
   return (
-    <Checkbox
-      ref={shownBy}
-      label={label}
-      aria-label={"Wake on message for " + sandbox.name}
-      checked={requested ?? stored}
-      disabled={disabled || pending}
-      error={error}
-      onChange={(event) => {
-        setRequested(event.currentTarget.checked);
-        mutate(event.currentTarget.checked);
-      }}
-    />
+    <Group gap={6} wrap="nowrap">
+      <Checkbox
+        ref={shownBy}
+        label={label}
+        aria-label={"Wake on message for " + sandbox.name}
+        checked={requested ?? stored}
+        disabled={disabled || pending}
+        error={error}
+        onChange={(event) => {
+          setRequested(event.currentTarget.checked);
+          mutate(event.currentTarget.checked);
+        }}
+      />
+      <PendingMark mutationKey={change.mutationKey} />
+    </Group>
   );
 }

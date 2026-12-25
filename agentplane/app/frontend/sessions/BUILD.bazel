@@ -865,6 +865,7 @@ ts_library(
         "//agentplane/app/frontend/transport:query",
         "//agentplane/app/frontend/ui:change_failure",
         "//agentplane/app/frontend/ui:inline_name",
+        "//agentplane/app/frontend/ui:pending_mark",
     ],
 )
 

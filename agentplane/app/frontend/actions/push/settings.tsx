@@ -15,6 +15,7 @@ import { itemMutation, useMutationProgress } from "../../transport/query";
 import { streamRegistry, useStreamStatus } from "../../transport/stream_status";
 import { ChangeFailure } from "../../ui/change_failure";
 import { LastSeen } from "../../ui/last_seen";
+import { PendingMark } from "../../ui/pending_mark";
 import { Placeholder } from "../../ui/placeholder";
 
 import { notificationPreviewsEnabled, setNotificationPreviewsEnabled } from "./preview_preference";
@@ -221,7 +222,12 @@ export function PushSettings(): JSX.Element {
         <Stack gap={4}>
           <Switch
             ref={previews.shownBy}
-            label="Show Gmail subjects and Tana node names in this browser’s notifications"
+            label={
+              <Group gap={6} wrap="nowrap" component="span">
+                Show Gmail subjects and Tana node names in this browser’s notifications
+                <PendingMark mutationKey={previewsChange.mutationKey} />
+              </Group>
+            }
             description="These details may be visible on the lock screen."
             checked={showPreviews ?? false}
             disabled={previews.pending || showPreviews === null}

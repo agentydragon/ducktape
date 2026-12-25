@@ -31,6 +31,7 @@ import { followConnect } from "../transport/connect";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { useStreamStatus } from "../transport/stream_status";
 import { LastSeen } from "../ui/last_seen";
+import { PendingMark } from "../ui/pending_mark";
 import { Placeholder } from "../ui/placeholder";
 
 type Grant = Connection["grants"][number];
@@ -113,8 +114,9 @@ function ConnectionRow({
     }
   }
 
+  const renameChange = itemMutation("connection", row.id, "rename", `Rename OAuth client ${row.displayName}`);
   const rename = useMutation({
-    ...itemMutation("connection", row.id, "rename", `Rename OAuth client ${row.displayName}`),
+    ...renameChange,
     mutationFn: (name: string) =>
       unlessChanged(() => renameConnection(row, name), "Latest state loaded; review it before renaming again."),
     onSuccess: answered,
@@ -174,6 +176,7 @@ function ConnectionRow({
             maxLength={200}
             disabled={busy}
             className="agentplane-connection-name"
+            mark={<PendingMark mutationKey={renameChange.mutationKey} />}
             onCommit={(name) => {
               // A Connection always has a name: a blank one leaves the stored name standing.
               if (name !== null) rename.mutate(name);

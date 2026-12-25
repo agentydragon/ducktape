@@ -5,6 +5,7 @@ import { type JSX, useEffect, useState } from "react";
 
 import { sandboxIdleSuspendAfterSeconds } from "./sandbox_status";
 import { itemMutation, useMutationProgress } from "../transport/query";
+import { PendingMark } from "../ui/pending_mark";
 import { setEnvironmentIdleSuspend } from "./client";
 
 const SECONDS_PER_MINUTE = 60;
@@ -72,6 +73,8 @@ export function IdleSuspendInput({
       min={1}
       allowNegative={false}
       hideControls
+      rightSection={<PendingMark mutationKey={change.mutationKey} />}
+      rightSectionPointerEvents="auto"
       // The input keeps its width; a failure below it may be wider.
       styles={{ wrapper: { width: "6rem" } }}
       value={draft}

@@ -18,7 +18,7 @@ declare module "@tanstack/react-query" {
   }
 }
 
-/** A change in flight as the topbar shows it. */
+/** A change in flight as the topbar and `PendingMark` (`ui/pending_mark.tsx`) show it. */
 export function changeOf(mutation: Mutation<unknown, Error, unknown, unknown>): ChangeInFlight & { key: MutationKey } {
   return {
     key: mutation.options.mutationKey ?? [],

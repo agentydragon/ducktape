@@ -119,6 +119,10 @@ holds and reports in its own row, so revoking several bindings at once keeps eac
 New sandbox and Create volume hold while sent, so a second click creates nothing more, and report
 a refusal beside the button. The form keeps what was entered.
 
+Wake on message, Suspend when idle, the notification previews switch and renaming a Thread or an OAuth client
+mark their change with a small spinner in or beside the control, since the control itself cannot spin. It shows
+from 200 ms and names the change and how long it has run on hover, tap or focus.
+
 A change still being sent after 1 s whose control is not on screen, say an archive started in the sidebar
 before it closed, spins the topbar's spinner, dimmed. Its tooltip lists each such change by operation and item,
 with how long it has run, after any stream that is not current. Connection trouble keeps the spinner's colour.
