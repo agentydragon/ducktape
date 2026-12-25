@@ -31,6 +31,12 @@ Default to [level 7](STYLE.md#level-7-for-human-facing-material) when discussing
 - **CI:** no root `buildbuddy.yaml`. `.github/workflows/ci.yml` runs `bazel-ci` first, then `release` and `push-images` on pushes; other workflows trigger independently. Container images: <cluster/docs/container-images.md>.
 - **RBE image repins are costly** (the digest is in every action's cache key and the Firecracker snapshot key). A needed edit to <devinfra/buildbuddy/images/rbe/Dockerfile> is fine — never keep a falsehood to dodge one — but don't widen `rbe-container-image.yml`'s trigger or add anything Bazel could supply. Dev/agent tooling goes in <devinfra/buildbuddy/images/runner/image.nix>.
 
+### Wyrm2 inference experiments
+
+- When the user approves an experiment window with normal Ducktape inference serving paused, that approval includes moving **unused model weights** between SSD and HDD to make room. No separate confirmation is needed for those moves. This standing permission does not itself authorize a serving pause.
+- If inference reads weights or other model data from disk during generation or prefill, stage that data on SSD before testing. Check the backing storage against the [VM disk map](cluster/terraform/main/proxmox-vms.tf). The guest rotational flag is unreliable. Root and `/games` use NVMe. `/tmp` and `/var/cache/agentydragon` use HDD.
+- Check for active consumers, verify the destination copy before removing the source, and restore any paths needed by normal serving before bringing it back. Report what moved and suggest ways to free SSD space if useful.
+
 ## SOPS
 
 `.sops.yaml` matches repo-relative paths: write the file in place, then `sops -e -i`. Run inside the repo direnv (`.envrc` derives `SOPS_AGE_KEY` from `~/.ssh/id_ed25519`). That key may encrypt to cluster recipients yet fail to decrypt existing Flux secrets — check before editing ciphertext; otherwise use ESO or an operator-held identity.
