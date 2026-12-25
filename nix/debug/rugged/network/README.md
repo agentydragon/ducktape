@@ -8,6 +8,67 @@ reversible experiment.
 The [mobile network capture script](rugged_mobile_net_diag.sh) writes its
 local captures under `rugged-mobile-net-diag/` beside the script.
 
+## Google Fi registration failures while roaming in Germany (2026-12-25)
+
+**Open.** Preserve the working US configuration. No modem settings changed.
+The initial APN used abroad is still unknown.
+
+### Evidence from Rugged
+
+- Between 04:00 and 05:18 PST, NetworkManager logged 36 failed activations of
+  Google Fi and one of the train Wi-Fi. ModemManager timed out at registration
+  (step 6 of 10). Telekom.de, Vodafone.de and O2 reported rejection code 27
+  (`missing-or-unknown-apn`) on some attempts. The IPv4 forwarding warning
+  followed the modem timeout. No cellular default route appeared in our samples.
+- The [Fi profile](../../../nixos/hosts/rugged/foxconn-wwan.nix) and loaded
+  NetworkManager connection set the data APN to `h2g2`, allow roaming and leave
+  the initial LTE attachment APN to the modem. Provider lookup was off.
+  Rugged's provider database (20240407) had no `h2g2` entry.
+- ModemManager 1.24.2 reported carrier configuration `T-mobile` revision
+  `0A010503` and initial bearer settings `fast.t-mobile.com` with `ipv4v6`.
+  [Earlier US observations](../hw/foxflss_wwan.md#sim-identity-confirmed-2026-04-30)
+  recorded the same APN and successful home registration.
+- **Correction to the initial hypothesis.** The [MBIM implementation](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-broadband-modem-mbim.c#L3956-L3968)
+  exposes the **home** entry through `mmcli`. That value cannot tell us what
+  the modem requested in Germany. The [setter](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-broadband-modem-mbim.c#L4283-L4294)
+  always targets home and can also update roaming entries. Avoid a blanket
+  `gsm.initial-eps-bearer-apn` override as a roaming experiment.
+
+### Next checks
+
+1. Confirm international data eligibility and any suspension in the
+   [Fi account](https://support.google.com/fi/answer/6202294?hl=en).
+   NetworkManager allowing roaming only establishes the local policy.
+2. Use the existing MBIM proxy to query `--ms-query-lte-attach-configuration`
+   and `--ms-query-lte-attach-status` separately. Compare the home, partner
+   and non-partner entries, including APN, IP family, source and authentication.
+   Keep raw responses private. Correlate with registration and rejection logs
+   during automatic retries. A configured value alone cannot prove which APN
+   went over the air. If already set to `h2g2`, investigate provisioning first.
+3. Before any authorized write, establish persistence and how to restore and
+   verify the complete original configuration. [MBIM](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/mb-lte-attach-operations)
+   submits all three entries together. Stop if the home entry cannot be
+   preserved or the original values cannot be restored.
+4. If the evidence warrants a trial, change only the relevant roaming APN to
+   `h2g2` and keep Wi-Fi as the default. Even a backup default route can
+   trigger [Rugged's Nebula restart](../../../nixos/hosts/rugged/nebula-underlay-refresh.nix).
+   Check registration, data transfer bound to `wwan0`, reconnect and readback
+   of all entries. Restore and verify the baseline after the trial. A German
+   connection leaves US operation unverified until tested at home.
+
+### Separate train connectivity problem
+
+In a simultaneous minute of pings, the train gateway lost 2/60 replies.
+Google, Wyrm2 over Nebula and the mesh DNS server each lost 14/60. The
+route watcher made 30 checks and requested zero restarts in the window above.
+Nebula did stop at 04:56:35 and start again at 04:56:49. The cause is unknown.
+At 05:09:45 Wi-Fi lost its default DNS route, Nebula logged network unreachable,
+and Wi-Fi reconnected at 05:10:36. The loss extended beyond the mesh.
+
+For an existing Wyrm2 session, `mosh 10.42.0.20 -- tmux attach` avoids a mesh
+DNS lookup. An isolated Mosh/tmux session caught up after a ten-second client
+pause. Wi-Fi handoff remains untested.
+
 ## GitHub SSH delay with Wi-Fi and Google Fi connected (2026-07-13)
 
 ### Symptom
