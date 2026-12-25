@@ -33,7 +33,7 @@ const UPDATE = `${CONNECTION_SERVICE}UpdateConnection`;
 
 function serve(
   rows: Connection[] | (() => Connection[]) = [sampleConnection()],
-  { unbound, renamed }: { unbound?: () => Connection; renamed?: () => Connection } = {}
+  { unbound, renamed }: { unbound?: () => Connection | Promise<Connection>; renamed?: () => Connection } = {}
 ): Sent[] {
   const current = () => (typeof rows === "function" ? rows() : rows);
   const methods = ConnectionService.method;
@@ -52,7 +52,7 @@ function serve(
     on(methods.rebindConnection, () => ({
       connection: create(ConnectionSchema, { ...sampleConnection(), boundIdentity: OTHER }),
     })),
-    on(methods.unbindConnection, () => unbound && { connection: unbound() }),
+    on(methods.unbindConnection, async () => unbound && { connection: await unbound() }),
     on(methods.updateConnection, () => renamed && { connection: renamed() }),
   ]);
 }
@@ -172,6 +172,35 @@ it("requires confirmation, permits cancelling, and preserves the row after unlin
   expect(unbinds(sent)).toMatchObject([
     { path: UNBIND, body: { connectionId: row.id, expectedVersion: row.version.toString() } },
   ]);
+});
+it("holds and reports only the client being unlinked", async () => {
+  const first = sampleConnection();
+  const second = create(ConnectionSchema, {
+    ...sampleConnection(),
+    id: "10000000-0000-4000-8000-000000000002",
+    displayName: "Test second client",
+  });
+  let refuse!: () => void;
+  const refused = new Promise<never>((_answer, reject) => {
+    refuse = () => reject(new ConnectError("test unlink refused", Code.Unavailable));
+  });
+  serve([first, second], { unbound: () => refused });
+  const container = await render();
+  const row = (connection: Connection): HTMLElement => {
+    const found = container.querySelector<HTMLElement>(`[data-connection-id="${connection.id}"]`);
+    if (!found) throw new Error(`Missing ${connection.displayName}`);
+    return found;
+  };
+
+  await act(async () => button(row(first), "Unlink").click());
+  await act(async () => button(row(first), "Confirm unlink").click());
+  await vi.waitFor(() => expect(button(row(first), "Confirm unlink").dataset.loading).toBe("true"));
+  expect(button(row(second), "Unlink").disabled).toBe(false);
+
+  await act(async () => refuse());
+  await vi.waitFor(() => expect(container.textContent).toContain("test unlink refused"));
+  expect(row(second).nextElementSibling?.textContent ?? "").not.toContain("test unlink refused");
+  expect(row(first).nextElementSibling?.textContent).toContain("test unlink refused");
 });
 it("refreshes stale unlink state without destructive automatic retry", async () => {
   let rows = [sampleConnection()];

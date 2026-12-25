@@ -1,9 +1,11 @@
 import { MantineProvider } from "@mantine/core";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, vi } from "vitest";
 import { toJson, type DescMethod, type JsonValue } from "@bufbuild/protobuf";
 import { rpcFetch, rpcRoute, type RpcRoute } from "../../testing/connect_fetch";
+import { createAppQueryClient } from "../../transport/query";
 
 const mounted: Array<{ root: ReturnType<typeof createRoot>; container: HTMLDivElement }> = [];
 
@@ -18,7 +20,15 @@ export async function mountConnectionService(node: ReactNode): Promise<HTMLDivEl
   document.body.append(container);
   const root = createRoot(container);
   mounted.push({ root, container });
-  await act(async () => root.render(createElement(MantineProvider, { env: "test" }, node)));
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: createAppQueryClient() },
+        createElement(MantineProvider, { env: "test" }, node)
+      )
+    )
+  );
   return container;
 }
 
