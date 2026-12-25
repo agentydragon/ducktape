@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 import pytest_bazel
+from playwright.sync_api import Route, sync_playwright
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocket, WebSocketDisconnect
@@ -18,6 +19,7 @@ from attendant.config import load_connections
 from attendant.metrics import Metrics
 from attendant.owner import owner_config
 from attendant.service import create_app
+from testing.browser.launcher import CONTAINER_BASE_BROWSER_ARGS, chromium_executable
 
 _ORIGIN = "https://attendant.example.test"
 _HEADERS = {"Origin": _ORIGIN}
@@ -101,6 +103,47 @@ def test_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             assert viewer.receive_bytes() == b"RFB 003.008\n"
             assert client.post("/auth/logout", headers=_HEADERS).headers["location"] == "/auth/signed-out"
             assert viewer.receive()["type"] == "websocket.close"
+        assert client.get("/owner/profiles").status_code == 401
+
+
+def test_owner_ui(tmp_path: Path) -> None:
+    """Drive the bundled UI with Chromium's real Origin headers through the ASGI routes."""
+    config = owner_config(_ORIGIN, _ENV.copy())
+    (tmp_path / "main").mkdir()
+    app = create_app(["main"], tmp_path, "o" * 32, sandbox=True, oidc=config)
+    claims = {
+        "iss": config.issuer,
+        "aud": config.client_id,
+        "sub": config.allowed_subject,
+        "preferred_username": "owner",
+        "exp": time.time() + 300,
+    }
+    app.state.oauth = Mock()
+    app.state.oauth.create_client.return_value.authorize_access_token = AsyncMock(return_value={"userinfo": claims})
+    client = TestClient(app, base_url=_ORIGIN, follow_redirects=False)
+    assert client.get("/auth/callback").status_code == 303
+
+    def serve(route: Route) -> None:
+        request = route.request
+        headers = {k: v for k, v in request.headers.items() if k in ("origin", "sec-fetch-site")}
+        # Playwright only intercepts the first request of a redirect chain.
+        response = client.request(request.method, request.url, headers=headers, follow_redirects=True)
+        route.fulfill(status=response.status_code, headers=dict(response.headers), body=response.content)
+
+    with (
+        sync_playwright() as playwright,
+        playwright.chromium.launch(executable_path=chromium_executable(), args=CONTAINER_BASE_BROWSER_ARGS) as browser,
+    ):
+        page = browser.new_page()
+        page.set_default_timeout(6000)
+        page.route(_ORIGIN + "/**", serve)
+        page.goto(_ORIGIN)
+        page.get_by_role("button", name="Pause requests").click()
+        page.get_by_role("button", name="Resume requests").wait_for()
+        assert page.locator('input[name="token"]').count() == 0
+        page.get_by_role("button", name="Sign out").click()
+        page.wait_for_load_state()
+        assert "You are signed out of Attendant." in page.locator("body").inner_text()
         assert client.get("/owner/profiles").status_code == 401
 
 

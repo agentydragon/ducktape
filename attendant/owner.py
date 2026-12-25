@@ -125,7 +125,7 @@ class OwnerPortal:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
                 headers["Cache-Control"] = "no-store"
-                headers["Referrer-Policy"] = "no-referrer"
+                headers["Referrer-Policy"] = "same-origin"
                 headers["X-Content-Type-Options"] = "nosniff"
                 headers["Content-Security-Policy"] = (
                     "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "

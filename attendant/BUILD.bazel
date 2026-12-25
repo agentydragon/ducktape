@@ -164,6 +164,7 @@ py_test(
         "//:conftest",
         "//attendant:image_layout",
         "//devinfra/oci",
+        "//devinfra/testing:undeclared_outputs",
         "//testing:container_logs",
         "//testing:ryuk",
         "//testing:threaded_http",
@@ -188,7 +189,9 @@ py_test(
         ":owner",
         ":service",
         "//:conftest",
+        "//testing/browser:launcher",
         "@pypi//httpx",  # keep: TestClient
+        "@pypi//playwright",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//starlette",

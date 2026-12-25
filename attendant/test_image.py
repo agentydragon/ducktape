@@ -17,6 +17,7 @@ from websockets.sync.client import connect
 
 from attendant import image_layout
 from devinfra.oci.oci import load_oci_image
+from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.container_logs import LoggedContainer
 from testing.ryuk import load_ryuk_image
 from testing.threaded_http import serve_http_in_thread
@@ -249,7 +250,16 @@ def test_persistent_profiles(tmp_path: Path) -> None:
             container.get_wrapped_container().restart(timeout=15)
             host = f"{container.get_container_host_ip()}:{container.get_exposed_port(8080)}"
             with httpx.Client(base_url=f"http://{host}", timeout=2) as restarted:
-                _ready(restarted)
+                try:
+                    _ready(restarted)
+                except AssertionError, httpx.TransportError:
+                    # LoggedContainer follows the first process. Its stream ends at restart.
+                    output = undeclared_outputs_dir() / "attendant"
+                    runtime = container.get_wrapped_container()
+                    (output / "restart.log").write_bytes(runtime.logs())
+                    (output / "processes.json").write_text(json.dumps(runtime.top(ps_args="-eo pid,ppid,state,comm")))
+                    (output / "metrics.txt").write_text(restarted.get("/metrics").text)
+                    raise
                 _state(restarted, "ready")
                 with attach(f"ws://{host}/profiles/primary/cdp", headers=_HEADERS) as browser:
                     page = browser.contexts[0].new_page()
