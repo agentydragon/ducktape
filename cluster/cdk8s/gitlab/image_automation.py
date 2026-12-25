@@ -105,7 +105,7 @@ GITLAB_IMAGES = (
     # keep-sorted end
 )
 # Like GITLAB_IMAGES, but tracking `main` tags (gaffer-private publishes from its main branch).
-GITLAB_MAIN_IMAGES = ("attendant", "attendant-providers")
+GITLAB_MAIN_IMAGES = ("attendant-providers",)
 
 # Repository path for the entries whose image is not named after their policy.
 _REPOSITORIES = {"grocy-mcp-oidc-server": "grocy-mcp", "tana-mcp": "tana-desktop"}

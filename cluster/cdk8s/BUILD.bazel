@@ -679,8 +679,10 @@ py_library(
 py_library(
     name = "attendant",
     srcs = ["attendant.py"],
+    visibility = ["//cluster/cdk8s/plaid_mcp:__pkg__"],
     deps = [
         ":container_resources",
+        ":dashboard_endpoint",
         ":flux",
         ":gateway",
         ":manifest_roots",
@@ -689,6 +691,7 @@ py_library(
         ":piraeus_storage",
         ":pod_policy",
         ":public_web_pki",
+        ":reflector",
         ":secret_ref",
         ":service_ref",
         "//cluster/cdk8s/external_secrets:minted_secret",
