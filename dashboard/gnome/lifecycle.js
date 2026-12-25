@@ -9,12 +9,13 @@ export class DashboardViewLifecycle {
     this._daemonStatus = "starting";
   }
 
-  get awaitingView() {
-    return this._awaitingView;
-  }
-
   ownerChanged() {
     this._awaitingView = true;
+  }
+
+  reset(status = "starting") {
+    this._awaitingView = false;
+    this._daemonStatus = status;
   }
 
   readProperties(proxy, lastAttemptAt, nextRetryAt, { hasView, previousObservedAt = 0 }) {

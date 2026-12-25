@@ -616,6 +616,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
         throw new Error("fixture must contain a view with a cards array");
       }
       this._status = { ready: "live", error: "offline" }[fixture.status] ?? fixture.status ?? "live";
+      this._viewLifecycle.reset(this._status);
       this._error = fixture.error || "";
       TEST_NOW_MS = TEST_START_NOW_MS;
       const now = relativeNowMs() / 1000;

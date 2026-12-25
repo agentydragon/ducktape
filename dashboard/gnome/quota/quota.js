@@ -339,6 +339,7 @@ export const QuotaIndicator = GObject.registerClass(
 
     _loadFixtureView(rawView) {
       this._streamStatus = "live";
+      this._viewLifecycle.reset("live");
       this._streamError = "";
       this._sourceHealth = "healthy";
       this._sourceDetail = "";
@@ -907,14 +908,19 @@ export const QuotaIndicator = GObject.registerClass(
       }
       const liveWindows = windows.map((window) => withLiveReset(window));
       const exhaustedWindows = liveWindows.filter((window) => window.exhausted);
-      const stale = staleAge != null || state.displaySource === "last_success";
+      const stale = staleAge != null;
+      const retainedDisplay = state.displaySource === "last_success";
       const {
         resetPending,
         overPlan,
         paidCredits: paidCreditsActive,
       } = quotaActivity(liveWindows, stale, state.currentlyOverPlan, state.paidCreditsActive);
       const tint =
-        !paceLive || resetPending || stale ? "stale" : overPlan || paidCreditsActive ? "hot" : state.summaryTint;
+        !paceLive || resetPending || stale || retainedDisplay
+          ? "stale"
+          : overPlan || paidCreditsActive
+            ? "hot"
+            : state.summaryTint;
       this._setTint(icon, paceLabel, tint);
       const fullPace = state.summaryIndex == null ? "" : (liveWindows[state.summaryIndex]?.pace ?? "");
       const paceText = this._settings.get_boolean("panel-show-pace-unit") ? fullPace : fullPace.replace(/ pp$/, "");

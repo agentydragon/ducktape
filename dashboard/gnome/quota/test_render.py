@@ -479,6 +479,16 @@ def test_monthly_spend_is_history_even_when_disabled_or_refresh_failed(
         assert "Refresh failed" in popup.status
         assert "extra usage enabled" in popup.text("GetSpendText")
         assert "⚡" in popup.panel
+
+        retained_view = json.loads(string_reply(session.call("GetCurrentView")))
+        claude = next(provider for provider in retained_view["providers"] if provider["provider"] == "claude")
+        claude["display"]["source"] = "last_success"
+        claude["stale_since"] = None
+        claude["stale_at"] = None
+        session.call("SetViewForTest", json.dumps(retained_view))
+        popup = _ProviderPopup(session, "claude")
+        assert popup.panel_tint == "quota-stale"
+        assert "⚡" in popup.panel
     else:
         assert "extra usage enabled" not in popup.status
         assert "⚡" not in popup.panel
