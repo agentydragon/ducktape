@@ -124,7 +124,9 @@ class OwnerPortal:
         async def secure(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
-                headers["Cache-Control"] = "no-store"
+                # Only successful, fingerprinted static assets can survive sign-out.
+                chunk = scope["path"].startswith("/chunks/") and message["status"] == 200
+                headers["Cache-Control"] = "private, max-age=31536000, immutable" if chunk else "no-store"
                 headers["Referrer-Policy"] = "same-origin"
                 headers["X-Content-Type-Options"] = "nosniff"
                 headers["Content-Security-Policy"] = (

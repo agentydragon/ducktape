@@ -2,6 +2,8 @@
 
 import argparse
 import asyncio
+import html
+import json
 import os
 import re
 import secrets
@@ -17,8 +19,9 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field, JsonValue, ValidationError
 from python.runfiles import Runfiles
 from starlette.applications import Starlette
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.requests import HTTPConnection, Request
-from starlette.responses import JSONResponse, Response
+from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Mount, Route, Router, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 from websockets.asyncio.client import ClientConnection, connect
@@ -132,22 +135,26 @@ def create_app(
 
         return authorized
 
-    async def status(request: Request) -> Response:
-        return JSONResponse(
-            {
-                name: {
-                    "ready": p.endpoint is not None,
-                    "attached": p.attached,
-                    "viewing": p.viewing,
-                    "paused": p.preferences.paused,
-                    "busy": p.busy,
-                }
-                for name, p in profiles.items()
+    def profile_status() -> dict[str, dict[str, bool]]:
+        return {
+            name: {
+                "ready": p.endpoint is not None,
+                "attached": p.attached,
+                "viewing": p.viewing,
+                "paused": p.preferences.paused,
+                "busy": p.busy,
             }
-        )
+            for name, p in profiles.items()
+        }
+
+    def connection_status() -> dict[str, dict[str, object]]:
+        return {name: c.status() for name, c in connections.items()}
+
+    async def status(request: Request) -> Response:
+        return JSONResponse(profile_status())
 
     async def connections_status(request: Request) -> Response:
-        return JSONResponse({name: c.status() for name, c in connections.items()})
+        return JSONResponse(connection_status())
 
     async def profile_action(request: Request) -> Response:
         profile = profiles.get(request.path_params["profile"])
@@ -284,9 +291,6 @@ def create_app(
                 with suppress(WebSocketDisconnect):
                     await client.close()
 
-    async def session_mode(request: Request) -> Response:
-        return JSONResponse({"oidc": oidc is not None})
-
     # Only the explicit interactive routes below are shared with the browser.
     # Evaluation and CDP remain exclusively on the private bearer API.
     app = FastAPI(
@@ -306,16 +310,25 @@ def create_app(
             WebSocketRoute("/profiles/{profile}/cdp", tunnel),
         ],
     )
-    files = ViteBundleFiles(
-        directory=Path(str(Runfiles.CreateOrRaise().root() / "ducktape/attendant/ui/dist")), html=True
-    )
+    directory = Path(str(Runfiles.CreateOrRaise().root() / "ducktape/attendant/ui/dist"))
+    files = GZipMiddleware(ViteBundleFiles(directory=directory, html=True), compresslevel=5)
     if oidc is None:
-        app.router.routes.append(Route("/owner/session", session_mode))
         app.mount("/", files)
     else:
+        # The owner already authenticated to load this page. Include the first
+        # snapshot in that response so sign-in never waits for a separate fetch.
+        template = (directory / "index.html").read_text()
+        marker = 'data-dashboard="null"'
+        if template.count(marker) != 1:
+            raise ValueError("Missing dashboard placeholder in Attendant bundle")
+
+        async def index(request: Request) -> Response:
+            snapshot = json.dumps({"profiles": profile_status(), "connections": connection_status()})
+            return HTMLResponse(template.replace(marker, f'data-dashboard="{html.escape(snapshot)}"'))
+
         dashboard = Router(
             routes=[
-                Route("/owner/session", session_mode),
+                Route("/", index),
                 Route("/owner/profiles", status),
                 Route("/owner/connections", connections_status),
                 Route("/owner/connections/{name}/{action}", connection_action, methods=["POST"]),
