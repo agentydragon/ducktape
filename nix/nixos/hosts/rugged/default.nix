@@ -57,7 +57,6 @@ in
     ./foxconn-wwan.nix
     ./nebula-underlay-refresh.nix
     ./local_llm_router.nix
-    ./local_llm_bearer_proxy.nix
     ./local_llm_npu.nix
     ./gpu-debug.nix
     ./iio-debug.nix
@@ -93,8 +92,6 @@ in
 
   # The Arc router and its model provisioner start independently.
   ducktape.localLlm.llamaRouter.enable = true;
-  # Allow LiteLLM cluster access through the bearer proxy. OpenCode uses the loopback router directly.
-  ducktape.localLlm.bearerProxy.enable = true;
 
   # Keep the NPU service disabled until its own GGUF models and bounded
   # context are verified. The stock driver does execute NPU work with the

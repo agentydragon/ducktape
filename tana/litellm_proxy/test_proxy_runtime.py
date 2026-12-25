@@ -17,7 +17,6 @@ import pytest
 import pytest_bazel
 from anthropic import APIStatusError, AsyncAnthropic
 from anthropic.types import MessageParam, TextBlockParam, ToolParam, ToolUseBlockParam
-from fastapi import FastAPI, Request
 from litellm.proxy import proxy_server
 from litellm.proxy.proxy_server import ProxyConfig
 from openai.types.chat import ChatCompletionMessageParam, ChatCompletionToolParam
@@ -86,37 +85,6 @@ async def test_litellm_proxy_config_registers_custom_provider_before_router_buil
         )
     ]
     assert response.choices[0].message.content == "pong"
-
-
-async def test_litellm_router_forwards_local_reasoning_default_in_http_payload(
-    runfiles: Runfiles, tmp_path: Path
-) -> None:
-    """Use the LiteLLM OpenAI adapter against a local fake upstream."""
-    upstream = FastAPI()
-    request_bodies: list[dict[str, Any]] = []
-
-    @upstream.post("/v1/chat/completions")
-    async def handle_request(request: Request) -> dict[str, Any]:
-        request_bodies.append(await request.json())
-        return {
-            "id": "chatcmpl-test",
-            "object": "chat.completion",
-            "created": 1,
-            "model": "qwen3:4b",
-            "choices": [{"index": 0, "message": {"role": "assistant", "content": "pong"}, "finish_reason": "stop"}],
-            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
-        }
-
-    config_path = tmp_path / "config.yaml"
-    fixture = runfiles.root() / "ducktape/tana/litellm_proxy/testdata/local_reasoning.yaml"
-    async with serve_app_in_loop(upstream) as origin:
-        config_path.write_text(fixture.read_text().replace("http://ollama.test", origin))
-        router, _, _ = await ProxyConfig().load_config(router=None, config_file_path=str(config_path))
-        assert router is not None
-        response = await router.acompletion(model="rugged-local", messages=[{"role": "user", "content": "hi"}])
-
-    assert response.choices[0].message.content == "pong"
-    assert request_bodies[0]["reasoning_effort"] == "none"
 
 
 @asynccontextmanager

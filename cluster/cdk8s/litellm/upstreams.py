@@ -16,7 +16,6 @@ from model_catalog.catalog import (
     GROQ_TRANSCRIBE,
     MISTRAL_CHAT,
     OPENAI_RESPONSES,
-    RUGGED_LOCAL_OPENAI,
     TANA_CHAT,
     Upstream,
 )
@@ -28,11 +27,6 @@ class UpstreamBinding:
     api_key: str | None = None
 
 
-RUGGED_LOCAL_LLM_SERVICE = "rugged-local-llm"
-RUGGED_LOCAL_LLM_SECRET = "rugged-local-llm-bearer-token"
-RUGGED_LOCAL_LLM_PORT = 18080  # must match rugged's NixOS bearer proxy listener
-RUGGED_LOCAL_LLM_API_BASE = f"http://{RUGGED_LOCAL_LLM_SERVICE}.litellm.svc.cluster.local:{RUGGED_LOCAL_LLM_PORT}/v1"
-RUGGED_LOCAL_LLM_KEY_ENV = "RUGGED_LOCAL_LLM_KEY"
 _CLIPROXY_BASE = "http://cli-proxy-api.cli-proxy-api.svc.cluster.local:8317"
 
 UPSTREAM_BINDINGS: dict[Upstream, UpstreamBinding] = {
@@ -51,7 +45,4 @@ UPSTREAM_BINDINGS: dict[Upstream, UpstreamBinding] = {
         api_base="https://app.tana.inc/functions", api_key="os.environ/TANA_FIREBASE_REFRESH_TOKEN"
     ),
     BASALT_CHAT: UpstreamBinding(api_base=BASALT_API_BASE, api_key="basalt"),
-    RUGGED_LOCAL_OPENAI: UpstreamBinding(
-        api_base=RUGGED_LOCAL_LLM_API_BASE, api_key=f"os.environ/{RUGGED_LOCAL_LLM_KEY_ENV}"
-    ),
 }

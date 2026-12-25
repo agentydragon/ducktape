@@ -15,12 +15,9 @@ from model_catalog.catalog import (
     GEMINI_EMBEDDING_ALIAS,
     GEMINI_EMBEDDING_ROUTES,
     HIDDEN_ALIASES,
-    RUGGED_LOCAL_CANDIDATE_ROUTES,
-    RUGGED_LOCAL_EXPERIMENTAL_ROUTES,
     SERVED_ROUTES,
     EmbeddingLimits,
     Model,
-    Provider,
     Route,
     RouteAlias,
     TokenLimits,
@@ -62,23 +59,6 @@ def test_generation_limits_are_projected_from_the_route() -> None:
     assert info["max_input_tokens"] == 12_345
     assert info["max_output_tokens"] == 6_789
     assert info["max_tokens"] == 6_789
-
-
-def test_rugged_local_candidates_are_served_and_experiment_only() -> None:
-    lane = KEY_MODEL_LANES["cheap_experiments_models"]
-    routes = (*RUGGED_LOCAL_CANDIDATE_ROUTES, *RUGGED_LOCAL_EXPERIMENTAL_ROUTES)
-    served_rugged_routes = {
-        route
-        for route in SERVED_ROUTES
-        if isinstance(route, Route) and route.upstream.provider == Provider.RUGGED_LOCAL
-    }
-    allowed_rugged_routes = {
-        route for route in lane.allowed if isinstance(route, Route) and route.upstream.provider == Provider.RUGGED_LOCAL
-    }
-    assert served_rugged_routes == set(routes)
-    assert allowed_rugged_routes == set(routes)
-    assert not lane.fallbacks
-    assert all(route.publish_limits for route in routes)
 
 
 def test_equal_model_slugs_do_not_collapse_account_routes() -> None:

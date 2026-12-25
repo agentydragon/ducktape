@@ -6,11 +6,6 @@ import re
 import sys
 from pathlib import Path
 
-LITELLM = {
-    "rugged-qwen3-4b-instruct-2507-q4_K_M": ("qwen3:4b-instruct-2507-q4_K_M", 32768, 512),
-    "rugged-gemma4-e4b": ("gemma4:e4b", 32768, 512),
-    "rugged-gemma4-e2b-it-qat-long-128k-b128": ("gemma4:e2b-it-qat-long-128k-b128", 131072, 128),
-}
 OPENCODE = {
     "rugged-minicpm5-15b-160k": ("minicpm5:15b-a2.5b-q4_K_M-160k", 163840),
     "rugged-flint11-40b-160k": ("flint:1.1-40b-a2.5b-ud-iq3_xxs-160k", 163840),
@@ -53,14 +48,9 @@ def check_artifacts(router: configparser.ConfigParser, artifacts: dict, profiles
             assert model.with_name("model-00002-of-00002.gguf").readlink() == blob(profile["second_shard"])
         else:
             assert model == blob(profile["model_artifact"]), name
-        if "projector_artifact" in profile:
-            used.add(profile["projector_artifact"])
-            assert Path(section["mmproj"]) == blob(profile["projector_artifact"]), name
-        else:
-            assert "mmproj" not in section, name
+        assert "mmproj" not in section, name
 
     assert used == artifacts.keys()
-    assert len(used) == 12
     for key, artifact in artifacts.items():
         digest = artifact["sha256"]
         assert re.fullmatch("[0-9a-f]{64}", digest), key
@@ -70,22 +60,12 @@ def check_artifacts(router: configparser.ConfigParser, artifacts: dict, profiles
             assert re.fullmatch(r"[a-z0-9.-]+\.gguf", artifact["local_file"]), key
         else:
             url = artifact["url"]
-            assert url.endswith(f"/blobs/sha256:{digest}") or re.fullmatch(
-                r"https://huggingface\.co/[^/]+/[^/]+/resolve/[0-9a-f]{40}/.+\.gguf", url
-            ), key
+            assert re.fullmatch(r"https://huggingface\.co/[^/]+/[^/]+/resolve/[0-9a-f]{40}/.+\.gguf", url), key
 
 
 def check_clients(router: configparser.ConfigParser, configured: dict) -> None:
     assert configured.keys() == {alias for alias, _ in OPENCODE.values()}
-    assert set(router.sections()) == LITELLM.keys() | OPENCODE.keys()
-
-    for name, (alias, context, batch) in LITELLM.items():
-        section = router[name]
-        assert section["alias"] == alias, name
-        assert section.getint("ctx-size") == context, name
-        assert section.getint("batch-size") == section.getint("ubatch-size") == batch, name
-        assert section["cache-type-k"] == section["cache-type-v"] == "f16", name
-        assert section["flash-attn"] == section["reasoning"] == "off", name
+    assert set(router.sections()) == OPENCODE.keys()
 
     for name, (alias, context) in OPENCODE.items():
         section = router[name]

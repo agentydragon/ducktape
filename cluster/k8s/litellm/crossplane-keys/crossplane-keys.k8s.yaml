@@ -161,9 +161,6 @@ spec:
       - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
       - basalt/oai-chat/mistral-5-nano-mxfp4-1m
       - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
-      - rugged-local/oai-chat/qwen3-4b-instruct-2507-q4-k-m
-      - rugged-local/oai-chat/gemma4-e4b
-      - rugged-local/oai-chat/gemma4-e2b-it-qat-long-128k-experimental
       - chatgpt-sub/ant-messages/gpt-6.2-astra
       - chatgpt-sub/ant-messages/gpt-6.2-sol
       - chatgpt-sub/ant-messages/gpt-6-luna
@@ -357,9 +354,6 @@ spec:
       - mistral/oai-chat/mistral-vibe-cli-with-tools
       - mistral/oai-chat/voxtral-small-2507
       - mistral/oai-chat/voxtral-small-latest
-      - rugged-local/oai-chat/qwen3-4b-instruct-2507-q4-k-m
-      - rugged-local/oai-chat/gemma4-e4b
-      - rugged-local/oai-chat/gemma4-e2b-it-qat-long-128k-experimental
       - anthropic-api/ant-messages/claude-haiku-5-5
       - chatgpt-sub/ant-messages/gpt-6-luna
       - chatgpt-sub/oai-responses/gpt-6-luna
@@ -495,9 +489,6 @@ spec:
       - mistral/oai-chat/mistral-vibe-cli-with-tools
       - mistral/oai-chat/voxtral-small-2507
       - mistral/oai-chat/voxtral-small-latest
-      - rugged-local/oai-chat/qwen3-4b-instruct-2507-q4-k-m
-      - rugged-local/oai-chat/gemma4-e4b
-      - rugged-local/oai-chat/gemma4-e2b-it-qat-long-128k-experimental
       - anthropic-api/ant-messages/claude-haiku-5-5
       - chatgpt-sub/ant-messages/gpt-6-luna
       - chatgpt-sub/oai-responses/gpt-6-luna

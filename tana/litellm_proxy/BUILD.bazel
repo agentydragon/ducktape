@@ -183,7 +183,6 @@ py_test(
     srcs = ["test_proxy_runtime.py"],
     data = [
         "testdata/custom_provider.yaml",
-        "testdata/local_reasoning.yaml",
         ":server_bin",
     ],
     deps = [
@@ -197,7 +196,6 @@ py_test(
         "@pypi//anthropic",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@pypi_tana_litellm_proxy//fastapi",
         "@pypi_tana_litellm_proxy//httpx",
         "@pypi_tana_litellm_proxy//litellm",
         "@pypi_tana_litellm_proxy//openai",

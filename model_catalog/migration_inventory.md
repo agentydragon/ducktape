@@ -192,8 +192,9 @@ current PR/rollout status; this inventory owns unresolved file/data decisions.
 
 On 2026-12-25 we removed Wyrm2's Ollama chat and embedding routes, LiteLLM
 bindings and grants. This supersedes the 2026-10-09 partial pause. Public
-Coder's memory search stays disabled pending a new embedding service. Rugged
-still serves its independent `rugged-local/*` routes.
+Coder's memory search stays disabled pending a new embedding service. We also
+retired the three `rugged-local/*` experiment routes. Rugged serves its
+OpenCode models on loopback.
 
 ## Documentation ownership
 
