@@ -39,16 +39,13 @@ test("with in a deferred body is still a module syntax error", () => {
 test("moving a top-level import.meta.env read needs absence in every module", async () => {
   const { verdict } = runSpec("admission_context", { entry: "env.mjs", expected: 1 });
   assert.match(verdict.reason, /uses import\(\) or import\.meta and must stay/);
-  // TODO: carry the absent-env premise through strict lowering of a moved
-  // import.meta.env read. The source namespace has the key even when its value is undefined.
-  const attempt = runSpec("admission_context", {
+  const { importOutput } = runSpec("admission_context", {
     entry: "env.mjs",
-    expected: 1,
     ecmascript: true,
     flags: ["--host-promise", "import-meta-absent-env"],
   });
-  assert.match(attempt.verdict.reason, /requires source-module or method context/);
-  const ns = await import(pathToFileURL(attempt.entry));
+  // The namespace has the key even when its value is undefined.
+  const ns = await importOutput();
   assert.ok(Object.hasOwn(ns, "value"));
   assert.equal(ns.value, undefined);
 });

@@ -82,14 +82,14 @@ def runSource (promises : List CoreJS.HostPromise) (hostModules : List String) (
     (GraphModule.fromAST name parsed.program parsed.writtenImports parsed.constructorOffsets)
   let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
   let existing ← (requests.flatMap (·.targets)).filterM fun (target : String) => (root / target).pathExists
-  let absentKeys := CoreJS.HostPromise.importMetaAbsentKeys promises
+  let sharedMeta := CoreJS.HostPromise.sharedMeta promises
   let profile := guarantees.deployment.profile
   -- Without dependencies, the first operation's module names the input, as in annotated AST mode.
   let name ← if deps.isEmpty then IO.ofExcept (logicalEntry name entry.nodes requests) else pure name
   let entry := { entry with name }
   IO.ofExcept (EsmSplit.validateModulePaths [name])
   let files ← timedStage "discover" fun _ => discover entry deps root standIns (requests.flatMap (·.modules))
-    absentKeys hostModules baseUrl emptyMap staticResolve guarantees.frameMap.isSome profile
+    sharedMeta hostModules baseUrl emptyMap staticResolve guarantees.frameMap.isSome profile
   let ⟨initial, graph, refused, initialized, applied⟩ ←
     timedStage "log" fun _ => checkedGraphLog promises name files requests existing keepGoing refusal guarantees record
   let accepted := if keepGoing then acceptedOperations requests refused else requests

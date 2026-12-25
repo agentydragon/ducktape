@@ -92,24 +92,24 @@ structure SelectionSyntax where
   relocatable : Bool := false
   expression : Bool := false
 
-def SelectionSyntax.ofRow (origin : ModuleInput.Location) (absent : List String)
+def SelectionSyntax.ofRow (origin : ModuleInput.Location) (shared : List SharedMeta)
     (row : ESTree.TopLevel) : SelectionSyntax :=
   let node := ESTree.Node.ofModuleItem row.item
-  let dependent := ModuleLocation.dependent absent node
+  let dependent := ModuleLocation.dependent shared node
   { defaultExpr := Lower.isDefaultExpression row.item
     locationDependent := dependent
-    relocatable := dependent && ModuleLocation.relocatable absent origin node
+    relocatable := dependent && ModuleLocation.relocatable shared origin node
     expression := row.item matches .statement (.expression ..) }
 
 /-- A lazy row table tied to the source nodes and the location assumptions of this file. -/
 structure SelectionRows (nodes : Option (Array ESTree.TopLevel)) (origin : ModuleInput.Location)
-    (absent : List String) where
+    (shared : List SharedMeta) where
   atUnit : Nat → Option SelectionSyntax
-  correct : ∀ i, atUnit i = (nodes.bind fun ns => ns[i]?).map (SelectionSyntax.ofRow origin absent)
+  correct : ∀ i, atUnit i = (nodes.bind fun ns => ns[i]?).map (SelectionSyntax.ofRow origin shared)
 
 def SelectionRows.prepare (nodes : Array ESTree.TopLevel) (origin : ModuleInput.Location)
-    (absent : List String) : SelectionRows (some nodes) origin absent :=
-  let rows := nodes.map fun row => Thunk.mk fun _ => SelectionSyntax.ofRow origin absent row
+    (shared : List SharedMeta) : SelectionRows (some nodes) origin shared :=
+  let rows := nodes.map fun row => Thunk.mk fun _ => SelectionSyntax.ofRow origin shared row
   ⟨fun i => rows[i]?.map Thunk.get, by
     intro i
     simp [rows, Array.getElem?_map, Option.map_map, Function.comp_def] <;> rfl⟩
@@ -117,8 +117,8 @@ def SelectionRows.prepare (nodes : Array ESTree.TopLevel) (origin : ModuleInput.
 /-- Check statements by their original file ordinals. The caller supplies the
 owner lookup for this point in the sequence of moves. -/
 def _root_.Debundle.Request.MoveOperation.checkUnits (operation : MoveOperation) (lookup : Nat → Except String CoreJS.Stmt)
-    (origin : ModuleInput.Location) (sourceNodes : Option (Array ESTree.TopLevel)) (absent : List String)
-    (prepared : Option (SelectionRows sourceNodes origin absent)) : Except String Unit := do
+    (origin : ModuleInput.Location) (sourceNodes : Option (Array ESTree.TopLevel)) (shared : List SharedMeta)
+    (prepared : Option (SelectionRows sourceNodes origin shared)) : Except String Unit := do
   unless operation.units.Nodup do
     throw "the operation selects a unit more than once"
   unless !operation.units.isEmpty do
@@ -127,7 +127,7 @@ def _root_.Debundle.Request.MoveOperation.checkUnits (operation : MoveOperation)
     let stmt ← lookup unit
     let row := match prepared with
       | some rows => rows.atUnit unit
-      | none => (sourceNodes.bind fun nodes => nodes[unit]?).map (SelectionSyntax.ofRow origin absent)
+      | none => (sourceNodes.bind fun nodes => nodes[unit]?).map (SelectionSyntax.ofRow origin shared)
     if row.any (·.defaultExpr) then
       throw s!"default export expression at unit {unit} must stay in its original module"
     if row.any (fun r => r.locationDependent && !(r.relocatable && !stmt matches .opaque ..)) then
@@ -139,8 +139,8 @@ def _root_.Debundle.Request.MoveOperation.checkUnits (operation : MoveOperation)
 
 /-- `origin` describes the location of the original module that `sourceNodes` come from. -/
 def _root_.Debundle.Request.MoveOperation.checkSelection (operation : MoveOperation) (program : Program) (origin : ModuleInput.Location)
-    (sourceNodes : Option (Array ESTree.TopLevel)) (absent : List String)
-    (prepared : Option (SelectionRows sourceNodes origin absent) := none) : Except String Unit := do
+    (sourceNodes : Option (Array ESTree.TopLevel)) (shared : List SharedMeta)
+    (prepared : Option (SelectionRows sourceNodes origin shared) := none) : Except String Unit := do
   let some source := program.find operation.source
     | throw s!"the operation source `{operation.source}` does not name a current module"
   unless (program.find operation.target).isNone do
@@ -150,7 +150,7 @@ def _root_.Debundle.Request.MoveOperation.checkSelection (operation : MoveOperat
       match program.modules.find? (fun m => m.body.any (·.1 == unit)) with
       | some owner => throw s!"source unit {unit} belongs to `{owner.name}`, not `{source.name}`"
       | none => throw s!"unknown source unit {unit}"
-    return stmt) origin sourceNodes absent prepared
+    return stmt) origin sourceNodes shared prepared
 
 def _root_.Debundle.Request.MoveOperation.checkImportOrder (operation : MoveOperation) (target : CoreJS.Module) :
     Except String Unit := do

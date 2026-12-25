@@ -272,7 +272,7 @@ def prepareAuthoredInput (source : EntryFile)
   IO.ofExcept (EsmSplit.validateModulePaths [name])
   return fun boundSources => do
     let files ← timedStage "discover" fun _ => discover entry deps root standIns boundSources
-      (CoreJS.HostPromise.importMetaAbsentKeys promises) hostModules baseUrl emptyMap staticResolve collectConstructorOffsets
+      (CoreJS.HostPromise.sharedMeta promises) hostModules baseUrl emptyMap staticResolve collectConstructorOffsets
       profile
     let files := { files with repeatSelections := true }
     let input : TrialInput := {

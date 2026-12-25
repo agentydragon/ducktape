@@ -386,8 +386,15 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_estree_name",
+        ":corejs_shared_meta",
         ":module_path",
     ],
+)
+
+lean_library(
+    name = "corejs_shared_meta",
+    srcs = ["EsmSplit/CoreJS/Host/SharedMeta.lean"],
+    module_system = True,
 )
 
 lean_library(
@@ -1621,6 +1628,7 @@ lean_library(
     deps = [
         ":corejs_runtime_ecmascript_premises",
         ":corejs_runtime_web_window_premises",
+        ":corejs_shared_meta",
         ":corejs_stable_intrinsic_descriptor",
     ],
 )

@@ -188,8 +188,8 @@ def GraphInput.widths (input : GraphInput) : List Nat :=
 
 def GraphState.init (promises : List HostPromise) (entry : String) (input : GraphInput) :
     Except String GraphState := do
-  -- The modules decoded with `input.absentKeys`; the move checks assume exactly those promises.
-  unless input.absentKeys == HostPromise.importMetaAbsentKeys promises do
+  -- The modules decoded with `input.sharedMeta`; the move checks assume exactly those promises.
+  unless input.sharedMeta == HostPromise.sharedMeta promises do
     throw "the graph was decoded under other import.meta promises than the checks assume"
   let mut nodes := #[]
   let mut parts : Array GraphPart := #[]
@@ -201,16 +201,16 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
       targets := scanned.targets ++ input.standInUses.targets }
   for (file, original, sites) in input.files do
     templates := templates ++ sites.toArray
-    let absent := ModuleLocation.absentImportMetaKeys input.absentKeys file.nodes
+    let shared := ModuleLocation.sealedMeta input.sharedMeta file.nodes
     let location := ModuleLocation.ofModule file.name input.emptyMap input.staticResolve file.nodes
     let part : GraphPart :=
       { file, base := GraphUnitId.ofNat nodes.size, original, modules := [original]
         literalOrigin := input.literalOrigin
         standIn := input.standIns.contains file.name
-        absent, emptyMap := location.emptyMap
+        shared, emptyMap := location.emptyMap
         staticResolve := location.staticResolve
         selectionRows := if input.repeatSelections then
-          some (SelectionRows.prepare file.nodes ⟨file.name, location.emptyMap, location.staticResolve⟩ absent) else none }
+          some (SelectionRows.prepare file.nodes ⟨file.name, location.emptyMap, location.staticResolve⟩ shared) else none }
     parts := parts.push part
     nodes := nodes ++ file.nodes
   let before : Program := ⟨entry, parts.toList.flatMap (·.modules)⟩
@@ -725,7 +725,7 @@ private def GraphState.validateMove (state : GraphState) (parts : Array GraphPar
   if part.standIn then
     throw s!"the operation source `{request.source}` was read as an opaque stand-in"
   let current ← part.current.mapError fun why => s!"{part.file.name}: {why}"
-  (request.checkSelection current part.location (some part.file.nodes) part.absent part.selectionRows).mapError
+  (request.checkSelection current part.location (some part.file.nodes) part.shared part.selectionRows).mapError
     (inFile part request)
   return { part, index, current, units := request.units.map fun unit =>
     GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat unit) }

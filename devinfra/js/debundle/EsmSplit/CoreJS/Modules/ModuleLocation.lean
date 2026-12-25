@@ -52,7 +52,7 @@ partial def targetsImportMeta : ESTree.Pattern → Bool
 
 /-- Every `import.meta` in `n` is the object of a non-optional `import.meta.<key>` read, with `key` among
 `url`, `resolve` and `keys`: never an assignment, update or `delete` target. No code can then reach the
-metadata object itself to add one of `keys`: the only host function it is passed to is `import.meta.resolve`.
+metadata object itself to write one of `keys`: the only host functions it is passed to are its own methods.
 A write target is a pattern, which `children` turns into a member expression, so writes are refused where the
 pattern stands. -/
 partial def importMetaSealed (keys : List String) (n : ESTree.Node) : Bool :=
@@ -90,33 +90,33 @@ partial def importMetaUrlSealed (n : ESTree.Node) : Bool :=
   | .stmt (.forIn (.pattern p) ..) | .stmt (.forOf _ (.pattern p) ..) => !targetsImportMeta p && rest
   | _ => rest
 
-/-- The keys among `keys` that no module code can add to the metadata object of the module made of `nodes`
+/-- `shared`, if no code of the module made of `nodes` can write one of its keys on the metadata object
 (`importMetaSealed`). -/
-def absentImportMetaKeys (keys : List String) (nodes : Array ESTree.TopLevel) : List String :=
-  if nodes.all (importMetaSealed keys ∘ ESTree.Node.ofModuleItem ∘ (·.item)) then keys else []
+def sealedMeta (shared : List SharedMeta) (nodes : Array ESTree.TopLevel) : List SharedMeta :=
+  if nodes.all (importMetaSealed (shared.map (·.key)) ∘ ESTree.Node.ofModuleItem ∘ (·.item)) then shared else []
 
 /-- The location of the module `path` made of `nodes`. The static resolver contract applies to it only if no code
 in it can change what `import.meta.url` reads (`importMetaSealed`). -/
 def ofModule (path : String) (emptyMap staticResolve : Bool) (nodes : Array ESTree.TopLevel) : ModuleInput.Location :=
   { path, emptyMap, staticResolve := staticResolve && nodes.all (importMetaSealed [] ∘ ESTree.Node.ofModuleItem ∘ (·.item)) }
 
-/-- Whether a parsed node contains `import()` or `import.meta` outside a read of a known-absent key.
+/-- Whether a parsed node contains `import()` or `import.meta` outside the uses that `shared` lists.
 By default this includes function bodies. Set `includeFunctionBodies := false` to inspect eager uses. -/
-partial def dependent (absent : List String) (n : ESTree.Node) (includeFunctionBodies := true) : Bool :=
-  let below := fun c => dependent absent c includeFunctionBodies
+partial def dependent (shared : List SharedMeta) (n : ESTree.Node) (includeFunctionBodies := true) : Bool :=
+  let below := fun c => dependent shared c includeFunctionBodies
   match n with
   | .expr (.function_ _) | .expr (.arrow _) | .stmt (.declaration (.function_ _)) =>
     includeFunctionBodies && n.children.any below
   | .expr (.importCall ..) => true
   | .expr e =>
-    (ModuleInput.absentImportMetaKey? absent e).isNone && (importMeta e || n.children.any below)
+    !ModuleInput.isSharedMeta shared e && (importMeta e || n.children.any below)
   | _ => n.children.any below
 
 /-- Whether concrete lowering cannot resolve a location use. It resolves option-free relative literal
 requests against `location.path`, classifies bare requests the browser's empty import map rejects, and
 lowers non-optional `import.meta.url` reads to the module's URL. With `stopAtUnresolvedLiterals := true`,
 any unresolved option-free literal request is deferred to its `import()` call. -/
-partial def unresolved (absent : List String) (location : ModuleInput.Location) (n : ESTree.Node)
+partial def unresolved (shared : List SharedMeta) (location : ModuleInput.Location) (n : ESTree.Node)
     (stopAtUnresolvedLiterals := false) : Bool :=
   match n with
   | .expr e =>
@@ -125,24 +125,24 @@ partial def unresolved (absent : List String) (location : ModuleInput.Location) 
         ModuleInput.isImportMetaUrl e ||
         (location.staticResolve && (ModuleInput.resolvedMetaTarget location.path e).isSome) ||
         (stopAtUnresolvedLiterals && (ModuleInput.literalImportSpecifier e).isSome) ||
-        (ModuleInput.absentImportMetaKey? absent e).isSome then false
-    else e matches .importCall .. || importMeta e || n.children.any (fun c => unresolved absent location c stopAtUnresolvedLiterals)
-  | _ => n.children.any (fun c => unresolved absent location c stopAtUnresolvedLiterals)
+        ModuleInput.isSharedMeta shared e then false
+    else e matches .importCall .. || importMeta e || n.children.any (fun c => unresolved shared location c stopAtUnresolvedLiterals)
+  | _ => n.children.any (fun c => unresolved shared location c stopAtUnresolvedLiterals)
 
-/-- Whether a parsed node contains `import.meta` outside a read of a known-absent key, including in nested functions. -/
-partial def readsImportMeta (absent : List String) (n : ESTree.Node) : Bool :=
+/-- Whether a parsed node contains `import.meta` outside the uses that `shared` lists, including in nested functions. -/
+partial def readsImportMeta (shared : List SharedMeta) (n : ESTree.Node) : Bool :=
   match n with
   | .expr e =>
-    (ModuleInput.absentImportMetaKey? absent e).isNone && (importMeta e || n.children.any (readsImportMeta absent))
-  | _ => n.children.any (readsImportMeta absent)
+    !ModuleInput.isSharedMeta shared e && (importMeta e || n.children.any (readsImportMeta shared))
+  | _ => n.children.any (readsImportMeta shared)
 
 /-- A unit whose location-sensitive uses are all literal `import()` requests without options. It can move
 when the emitter can rebase each request to the same path, or the browser's empty import map guarantees its
 rejection from any referrer. -/
-def relocatable (absent : List String) (location : ModuleInput.Location) (n : ESTree.Node) : Bool :=
-  dependent absent n &&
-    (!readsImportMeta absent n || (location.staticResolve && importMetaUrlSealed n)) &&
-    !unresolved absent location n
+def relocatable (shared : List SharedMeta) (location : ModuleInput.Location) (n : ESTree.Node) : Bool :=
+  dependent shared n &&
+    (!readsImportMeta shared n || (location.staticResolve && importMetaUrlSealed n)) &&
+    !unresolved shared location n
 
 /-- URL dependencies present in a parsed node, including nested function bodies. -/
 partial def uses (entry : String) (n : ESTree.Node) (options : BrowserOptions := {}) :

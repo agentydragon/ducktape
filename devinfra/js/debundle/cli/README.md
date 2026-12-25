@@ -1325,7 +1325,9 @@ exercises the rejected promise and a scoped map that instead resolves only
 the relocated call. Browser-specific error stacks remain outside the model.
 
 Under the [`import-meta-absent-env`](#host-promises) premise, an
-`import.meta.env` read does not pin its unit either.
+`import.meta.env` read does not pin its unit either. Under
+[`import-meta-absolute-require`](#host-promises), nor does calling
+`import.meta.require` with a literal absolute path.
 
 Any other unit that contains `import()` or `import.meta` is pinned: it stays
 in its original module, and a move that selects it is refused. This holds for
@@ -2121,9 +2123,10 @@ Each call to `Symbol(<string literal>)` allocates a fresh identity in the runnin
 unit's region. The [fresh symbol test](tests/bindings/fresh_symbol_test.mjs) refuses
 moves that would run user code early.
 
-| Promise                  | Statement                                                                                                                                                                                                                                                                                               | What it admits                                                                                                                                                                     |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `import-meta-absent-env` | Throughout the run, no module's `import.meta` has an own property `env`. Its prototype is `null` (ECMA-262), so `import.meta.env` is `undefined` without effects in every module. HTML hosts provide only `url` and `resolve`; Bun (`import.meta.env` is `process.env`) and a Vite dev server break it. | A unit whose only `import.meta` uses are `import.meta.env` reads moves, in a module whose code cannot add `env` (below). Bundled jotai and zustand guard dev code with such reads. |
+| Promise                        | Statement                                                                                                                                                                                                                                                                                                                                                                             | What it admits                                                                                                                                                                     |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `import-meta-absent-env`       | Throughout the run, no module's `import.meta` has an own property `env`. Its prototype is `null` (ECMA-262), so `import.meta.env` is `undefined` without effects in every module. HTML hosts provide only `url` and `resolve`; Bun (`import.meta.env` is `process.env`) and a Vite dev server break it.                                                                               | A unit whose only `import.meta` uses are `import.meta.env` reads moves, in a module whose code cannot add `env` (below). Bundled jotai and zustand guard dev code with such reads. |
+| `import-meta-absolute-require` | Throughout the run, reading `import.meta.require` has no effects in any module, and calling it with an absolute path does the same whichever module calls it: same file, same value or error, and the loaded code cannot tell who asked. Bun's function does this for ES modules, but a CommonJS file sees its caller in `module.parent`. Browsers and Node.js have no such function. | A unit whose only `import.meta` uses are calls such as `import.meta.require("/$bunfs/root/chunk.js")` moves, in a module whose code cannot replace the function (below).           |
 
 Under `import-meta-absent-env`, `import.meta.env` lowers to one host read,
 `HostRef.importMeta "env"`, the same in every module, and the promise is the
@@ -2138,6 +2141,15 @@ to its metadata object. Otherwise its readers stay pinned. The
 `atom` and a top-level `env` read, and refuses the move without the promise,
 for an `import.meta.url` reader, and when the module writes, destructures
 into, updates, deletes or leaks its metadata.
+
+Under `import-meta-absolute-require`, the callee of such a call lowers to
+`HostRef.importMeta "require"`, and the call is one to an unknown function. So
+the checker assumes nothing about what a load does. A load at the top level
+keeps its place among other unknown statements. A relative or computed path,
+any other use of the function, and a module that could replace it (the same
+`importMetaSealed` check, with `.require`) keep a unit pinned. With `--base-url`,
+no new module can take the path that a call loads.
+[Test](tests/publication/import_meta_require_test.mjs)
 
 ### Native array iteration
 
