@@ -31,6 +31,9 @@ def _samples() -> str:
         accepted += round(900 + 120 * wave)
         slow += int(wave > 0.4)
         emit("up", job, 1)
+        emit("basalt_model_state", f'{pool},state="generating"', 1)
+        emit("basalt_model_state", f'{pool},state="idle"', 0)
+        emit("basalt_model_state", f'{job},model_name="nano",state="unloaded"', 1)
         emit("basalt_decode_tokens_per_second", pool, 640 + 180 * wave)
         emit("basalt_requests_waiting", pool, int(wave > 0.9))
         emit("basalt_generation_tokens_total", pool, 3000 * i + 2000 * wave)
@@ -39,7 +42,13 @@ def _samples() -> str:
         emit("basalt_draft_tokens_total", pool, 1500 * (i + 1))
         emit("basalt_draft_tokens_accepted_total", pool, accepted)
         emit("basalt_experts", pool, 10240)
-        for bound, n in (("0.1", 2 * i), ("0.25", 6 * i - slow), ("1", 6 * i), ("+Inf", 6 * i)):
+        for bound, n in (
+            ("0.1", 2 * i),
+            ("0.25", 6 * i - slow),
+            ("1", 6 * i),
+            ("60.0", 6 * i),
+            ("+Inf", 6 * i + i // 48),
+        ):
             emit("basalt_time_to_first_token_seconds_bucket", f'{pool},le="{bound}"', n)
         for gpu in (0, 1):
             labels = f'{job},gpu="{gpu}",name="RTX 5090"'
@@ -65,6 +74,12 @@ async def test_basalt_dashboard(tmp_path: Path, test_outputs: BoundTestOutputs) 
         await expect(page.get_by_text("Generated", exact=True).first).to_be_visible()
         await capture_dashboard(view)
         await expect(page.get_by_text("No data", exact=True)).to_have_count(0)
+        state = page.get_by_role("region", name="Model state", exact=True)
+        await expect(state.get_by_text("qwen4 · generating", exact=True)).to_be_visible()
+        await expect(state.get_by_text("qwen4 · idle", exact=True)).to_have_count(0)
+        await expect(state.get_by_text("nano · unloaded", exact=True)).to_have_count(0)
+        waits = page.get_by_role("region", name="First-token waits over 60 seconds", exact=True)
+        await expect(waits.get_by_text("qwen4", exact=True)).to_be_visible()
         for title in ("GPU utilization", "Free VRAM", "GPU power"):
             panel = page.get_by_role("region", name=title, exact=True)
             for legend in ("GPU 0", "GPU 1"):

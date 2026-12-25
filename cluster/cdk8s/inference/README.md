@@ -65,8 +65,11 @@ while waiting for a Basalt stream. Use streaming for large prompts.
 A late error can arrive inside a stream that already returned HTTP 200.
 
 [Basalt inference](https://grafana.allegedly.works/d/basalt-inference/basalt-inference)
-shows the two GPUs, container working set, queue, throughput, first-token latency,
-prefix reuse, draft acceptance and the share of experts in VRAM. Alloy scrapes `/metrics?format=prometheus`
+shows the current model and state, both GPUs, container working set, queue,
+throughput, prefix reuse, draft acceptance and the share of experts in VRAM
+for MoE models. First-token percentiles top out at 60 seconds. The adjacent
+chart estimates how many requests exceeded that threshold per model in
+the last five minutes. Alloy scrapes `/metrics?format=prometheus`
 every 15 seconds. The live decode gauge can miss short requests. Use the
 five-minute rates for throughput including idle time. Latency and ratio charts
 have gaps when there are no observations.
