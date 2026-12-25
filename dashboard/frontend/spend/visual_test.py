@@ -104,11 +104,25 @@ async def test_expired_session_after_closed_stream_restores_spending_deep_link(p
     await page.route("**/api/quota/v1/events", close_stream)
     await page.route("**/api/spend/v2/events*", close_stream)
     await page.route("**/auth/login", finish_login)
-    await page.goto(f"{dashboard_url}/spending#/transactions", wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending/transactions?period=rolling_7d", wait_until="domcontentloaded")
     await asyncio.wait_for(login_finished.wait(), timeout=12)
-    await expect(page).to_have_url(f"{dashboard_url}/spending/transactions", timeout=12_000)
+    await expect(page).to_have_url(f"{dashboard_url}/spending/transactions?period=rolling_7d", timeout=12_000)
     await expect(page.get_by_role("tab", name="Transactions")).to_have_attribute("aria-selected", "true")
     assert session_checks >= 3
+
+
+@pytest.mark.asyncio
+async def test_spending_fragment_does_not_change_the_route(page: Page, dashboard_url: str) -> None:
+    async def close_stream(route: Route) -> None:
+        await route.fulfill(status=204)
+
+    await page.route("**/api/session", close_stream)
+    await page.route("**/api/quota/v1/events", close_stream)
+    await page.route("**/api/spend/v2/events*", close_stream)
+    await page.goto(f"{dashboard_url}/spending#/transactions", wait_until="domcontentloaded")
+    await expect(page).to_have_url(f"{dashboard_url}/spending#/transactions")
+    await expect(page.get_by_role("tab", name="Spending")).to_have_attribute("aria-selected", "true")
+    await expect(page.get_by_role("tab", name="Transactions")).to_have_attribute("aria-selected", "false")
 
 
 @pytest.mark.parametrize(

@@ -26,16 +26,15 @@ from util.vite_bundle_files import ViteBundleFiles
 type Authorization = Callable[[Request], Awaitable[None]]
 
 
-# Fragments select spending tabs and never reach the server. Keep the destination
-# in this browser tab across the OIDC round trip. Only the authenticated app
-# restores it, after validating the origin and route. No request text is interpolated.
+# Preserve the path and query across the OIDC round trip. Only the authenticated
+# app restores the destination after validating its origin and route.
 _SIGN_IN = """<!doctype html>
 <meta charset="utf-8">
 <title>Sign in to Dashboard</title>
 <a href="/auth/login">Sign in to Dashboard</a>
 <script>
 try {
-  sessionStorage.setItem("dashboard-return-to", location.pathname + location.search + location.hash);
+  sessionStorage.setItem("dashboard-return-to", location.pathname + location.search);
 } catch {
   // If storage is unavailable, sign in and open Overview.
 }
@@ -176,7 +175,6 @@ def create_app(
 
     @app.get("/")
     @app.get("/aiquota")
-    @app.get("/quotas")
     @app.get("/spending")
     @app.get("/spending/transactions")
     @app.get("/spending/configuration")

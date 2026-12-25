@@ -196,7 +196,6 @@ async def test_dashboard_pages_require_shared_browser_session(app: FastAPI, cook
         page_paths = (
             "/",
             "/aiquota",
-            "/quotas",
             "/spending",
             "/spending/transactions",
             "/spending/configuration",
@@ -220,6 +219,8 @@ async def test_dashboard_pages_require_shared_browser_session(app: FastAPI, cook
             assert logged_in.headers["Cache-Control"] == "no-store"
             assert "/static/main.js" in logged_in.text
             assert "/static/main.css" in logged_in.text
+        assert (await client.get("/quotas")).status_code == 404
+        assert (await client.get("/quotas", headers=cookie)).status_code == 404
         assert (await client.get("/static/main.js")).status_code == 401
         assert (
             (await client.get("/static/main.js", headers=cookie)).headers["content-type"].startswith("text/javascript")

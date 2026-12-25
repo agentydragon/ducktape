@@ -29,10 +29,10 @@ Choose each cutoff based on the retained data and the replacement ID's
 backfill. Spend applies classification and reconciliation to the logical
 account. The Plaid mirror keeps the original account and transaction IDs.
 
-[Dashboard](../../../dashboard/README.md) serves spending at `/spending`. Its tabs use
-hash URLs (`/spending#/spending`, `/spending#/transactions`, `/spending#/sustainability`,
-`/spending#/net-worth`, and `/spending#/configuration`). The browser, desktop CLI, and
-GNOME popup receive the same backend-computed view.
+[Dashboard](../../../dashboard/README.md) serves spending at `/spending`, with pages at
+`/spending/transactions`, `/spending/configuration`, `/spending/sustainability`, and
+`/spending/net-worth`. The browser, desktop CLI, and GNOME popup receive the same
+backend-computed view.
 
 Card settings and the optional flexible allowance share one `spend-policy.yaml` in the
 `plaid-spend-policy` Secret. Finance Flux generates it in the isolated `finance-spend-config`
@@ -203,7 +203,7 @@ policy; no payment rail is controlled.
 
 ## Experimental sustainability
 
-`GET /api/spend/v1/sustainability?window_days=90` and `/spending#/sustainability` show total mandatory, flexible and provisional
+`GET /api/spend/v1/sustainability?window_days=90` and `/spending/sustainability?window_days=90` show total mandatory, flexible and provisional
 consumption annualized over complete days in the configured `time_zone`. Optional private `sustainability` configuration
 selects the lookback windows, scenario reference rates, eligible asset/liability accounts, exact
 `sources.plaid.holding_value_corrections` and `excluded_securities` selectors, Coinbase inclusion, documented effective
@@ -241,8 +241,8 @@ render the explanatory messages; the allowance adapter uses its existing note fi
 portfolio valuation and observation time. The page overlays their annualized trailing simple moving averages;
 individual visibility checkboxes control curves independently of the spending-detail window selector below the graph.
 That selector changes the headline gauge, scenario comparisons, spending breakdown and account-history coverage.
-Portfolio valuation, tax assumptions and graph visibility remain shared. Detail selection is retained in the hash URL
-and switches without fetching another snapshot.
+Portfolio valuation, tax assumptions and graph visibility remain shared. Detail selection is retained in the
+`window_days` query parameter and switches without fetching another snapshot.
 
 The chart defaults to annual funding including withdrawal taxes. A local switch changes dollar labels to annual
 spending excluding taxes. Withdrawal percentages remain tax-inclusive in both modes. Dollar and percentage axes
