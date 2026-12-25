@@ -13,9 +13,10 @@ import {
 import type { EnvironmentRef } from "./client";
 import { followConnect } from "../transport/connect";
 import { environments } from "../transport/environments_client";
-import { useOptionalStreamStatus } from "../transport/stream_status";
+import { streamRegistry, useOptionalStreamStatus } from "../transport/stream_status";
 import type { StreamConnection } from "../transport/stream_reader";
 import { IconAlertTriangle, IconHardDrive, IconMemory } from "../ui/icons";
+import { Placeholder } from "../ui/placeholder";
 import { TimeAgo } from "../ui/time_ago";
 
 type WarningObservation = { warning: EnvironmentResourceWarning; stale: boolean };
@@ -219,8 +220,11 @@ function Reading({ reading }: { reading: ResourceReading }): JSX.Element {
 }
 
 function useSandboxResources(target: EnvironmentRef, active: boolean) {
-  const [connection, setConnection] = useState<StreamConnection | null>(null);
-  useOptionalStreamStatus("Sandbox resources", active ? connection : null);
+  const [connection, setConnection] = useState<StreamConnection>(() => ({
+    phase: "connecting",
+    since: streamRegistry.now(),
+  }));
+  const stream = useOptionalStreamStatus("Sandbox resources", active ? connection : null);
   const [state, setState] = useState<{
     uid: string;
     resources: GetEnvironmentResourcesResponse | null;
@@ -267,7 +271,7 @@ function useSandboxResources(target: EnvironmentRef, active: boolean) {
       idleTimeoutMs: 75000,
     });
   }, [active, target.uid, receive]);
-  return state?.uid === target.uid && active ? state : undefined;
+  return { observation: state?.uid === target.uid && active ? state : undefined, stream };
 }
 
 const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 });
@@ -279,7 +283,7 @@ export function ResourcePreview({
   target: EnvironmentRef;
   warnings: WarningObservation[];
 }): JSX.Element | null {
-  const observation = useSandboxResources(target, true);
+  const { observation } = useSandboxResources(target, true);
   const resources = observation?.resources;
   const readings = resources?.readings ?? [];
   const known = new Map(warnings.map((entry) => [entry.warning.resourceId, entry]));
@@ -379,7 +383,8 @@ export function ResourcePreview({
 }
 
 export function SandboxResources({ target, active }: { target: EnvironmentRef; active: boolean }): JSX.Element {
-  const observation = useSandboxResources(target, active);
+  const { observation, stream } = useSandboxResources(target, active);
+  // `null` until the first frame for this Sandbox.
   const resources = observation?.resources;
   return (
     <Paper withBorder p="md">
@@ -387,11 +392,13 @@ export function SandboxResources({ target, active }: { target: EnvironmentRef; a
         <Title order={3} size="h5">
           Resources
         </Title>
-        {resources?.status === ResourceStatus.NOT_CONFIGURED ? (
+        {!resources ? (
+          stream && <Placeholder waitingFor={stream.name} since={stream.connection.since} shape="lines" count={3} />
+        ) : resources.status === ResourceStatus.NOT_CONFIGURED ? (
           <Text c="dimmed" size="sm">
             Resource monitoring is not configured.
           </Text>
-        ) : resources?.readings.length ? (
+        ) : resources.readings.length ? (
           <>
             <Text c="dimmed" size="sm">
               Guest, Kubernetes container, and backing filesystem readings are measured separately.
@@ -405,7 +412,7 @@ export function SandboxResources({ target, active }: { target: EnvironmentRef; a
           </>
         ) : (
           <Text c="dimmed" size="sm">
-            {resources === undefined ? "Loading resource readings…" : "No fresh resource readings."}
+            No fresh resource readings.
           </Text>
         )}
       </Stack>

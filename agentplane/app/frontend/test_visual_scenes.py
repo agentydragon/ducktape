@@ -205,6 +205,16 @@ async def test_thread_list_waiting(view: VisualPage, app: AgentplaneFixture) -> 
     await view.capture(target=thread_list)
 
 
+async def test_sandbox_threads_waiting(view: VisualPage, app: AgentplaneFixture) -> None:
+    """The Sandbox page's threads before their watch sends anything: a skeleton, not an empty table."""
+    await app.set_flag(Flag.THREADS_WAITING)
+    await app.age_outage(6000)
+    await app.mount_app("/sandboxes/ready-sandbox")
+    panel = view.page.get_by_role("tabpanel", name="Threads")
+    await expect(panel.get_by_text(re.compile(r"^Waiting for Threads · \d+ s$"))).to_be_visible()
+    await view.capture(target=panel)
+
+
 async def test_thread_list_waits_for_sandboxes(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.INVENTORY_WAITING)
     await app.age_outage(6000)

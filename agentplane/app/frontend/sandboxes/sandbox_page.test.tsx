@@ -5,6 +5,7 @@ import {
   EnvironmentPhase,
   OperatingMode,
   ReadinessState,
+  ResourceStatus,
 } from "../../../controlplane/environments/v1/environment_service_pb";
 import { clone, create, type MessageInitShape } from "@bufbuild/protobuf";
 import {
@@ -90,7 +91,8 @@ const live = vi.hoisted(
       snapshot: {
         sandbox_uid: "00000000-0000-4000-8000-000000000001" as string | null,
         thread_snapshot_uid: null as string | null,
-        threads: [] as ThreadView[] | { kind: "unavailable"; code: string },
+        // `null` until the first snapshot arrives.
+        threads: [] as ThreadView[] | { kind: "unavailable"; code: string } | null,
         bindings: [],
         updates_connected: true as boolean,
         activity_current: true as boolean,
@@ -108,7 +110,7 @@ const live = vi.hoisted(
       bindings: never[];
       watch: { healthy: boolean; failing: Record<string, never> };
       thread_snapshot_uid: string | null;
-      threads: ThreadView[] | { kind: "unavailable"; code: string };
+      threads: ThreadView[] | { kind: "unavailable"; code: string } | null;
       updates_connected: boolean;
       activity_current: boolean;
     }>
@@ -145,7 +147,9 @@ vi.mock("../sessions/live", () => ({
         }
       : null,
     stream: {
-      stalled: Array.isArray(live.snapshot.threads) ? null : live.snapshot.threads.code,
+      name: "Threads",
+      connection: { phase: Array.isArray(live.snapshot.threads) ? "live" : "connecting", since: 0 },
+      stalled: Array.isArray(live.snapshot.threads) ? null : (live.snapshot.threads?.code ?? null),
       standing: "current",
     },
     health: live.health,
@@ -199,6 +203,8 @@ const readSummary = vi.fn(() => {
   throw new ConnectError("no summary", Code.NotFound);
 });
 const listSessions = vi.fn(() => ({ sessions: [] }));
+/** What the resources watch sends; `null` holds it before its first frame. */
+let resourcesFrame: { status: ResourceStatus } | null = null;
 type CreateReply = MessageInitShape<typeof AppService.method.createSession.output>;
 type CreateSession = (request: CreateSessionRequest) => CreateReply | Promise<CreateReply>;
 function failedCreate(message = "stop", code = Code.InvalidArgument) {
@@ -240,6 +246,7 @@ afterEach(async () => {
   archiveRequests.length = 0;
   live.snapshot.threads = [];
   live.snapshot.thread_snapshot_uid = null;
+  resourcesFrame = null;
   readySandbox.observedState!.operatingMode = OperatingMode.RUNNING;
   readySandbox.observedState!.phase = EnvironmentPhase.RUNNING;
   readySandbox.kubernetesDiagnostics!.pod = readyPod;
@@ -358,6 +365,9 @@ async function render({
         );
       }).route,
       rpcRoute(environments.resumeEnvironment, resume),
+      rpcRoute(environments.watchEnvironmentResources, ({ environmentUid }, signal) =>
+        rpcWatch(resourcesFrame ? [{ ...resourcesFrame, environmentUid }] : [], signal)
+      ),
       rpcRoute(environments.watchEnvironmentIdentityRecord, (_, signal) => rpcWatch([readIdentity()], signal)),
       rpcRoute(appMethods.getThreadMetadata, readMetadata),
       rpcRoute(HistoryService.method.getSessionSummary, readSummary),
@@ -863,6 +873,31 @@ function diagnosticsError(): string | null {
   const status = [...streamRegistry.getStatuses().values()].find(({ name }) => name === "Runtime diagnostics");
   return status?.connection.phase === "reconnecting" ? status.connection.lastError : null;
 }
+
+it("waits for the Sandbox's threads under a placeholder, not an empty table", async () => {
+  live.snapshot.threads = null;
+  await render();
+  expect(container.querySelector('[aria-label="Waiting for Threads"]')).not.toBeNull();
+  expect(container.textContent).not.toContain("Last activity");
+  live.snapshot.threads = [];
+  await rerender();
+  expect(container.querySelector('[aria-label="Waiting for Threads"]')).toBeNull();
+  expect(container.textContent).toContain("No threads yet.");
+});
+
+it("waits for resource readings under a placeholder until the first frame says there are none", async () => {
+  await render();
+  await act(async () => tab("Status").click());
+  await vi.waitFor(() => expect(container.textContent).toContain("boot-visual-001"));
+  expect(container.querySelector('[aria-label="Waiting for Sandbox resources"]')).not.toBeNull();
+  expect(container.textContent).not.toContain("No fresh resource readings.");
+  await cleanupMounted();
+  resourcesFrame = { status: ResourceStatus.UNAVAILABLE };
+  await render();
+  await act(async () => tab("Status").click());
+  await vi.waitFor(() => expect(container.textContent).toContain("No fresh resource readings."));
+  expect(container.querySelector('[aria-label="Waiting for Sandbox resources"]')).toBeNull();
+});
 
 it("keeps the Status tab through an Environment outage, under Last seen, with its settings held", async () => {
   await render();
