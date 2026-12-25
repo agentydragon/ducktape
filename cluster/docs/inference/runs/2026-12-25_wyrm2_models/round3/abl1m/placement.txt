@@ -1,0 +1,1 @@
+[server] loaded   53.6GiB 360.1s  cuda1=4.3GiB cuda0=27.5GiB ram=21.8GiB

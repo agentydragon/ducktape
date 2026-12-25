@@ -131,8 +131,9 @@ simultaneous decodes.
 
 [Independent workers](round2/qpairmtp/config) used 26 GiB each and MTP.
 We pinned each conversation to one port. Direct n-gram reads from
-`/games` avoided two 10.7 GiB RAM tables. The guest reports this device
-as rotational. A scratch checksum overlapped this run. At
+`/games` avoided two 10.7 GiB RAM tables. Atlas backs this device with
+[NVMe](#storage-for-repeats) despite the guest's rotational flag.
+A scratch checksum overlapped this run. At
 [112K](round2/qpairmtp/med.jsonl) four agents got 677 and 452 tok/s
 combined. At 1M the two workers retained as few as 7,369 and 6,567
 expert slots each. Even when prefix hits were perfect, the three bursts
@@ -467,6 +468,29 @@ The [proxy test](https://app.buildbuddy.io/invocation/ef96705c-6235-48d8-8094-45
 held upstream headers until the client saw a comment, then checked that
 the answer and completion marker arrived. Agentplane staging uses an internal
 Service. We did not test a 1M prompt through either deployed client.
+
+### Storage for repeats
+
+On December 25 we matched Wyrm2's mount sources and PCI paths to the
+[VM disks](../../../../terraform/main/proxmox-vms.tf) and checked VM 110's
+zvol sizes and pool devices on Atlas. Use `findmnt -T` on the pack path.
+The guest's `ROTA` flag alone cannot tell these virtual disks apart.
+
+| Guest location                       | Atlas storage | Third run                     |
+| ------------------------------------ | ------------- | ----------------------------- |
+| `/games/llm-models`                  | rpool, NVMe   | Nano and restored stock Qwen4 |
+| `/var/lib/llm-models-ssd`            | rpool, NVMe   | Muse and abliterated Qwen4    |
+| `/var/cache/agentydragon/llm-models` | tank, HDD     | abliterated Nano              |
+| `/tmp`                               | tank, HDD     | scripts and measurements      |
+
+Basalt reported the same initial placement for [Nano](round3/nano1m/placement.txt) and
+[abliterated Nano](round3/abl1m/placement.txt), 4.3 GiB on
+GPU 1, 27.5 GiB on GPU 0 and 21.8 GiB in host RAM. The 365 s vs 30 s
+startup comparison includes different source disks. It cannot establish
+a speed penalty from abliteration. We did not measure per-request
+physical disk reads. Stage the weights on SSD when inference depends
+on disk. For load-time comparisons use the same storage tier and
+record cache conditions.
 
 ### Third restoration
 
