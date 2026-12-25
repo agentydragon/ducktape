@@ -1,27 +1,14 @@
-"""Tests for statusline models, quota formatting, and output rendering."""
+"""Tests for statusline models and output rendering."""
 
 import json
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 import pytest_bazel
 from syrupy.assertion import SnapshotAssertion
 
-from dashboard.aiquota.models import ExtraSpend, FetchSuccess, ProviderFetch, ProviderQuota, QuotaWindow
 from devinfra.claude.claude_api.statusline import ContextWindow, Input
-from devinfra.claude.statusline.statusline import (
-    QuotaRoute,
-    _detect_quota_route,
-    _format_context,
-    _format_quota,
-    _quota_segments,
-    render,
-)
-
-_SHORT_WINDOW_SECS = 5 * 3600
-_LONG_WINDOW_SECS = 7 * 86400
-
+from devinfra.claude.statusline.statusline import _format_context, render
 
 FULL_INPUT_JSON = json.dumps(
     {
@@ -80,84 +67,6 @@ def test_null_context_usage():
     assert data.context_window.current_usage is None
 
 
-def _make_quota(
-    *,
-    short: QuotaWindow | None = None,
-    long: QuotaWindow | None = None,
-    extra: ExtraSpend | None = None,
-    fetched_at: datetime | None = None,
-    provider: str = "claude",
-) -> ProviderQuota:
-    return ProviderQuota(
-        provider=provider,
-        last_output=ProviderFetch(
-            fetched_at=fetched_at or datetime.now(UTC),
-            result=FetchSuccess(windows=[window for window in (short, long) if window], extra_spend=extra),
-        ),
-    )
-
-
-def test_format_quota_empty():
-    assert _format_quota(_make_quota(), now=datetime.now(UTC)) is None
-
-
-def test_format_quota_uses_provider_window_name_and_duration():
-    now = datetime.now(UTC)
-    window = QuotaWindow(name="Monthly", used_percent=35, reset_seconds=0, window_seconds=30 * 86400)
-    result = _format_quota(_make_quota(long=window, fetched_at=now), now=now)
-    assert result is not None
-    assert result.plain == "Monthly (30d):35%"
-
-
-@pytest.mark.parametrize(
-    ("age", "expected_suffix"),
-    [
-        pytest.param(timedelta(seconds=5), None, id="fresh"),
-        pytest.param(timedelta(seconds=42), "(42s ago)", id="seconds"),
-        pytest.param(timedelta(seconds=150), "(2m ago)", id="minutes"),
-        pytest.param(timedelta(hours=1, minutes=5), "(1h05m ago)", id="hours"),
-    ],
-)
-def test_format_quota_staleness(age: timedelta, expected_suffix: str | None):
-    now = datetime.now(UTC)
-    long = QuotaWindow(used_percent=20.0, reset_seconds=0, window_seconds=_LONG_WINDOW_SECS)
-    result = _format_quota(_make_quota(long=long, fetched_at=now - age), now=now)
-    assert result is not None
-    if expected_suffix is None:
-        assert result.plain == "7d:20%"
-    else:
-        assert result.plain == f"7d:20% {expected_suffix}"
-
-
-@pytest.mark.parametrize(
-    ("resets_in", "expected_part"),
-    [
-        pytest.param(timedelta(hours=2, minutes=13), "7d:35% rst 2h13m", id="hours"),
-        pytest.param(timedelta(minutes=45), "7d:35% rst 45m", id="minutes"),
-        pytest.param(timedelta(days=3, hours=5), "7d:35% rst 3d05h", id="days"),
-        pytest.param(timedelta(minutes=-5), "7d:35%", id="past_no_reset"),
-    ],
-)
-def test_format_quota_seven_day_reset(resets_in: timedelta, expected_part: str):
-    now = datetime.now(UTC)
-    long = QuotaWindow(
-        used_percent=35.0, reset_seconds=max(0, resets_in.total_seconds()), window_seconds=_LONG_WINDOW_SECS
-    )
-    result = _format_quota(_make_quota(long=long, fetched_at=now), now=now)
-    assert result is not None
-    assert result.plain == expected_part
-
-
-def test_format_quota_spend_extra_usage():
-    now = datetime.now(UTC)
-    long = QuotaWindow(used_percent=100.0, reset_seconds=0, window_seconds=_LONG_WINDOW_SECS)
-    extra = ExtraSpend(is_enabled=True, monthly_limit_usd=2500.0, used_usd=123.45, utilization=4.94)
-    result = _format_quota(_make_quota(long=long, extra=extra, fetched_at=now), now=now)
-    assert result is not None
-    assert "7d:100%" in result.plain
-    assert "extra $123/$2500 (5%)" in result.plain
-
-
 def test_format_context_no_percentage():
     ctx = ContextWindow(used_percentage=None)
     assert _format_context(ctx) is None
@@ -184,63 +93,18 @@ def test_format_context_colors(pct: float, expected_text: str, expected_style: s
     assert result.style == expected_style
 
 
-@pytest.mark.parametrize(
-    ("base_url", "expected"),
-    [
-        pytest.param(
-            "https://litellm.allegedly.works", QuotaRoute(provider=None, label="litellm→?"), id="ambiguous_litellm"
-        ),
-        pytest.param(
-            "https://cli-proxy-api.allegedly.works", QuotaRoute(provider="codex", label="oai"), id="cli_proxy_api_codex"
-        ),
-        pytest.param("https://unknown-proxy.example", QuotaRoute(provider=None, label="proxy→?"), id="ambiguous_proxy"),
-        pytest.param("https://api.anthropic.com", QuotaRoute(provider="claude"), id="default_anthropic"),
-        pytest.param("", QuotaRoute(provider="claude"), id="unset"),
-    ],
-)
-def test_detect_quota_route(base_url: str, expected: QuotaRoute):
-    assert _detect_quota_route(base_url=base_url) == expected
-
-
-# Fixed "now" for deterministic quota formatting
-_NOW = datetime(2026, 3, 22, 12, 0, 0, tzinfo=UTC)
-
-
 @pytest.fixture
 def full_input() -> Input:
     return Input.model_validate_json(FULL_INPUT_JSON)
 
 
-def _render_quota(
-    *,
-    seven_day_util: float = 30.0,
-    seven_day_resets_in: timedelta = timedelta(days=4, hours=2),
-    five_hour_util: float | None = None,
-) -> ProviderQuota:
-    long = QuotaWindow(
-        used_percent=seven_day_util, reset_seconds=seven_day_resets_in.total_seconds(), window_seconds=_LONG_WINDOW_SECS
-    )
-    short = (
-        QuotaWindow(used_percent=five_hour_util, reset_seconds=0, window_seconds=_SHORT_WINDOW_SECS)
-        if five_hour_util is not None
-        else None
-    )
-    return _make_quota(short=short, long=long, fetched_at=_NOW)
-
-
 def test_render_subscription(full_input: Input, snapshot: SnapshotAssertion):
-    """Subscription user: no cost, with quota, daemon healthy."""
-    result = render(
-        full_input, is_subscription=True, quota=_render_quota(), home=Path("/home/user"), now=_NOW, daemon_healthy=True
-    )
+    result = render(full_input, is_subscription=True, base_url="", home=Path("/home/user"), daemon_healthy=True)
     assert result == snapshot
 
 
 def test_render_api_billing(full_input: Input, snapshot: SnapshotAssertion):
-    """API billing user: shows dollar cost, no quota, daemon down."""
-    result = render(
-        full_input, is_subscription=False, quota=None, home=Path("/home/user"), now=_NOW, daemon_healthy=False
-    )
+    result = render(full_input, is_subscription=False, base_url="", home=Path("/home/user"), daemon_healthy=False)
     assert result == snapshot
 
 
@@ -249,67 +113,18 @@ def test_render_flat_rate_hides_cost(full_input: Input):
     result = render(
         full_input,
         is_subscription=False,
-        quota=None,
+        base_url="https://cli-proxy-api.allegedly.works/v1",
         home=Path("/home/user"),
-        now=_NOW,
         daemon_healthy=True,
-        quota_route=QuotaRoute(provider="codex", label="oai"),
     )
     assert "$" not in result
-
-
-def test_render_subscription_high_usage(full_input: Input, snapshot: SnapshotAssertion):
-    """Subscription user burning fast — shows dry warning.
-
-    80% used with 2d left (5d elapsed) exhausts in (20/80) * 5d = 1.25d, before the reset, so the line shows
-    `dry 1d06h`.
-    """
-    result = render(
-        full_input,
-        is_subscription=True,
-        quota=_render_quota(seven_day_util=80.0, seven_day_resets_in=timedelta(days=2), five_hour_util=85.0),
-        home=Path("/home/user"),
-        now=_NOW,
-        daemon_healthy=True,
-    )
-    assert result == snapshot
 
 
 def test_render_minimal(snapshot: SnapshotAssertion):
     """Minimal input — no model, no cost, no context."""
     data = Input.model_validate_json("{}")
-    result = render(data, is_subscription=False, quota=None, home=None, now=_NOW, daemon_healthy=False)
+    result = render(data, is_subscription=False, base_url="", home=None, daemon_healthy=False)
     assert result == snapshot
-
-
-@pytest.mark.parametrize(
-    ("base_url", "include_quota", "quota_error", "expected"),
-    [
-        pytest.param(
-            "https://litellm.allegedly.works",
-            True,
-            None,
-            "litellm→? quota unknown",
-            id="unknown_suppresses_mismatched_quota",
-        ),
-        pytest.param(
-            "https://litellm.allegedly.works",
-            False,
-            "aiquota config error",
-            "litellm→? aiquota config error",
-            id="config_error",
-        ),
-    ],
-)
-def test_detect_and_format_quota_segments(base_url: str, include_quota: bool, quota_error: str | None, expected: str):
-    route = _detect_quota_route(base_url=base_url)
-    quota = (
-        _render_quota(seven_day_util=61.0, seven_day_resets_in=timedelta(), five_hour_util=24.0)
-        if include_quota
-        else None
-    )
-    segments = _quota_segments(quota, route=route, error=quota_error, now=_NOW)
-    assert " ".join(segment.plain for segment in segments) == expected
 
 
 if __name__ == "__main__":

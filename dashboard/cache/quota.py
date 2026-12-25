@@ -1,4 +1,4 @@
-"""Raw quota snapshot shared by the user daemon, CLI and Claude Code status line."""
+"""Raw quota snapshot shared by the user daemon and CLI."""
 
 from pathlib import Path
 

@@ -6,9 +6,6 @@ py_library(
     srcs = ["statusline.py"],
     visibility = ["//visibility:public"],
     deps = [
-        "//dashboard/aiquota:models",
-        "//dashboard/aiquota/render:format_lib",
-        "//dashboard/cache:quota",
         "//devinfra/claude:session_paths",
         "//devinfra/claude/claude_api:credentials",
         "//devinfra/claude/claude_api:statusline",
@@ -25,11 +22,7 @@ py_binary(
 
 py_package(
     name = "claude_statusline_pkg",
-    # Bundle the quota reader in this standalone Nix application. It needs no daemon or providers.
-    packages = [
-        "dashboard.cache",
-        "devinfra.claude.statusline",
-    ],
+    packages = ["devinfra.claude.statusline"],
     deps = [":statusline"],
 )
 
@@ -45,15 +38,9 @@ py_wheel(
     # SYNC: This list must match propagatedBuildInputs in nix/packages/default.nix
     # (claude-statusline). Nix provides these at runtime on NixOS/devShell.
     # When adding a dependency, update BOTH places.
-    #
-    # `aiquota` and `ducktape-claude-api` are local artifact-pinned wheels. Nix
-    # provides both through propagatedBuildInputs.
     requires = [
-        "aiquota",
         "ducktape-claude-api",
-        "httpx",
         "platformdirs",
-        "pydantic>=2.0",
         "rich",
     ],
     version = "0.1.0",
@@ -74,7 +61,6 @@ py_test(
     deps = [
         ":statusline",
         "//:conftest",
-        "//dashboard/aiquota:models",
         "//devinfra/claude:conftest",
         "//devinfra/claude/claude_api:statusline",
         "@pypi//pytest",

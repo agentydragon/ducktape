@@ -178,12 +178,10 @@ def plan_sync(repo: Repository, devel_sha: str, sources: Sources) -> PinUpdate |
         evidence_status = tests.status.value
     print(f"Pin test gate: evidence={evidence_status}, groups_evaluated={groups_evaluated}, groups_held={groups_held}")
 
-    # The shared wheel moved its modules from aiquota to dashboard.aiquota.
-    # Until all three releases have crossed that boundary, keep both consumers
-    # with the matching library, including the desktop release's extension.
-    quota_pins = {"aiquota", "dashboard-desktop", "dashboard-extension", "claude-statusline"}
+    # Keep the desktop clients and their quota library on compatible releases.
+    quota_pins = {"aiquota", "dashboard-desktop", "dashboard-extension"}
     if quota_pins.intersection(candidates) and not quota_pins <= candidates.keys():
-        print("Retaining quota library and consumer pins until all three releases are verified")
+        print("Retaining quota library and consumer pins until both releases are verified")
         for name in quota_pins:
             candidates.pop(name, None)
 

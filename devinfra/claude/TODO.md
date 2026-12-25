@@ -29,8 +29,6 @@
 - `context_template` is present in the profiles and parsed by Rust, but Rust
   does not render it. Implement rendering or remove the unused setting and
   templates.
-- Decide whether the Claude statusline should hide quota data already shown by
-  the GNOME extension.
 
 ## Integration coverage
 
