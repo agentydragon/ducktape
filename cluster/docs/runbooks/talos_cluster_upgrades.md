@@ -1,85 +1,44 @@
-# Runbook: serial Talos cluster upgrades
+# Serial Talos OS upgrades
 
-This runbook upgrades the installed Talos OS on one Kubernetes node at a time.
-It covers the OVH bare-metal fleet and the home OptiPlex worker. It is not a
-Kubernetes-version upgrade (see
-[talos_kubernetes_upgrades.md](talos_kubernetes_upgrades.md)), a node reprovision, or a
-disk/PVC migration.
-
-The Terraform machine-configuration resource only reconciles the configured
-installer image; it does **not** upgrade the running OS. After applying that
-configuration to one node, the operator must run `talosctl upgrade` for that
-same node. Keep the explicit hostnames and network configuration intact:
-<../lessons_learned/2026_03_07_talosctl_upgrade_hostname_loss.md> documents
-how hostname/CIDR drift plus an unsafe targeted apply previously caused server
-replacement and loss of etcd quorum.
+OVH bare metal and OptiPlex. Separate procedures for [Kubernetes minors](talos_kubernetes_upgrades.md)
+and [evacuation or reimaging](piraeus_node_roll.md). A machine configuration apply changes
+the installer setting. [`talosctl upgrade`](https://docs.siderolabs.com/talos/v1.14/configure-your-talos-cluster/lifecycle-management/upgrading-talos)
+changes the running OS.
 
 ## Safety rules
 
-- Upgrade one node at a time. Finish the post-upgrade checks and restore the
-  node to service before starting another node.
-- Upgrade workers before control planes. Upgrade control planes one at a time,
-  and only while all three etcd members are healthy. Never pass `--force` to
-  `talosctl upgrade`.
-- Cordon and drain with Kubernetes eviction, without `--force` or
-  `--disable-eviction`. A PDB rejection is a stop-and-investigate signal, not
-  something to bypass.
-- Never delete a PVC or PV as part of a Talos OS upgrade.
-  [Strict-local Piraeus](../piraeus.md#storage-classes) data stays on its original
-  node; a pod using it may remain Pending until that node is back and uncordoned.
-  EmptyDir contents are ephemeral and are discarded by `--delete-emptydir-data`.
-- Before rolling a node with a SeaweedFS volume server, verify that every
-  volume hosted there currently has its required healthy replica count and is
-  not solely stored on the target. It is acceptable for the planned outage to
-  temporarily reduce a volume below its desired replica count. Over-replication
-  alone does not block the roll, and excess copies do not need to be pruned
-  first. Repeat the check after every volume-server roll.
-- If a critical single-replica workload has no approved downtime, or safe
-  eviction cannot proceed without force, stop and ask the operator. A
-  disposable testing database may be unavailable only when that downtime has
-  been explicitly approved; preserve and reuse its existing PVC.
+- **One node at a time, workers first.** Finish recovery before the next node.
+  Require three healthy etcd members before and after each control-plane roll.
+- Never force an eviction or upgrade, bypass a PDB, or delete a PVC or PV.
+  [Strict-local Piraeus](../piraeus.md#storage-classes) Pods may wait for their node.
+  Draining discards `emptyDir` data. Stop for operator review if safe eviction fails
+  or a critical singleton lacks approved downtime.
+- Preserve explicit hostname, addresses and podCIDR.
+  [Prior incident](../lessons_learned/2026_03_07_talosctl_upgrade_hostname_loss.md) — identity drift
+  and an unsafe apply led to server replacement and lost quorum.
 
 ## 1. Establish the baseline
 
-Use the repository devshell and the cluster's operator-authorized kubeconfig.
-Confirm the target node's role, Talos/Kubernetes versions, internal IP,
-hostname, labels, taints, podCIDR, workloads, PVCs, PDBs, and local PV node
-affinity. Record the live mapping before making changes:
+Work in `cluster/` with [direnv](../../.envrc) and operator-authorized access.
+Set `node` and `ip` to the selected node's name and Nebula IP. Record the baseline.
+
+- Role, Talos and Kubernetes versions, hostname, InternalIP, podCIDR, labels and taints.
+- Node utilization, workload placement, PDBs, claims and PV node affinity.
+  For each affected CNPG cluster, map instances to nodes and identify the primary.
+  Require all members healthy and a ready off-node replica for each replicated cluster.
+- Flux, active alerts, warnings and known unrelated failures (including roaming nodes).
+  Stop on unexplained control-plane, storage or application incidents.
+
+### SeaweedFS volume servers
+
+For **each** `seaweedfs-volume-*` Pod on the target, inspect repair Jobs and logs.
+Match master DataNode addresses to Pods and nodes. Count only healthy servers on Ready
+nodes. Set `target_data_node` to the exact master address, e.g.
+`seaweedfs-volume-hdd-2.seaweedfs-volume-hdd-peer.seaweedfs:8444`.
 
 ```bash
-kubectl get nodes -o wide
-kubectl get pods -A -o wide
-kubectl get pdb -A -o wide
-kubectl get pv -o wide
-kubectl top nodes
-```
-
-Review CNPG state with `kubectl cnpg -n <namespace> status <cluster>` (or list
-`Cluster` resources and inspect their status). Every multi-instance cluster
-that could be affected must have all instances healthy and a ready replica on
-another node. Record the target's current primary and each instance's node
-before draining. A CNPG PDB showing zero allowed disruptions while the target
-hosts the primary is a cue to switch primaries, not a reason to treat the
-cluster as permanently undrainable. For a node-local PVC, expect an evicted
-replica to remain Pending until its bound node returns; this does not prevent
-the drain once the primary is healthy off-node.
-
-Check Flux, active alerts, and recent warning events. Record known unrelated
-baseline conditions (for example, intentionally offline roaming nodes) and
-do not count them as new roll failures. Do not start during an unexplained
-control-plane, storage, or application incident. For SeaweedFS, apply the
-per-volume availability gate below; an over-replication mismatch by itself is
-not an incident that blocks a node roll.
-
-For any node hosting a `seaweedfs-volume-*` pod, check the current repair
-jobs/logs and query the master's structured `/vol/status` JSON. The
-`target_data_node` value must exactly match the DataNode address in that
-response (for example, `seaweedfs-volume-hdd-2.seaweedfs-volume-hdd-peer.seaweedfs:8444`):
-
-```bash
-target_data_node='seaweedfs-volume-hdd-2.seaweedfs-volume-hdd-peer.seaweedfs:8444'
 kubectl get --raw '/api/v1/namespaces/seaweedfs/services/http:seaweedfs-master:9333/proxy/vol/status' |
-  jq --arg target "$target_data_node" '
+  jq --arg target "${target_data_node:?set exact DataNode address}" '
     [
       .Volumes.DataCenters
       | to_entries[] | .key as $dc
@@ -121,259 +80,166 @@ kubectl get --raw '/api/v1/namespaces/seaweedfs/services/http:seaweedfs-master:9
   '
 ```
 
-The JSON query compares each target-hosted volume's current distinct
-DataNodes with the copy count encoded in its `ReplicaPlacement`. Do not gate
-on how many copies would remain after the target goes down: a temporary
-reduction below the desired count is acceptable. For the SeaweedFS replica
-gate, block if a target-hosted volume is already below its required healthy
-copy count, or if the target holds its only copy (which would make that
-volume unavailable during the roll). A volume with surplus copies elsewhere
-is fine even if draining the target temporarily reduces it below the desired
-count.
-
-Correlate the DataNode addresses with the volume-server pods and Kubernetes
-nodes, and confirm each relevant pod and node is Ready. The per-server
-`/status` endpoint exposes its disk status and registered volumes as JSON:
+Set `volume_service` to the corresponding Service (e.g. `seaweedfs-volume-hdd-2`).
+Cross-check registrations and disk status. Neither endpoint tests disk integrity.
 
 ```bash
 kubectl get pods -n seaweedfs -l app.kubernetes.io/component=volume -o wide
-volume_service='seaweedfs-volume-hdd-2'
-kubectl get --raw "/api/v1/namespaces/seaweedfs/services/http:${volume_service}:8444/proxy/status" |
+kubectl get --raw "/api/v1/namespaces/seaweedfs/services/http:${volume_service:?set volume Service}:8444/proxy/status" |
   jq '{Version, DiskStatuses, volume_count: (.Volumes | length)}'
 ```
 
-The master's status is its current view, and per-server `/status` is not a
-disk-integrity scan. If a listed copy is on an unhealthy server, treat it as
-unavailable. Check repair Jobs and recent logs as well. A repair job may still
-be running when all pods are Ready.
+**Stop** on a missing or mismatched inventory, including an unexplained zero count.
+The master query counts distinct registered DataNodes. Discount unhealthy copies before
+deciding. Each target volume must currently meet its `ReplicaPlacement` count **and**
+have a healthy copy elsewhere. Wait for repairs of deficient volumes and recheck.
 
-An over-replication or misplacement report for the cluster as a whole is not
-by itself a blocker. The JSON query is target-specific and checks the two
-conditions above. Do not over-replicate just to preserve full redundancy
-during a planned drain, wait for cleanup, or run a delete repair to make
-counts exact. The usual node and service-health gates still apply; a replica
-on an unhealthy volume server does not count as healthy. If an active repair
-is restoring a target-hosted volume that is currently under-replicated, wait
-for that repair and rerun the query. Once the target volumes all meet their
-current required count and none has its sole copy on the target, a temporary
-reduction in redundancy during the drain is acceptable.
+The drain may temporarily reduce redundancy below the desired count. Surplus copies
+or a cluster-wide misplacement report alone need no cleanup. Do not create excess
+copies or run a delete repair for a roll. Repeat the check after each server returns.
 
 ## 2. Prepare only the target's Terraform machine configuration
 
-`talos_version` is the version used by the provider to generate machine
-configuration; it is not the running OS upgrade target. Keep it at the current
-configuration contract during a serial OS roll, and set the selected node's
-desired OS release in `talos_installer_version_overrides`. This selects the
-target `machine.install.image`; `talosctl upgrade` performs the actual OS
-upgrade. The target plan can still contain preexisting machine-configuration
-drift, so apply only if the complete config diff passes the image-only gate.
-Do not bump the shared configuration-generator version as part of a node roll:
-it can also change generated extension configuration (for example, Nebula peer
-data), which must be reviewed separately. Keep unrelated pins unchanged. Keep `talos_machine_secrets_version`
-pinned to the version contract that generated the durable cluster secrets; an
-OS upgrade does not require rotating those secrets.
+**Use the DRBD installer.** [`drbd.tf`](../../terraform/main/drbd.tf) builds
+`local.drbd_installer_image` from the DRBD schematic and `local.drbd_talos_version`.
+[OVH](../../terraform/main/ovh-nodes.tf) applies that image after the base patch
+containing `talos_installer_version_overrides`. [OptiPlex](../../terraform/main/home-nodes.tf)
+uses the DRBD image directly. The version is shared. Changing it affects desired
+configuration across the fleet. Review that scope before rolling individual nodes.
+Never use the rescue/dd schematic or a generic image for an in-place roll.
 
-For an OVH node, the target is
-`talos_machine_configuration_apply.kimsufi["<node>"]`; this map includes both
-workers and control planes, with role taken from the node roster. For OptiPlex,
-the target is `talos_machine_configuration_apply.home_worker["optiplex"]`.
+Keep [`talos_version` and `talos_machine_secrets_version`](../../terraform/main/variables.tf)
+fixed. The first controls config generation, including possible Nebula drift.
+The second pins the durable secrets contract. Neither selects the running OS.
 
-From the repository root, create and inspect a _saved, targeted_ plan for just
-the intended node:
+### Saved plan for one node
+
+Work in `cluster/`. Set `scratch` to an absolute, private task directory.
+Select the exact `target` for `node`.
+
+- OVH worker or control plane — `target="talos_machine_configuration_apply.kimsufi[\"$node\"]"`
+- OptiPlex — `target='talos_machine_configuration_apply.home_worker["optiplex"]'`
+
+```bash
+plan="${scratch:?set private task directory}/talos-${node:?set target node}.tfplan"
+bb run @multitool//tools/tofu:tofu -- \
+  -chdir="$PWD/terraform/main" plan -target="${target:?set node resource address}" -out="$plan" &&
+bb run @multitool//tools/tofu:tofu -- \
+  -chdir="$PWD/terraform/main" show -no-color "$plan"
+```
+
+### OS image review
+
+- Require one in-place machine configuration update changing only `machine.install.image`
+  to the expected image. Inspect the complete payload. Reject other drift, additions,
+  deletion, replacement, OVH boot or server actions, schema or disk changes and other nodes.
+  Never run a full bootstrap or broad apply.
+- If stale, discard the plan and repeat review. If the desired image is already
+  configured, verify it in state and check the running OS separately.
+- With other drift, leave the plan unapplied. A version-only OS upgrade still requires
+  explicit approval, a record of unapplied drift for separate review and all evacuation
+  and recovery checks. Report configuration reconciliation separately.
+
+After review, apply only the exact saved image-only plan. Never regenerate it between review and apply.
 
 ```bash
 bb run @multitool//tools/tofu:tofu -- \
-  -chdir=cluster/terraform/main plan \
-  -target='talos_machine_configuration_apply.kimsufi["<node>"]' \
-  -out=/tmp/talos-<node>.tfplan
-bb run @multitool//tools/tofu:tofu -- \
-  -chdir=cluster/terraform/main show -no-color /tmp/talos-<node>.tfplan
+  -chdir="$PWD/terraform/main" apply "${plan:?set reviewed plan path}"
 ```
 
-Substitute the `home_worker` address for OptiPlex. Read the complete plan,
-including the machine-configuration payload. It must update only the selected
-node's Talos machine configuration in place, and the only changed
-machine-configuration path must be `machine.install.image` at the expected
-version. Reject any other changed path (even if its drift is understood),
-add, delete, replacement, OVH server/boot action, disk/schema change, unrelated
-node update, or unexplained drift. Do not run the full cluster bootstrap/apply.
-
-If the target's plan contains other machine-configuration drift, do not apply
-it. An explicit `talosctl upgrade --image ...` (step 4) changes the installed
-OS without reconciling that configuration; it may be used only when that
-version-only operation is approved and the unapplied configuration drift is
-recorded for separate review. Do not silently bundle the drift into an OS
-upgrade or claim that Terraform configuration has been reconciled.
-
-When the plan passes the image-only gate, apply only the exact saved plan after
-review:
+Before cordoning, confirm `image` against the reviewed schematic and target release
+(`factory.talos.dev/metal-installer/<drbd-schematic-id>:<talos-version>`).
 
 ```bash
-bb run @multitool//tools/tofu:tofu -- \
-  -chdir=cluster/terraform/main apply /tmp/talos-<node>.tfplan
+docker manifest inspect "${image:?set reviewed installer image}"
 ```
 
-The saved plan is the application boundary; do not regenerate it between
-review and apply. If it is stale, discard it and review a new plan.
-
-Before cordoning the node, verify that the exact installer image from the plan
-is resolvable:
-
-```bash
-docker manifest inspect \
-  factory.talos.dev/metal-installer/<fleet-schematic-id>:<talos-version>
-```
-
-Do not infer registry availability from Terraform state alone: the
-`talos_image_factory_schematic` provider resource does not refresh its remote
-schematic on read. If the manifest lookup fails, restore/verify the existing
-schematic and retry the lookup before beginning node downtime.
-
-A successful schematic-registration response is not sufficient if the
-follow-up schematic or installer lookup still returns `404`. Stop before
-cordoning the node and escalate that inconsistency to Image Factory; do not
-repeat Terraform applies as a way to trigger an image build. Image Factory
-builds installer images on demand when they are pulled, as described in the
-[Image Factory API documentation](https://github.com/siderolabs/image-factory/blob/main/docs/api.md).
+Terraform state does not establish registry availability. The schematic resource
+doesn't refresh the remote schematic on read. If lookup fails, verify or restore
+the existing schematic and retry. A persistent 404 after registration blocks
+downtime. Escalate to [Image Factory](https://github.com/siderolabs/image-factory/blob/main/docs/api.md).
+Repeated applies do not build the image.
 
 ## 3. Evacuate the target without force
 
 ### CNPG primary on the target
 
-For each healthy multi-instance CNPG cluster whose primary is on the target,
-use the `kubectl cnpg` plugin to request a planned promotion onto a healthy
-replica on another node:
+Before cordoning, switch primaries one cluster at a time. Check
+`kubectl cnpg -n "$ns" status "$db"`. Select a healthy off-node replica.
+Stop if none qualify. A zero primary disruption budget may require a switchover.
 
 ```bash
-kubectl cnpg -n <namespace> status <cluster>
-kubectl cnpg -n <namespace> promote <cluster> <ready-replica-instance>
-kubectl cnpg -n <namespace> status <cluster>
+kubectl cnpg -n "${ns:?set namespace}" promote "${db:?set cluster}" "${replica:?set ready off-node instance}"
 ```
 
-Confirm the new primary is the selected off-node replica and every instance is
-healthy before continuing. CNPG maintains separate primary and replica PDBs;
-they are cluster-scoped, not attached to nodes. After promotion, the former
-primary on the target should be a replica rather than the pod selected by the
-primary PDB. Confirm the changed roles and both PDBs' `Disruptions Allowed` in
-`kubectl cnpg status`; use `kubectl get pdb -n <namespace>` to inspect the
-actual PDB objects if needed. The replica PDB must allow the normal eviction
-for the target pod. Do not assume a successful promotion deleted a PDB or
-guarantees drainability: if the PDB status does not reflect the new roles, or
-the target pod's eviction is still blocked, wait for CNPG reconciliation and
-re-check health, roles, PDB selectors, and allowed disruptions before
-proceeding. Do not bypass a PDB or force-delete the pod.
-
-Do not delete the primary pod or its PVC to force a role change. If no ready
-replica is off-node, or the primary cannot be moved off the target, stop and
-resolve that condition before the node roll. After the node returns and is
-uncordoned, verify the local-PVC replica schedules and catches up before
-moving to the next node.
+Recheck `cnpg status`. Require the selected off-node primary, a healthy former
+primary now serving as replica, and all instances healthy. Verify both PDB selectors
+and allowed disruptions. The replica budget must allow eviction. Wait for CNPG
+reconciliation if blocked. Never delete the primary Pod or its PVC to change roles.
+An evicted local replica may stay Pending until its node returns.
 
 ### Explicitly approved single-instance CNPG
 
-A single-instance cluster has no replica to promote and its PDB correctly
-blocks drain by default. Only for a disposable/test cluster whose downtime has
-been explicitly approved, use CNPG's node-maintenance window with PVC reuse:
+**Disposable test clusters with approved downtime only.** Stop for operator review
+on other singletons. Preserve the existing PVC.
 
 ```bash
-kubectl cnpg -n <namespace> maintenance set <cluster> --reusePVC -y
-kubectl get cluster -n <namespace> <cluster> -o yaml
-kubectl get pdb -n <namespace>
+kubectl cnpg -n "${ns:?set namespace}" maintenance set "${db:?set approved singleton}" --reusePVC -y
 ```
 
-Verify `nodeMaintenanceWindow.inProgress: true`, `reusePVC: true`, and that the
-operator has removed the blocking PDB. This allows the instance to stop and
-reuse its existing node-local PVC after the node returns. Never delete that
-PVC. For any other single-instance or critical database, stop for explicit
-approval rather than disabling its PDB.
+Require `spec.nodeMaintenanceWindow.inProgress: true`, `reusePVC: true` and
+operator removal of the blocking PDB.
 
-Then cordon and drain:
+### Drain
 
 ```bash
-kubectl cordon <node>
-kubectl drain <node> --ignore-daemonsets --delete-emptydir-data --timeout=15m
+kubectl cordon "${node:?set target node}" &&
+kubectl drain "$node" --ignore-daemonsets --delete-emptydir-data --timeout=15m
 ```
 
-Do not add `--force`, `--disable-eviction`, or `--delete-local-data`. If drain
-is blocked, inspect the named pod/PDB and resolve it with its owning operator
-(for CNPG, perform the planned switchover or approved maintenance procedure).
-If safe eviction is still impossible, stop and ask. Do not proceed with the
-Talos upgrade while an unexplained workload remains on the node.
+Never add `--force`, `--disable-eviction` or `--delete-local-data`. Resolve blocked
+Pods and PDBs with the owning operator. Stop on any unexplained remaining workload.
 
 ## 4. Upgrade exactly one Talos node
 
-Use the fleet's versioned Image Factory installer URL, including the active
-schematic ID and target Talos release. Confirm both from the reviewed
-Terraform plan/state; do not substitute a generic installer that omits the
-cluster's system extensions. Address the node directly for both endpoint and
-target so the request cannot fan out to other members:
+Verify the drained node's Nebula IP. Use it for both endpoint and target.
+`--drain=false` assumes the explicit drain succeeded.
 
 ```bash
-talosctl \
-  --endpoints <node-nebula-ip> \
-  --nodes <node-nebula-ip> \
-  upgrade \
-  --image factory.talos.dev/metal-installer/<fleet-schematic-id>:<talos-version> \
-  --drain=false \
-  --wait
+talosctl --endpoints "${ip:?set target Nebula IP}" --nodes "$ip" \
+  upgrade --image "${image:?set reviewed installer image}" --drain=false --wait
 ```
 
-The node was already cordoned and drained explicitly. Do not upgrade multiple
-nodes in one command. If the client loses its stream during reboot, verify
-state directly rather than starting a second upgrade: inspect Talos version,
-boot/machined health, and the Kubernetes Node object.
+Never pass `--force`. If reboot interrupts the stream, inspect the node's Talos
+version, boot and machined health and Kubernetes state before considering a retry.
 
 ## 5. Verify and return the node to service
 
-Before uncordoning, verify all of the following:
+### Before uncordoning
 
-1. `kubectl get node <node> -o wide` is `Ready`, with the same node name,
-   InternalIP, podCIDR, expected labels, and role/taints as before.
-2. `talosctl version` addressed directly to the node reports the target
-   version; Talos services are healthy. For a control plane, `talosctl etcd
-members` still shows all expected members and `talosctl etcd status` shows
-   a healthy member/quorum.
-3. Cilium and other required node DaemonSets are Ready. No PVC/PV was deleted
-   or recreated. Workloads using node-local PVs may remain Pending while the
-   node is cordoned; they cannot be rescheduled until it is uncordoned.
-4. If this is a control plane, verify etcd quorum is healthy before continuing.
+- Node Ready with original name, InternalIP, podCIDR, role, labels and taints.
+  Cilium and required DaemonSets Ready. No lost or recreated PVC/PV.
+- Direct `talosctl version` reports the target, Talos services healthy. On a control
+  plane check `talosctl etcd members` and `talosctl etcd status` for all three healthy
+  members and quorum.
 
-Then return the recovered node to scheduling:
+### After uncordoning
 
-```bash
-kubectl uncordon <node>
-kubectl get node <node>
-```
+Run `kubectl uncordon "$node"` only after the checks above.
 
-Wait for local-PV pods to rebind to their original PVCs and for the node's
-workloads to return. Then verify:
+- Wait for local Pods to return on their original claims. Verify CNPG primaries,
+  healthy replica counts and catch-up. Only once an approved singleton is Running
+  and Ready on its preserved PVC, confirm `cnpg status`, run
+  `kubectl cnpg -n "$ns" maintenance unset "$db" -y` for that cluster and verify recovery.
+- Require SeaweedFS volume servers Ready. Repeat the [per-volume check](#seaweedfs-volume-servers)
+  and require a clean replication dry run under the same per-volume criteria.
+- Compare Flux, workloads, alerts and warnings with baseline.
 
-1. CNPG clusters are healthy with the expected primary and all expected
-   replicas. Restore any temporary single-instance maintenance window only
-   after its instance is Running/Ready on the preserved PVC:
-
-   ```bash
-   kubectl cnpg -n <namespace> status <cluster>
-   kubectl cnpg -n <namespace> maintenance unset <cluster> -y
-   ```
-
-2. If this node hosted a SeaweedFS volume server, it is Ready and the
-   replication dry-run is clean again.
-3. Flux and application health have no new unexplained failures. Compare
-   active alerts and warning events with the pre-roll baseline.
-
-Wait for workloads and replicas to settle before choosing the next node. A
-second control-plane upgrade must not start until the first member is fully
-healthy and etcd quorum is restored. If hostname/IP/podCIDR changes, etcd is
-degraded, a PVC is missing, Talos rolls back, or workloads fail to recover,
-stop; do not continue the fleet or run a broad Terraform apply. Diagnose the
-node and preserve the evidence first.
+Stop on identity drift, rollback, unhealthy etcd, missing storage or incomplete recovery.
+Preserve evidence and diagnose before another node. Never attempt a broad apply to recover.
 
 ## 6. Fleet completion
 
-After the final node, verify every active Talos node reports the intended
-version and Ready state, all three etcd members are healthy, CNPG and SeaweedFS
-replication are healthy, all local-PV workloads have returned, and the
-cluster-wide baseline is no worse than before. Keep a per-node record of the
-Terraform plan reviewed/applied, upgrade result, health checks, and any
-approved maintenance exception.
+Verify all active Talos nodes Ready on target, three healthy etcd members, healthy CNPG
+and SeaweedFS replication, all local workloads restored and no new unexplained failures.
+Record each node's reviewed and applied plans, OS result, health checks and approved exceptions.
