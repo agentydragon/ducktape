@@ -77,3 +77,21 @@ the server can hold the live weights, scratch buffers and KV.
   can change its loop count per request. Consider it for small jobs if
   compute per task becomes a goal. The published comparison varies the
   loop count and uses other small models.
+
+## Added during the run
+
+[ZeroHopsAI's v5 recipe](https://github.com/ZeroHopsAI/Muse-Glimmer-1.5-30B-NVFP4-RTX-5090/tree/45560e9badbd755e660d55f39b6a0b87ee5b4a4c)
+reports 352.6 s for a cold 1,047,936-token Muse prompt on one RTX 5090.
+That is worth measuring against our 666 s Basalt run despite different
+prompts. The recipe applies local patches to a vLLM nightly, keeps sliding
+attention in BF16, uses NVFP4 for global KV and enables a 15-token
+DFlash2 drafter. [Upstream issue 75894](https://github.com/vllm-project/vllm/issues/75894)
+reports a capacity problem with sliding-window eviction and DFlash2.
+Keep the patched build distinct from an upstream release. Check the
+same model and assistant revisions and require successful tools and
+a cached follow-up alongside the prefill measurement.
+
+For Qwen4 the [SGLang recipe](https://github.com/sgl-project/sglang/issues/56209)
+measures one stream. For Wyrm2 the unresolved question is the cost of
+a replacement among several long conversations. Test the current
+Basalt split with fewer histories and with shorter prompts first.
