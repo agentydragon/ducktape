@@ -620,7 +620,7 @@ BASALT_MUSE = _basalt_route(
     "Muse Glimmer 1.5 30B NVFP4 (128K)",
     context=BASALT_SHORT_CONTEXT,
     output=16_384,
-    efforts=("low", "high"),
+    efforts=("high", "low"),
 )
 BASALT_NANO = _basalt_route(
     "mistral-5-nano-mxfp4-128k", "Mistral 5 Nano Preview MXFP4 (128K)", context=BASALT_SHORT_CONTEXT, output=16_384
@@ -631,7 +631,13 @@ BASALT_NANO_ABLITERATED = _basalt_route(
     context=BASALT_ABLITERATED_CONTEXT,
     output=8192,
 )
-BASALT_ROUTES = (BASALT_QWEN4, BASALT_MUSE, BASALT_NANO, BASALT_NANO_ABLITERATED)
+BASALT_QWEN4_ABLITERATED = _basalt_route(
+    "qwen4-35b-a3b-abliterated-nvfp4-1m",
+    "Qwen4 35B-A3B Abliterated NVFP4 (1M)",
+    context=QWEN4_CONTEXT_TOKENS,
+    output=QWEN4_OUTPUT_TOKENS,
+)
+BASALT_ROUTES = (BASALT_QWEN4, BASALT_MUSE, BASALT_NANO, BASALT_NANO_ABLITERATED, BASALT_QWEN4_ABLITERATED)
 
 _GPT_OSS_20B_128K = _ollama_routes(ollama.ChatVariant(ollama.GPT_OSS_20B, 128 * 1024))
 OLLAMA_GPT_OSS_20B_128K = _GPT_OSS_20B_128K.openai

@@ -245,6 +245,22 @@ data:
           max_input_tokens: 24576
           max_output_tokens: 8192
           max_tokens: 8192
+      - model_name: basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
+        litellm_params:
+          model: openai/qwen4-35b-a3b-abliterated-nvfp4-1m
+          api_base: http://basalt.ollama.svc:8080/v1
+          api_key: basalt
+          timeout: 900
+          stream_timeout: 900
+          allowed_openai_params:
+            - reasoning_effort
+          use_chat_completions_api: true
+        model_info:
+          mode: chat
+          supports_function_calling: true
+          max_input_tokens: 1015808
+          max_output_tokens: 32768
+          max_tokens: 32768
       - model_name: rugged-local/oai-chat/qwen3-4b-instruct-2507-q4-k-m
         litellm_params:
           model: openai/rugged-qwen3-4b-instruct-2507-q4_K_M

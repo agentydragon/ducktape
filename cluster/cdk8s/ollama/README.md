@@ -25,26 +25,30 @@ LiteLLM keeps separate model IDs, upstreams and key grants across switches.
 An inactive backend has no Service endpoints. Its IDs can still appear in
 OpenCode and LiteLLM. Select an available model or start a new session when
 switching backends. Existing conversations keep their model ID. New Haku
-threads use Basalt Qwen4 at high effort or Tabby stock Flash-Next at medium.
+threads use Basalt Muse Glimmer at high effort or Tabby stock Flash-Next at medium.
 
 ## Basalt
 
 [Agentplane models and budgets](../agentplane/wyrm2.md) · [Wyrm2 measurements](../../docs/inference/runs/2026-12-25_wyrm2_models/README.md) · [Inference history](../../docs/inference/README.md#current-state)
 
-The [server](basalt.py) loads Qwen4 first and serves one checkpoint at a time.
+The [server](basalt.py) loads stock Qwen4 first and serves one checkpoint at a time.
 Select a model in Agentplane's central sampler or OpenCode's `atlas-inference`
 provider on Wyrm2, rugged, iguana or atlas. LiteLLM route IDs start with
 `basalt/oai-chat/`. The remainder is the Basalt alias in the generated
 `basalt-config` ConfigMap. No Flux change is needed between requests.
 
-- Qwen4 uses NVFP4 weights and KV, MTP, a 10.7 GiB host n-gram table and
+Agentplane offers Muse, Nano and abliterated Qwen4. OpenCode retains Muse,
+Nano, stock Qwen4 and abliterated Nano. The latter's 32K budget reflects
+the tested input length. We have not established its maximum context.
+
+- Both Qwen4 packs use NVFP4 weights and KV, MTP, a 10.7 GiB host n-gram table and
   four shared slots. GPU order `1,0` and shares `54,46` gave 20 layers per GPU.
 - Muse runs on GPU 1 with INT8 KV. The pod reserves both GPUs across switches.
 - Both Nano packs use FP8 KV on GPU 1 with GPU 0 as peer. Leave 2 GiB for the display.
 
 [Basalt's router](https://github.com/jesdga95/basalt/blob/v0.11.0/docs/configuration/models.md)
 queues a switch until active requests finish. [Measured switches](../../docs/inference/runs/2026-12-25_wyrm2_models/README.md#sequential-model-switches)
-took 24–30 s on fast storage and over eight minutes for the abliterated pack
+took 24–30 s on fast storage and over eight minutes for abliterated Nano
 under disk contention. Startup checks every model and
 waits for Qwen4 to load. Readiness uses `/health` during swaps so queued clients
 retain a Service endpoint. Inspect `/v1/models` for each alias's status and
@@ -64,9 +68,8 @@ for tool and context checks.
 
 ### Checkpoint storage
 
-The pod mounts each retained local volume read-only. Stage all four before rollout.
-The three new packs total about 128 GiB and span three filesystems. Muse's
-directory is on the root filesystem despite its historical name. Keep these
+The pod mounts each retained local volume read-only. Stage all five before rollout.
+Muse and abliterated Qwen4 live on the root filesystem. Keep these
 paths out of cache cleanup. To restore a pack, fetch the filename in
 [basalt.py](basalt.py) from the pinned revision below, verify the SHA-256,
 and give UID 65532 read access to the file and traversal of its mounted directory.
@@ -76,6 +79,7 @@ and give UID 65532 read access to the file and traversal of its mounted director
 | `/var/lib/llm-models-ssd/basalt-muse`                        | [Muse](https://huggingface.co/jesdga/Muse-Glimmer-1.5-Basalt/tree/cc9927ff66a17699b784c3840ca2537e61a841d3)                                         | `81e22de281e86879333edc91f5a0b1c9e0bbd98c58f9a6da013921260cab385e` |
 | `/games/llm-models/basalt-nano`                              | [Nano](https://huggingface.co/jesdga/Mistral-5-Nano-Basalt/tree/3a5683425369909fd2b9cb48fb8793567c6e156b)                                           | `a4112e8130f4ac34979a4e3b41ef93327786e5cb85a8ccc64d8a25a653fcc200` |
 | `/var/cache/agentydragon/llm-models/basalt-nano-abliterated` | [Nano abliterated](https://huggingface.co/samurai-hps/NemoChonk-Nano-95B-A7B-Uncensored-MXFP4-Basalt/tree/69b312ca995061614b5727211a4f8d3ac8fb228c) | `730ca09746d05c22affc0877a7946bef930c34238cb66d5352a9773f0ddea1ed` |
+| `/var/lib/llm-models-ssd/basalt-qwen4-abliterated`           | [Qwen4 abliterated](https://huggingface.co/Shockem/Qwen4-35B-A3B-Abliterated-NVFP4-Basalt/tree/7e622c9c3ccd5e838e897199985a0d3db26e3a40)            | `e5c3d61bd74de4585e8071d0e9f3635c4a52c4ec9112439b897c7b2c77455531` |
 
 To stage Qwen4 on
 Wyrm2, run the following from a Ducktape checkout. It fetches only the NVFP4

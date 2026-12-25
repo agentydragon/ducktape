@@ -46,7 +46,7 @@ from cluster.cdk8s.agentplane.model_selections import (
 from cluster.cdk8s.ollama.backend import WYRM2_BACKEND, Backend
 from cluster.cdk8s.testing.manifests import find_resource
 from model_catalog.catalog import (
-    BASALT_QWEN4,
+    BASALT_MUSE,
     OPENAI_API_ROUTES,
     QWEN4_35B_A3B,
     QWEN4_OUTPUT_TOKENS,
@@ -355,7 +355,7 @@ def test_qwen4_chat_picker_and_context() -> None:
     assert (model.chat_compaction.max_tokens, model.chat_compaction.keep_recent_tokens) == (QWEN4_OUTPUT_TOKENS, 16_000)
     assert "medium" not in model.reasoning_efforts
     haku = next(preset for preset in staging.ENV.app.config.thread_presets.values() if preset.title == "Haku")
-    expected = (BASALT_QWEN4.id, "high") if WYRM2_BACKEND is Backend.BASALT else (TABBYAPI_QWEN_STOCK.id, "medium")
+    expected = (BASALT_MUSE.id, "high") if WYRM2_BACKEND is Backend.BASALT else (TABBYAPI_QWEN_STOCK.id, "medium")
     assert (haku.model, haku.reasoning_effort) == expected
 
 

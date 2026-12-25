@@ -5,7 +5,11 @@ from dataclasses import dataclass
 from model_catalog.catalog import (
     ANTHROPIC_SUBSCRIPTION_ROUTES,
     ANTIGRAVITY_ROUTES,
-    BASALT_ROUTES,
+    BASALT_MUSE,
+    BASALT_NANO,
+    BASALT_NANO_ABLITERATED,
+    BASALT_QWEN4,
+    BASALT_QWEN4_ABLITERATED,
     CHATGPT_MESSAGES_ROUTES,
     GEMINI_EMBEDDING_ALIAS,
     GEMINI_EMBEDDING_ROUTES,
@@ -71,6 +75,8 @@ class ModelLaneRoutes:
             raise ValueError("lane selects fallback routes outside its allowlist")
 
 
+AGENTPLANE_BASALT_ROUTES = (BASALT_MUSE, BASALT_NANO, BASALT_QWEN4_ABLITERATED)
+
 # Lane identifiers bind these policies to Crossplane keys/teams; a key may combine lanes.
 KEY_MODEL_LANES = {
     "gpt6_oai_lane_models": ModelLaneRoutes(allowed=GPT6_RESPONSES_ROUTES),
@@ -86,7 +92,10 @@ KEY_MODEL_LANES = {
         allowed=(TABBYAPI_QWEN_STOCK, TABBYAPI_QWEN_318, TABBYAPI_QWEN_ABLITERATED)
     ),
     "tabbyapi_qwen4_client_models": ModelLaneRoutes(allowed=(QWEN4_35B_A3B,)),
-    "basalt_chat_client_models": ModelLaneRoutes(allowed=BASALT_ROUTES),
+    "basalt_chat_client_models": ModelLaneRoutes(
+        allowed=(BASALT_QWEN4, BASALT_MUSE, BASALT_NANO, BASALT_NANO_ABLITERATED)
+    ),
+    "basalt_agentplane_models": ModelLaneRoutes(allowed=AGENTPLANE_BASALT_ROUTES),
     "cheap_experiments_models": ModelLaneRoutes(allowed=CHEAP_EXPERIMENTS_ROUTES),
 }
 
@@ -99,5 +108,5 @@ AGENTPLANE_STAGING_MODEL_LANES = (
     "ollama_chat_client_models",
     "tabbyapi_chat_client_models",
     "tabbyapi_qwen4_client_models",
-    "basalt_chat_client_models",
+    "basalt_agentplane_models",
 )

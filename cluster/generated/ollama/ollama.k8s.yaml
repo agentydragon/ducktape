@@ -1443,6 +1443,45 @@ spec:
   volumeName: wyrm2-basalt-nano-abliterated
 ---
 apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: wyrm2-basalt-qwen4-abliterated
+spec:
+  accessModes:
+    - ReadWriteOnce
+  capacity:
+    storage: 33Gi
+  claimRef:
+    name: basalt-qwen4-abliterated
+    namespace: ollama
+  local:
+    path: /var/lib/llm-models-ssd/basalt-qwen4-abliterated
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - wyrm2
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: basalt-qwen4-abliterated
+  namespace: ollama
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 33Gi
+  storageClassName: ""
+  volumeName: wyrm2-basalt-qwen4-abliterated
+---
+apiVersion: v1
 kind: ConfigMap
 metadata:
   name: basalt-config
@@ -1493,6 +1532,17 @@ data:
           "model": "/models/basalt-nano-abliterated/NemoChonk-Nano-95B-A7B-Uncensored-MXFP4-MTP.basalt",
           "max-context": 32768,
           "reasoning-effort": "high"
+        },
+        {
+          "alias": "qwen4-35b-a3b-abliterated-nvfp4-1m",
+          "model": "/models/basalt-qwen4-abliterated/Qwen4-35B-A3B-Abliterated-NVFP4.basalt",
+          "gpu": "1,0",
+          "gpu-mode": "split",
+          "gpu-share": "54,46",
+          "max-context": 1048576,
+          "kv": "nvfp4",
+          "ple-io": "ram",
+          "drafter": "mtp"
         }
       ]
     }
@@ -1515,7 +1565,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: a95cfeb724a709c823bf82c215116104b2916b6c0ae0a88e8e915f7488e69513
+        checksum/config: 85870b69325b84fb4b91d2cf4e0ad358e2addd45a4bb6eeb95f7be34ce594864
       labels:
         app.kubernetes.io/name: basalt
     spec:
@@ -1587,6 +1637,9 @@ spec:
             - mountPath: /models/basalt-nano-abliterated
               name: basalt-nano-abliterated
               readOnly: true
+            - mountPath: /models/basalt-qwen4-abliterated
+              name: basalt-qwen4-abliterated
+              readOnly: true
             - mountPath: /config
               name: config
               readOnly: true
@@ -1616,6 +1669,10 @@ spec:
         - name: basalt-nano-abliterated
           persistentVolumeClaim:
             claimName: basalt-nano-abliterated
+            readOnly: true
+        - name: basalt-qwen4-abliterated
+          persistentVolumeClaim:
+            claimName: basalt-qwen4-abliterated
             readOnly: true
         - configMap:
             name: basalt-config

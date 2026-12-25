@@ -67,7 +67,9 @@ one deployment go here; reusable service scripts live with the workload
 The [Wyrm2 backend flag](../../cdk8s/ollama/backend.py) selects one GPU server.
 Use [Basalt](../../cdk8s/ollama/README.md#basalt) for daily work. Start with
 Qwen4 for parallel long histories, Muse for shorter coding sessions or
-Mistral 5 Nano for agent workflows. Abliterated Nano is a separate opt-in route.
+Mistral 5 Nano for agent workflows. Agentplane starts Haku on
+Muse and offers abliterated Qwen4 for long histories. Stock Qwen4 and
+abliterated Nano remain available through OpenCode.
 See [Agentplane's picker and budgets](../../cdk8s/agentplane/wyrm2.md).
 
 The [December 25 Wyrm2 measurements](runs/2026-12-25_wyrm2_models/README.md)

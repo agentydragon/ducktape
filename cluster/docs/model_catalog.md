@@ -73,5 +73,6 @@ assignments.
 
 [Staging model selection](../cdk8s/agentplane/model_selections.py) offers Basalt
 via the central sampler while [the Wyrm2 backend](../cdk8s/ollama/backend.py)
-is Basalt. New Haku threads default to Qwen4. See the [picker, client budgets
+is Basalt. New Haku threads default to Muse at high effort. The Agentplane
+key and picker share three Basalt routes. OpenCode retains its own four. See the [picker, client budgets
 and measurements](../cdk8s/agentplane/wyrm2.md) and [server rollout instructions](../cdk8s/ollama/README.md#basalt).

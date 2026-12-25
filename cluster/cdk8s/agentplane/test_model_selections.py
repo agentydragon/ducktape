@@ -16,7 +16,9 @@ from cluster.cdk8s.agentplane.model_selections import (
 )
 from cluster.cdk8s.ollama.backend import WYRM2_BACKEND, Backend
 from model_catalog.catalog import (
-    BASALT_QWEN4,
+    BASALT_MUSE,
+    BASALT_NANO,
+    BASALT_QWEN4_ABLITERATED,
     BASALT_ROUTES,
     GPT6_LUNA_RESPONSES,
     QWEN4_35B_A3B,
@@ -86,7 +88,7 @@ def test_model_picker_groups_offered_routes_by_provider() -> None:
 
 @pytest.mark.parametrize("backend", [Backend.TABBYAPI, Backend.BASALT])
 def test_wyrm2_backend_selects_only_its_local_models(backend: Backend) -> None:
-    assert QWEN4_CHAT_ROUTES == (QWEN4_35B_A3B, BASALT_QWEN4)
+    assert QWEN4_CHAT_ROUTES == (QWEN4_35B_A3B, BASALT_QWEN4_ABLITERATED)
     models = staging_app_models_for_backend(backend)
     selected_routes = (*models.all, *models.central_sampler_chat)
     local_routes = [
@@ -96,24 +98,25 @@ def test_wyrm2_backend_selects_only_its_local_models(backend: Backend) -> None:
     option_ids = {option.model for option in catalog.models}
 
     if backend is Backend.BASALT:
-        assert local_routes == list(BASALT_ROUTES)
-        assert models.central_sampler_chat == BASALT_ROUTES
-        ids = {route.id for route in BASALT_ROUTES}
+        expected = (BASALT_MUSE, BASALT_NANO, BASALT_QWEN4_ABLITERATED)
+        assert local_routes == list(expected)
+        assert models.central_sampler_chat == expected
+        ids = {route.id for route in expected}
+        assert option_ids.intersection(route.id for route in BASALT_ROUTES) == ids
         assert ids <= set(catalog.harnesses[session_pb2.HARNESS_CENTRAL_SAMPLER])
         assert ids.isdisjoint(catalog.harnesses[session_pb2.HARNESS_CODEX])
-        for route in BASALT_ROUTES:
+        for route in expected:
             [choice] = [option for option in catalog.models if option.model == route.id]
-            assert choice.default_reasoning_effort == route.default_reasoning_effort
+            assert choice.default_reasoning_effort == "high"
             assert set(choice.reasoning_efforts) == set(route.reasoning_efforts)
         assert {route.id for route in TABBY_ROUTES}.isdisjoint(option_ids)
-        [option] = [option for option in catalog.models if option.model == BASALT_QWEN4.id]
-        assert option.display_name == f"{BASALT_QWEN4.display_name} Chat Completions"
+        [option] = [option for option in catalog.models if option.model == BASALT_QWEN4_ABLITERATED.id]
+        assert option.display_name == f"{BASALT_QWEN4_ABLITERATED.display_name} Chat Completions"
         assert option.reasoning_efforts == ["high"]
         assert option.default_reasoning_effort == "high"
     else:
         assert set(local_routes) == {*TABBY_ROUTES, QWEN4_35B_A3B}
         assert models.central_sampler_chat == (*TABBY_ROUTES, QWEN4_35B_A3B)
-        assert BASALT_QWEN4 not in local_routes
         assert {route.id for route in TABBY_ROUTES} <= set(catalog.harnesses[session_pb2.HARNESS_CODEX])
         assert option_ids.isdisjoint(route.id for route in BASALT_ROUTES)
 

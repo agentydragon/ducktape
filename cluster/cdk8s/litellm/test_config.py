@@ -27,8 +27,11 @@ from cluster.cdk8s.litellm.upstreams import RUGGED_LOCAL_LLM_API_BASE, RUGGED_LO
 from cluster.cdk8s.ollama.backend import BASALT_API_BASE
 from cluster.cdk8s.testing.manifests import find_resource
 from model_catalog.catalog import (
+    BASALT_MUSE,
+    BASALT_NANO,
     BASALT_NANO_ABLITERATED,
     BASALT_QWEN4,
+    BASALT_QWEN4_ABLITERATED,
     BASALT_ROUTES,
     QWEN4_35B_A3B,
     RUGGED_LOCAL_CANDIDATE_ROUTES,
@@ -70,7 +73,10 @@ def test_atlas_inference_key_is_limited_to_host_models(scratch_app_factory: Call
         TABBYAPI_QWEN_STOCK.id,
         TABBYAPI_QWEN_318.id,
         TABBYAPI_QWEN_ABLITERATED.id,
-        *(route.id for route in BASALT_ROUTES),
+        BASALT_QWEN4.id,
+        BASALT_MUSE.id,
+        BASALT_NANO.id,
+        BASALT_NANO_ABLITERATED.id,
     }
     if host == "wyrm2":
         expected.add(QWEN4_35B_A3B.id)
@@ -103,7 +109,8 @@ def test_qwen4_serving_contract(scratch_app_factory: Callable[[], App]) -> None:
 def test_basalt_serving_contract(scratch_app_factory: Callable[[], App], route: Route) -> None:
     resources = crossplane_keys_chart(scratch_app_factory()).to_json()
     agentplane = find_resource(resources, "Key", "key-agentplane-staging", namespace="litellm")
-    assert route.id in agentplane["spec"]["forProvider"]["models"]
+    expected = (BASALT_MUSE, BASALT_NANO, BASALT_QWEN4_ABLITERATED)
+    assert (route.id in agentplane["spec"]["forProvider"]["models"]) == (route in expected)
     [entry] = [item for item in main_proxy_config()["model_list"] if item["model_name"] == route.id]
     params = entry["litellm_params"]
     assert params["model"] == f"openai/{route.model.id}"
@@ -117,7 +124,11 @@ def test_basalt_serving_contract(scratch_app_factory: Callable[[], App], route: 
     assert info["mode"] == "chat"
     assert info["supports_function_calling"]
     assert info["max_input_tokens"] + info["max_output_tokens"] == (
-        1_048_576 if route is BASALT_QWEN4 else 32_768 if route is BASALT_NANO_ABLITERATED else 131_072
+        1_048_576
+        if route in (BASALT_QWEN4, BASALT_QWEN4_ABLITERATED)
+        else 32_768
+        if route is BASALT_NANO_ABLITERATED
+        else 131_072
     )
 
 

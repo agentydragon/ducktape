@@ -11,8 +11,8 @@ from model_catalog.catalog import (
     ANTIGRAVITY_GEMINI_FLASH_LITE,
     ANTIGRAVITY_OPUS,
     ANTIGRAVITY_SONNET,
-    BASALT_QWEN4,
-    BASALT_ROUTES,
+    BASALT_MUSE,
+    BASALT_QWEN4_ABLITERATED,
     GPT6_2_ASTRA_RESPONSES,
     GPT6_RESPONSES_ROUTES,
     OPENAI_API_ROUTES,
@@ -22,6 +22,7 @@ from model_catalog.catalog import (
     TABBYAPI_QWEN_STOCK,
     Route,
 )
+from model_catalog.policies import AGENTPLANE_BASALT_ROUTES
 
 
 @dataclass(frozen=True)
@@ -61,7 +62,7 @@ CHATGPT_SUB_ROUTES = tuple(route for route in GPT6_RESPONSES_ROUTES if route != 
 TABBY_FLASH_NEXT_CHAT_ROUTES = (TABBYAPI_QWEN_STOCK, TABBYAPI_QWEN_318, TABBYAPI_QWEN_ABLITERATED)
 # These routes share the 1M Qwen Chat Completions policy. Only the selected backend's route is
 # exposed for Wyrm2.
-QWEN4_CHAT_ROUTES = (QWEN4_35B_A3B, BASALT_QWEN4)
+QWEN4_CHAT_ROUTES = (QWEN4_35B_A3B, BASALT_QWEN4_ABLITERATED)
 
 
 def staging_app_models_for_backend(backend: Backend) -> HarnessRoutes:
@@ -69,7 +70,7 @@ def staging_app_models_for_backend(backend: Backend) -> HarnessRoutes:
     common_routes = (*CHATGPT_SUB_ROUTES, *OPENAI_API_ROUTES, *_AGENTPLANE_ANTIGRAVITY_ROUTES)
     if backend is Backend.BASALT:
         return HarnessRoutes(
-            central_sampler_chat=BASALT_ROUTES,
+            central_sampler_chat=AGENTPLANE_BASALT_ROUTES,
             claude=_AGENTPLANE_ANTIGRAVITY_ROUTES,
             codex=common_routes,
             central_sampler=(*common_routes, *ANTHROPIC_API_ROUTES),
@@ -85,7 +86,7 @@ def staging_app_models_for_backend(backend: Backend) -> HarnessRoutes:
 
 
 STAGING_APP_MODELS = staging_app_models_for_backend(WYRM2_BACKEND)
-HAKU_MODEL_ROUTE = BASALT_QWEN4 if WYRM2_BACKEND is Backend.BASALT else TABBYAPI_QWEN_STOCK
+HAKU_MODEL_ROUTE = BASALT_MUSE if WYRM2_BACKEND is Backend.BASALT else TABBYAPI_QWEN_STOCK
 HAKU_REASONING_EFFORT = "high" if WYRM2_BACKEND is Backend.BASALT else "medium"
 
 # Client context budgets, not inferred from Ollama num_ctx or provider limits. The ingress serves
