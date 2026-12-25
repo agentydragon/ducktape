@@ -216,10 +216,8 @@ in
       after = [
         "local-fs.target"
       ];
-      restartTriggers = [
-        artifactManifestFile
-        modelPreset
-      ];
+      # The preset captures weight paths. URL changes should leave a loaded model warm.
+      restartTriggers = [ modelPreset ];
       unitConfig.RequiresMountsFor = modelStoreDir;
       serviceConfig = {
         User = "ollama";
