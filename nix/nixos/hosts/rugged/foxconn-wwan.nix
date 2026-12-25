@@ -312,6 +312,11 @@ in
       "L+ /opt/foxconn/data/DW5934e_RF.dat - - - - ${foxflss}/share/foxflss/DW5934e_RF.dat"
     ];
 
+    # ModemManager requires polkit, so a NixOS switch that stops polkit also
+    # stops ModemManager. Pull it back in when polkit starts again. The
+    # upstream After=polkit.service already orders the two services.
+    systemd.services.ModemManager.wantedBy = [ "polkit.service" ];
+
     # Apply Foxconn's recommended ModemManager suspend handling. Per
     # foxconn-pc/fii_linux Application/FoxFlss/data/mm-suspend-resume-options.conf,
     # MM ≥ 1.24.2 should run with `--test-low-power-suspend-resume`. With this

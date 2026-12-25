@@ -223,6 +223,28 @@ pulls ModemManager in at startup. The [watchdog loop](../../../nixos/hosts/rugge
 restarts it for a stuck modem in low power. With no modem object the
 loop just restarted `mmcli -w`, backing off to once per minute.
 
+At 12:19:39 another switch stopped polkit after 9 minutes 32 seconds
+of connected service on Telekom.de. ModemManager started disabling the
+modem and hit its 10-second stop timeout. The switch started polkit at
+12:19:55 and finished successfully. ModemManager stayed inactive again.
+The first shutdown was clean, so the timeout cannot explain why the
+service stayed down.
+
+The second switch added Chrome Beta to the system path. The two
+generations had identical ModemManager overrides and the same polkit
+package. Only `X-Restart-Triggers` changed in the polkit override.
+Those triggers contained the old and new system paths respectively.
+An unrelated package change can therefore interrupt WWAN.
+
+[Rugged's WWAN module](../../../nixos/hosts/rugged/foxconn-wwan.nix)
+adds ModemManager to `polkit.service.wants`. Starting polkit then pulls
+in ModemManager, whose upstream `After=polkit.service` orders startup.
+This still interrupts active connections. After a switch that restarts
+polkit, check `systemctl is-active polkit ModemManager`, then check
+[registration and cellular data](#activation-and-recovery) separately.
+If ModemManager was already down and the switch left polkit running,
+the new dependency alone won't start it until polkit starts again.
+
 Check `systemctl status ModemManager polkit` and `journalctl -u
 nixos-rebuild-switch-to-configuration.service -u ModemManager` before
 diagnosing a missing WWAN device as a hardware failure. After the switch
