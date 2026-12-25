@@ -7,14 +7,10 @@ let
   inherit (config.systemd) services;
   router = services.llama-cpp;
   provision = services.rugged-llama-model-provision;
-  stage = services.rugged-llama-stage;
   provisionUnit = "rugged-llama-model-provision.service";
   store = "/var/lib/rugged-llm/models";
-  legacy = "/home/agentydragon/.local/share/rugged-llm";
   manifest = config.environment.etc."llama-router/artifacts.json".source;
   preset = config.environment.etc."llama-router/models.ini".source;
-  pins = lib.importJSON ../hosts/rugged/llama_router_artifacts.json;
-  localFiles = lib.filterAttrs (_: a: a ? local_file) pins.artifacts;
   home = config.home-manager.users.agentydragon;
   inherit (home.ducktape.opencode) providers;
   overlay = builtins.fromJSON home.xdg.configFile."opencode/rugged.json".text;
@@ -75,16 +71,6 @@ assert lib.hasSuffix " /etc/llama-router/artifacts.json ${store}" provision.serv
 assert builtins.any (
   trigger: lib.hasPrefix "${trigger}/bin/" provision.serviceConfig.ExecStart
 ) provision.restartTriggers;
-
-# Only the temporary staging unit can see the old inbox.
-assert elem provisionUnit stage.before && elem provisionUnit stage.wantedBy;
-assert stage.serviceConfig.User == "ollama" && stage.serviceConfig.PrivateNetwork;
-assert stage.serviceConfig.BindReadOnlyPaths == [ "${legacy}:/run/rugged-llm-import" ];
-assert stage.unitConfig.ConditionPathIsDirectory == legacy;
-assert
-  stage.unitConfig.ConditionPathExists
-  == lib.mapAttrsToList (_: a: "|!${store}/blobs/sha256-${a.sha256}") localFiles;
-assert lib.hasSuffix " ${store} --stage-from /run/rugged-llm-import" stage.serviceConfig.ExecStart;
 
 assert !(providers ? rugged-litert);
 assert overlay.model == "rugged/minicpm5:15b-a2.5b-q4_K_M-160k";

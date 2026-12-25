@@ -326,8 +326,7 @@ an atomic rename into `blobs/` in both cases. A bad local file stays in
 `import/` for inspection. Each failure is logged by artifact ID.
 The provisioner finishes checking the remaining entries before returning
 failure, so a bad cache entry or download cannot block a later import.
-The provisioner cannot read home directories and ignores the retired
-Ollama caches.
+The provisioner cannot read home directories.
 
 For a fresh install, put the four files below in
 `/var/lib/rugged-llm/models/import/` as regular files owned by `ollama`
@@ -342,14 +341,6 @@ with mode `0600`. Use temporary names until each copy completes. Run
   [Neutrino-2 server weights](runs/2026-12-23_rugged_coding/README.md#0855--neutrino-2-inference-on-arc).
   Follow the linked conversion instructions for the packed model only.
   This preset uses the measured configuration with drafting off.
-
-On the first switch with the December 25 files in `~/.local/share/rugged-llm/`,
-`rugged-llama-stage` sees that directory read-only and copies missing inputs
-into `import/` before provisioning. It uses copy-on-write where supported.
-The unit skips staging when all four blobs exist or the old directory is
-absent. Check `journalctl -u rugged-llama-model-provision -b` for all 12
-ready entries from the same successful run before retiring the old files.
-The router and provisioner no longer need those copies.
 
 - A full cache hit is reverified without network; a cold cache needs network in the background.
   `Type=exec`: activation waits only for process start; failures retry after 5 min, 8 h limit per

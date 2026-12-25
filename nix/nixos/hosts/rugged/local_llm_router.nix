@@ -25,11 +25,6 @@ let
   artifactBlobPath =
     artifactId: "${modelBlobsDir}/sha256-${artifactManifest.artifacts.${artifactId}.sha256}";
 
-  # One-time migration of the four files staged before the managed import
-  # directory existed. Remove this unit once Rugged has all four blobs.
-  oldInbox = "${config.users.users.agentydragon.home}/.local/share/rugged-llm";
-  localArtifacts = lib.filterAttrs (_: a: a ? local_file) artifactManifest.artifacts;
-
   modelProvisioner = pkgs.writeShellApplication {
     name = "provision-rugged-llama-router-models";
     runtimeInputs = [
@@ -193,41 +188,6 @@ in
       "llama-router/artifacts.json" = {
         source = artifactManifestFile;
         mode = "0444";
-      };
-    };
-
-    # Only the migration sees the legacy inbox. Stage private copies before
-    # provisioning, which verifies them before publication. Never mount a
-    # home directory in the normal provisioner or make startup wait for a hash.
-    systemd.services.rugged-llama-stage = {
-      description = "Stage existing Rugged GGUFs for one-time import";
-      before = [ "rugged-llama-model-provision.service" ];
-      wantedBy = [ "rugged-llama-model-provision.service" ];
-      unitConfig = {
-        RequiresMountsFor = modelStoreDir;
-        ConditionPathIsDirectory = oldInbox;
-        ConditionPathExists = lib.mapAttrsToList (id: _: "|!${artifactBlobPath id}") localArtifacts;
-      };
-      serviceConfig = {
-        Type = "oneshot";
-        User = "ollama";
-        Group = "ollama";
-        StateDirectory = "rugged-llm";
-        StateDirectoryMode = "0750";
-        UMask = "0077";
-        ProtectSystem = "strict";
-        ProtectHome = "tmpfs";
-        BindReadOnlyPaths = [ "${oldInbox}:/run/rugged-llm-import" ];
-        PrivateTmp = true;
-        PrivateNetwork = true;
-        NoNewPrivileges = true;
-        ExecStart = lib.escapeShellArgs [
-          (lib.getExe modelProvisioner)
-          "/etc/llama-router/artifacts.json"
-          modelStoreDir
-          "--stage-from"
-          "/run/rugged-llm-import"
-        ];
       };
     };
 
