@@ -1,4 +1,4 @@
-"""Langfuse: its namespace, Postgres, S3 bucket, identity and credentials, route, log-reader RBAC,
+"""Langfuse: its namespace, Postgres, S3 bucket, identity and credentials, route,
 queue/cache Valkey and Helm release, and the `langfuse` Flux Kustomization owning them.
 
 Hand-written beside the generated output: `langfuse-secrets.sops.yaml`, and `image-pins/`, whose
@@ -8,7 +8,7 @@ image-automation markers override the archiver's placeholder image tag.
 from __future__ import annotations
 
 from cdk8s import ApiObjectMetadata, App, Chart, Size
-from cdk8s_plus_34 import Cpu, k8s
+from cdk8s_plus_34 import Cpu
 from constructs import Construct
 from flux_helm.io.fluxcd.toolkit.helm import (
     HelmReleaseSpecInstall,
@@ -83,33 +83,6 @@ def _storage(scope: Construct) -> s3.PrivateBucket:
         secret_name="langfuse-seaweedfs-credentials",
         key_fields=s3.SecretKeyFields(access_key="s3-access-key-id", secret_key="s3-secret-access-key"),
         additional_read_write_identities=[langfuse_archive.IDENTITY],
-    )
-
-
-def _log_reader(scope: Construct) -> None:
-    role = k8s.KubeRole(
-        scope,
-        "log-reader",
-        metadata=k8s.ObjectMeta(name="log-reader", namespace=_NAMESPACE),
-        rules=[
-            k8s.PolicyRule(
-                api_groups=[""],
-                resources=["pods", "pods/log", "services", "configmaps", "events"],
-                verbs=["get", "list", "watch"],
-            )
-        ],
-    )
-    k8s.KubeRoleBinding(
-        scope,
-        "log-reader-binding",
-        metadata=k8s.ObjectMeta(name="claude-langfuse-reader", namespace=_NAMESPACE),
-        role_ref=k8s.RoleRef(api_group="rbac.authorization.k8s.io", kind=role.kind, name=role.name),
-        subjects=[
-            k8s.Subject(kind="ServiceAccount", name="default", namespace="claude-sandbox"),
-            k8s.Subject(
-                kind="Group", name="oidc-ksbx-groups:kubectl-sandbox-users", api_group="rbac.authorization.k8s.io"
-            ),
-        ],
     )
 
 
@@ -287,7 +260,6 @@ def chart(app: App) -> Chart:
         hsts=False,
         listener=None,
     )
-    _log_reader(chart)
     valkey_instance(
         chart,
         name=_VALKEY,
