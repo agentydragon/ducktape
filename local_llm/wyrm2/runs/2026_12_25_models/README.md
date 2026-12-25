@@ -554,121 +554,39 @@ The direct 1M high-effort success used a different prompt. These checks
 establish that the route accepts a prompt above its old 128K budget.
 We have no end-to-end 1M result through OpenCode or Agentplane.
 
-## Next four hours on Wyrm2
+## First-window baseline and recovery
 
-**Completed early.** This was the initial plan for the second window.
-We added Qwen placement and affinity tests after seeing prefix losses,
-and tried Cascade 3 and abliterated Qwen4 after the [survey](candidates.md).
-The deployed limits stayed unchanged. The results above record which
-context lengths we ran and why we stopped.
+For capability context, published Terminal-Bench 4.1 scores are Qwen4 21.2,
+[Muse 34.9](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B),
+[Nano 32.8](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview),
+[Flash 44.4](https://huggingface.co/mistralai/NemoChonk-Flash-422B-A24B-Preview)
+and DeepSeek 1214 53.0. These are reference model scores; local quantization
+and tool parsers can change results.
 
-Validate the [serving PR](https://github.com/agentydragon/ducktape/pull/27758)
-and [Agentplane budgets](../../../../cluster/cdk8s/agentplane/wyrm2.md).
-Optimize for **multiple sessions on the same model**. Give each model both
-5090s when useful. For each layout, report how many histories stay resident
-at each tested context length and how fast agents can keep working. Use the
-published evaluations above for coding ability.
-
-| Elapsed     | Work                                                                                                                                                                                                                       | Decision                                                                                                                                                    |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0–15 min    | Check active requests, desktop memory, disk space, image and pack hashes. Save the live spec and Flux state. Arm automatic restoration and run a baseline tool turn.                                                       | Start only when idle. Reserve the final 25 minutes for recovery.                                                                                            |
-| 15–70 min   | Qwen4 split 20/20. Fill four independent 1M histories, append 256 tokens on all four concurrently, then replay the oldest. Repeat with one cold prefill alongside three warm agents.                                       | Compare stalls, expert eviction and host parking with the [serial appends](#qwen4-with-an-equal-layer-split). If four stall, find the largest stable batch. |
-| 70–130 min  | Muse at low effort. Compare two replicas, one per GPU, with one model split across both GPUs. Hold INT8 KV and prompts fixed. Start at 112K input with one, two and four sessions. Try 256K and 512K on the better layout. | Pick the layout with the best per-session latency and total throughput at the required context. Confirm retrieval and warm prefix reuse.                    |
-| 130–190 min | Nano peer with 2 GiB display reserve. Start at 112K input with one, two and four histories. Step up to 256K then 512K while memory permits. Check abliterated Nano separately at 24K.                                      | Find the largest reliable window for each session count. Compare desktop headroom with the [earlier baseline](#mistral-5-nano).                             |
-| 190–215 min | Repeat the closest capacity boundary. Switch back to Qwen4 and verify readiness and a tool turn. If deployed, check one synthetic tool exchange and long-context follow-up through LiteLLM and Agentplane.                 | Confirm the proposed limits and normal model selection. Label direct-only checks separately.                                                                |
-| 215–240 min | Stop trial servers, restore the saved deployment and reconciliation state, and check readiness, live alias, LiteLLM tool turn and desktop VRAM.                                                                            | Confirm no leftover trial processes. Cancel the restore timer only after recovery. Record results and recommended changes here.                             |
-
-Use the rendered router with the pod's 52 GiB limit for the baseline of each
-model. Check the alias and readiness at each sequential load. Record cold load
-time separately. Keep the same memory budget across both Muse replicas combined.
-
-Use [probe.py](../../../tools/probe/probe.py) for lookup, retrieval and throughput. Add `--concurrent N` to
-`--sessions` to issue N bursts after the initial loads. For context sweeps raise the trial server limit independently of the
-advertised client budget. Record actual token counts, cold and warm time to first
-delta, completed output tokens per second per stream and in total, prefix hits,
-parked bytes, expert count, peak board and cgroup use, and minimum desktop headroom.
-Keep prompts synthetic and store measurements without private text.
-
-Stop an arm on OOM, desktop disruption, corrupted tool calls, or repeated cache
-thrash. Skip longer contexts after a failed read. If time runs short, cut the
-larger context sweeps first. A load failure in the proposed router takes priority
-over any further tuning. Use the current production backend for recovery even
-if a candidate is faster.
-
-## Original run plan
-
-- Prepare pinned weights, runtimes, synthetic tasks and an independent
-  restore timer. Record the current deployment and measure Qwen4 NVFP4.
-- Hour 1. Try Muse Glimmer 1.5 on one and two cards, Neutrino-2 and
-  its parent Inkling 2 Mini. Distinguish parallel requests from single-stream speed.
-- Hour 2. Try Mistral 5 Nano on one card with host memory and on two
-  cards with peer and tensor modes. Include the abliterated pack.
-- Hour 3. Try Mistral 5 Flash 422B with partial expert offload.
-  Check feasibility of DeepSeek V4.1 Flash 1214 against storage and RAM.
-- Hour 4. Repeat promising configurations. Start restoring production
-  by 3h30 and verify Flux, deployment readiness and a LiteLLM tool turn.
-
-Use [Meta's comparison](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B),
-[Mistral's Nano comparison](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview)
-and [Flash comparison](https://huggingface.co/mistralai/NemoChonk-Flash-422B-A24B-Preview)
-for general capability. On Terminal-Bench 4.1 these report Qwen4 21.2,
-Muse 34.9, Nano 32.8, Flash 44.4 and DeepSeek 1214 53.0. These are reference
-model results. The local quants and tool parsers may behave differently.
-
-Limit local work to short checks that answer deployment questions. Can the server complete a tool turn and retrieve records from a long prompt? How much memory, latency and prefix reuse
-do we see here, especially without GPU peer reads? Do concurrent requests
-finish cleanly? Skip expensive benchmark suites. No private inputs.
-
-## Progress
-
-- 11:28–11:34. Created the isolated worktree, recorded the production
-  settings and started downloads on HDD. Verified the Neutrino weights
-  and Basalt release hashes. Built the candidate server and checked its CLI.
-  Qwen4 is still online.
-
-- 11:36. [Live Qwen4 baseline](qwen080/probes.jsonl). Single stream
-  475.5 tok/s median (454.8–505.7), four concurrent requests 1,108.7 tok/s
-  aggregate. Three labels retrieved at 123,301 tokens, 3.058 s to first
-  delta. The follow-up reused 123,451 of 123,475 tokens and started in
-  41 ms. Tool round trip passed directly and [through LiteLLM](qwen080/litellm.jsonl).
-
-- 11:52. [Basalt upgrade](https://github.com/agentydragon/ducktape/pull/27742)
-  merged and [published](https://github.com/agentydragon/ducktape/actions/runs/51779395683).
-  Built Fermion 0.3.34. The first
-  TernaryNet build failed linking libcuda. Rebuilt successfully with the toolkit stub
-  in the linker's search path.
-
-- 11:57. [Image pin](https://github.com/agentydragon/ducktape/commit/c8ee6ce3eb4c155d39708d912e98851cae1418a9)
-  rolled out. [Qwen4 on 0.11.0](qwen011/probes.jsonl) passed directly
-  and [through the proxy](qwen011/litellm.jsonl). Median 490.3 tok/s,
-  1,096.1 at four. Cold retrieval 2.721 s at 123,301 input tokens,
-  24.129 s at 1,015,295. Both exact, follow-ups 37 and 105 ms.
-- 11:58. Armed a user systemd timer to stop the trial containers,
-  restore the replica and resume Flux. Waited for idle, suspended the
-  ollama Kustomization and scaled down Basalt. Free VRAM 30,841 and
-  32,170 MiB. Trial servers run in unprivileged Docker containers on
-  Wyrm2 with read-only weights and loopback listeners.
-
-- 12:06. [Neutrino-2](fer131/probes.jsonl) at 131K BF16 KV, draft head,
-  one slot, measured 190.9 tok/s median. Four simultaneous requests
-  totalled 190.2 on one GPU and 364.9 across two warmed replicas.
-  The first dual request included 8.46 s warming the second replica.
-  Tool passed. 133,245 tokens rejected, 113,316 passed in 13.531 s
-  to first delta, then 270 ms with a cached prefix.
-- 12:07. Parent Flux reconciliation restored Basalt during the next
-  Fermion run. Discarded those measurements. The launcher detected
-  the deployment and skipped the next starts.
-- 12:10. Measured Qwen residency on that restored production pod.
-- 12:11. Paused reconciliation only on the Basalt Deployment and
-  scaled it back down. Kept the original restore deadline and updated
-  the timer's script to remove the per-resource annotation on restore.
-
-- 12:12–13:38. Ran the isolated trials below, finishing with Flash.
-  Restored the Basalt replica and removed the temporary reconciliation
-  annotation. At 13:38:44 the rollout was ready. [Direct](restored/direct.jsonl)
-  and [LiteLLM](restored/litellm.jsonl) tool exchanges passed. The Deployment
-  spec matched the pre-pause snapshot. Flux reported ready, no trial
-  containers were left, and the 15:18 restore timer was disarmed.
+- On Basalt 0.8.0, Qwen4 passed direct and LiteLLM tool checks. At 123,301
+  input tokens, retrieval took 3.058 s to first delta and the cached
+  follow-up took 41 ms; median throughput was 475.5 tok/s on one stream
+  and 1,108.7 across four
+  ([probe](qwen080/probes.jsonl), [proxy](qwen080/litellm.jsonl)).
+- On Basalt 0.11.0, Qwen4 passed its tool exchange directly and through
+  LiteLLM. Direct long-context reads of 123,301 and 1,015,295 tokens were
+  exact and took 2.721 and
+  24.129 s to first delta; cached follow-ups took 37 and 105 ms
+  ([raw checks](qwen011/probes.jsonl), [proxy](qwen011/litellm.jsonl)).
+- Fermion 0.3.34 with BF16 KV, draft head and one slot measured 190.9 tok/s
+  on Neutrino-2. The 113,316-token retrieval passed in 13.531 s; 133,245
+  tokens were rejected, the cached follow-up took 270 ms, and the tool check
+  passed. Four concurrent requests reached 364.9 tok/s across two warmed
+  replicas ([probe](fer131/probes.jsonl)).
+- The first Fermion trial overlapped a parent Flux reconciliation that
+  restored Basalt; those measurements were discarded. Later trials paused
+  reconciliation on the Deployment only and removed the temporary annotation
+  on restore. Isolated trial servers used unprivileged Docker containers,
+  read-only weights and loopback listeners.
+- At 13:38:44 the Deployment matched its saved spec, Flux was ready, direct
+  and LiteLLM tool checks passed, no trial containers remained and the
+  recovery timer was disarmed ([direct](restored/direct.jsonl),
+  [LiteLLM](restored/litellm.jsonl)).
 
 ## How many million-token sessions fit?
 
@@ -853,6 +771,8 @@ the routed experts through block 27 on the CPU. The remaining tensors
 used a layer split with one slot. Startup from scratch HDD took 711 s.
 Peak use was 30,047 / 27,426 MiB on the GPUs. The container approached
 the entire 52 GiB limit including file cache, with 47.3 GiB in shared memory.
+The first build failed to link `libcuda`; adding the CUDA toolkit stub to
+the linker's search path fixed it.
 
 [One coding stream](flash/probes.jsonl) ran at 19.1 tok/s. No lookup
 was emitted. The GGUF's [template capabilities](flash/template.json)
@@ -905,6 +825,12 @@ all requests on an already loaded server. The retrieval check inserts three
 labels at 5%, 50% and 95% and appends a question about the middle label.
 Use actual reported prompt tokens, since the argument sets a word budget.
 The only tool is a synthetic lookup with checked arguments and a fixed reply.
+
+For history-capacity bursts, count a warm turn only when each stream reuses
+over 99% of its prompt and generates all 256 requested tokens. Pause Basalt
+only while idle, save its spec and arm recovery before scaling down; stop on
+OOM, desktop pressure, tool failures or repeated cache misses. After
+restoration, check the Deployment, Flux and client routes.
 
 Run against an already loaded server with model alias `trial` on localhost port 18080.
 
