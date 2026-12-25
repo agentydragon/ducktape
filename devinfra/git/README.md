@@ -13,6 +13,14 @@ configuration.
 The policy fetches `origin/devel` by default. To update another remote-tracking
 branch on demand, use `git fetch origin '+refs/heads/BRANCH:refs/remotes/origin/BRANCH'`.
 Existing remote-tracking refs outside the policy are left untouched, including
-by `git fetch --prune`; cleanup is separate. The policy leaves tags and other
-remotes alone. Git configuration includes can contribute additional fetch rules;
-inspect them with `git config --show-origin --get-all remote.origin.fetch`.
+by `git fetch --prune`. Cleanup is separate.
+
+Ordinary fetches and pulls from `origin` skip all tags, including `release/*`.
+Git follows tags into fetched history even with a branch filter, so the policy
+sets `remote.origin.tagOpt` to `--no-tags`. Use `git fetch origin tag TAG` for
+one tag or `git fetch origin --tags` for all tags. Existing tags and other
+remotes are unchanged.
+
+Git configuration includes can contribute additional fetch rules. Inspect them
+with `git config --show-origin --get-all remote.origin.fetch` and
+`git config --show-origin --get remote.origin.tagOpt`.
