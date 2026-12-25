@@ -59,6 +59,38 @@ All three fell below the one-card range of 293–330 tok/s. The four-stream
 medians were within 1%. The one-card baseline used the default reserve
 and ran in an earlier window. Neither test measured tensor parallelism.
 
+## One million tokens and three follow-ups
+
+We repeated the [one-card test](../round5/muse/append.jsonl) at low
+effort. Each turn retained the previous replies and added a synthetic
+log. Times are seconds to the first nonempty delta, including reasoning.
+Column headings for additions count words.
+
+| Basalt layout               | 1,000,101 tokens | Add 2,048 | Add 8,192 | Add 16,384 |
+| --------------------------- | ---------------: | --------: | --------: | ---------: |
+| One 5090                    |           661.30 |      2.80 |     11.02 |      22.25 |
+| [50/50](half/million.jsonl) |           652.28 |      3.09 |     10.96 |      21.98 |
+
+The split saved 9 s (1.4%) on a single cold read. That small difference
+does not establish a repeatable speedup. All four latest-log labels
+matched through 1,028,000 input tokens. Each follow-up reused all but
+one token of the previous prompt and completion. This checks cache reuse
+and simple retrieval. It leaves reasoning over the full history untested.
+
+[Minimum free VRAM](half/memory.csv) across all split trials was 16,459
+and 17,786 MiB. The container peaked at 7.2 GiB of host memory.
+The split has room to test more long histories. This run provides no
+evidence that distributing the layers speeds up a single coding agent.
+
+## Production verification
+
+Basalt was paused at 19:55:43 and ready again at 20:10:33 UTC.
+The original Deployment spec matched after restoration, Flux was ready,
+and both Agentplane sampler replicas were available. The sampler settings,
+Basalt and LiteLLM listed the same three routes. Muse was loaded and
+passed a [tool round trip through LiteLLM](restored.jsonl). The trial
+container was removed and the recovery timer was inactive.
+
 ## Reproduce
 
 Run the [probe](../probe.py) against the [launch configuration](half/launch.txt)
