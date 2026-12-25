@@ -16,9 +16,9 @@ fallback. Choose once per session to preserve the prompt cache.
 The router loads one model at a time.
 
 ```bash
-RUGGED_OPENCODE_MODEL=minicpm5-15b-160k rugged-opencode-offline
-RUGGED_OPENCODE_MODEL=flint11-40b-160k rugged-opencode-offline
-RUGGED_OPENCODE_MODEL=qwen3.5-9b-128k rugged-opencode-offline
+RUGGED_OPENCODE_MODEL=minicpm5-15b-160k rugged-opencode
+RUGGED_OPENCODE_MODEL=flint11-40b-160k rugged-opencode
+RUGGED_OPENCODE_MODEL=qwen3.5-9b-128k rugged-opencode
 ```
 
 At 09:40 PST on December 25, Rugged's installed launcher and b13676
@@ -110,8 +110,7 @@ at 64k reached 16.8–18.5 tokens/s. At 80k they ranged from 7.6 to 15.5,
 then host memory pressure stopped the next extension. Flint remains
 experimental. The 14.58 GB file was verified and cached on December 24.
 [PR #27688](https://github.com/agentydragon/ducktape/pull/27688)
-adds `RUGGED_OPENCODE_MODEL=flint11-40b-160k rugged-opencode-offline`
-after activation, with a 32k output budget.
+added the `flint11-40b-160k` selector with a 32k output budget.
 The [router check](runs/2026-12-23_rugged_coding/README.md#01530154--flint-router-check)
 used a separate process.
 
@@ -123,8 +122,7 @@ MiniCPM5 and Flint both reached about 19–20 tokens/s. MiniCPM5 showed
 text on all three 512-token turns with reasoning off. Flint used all
 three turns for reasoning and missed the reuse target on the last.
 [PR #27609](https://github.com/agentydragon/ducktape/pull/27609)
-adds the experimental selector
-`RUGGED_OPENCODE_MODEL=minicpm5-15b-160k rugged-opencode-offline`.
+added the experimental `minicpm5-15b-160k` selector.
 The 9.12 GB blob was
 verified and cached on Rugged at 21:16. The 160k label describes the
 allocation. A [growing conversation](runs/2026-12-23_rugged_coding/README.md#22032216--minicpm5-through-120k)
@@ -161,7 +159,7 @@ for test conditions, profile controls and engine comparisons.
 
 ## Current scope: local inference and opt-in cluster routes
 
-The local path remains `rugged-opencode-offline` → `127.0.0.1:11436` → llama.cpp on
+The local path remains `rugged-opencode` → `127.0.0.1:11436` → llama.cpp on
 the iGPU. Background model provisioning and local picker profiles remain
 enabled. Cluster access is restored through three LiteLLM routes and the NixOS bearer
 proxy on port 18080; the routes are available only to keys that include the
@@ -237,18 +235,19 @@ model limit or compare the short-prompt mean as a controlled backend benchmark.
 
 ### Daily OpenCode and evaluation harness
 
-`rugged-opencode-offline` launches OpenCode's mini interface with a local model selected, or
-passes `run` and `mini` through with the selected model. It keeps cwd, HOME, XDG dirs,
-environment, history, credentials, Git, plugins, MCP servers, skills, permissions and agent
-settings; "offline" means local inference is available, not that tools or networking are
-restricted. The same roster is under the `rugged` provider in plain `opencode`. Provider timeouts are
-off for long prefill. `RUGGED_OPENCODE_MODEL` picks the starting model (default `minicpm5-15b-160k`);
-other subcommands pass through. List choices with `rugged-opencode-offline models`.
+Run `rugged-opencode` to start OpenCode's mini interface with MiniCPM5.
+Set `RUGGED_OPENCODE_MODEL` to choose a different model for `mini` or `run`.
+Other subcommands pass through. List local choices with `rugged-opencode models | grep '^rugged/'`.
+
+The launcher uses your normal OpenCode environment, history, credentials, tools and
+permissions. Inference runs locally. Tools retain network access. Plain `opencode`
+offers the same models under the `rugged` provider. Provider timeouts are off for
+long prefill.
 
 ```bash
-rugged-opencode-offline run "Fix the failing tests, run them, and summarize the change."
-RUGGED_OPENCODE_MODEL=qwen4-35b-128k rugged-opencode-offline
-RUGGED_OPENCODE_MODEL=neutrino2-64k rugged-opencode-offline run "..."
+rugged-opencode run "Fix the failing tests, run them, and summarize the change."
+RUGGED_OPENCODE_MODEL=qwen4-35b-128k rugged-opencode
+RUGGED_OPENCODE_MODEL=neutrino2-64k rugged-opencode run "..."
 ```
 
 Build the [evaluation launcher](../../../nix/debug/rugged/opencode-eval.nix)
@@ -1003,7 +1002,7 @@ After activating the NixOS configuration and completion of background provisioni
 select `Qwen3.5 9B Q4 | 128k`, or launch directly:
 
 ```bash
-RUGGED_OPENCODE_MODEL=qwen3.5-9b-128k rugged-opencode-offline
+RUGGED_OPENCODE_MODEL=qwen3.5-9b-128k rugged-opencode
 ```
 
 The router alias `qwen3.5:9b-q4_K_M-128k` uses the pinned 9B artifact above,

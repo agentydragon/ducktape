@@ -8,7 +8,7 @@
 let
   inherit (import ./rugged-opencode-models.nix { inherit lib; }) provider selectModel;
   dailyLauncher = pkgs.writeShellApplication {
-    name = "rugged-opencode-offline";
+    name = "rugged-opencode";
     text = ''
       ${selectModel (_: "")}
       case "''${1:-}" in

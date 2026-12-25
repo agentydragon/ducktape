@@ -1483,8 +1483,8 @@ earlier 16k throughput measurements labeled thinking off.
 
 ### 01:53–01:54 · Flint router check
 
-[PR #27688](https://github.com/agentydragon/ducktape/pull/27688) adds
-`RUGGED_OPENCODE_MODEL=flint11-40b-160k rugged-opencode-offline`.
+[PR #27688](https://github.com/agentydragon/ducktape/pull/27688) added
+the `flint11-40b-160k` selector.
 Keep it experimental. The allocation includes a 32,768-token output
 budget. The effective compaction threshold may be lower. The
 server defaults follow [Recursive's sampling guidance](https://huggingface.co/RecursiveSI/flint-v1.1#recommended-generation-settings).
