@@ -30,7 +30,7 @@ from cluster.cdk8s.secret_ref import SecretRef
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/litellm/secrets"
 _NAME = "litellm-secrets"
 ANTHROPIC_API_KEY = SecretRef(namespace=NAMESPACE, name="litellm-anthropic-key").key("api-key")
-_SOPS_FILES = ("litellm-master-key.sops.yaml", "litellm-salt-key.sops.yaml", "rugged-local-llm-bearer-token.sops.yaml")
+_SOPS_FILES = ("litellm-master-key.sops.yaml", "litellm-salt-key.sops.yaml")
 _TANA_REFRESH_TOKEN = "tana-firebase-refresh-token"
 # ESO template for LiteLLM's EXPORTERS: the Langfuse OTLP exporter, owned by `langfuse_otel` so
 # LITELLM_OTEL_LANGFUSE_SPAN_SCOPE applies to it (cluster/cdk8s/litellm/docs/langfuse_tracing.md).

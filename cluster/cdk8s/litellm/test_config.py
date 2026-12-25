@@ -24,16 +24,13 @@ from cluster.cdk8s.litellm.config import main_proxy_config, model_entry
 from cluster.cdk8s.litellm.crossplane_keys import chart as crossplane_keys_chart
 from cluster.cdk8s.litellm.proxy import LiteLLMProxy
 from cluster.cdk8s.litellm.secrets import LANGFUSE_EXPORTERS_TEMPLATE
-from cluster.cdk8s.litellm.upstreams import RUGGED_LOCAL_LLM_API_BASE, RUGGED_LOCAL_LLM_KEY_ENV
 from cluster.cdk8s.testing.manifests import find_resource
 from model_catalog.catalog import (
+    BASALT_CHAT,
     BASALT_MUSE,
     BASALT_NANO,
     BASALT_QWEN4_ABLITERATED,
     BASALT_ROUTES,
-    RUGGED_LOCAL_CANDIDATE_ROUTES,
-    RUGGED_LOCAL_EXPERIMENTAL_ROUTES,
-    RUGGED_LOCAL_OPENAI,
     TANA_ROUTES,
     Model,
     Route,
@@ -100,21 +97,6 @@ def test_tana_routes_project_to_the_in_process_provider() -> None:
     assert any(item["provider"] == "tana" for item in config["litellm_settings"]["custom_provider_map"])
 
 
-def test_rugged_routes_register_and_inject_the_bearer_key(deployment_env: dict[str, dict[str, Any]]) -> None:
-    config = main_proxy_config()
-    rugged_routes = (*RUGGED_LOCAL_CANDIDATE_ROUTES, *RUGGED_LOCAL_EXPERIMENTAL_ROUTES)
-    configured_routes = {
-        entry["model_name"]: entry for entry in config["model_list"] if entry["model_name"].startswith("rugged-local/")
-    }
-    assert set(configured_routes) == {route.id for route in rugged_routes}
-    for route in rugged_routes:
-        params = configured_routes[route.id]["litellm_params"]
-        assert params["model"] == f"openai/{route.upstream_model}"
-        assert params["api_base"] == RUGGED_LOCAL_LLM_API_BASE
-        assert params["api_key"] == f"os.environ/{RUGGED_LOCAL_LLM_KEY_ENV}"
-    assert RUGGED_LOCAL_LLM_KEY_ENV in deployment_env
-
-
 @pytest.mark.parametrize("route", BASALT_ROUTES)
 def test_basalt_chat_adapter_preserves_message_history(route: Route) -> None:
     params = model_entry(route)["litellm_params"]
@@ -144,8 +126,8 @@ def test_basalt_chat_adapter_preserves_message_history(route: Route) -> None:
 
 
 def test_route_timeouts_are_projected_independently() -> None:
-    timed_route = Route(Model("synthetic-timeout-route"), RUGGED_LOCAL_OPENAI, timeout=37, stream_timeout=83)
-    untimed_route = Route(Model("synthetic-untimed-route"), RUGGED_LOCAL_OPENAI)
+    timed_route = Route(Model("synthetic-timeout-route"), BASALT_CHAT, timeout=37, stream_timeout=83)
+    untimed_route = Route(Model("synthetic-untimed-route"), BASALT_CHAT)
     timed = model_entry(timed_route)["litellm_params"]
     untimed = model_entry(untimed_route)["litellm_params"]
 

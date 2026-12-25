@@ -29,14 +29,6 @@ def model_entry(entry: Route | RouteAlias) -> dict:
         params["timeout"] = route.timeout
     if route.stream_timeout is not None:
         params["stream_timeout"] = route.stream_timeout
-    if route.default_reasoning_effort is not None and upstream != BASALT_CHAT:
-        # Local OpenAI-compatible model IDs are not in LiteLLM's OpenAI model
-        # capability catalog, so drop_params=True would strip a top-level
-        # reasoning_effort. extra_body preserves the default at the HTTP boundary.
-        # Basalt's Qwen4 backend defaults to high. An extra_body default there would
-        # overwrite the caller's explicit reasoning effort.
-        extra_body = params.setdefault("extra_body", {})
-        extra_body["reasoning_effort"] = route.default_reasoning_effort
     if upstream == BASALT_CHAT:
         # Route these local model IDs through Chat Completions and keep reasoning_effort.
         params.update(

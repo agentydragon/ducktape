@@ -56,7 +56,6 @@ class Provider(StrEnum):
     TANA = "tana"
     GOOGLE = "google"
     MISTRAL = "mistral"
-    RUGGED_LOCAL = "rugged-local"
     GROQ = "groq"
 
 
@@ -456,52 +455,6 @@ GEMINI_EMBEDDING_COMPAT_ALIAS = _GEMINI_EMBEDDING_2.id
 
 # Canonical route identities. These are the only account/wire/model associations;
 # downstream code receives Route objects, not naming ingredients.
-RUGGED_LOCAL_OPENAI = Upstream(Provider.RUGGED_LOCAL, "openai", "chat")
-
-# Candidate models served by rugged's local OpenAI-compatible router with a declared
-# 32,768-token budget: 28,672 input plus 4,096 output. These are the request limits
-# advertised to LiteLLM, not evidence of a hard request rejection or model capacity.
-_RUGGED_LOCAL_LIMITS = TokenLimits(max_input_tokens=28_672, max_output_tokens=4_096)
-RUGGED_LOCAL_QWEN3_4B = Route(
-    Model("qwen3-4b-instruct-2507-q4-k-m", display_name="Qwen3 4B Instruct 2507 Q4_K_M", limits=_RUGGED_LOCAL_LIMITS),
-    RUGGED_LOCAL_OPENAI,
-    upstream_model="rugged-qwen3-4b-instruct-2507-q4_K_M",
-    reasoning_efforts=("none",),
-    default_reasoning_effort="none",
-    supports_function_calling=True,
-    publish_limits=True,
-)
-RUGGED_LOCAL_GEMMA4_E4B = Route(
-    Model("gemma4-e4b", display_name="Gemma 4 E4B", limits=_RUGGED_LOCAL_LIMITS),
-    RUGGED_LOCAL_OPENAI,
-    upstream_model="rugged-gemma4-e4b",
-    reasoning_efforts=("none",),
-    default_reasoning_effort="none",
-    supports_function_calling=True,
-    publish_limits=True,
-)
-RUGGED_LOCAL_CANDIDATE_ROUTES = (RUGGED_LOCAL_QWEN3_4B, RUGGED_LOCAL_GEMMA4_E4B)
-# A 131,072 context allocation processed 124,005 native tokens without truncation,
-# but only one of three exact retrieval codes matched. Keep it separately named and
-# experimental until long-context retrieval is reliable.
-RUGGED_LOCAL_GEMMA4_E2B_LONG_CONTEXT_EXPERIMENT = Route(
-    Model(
-        "gemma4-e2b-it-qat-long-128k-experimental",
-        display_name="Gemma 4 E2B IT QAT (128K experimental)",
-        limits=TokenLimits(max_input_tokens=126_976, max_output_tokens=4_096),
-    ),
-    RUGGED_LOCAL_OPENAI,
-    upstream_model="rugged-gemma4-e2b-it-qat-long-128k-b128",
-    reasoning_efforts=("none",),
-    default_reasoning_effort="none",
-    supports_function_calling=True,
-    publish_limits=True,
-    timeout=2_400,
-    stream_timeout=2_400,
-)
-RUGGED_LOCAL_EXPERIMENTAL_ROUTES = (RUGGED_LOCAL_GEMMA4_E2B_LONG_CONTEXT_EXPERIMENT,)
-
-
 BASALT_CHAT = Upstream(Provider.BASALT, "openai", "chat", supports_function_calling=True)
 
 # Qwen's official model card declares a native 1,048,576-token context:
@@ -746,11 +699,10 @@ MISTRAL_ROUTES = tuple(Route(model, MISTRAL_CHAT, publish_limits=True) for model
 
 # Ordered public catalog. Aliases reference routes rather than repeat their upstream
 # or metadata. Hidden harness-compatibility aliases are not advertised as model entries.
-# Rugged's local routes are served through LiteLLM alongside the other providers.
+# TODO: Consider exposing the six rugged-opencode presets through LiteLLM.
+# See nix/home/hosts/rugged-opencode-models.nix for the current picker.
 SERVED_ROUTES: tuple[Route | RouteAlias, ...] = (
     *BASALT_ROUTES,
-    *RUGGED_LOCAL_CANDIDATE_ROUTES,
-    *RUGGED_LOCAL_EXPERIMENTAL_ROUTES,
     # TODO(#9574): Tana limits are unknown for this reverse-engineered gateway.
     # Restore exposure with its key lane/fallback and wrapper only after review.
     # *TANA_ROUTES,

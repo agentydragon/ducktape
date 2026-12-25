@@ -1,6 +1,5 @@
 # Experimental single-model llama.cpp router on rugged's Intel Arc iGPU.
-# Two 32k presets and the long Gemma preset serve LiteLLM. The other six
-# presets are the OpenCode picker. Longer contexts remain experimental.
+# The router serves the same six presets as rugged-opencode.
 # No draft model is provisioned. The presets disable speculation.
 # Model artifacts are pinned by digest in llama_router_artifacts.json and are
 # provisioned into /var/lib/rugged-llm/models independently of router startup.
@@ -65,9 +64,6 @@ let
       [${section}]
       alias = ${profile.alias}
       model = ${modelPath profile}
-      ${lib.optionalString (
-        profile ? projector_artifact
-      ) "mmproj = ${artifactBlobPath profile.projector_artifact}"}
     '';
 
   # Qwen drops thinking blocks at the next user message, invalidating
@@ -91,14 +87,11 @@ let
   reasoningPreset = section: context: kv: ''
     ${profilePreset section}
     ctx-size = ${toString context}
-    load-mode = dio
     warmup = false
     cache-ram = 0
     ctx-checkpoints = 4
     cache-type-k = ${kv}
     cache-type-v = ${kv}
-    flash-attn = on
-    fit = off
     reasoning = auto
   '';
 
@@ -107,48 +100,30 @@ let
 
     [*]
     load-on-startup = false
-    ctx-size = 32768
+    load-mode = dio
+    flash-attn = on
+    fit = off
     batch-size = 512
     ubatch-size = 512
     n-gpu-layers = 999
-    cache-type-k = f16
-    cache-type-v = f16
-    flash-attn = off
     parallel = 1
     jinja = true
     reasoning = off
     spec-type = none
 
-    ${profilePreset "rugged-gemma4-e4b"}
-    ${profilePreset "rugged-qwen3-4b-instruct-2507-q4_K_M"}
-
-    ${profilePreset "rugged-gemma4-e2b-it-qat-long-128k-b128"}
-    ctx-size = 131072
-    batch-size = 128
-    ubatch-size = 128
-
     ${profilePreset "rugged-qwen35-9b-128k"}
     ctx-size = 139264
     reasoning = on
     chat-template-file = ${qwen9bTemplate}
-    # Read weights into GPU buffers without also populating the file cache.
-    load-mode = dio
     batch-size = 256
     ubatch-size = 256
     cache-type-k = q4_0
     cache-type-v = q4_0
-    flash-attn = on
-    fit = off
 
     ${profilePreset "rugged-minicpm5-15b-160k"}
     ctx-size = 163840
-    load-mode = dio
-    batch-size = 512
-    ubatch-size = 512
     cache-type-k = q4_0
     cache-type-v = q4_0
-    flash-attn = on
-    fit = off
 
     ${reasoningPreset "rugged-flint11-40b-160k" 163840 "q4_0"}
     temp = 1.0

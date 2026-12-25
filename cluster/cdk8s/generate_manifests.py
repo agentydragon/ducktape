@@ -246,7 +246,7 @@ def generate_manifests(root: Path) -> None:
     ssh_config = ssh_mcp_config.load()
     seaweedfs_cluster.write_manifests(root)
     litellm_namespace.write_manifests(root)
-    litellm_proxy_chart = litellm_proxy.write_manifests(root, mesh)
+    litellm_proxy_chart = litellm_proxy.write_manifests(root)
     litellm_database_chart = litellm_database.write_manifests(root)
     litellm_secrets.write_manifests(root)
     authentik_namespace.write_manifests(root)

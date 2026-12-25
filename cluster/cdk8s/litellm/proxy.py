@@ -58,18 +58,10 @@ from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.litellm import database
 from cluster.cdk8s.litellm.config import main_proxy_config
 from cluster.cdk8s.litellm.endpoint import NAME, NAMESPACE, SERVICE
-from cluster.cdk8s.litellm.upstreams import (
-    RUGGED_LOCAL_LLM_KEY_ENV,
-    RUGGED_LOCAL_LLM_PORT,
-    RUGGED_LOCAL_LLM_SECRET,
-    RUGGED_LOCAL_LLM_SERVICE,
-)
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.probes import http_probe
 from cluster.cdk8s.providers.prometheus_operator.service_monitor import Endpoint
 from cluster.cdk8s.secret_ref import SecretKey, SecretRef
-from cluster.cdk8s.service_ref import Port
-from cluster.scripts.nebula_mesh import Mesh
 
 _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
 APP_DIR = f"{HAND_WRITTEN_ROOT}/litellm/app"
@@ -78,7 +70,6 @@ _MASTER_KEY = SecretRef(namespace=NAMESPACE, name="litellm-master-key").key("api
 _LANGFUSE_OTEL_CONFIG = SecretRef(namespace=NAMESPACE, name="litellm-langfuse-otel-config")
 _CONFIG_DIR = "/etc/litellm"
 _CONFIG_FILE = "config.yaml"
-_RUGGED_LOCAL_LLM_PORT = Port(name="http", number=RUGGED_LOCAL_LLM_PORT)
 
 
 def _http_probe(path: str, initial_delay_seconds: int, failure_threshold: int) -> Probe:
@@ -156,9 +147,6 @@ class LiteLLMProxy(Construct):
                     "TANA_FIREBASE_REFRESH_TOKEN",
                     SecretRef(namespace=NAMESPACE, name="tana-firebase-refresh-token").key("refresh_token"),
                     optional=True,
-                ),
-                secret(
-                    RUGGED_LOCAL_LLM_KEY_ENV, SecretRef(namespace=NAMESPACE, name=RUGGED_LOCAL_LLM_SECRET).key("token")
                 ),
                 # Without the optional Langfuse exporter, LiteLLM uses its console exporter.
                 secret("EXPORTERS", _LANGFUSE_OTEL_CONFIG.key("EXPORTERS"), optional=True),
@@ -276,45 +264,16 @@ class LiteLLMServiceMonitor(Construct):
         )
 
 
-def _chart(app: App, mesh: Mesh) -> Chart:
+def _chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
-    _rugged_local_llm_endpoint(chart, mesh)
     LiteLLMProxy(chart, "proxy")
     LiteLLMServiceMonitor(chart, "monitoring")
     return chart
 
 
-def _rugged_local_llm_endpoint(scope: Construct, mesh: Mesh) -> None:
-    host = mesh.hosts["rugged"]
-    Service(
-        scope,
-        "rugged-local-llm-service",
-        metadata=ApiObjectMetadata(name=RUGGED_LOCAL_LLM_SERVICE, namespace=NAMESPACE),
-        cluster_ip="None",
-        ports=[_RUGGED_LOCAL_LLM_PORT.service_port()],
-    )
-    k8s.KubeEndpointSlice(
-        scope,
-        "rugged-local-llm-endpoints",
-        metadata=k8s.ObjectMeta(
-            name=RUGGED_LOCAL_LLM_SERVICE,
-            namespace=NAMESPACE,
-            labels={
-                "kubernetes.io/service-name": RUGGED_LOCAL_LLM_SERVICE,
-                "endpointslice.kubernetes.io/managed-by": "ducktape-static",
-            },
-        ),
-        address_type="IPv4",
-        ports=[k8s.EndpointPort(name=_RUGGED_LOCAL_LLM_PORT.name, port=_RUGGED_LOCAL_LLM_PORT.number, protocol="TCP")],
-        endpoints=[
-            k8s.Endpoint(addresses=[host.nebula_ip], hostname="rugged", conditions=k8s.EndpointConditions(ready=True))
-        ],
-    )
-
-
-def write_manifests(root: Path, mesh: Mesh) -> Chart:
+def write_manifests(root: Path) -> Chart:
     app = App()
-    chart = _chart(app, mesh)
+    chart = _chart(app)
     write_kustomization(
         root / APP_DIR, namespace=NAMESPACE, resources=[write_app(root, APP_DIR, app)], components=["./image-pins"]
     )

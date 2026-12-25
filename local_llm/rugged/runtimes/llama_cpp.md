@@ -64,17 +64,16 @@ The allocations below can exceed the longest prompt we have tested.
 The router loads one model at a time. Switching models evicts the previous
 one. Neutrino-2 uses a [patched Vulkan worker](../../../nix/packages/neutrino2-server.nix)
 under the same router. All presets disable speculative decoding.
-LiteLLM uses Qwen3 4B and Gemma 4 E4B at 32k and Gemma 4 E2B at 128k.
-The former Qwen2.5-Coder 7B, Qwen3 8B,
-Gemma 4 E2B 32k and Qwen3.5 0.8B 256k presets are retired. Removing
-a preset leaves existing cached blobs on disk.
+
+The six presets are local only. The LiteLLM routes for Qwen3 4B and Gemma 4
+E2B and E4B have been retired. Removing a preset leaves its cached blobs on disk.
 LiteRT-LM remains a standalone command.
 
 ## Router and model provisioning
 
 Rugged enables `ducktape.localLlm.llamaRouter.enable`. The standard NixOS
 `llama-cpp.service` serves requests. Host overrides keep render group
-access and Vulkan JIT. All managed weights and projectors live under
+access and Vulkan JIT. All managed weights live under
 `/var/lib/rugged-llm/models/`, outside the Nix store. Both services run as
 `ollama` and require the filesystem containing that directory. The router
 sees the model store read-only.
@@ -82,14 +81,14 @@ sees the model store read-only.
 The background `rugged-llama-model-provision` service checks the
 [manifest](../../../nix/nixos/hosts/rugged/llama_router_artifacts.json)
 against `blobs/sha256-<digest>`. The first run verifies size and SHA-256 for
-all 12 artifacts (92.35 GB). Each successful check records the published
+all seven artifacts (79.03 GB). Each successful check records the published
 blob's size, device, inode, mtime and ctime in `.staging/<digest>.verified`.
 Retries and later boots reuse that check only if all five fields still match.
 A missing stamp or changed metadata triggers a fresh hash. To check for
 silent corruption that leaves metadata unchanged, remove the relevant
 `.verified` file and restart the provisioner.
 
-For the eight downloadable artifacts, a cache miss
+For the three downloadable artifacts, a cache miss
 runs the pinned `llama download` with retries and resumable files under
 `.staging/`. The other four come from `import/`. Verification precedes
 an atomic rename into `blobs/` in both cases. A bad local file stays in

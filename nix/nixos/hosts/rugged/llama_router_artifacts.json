@@ -1,31 +1,6 @@
 {
   "version": 1,
   "artifacts": {
-    "qwen3-4b-model": {
-      "url": "https://registry.ollama.ai/v2/library/qwen3/blobs/sha256:85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9",
-      "sha256": "85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9",
-      "size_bytes": 2497280480
-    },
-    "gemma-e2b-model": {
-      "url": "https://registry.ollama.ai/v2/library/gemma4/blobs/sha256:3646b4c147cd235a44d91df1546d3b7d8e29b547dbe4e1f80856419aa455e6fd",
-      "sha256": "3646b4c147cd235a44d91df1546d3b7d8e29b547dbe4e1f80856419aa455e6fd",
-      "size_bytes": 3349514112
-    },
-    "gemma-e2b-projector": {
-      "url": "https://registry.ollama.ai/v2/library/gemma4/blobs/sha256:58c187648007cab392bd5678b87e862c3e8794017deb945feea2cf256195e96a",
-      "sha256": "58c187648007cab392bd5678b87e862c3e8794017deb945feea2cf256195e96a",
-      "size_bytes": 986833312
-    },
-    "gemma-e4b-model": {
-      "url": "https://registry.ollama.ai/v2/library/gemma4/blobs/sha256:370c2879f17648d337b0ab4e208fdce348e24d1060064e93d7645daafd56d39c",
-      "sha256": "370c2879f17648d337b0ab4e208fdce348e24d1060064e93d7645daafd56d39c",
-      "size_bytes": 5493439296
-    },
-    "gemma-e4b-projector": {
-      "url": "https://registry.ollama.ai/v2/library/gemma4/blobs/sha256:4cb21b935cd7e79daed76f3154e82f2f160ad7a9d8d22cb5f14c7b93d5fb38ba",
-      "sha256": "4cb21b935cd7e79daed76f3154e82f2f160ad7a9d8d22cb5f14c7b93d5fb38ba",
-      "size_bytes": 991552256
-    },
     "qwen35-9b-model": {
       "url": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf",
       "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
@@ -63,20 +38,6 @@
     }
   },
   "profiles": {
-    "rugged-qwen3-4b-instruct-2507-q4_K_M": {
-      "alias": "qwen3:4b-instruct-2507-q4_K_M",
-      "model_artifact": "qwen3-4b-model"
-    },
-    "rugged-gemma4-e4b": {
-      "alias": "gemma4:e4b",
-      "model_artifact": "gemma-e4b-model",
-      "projector_artifact": "gemma-e4b-projector"
-    },
-    "rugged-gemma4-e2b-it-qat-long-128k-b128": {
-      "alias": "gemma4:e2b-it-qat-long-128k-b128",
-      "model_artifact": "gemma-e2b-model",
-      "projector_artifact": "gemma-e2b-projector"
-    },
     "rugged-qwen35-9b-128k": {
       "alias": "qwen3.5:9b-q4_K_M-128k",
       "model_artifact": "qwen35-9b-model"
