@@ -38,6 +38,7 @@ NAMESPACE_DIAGNOSTICS = {
     "ha-mcp": AgentReadable.LOGS,
     "haku-gitlab-ci": AgentReadable.LOGS,
     "kyverno": AgentReadable.LOGS,
+    "langfuse": AgentReadable.LOGS,
     "litellm": AgentReadable.LOGS,
     "loki": AgentReadable.LOGS,
     "monitoring": AgentReadable.LOGS,
