@@ -248,13 +248,14 @@ spec:
       enabled: false
     write:
       affinity:
-        nodeAffinity:
-          preferredDuringSchedulingIgnoredDuringExecution:
-            - preference:
-                matchExpressions:
-                  - key: node-role.kubernetes.io/control-plane
-                    operator: DoesNotExist
-              weight: 100
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/component: write
+                  app.kubernetes.io/instance: loki
+                  app.kubernetes.io/name: loki
+              topologyKey: kubernetes.io/hostname
       annotations:
         goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies":[{"containerName":"loki","controlledValues":"RequestsOnly","minAllowed":{"memory":"1Gi"},"maxAllowed":{"memory":"2Gi"}}]}'
       extraEnv:
@@ -264,10 +265,11 @@ spec:
         - secretRef:
             name: loki-seaweedfs-credentials
       nodeSelector:
+        storage.allegedly.works/tier: ssd
         topology.kubernetes.io/zone: hil-ovh
       persistence:
         size: 10Gi
-        storageClass: piraeus-hdd-local
+        storageClass: piraeus-ssd-local
       replicas: 2
       resources:
         limits:
@@ -276,6 +278,10 @@ spec:
         requests:
           cpu: 100m
           memory: 1Gi
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

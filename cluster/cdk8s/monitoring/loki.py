@@ -102,7 +102,7 @@ def _loki_values() -> dict[str, object]:
         "singleBinary": {"replicas": 0},
         # SimpleScalable: write owns the ingester WAL (needs PVC), backend's disk
         # is shipper/compactor cache (emptyDir is fine), read is stateless.
-        # All pinned to OVH kimsufi zone, where the Piraeus HDD pools are.
+        # All pinned to the OVH zone; write's WAL is on the control planes' SSD pools.
         "write": {
             "replicas": 2,
             # Initial-mode VPA normally scales limits with requests. Keep the
@@ -119,9 +119,18 @@ def _loki_values() -> dict[str, object]:
                     compact=True,  # Preserve the Helm values byte for byte.
                 )
             },
-            "nodeSelector": node_scheduling.HIL_OVH_NODE_SELECTOR,
-            "affinity": node_scheduling.PREFER_WORKERS,
-            "persistence": {"storageClass": piraeus_storage.HDD_LOCAL, "size": "10Gi"},
+            # The WAL: small (peak ~4 GiB per Pod at the pre-audit-log rate) but seek-heavy, so
+            # SSD. The OVH SSD pools exist only on the control planes, hence the toleration.
+            "nodeSelector": node_scheduling.HIL_OVH_SSD_NODE_SELECTOR,
+            "tolerations": [node_scheduling.CONTROL_PLANE_TOLERATION],
+            "affinity": node_scheduling.one_per_host(
+                {
+                    "app.kubernetes.io/component": "write",
+                    "app.kubernetes.io/name": "loki",
+                    "app.kubernetes.io/instance": "loki",
+                }
+            ),
+            "persistence": {"storageClass": piraeus_storage.SSD_LOCAL, "size": "10Gi"},
             "extraEnvFrom": _CREDENTIALS_ENV_FROM,
             "extraEnv": [{"name": "GOMEMLIMIT", "value": "1536MiB"}],
             "resources": {"requests": {"cpu": "100m", "memory": "1Gi"}, "limits": {"cpu": "500m", "memory": "2Gi"}},

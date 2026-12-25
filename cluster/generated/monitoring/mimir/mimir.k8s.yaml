@@ -160,13 +160,6 @@ spec:
       enabled: false
     ingester:
       affinity:
-        nodeAffinity:
-          preferredDuringSchedulingIgnoredDuringExecution:
-            - preference:
-                matchExpressions:
-                  - key: node-role.kubernetes.io/control-plane
-                    operator: DoesNotExist
-              weight: 100
         podAntiAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             - labelSelector:
@@ -176,15 +169,20 @@ spec:
                   app.kubernetes.io/name: mimir
               topologyKey: kubernetes.io/hostname
       nodeSelector:
+        storage.allegedly.works/tier: ssd
         topology.kubernetes.io/zone: hil-ovh
       persistentVolume:
-        size: 30Gi
-        storageClass: piraeus-hdd-local
+        size: 15Gi
+        storageClass: piraeus-ssd-local
       replicas: 2
       resources:
         requests:
           cpu: 100m
           memory: 256Mi
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
       zoneAwareReplication:
         enabled: false
     kafka:

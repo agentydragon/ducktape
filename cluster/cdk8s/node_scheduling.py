@@ -24,6 +24,10 @@ HOME_AND_OVH_ZONES = (HIL_OVH_ZONE, HOME_LAN_ZONE, "atlas")
 # A dict typed read-only: jsii serializes only `dict` instances as maps.
 HIL_OVH_NODE_SELECTOR: Mapping[str, str] = {ZONE_LABEL: HIL_OVH_ZONE}
 HOME_LAN_NODE_SELECTOR: Mapping[str, str] = {ZONE_LABEL: HOME_LAN_ZONE}
+# Media of the node's data disk, from its Talos config. The OVH SSD nodes are the control planes.
+STORAGE_TIER_LABEL = "storage.allegedly.works/tier"
+HIL_OVH_SSD_NODE_SELECTOR: Mapping[str, str] = {**HIL_OVH_NODE_SELECTOR, STORAGE_TIER_LABEL: "ssd"}
+HIL_OVH_HDD_NODE_SELECTOR: Mapping[str, str] = {**HIL_OVH_NODE_SELECTOR, STORAGE_TIER_LABEL: "hdd"}
 # NFD reconciles the host's OS release independently of kubelet registration.
 _OS_RELEASE_LABEL = "feature.node.kubernetes.io/system-os_release.ID"
 NIXOS_NODE_SELECTOR: Mapping[str, str] = {_OS_RELEASE_LABEL: "nixos"}
