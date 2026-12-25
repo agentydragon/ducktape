@@ -21,11 +21,11 @@ from cluster.cdk8s.atuin import server as atuin_server
 from cluster.cdk8s.authentik import app as authentik_app
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.grocy import app as grocy_app
+from cluster.cdk8s.inference import basalt
 from cluster.cdk8s.litellm import endpoint as litellm
 from cluster.cdk8s.matrix import matrix
 from cluster.cdk8s.monitoring import grafana_instance, loki_endpoints, mimir
 from cluster.cdk8s.nix_cache import attic
-from cluster.cdk8s.ollama import basalt
 from cluster.cdk8s.service_ref import ServiceRef
 
 DB_URI_ENV = "GATUS_DB_URI"

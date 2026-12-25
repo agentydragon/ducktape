@@ -14,7 +14,7 @@ flash attention and a 131072-token default context via `OLLAMA_CONTEXT_LENGTH`.
 
 The configured route roster is in <../../../model_catalog/ollama.py>; it does
 not establish which weights are currently registered or loaded. Inspect the
-running service for live state. See <../../cdk8s/ollama/app.py> for the deployment.
+running service for live state. See <../../cdk8s/inference/app.py> for the deployment.
 
 The MXFP4 weights inside the gpt-oss GGUFs are _not_ exercised as native
 Blackwell FP4 — Ollama/llama.cpp dequantize them into compute kernels that

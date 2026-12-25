@@ -167,7 +167,7 @@ isolated 1M request at those budgets says little about headroom under load.
 
 On Wyrm2, I ran `peer` first, then `pool`, in separate network-isolated
 containers on the same two RTX 5090s. Each used the [Basalt service image
-recipe](../../../../cdk8s/ollama/basalt-image/Dockerfile) with
+recipe](../../../../cdk8s/inference/basalt-image/Dockerfile) with
 [Basalt v0.7.3](https://github.com/jesdga95/basalt/tree/fc721dec25adfb0ea7fb1dcbc2bd05c6508599af)
 and the [Qwen4-35B-A3B NVFP4 pack](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt/tree/fde27ca96fb02865c677d689a453ae23e826ddfb)
 mounted read-only on NVMe. Both had a 52 GiB host memory limit, no swap and

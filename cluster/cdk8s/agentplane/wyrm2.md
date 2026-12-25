@@ -40,7 +40,7 @@ Local quantization, effort and agent harness can change results.
 
 [Selections](model_selections.py) feed the picker and [sampler](staging.py).
 All three use Chat Completions through LiteLLM. Only Qwen uses its top-p and top-k overrides.
-[Basalt](../ollama/README.md#basalt) loads one model at a time and drains active
+[Basalt](../inference/README.md#basalt) loads one model at a time and drains active
 requests before switching. A different model can cost minutes to load and evicts
 the previous prefix cache. Group work by model. See the [inference notes](../../docs/inference/README.md#current-state)
 for earlier runs and alternative backends.

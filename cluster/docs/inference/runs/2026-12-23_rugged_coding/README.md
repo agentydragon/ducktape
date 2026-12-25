@@ -1825,7 +1825,7 @@ stopped. Verified balanced mode and all eight router profiles unloaded.
 
 ### Qwen4 compared with Wyrm2
 
-The [Wyrm2 service](../../../../cdk8s/ollama/README.md#basalt) runs
+The [Wyrm2 service](../../../../cdk8s/inference/README.md#basalt) runs
 the same [35B-A3B main model](https://huggingface.co/Qwen/Qwen4-35B-A3B)
 in NVFP4 with MTP on two RTX 5090s. Rugged used UD-IQ3_XXS with
 speculation off. The difference in file size includes quantization

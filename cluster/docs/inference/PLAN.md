@@ -103,8 +103,8 @@ Wyrm2's current Piraeus pools; do not assume the retired VM model disk is availa
 Keep every expert; caching changes placement, whereas dropping experts changes the model.
 
 Current Wyrm2 pool capacity and storage decisions are in the
-[Piraeus production plan](../plans/piraeus_production.md); Ollama's current PVC
-classes and sizes are declared in [its source](../../cdk8s/ollama/app.py).
+[Piraeus production plan](../plans/piraeus_production.md). The [inference chart](../../cdk8s/inference/app.py)
+declares the storage classes and sizes of the retained Ollama PVCs.
 
 ## September 26 checkpoint and decision
 

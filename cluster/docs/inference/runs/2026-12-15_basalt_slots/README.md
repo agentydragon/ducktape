@@ -121,7 +121,7 @@ The RAM runs loaded the n-gram table into memory on each engine.
 ## Method and data
 
 One isolated container at a time on Wyrm2, using the
-[service image recipe](../../../../cdk8s/ollama/basalt-image/Dockerfile),
+[service image recipe](../../../../cdk8s/inference/basalt-image/Dockerfile),
 [Basalt v0.7.3](https://github.com/jesdga95/basalt/tree/fc721dec25adfb0ea7fb1dcbc2bd05c6508599af)
 and the [NVFP4 pack](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt/tree/fde27ca96fb02865c677d689a453ae23e826ddfb).
 Each had 52 GiB of host memory, no swap and 8 GiB available in `/dev/shm`.

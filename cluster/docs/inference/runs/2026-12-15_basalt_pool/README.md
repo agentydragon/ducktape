@@ -6,7 +6,7 @@ on the same card. This was a synthetic smoke test (`local~`).
 
 ## Setup
 
-On the two RTX 5090s, run the [service image](../../../../cdk8s/ollama/basalt-image/Dockerfile)
+On the two RTX 5090s, run the [service image](../../../../cdk8s/inference/basalt-image/Dockerfile)
 built locally with [Basalt v0.7.3](https://github.com/jesdga95/basalt/tree/fc721dec25adfb0ea7fb1dcbc2bd05c6508599af)
 and the [NVFP4 pack](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt/tree/fde27ca96fb02865c677d689a453ae23e826ddfb)
 mounted read-only from NVMe. The isolated container had a 52 GiB memory

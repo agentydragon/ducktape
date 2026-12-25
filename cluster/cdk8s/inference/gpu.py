@@ -4,7 +4,7 @@ from cdk8s_plus_34 import k8s
 from constructs import Construct
 
 from cluster.cdk8s import cilium
-from cluster.cdk8s.ollama.backend import NAMESPACE
+from cluster.cdk8s.inference.backend import NAMESPACE
 from cluster.cdk8s.service_ref import Pods, ServiceRef
 
 NODE = "wyrm2"
