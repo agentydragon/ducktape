@@ -46,8 +46,22 @@ export function lifecycleChange(sandbox: EnvironmentRef): ReturnType<typeof item
   return itemMutation("sandbox", sandbox.uid, "lifecycle");
 }
 
-/** Holds only this Sandbox while its suspend or resume is sent; what follows shows in its watched status. Its failure
- * shows wherever the view puts `LifecycleFailure`. */
+/** Sends this Sandbox's suspend or resume, from whichever view offers it, and says whether one is being sent. What
+ * follows shows in its watched status; its failure shows wherever the view puts `LifecycleFailure`. */
+function useLifecycleChange(sandbox: EnvironmentDescriptor): {
+  send: (action: "suspend" | "resume") => void;
+  pending: boolean;
+} {
+  const change = lifecycleChange(sandbox);
+  const { mutate } = useMutation({
+    ...change,
+    mutationFn: (action: "suspend" | "resume") =>
+      action === "resume" ? resumeSandbox(sandbox) : suspendEnvironment(sandbox),
+  });
+  return { send: mutate, pending: useMutationProgress(change.mutationKey).pending };
+}
+
+/** Holds only this Sandbox while its suspend or resume is sent. */
 export function SuspendResume({
   stale = false,
   sandbox,
@@ -55,13 +69,7 @@ export function SuspendResume({
   sandbox: EnvironmentDescriptor;
   stale?: boolean;
 }): JSX.Element {
-  const change = lifecycleChange(sandbox);
-  const { mutate } = useMutation({
-    ...change,
-    mutationFn: (action: "suspend" | "resume") =>
-      action === "resume" ? resumeSandbox(sandbox) : suspendEnvironment(sandbox),
-  });
-  const { pending } = useMutationProgress(change.mutationKey);
+  const { send, pending } = useLifecycleChange(sandbox);
   const mode = sandboxOperatingMode(sandbox);
   const resume = mode === "Suspended";
   const modeUnknown = mode === null;
@@ -80,11 +88,21 @@ export function SuspendResume({
         aria-label={modeUnknown ? "Sandbox mode unavailable" : resume ? "Resume" : "Suspend"}
         loading={pending}
         disabled={!pending && disabled}
-        onClick={() => mutate(resume ? "resume" : "suspend")}
+        onClick={() => send(resume ? "resume" : "suspend")}
       >
         {resume ? <IconPlayerPlay size={16} /> : <IconPlayerPause size={16} />}
       </ActionIcon>
     </Tooltip>
+  );
+}
+
+/** Resumes a suspended Sandbox where a view offers nothing else, such as the composer in place of Send. */
+export function ResumeSandboxButton({ sandbox }: { sandbox: EnvironmentDescriptor }): JSX.Element {
+  const { send, pending } = useLifecycleChange(sandbox);
+  return (
+    <Button size="xs" variant="light" loading={pending} onClick={() => send("resume")}>
+      Resume Sandbox
+    </Button>
   );
 }
 

@@ -1,14 +1,17 @@
 // @vitest-environment happy-dom
 import { create, type MessageShape } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { cleanupMounted, mountWithMantine } from "../../../../util/frontend/testing/react";
 import { AppService, RenameThreadRequestSchema, ThreadMetadataSchema } from "../../app_service_pb";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
+import { createAppQueryClient } from "../transport/query";
 import type { ThreadView } from "./client";
-import { ThreadTitle } from "./thread_title";
+import { ThreadRenameFailure, ThreadTitle } from "./thread_title";
 import { threadView } from "./testing/state";
 
 const THREAD: ThreadView = threadView({
@@ -20,14 +23,17 @@ const THREAD: ThreadView = threadView({
   summary: { environment: { name: "title-test" } },
 });
 const renameRequests: MessageShape<typeof RenameThreadRequestSchema>[] = [];
+let refusal: ConnectError | null = null;
 let container: HTMLDivElement;
 beforeEach(() => {
   renameRequests.length = 0;
+  refusal = null;
   vi.stubGlobal(
     "fetch",
     rpcFetch([
       rpcRoute(AppService.method.renameThread, (body) => {
         renameRequests.push(body);
+        if (refusal) throw refusal;
         return create(ThreadMetadataSchema, { ...THREAD.metadata, threadId: body.threadId, name: body.name });
       }),
     ])
@@ -44,8 +50,12 @@ async function render(thread: ThreadView | null): Promise<{
   rerender: (next: ThreadView) => Promise<void>;
 }> {
   const onRenamed = vi.fn();
+  const client = createAppQueryClient();
   const view = (next: ThreadView | null) => (
-    <ThreadTitle threadId={THREAD.metadata.threadId} thread={next} onRenamed={onRenamed} onError={() => {}} />
+    <QueryClientProvider client={client}>
+      <ThreadTitle threadId={THREAD.metadata.threadId} thread={next} onRenamed={onRenamed} />
+      <ThreadRenameFailure threadId={THREAD.metadata.threadId} />
+    </QueryClientProvider>
   );
   const mounted = await mountWithMantine(view(thread));
   container = mounted.container;
@@ -85,9 +95,24 @@ it("commits the trimmed name on Enter", async () => {
   expect(renameRequests).toEqual([
     create(RenameThreadRequestSchema, { threadId: THREAD.metadata.threadId, name: "Test typed name" }),
   ]);
-  expect(onRenamed).toHaveBeenCalledWith(
-    expect.objectContaining({ threadId: THREAD.metadata.threadId, name: "Test typed name" })
+  await vi.waitFor(() =>
+    expect(onRenamed).toHaveBeenCalledWith(
+      expect.objectContaining({ threadId: THREAD.metadata.threadId, name: "Test typed name" })
+    )
   );
+});
+
+it("shows why a refused rename failed, and keeps the stored name", async () => {
+  refusal = new ConnectError("Test rename refused", Code.FailedPrecondition);
+  const { input, onRenamed } = await render(THREAD);
+
+  await type(input, "Test refused name");
+  await press(input, "Enter");
+
+  await vi.waitFor(() =>
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Test rename refused")
+  );
+  expect(onRenamed).not.toHaveBeenCalled();
 });
 
 it("puts the stored name back on Escape and sends nothing", async () => {
@@ -133,7 +158,9 @@ it("clears the name when a blank one is committed by moving away", async () => {
   await act(async () => input.blur());
 
   expect(renameRequests).toEqual([create(RenameThreadRequestSchema, { threadId: THREAD.metadata.threadId })]);
-  expect(onRenamed).toHaveBeenCalledWith(expect.objectContaining({ threadId: THREAD.metadata.threadId }));
+  await vi.waitFor(() =>
+    expect(onRenamed).toHaveBeenCalledWith(expect.objectContaining({ threadId: THREAD.metadata.threadId }))
+  );
   expect(onRenamed.mock.calls[0]?.[0].name).toBeUndefined();
 });
 

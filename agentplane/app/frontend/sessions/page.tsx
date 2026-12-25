@@ -1,19 +1,22 @@
 import { Box, Button, Checkbox, Select, Group, Stack, Text } from "@mantine/core";
+import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useState } from "react";
 
 import type { EnvironmentDescriptor } from "../../../controlplane/environments/v1/environment_service_pb";
 import { displayableError } from "../transport/client";
+import { itemMutation, useMutationProgress } from "../transport/query";
+import { ChangeFailure } from "../ui/change_failure";
 import { type ThreadView, attachSession, getThread, sessionEnvironment, summaryEnvironment } from "./client";
 import { Harness } from "../../../proto/session_pb";
 import { SessionStatus_Materialization } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { attachedHarness, harnessBehavior } from "./harness_behavior";
 import { harnessLabel } from "./model_catalog";
-import { resumeSandbox } from "../sandboxes/client";
+import { LifecycleFailure, ResumeSandboxButton } from "../sandboxes/lifecycle";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
 import { useRequiredThreadsLive } from "./live";
 import { ChronologicalDebugProvider } from "./chronological_debug";
 import { BackToThread, useThreadAttachment } from "./authored";
-import { ThreadTitle } from "./thread_title";
+import { ThreadRenameFailure, ThreadTitle } from "./thread_title";
 import { ThreadStatusIndicator } from "./thread_status_indicator";
 import { installThreadFavicon } from "./thread_favicon";
 import { sessionActivityFresh, sessionMaterializationLabel, threadDisplayStatus } from "./thread_status";
@@ -103,6 +106,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
       thread !== null && Boolean(target?.uid) && candidate.name === target?.name && candidate.uid === target?.uid
   );
   const topbarStatus = threadDisplayStatus(snapshotThread, sessionActivityFresh(threadsLive));
+  // A failed read of the Thread; changes report at their own controls.
   const [error, setError] = useState<string | null>(null);
   const frontendConfig = useFrontendConfig();
   const traceSearch = frontendConfig?.traceSearch ?? null;
@@ -126,7 +130,13 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
     !thread.historical &&
     thread.session?.status?.acceptsDetachedInput === true;
   const [destination, setDestination] = useState<string | null>(null);
-  const [attaching, setAttaching] = useState(false);
+  const attachChange = itemMutation("thread", threadId, "attach");
+  const attach = useMutation({
+    ...attachChange,
+    mutationFn: ({ generation, environment }: { generation: bigint; environment: EnvironmentDescriptor }) =>
+      attachSession(threadId, generation, environment.name, environment.uid),
+  });
+  const attaching = useMutationProgress(attachChange.mutationKey);
   const session = thread?.session;
   const storeUid = session?.status?.harnessStoreUid;
   const candidates =
@@ -240,7 +250,6 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
                     : current
                 )
               }
-              onError={setError}
             />
             {thread && (
               <Text size="xs" c="dimmed" className="agentplane-thread-heading-sandbox">
@@ -264,6 +273,9 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
             {error}
           </Text>
         )}
+        {/* The rename in the header and the composer's Resume Sandbox report here. */}
+        <ThreadRenameFailure threadId={threadId} />
+        {sandbox && <LifecycleFailure sandbox={sandbox} />}
         {thread && materializationUnconfirmed && (
           <Text role="alert" c="red">
             {sessionMaterializationLabel(thread)}
@@ -294,23 +306,19 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
               placeholder="Choose Environment"
               value={selected?.uid ?? null}
               onChange={setDestination}
-              disabled={attaching}
+              disabled={attaching.pending}
               data={candidates.map((candidate) => ({ value: candidate.uid, label: candidate.name }))}
             />
             <Button
-              loading={attaching}
-              disabled={!selected}
+              loading={attaching.pending}
+              disabled={!attaching.pending && !selected}
               onClick={() => {
-                if (!selected) return;
-                setAttaching(true);
-                setError(null);
-                void attachSession(threadId, session.placementGeneration, selected.name, selected.uid)
-                  .catch((reason: unknown) => setError(displayableError(reason)))
-                  .finally(() => setAttaching(false));
+                if (selected) attach.mutate({ generation: session.placementGeneration, environment: selected });
               }}
             >
               Attach and resume
             </Button>
+            <ChangeFailure error={attaching.error} />
           </Group>
         )}
         {notice && (
@@ -334,14 +342,9 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
                   (commandsRequireReadySandbox ? sandboxReady(sandbox) : sandbox !== undefined)
                 }
                 canQueueCommands={canQueueCommands}
-                canResumeSandbox={canResumeSandbox}
+                resumeControl={canResumeSandbox && sandbox ? <ResumeSandboxButton sandbox={sandbox} /> : null}
                 composerPlaceholder={composerPlaceholder}
                 onOpenDeliveryHistory={openDeliveryHistory}
-                onResumeSandbox={() => {
-                  if (canResumeSandbox && thread && sandbox) {
-                    void resumeSandbox(sandbox).catch((reason: unknown) => setError(displayableError(reason)));
-                  }
-                }}
                 traceSearch={traceSearch}
                 langfuseSearch={langfuseSearch}
                 sandbox={sandbox}
