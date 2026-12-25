@@ -9,6 +9,7 @@ and volume claim templates are untyped in the operator's CRD schema, so they are
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from cdk8s import ApiObjectMetadata, App, Chart
@@ -94,8 +95,6 @@ _INTERSERVER_PORT = 9009
 _CLICKHOUSE_UID = 101  # the images' `clickhouse` user
 _CLICKHOUSE_PIRAEUS_HDD_CLAIM = "data-piraeus-hdd"
 _ANY_ADDRESS = ["0.0.0.0/0", "::/0"]
-_HDD_NODE_SELECTOR = {**node_scheduling.HIL_OVH_NODE_SELECTOR, "storage.allegedly.works/tier": "hdd"}
-_SSD_NODE_SELECTOR = {**node_scheduling.HIL_OVH_NODE_SELECTOR, "storage.allegedly.works/tier": "ssd"}
 _RUNTIME_DEFAULT_SECCOMP = {"type": "RuntimeDefault"}
 _CONTAINER_SECURITY_CONTEXT = {
     "allowPrivilegeEscalation": False,
@@ -165,7 +164,7 @@ def _claim_spec(storage: str, storage_class: str) -> dict[str, object]:
 
 
 def _clickhouse_pod_template(
-    name: str, node_selector: dict[str, str]
+    name: str, node_selector: Mapping[str, str]
 ) -> ClickHouseInstallationSpecTemplatesPodTemplates:
     return ClickHouseInstallationSpecTemplatesPodTemplates(
         name=name,
@@ -195,7 +194,7 @@ def _clickhouse_pod_template(
 
 
 def _keeper_pod_template(
-    name: str, node_selector: dict[str, str]
+    name: str, node_selector: Mapping[str, str]
 ) -> ClickHouseKeeperInstallationSpecTemplatesPodTemplates:
     return ClickHouseKeeperInstallationSpecTemplatesPodTemplates(
         name=name,
@@ -416,10 +415,11 @@ def clickhouse_chart(app: App) -> Chart:
                 ),
             ),
             templates=ClickHouseInstallationSpecTemplates(
-                pod_templates=[_clickhouse_pod_template(pod_template, _HDD_NODE_SELECTOR)]
+                pod_templates=[_clickhouse_pod_template(pod_template, node_scheduling.HIL_OVH_HDD_NODE_SELECTOR)]
                 + [
                     _clickhouse_pod_template(
-                        replica.pod_template, {**_HDD_NODE_SELECTOR, "kubernetes.io/hostname": replica.node}
+                        replica.pod_template,
+                        {**node_scheduling.HIL_OVH_HDD_NODE_SELECTOR, "kubernetes.io/hostname": replica.node},
                     )
                     for replica in _REPLICAS
                 ],
@@ -497,7 +497,7 @@ def keeper_chart(app: App) -> Chart:
                 )
             ),
             templates=ClickHouseKeeperInstallationSpecTemplates(
-                pod_templates=[_keeper_pod_template(pod_template, _SSD_NODE_SELECTOR)],
+                pod_templates=[_keeper_pod_template(pod_template, node_scheduling.HIL_OVH_SSD_NODE_SELECTOR)],
                 volume_claim_templates=[
                     ClickHouseKeeperInstallationSpecTemplatesVolumeClaimTemplates(
                         name=data_claim,

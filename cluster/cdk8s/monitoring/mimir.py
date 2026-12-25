@@ -148,14 +148,17 @@ def _values() -> dict[str, object]:
                 },
             }
         },
-        # All pinned to the OVH kimsufi workers. No CP tolerations — workers only.
+        # All pinned to the OVH kimsufi workers, except the ingesters (SSD, control planes).
         # No explicit limits — Goldilocks/VPA (mode: initial) manages them.
         "distributor": _component(1, "50m", "128Mi"),
         "ingester": {
             "replicas": 2,
-            "persistentVolume": {"storageClass": piraeus_storage.HDD_LOCAL, "size": "30Gi"},
+            # The WAL and unshipped TSDB blocks: small (peak ~6 GiB) but seek-heavy, so SSD.
+            # The OVH SSD pools exist only on the control planes, hence the toleration.
+            "persistentVolume": {"storageClass": piraeus_storage.SSD_LOCAL, "size": "15Gi"},
             "resources": {"requests": {"cpu": "100m", "memory": "256Mi"}},
-            "nodeSelector": node_scheduling.HIL_OVH_NODE_SELECTOR,
+            "nodeSelector": node_scheduling.HIL_OVH_SSD_NODE_SELECTOR,
+            "tolerations": [node_scheduling.CONTROL_PLANE_TOLERATION],
             # 2 ingesters + RF=2 + RF=2 on the 2 kimsufi workers gives all-pairs
             # placement; zone-aware would just add a second StatefulSet and
             # rollout-operator coupling for no behavioural win at this scale.
@@ -165,8 +168,7 @@ def _values() -> dict[str, object]:
                     "app.kubernetes.io/component": "ingester",
                     "app.kubernetes.io/name": NAME,
                     "app.kubernetes.io/instance": NAME,
-                },
-                node_affinity=node_scheduling.PREFER_WORKERS.node_affinity,
+                }
             ),
         },
         "querier": _component(1, "50m", "128Mi"),
