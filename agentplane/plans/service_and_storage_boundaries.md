@@ -1746,11 +1746,9 @@ content needed by other Sessions.
 inbox, subscriptions and execution log. This includes context updates, model requests
 and responses, tool calls and results, and HTTP logs recorded for that Session.
 
-A future [authored conversation](../x/authored_conversation/README.md) survives deletion
-of any participating Session, including the last one. For example, Session A reads a
-client's message, calls a tool and posts a reply. After deleting A, an authorized Session B
-can read both messages and reply in the same Thread. The Thread must serve those messages
-without looking up A's model calls, tool results or even its Session record.
+Preserve [authored Threads](../thread_service/README.md), even after deleting the last
+participating Session. An authorized replacement must still read and answer earlier messages
+without the deleted Session, its model calls or tool results.
 
 Defer cleanup of individual Codex or Claude Code records on the Environment's persistent
 volume. Those local copies may remain after Session deletion. A later cleanup must preserve

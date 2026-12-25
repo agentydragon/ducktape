@@ -1,7 +1,7 @@
 # Authored Threads
 
 The [Thread API](api/threads/threads.proto) stores operator and agent messages independently
-of model context, History and Session lifetimes. This binary is not deployed yet.
+of model context, History and Session lifetimes. [Staging workload and database](../../cluster/cdk8s/agentplane/threads.py) · [Launch flag](../../cluster/cdk8s/agentplane/staging_config.py) · [Messenger](../app/frontend/SPEC.md#authored-threads)
 
 `//agentplane/thread_service/cmd:thread-service` reads [settings](config.proto) from
 `AGENTPLANE_THREAD_SERVICE_CONFIG_FILE` and the PostgreSQL URL from
@@ -9,11 +9,16 @@ of model context, History and Session lifetimes. This binary is not deployed yet
 Goose migrations. The serving SVID is `spiffe://agentplane/threads`. The app SVID represents
 the operator and alone can create Threads and revoke membership. Workload SVIDs resolve through
 PolicyService. Actions can delegate an exact live Identity for the four participation methods.
-A Thread has at most one agent Identity; all its Sessions share authorship and edit rights.
+A Thread has at most one agent Identity. All its Sessions share authorship and edit rights.
+The [staging Action group](../../cluster/cdk8s/agentplane/staging.py) uses `caller_identity`.
+[Actions](../action_service/threads/executor.go) expose `read_thread`, `read_message`,
+`post_message` and `edit_message`. The Action request ID gives writes a retry key.
+[Action provenance](../proto/delegation.proto) identifies the request and execution, without proving
+which Session authored the message.
 
 Use a fresh UUID for creation and keep it on retry. Posts and edits require a stable key per
-participant and Thread (up to 200 bytes); bodies are nonblank Markdown up to 32 KiB. A retry
-returns the original revision. An edit requires the current revision and preserves position.
+participant and Thread (up to 200 bytes); bodies are nonblank Markdown up to 32 KiB. Exact retries
+return the original revision. Changed input with the same key fails. An edit requires the current revision and preserves position.
 
 Read the newest page with `ReadThread`. Page backward by the oldest position. Start `WatchThread`
 after the snapshot's last change; resume after the last applied change on EOF. Merge by message ID
@@ -27,6 +32,12 @@ after changes, including revocation without a message. Browser access is operato
 
 ## Session delivery
 
+The [launch instructions](../app/frontend/sandboxes/sandbox_page.tsx) tell the agent when to
+read, post and edit. [Setup](../app/frontend/sessions/authored_client.ts) pins separate
+Session and Thread IDs, confirms the owner UID and retries creation and
+[subscription](../controlplane/session_dispatcher/README.md#subscription-management)
+without recreating the Session. Attachment controls delivery. Membership controls access.
+
 The optional `dispatcher` settings enable the `threads` notification provider. Configure a
 target, mTLS from the Threads SVID to the Session Dispatcher SVID and a reconciliation timeout.
 Deploy Dispatcher support before enabling the provider or issuing Thread subscriptions.
@@ -35,9 +46,11 @@ The [shared provider client](../subscriptions/notificationprovider/client.go) re
 assignment, reconnect and its ten-second refresh. Allow for mailbox batching and wake after
 that. Each subscription starts after its requested change and advances through revisions in
 order, skipping the subscriber's own posts and edits. Each delivery carries the Thread and
-message IDs, revision, change number and event kind. Markdown stays in Threads. A lost receipt
-replays the same event key and payload until Dispatcher confirms a settled outcome.
+message IDs, revision, change number and event kind. Markdown stays in Threads. [Delivery](internal/delivery/provider.go)
+rechecks membership before each send. A lost receipt replays the same
+`thread:<thread_id>:<change>` key and payload until Dispatcher confirms a settled outcome.
+An inbox acknowledgement cannot prove the agent read that revision.
 
-Threads can still serve the messenger while Dispatcher is down. Closing the Session cancels
-the subscription; expiry and cancellation leave Thread membership intact. TODO after the trial:
-revisit operator setup, renewal and delivery after reopening.
+Threads can serve the messenger while Dispatcher is down. Closing the Session cancels the
+subscription. Expiry and cancellation preserve membership. Reopening alone can leave a
+[delivery gap](../x/feedback/thread_feedback.md#2026-12-22--open-bug-a-follow-up-went-unnoticed-after-session-closure).
