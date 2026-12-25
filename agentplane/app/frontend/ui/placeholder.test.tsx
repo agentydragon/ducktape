@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
-import { Table } from "@mantine/core";
+import { Checkbox, Table } from "@mantine/core";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
 
 import { DEGRADED_AFTER_MS, streamRegistry } from "../transport/stream_status";
-import { Placeholder, SHOW_AFTER_MS } from "./placeholder";
+import { Placeholder, SHOW_AFTER_MS, SkeletonOf, SkeletonText } from "./placeholder";
 
 const clock = streamRegistry.now;
 
@@ -38,20 +38,40 @@ function hidden(container: HTMLElement): Element[] {
 
 it.each([
   {
-    name: "rows",
-    mount: (since: number) => <Placeholder waitingFor="Test watch" since={since} shape="rows" count={3} height={32} />,
-  },
-  {
-    name: "cards",
+    name: "items",
     mount: (since: number) => (
-      <Placeholder waitingFor="Test watch" since={since} shape="cards" count={3} height={120} />
+      <Placeholder
+        waitingFor="Test watch"
+        since={since}
+        shape="items"
+        count={3}
+        item={(width) => <SkeletonText width={width} />}
+      />
     ),
   },
   {
     name: "table rows",
     mount: (since: number) => (
       <Table>
-        <Placeholder waitingFor="Test watch" since={since} shape="table" count={3} height={40} columns={4} />
+        <Placeholder
+          waitingFor="Test watch"
+          since={since}
+          shape="table"
+          count={3}
+          columns={2}
+          row={(width) => (
+            <>
+              <Table.Td>
+                <SkeletonText width={width} />
+              </Table.Td>
+              <Table.Td>
+                <SkeletonOf>
+                  <Checkbox />
+                </SkeletonOf>
+              </Table.Td>
+            </>
+          )}
+        />
       </Table>
     ),
   },
@@ -67,14 +87,41 @@ it.each([
   expect(caption(view)).toBe("");
 });
 
-it("spans a table's columns with one skeleton row per row it stands for", async () => {
+it("gives each skeleton row the cells it is given, and the caption the table's width", async () => {
+  streamRegistry.now = () => Date.now() + DEGRADED_AFTER_MS;
   const view = await renderWithMantine(
     <Table>
-      <Placeholder waitingFor="Test watch" since={Date.now()} shape="table" count={3} height={40} columns={4} />
+      <Placeholder
+        waitingFor="Test watch"
+        since={Date.now()}
+        shape="table"
+        count={2}
+        columns={3}
+        row={(width) => (
+          <>
+            <Table.Td>
+              <SkeletonText width={width} />
+            </Table.Td>
+            <Table.Td />
+            <Table.Td />
+          </>
+        )}
+      />
     </Table>
   );
-  const cells = [...view.querySelectorAll('tbody[role="status"] > tr > td')];
-  expect(cells.map((cell) => cell.getAttribute("colspan"))).toEqual(["4", "4", "4"]);
+  const rows = [...view.querySelectorAll('tbody[role="status"] > tr')];
+  expect(rows.map((row) => row.querySelectorAll("td").length)).toEqual([1, 3, 3]);
+  expect(rows[0].querySelector("td")?.getAttribute("colspan")).toBe("3");
+});
+
+it("stands a skeleton in for a control without showing the control", async () => {
+  const view = await renderWithMantine(
+    <SkeletonOf>
+      <Checkbox aria-label="Stand-in" />
+    </SkeletonOf>
+  );
+  expect(skeletons(view)).toHaveLength(1);
+  expect(view.querySelector('input[type="checkbox"]')?.closest('[style*="visibility: hidden"]')).not.toBeNull();
 });
 
 it("names the source and how long it has waited once the wait passes the topbar's grace", async () => {

@@ -6,7 +6,7 @@ import { environments } from "../transport/environments_client";
 import { useStreamStatus } from "../transport/stream_status";
 import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
 import { LastSeen } from "../ui/last_seen";
-import { Placeholder } from "../ui/placeholder";
+import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 
 // Each stream keeps its own view by Environment UID, published at caught_up and after each later change.
 function followAssignments(handlers: ValueWatchHandlers<RuntimeAssignment[]>): () => void {
@@ -64,7 +64,27 @@ export function RuntimeAssignments({ onOpen }: { onOpen: (name: string) => void 
               shape="table"
               columns={6}
               count={2}
-              height={56}
+              row={(width) => (
+                <>
+                  <Table.Td>
+                    <Stack gap={2}>
+                      <SkeletonOf text="sm" width={width}>
+                        <Button variant="subtle" size="compact-sm" px={0} />
+                      </SkeletonOf>
+                      <SkeletonText size="xs" width="80%" />
+                    </Stack>
+                  </Table.Td>
+                  <Table.Td>
+                    <SkeletonText width="70%" />
+                    <SkeletonText size="xs" width="80%" />
+                  </Table.Td>
+                  {Array.from({ length: 4 }, (_, index) => (
+                    <Table.Td key={index}>
+                      <SkeletonText width={width} />
+                    </Table.Td>
+                  ))}
+                </>
+              )}
             />
           </Table>
         </Table.ScrollContainer>

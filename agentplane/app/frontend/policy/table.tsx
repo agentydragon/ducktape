@@ -1,5 +1,5 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import { Box, Button, Group, Stack, Table, Text, Tooltip } from "@mantine/core";
+import { Badge, Box, Button, Group, Skeleton, Stack, Table, Text, Tooltip } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
@@ -9,7 +9,7 @@ import { itemMutation, useMutationProgress } from "../transport/query";
 import type { StreamStatus } from "../transport/stream_status";
 import { ChangeFailure } from "../ui/change_failure";
 import { MarkGlyph } from "../ui/mark_glyph";
-import { Placeholder } from "../ui/placeholder";
+import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { BINDING_STATE_MARKS } from "../ui/status_mark";
 import { TimeAgo } from "../ui/time_ago";
 import { IDENTITY_UID_LABEL, matchesPolicySetReference } from "./metadata";
@@ -67,7 +67,34 @@ export function BindingsPlaceholder({ status }: { status: StreamStatus }): JSX.E
         shape="table"
         columns={5}
         count={2}
-        height={37}
+        row={(width) => {
+          const policySet = (
+            <SkeletonOf width="6rem">
+              <Badge />
+            </SkeletonOf>
+          );
+          return (
+            <>
+              <Table.Td>
+                <Skeleton circle height="var(--agentplane-icon-size)" />
+              </Table.Td>
+              <Table.Td>
+                <SkeletonText width={width} />
+                <Stack gap="xs" hiddenFrom="sm" mt="xs">
+                  <SkeletonText size="xs" width="70%" />
+                  {policySet}
+                </Stack>
+              </Table.Td>
+              <Table.Td visibleFrom="sm">
+                <SkeletonText width="6rem" />
+              </Table.Td>
+              <Table.Td visibleFrom="sm">
+                <SkeletonText width="4rem" />
+              </Table.Td>
+              <Table.Td visibleFrom="sm">{policySet}</Table.Td>
+            </>
+          );
+        }}
       />
     </Table>
   );

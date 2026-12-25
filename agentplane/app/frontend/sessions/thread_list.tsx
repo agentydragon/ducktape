@@ -3,7 +3,7 @@
  * Sandbox no longer exists: the sidebar's navigation and the landing page's whole content.
  */
 import { SandboxStatusTrigger } from "../sandboxes/status_tooltip";
-import { ActionIcon, Button, Switch, Text, TextInput, Tooltip } from "@mantine/core";
+import { ActionIcon, Button, Skeleton, Switch, Text, TextInput, Tooltip } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import type { EnvironmentDescriptor } from "../../../controlplane/environments/v1/environment_service_pb";
 import { IconArchive, IconArchiveOff, IconChevronDown, IconFingerprint, IconHistory, IconSearch } from "../ui/icons";
@@ -14,7 +14,7 @@ import { type ThreadView, archiveThread } from "./client";
 import { attachedID, attachments, currentAttachment, pendingThread, threadPath } from "./authored_client";
 import { type Live } from "../transport/live";
 import { useMutationProgress } from "../transport/query";
-import { Placeholder } from "../ui/placeholder";
+import { Placeholder, SkeletonText } from "../ui/placeholder";
 import { ChangeFailure } from "../ui/change_failure";
 import { harnessLabel } from "./model_catalog";
 import { attachedHarness } from "./harness_behavior";
@@ -393,9 +393,18 @@ export function ThreadList({
           <Placeholder
             waitingFor={live.stream.name}
             since={live.stream.connection.since}
-            shape="rows"
+            shape="items"
             count={4}
-            height={32}
+            item={(width) => (
+              <div className="agentplane-thread-list-row">
+                <Skeleton circle height="var(--agentplane-icon-size)" />
+                <span className="agentplane-thread-list-row-text">
+                  <span className="agentplane-thread-list-row-name">
+                    <SkeletonText width={width} />
+                  </span>
+                </span>
+              </div>
+            )}
           />
         )}
         {data !== null && groups.length === 0 && (

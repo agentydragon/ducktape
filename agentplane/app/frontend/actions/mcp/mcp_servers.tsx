@@ -6,7 +6,7 @@ import { TimestampSchema, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { useStreamStatus } from "../../transport/stream_status";
 import { useWatchCollection, type CollectionConfig } from "../../transport/watch_collection";
 import { LastSeen } from "../../ui/last_seen";
-import { Placeholder } from "../../ui/placeholder";
+import { Placeholder, SkeletonOf, SkeletonText } from "../../ui/placeholder";
 
 import { itemMutation, useMutationProgress } from "../../transport/query";
 import {
@@ -264,9 +264,28 @@ export function McpServers(): JSX.Element {
         <Placeholder
           waitingFor={waitingFor.name}
           since={waitingFor.connection.since}
-          shape="cards"
+          shape="items"
           count={2}
-          height={130}
+          gap="md"
+          item={(width) => (
+            <Paper withBorder p="md">
+              <Group justify="space-between" align="flex-start" wrap="nowrap">
+                <Box flex={1}>
+                  <SkeletonText size="md" width={width} />
+                  <SkeletonText width="60%" />
+                  <SkeletonText size="xs" width="40%" />
+                </Box>
+                <SkeletonOf width="5rem">
+                  <Badge />
+                </SkeletonOf>
+              </Group>
+              <Group justify="flex-end" mt="sm">
+                <SkeletonOf width="7rem">
+                  <Button />
+                </SkeletonOf>
+              </Group>
+            </Paper>
+          )}
         />
       ) : (
         <LastSeen status={behind}>

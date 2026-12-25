@@ -15,7 +15,7 @@ import {
 
 import { type StreamStatus, useOptionalStreamStatus } from "../transport/stream_status";
 import { LastSeen } from "../ui/last_seen";
-import { Placeholder } from "../ui/placeholder";
+import { Placeholder, SkeletonOf } from "../ui/placeholder";
 import {
   useWatchCollection,
   type CollectionConfig,
@@ -24,7 +24,7 @@ import {
 } from "../transport/watch_collection";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
-import { ActionCall } from "./call";
+import { ActionCall, ActionCardSkeleton } from "./call";
 import {
   ActionState,
   Verdict,
@@ -320,9 +320,18 @@ export function ActionRequests(): JSX.Element {
             <Placeholder
               waitingFor={stream.name}
               since={stream.connection.since}
-              shape="cards"
+              shape="items"
               count={1}
-              height={270}
+              item={(width) => (
+                <ActionCardSkeleton
+                  width={width}
+                  controls={["Approve", "Deny"].map((decision) => (
+                    <SkeletonOf key={decision} width="5.5rem">
+                      <Button size="sm" />
+                    </SkeletonOf>
+                  ))}
+                />
+              )}
             />
           ) : (
             <LastSeen status={stream}>

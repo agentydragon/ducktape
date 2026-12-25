@@ -1,4 +1,4 @@
-import { ActionIcon, Button, Group, Stack, Switch, Table, Text, Title, Tooltip } from "@mantine/core";
+import { ActionIcon, Badge, Box, Button, Group, Stack, Switch, Table, Text, Title, Tooltip } from "@mantine/core";
 import { type JSX, useState } from "react";
 import { useSearchParams } from "react-router";
 
@@ -9,7 +9,7 @@ import { useIdentities, usePolicyResources } from "../policy/watch";
 import { TopbarTitle } from "../shell/topbar";
 import { IconTrash } from "../ui/icons";
 import { LastSeen } from "../ui/last_seen";
-import { Placeholder } from "../ui/placeholder";
+import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { kubernetesAccounts } from "./accounts";
 import { ConfirmIdentityDelete } from "./delete";
 import { identityOrigin } from "./origin";
@@ -114,6 +114,52 @@ function IdentityRow({
   );
 }
 
+/** An Identity row's cells, with skeletons of its name, description, badges and summaries in place of them. */
+function IdentityRowSkeleton({ width }: { width: string }): JSX.Element {
+  const badge = (
+    <SkeletonOf width="5rem">
+      <Badge />
+    </SkeletonOf>
+  );
+  return (
+    <>
+      <Table.Td>
+        <Stack gap={4}>
+          <SkeletonOf text="sm" width={width}>
+            <Button variant="subtle" px="xs" />
+          </SkeletonOf>
+          <Box px="xs">
+            <SkeletonText width="80%" />
+          </Box>
+          <Group gap="xs" px="xs">
+            {badge}
+          </Group>
+          <Stack gap="xs" px="xs" hiddenFrom="sm">
+            {Array.from({ length: 3 }, (_, index) => (
+              <div key={index}>
+                <SkeletonText size="xs" width="30%" />
+                <SkeletonText width={width} />
+              </div>
+            ))}
+          </Stack>
+        </Stack>
+      </Table.Td>
+      <Table.Td visibleFrom="sm">
+        <SkeletonText width={width} />
+      </Table.Td>
+      <Table.Td visibleFrom="sm">{badge}</Table.Td>
+      <Table.Td visibleFrom="sm">
+        <SkeletonText width={width} />
+      </Table.Td>
+      <Table.Td>
+        <SkeletonOf>
+          <ActionIcon variant="subtle" />
+        </SkeletonOf>
+      </Table.Td>
+    </>
+  );
+}
+
 /** Every identity with its bindings, the accounts they reach, and what references it. */
 function IdentityTableHead(): JSX.Element {
   return (
@@ -181,7 +227,7 @@ export function IdentityList({ onOpen }: { onOpen: (name: string) => void }): JS
             shape="table"
             columns={5}
             count={3}
-            height={95}
+            row={(width) => <IdentityRowSkeleton width={width} />}
           />
         </Table>
       )}

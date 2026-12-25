@@ -1,4 +1,4 @@
-import { Alert, Box, Code, Group, Stack, Text } from "@mantine/core";
+import { Alert, Box, Code, Group, Paper, Stack, Text } from "@mantine/core";
 import { type JSX, type ReactNode, Suspense } from "react";
 
 import { serviceAccountKey } from "../connections/service_accounts";
@@ -11,7 +11,7 @@ import { ActionState, type ActionRequest } from "../../../action_service/api/con
 import { timestampText } from "../transport/response_fields";
 import { actionArguments, actionCaller, actionIdentity, executionPrincipal, type ActionCaller } from "./presentation";
 import { ACTION_RENDERERS, useActionRendering, type RenderedActionCall } from "./rendering/dispatch";
-import { SuspensePlaceholder } from "../ui/placeholder";
+import { SkeletonText, SuspensePlaceholder } from "../ui/placeholder";
 
 /** Who asked and when, on one summary line ("claude-ai · 2 min ago"), over the request's own
  * verbose identifiers nobody reads at a glance: the UUID, the caller's namespace, and the later
@@ -84,6 +84,34 @@ function actionCallerDetails(caller: ActionCaller): string {
     case "unknown":
       return "an unknown caller";
   }
+}
+
+/**
+ * An Action card (`Paper withBorder p="md"` around an `ActionCall`) with skeletons in place of its content: the
+ * operation across `width`, the header's `controls` beside it, the request's title and a few lines of its call. How
+ * many lines the call takes depends on the Action, so those are a typical count.
+ */
+export function ActionCardSkeleton({ width, controls }: { width: string; controls: ReactNode }): JSX.Element {
+  return (
+    <Paper withBorder p="md">
+      <Stack gap="xs">
+        <Stack gap={2}>
+          <Group justify="space-between" align="flex-start" gap="xs" wrap="nowrap">
+            <Box flex={1}>
+              <SkeletonText size="md" width={width} />
+            </Box>
+            <Group gap="xs" justify="flex-end" wrap="nowrap">
+              {controls}
+            </Group>
+          </Group>
+          <SkeletonText width="80%" />
+        </Stack>
+        {["100%", "90%", "60%"].map((line) => (
+          <SkeletonText key={line} width={line} />
+        ))}
+      </Stack>
+    </Paper>
+  );
 }
 
 /** Everything describing the call itself -- which Action, who asked for it and in what words, and

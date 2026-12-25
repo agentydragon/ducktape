@@ -1,5 +1,5 @@
 import { connections } from "../transport/connections_client";
-import { Alert, Button, Group, Select, Stack, Table, Text } from "@mantine/core";
+import { Alert, Button, Group, Select, Stack, Table, Text, TextInput } from "@mantine/core";
 import "./management.css";
 import { Fragment, type JSX, useCallback, useEffect, useState } from "react";
 
@@ -32,7 +32,7 @@ import { itemMutation, useMutationProgress } from "../transport/query";
 import { useStreamStatus } from "../transport/stream_status";
 import { LastSeen } from "../ui/last_seen";
 import { PendingMark } from "../ui/pending_mark";
-import { Placeholder } from "../ui/placeholder";
+import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 
 type Grant = Connection["grants"][number];
 
@@ -392,7 +392,34 @@ export function Connections(): JSX.Element {
             shape="table"
             columns={3}
             count={2}
-            height={78}
+            row={(width) => (
+              <>
+                <Table.Td>
+                  <SkeletonOf text="sm" width={width}>
+                    <TextInput variant="unstyled" size="sm" />
+                  </SkeletonOf>
+                  <SkeletonText size="xs" width="70%" />
+                  <SkeletonText size="xs" width="80%" />
+                </Table.Td>
+                <Table.Td>
+                  <Stack gap={2}>
+                    <SkeletonOf width="100%">
+                      <Select size="xs" data={[]} />
+                    </SkeletonOf>
+                    <SkeletonOf text="xs" width="6rem">
+                      <Button size="xs" variant="subtle" />
+                    </SkeletonOf>
+                  </Stack>
+                </Table.Td>
+                <Table.Td>
+                  <Group justify="flex-end">
+                    <SkeletonOf width="4rem">
+                      <Button size="xs" variant="light" />
+                    </SkeletonOf>
+                  </Group>
+                </Table.Td>
+              </>
+            )}
           />
         </Table>
       )}

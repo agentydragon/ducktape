@@ -10,7 +10,7 @@ import { ActionState, type ActionRequest } from "../../../action_service/api/con
 import { actionArguments, actionIdentity, executionPrincipal } from "./presentation";
 import { ActionRequestsContext, RequestDecisionButtons } from "./requests";
 import { LastSeen } from "../ui/last_seen";
-import { Placeholder, SuspensePlaceholder } from "../ui/placeholder";
+import { Placeholder, SkeletonText, SuspensePlaceholder } from "../ui/placeholder";
 import "./sidebar.css";
 
 const MANUAL_CLOSE_KEY = "agentplane-actions-sidebar-manually-closed";
@@ -58,10 +58,22 @@ export function PendingActionList(props: PendingActionListProps): JSX.Element {
       fallback={
         <SuspensePlaceholder
           waitingFor={ACTION_RENDERERS}
-          shape="cards"
+          shape="items"
           count={props.pending.length}
-          height={42}
+          // The cards' container sets them 6px apart (sidebar.css); this column holds them in its place.
           gap={6}
+          item={(width) => (
+            <div className="agentplane-actions-sidebar-request">
+              <div className="agentplane-actions-sidebar-request-heading">
+                <div className="agentplane-actions-sidebar-summary">
+                  <div className="agentplane-actions-sidebar-request-label">
+                    <SkeletonText size="xs" width={width} />
+                    <SkeletonText size="xs" width="80%" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
         />
       }
     >

@@ -1,4 +1,4 @@
-import { ActionIcon, Button, Group, Menu, Stack, Table, Text } from "@mantine/core";
+import { ActionIcon, Button, Group, Menu, Skeleton, Stack, Table, Text } from "@mantine/core";
 import type { TraceSearch } from "../../public_config_pb";
 import { useMutation } from "@tanstack/react-query";
 import { archiveThread, type ThreadView } from "./client";
@@ -15,7 +15,7 @@ import { archiveBlockReason, threadArchiveChange, threadDisplayStatus } from "./
 import { useMutationProgress } from "../transport/query";
 import type { StreamStatus } from "../transport/stream_status";
 import { ChangeFailure } from "../ui/change_failure";
-import { Placeholder } from "../ui/placeholder";
+import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { ThreadStatusIndicator } from "./thread_status_indicator";
 import { timestampLabel } from "./thread_presentation";
 
@@ -44,7 +44,36 @@ export function SandboxThreadsPlaceholder({ status }: { status: StreamStatus }):
         shape="table"
         columns={5}
         count={3}
-        height={51}
+        row={(width) => (
+          <>
+            <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
+              <Skeleton circle height="var(--agentplane-icon-size)" />
+            </Table.Td>
+            <Table.Td>
+              <SkeletonOf text="sm" width={width}>
+                <Button variant="subtle" px="xs" />
+              </SkeletonOf>
+              <Stack gap={0} px="xs" hiddenFrom="sm">
+                <SkeletonText size="xs" width="60%" />
+                <SkeletonText size="xs" width="30%" />
+              </Stack>
+            </Table.Td>
+            <Table.Td visibleFrom="sm">
+              <SkeletonText width="5rem" />
+              <SkeletonText size="xs" width="7rem" />
+            </Table.Td>
+            <Table.Td visibleFrom="sm">
+              <SkeletonText width="5rem" />
+            </Table.Td>
+            <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
+              <Group justify="flex-end">
+                <SkeletonOf>
+                  <ActionIcon variant="subtle" />
+                </SkeletonOf>
+              </Group>
+            </Table.Td>
+          </>
+        )}
       />
     </Table>
   );
