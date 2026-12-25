@@ -227,9 +227,10 @@ it("keeps the creation form and reports rejection without navigating", async () 
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox");
   if (!button) throw new Error("Missing New sandbox button");
   await act(async () => button.click());
+  // react-query reports the failure from a timer, which can land after the click's act.
+  await vi.waitFor(() => expect(container.textContent).toContain("Test creation refused"));
   expect(onOpen).not.toHaveBeenCalled();
   expect(input(container, "Name").value).toBe("test-not-created");
-  expect(container.textContent).toContain("Test creation refused");
 });
 
 it("holds New sandbox while it is created, so a second click creates nothing more", async () => {
