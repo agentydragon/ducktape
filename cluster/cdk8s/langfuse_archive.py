@@ -100,9 +100,10 @@ def _archiver(scope: Construct, *, namespace: str, bucket: str) -> None:
         "repository": str(_DATA / "repository"),
         "live_window_days": "90",
         "delete_source": "true",
-        # SeaweedFS's HDDs are ~100% busy (llm_archive/docs/design.md § Operation); uncapped, the
-        # archiver reads ~6 MB/s.
-        "max_read_bytes_per_second": str(4_000_000),
+        # Bounds the load on SeaweedFS's HDDs (llm_archive/docs/design.md § Operation). At 4 MB/s on
+        # 2026-12-25 the busiest, ovh-ns103711, ran ~54%, mostly other volumes. Uncapped it read
+        # ~6 MB/s on 2026-12-17, when those HDDs were ~100% busy.
+        "max_read_bytes_per_second": str(8_000_000),
     }
     job = k8s.KubeCronJob(
         scope,
