@@ -18,7 +18,15 @@ from dbus_fast.aio import MessageBus
 from dbus_fast.errors import DBusError
 from sparklines import sparklines
 
-from dashboard.desktop.bus import API_URL, BUS_ERRORS, SPEND, StreamState, machine_token, require_desktop
+from dashboard.desktop.bus import (
+    API_URL,
+    BUS_ERRORS,
+    SPEND,
+    StreamState,
+    login_and_load,
+    machine_token,
+    require_desktop,
+)
 from finance.plaid.spend.allowance import ActiveAllowance
 from finance.plaid.spend.desktop import cache
 from finance.plaid.spend.models import CardView, RecentSpending, SpendingView, SpendView
@@ -451,8 +459,7 @@ async def _run(
         bus = await MessageBus().connect()
         try:
             if command == "login":
-                await _call(bus, "Login")
-                print("Finish signing in to Dashboard in your browser.")
+                await login_and_load(bus)
             else:
                 state = await _state(bus)
                 print(f"Status: {state.status}")

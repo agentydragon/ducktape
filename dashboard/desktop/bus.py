@@ -1,5 +1,6 @@
 """Session bus addresses shared by the two dashboard views."""
 
+import asyncio
 import os
 from dataclasses import dataclass
 from typing import Any
@@ -35,6 +36,10 @@ class StreamState:
     @property
     def live(self) -> bool:
         return self.status in ("connected", "ready")
+
+    @property
+    def loading(self) -> bool:
+        return self.status in ("starting", "connecting") and not self.error
 
     @property
     def prompt(self) -> str:
@@ -102,3 +107,44 @@ class Address:
 
 QUOTA = Address("/works/allegedly/Dashboard/Quota", f"{BUS_NAME}.Quota1")
 SPEND = Address("/works/allegedly/Dashboard/Spend", f"{BUS_NAME}.Spend1")
+
+# Allow time for the five-minute browser callback, discovery and token exchange.
+_SIGN_IN_SECONDS = 360
+_INITIAL_LOAD_SECONDS = 30
+
+
+async def login_and_load(bus: MessageBus) -> None:
+    """Wait for both first events. GNOME can still start Login without waiting."""
+    await QUOTA.call(bus, "Login")
+    print("Finish signing in to Dashboard in your browser.", flush=True)
+    states: dict[str, StreamState] = {}
+    loading = False
+    try:
+        async with asyncio.timeout(_SIGN_IN_SECONDS) as deadline:
+            while True:
+                states = {"Quotas": await QUOTA.state(bus), "Spending": await SPEND.state(bus)}
+                if all(state.live for state in states.values()):
+                    print("Signed in. Quotas and spending loaded.")
+                    return
+                if not any(state.status == "authorizing" for state in states.values()):
+                    if not any(state.loading for state in states.values()):
+                        break
+                    if not loading:
+                        loading = True
+                        deadline.reschedule(asyncio.get_running_loop().time() + _INITIAL_LOAD_SECONDS)
+                        print("Loading quotas and spending…", flush=True)
+                await asyncio.sleep(0.25)
+    except TimeoutError as exc:
+        if not deadline.expired():
+            raise
+        if not loading:
+            raise RuntimeError("Timed out waiting for Dashboard sign-in. Check `dashboard status`.") from exc
+
+    if all(state.status == "authentication-required" for state in states.values()):
+        raise RuntimeError(states["Quotas"].error or "Dashboard sign-in failed")
+    problems = [
+        f"{label}: {state.detail or ('still loading' if state.loading else state.status)}"
+        for label, state in states.items()
+        if not state.live
+    ]
+    raise RuntimeError(". ".join([*problems, "Check `dashboard status`."]))

@@ -14,7 +14,7 @@ from rich.text import Text
 from aiquota.render.format import format_age
 from aiquota.render.human import render_view
 from dashboard.desktop import quota
-from dashboard.desktop.bus import BUS_ERRORS, QUOTA, SPEND, StreamState, require_desktop
+from dashboard.desktop.bus import BUS_ERRORS, QUOTA, SPEND, StreamState, login_and_load, require_desktop
 from finance.plaid.spend.desktop import cli as spend
 
 
@@ -31,8 +31,7 @@ async def _session(command: str) -> None:
     bus = await MessageBus().connect()
     try:
         if command == "login":
-            await QUOTA.call(bus, "Login")
-            print("Finish signing in to Dashboard in your browser.")
+            await login_and_load(bus)
             return
         states = [await address.state(bus) for address in (QUOTA, SPEND)]
         notice, common_error = _shared_notice(states)
@@ -54,11 +53,13 @@ class Section:
 
     def render(self, now: datetime, common_error: str) -> Text:
         heading = Text(self.title, style="bold")
+        if self.state.loading:
+            heading.append(" · loading", style="dim")
         if self.observed is None:
             heading.append(" · no cached data", style="dim")
         elif not self.state.live:
             age = format_age((now - self.observed).total_seconds())
-            label = "cached" if self.state.prompt else "offline · cached"
+            label = "cached" if self.state.prompt or self.state.loading else "offline · cached"
             heading.append(f" · {label} {age} ago", style="dim")
         if self.state.detail and self.state.detail != common_error:
             heading.append(f" · {self.state.detail}", style="yellow")
@@ -123,7 +124,7 @@ def _session_command(command: str) -> None:
 
 @app.command()
 def login() -> None:
-    """Sign in to Dashboard in your browser for both sections."""
+    """Sign in through the browser and wait for both sections to load."""
     _session_command("login")
 
 

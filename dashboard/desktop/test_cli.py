@@ -9,7 +9,7 @@ import respx
 from dbus_fast import Message, Variant
 from dbus_fast.constants import MessageType
 
-from dashboard.desktop import cli
+from dashboard.desktop import bus, cli
 from dashboard.desktop.bus import API_URL, BUS_NAME, QUOTA, SPEND
 
 _NOW = "2026-12-18T12:00:00Z"
@@ -40,6 +40,8 @@ def state_reply(status: str, error: str) -> Message:
 def test_shared_session(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.delenv("DASHBOARD_BEARER_TOKEN", raising=False)
     logins = []
+    quota_updates = iter(["authorizing", "connecting", "connected"])
+    spend_updates = iter(["authorizing", "ready", "ready"])
 
     class Bus:
         async def connect(self) -> Bus:
@@ -58,6 +60,8 @@ def test_shared_session(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureF
             assert message.member == "GetAll"
             assert message.interface == "org.freedesktop.DBus.Properties"
             assert message.body[0] == address.interface
+            if logins:
+                return state_reply(next(quota_updates if address == QUOTA else spend_updates), "")
             status, error = ("connected", "") if address == QUOTA else ("error", "offline")
             return state_reply(status, error)
 
@@ -66,6 +70,9 @@ def test_shared_session(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureF
     assert capsys.readouterr().out.splitlines() == ["Quota: connected", "Spending: error · offline"]
     run(monkeypatch, "login")
     assert logins == [QUOTA]
+    assert not list(quota_updates)
+    assert not list(spend_updates)
+    assert capsys.readouterr().out.splitlines()[-1] == "Signed in. Quotas and spending loaded."
 
 
 @pytest.fixture
@@ -81,6 +88,8 @@ def desktop(monkeypatch: pytest.MonkeyPatch) -> dict[str, tuple[str, str, str]]:
             pass
 
         async def call(self, message: Message) -> Message:
+            if message.member == "Login":
+                return Message(message_type=MessageType.METHOD_RETURN, reply_serial=1)
             status, error, raw = states[str(message.path)]
             if message.member == "GetView":
                 return Message(message_type=MessageType.METHOD_RETURN, reply_serial=1, signature="s", body=[raw])
@@ -90,6 +99,35 @@ def desktop(monkeypatch: pytest.MonkeyPatch) -> dict[str, tuple[str, str, str]]:
     for module in (cli, cli.quota, cli.spend):
         monkeypatch.setattr(module, "MessageBus", Bus)
     return states
+
+
+def test_login_waits_for_new_data_even_with_cached_quota(
+    desktop: dict[str, tuple[str, str, str]], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    desktop[QUOTA.path] = ("connecting", "", json.dumps(_QUOTAS))
+    desktop[SPEND.path] = ("ready", "", json.dumps(_SPENDING))
+    monkeypatch.setattr(bus, "_INITIAL_LOAD_SECONDS", 0)
+    run(monkeypatch, "login", code=1)
+    result = capsys.readouterr()
+    assert "Quotas: still loading" in result.err
+    assert "Signed in" not in result.out
+    assert "Spending" not in result.err
+    run(monkeypatch)
+    output = capsys.readouterr().out
+    assert "AI quotas · loading · cached" in output
+    assert "offline" not in output
+
+
+def test_login_reports_sign_in_and_stream_failures(
+    desktop: dict[str, tuple[str, str, str]], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    desktop[QUOTA.path] = desktop[SPEND.path] = ("authentication-required", "Access denied", "")
+    run(monkeypatch, "login", code=1)
+    assert capsys.readouterr().err.count("Access denied") == 1
+    desktop[QUOTA.path] = ("connected", "", json.dumps(_QUOTAS))
+    desktop[SPEND.path] = ("error", "Service unavailable", "")
+    run(monkeypatch, "spend", "login", code=1)
+    assert "Spending: Service unavailable" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("cached", [False, True])
