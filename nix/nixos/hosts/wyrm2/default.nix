@@ -306,7 +306,6 @@ in
     autoFormat = true;
     autoResize = true;
   };
-  # virtio2 is OpenEBS LVM — managed as LVM VG below, not a filesystem mount
   fileSystems."/var/lib/containerd" = {
     device = "/dev/disk/by-path/virtio-pci-0000:06:0d.0"; # virtio3
     fsType = "ext4";
