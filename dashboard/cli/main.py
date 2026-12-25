@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import os
 import sys
 from dataclasses import dataclass
 from typing import Any
@@ -157,10 +156,6 @@ def overview(
     json_output: bool = typer.Option(False, "--json", help="Include both views and their states as JSON."),
 ) -> None:
     """Show AI quotas and spending together. Choose a section for more detail."""
-    # An old machine invocation must never fall through to personal data.
-    if "DASHBOARD_BEARER_TOKEN" in os.environ:
-        typer.echo("Unset DASHBOARD_BEARER_TOKEN to use the Dashboard desktop session.", err=True)
-        raise typer.Exit(1)
     if ctx.invoked_subcommand is None:
         asyncio.run(_overview(details=details, json_output=json_output))
     elif details or json_output:

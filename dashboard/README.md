@@ -114,10 +114,9 @@ API reads and its existing ClickHouse history access. The separate, opt-in
 `dashboard-spend-read` grant allows the spending view, events and pace history.
 It grants no ledger, portfolio or direct database access. No preset includes it.
 
-The CLI uses the desktop session established by `dashboard login`. It refuses
-to run with `DASHBOARD_BEARER_TOKEN` set so that scripts cannot accidentally
-read personal data from the session or cache. Agents use the scoped HTTP APIs
-through Agentplane. `DASHBOARD_API_URL` configures the daemon's server address.
+The CLI uses the desktop session established by `dashboard login`.
+`DASHBOARD_API_URL` configures the daemon's server address. Agents use the
+scoped HTTP APIs through Agentplane.
 
 See the [Dashboard TODO](TODO.md) for planned stream changes.
 

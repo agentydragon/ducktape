@@ -29,7 +29,6 @@ def run(monkeypatch: pytest.MonkeyPatch, *args: str, code: int = 0) -> None:
 
 @pytest.fixture
 def desktop(monkeypatch: pytest.MonkeyPatch) -> dict[str, tuple[str, str, str]]:
-    monkeypatch.delenv("DASHBOARD_BEARER_TOKEN", raising=False)
     states: dict[str, tuple[str, str, str]] = {}
 
     class Bus:
@@ -210,30 +209,6 @@ def test_failed_sign_in_and_independent_recovery(
     assert output.startswith("AI quotas\n\nSpending · offline · cached ")
     assert "Network down" in output
     assert "login" not in output
-
-
-@pytest.mark.parametrize("token", ["", "private-machine-credential"])
-def test_retired_token_cannot_select_personal_data(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], token: str
-) -> None:
-    monkeypatch.setenv("DASHBOARD_BEARER_TOKEN", token)
-    for module in (main, main.quota, main.spend):
-        monkeypatch.setattr(module, "MessageBus", lambda: pytest.fail("unexpected bus connection"))
-    for args in (
-        (),
-        ("--json",),
-        ("aiquota", "--json"),
-        ("aiquota", "tmux"),
-        ("spend", "--json"),
-        ("status",),
-        ("login",),
-        ("refresh",),
-        ("logout",),
-    ):
-        run(monkeypatch, *args, code=1)
-        result = capsys.readouterr()
-        assert not result.out
-        assert result.err.strip() == "Unset DASHBOARD_BEARER_TOKEN to use the Dashboard desktop session."
 
 
 @pytest.mark.parametrize("args", [(), ("aiquota",), ("spend",)])
