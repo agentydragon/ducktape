@@ -6,7 +6,10 @@ import { useSessionInventory } from "../sessions/live";
 import { useVolumeInventory } from "./live";
 import { TopbarTitle } from "../shell/topbar";
 import { displayableError } from "../transport/client";
+import type { StreamStatus } from "../transport/stream_status";
 import { IconX } from "../ui/icons";
+import { LastSeen } from "../ui/last_seen";
+import { Placeholder } from "../ui/placeholder";
 import { deleteVolume } from "./client";
 import { formatBytes } from "./resources";
 
@@ -29,9 +32,10 @@ export function useVolumeChoices(
 ): {
   items: Volume[] | null;
   current: boolean;
+  status: StreamStatus;
   selectionError: string | null;
 } {
-  const { items, current } = useVolumeInventory();
+  const { items, current, status } = useVolumeInventory();
   const available = useMemo(() => items?.filter(volumeAvailable) ?? null, [items]);
   const selected = (id: string | null, purpose: string) =>
     id === null || available?.some((v) => v.request?.uid === id && v.request.purpose === purpose);
@@ -42,7 +46,7 @@ export function useVolumeChoices(
     selectionError = "The selected workspace volume is unavailable. Choose another or use the template default.";
   else if (!selected(store, "HarnessStore"))
     selectionError = "The selected harness store is unavailable. Choose another or use the template default.";
-  return { items: available, current, selectionError };
+  return { items: available, current, status, selectionError };
 }
 
 function Attachment({ volume: v }: { volume: Volume }): JSX.Element {
@@ -127,11 +131,7 @@ function VolumeTable({
         <Text size="sm">No matching volumes.</Text>
       ) : (
         <Table.ScrollContainer minWidth={onPick ? 580 : 780}>
-          <Table
-            opacity={stale ? 0.65 : 1}
-            highlightOnHover
-            aria-label={onPick ? "Available volumes" : "Retained volumes"}
-          >
+          <Table highlightOnHover aria-label={onPick ? "Available volumes" : "Retained volumes"}>
             <Table.Thead>
               <Table.Tr>
                 {onPick ? <Table.Th>Choose</Table.Th> : <Table.Th>Purpose</Table.Th>}
@@ -241,7 +241,7 @@ export function VolumePicker({
   value,
   onChange,
 }: {
-  items: Volume[] | null;
+  items: Volume[];
   current: boolean;
   purpose: "Workspace" | "HarnessStore";
   value: string | null;
@@ -263,7 +263,7 @@ export function VolumePicker({
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
-          {open ? "Close" : items === null ? "Loading volumes…" : value ? "Change" : "Choose"}
+          {open ? "Close" : value ? "Change" : "Choose"}
         </Button>
         <Text size="sm" style={{ overflowWrap: "anywhere" }}>
           {value ?? "Template default"}
@@ -274,7 +274,7 @@ export function VolumePicker({
           </Button>
         )}
       </Group>
-      {open && items !== null && (
+      {open && (
         <VolumeTable
           stale={!current}
           items={items.filter((v) => v.request?.purpose === purpose)}
@@ -289,7 +289,7 @@ export function VolumePicker({
 }
 
 export function VolumesPage(): JSX.Element {
-  const { items, current } = useVolumeInventory();
+  const { items, current, status } = useVolumeInventory();
   const sessions = useSessionInventory();
   const references = useMemo(() => {
     if (!sessions) return null;
@@ -340,16 +340,11 @@ export function VolumesPage(): JSX.Element {
         </Text>
       ))}
       {items === null ? (
-        <Text role="status">Loading volumes…</Text>
+        <Placeholder waitingFor={status.name} since={status.connection.since} shape="rows" count={3} />
       ) : (
-        <>
-          {!current && (
-            <Text size="sm" c="dimmed" role="status">
-              Last seen volumes · reconnecting…
-            </Text>
-          )}
+        <LastSeen status={status}>
           <VolumeTable items={items} references={references} onDelete={setTargets} stale={!current || pending} />
-        </>
+        </LastSeen>
       )}
       {targets.length > 0 && (
         <Modal

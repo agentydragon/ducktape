@@ -61,8 +61,10 @@ class Flag(StrEnum):
     MCP_HEALTH_CHANGED = "mcpHealthChanged"
     IDENTITY_WATCH_UNAVAILABLE = "identityWatchUnavailable"
     IDENTITY_BINDINGS_UNAVAILABLE = "identityBindingsUnavailable"
-    # The identity watch sends its opening, then drops; every reconnect does the same.
+    # The identity watch sends its opening, then drops; every reconnect fails.
     IDENTITY_STREAM_DROPPED = "identityStreamDropped"
+    # The volume watch sends its opening, then drops; every reconnect fails.
+    VOLUME_STREAM_DROPPED = "volumeStreamDropped"
     # The health checks watch opens and sends nothing.
     HEALTH_CHECKS_WAITING = "healthChecksWaiting"
 

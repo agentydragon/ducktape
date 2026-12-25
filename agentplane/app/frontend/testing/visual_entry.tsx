@@ -322,6 +322,7 @@ type Flag =
   | "identityWatchUnavailable"
   | "identityBindingsUnavailable"
   | "identityStreamDropped"
+  | "volumeStreamDropped"
   | "healthChecksWaiting";
 const retainedVolumes = [
   {
@@ -362,6 +363,17 @@ const retainedVolumes = [
 ].map((volume) => create(VolumeSchema, volume));
 
 const flags = new Set<Flag>();
+
+/** Watches flagged to drop whose first opening is already sent: their reconnects fail, so the outage lasts. */
+const droppedOpenings = new Set<Flag>();
+
+/** Whether the watch `flag` drops has sent its opening once, so this reconnect fails. */
+function droppedBefore(flag: Flag): boolean {
+  if (!flags.has(flag)) return false;
+  if (droppedOpenings.has(flag)) return true;
+  droppedOpenings.add(flag);
+  return false;
+}
 
 const threadSync = fixtureThreadSync({
   rows: (threadId) => threadState.threadEntityRows(threadId),
@@ -577,6 +589,7 @@ registerRoutes(
     },
   })),
   rpcRoute(EnvironmentService.method.watchVolumes, (_input, signal) => {
+    if (droppedBefore("volumeStreamDropped")) fail(Code.Unavailable, "the harness dropped this stream");
     let previous = new Set(retainedVolumes.map((v) => v.request!.uid));
     return liveRpcWatch(
       EnvironmentService.method.watchVolumes,
@@ -589,7 +602,8 @@ registerRoutes(
         previous = current;
         return [...removed, ...retainedVolumes.map((value) => ({ frame: { case: "upsert" as const, value } }))];
       },
-      signal
+      signal,
+      flags.has("volumeStreamDropped")
     );
   }),
   rpcRoute(EnvironmentService.method.createVolume, (request) => {
@@ -999,6 +1013,7 @@ registerRoutes(
     if (flags.has("identityWatchUnavailable")) {
       return fail(Code.Unavailable, "the Policy Service identity watch is unavailable");
     }
+    if (droppedBefore("identityStreamDropped")) fail(Code.Unavailable, "the harness dropped this stream");
     return liveRpcWatch(
       PolicyService.method.watchIdentities,
       [

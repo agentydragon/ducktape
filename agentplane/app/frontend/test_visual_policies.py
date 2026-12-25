@@ -1165,6 +1165,20 @@ async def test_volumes_picker(view: VisualPage, app: AgentplaneFixture) -> None:
     await expect(picker.get_by_text("test-storage", exact=True)).to_be_visible()
 
 
+@MOBILE_ONLY
+async def test_volumes_inventory_last_seen(view: VisualPage, app: AgentplaneFixture) -> None:
+    """The inventory stays through a volume watch outage, dimmed under Last seen, with every delete held."""
+    await app.set_flag(Flag.VOLUME_STREAM_DROPPED)
+    await app.age_outage(10000)
+    await app.mount_app("/volumes")
+    table = view.page.get_by_role("table", name="Retained volumes")
+    await expect(table.get_by_role("link", name="ready-sandbox")).to_be_visible()
+    await expect(view.page.get_by_text("Last seen 10 s ago")).to_be_visible()
+    uid = "98f6fba0-f271-4533-a721-b15667023ab1"
+    await expect(table.get_by_role("button", name=f"Delete volume {uid}", exact=True)).to_be_disabled()
+    await view.capture(target=view.page.locator("#app"))
+
+
 @DESKTOP_AND_MOBILE
 async def test_volumes_inventory(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_app("/volumes")

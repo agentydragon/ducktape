@@ -125,10 +125,11 @@ Until a watch sends its first value, a skeleton shaped like the content stands i
 nothing for the first 200 ms, names the watch on hover or tap, and from 5 s adds a caption naming the watch and how
 long it has waited. Content from a watch that has been off for 5 s stays on screen, dimmed with its animations
 stopped, under a "Last seen" label saying when the watch was last current; tapping or hovering the label gives the
-watch's state, attempt and last error. The watch's next value restores it. Both waits are measured on the clock of
-the topbar's connection spinner, so they agree with its tooltip. Controls that change what such content shows wait
-until its watch is current again. The System page, the Identities list and page, and every view of an Identity's
-bindings work this way.
+watch's state, attempt and last error. The watch's next complete value restores it: for a collection, its next
+opening once caught up. Both waits are measured on the clock of the topbar's connection spinner, so they agree with
+its tooltip. Controls that change what such content shows wait until its watch is current again. The System page,
+the Identities list and page, every view of an Identity's bindings, the Volumes page and launch pickers, and the
+Runtime assignments table work this way.
 
 ## Sandbox status
 
