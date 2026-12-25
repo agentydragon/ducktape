@@ -71,10 +71,9 @@ source_matches:
     bindings: [preset]
   - match: |
       function areInputsEqual(newInputs, lastInputs) {
-        if (newInputs.length !== lastInputs.length) return false;
-        for (let i = 0; i < newInputs.length; i++)
-          if (!isEqual$2(newInputs[i], lastInputs[i])) return false;
-        return true;
+        STMT_LIST;
+        for (let i = EXPR; EXPR; EXPR) if (!isEqual$2(ARGS)) STMT;
+        STMT_LIST;
       }
     bindings: [areInputsEqual, isEqual$2]
   - match: |
@@ -116,21 +115,9 @@ source_matches:
         STMT_LIST;
       };
     bindings: [executeClip]
-  - match: |
-      const offsetByPosition = (spacing, point) => ({
-        top: spacing.top + point.y,
-        left: spacing.left + point.x,
-        bottom: spacing.bottom + point.y,
-        right: spacing.right + point.x,
-      });
+  - match: "const offsetByPosition = (spacing, point) => ({ ANYTHING, left: EXPR, bottom: EXPR, right: EXPR });"
     bindings: [offsetByPosition]
-  - match: |
-      const getCorners = (e) => [
-        { x: e.left, y: e.top },
-        { x: e.right, y: e.top },
-        { x: e.left, y: e.bottom },
-        { x: e.right, y: e.bottom },
-      ];
+  - match: "const getCorners = (e) => [{ x: EXPR, y: EXPR }, { x: e.right, ANYTHING }, EXPR, EXPR];"
     bindings: [getCorners]
   - match: "const noSpacing$dndEsm = { top: 0, right: 0, bottom: 0, left: 0 };"
     bindings: [noSpacing$dndEsm]
@@ -192,36 +179,11 @@ source_matches:
       );
     bindings: [removeDraggableFromList]
   - match: |
-      var moveToNextCombine = ({
-        isMovingForward,
-        draggable,
-        destination,
-        insideDestination,
-        previousImpact,
-      }) => {
-        if (!destination.isCombineEnabled || !tryGetDestination(previousImpact)) return null;
-        function getImpact(target) {
-          const at = {
-            type: "COMBINE",
-            combine: { draggableId: target, droppableId: destination.descriptor.id },
-          };
-          return { ...previousImpact, at };
-        }
-        const all = previousImpact.displaced.all,
-          closestId = all.length ? all[0] : null;
-        if (isMovingForward) return closestId ? getImpact(closestId) : null;
-        const withoutDraggable = removeDraggableFromList(draggable, insideDestination);
-        if (!closestId) {
-          if (!withoutDraggable.length) return null;
-          const last = withoutDraggable[withoutDraggable.length - 1];
-          return getImpact(last.descriptor.id);
-        }
-        const indexOfClosest = withoutDraggable.findIndex((v) => v.descriptor.id === closestId);
-        indexOfClosest === -1 && invariant$dndEsm();
-        const proposedIndex = indexOfClosest - 1;
-        if (proposedIndex < 0) return null;
-        const before = withoutDraggable[proposedIndex];
-        return getImpact(before.descriptor.id);
+      var moveToNextPlace = (ANYTHING) => {
+        STMT_LIST;
+        const DECLARATORS = null,
+          impact = moveToNextCombine(ARGS) || EXPR;
+        STMT_LIST;
       };
     bindings: [moveToNextCombine]
   - match: |
@@ -236,37 +198,17 @@ source_matches:
     bindings: [noImpact]
   - match: |
       var isPartiallyVisibleThroughFrame = (e) => {
-        const isWithinVertical = isWithin(e.top, e.bottom),
-          isWithinHorizontal = isWithin(e.left, e.right);
+        const isWithinVertical = isWithin(e.top, e.bottom), DECLARATORS = null;
         return (r) => {
-          if (
-            isWithinVertical(r.top) &&
-            isWithinVertical(r.bottom) &&
-            isWithinHorizontal(r.left) &&
-            isWithinHorizontal(r.right)
-          )
-            return true;
-          const isPartiallyVisibleVertically = isWithinVertical(r.top) || isWithinVertical(r.bottom),
-            isPartiallyVisibleHorizontally = isWithinHorizontal(r.left) || isWithinHorizontal(r.right);
-          if (isPartiallyVisibleVertically && isPartiallyVisibleHorizontally) return true;
-          const isBiggerVertically = r.top < e.top && r.bottom > e.bottom,
-            isBiggerHorizontally = r.left < e.left && r.right > e.right;
-          return isBiggerVertically && isBiggerHorizontally
-            ? true
-            : (isBiggerVertically && isPartiallyVisibleHorizontally) ||
-                (isBiggerHorizontally && isPartiallyVisibleVertically);
+          if (EXPR) return true;
+          STMT_LIST;
         };
       };
     bindings: [isPartiallyVisibleThroughFrame, isWithin]
   - match: |
       var isTotallyVisibleThroughFrame = (e) => {
-        const isWithinVertical = isWithin(e.top, e.bottom),
-          isWithinHorizontal = isWithin(e.left, e.right);
-        return (r) =>
-          isWithinVertical(r.top) &&
-          isWithinVertical(r.bottom) &&
-          isWithinHorizontal(r.left) &&
-          isWithinHorizontal(r.right);
+        const isWithinVertical = isWithin(ARGS), DECLARATORS = null;
+        return (r) => EXPR && EXPR && EXPR && EXPR;
       };
     bindings: [isTotallyVisibleThroughFrame]
   - match: 'const vertical = { ANYTHING, crossAxisSize: "width" };'
@@ -274,14 +216,8 @@ source_matches:
   - match: 'const horizontal = AST_CONTAINS_STRING("horizontal");'
     bindings: [horizontal]
   - match: |
-      var isTotallyVisibleThroughFrameOnAxis = (e) => (t) => {
-        const isWithinVertical = isWithin(t.top, t.bottom),
-          isWithinHorizontal = isWithin(t.left, t.right);
-        return (s) =>
-          e === vertical
-            ? isWithinVertical(s.top) && isWithinVertical(s.bottom)
-            : isWithinHorizontal(s.left) && isWithinHorizontal(s.right);
-      };
+      const isTotallyVisibleOnAxis = (e) =>
+        isVisible$1({ ANYTHING, isVisibleThroughFrameFn: isTotallyVisibleThroughFrameOnAxis(ARGS) });
     bindings: [isTotallyVisibleThroughFrameOnAxis]
   - match: |
       const getDroppableDisplaced = (target, destination) => {
@@ -317,11 +253,7 @@ source_matches:
   - match: |
       const getShouldAnimate = (id, last, forceShouldAnimate) => {
         if (typeof forceShouldAnimate == "boolean") return forceShouldAnimate;
-        if (!last) return true;
-        const { invisible, visible } = last;
-        if (invisible[id]) return false;
-        const previous = visible[id];
-        return previous ? previous.shouldAnimate : true;
+        STMT_LIST;
       };
     bindings: [getShouldAnimate]
   - match: |
@@ -399,27 +331,13 @@ source_matches:
     bindings: [getCrossAxisBorderBoxCenter]
   - match: |
       const goAfter = ({ axis, moveRelativeTo, isMoving }) =>
-        patch$dndEsm(
-          axis.line,
-          moveRelativeTo.marginBox[axis.end] + distanceFromStartToBorderBoxCenter(axis, isMoving),
-          getCrossAxisBorderBoxCenter(axis, moveRelativeTo.marginBox, isMoving),
-        );
+        patch$dndEsm(EXPR, moveRelativeTo.marginBox[axis.end] + EXPR, EXPR);
     bindings: [goAfter]
-  - match: |
-      const goBefore = ({ axis, moveRelativeTo, isMoving }) =>
-        patch$dndEsm(
-          axis.line,
-          moveRelativeTo.marginBox[axis.start] - distanceFromEndToBorderBoxCenter(axis, isMoving),
-          getCrossAxisBorderBoxCenter(axis, moveRelativeTo.marginBox, isMoving),
-        );
+  - match: "const goBefore = AST_CONTAINS_BINDING(distanceFromEndToBorderBoxCenter);"
     bindings: [goBefore]
   - match: |
       const goIntoStart = ({ axis, moveInto, isMoving }) =>
-        patch$dndEsm(
-          axis.line,
-          moveInto.contentBox[axis.start] + distanceFromStartToBorderBoxCenter(axis, isMoving),
-          getCrossAxisBorderBoxCenter(axis, moveInto.contentBox, isMoving),
-        );
+        patch$dndEsm(EXPR, moveInto.contentBox[axis.start] + EXPR, EXPR);
     bindings: [goIntoStart]
   - match: |
       var whenReordering = (ANYTHING) => {
@@ -436,14 +354,7 @@ source_matches:
     bindings: [withDroppableDisplacement]
   - match: 'const getResultWithoutDroppableDisplacement = AST_CONTAINS_STRING("REORDER");'
     bindings: [getResultWithoutDroppableDisplacement]
-  - match: |
-      var getPageBorderBoxCenterFromImpact = (e) => {
-        const withoutDisplacement = getResultWithoutDroppableDisplacement(e),
-          droppable = e.droppable;
-        return droppable
-          ? withDroppableDisplacement(droppable, withoutDisplacement)
-          : withoutDisplacement;
-      };
+  - match: "var getPageBorderBoxCenterFromImpact = AST_CONTAINS_BINDING(getResultWithoutDroppableDisplacement);"
     bindings: [getPageBorderBoxCenterFromImpact]
   - match: |
       var scrollViewport = (viewport, newScroll) => {
@@ -498,21 +409,9 @@ source_matches:
         STMT_LIST;
       };
     bindings: [getBestCrossAxisDroppable]
-  - match: |
-      const getCurrentPageBorderBoxCenter = (draggable, afterCritical) => {
-        const original = draggable.page.borderBox.center;
-        return didStartAfterCritical(draggable.descriptor.id, afterCritical)
-          ? subtract(original, afterCritical.displacedBy.point)
-          : original;
-      };
+  - match: "const getCurrentPageBorderBoxCenter = AST_CONTAINS_BINDING(subtract);"
     bindings: [getCurrentPageBorderBoxCenter]
-  - match: |
-      const getCurrentPageBorderBox = (draggable, afterCritical) => {
-        const original = draggable.page.borderBox;
-        return didStartAfterCritical(draggable.descriptor.id, afterCritical)
-          ? offsetByPosition(original, negate(afterCritical.displacedBy.point))
-          : original;
-      };
+  - match: "const getCurrentPageBorderBox = AST_CONTAINS_BINDING(negate);"
     bindings: [getCurrentPageBorderBox]
   - match: "var getClosestDraggable = ({ pageBorderBoxCenter, ANYTHING }) => EXPR;"
     bindings: [getClosestDraggable]
@@ -572,21 +471,14 @@ source_matches:
     bindings: [isMovementAllowed]
   - match: |
       function isPositionInFrame(frame) {
-        const isWithinVertical = isWithin(frame.top, frame.bottom),
-          isWithinHorizontal = isWithin(frame.left, frame.right);
-        return function (point) {
-          return isWithinVertical(point.y) && isWithinHorizontal(point.x);
-        };
+        const isWithinVertical = isWithin(ARGS),
+          DECLARATORS = null;
+        STMT_LIST;
       }
     bindings: [isPositionInFrame]
   - match: |
       function getHasOverlap(first, second) {
-        return (
-          first.left < second.right &&
-          first.right > second.left &&
-          first.top < second.bottom &&
-          first.bottom > second.top
-        );
+        return EXPR < second.right && EXPR && EXPR && first.bottom > second.top;
       }
     bindings: [getHasOverlap]
   - match: |
@@ -661,18 +553,11 @@ source_matches:
   - match: "var update = AST_CONTAINS_BINDING(recomputePlaceholders);"
     bindings: [update]
   - match: |
-      var recompute = ({ impact, viewport, draggables, destination, forceShouldAnimate }) => {
-        const last = impact.displaced,
-          afterDragging = getDraggables(last.all, draggables),
-          displaced = getDisplacementGroups({
-            afterDragging,
-            destination,
-            displacedBy: impact.displacedBy,
-            viewport: viewport.frame,
-            forceShouldAnimate,
-            last,
-          });
-        return { ...impact, displaced };
+      var recompute = (ANYTHING) => {
+        const DECLARATORS = null,
+          afterDragging = getDraggables(ARGS),
+          displaced = getDisplacementGroups(ARGS);
+        STMT_LIST;
       };
     bindings: [recompute, getDraggables]
   - match: |
@@ -682,26 +567,9 @@ source_matches:
       };
     bindings: [getClientBorderBoxCenter]
   - match: |
-      var refreshSnap = ({ state, dimensions: forcedDimensions, viewport: forcedViewport }) => {
-        state.movementMode !== "SNAP" && invariant$dndEsm();
-        const needsVisibilityCheck = state.impact,
-          viewport = forcedViewport || state.viewport,
-          dimensions = forcedDimensions || state.dimensions,
-          { draggables, droppables } = dimensions,
-          draggable = draggables[state.critical.draggable.id],
-          isOver = whatIsDraggedOver(needsVisibilityCheck);
-        isOver || invariant$dndEsm();
-        const destination = droppables[isOver],
-          impact = recompute({ impact: needsVisibilityCheck, viewport, destination, draggables }),
-          clientSelection = getClientBorderBoxCenter({
-            impact,
-            draggable,
-            droppable: destination,
-            draggables,
-            viewport,
-            afterCritical: state.afterCritical,
-          });
-        return update({ impact, clientSelection, state, dimensions, viewport });
+      const postDroppableChange = (state, updated, isEnabledChanging) => {
+        const dimensions = patchDimensionMap(ARGS);
+        return EXPR ? EXPR : refreshSnap(ARGS);
       };
     bindings: [refreshSnap]
   - match: "var getHomeLocation = (e) => ({ index: e.index, droppableId: e.droppableId });"
@@ -741,13 +609,7 @@ source_matches:
     bindings: [publishWhileDraggingInVirtual, toDroppableMap, toDraggableMap]
   - match: 'const isSnapping = (e) => e.movementMode === "SNAP";'
     bindings: [isSnapping]
-  - match: |
-      const postDroppableChange = (state, updated, isEnabledChanging) => {
-        const dimensions = patchDimensionMap(state.dimensions, updated);
-        return !isSnapping(state) || isEnabledChanging
-          ? update({ state, dimensions })
-          : refreshSnap({ state, dimensions });
-      };
+  - match: "const postDroppableChange = AST_CONTAINS_BINDING(patchDimensionMap);"
     bindings: [postDroppableChange]
   - match: |
       function removeScrollJumpRequest(state) {
@@ -814,12 +676,8 @@ source_matches:
   - match: 'var lift = AST_CONTAINS_STRING("LIFT");'
     bindings: [lift]
   - match: |
-      var style = (e) => () => (t) => (n) => {
-        (guard(n, "INITIAL_PUBLISH") && e.dragging(),
-          guard(n, "DROP_ANIMATE") && e.dropping(n.payload.completed.result.reason),
-          (guard(n, "FLUSH") || guard(n, "DROP_COMPLETE")) && e.resting(),
-          t(n));
-      };
+      var createStore$dndEsm = (ANYTHING) =>
+        createStore(reducer, composeEnhancers(applyMiddleware(style(styleMarshal), ARGS)));
     bindings: [style]
   - match: 'const curves = { outOfTheWay: "cubic-bezier(0.2, 0, 0, 1)", drop: "cubic-bezier(.2,1,.1,1)" };'
     bindings: [curves]
@@ -833,28 +691,20 @@ source_matches:
     bindings: [transitions]
   - match: "const moveTo = (e) => (isEqual$1(e, origin) ? void 0 : `translate(${e.x}px, ${e.y}px)`);"
     bindings: [moveTo]
-  - match: |
-      const transforms = {
-        moveTo,
-        drop: (offset, isCombining) => {
-          const translate = moveTo(offset);
-          if (translate) return isCombining ? `${translate} scale(${combine.scale.drop})` : translate;
-        },
-      };
+  - match: "const transforms = AST_CONTAINS_BINDING(moveTo);"
     bindings: [transforms]
   - match: "const { minDropTime, maxDropTime } = timings;"
     bindings: [minDropTime, maxDropTime]
   - match: "const dropTimeRange = maxDropTime - minDropTime;"
     bindings: [dropTimeRange]
   - match: |
-      var getDropDuration = ({ current, destination, reason }) => {
-        const distance$1 = distance$dndEsm(current, destination);
-        if (distance$1 <= 0) return minDropTime;
-        if (distance$1 >= maxDropTimeAtDistance) return maxDropTime;
-        const percentage = distance$1 / maxDropTimeAtDistance,
-          duration = minDropTime + dropTimeRange * percentage,
-          withDuration = reason === "CANCEL" ? duration * cancelDropModifier : duration;
-        return Number(withDuration.toFixed(2));
+      var getDropDuration = (ANYTHING) => {
+        STMT_LIST;
+        if (distance$1 >= maxDropTimeAtDistance) STMT;
+        const DECLARATORS = null,
+          duration = minDropTime + EXPR,
+          withDuration = EXPR ? duration * cancelDropModifier : duration;
+        STMT_LIST;
       };
     bindings: [getDropDuration, maxDropTimeAtDistance, cancelDropModifier]
   - match: |
@@ -865,21 +715,16 @@ source_matches:
       };
     bindings: [getNewHomeClientOffset]
   - match: |
-      var getDropImpact = ({ draggables, reason, lastImpact, home, viewport, onLiftImpact }) =>
-        !lastImpact.at || reason !== "DROP"
-          ? {
-              impact: recompute({
-                draggables,
-                impact: onLiftImpact,
-                destination: home,
-                viewport,
-                forceShouldAnimate: true,
-              }),
-              didDropInsideDroppable: false,
-            }
-          : lastImpact.at.type === "REORDER"
-            ? { impact: lastImpact, didDropInsideDroppable: true }
-            : { impact: { ...lastImpact, displaced: emptyGroups }, didDropInsideDroppable: true };
+      const dropMiddleware =
+        ({ ANYTHING, dispatch }) =>
+        (n) =>
+        (r) => {
+          STMT_LIST;
+          const DECLARATORS = null,
+            { ANYTHING } = getDropImpact(ARGS),
+            DECLARATORS_2 = null;
+          STMT_LIST;
+        };
     bindings: [getDropImpact]
   - match: 'const dropMiddleware = AST_CONTAINS_STRING("COLLECTING");'
     bindings: [dropMiddleware]
@@ -899,15 +744,9 @@ source_matches:
     bindings: [getScrollListener, noop$2]
   - match: |
       const scrollListener = (e) => {
-        const listener = getScrollListener({
-          onWindowScroll: (n) => {
-            e.dispatch(moveByWindowScroll({ newScroll: n }));
-          },
-        });
+        const listener = getScrollListener(ARGS);
         return (n) => (r) => {
-          (!listener.isActive() && guard(r, "INITIAL_PUBLISH") && listener.start(),
-            listener.isActive() && shouldStop$1(r) && listener.stop(),
-            n(r));
+          (SEQ_EXPRS, EXPR && shouldStop$1(r) && EXPR, SEQ_EXPRS);
         };
       };
     bindings: [scrollListener, shouldStop$1]
@@ -924,20 +763,10 @@ source_matches:
       };
     bindings: [getAsyncMarshal]
   - match: |
-      const areLocationsEqual = (first, second) =>
-        first == null && second == null
-          ? true
-          : first == null || second == null
-            ? false
-            : first.droppableId === second.droppableId && first.index === second.index;
+      const areLocationsEqual = (first, second) => EXPR ? true : EXPR ? false : EXPR && first.index === second.index;
     bindings: [areLocationsEqual]
   - match: |
-      const isCombineEqual = (first, second) =>
-        first == null && second == null
-          ? true
-          : first == null || second == null
-            ? false
-            : first.draggableId === second.draggableId && first.droppableId === second.droppableId;
+      const isCombineEqual = (first, second) => EXPR ? true : EXPR ? false : first.draggableId === second.draggableId && EXPR;
     bindings: [isCombineEqual]
   - match: |
       const isCriticalEqual = (first, second) => {
@@ -947,13 +776,7 @@ source_matches:
         STMT_LIST;
       };
     bindings: [isCriticalEqual]
-  - match: |
-      const getDragStart = (critical, mode) => ({
-        draggableId: critical.draggable.id,
-        type: critical.droppable.type,
-        source: { droppableId: critical.droppable.id, index: critical.draggable.index },
-        mode,
-      });
+  - match: "const getDragStart = (critical, mode) => ({ ANYTHING, mode });"
     bindings: [getDragStart]
   - match: |
       function execute(responder, data, announce, getDefaultMessage) {
@@ -975,43 +798,12 @@ source_matches:
     bindings: [responders]
   - match: |
       const dropAnimationFinishMiddleware = (e) => (t) => (n) => {
-        if (!guard(n, "DROP_ANIMATION_FINISHED")) {
-          t(n);
-          return;
-        }
+        if (!guard(n, "DROP_ANIMATION_FINISHED")) STMT;
         const state = e.getState();
-        (state.phase !== "DROP_ANIMATING" && invariant$dndEsm(),
-          e.dispatch(completeDrop({ completed: state.completed })));
+        STMT_LIST;
       };
     bindings: [dropAnimationFinishMiddleware]
-  - match: |
-      const dropAnimationFlushOnScrollMiddleware = (e) => {
-        let unbind = null,
-          frameId = null;
-        function clear() {
-          (frameId && (cancelAnimationFrame(frameId), (frameId = null)),
-            unbind && (unbind(), (unbind = null)));
-        }
-        return (s) => (i) => {
-          if (
-            ((guard(i, "FLUSH") || guard(i, "DROP_COMPLETE") || guard(i, "DROP_ANIMATION_FINISHED")) &&
-              clear(),
-            s(i),
-            !guard(i, "DROP_ANIMATE"))
-          )
-            return;
-          const binding = {
-            eventName: "scroll",
-            options: { capture: true, passive: false, once: true },
-            fn: function () {
-              e.getState().phase === "DROP_ANIMATING" && e.dispatch(dropAnimationFinished());
-            },
-          };
-          frameId = requestAnimationFrame(() => {
-            ((frameId = null), (unbind = bindEvents(window, [binding])));
-          });
-        };
-      };
+  - match: "const dropAnimationFlushOnScrollMiddleware = AST_CONTAINS_BINDING(bindEvents);"
     bindings: [dropAnimationFlushOnScrollMiddleware]
   - match: |
       var dimensionMarshalStopper = (e) => () => (t) => (n) => {
@@ -1024,50 +816,18 @@ source_matches:
       var focus$dndEsm = (e) => {
         let isWatching = false;
         return () => (n) => (r) => {
-          if (guard(r, "INITIAL_PUBLISH")) {
-            ((isWatching = true),
-              e.tryRecordFocus(r.payload.critical.draggable.id),
-              n(r),
-              e.tryRestoreFocusRecorded());
-            return;
-          }
-          if ((n(r), !!isWatching)) {
-            if (guard(r, "FLUSH")) {
-              ((isWatching = false), e.tryRestoreFocusRecorded());
-              return;
-            }
-            if (guard(r, "DROP_COMPLETE")) {
-              isWatching = false;
-              const result = r.payload.completed.result;
-              (result.combine && e.tryShiftRecord(result.draggableId, result.combine.draggableId),
-                e.tryRestoreFocusRecorded());
-            }
-          }
+          if (guard(r, "INITIAL_PUBLISH")) STMT;
+          if (EXPR) STMT;
         };
       };
     bindings: [focus$dndEsm]
   - match: |
       var autoScroll = (e) => (t) => (n) => (r) => {
-        if (shouldStop(r)) {
-          (e.stop(), n(r));
-          return;
-        }
-        if (guard(r, "INITIAL_PUBLISH")) {
-          n(r);
-          const state = t.getState();
-          (state.phase !== "DRAGGING" && invariant$dndEsm(), e.start(state));
-          return;
-        }
-        (n(r), e.scroll(t.getState()));
+        if (shouldStop(r)) STMT;
+        STMT_LIST;
       };
     bindings: [autoScroll, shouldStop]
-  - match: |
-      const pendingDrop = (e) => (t) => (n) => {
-        if ((t(n), !guard(n, "PUBLISH_WHILE_DRAGGING"))) return;
-        const postActionState = e.getState();
-        postActionState.phase === "DROP_PENDING" &&
-          (postActionState.isWaiting || e.dispatch(drop({ reason: postActionState.reason })));
-      };
+  - match: "const pendingDrop = AST_CONTAINS_BINDING(drop);"
     bindings: [pendingDrop]
   - match: "const composeEnhancers = compose;"
     bindings: [composeEnhancers]
@@ -1092,14 +852,11 @@ source_matches:
       };
     bindings: [getDocumentElement$dndEsm]
   - match: |
-      var getMaxWindowScroll = () => {
-        const doc = getDocumentElement$dndEsm();
-        return getMaxScroll({
-          scrollHeight: doc.scrollHeight,
-          scrollWidth: doc.scrollWidth,
-          width: doc.clientWidth,
-          height: doc.clientHeight,
-        });
+      var getViewport = () => {
+        const scroll = getWindowScroll$dndEsm(),
+          maxScroll = getMaxWindowScroll(),
+          DECLARATORS = null;
+        STMT_LIST;
       };
     bindings: [getMaxWindowScroll]
   - match: |
@@ -1123,12 +880,10 @@ source_matches:
   - match: 'var createDimensionMarshal = AST_CONTAINS_STRING("ADDITION");'
     bindings: [createDimensionMarshal]
   - match: |
-      var canStartDrag = (state, id) =>
-        state.phase === "IDLE"
-          ? true
-          : state.phase !== "DROP_ANIMATING" || state.completed.result.draggableId === id
-            ? false
-            : state.completed.result.reason === "DROP";
+      function canStart({ lockAPI, ANYTHING }) {
+        STMT_LIST;
+        return !(EXPR || !canStartDrag(ARGS));
+      }
     bindings: [canStartDrag]
   - match: |
       var scrollWindow = (e) => {
@@ -1223,29 +978,15 @@ source_matches:
       const canScrollWindow = (viewport, change) =>
         canPartiallyScroll({ current: viewport.scroll.current, max: viewport.scroll.max, change });
     bindings: [canScrollWindow]
-  - match: |
-      const getWindowOverlap = (viewport, change) => {
-        if (!canScrollWindow(viewport, change)) return null;
-        const max = viewport.scroll.max,
-          current = viewport.scroll.current;
-        return getOverlap({ current, max, change });
-      };
+  - match: "const getWindowOverlap = AST_CONTAINS_BINDING(canScrollWindow);"
     bindings: [getWindowOverlap]
   - match: |
-      const canScrollDroppable = (droppable, change) => {
-        const frame = droppable.frame;
-        return frame
-          ? canPartiallyScroll({ current: frame.scroll.current, max: frame.scroll.max, change })
-          : false;
+      var getDroppableScrollChange = ({ droppable, ANYTHING }) => {
+        STMT_LIST;
+        return scroll_ && canScrollDroppable(droppable, scroll_) ? scroll_ : EXPR;
       };
     bindings: [canScrollDroppable]
-  - match: |
-      const getDroppableOverlap = (droppable, change) => {
-        const frame = droppable.frame;
-        return !frame || !canScrollDroppable(droppable, change)
-          ? null
-          : getOverlap({ current: frame.scroll.current, max: frame.scroll.max, change });
-      };
+  - match: "const getDroppableOverlap = AST_CONTAINS_BINDING(canScrollDroppable);"
     bindings: [getDroppableOverlap]
   - match: |
       var getWindowScrollChange = ({ viewport, ANYTHING }) => {
@@ -1298,14 +1039,7 @@ source_matches:
     bindings: [droppable]
   - match: "const scrollContainer = { contextId: `${prefix$dndEsm}-scroll-container-context-id` };"
     bindings: [scrollContainer]
-  - match: |
-      const getStyles$dndEsm = (rules, property) =>
-        rules
-          .map((n) => {
-            const value = n.styles[property];
-            return value ? `${n.selector} { ${value} }` : "";
-          })
-          .join(" ");
+  - match: "const getStyles$dndEsm = (rules, property) => rules.map(ARGS).join(ARGS);"
     bindings: [getStyles$dndEsm]
   - match: 'const noPointerEvents = "pointer-events: none;";'
     bindings: [noPointerEvents]
@@ -1381,17 +1115,8 @@ source_matches:
     bindings: [createRegistry]
   - match: |
       function useRegistry() {
-        const registry = useMemo(createRegistry, []);
-        return (
-          reactExports.useEffect(
-            () =>
-              function () {
-                registry.clean();
-              },
-            [registry],
-          ),
-          registry
-        );
+        const registry = useMemo(createRegistry, ARGS);
+        STMT_LIST;
       }
     bindings: [useRegistry]
   - match: |
@@ -1431,14 +1156,12 @@ source_matches:
       }
     bindings: [useHiddenTextElement]
   - match: |
-      function usePrevious(current) {
-        const ref = reactExports.useRef(current);
-        return (
-          reactExports.useEffect(() => {
-            ref.current = current;
-          }),
-          ref
-        );
+      function App$dndEsm(props) {
+        const DECLARATORS = null,
+          lastPropsRef = usePrevious(props),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(useSensorMarshal);
       }
     bindings: [usePrevious]
   - match: |
@@ -1484,21 +1207,13 @@ source_matches:
       };
     bindings: [preventStandardKeyEvents]
   - match: |
-      const supportedEventName = (() => {
-        const base = "visibilitychange";
-        return typeof document > "u"
-          ? base
-          : [base, `ms${base}`, `webkit${base}`, `moz${base}`, `o${base}`].find(
-              (r) => `on${r}` in document,
-            ) || base;
-      })();
+      function getCaptureBindings({ ANYTHING, setPhase }) {
+        return [EXPR, EXPR, EXPR, EXPR, EXPR, EXPR, EXPR, { eventName: supportedEventName, ANYTHING }];
+      }
     bindings: [supportedEventName]
   - match: |
       function isSloppyClickThresholdExceeded(original, current) {
-        return (
-          Math.abs(current.x - original.x) >= sloppyClickThreshold ||
-          Math.abs(current.y - original.y) >= sloppyClickThreshold
-        );
+        return Math.abs(ARGS) >= sloppyClickThreshold || EXPR;
       }
     bindings: [isSloppyClickThresholdExceeded, sloppyClickThreshold]
   - match: |
@@ -1598,17 +1313,7 @@ source_matches:
         AST_CONTAINS_STRING("touchmove");
       }
     bindings: [useTouchSensor, idle, timeForLongPress]
-  - match: |
-      const interactiveTagNames = [
-        "input",
-        "button",
-        "textarea",
-        "select",
-        "option",
-        "optgroup",
-        "video",
-        "audio",
-      ];
+  - match: 'const interactiveTagNames = [EXPR, EXPR, EXPR, EXPR, EXPR, "optgroup", EXPR, EXPR];'
     bindings: [interactiveTagNames]
   - match: |
       function isAnInteractiveElement(parent, current) {
@@ -1634,11 +1339,7 @@ source_matches:
     bindings: [supportedMatchesName]
   - match: |
       function closestPonyfill(el, selector) {
-        return el == null
-          ? null
-          : el[supportedMatchesName](selector)
-            ? el
-            : closestPonyfill(el.parentElement, selector);
+        return AST_CONTAINS_BINDING(supportedMatchesName);
       }
     bindings: [closestPonyfill]
   - match: |
@@ -1653,11 +1354,10 @@ source_matches:
     bindings: [getSelector]
   - match: |
       function findClosestDragHandleFromEvent(contextId, event) {
-        const target = event.target;
-        if (!isElement$dndEsm(target)) return null;
+        STMT_LIST;
         const selector = getSelector(contextId),
-          handle = closest(target, selector);
-        return !handle || !isHtmlElement(handle) ? null : handle;
+          DECLARATORS = null;
+        STMT_LIST;
       }
     bindings: [findClosestDragHandleFromEvent]
   - match: |
@@ -1668,11 +1368,9 @@ source_matches:
     bindings: [tryGetClosestDraggableIdFromEvent]
   - match: |
       function findDraggable(contextId, draggableId) {
-        const selector = `[${draggable.contextId}="${contextId}"]`,
-          draggable$1 = querySelectorAll(document, selector).find(
-            (i) => i.getAttribute(draggable.id) === draggableId,
-          );
-        return !draggable$1 || !isHtmlElement(draggable$1) ? null : draggable$1;
+        const selector = AST_CONTAINS_BINDING(draggable),
+          DECLARATORS = null;
+        STMT_LIST;
       }
     bindings: [findDraggable]
   - match: |
@@ -1749,12 +1447,7 @@ source_matches:
   - match: "const zIndexOptions = { dragging: 5e3, dropAnimating: 4500 };"
     bindings: [zIndexOptions]
   - match: |
-      const getDraggingTransition = (shouldAnimateDragMovement, dropping) =>
-        dropping
-          ? transitions.drop(dropping.duration)
-          : shouldAnimateDragMovement
-            ? transitions.snap
-            : transitions.fluid;
+      const getDraggingTransition = (shouldAnimateDragMovement, dropping) => dropping ? transitions.drop(ARGS) : EXPR;
     bindings: [getDraggingTransition]
   - match: |
       const getDraggingOpacity = (isCombining, isDropAnimating) => {
@@ -1773,10 +1466,7 @@ source_matches:
     bindings: [getDraggingStyle]
   - match: |
       function getSecondaryStyle(secondary) {
-        return {
-          transform: transforms.moveTo(secondary.offset),
-          transition: secondary.shouldAnimateDisplacement ? void 0 : "none",
-        };
+        return AST_CONTAINS_BINDING(transforms);
       }
     bindings: [getSecondaryStyle]
   - match: |
@@ -1837,16 +1527,7 @@ source_matches:
         return { ANYTHING, draggingOver: EXPR, ANYTHING };
       }
     bindings: [getSecondarySnapshot]
-  - match: |
-      const atRest = {
-        mapped: {
-          type: "SECONDARY",
-          offset: origin,
-          combineTargetFor: null,
-          shouldAnimateDisplacement: true,
-          snapshot: getSecondarySnapshot(null),
-        },
-      };
+  - match: "const atRest = AST_CONTAINS_BINDING(getSecondarySnapshot);"
     bindings: [atRest]
   - match: |
       function getSecondarySelector() {
@@ -1856,13 +1537,7 @@ source_matches:
         STMT_LIST;
       }
     bindings: [getSecondarySelector]
-  - match: |
-      const makeMapStateToProps$1 = () => {
-        const draggingSelector = getDraggableSelector(),
-          secondarySelector = getSecondarySelector();
-        return (state, ownProps) =>
-          draggingSelector(state, ownProps) || secondarySelector(state, ownProps) || atRest;
-      };
+  - match: "const makeMapStateToProps$1 = AST_CONTAINS_BINDING(getDraggableSelector);"
     bindings: [makeMapStateToProps$1]
   - match: "const mapDispatchToProps$1 = { dropAnimationFinished };"
     bindings: [mapDispatchToProps$1]
@@ -1874,9 +1549,8 @@ source_matches:
     bindings: [ConnectedDraggable, StoreContext, isStrictEqual]
   - match: |
       function PrivateDraggable(props) {
-        return useRequiredContext(DroppableContext).isUsingCloneFor === props.draggableId &&
-          !props.isClone
-          ? null
+        return useRequiredContext(DroppableContext).isUsingCloneFor === EXPR && EXPR
+          ? EXPR
           : React.createElement(ConnectedDraggable, props);
       }
     bindings: [PrivateDraggable, DroppableContext]
@@ -1902,27 +1576,16 @@ source_matches:
     bindings: [isElementScrollable]
   - match: |
       const getClosestScrollable = (e) =>
-        e == null
-          ? null
-          : e === document.body
-            ? isBodyScrollable()
-              ? e
-              : null
-            : e === document.documentElement
-              ? null
-              : isElementScrollable(e)
-                ? e
-                : getClosestScrollable(e.parentElement);
+        EXPR ? EXPR : e === document.body ? (isBodyScrollable() ? e : EXPR) : EXPR;
     bindings: [getClosestScrollable, isBodyScrollable]
   - match: "var getScroll = (e) => ({ x: e.scrollLeft, y: e.scrollTop });"
     bindings: [getScroll]
   - match: |
-      const getIsFixed = (e) =>
-        e
-          ? window.getComputedStyle(e).position === "fixed"
-            ? true
-            : getIsFixed(e.parentElement)
-          : false;
+      var getEnv = (e) => {
+        const closestScrollable = getClosestScrollable(e),
+          isFixedOnPage = getIsFixed(e);
+        STMT_LIST;
+      };
     bindings: [getIsFixed]
   - match: |
       var getEnv = (e) => {
@@ -1968,15 +1631,7 @@ source_matches:
     bindings: [useDroppablePublisher, AppContext]
   - match: "const empty$dndEsm = { width: 0, height: 0, margin: noSpacing$dndEsm };"
     bindings: [empty$dndEsm]
-  - match: |
-      const getSize$dndEsm = ({ isAnimatingOpenOnMount, placeholder, animate }) =>
-        isAnimatingOpenOnMount || animate === "close"
-          ? empty$dndEsm
-          : {
-              height: placeholder.client.borderBox.height,
-              width: placeholder.client.borderBox.width,
-              margin: placeholder.client.margin,
-            };
+  - match: "const getSize$dndEsm = AST_CONTAINS_BINDING(empty$dndEsm);"
     bindings: [getSize$dndEsm]
   - match: |
       const getStyle = ({ isAnimatingOpenOnMount, ANYTHING }) => {
@@ -2013,15 +1668,7 @@ source_matches:
     bindings: [getBody$dndEsm]
   - match: 'const defaultProps = AST_CONTAINS_STRING("standard");'
     bindings: [defaultProps]
-  - match: |
-      const attachDefaultPropsToOwnProps = (e) => {
-        let mergedProps = { ...e },
-          defaultPropKey;
-        for (defaultPropKey in defaultProps)
-          e[defaultPropKey] === void 0 &&
-            (mergedProps = { ...mergedProps, [defaultPropKey]: defaultProps[defaultPropKey] });
-        return mergedProps;
-      };
+  - match: "const attachDefaultPropsToOwnProps = AST_CONTAINS_BINDING(defaultProps);"
     bindings: [attachDefaultPropsToOwnProps]
   - match: "const isMatchingType = (type, critical) => type === critical.droppable.type;"
     bindings: [isMatchingType]
@@ -2031,15 +1678,5 @@ source_matches:
     bindings: [makeMapStateToProps]
   - match: "const mapDispatchToProps = { updateViewportMaxScroll };"
     bindings: [mapDispatchToProps]
-  - match: |
-      const ConnectedDroppable = connect_default(
-        makeMapStateToProps,
-        mapDispatchToProps,
-        (stateProps, dispatchProps, ownProps) => ({
-          ...attachDefaultPropsToOwnProps(ownProps),
-          ...stateProps,
-          ...dispatchProps,
-        }),
-        { context: StoreContext, areStatePropsEqual: isStrictEqual },
-      )(Droppable);
+  - match: "const ConnectedDroppable = EXPR(Droppable);"
     bindings: [ConnectedDroppable]

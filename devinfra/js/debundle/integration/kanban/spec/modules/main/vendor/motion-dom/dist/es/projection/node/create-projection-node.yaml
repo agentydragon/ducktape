@@ -34,10 +34,7 @@ source_matches:
   - match: |
       function resetDistortingTransform(key, visualElement, values, sharedAnimationValues) {
         const { latestValues } = visualElement;
-        latestValues[key] &&
-          ((values[key] = latestValues[key]),
-          visualElement.setStaticValue(key, 0),
-          sharedAnimationValues && (sharedAnimationValues[key] = 0));
+        STMT_LIST;
       }
     bindings: [resetDistortingTransform]
   - match: |
@@ -107,19 +104,13 @@ source_matches:
     bindings: [clearIsLayoutDirty]
   - match: |
       function ensureDraggedNodesSnapshotted(node) {
-        node.isAnimationBlocked &&
-          node.layout &&
-          !node.isLayoutDirty &&
-          ((node.snapshot = node.layout), (node.isLayoutDirty = true));
+        node.isAnimationBlocked && EXPR && EXPR && EXPR;
       }
     bindings: [ensureDraggedNodesSnapshotted]
   - match: |
       function resetTransformStyle(node) {
-        const { visualElement } = node.options;
-        (visualElement &&
-          visualElement.getProps().onBeforeLayoutMeasure &&
-          visualElement.notify("BeforeLayoutMeasure"),
-          node.resetTransform());
+        STMT_LIST;
+        AST_CONTAINS_STRING("BeforeLayoutMeasure");
       }
     bindings: [resetTransformStyle]
   - match: |
@@ -151,10 +142,7 @@ source_matches:
     bindings: [removeLeadSnapshots]
   - match: |
       function mixAxisDelta(output, delta, p) {
-        ((output.translate = mixNumber(delta.translate, 0, p)),
-          (output.scale = mixNumber(delta.scale, 1, p)),
-          (output.origin = delta.origin),
-          (output.originPoint = delta.originPoint));
+        ((output.translate = mixNumber(ARGS)), SEQ_EXPRS);
       }
     bindings: [mixAxisDelta]
   - match: |
@@ -194,11 +182,7 @@ source_matches:
     bindings: [roundBox]
   - match: |
       function shouldAnimatePositionOnly(animationType, snapshot, layout) {
-        return (
-          animationType === "position" ||
-          (animationType === "preserve-aspect" &&
-            !isNear(aspectRatio(snapshot), aspectRatio(layout), 0.2))
-        );
+        return AST_CONTAINS_STRING("preserve-aspect");
       }
     bindings: [shouldAnimatePositionOnly]
   - match: |

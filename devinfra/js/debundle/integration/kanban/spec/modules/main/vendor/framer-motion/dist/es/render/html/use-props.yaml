@@ -12,25 +12,14 @@ source_matches:
       }
     bindings: [copyRawValuesOnly]
   - match: |
-      function useInitialMotionValues({ transformTemplate }, visualState) {
-        return reactExports.useMemo(() => {
-          const state = createHtmlRenderState();
-          return (
-            buildHTMLStyles(state, visualState, transformTemplate),
-            Object.assign({}, state.vars, state.style)
-          );
-        }, [visualState]);
+      function useInitialMotionValues(ANYTHING, visualState) {
+        return AST_CONTAINS_BINDING(createHtmlRenderState);
       }
     bindings: [useInitialMotionValues]
   - match: |
       function useStyle(props, visualState) {
-        const styleProp = props.style || {},
-          style = {};
-        return (
-          copyRawValuesOnly(style, styleProp, props),
-          Object.assign(style, useInitialMotionValues(props, visualState)),
-          style
-        );
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(useInitialMotionValues);
       }
     bindings: [useStyle]
   - match: |

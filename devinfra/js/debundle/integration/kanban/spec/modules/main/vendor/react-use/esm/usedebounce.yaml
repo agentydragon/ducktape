@@ -4,11 +4,9 @@ imports:
 source_matches:
   - match: |
       function useDebounce(fn, ms, deps) {
-        (ms === void 0 && (ms = 0), deps === void 0 && (deps = []));
+        STMT_LIST;
         var _a = useTimeoutFn(fn, ms),
-          isReady = _a[0],
-          cancel = _a[1],
-          reset = _a[2];
-        return (reactExports.useEffect(reset, deps), [isReady, cancel]);
+          DECLARATORS = null;
+        STMT_LIST;
       }
     bindings: [useDebounce]

@@ -4,27 +4,7 @@ source_matches:
   - match: |
       var useMedia$usemedia = function (query, defaultState) {
         var _a = reactExports.useState(getInitialState(query, defaultState)),
-          state = _a[0],
-          setState = _a[1];
-        return (
-          reactExports.useEffect(
-            function () {
-              var mounted = true,
-                mql = window.matchMedia(query),
-                onChange = function () {
-                  mounted && setState(!!mql.matches);
-                };
-              return (
-                mql.addEventListener("change", onChange),
-                setState(mql.matches),
-                function () {
-                  ((mounted = false), mql.removeEventListener("change", onChange));
-                }
-              );
-            },
-            [query],
-          ),
-          state
-        );
+          DECLARATORS = null;
+        return (reactExports.useEffect(ARGS), SEQ_EXPRS);
       };
     bindings: [useMedia$usemedia, getInitialState]

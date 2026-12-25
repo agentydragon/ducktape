@@ -25,10 +25,9 @@ source_matches:
     bindings: [clampHeight]
   - match: |
       function shouldCollapsePane(rawNextHeight, minHeight, deltaY, pointerY) {
-        if (typeof window > "u") return false;
-        const hasReachedMinimumHeight = rawNextHeight <= minHeight,
-          isNearBottomScreenEdge = pointerY >= window.innerHeight - COLLAPSE_SCREEN_EDGE_THRESHOLD_PX;
-        return deltaY > 0 && hasReachedMinimumHeight && isNearBottomScreenEdge;
+        STMT_LIST;
+        const DECLARATORS = null, isNearBottomScreenEdge = EXPR >= EXPR - COLLAPSE_SCREEN_EDGE_THRESHOLD_PX;
+        STMT_LIST;
       }
     bindings: [shouldCollapsePane, COLLAPSE_SCREEN_EDGE_THRESHOLD_PX]
   - match: |

@@ -4,11 +4,9 @@ source_matches:
     bindings: [DEFAULT_TEXT_MEASURE_FONT]
   - match: |
       function getSharedMeasureContext() {
-        return typeof document > "u"
-          ? null
-          : (sharedMeasureContext !== void 0 ||
-              (sharedMeasureContext = document.createElement("canvas").getContext("2d")),
-            sharedMeasureContext);
+        return EXPR
+          ? EXPR
+          : (sharedMeasureContext !== EXPR || (sharedMeasureContext = EXPR.getContext(ARGS)), SEQ_EXPRS);
       }
     bindings: [getSharedMeasureContext, sharedMeasureContext]
   - match: |

@@ -13,10 +13,7 @@ source_matches:
     bindings: [shouldIgnoreOnError, ignoreOnError]
   - match: |
       function ignoreNextOnError() {
-        (ignoreOnError++,
-          setTimeout(() => {
-            ignoreOnError--;
-          }));
+        (ignoreOnError++, setTimeout(ARGS));
       }
     bindings: [ignoreNextOnError]
   - match: |

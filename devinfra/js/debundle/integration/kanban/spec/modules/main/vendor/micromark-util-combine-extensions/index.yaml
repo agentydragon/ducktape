@@ -3,34 +3,29 @@ imports:
 source_matches:
   - match: |
       function combineExtensions(extensions) {
-        const all = {};
-        let index = -1;
-        for (; ++index < extensions.length;) syntaxExtension(all, extensions[index]);
-        return all;
+        STMT_LIST;
+        for (; EXPR;) syntaxExtension(ARGS);
+        STMT_LIST;
       }
     bindings: [combineExtensions]
   - match: |
       function syntaxExtension(all, extension) {
-        let hook;
+        STMT_LIST;
         for (hook in extension) {
-          const left = (hasOwnProperty.call(all, hook) ? all[hook] : void 0) || (all[hook] = {}),
-            right = extension[hook];
-          let code;
+          const left = (hasOwnProperty.call(all, hook) ? EXPR : EXPR) || EXPR,
+            DECLARATORS = null;
+          STMT_LIST;
           if (right)
-            for (code in right) {
-              hasOwnProperty.call(left, code) || (left[code] = []);
-              const value = right[code];
-              constructs(left[code], Array.isArray(value) ? value : value ? [value] : []);
+            for (code_ in right) {
+              STMT_LIST;
+              constructs(ARGS);
             }
         }
       }
     bindings: [syntaxExtension, hasOwnProperty]
   - match: |
       function constructs(existing, list) {
-        let index = -1;
-        const before = [];
-        for (; ++index < list.length;)
-          (list[index].add === "after" ? existing : before).push(list[index]);
-        splice(existing, 0, 0, before);
+        STMT_LIST;
+        splice(ARGS);
       }
     bindings: [constructs]

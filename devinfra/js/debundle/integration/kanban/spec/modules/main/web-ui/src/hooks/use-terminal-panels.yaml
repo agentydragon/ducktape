@@ -12,23 +12,18 @@ source_matches:
     bindings: [DETAIL_TERMINAL_TASK_PREFIX]
   - match: |
       function estimateShellTerminalCols() {
-        return typeof window > "u"
-          ? 120
+        return EXPR
+          ? EXPR
           : Math.max(
               MIN_TERMINAL_COLS$useTerminalPanels,
-              Math.floor(
-                Math.max(0, window.innerWidth - 96) / APPROX_TERMINAL_CELL_WIDTH_PX$useTerminalPanels,
-              ),
+              Math.floor(EXPR / APPROX_TERMINAL_CELL_WIDTH_PX$useTerminalPanels),
             );
       }
     bindings:
       [estimateShellTerminalCols, APPROX_TERMINAL_CELL_WIDTH_PX$useTerminalPanels, MIN_TERMINAL_COLS$useTerminalPanels]
   - match: |
       function loadBottomTerminalPaneHeight() {
-        return readOptionalPersistedResizeNumber({
-          key: LocalStorageKey.BottomTerminalPaneHeight,
-          normalize: (e) => clampAtLeast(e, MIN_BOTTOM_TERMINAL_PANE_HEIGHT),
-        });
+        return readOptionalPersistedResizeNumber({ ANYTHING, normalize: (e) => clampAtLeast(e, MIN_BOTTOM_TERMINAL_PANE_HEIGHT) });
       }
     bindings: [loadBottomTerminalPaneHeight, MIN_BOTTOM_TERMINAL_PANE_HEIGHT]
   - match: |
@@ -39,11 +34,7 @@ source_matches:
   - match: |
       async function resolveShellTerminalGeometry(taskId) {
         const existingGeometry = getTerminalGeometry(taskId);
-        return (
-          existingGeometry ||
-          (await prepareWaitForTerminalGeometry(taskId)(),
-          getTerminalGeometry(taskId) ?? { cols: estimateShellTerminalCols(), rows: HOME_TERMINAL_ROWS })
-        );
+        return existingGeometry || (SEQ_EXPRS, EXPR ?? { ANYTHING, rows: HOME_TERMINAL_ROWS });
       }
     bindings: [resolveShellTerminalGeometry, HOME_TERMINAL_ROWS]
   - match: "const DEFAULT_DETAIL_TERMINAL_PANEL_STATE = { isExpanded: false, isOpen: false };"

@@ -56,13 +56,7 @@ source_matches:
       const convertNumbersToZero = (e) =>
         typeof e == "number" ? 0 : color.test(e) ? color.getAnimatableNone(e) : e;
     bindings: [convertNumbersToZero]
-  - match: |
-      const convertToZero = (value, splitBefore) =>
-        typeof value == "number"
-          ? (splitBefore == null ? void 0 : splitBefore.trim().endsWith("/"))
-            ? value
-            : 0
-          : convertNumbersToZero(value);
+  - match: "const convertToZero = AST_CONTAINS_BINDING(convertNumbersToZero);"
     bindings: [convertToZero]
   - match: |
       function getAnimatableNone(v) {

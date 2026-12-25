@@ -12,15 +12,8 @@ source_matches:
     bindings: [nonTranslationalTransformKeys]
   - match: |
       function removeNonTranslationalTransform(visualElement) {
-        const removedTransforms = [];
-        return (
-          nonTranslationalTransformKeys.forEach((n) => {
-            const value = visualElement.getValue(n);
-            value !== void 0 &&
-              (removedTransforms.push([n, value.get()]), value.set(n.startsWith("scale") ? 1 : 0));
-          }),
-          removedTransforms
-        );
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(nonTranslationalTransformKeys);
       }
     bindings: [removeNonTranslationalTransform]
   - match: |

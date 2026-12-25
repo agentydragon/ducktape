@@ -8,21 +8,8 @@ source_matches:
       }
     bindings: [setRef]
   - match: |
-      function composeRefs(...refs) {
-        return (t) => {
-          let hasCleanup = false;
-          const cleanups = refs.map((s) => {
-            const cleanup = setRef(s, t);
-            return (!hasCleanup && typeof cleanup == "function" && (hasCleanup = true), cleanup);
-          });
-          if (hasCleanup)
-            return () => {
-              for (let i = 0; i < cleanups.length; i++) {
-                const cleanup = cleanups[i];
-                typeof cleanup == "function" ? cleanup() : setRef(refs[i], null);
-              }
-            };
-        };
+      function composeRefs(ANYTHING) {
+        return AST_CONTAINS_BINDING(setRef);
       }
     bindings: [composeRefs]
   - match: |

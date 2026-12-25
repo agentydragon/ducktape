@@ -18,11 +18,8 @@ source_matches:
     bindings: [getDynamicSamplingContextFromClient]
   - match: |
       function getDynamicSamplingContextFromScope(client, scope) {
-        const propagationContext = scope.getPropagationContext();
-        return (
-          propagationContext.dsc ||
-          getDynamicSamplingContextFromClient(propagationContext.traceId, client)
-        );
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(getDynamicSamplingContextFromClient);
       }
     bindings: [getDynamicSamplingContextFromScope]
   - match: |

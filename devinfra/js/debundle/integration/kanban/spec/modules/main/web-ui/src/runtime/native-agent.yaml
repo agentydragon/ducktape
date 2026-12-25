@@ -18,25 +18,15 @@ source_matches:
       }
     bindings: [isClineProviderAuthenticated]
   - match: |
-      function isClineOauthAuthenticated(settings) {
-        return settings
-          ? settings.oauthProvider === "cline" &&
-              settings.oauthAccessTokenConfigured === true &&
-              settings.oauthRefreshTokenConfigured === true
-          : false;
+      function canShowFeaturebaseFeedbackButton(ANYTHING) {
+        const isClineAgent = isNativeClineAgentSelected(selectedAgentId),
+          isAuthenticated = isClineOauthAuthenticated(clineProviderSettings);
+        STMT_LIST;
       }
     bindings: [isClineOauthAuthenticated]
   - match: |
       function isTaskAgentSetupSatisfied(config) {
-        return config
-          ? isNativeClineAgentSelected(config.selectedAgentId)
-            ? isClineProviderAuthenticated(getRuntimeClineProviderSettings(config))
-              ? true
-              : config.agents.some(
-                  (t) => t.id !== "cline" && isRuntimeAgentLaunchSupported(t.id) && t.installed,
-                )
-            : config.agents.some((t) => isRuntimeAgentLaunchSupported(t.id) && t.installed)
-          : null;
+        return AST_CONTAINS_BINDING(isClineProviderAuthenticated);
       }
     bindings: [isTaskAgentSetupSatisfied]
   - match: |
@@ -55,11 +45,9 @@ source_matches:
     bindings: [selectLatestTaskChatMessageForTask]
   - match: |
       function selectLatestTaskChatMessageForTask(taskId, latestTaskChatMessage) {
-        return !taskId || !latestTaskChatMessage || latestTaskChatMessage.taskId !== taskId
-          ? null
-          : latestTaskChatMessage.message;
+        return EXPR || latestTaskChatMessage.taskId !== taskId ? EXPR : EXPR;
       }
       function selectTaskChatMessagesForTask(taskId, taskChatMessagesByTaskId) {
-        return taskId ? (taskChatMessagesByTaskId[taskId] ?? null) : null;
+        STMT_LIST;
       }
     bindings: [selectTaskChatMessagesForTask]

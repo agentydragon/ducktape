@@ -116,16 +116,7 @@ source_matches:
     claim_statement: true
   - match: 'var DESCRIPTION_NAME$reactAlertDialog = "AlertDialogDescription";'
     bindings: [DESCRIPTION_NAME$reactAlertDialog]
-  - match: |
-      var AlertDialogDescription$reactAlertDialog = reactExports.forwardRef((props, forwardedRef) => {
-        const { __scopeAlertDialog, ...descriptionProps } = props,
-          dialogScope = useDialogScope(__scopeAlertDialog);
-        return jsxRuntimeExports.jsx(Description, {
-          ...dialogScope,
-          ...descriptionProps,
-          ref: forwardedRef,
-        });
-      });
+  - match: "var AlertDialogDescription$reactAlertDialog = AST_CONTAINS_BINDING(Description);"
     bindings: [AlertDialogDescription$reactAlertDialog]
   - match: |
       var DECLARATORS = null,

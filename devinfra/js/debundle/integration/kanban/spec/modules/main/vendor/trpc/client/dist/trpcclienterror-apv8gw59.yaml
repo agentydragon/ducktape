@@ -9,21 +9,12 @@ source_matches:
     bindings: [isTRPCClientError]
   - match: |
       function isTRPCErrorResponse(obj) {
-        return (
-          isObject(obj) &&
-          isObject(obj.error) &&
-          typeof obj.error.code == "number" &&
-          typeof obj.error.message == "string"
-        );
+        return AST_CONTAINS_BINDING(isObject);
       }
     bindings: [isTRPCErrorResponse]
   - match: |
       function getMessageFromUnknownError(err, fallback) {
-        return typeof err == "string"
-          ? err
-          : isObject(err) && typeof err.message == "string"
-            ? err.message
-            : fallback;
+        return AST_CONTAINS_BINDING(isObject);
       }
     bindings: [getMessageFromUnknownError]
   - match: |

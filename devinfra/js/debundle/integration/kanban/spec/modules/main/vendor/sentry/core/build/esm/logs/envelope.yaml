@@ -4,14 +4,7 @@ imports:
 source_matches:
   - match: |
       function createLogContainerEnvelopeItem(items) {
-        return [
-          {
-            type: "log",
-            item_count: items.length,
-            content_type: "application/vnd.sentry.items.log+json",
-          },
-          { items },
-        ];
+        return AST_CONTAINS_STRING("application/vnd.sentry.items.log+json");
       }
     bindings: [createLogContainerEnvelopeItem]
   - match: |

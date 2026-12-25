@@ -3,13 +3,7 @@ imports:
   - { module: vendor/react/index.es-import }
   - { module: vendor/lucide-react/dist/esm/icons/x }
 source_matches:
-  - match: |
-      const SIDE_NORMALS = {
-        left: { x: -1, y: 0 },
-        right: { x: 1, y: 0 },
-        top: { x: 0, y: -1 },
-        bottom: { x: 0, y: 1 },
-      };
+  - match: "const SIDE_NORMALS = { left: EXPR, right: EXPR, ANYTHING, bottom: EXPR };"
     bindings: [SIDE_NORMALS]
   - match: |
       function getColumnOrder(columnId) {

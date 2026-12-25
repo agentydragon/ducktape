@@ -20,19 +20,7 @@ imports:
 source_matches:
   - match: |
       function getDefaultIntegrations(_options) {
-        return [
-          inboundFiltersIntegration(),
-          functionToStringIntegration(),
-          conversationIdIntegration(),
-          browserApiErrorsIntegration(),
-          breadcrumbsIntegration(),
-          globalHandlersIntegration(),
-          linkedErrorsIntegration(),
-          dedupeIntegration(),
-          httpContextIntegration(),
-          cultureContextIntegration(),
-          browserSessionIntegration(),
-        ];
+        return AST_CONTAINS_BINDING(inboundFiltersIntegration);
       }
     bindings: [getDefaultIntegrations]
   - match: |

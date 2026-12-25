@@ -8,12 +8,12 @@ imports:
 source_matches:
   - match: |
       function mergeTaskSessionSummaries$useWorkspaceSync(currentSessions, nextSessions) {
-        const mergedSessions = { ...currentSessions };
+        STMT_LIST;
         for (const [taskId, summary] of Object.entries(nextSessions)) {
           const newestSummary = selectNewestTaskSessionSummary(mergedSessions[taskId] ?? null, summary);
-          newestSummary && (mergedSessions[taskId] = newestSummary);
+          STMT_LIST;
         }
-        return mergedSessions;
+        STMT_LIST;
       }
     bindings: [mergeTaskSessionSummaries$useWorkspaceSync]
   - match: |

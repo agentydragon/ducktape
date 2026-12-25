@@ -4,10 +4,7 @@ imports:
 source_matches:
   - match: |
       function applyPointDelta(point, translate, scale, originPoint, boxScale) {
-        return (
-          boxScale !== void 0 && (point = scalePoint(point, boxScale, originPoint)),
-          scalePoint(point, scale, originPoint) + translate
-        );
+        return (EXPR && (point = scalePoint(point, boxScale, originPoint)), SEQ_EXPRS);
       }
     bindings: [applyPointDelta, scalePoint]
   - match: |
@@ -50,20 +47,7 @@ source_matches:
     bindings: [resolveAxisTranslate]
   - match: |
       function transformBox(box, transform, sourceBox) {
-        const resolveBox = sourceBox ?? box;
-        (transformAxis(
-          box.x,
-          resolveAxisTranslate(transform.x, resolveBox.x),
-          transform.scaleX,
-          transform.scale,
-          transform.originX,
-        ),
-          transformAxis(
-            box.y,
-            resolveAxisTranslate(transform.y, resolveBox.y),
-            transform.scaleY,
-            transform.scale,
-            transform.originY,
-          ));
+        STMT_LIST;
+        AST_CONTAINS_BINDING(transformAxis);
       }
     bindings: [transformBox]

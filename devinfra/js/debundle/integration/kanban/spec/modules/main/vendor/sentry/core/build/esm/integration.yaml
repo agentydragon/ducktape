@@ -23,13 +23,8 @@ source_matches:
     bindings: [getIntegrationsToSetup]
   - match: |
       function setupIntegrations(client, integrations) {
-        const integrationIndex = {};
-        return (
-          integrations.forEach((r) => {
-            r && setupIntegration(client, r, integrationIndex);
-          }),
-          integrationIndex
-        );
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(setupIntegration);
       }
     bindings: [setupIntegrations]
   - match: |

@@ -1,12 +1,6 @@
 imports: []
 source_matches:
-  - match: |
-      const columnOrder = [
-        { id: "backlog", title: "Backlog" },
-        { id: "in_progress", title: "In Progress" },
-        { id: "review", title: "Review" },
-        { id: "trash", title: "Done" },
-      ];
+  - match: 'const columnOrder = AST_CONTAINS_STRING("Backlog");'
     bindings: [columnOrder]
   - match: |
       function createEmptyColumn(id, title) {

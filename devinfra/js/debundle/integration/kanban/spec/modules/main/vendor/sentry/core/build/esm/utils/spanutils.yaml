@@ -20,13 +20,7 @@ source_matches:
     bindings: [convertSpanLinksForEnvelope]
   - match: |
       function spanTimeInputToSeconds(input) {
-        return typeof input == "number"
-          ? ensureTimestampInSeconds(input)
-          : Array.isArray(input)
-            ? input[0] + input[1] / 1e9
-            : input instanceof Date
-              ? ensureTimestampInSeconds(input.getTime())
-              : timestampInSeconds();
+        return EXPR == "number" ? ensureTimestampInSeconds(input) : EXPR;
       }
     bindings: [spanTimeInputToSeconds, ensureTimestampInSeconds]
   - match: |
@@ -38,14 +32,8 @@ source_matches:
     bindings: [spanToJSON]
   - match: |
       function spanIsOpenTelemetrySdkTraceBaseSpan(span) {
-        const castSpan = span;
-        return (
-          !!castSpan.attributes &&
-          !!castSpan.startTime &&
-          !!castSpan.name &&
-          !!castSpan.endTime &&
-          !!castSpan.status
-        );
+        STMT_LIST;
+        return EXPR && !!castSpan.endTime && EXPR;
       }
     bindings: [spanIsOpenTelemetrySdkTraceBaseSpan]
   - match: |

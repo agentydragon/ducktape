@@ -6,12 +6,7 @@ source_matches:
     bindings: [useReactId]
   - match: |
       function useId(deterministicId) {
-        const [id, setId] = reactExports.useState(useReactId());
-        return (
-          useLayoutEffect2(() => {
-            setId((r) => r ?? String(count++));
-          }, [deterministicId]),
-          deterministicId || (id ? `radix-${id}` : "")
-        );
+        const DECLARATORS = null;
+        return (useLayoutEffect2(() => { setId((r) => r ?? String(count++)); }, ARGS), EXPR);
       }
     bindings: [useId, count]

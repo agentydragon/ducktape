@@ -17,10 +17,7 @@ source_matches:
   - match: |
       function toCodeString(children) {
         const value = String(children ?? "");
-        return value.endsWith(`
-      `)
-          ? value.slice(0, -1)
-          : value;
+        return EXPR;
       }
     bindings: [toCodeString]
   - match: 'const markdownComponents = AST_CONTAINS_STRING("language-");'

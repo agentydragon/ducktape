@@ -19,15 +19,8 @@ source_matches:
     bindings: [isDocumentCurrentlyVisible]
   - match: |
       function resolveReviewReadyNotificationBody(taskId, taskTitle, taskSessions) {
-        var _a2, _b, _c;
-        return (
-          ((_c =
-            (_b = (_a2 = taskSessions[taskId]) == null ? void 0 : _a2.latestHookActivity) == null
-              ? void 0
-              : _b.finalMessage) == null
-            ? void 0
-            : _c.trim()) || taskTitle
-        );
+        STMT_LIST;
+        return (EXPR ? EXPR : _c.trim()) || taskTitle;
       }
     bindings: [resolveReviewReadyNotificationBody]
   - match: |

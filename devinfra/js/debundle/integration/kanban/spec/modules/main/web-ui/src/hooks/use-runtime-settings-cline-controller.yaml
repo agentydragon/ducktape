@@ -6,10 +6,8 @@ imports:
 source_matches:
   - match: |
       function toManagedClineOauthProvider(value) {
-        const normalized = value.trim().toLowerCase();
-        return normalized === "cline" || normalized === "oca" || normalized === "openai-codex"
-          ? normalized
-          : null;
+        STMT_LIST;
+        return AST_CONTAINS_STRING("openai-codex");
       }
     bindings: [toManagedClineOauthProvider]
   - match: |
@@ -18,25 +16,17 @@ source_matches:
       }
     bindings: [normalizeBaseUrlForProvider]
   - match: |
-      function getDefaultBaseUrlForProvider(providers, providerId) {
-        var _a2, _b;
-        const normalizedProviderId = providerId.trim().toLowerCase();
-        return normalizedProviderId
-          ? (((_b =
-              (_a2 = providers.find((r) => r.id.trim().toLowerCase() === normalizedProviderId)) == null
-                ? void 0
-                : _a2.baseUrl) == null
-              ? void 0
-              : _b.trim()) ?? "")
-          : "";
+      function resolveBaseUrlForProvider(providers, providerId, baseUrl) {
+        const normalizedBaseUrl = AST_CONTAINS_BINDING(normalizeBaseUrlForProvider);
+        return EXPR
+          ? normalizedBaseUrl
+          : normalizeBaseUrlForProvider(providerId, getDefaultBaseUrlForProvider(providers, providerId));
       }
     bindings: [getDefaultBaseUrlForProvider]
   - match: |
       function resolveBaseUrlForProvider(providers, providerId, baseUrl) {
-        const normalizedBaseUrl = normalizeBaseUrlForProvider(providerId, baseUrl).trim();
-        return normalizedBaseUrl.length > 0
-          ? normalizedBaseUrl
-          : normalizeBaseUrlForProvider(providerId, getDefaultBaseUrlForProvider(providers, providerId));
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(normalizeBaseUrlForProvider);
       }
     bindings: [resolveBaseUrlForProvider]
   - match: |
@@ -47,14 +37,9 @@ source_matches:
   - match: |
       function getDefaultModelIdForProvider(providers, providerId) {
         var _a2, _b;
-        const normalizedProviderId = providerId.trim().toLowerCase();
-        return normalizedProviderId
-          ? (((_b =
-              (_a2 = providers.find((r) => r.id.trim().toLowerCase() === normalizedProviderId)) == null
-                ? void 0
-                : _a2.defaultModelId) == null
-              ? void 0
-              : _b.trim()) ?? "")
+        STMT_LIST;
+        return EXPR
+          ? (((_b = (_a2 = EXPR) == null ? EXPR : _a2.defaultModelId) == null ? EXPR : EXPR) ?? "")
           : "";
       }
     bindings: [getDefaultModelIdForProvider]

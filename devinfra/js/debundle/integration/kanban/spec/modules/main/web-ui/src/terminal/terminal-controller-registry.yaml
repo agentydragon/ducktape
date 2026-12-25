@@ -3,18 +3,11 @@ source_matches:
   - match: |
       async function waitForTerminalLikelyPrompt(taskId, timeoutMs) {
         const controller = getTerminalController(taskId);
-        return (controller == null ? void 0 : controller.waitForLikelyPrompt)
-          ? await controller.waitForLikelyPrompt(timeoutMs)
-          : false;
+        return (EXPR ? EXPR : controller.waitForLikelyPrompt) ? EXPR : EXPR;
       }
     bindings: [waitForTerminalLikelyPrompt, getTerminalController]
   - match: |
       function registerTerminalController(taskId, controller) {
-        return (
-          controllersByTaskId.set(taskId, controller),
-          () => {
-            controllersByTaskId.get(taskId) === controller && controllersByTaskId.delete(taskId);
-          }
-        );
+        return (controllersByTaskId.set(taskId, controller), EXPR);
       }
     bindings: [registerTerminalController, controllersByTaskId]

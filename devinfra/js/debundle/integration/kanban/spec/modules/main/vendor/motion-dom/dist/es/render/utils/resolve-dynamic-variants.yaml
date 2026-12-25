@@ -3,12 +3,7 @@ imports:
 source_matches:
   - match: |
       function resolveVariant(visualElement, definition, custom) {
-        const props = visualElement.getProps();
-        return resolveVariantFromProps(
-          props,
-          definition,
-          custom !== void 0 ? custom : props.custom,
-          visualElement,
-        );
+        STMT_LIST;
+        return resolveVariantFromProps(ARGS);
       }
     bindings: [resolveVariant]

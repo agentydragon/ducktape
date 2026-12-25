@@ -1,15 +1,5 @@
 imports:
   - { module: vendor/motion-dom/dist/es/value/types/complex/index }
 source_matches:
-  - match: |
-      const isAnimatable = (value, name) =>
-        name === "zIndex"
-          ? false
-          : !!(
-              typeof value == "number" ||
-              Array.isArray(value) ||
-              (typeof value == "string" &&
-                (complex.test(value) || value === "0") &&
-                !value.startsWith("url("))
-            );
+  - match: 'const isAnimatable = AST_CONTAINS_STRING("zIndex");'
     bindings: [isAnimatable]

@@ -130,15 +130,9 @@ source_matches:
     bindings: [ARROW_NAME$reactTooltip]
   - match: |
       var TooltipArrow = reactExports.forwardRef((props, forwardedRef) => {
-        const { __scopeTooltip, ...arrowProps } = props,
+        const DECLARATORS = null,
           popperScope = usePopperScope(__scopeTooltip);
-        return useVisuallyHiddenContentContext(ARROW_NAME$reactTooltip, __scopeTooltip).isInside
-          ? null
-          : jsxRuntimeExports.jsx(Arrow$reactPopper, {
-              ...popperScope,
-              ...arrowProps,
-              ref: forwardedRef,
-            });
+        return EXPR ? EXPR : jsxRuntimeExports.jsx(Arrow$reactPopper, ARGS);
       });
     bindings: [TooltipArrow, usePopperScope]
   - match: "AST_CONTAINS_BINDING(TooltipArrow);"
@@ -163,22 +157,14 @@ source_matches:
     bindings: [getPaddedExitPoints]
   - match: |
       function getPointsFromRect(rect) {
-        const { top, right, bottom, left } = rect;
-        return [
-          { x: left, y: top },
-          { x: right, y: top },
-          { x: right, y: bottom },
-          { x: left, y: bottom },
-        ];
+        const { ANYTHING, right, bottom, left } = rect;
+        STMT_LIST;
       }
     bindings: [getPointsFromRect]
   - match: |
       function getHull(points) {
-        const newPoints = points.slice();
-        return (
-          newPoints.sort((a, b) => (a.x < b.x ? -1 : a.x > b.x ? 1 : a.y < b.y ? -1 : a.y > b.y ? 1 : 0)),
-          getHullPresorted(newPoints)
-        );
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(getHullPresorted);
       }
     bindings: [getHull]
   - match: |

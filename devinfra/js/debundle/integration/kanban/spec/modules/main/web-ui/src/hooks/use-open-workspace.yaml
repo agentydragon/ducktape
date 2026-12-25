@@ -7,15 +7,7 @@ imports:
 source_matches:
   - match: |
       function getFirstOutputLine(output) {
-        return (
-          output
-            .split(
-              `
-      `,
-            )
-            .map((t) => t.trim())
-            .find(Boolean) ?? null
-        );
+        return output.split(ARGS).map(ARGS).find(Boolean) ?? EXPR;
       }
     bindings: [getFirstOutputLine]
   - match: |

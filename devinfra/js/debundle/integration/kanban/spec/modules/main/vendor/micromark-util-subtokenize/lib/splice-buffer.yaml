@@ -11,10 +11,8 @@ source_matches:
     bindings: [SpliceBuffer]
   - match: |
       function chunkedPush(list, right) {
-        let chunkStart = 0;
-        if (right.length < 1e4) list.push(...right);
-        else
-          for (; chunkStart < right.length;)
-            (list.push(...right.slice(chunkStart, chunkStart + 1e4)), (chunkStart += 1e4));
+        STMT_LIST;
+        if (EXPR) list.push(ARGS);
+        else STMT;
       }
     bindings: [chunkedPush]

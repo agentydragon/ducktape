@@ -52,15 +52,13 @@ source_matches:
       }
     bindings: [buildDisplayedAgentCommand]
   - match: |
-      function normalizeTemplateForComparison(value) {
-        return value
-          .replaceAll(
-            `\r
-      `,
-            `
-      `,
-          )
-          .trim();
+      function RuntimeSettingsDialog(ANYTHING) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          isCommitPromptAtDefault = normalizeTemplateForComparison(commitPromptTemplate) === EXPR,
+          DECLARATORS_2 = null;
+        STMT_LIST;
+        return AST_CONTAINS_STRING("!max-w-[780px]");
       }
     bindings: [normalizeTemplateForComparison]
   - match: |

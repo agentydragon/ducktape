@@ -21,57 +21,17 @@ imports:
   - { module: vendor/micromark-core-commonmark/lib/setext-underline }
   - { module: vendor/micromark/lib/initialize/text }
 source_matches:
-  - match: |
-      const document$constructs = {
-        42: list,
-        43: list,
-        45: list,
-        48: list,
-        49: list,
-        50: list,
-        51: list,
-        52: list,
-        53: list,
-        54: list,
-        55: list,
-        56: list,
-        57: list,
-        62: blockQuote,
-      };
+  - match: "const document$constructs = AST_CONTAINS_BINDING(list);"
     bindings: [document$constructs]
   - match: "const contentInitial = { 91: definition };"
     bindings: [contentInitial]
   - match: "const flowInitial = { [-2]: codeIndented, [-1]: codeIndented, 32: codeIndented };"
     bindings: [flowInitial]
-  - match: |
-      const flow$constructs = {
-        35: headingAtx,
-        42: thematicBreak,
-        45: [setextUnderline, thematicBreak],
-        60: htmlFlow,
-        61: setextUnderline,
-        95: thematicBreak,
-        96: codeFenced,
-        126: codeFenced,
-      };
+  - match: "const flow$constructs = AST_CONTAINS_BINDING(headingAtx);"
     bindings: [flow$constructs]
   - match: "const string$constructs = { 38: characterReference, 92: characterEscape };"
     bindings: [string$constructs]
-  - match: |
-      const text$constructs = {
-        [-5]: lineEnding,
-        [-4]: lineEnding,
-        [-3]: lineEnding,
-        33: labelStartImage,
-        38: characterReference,
-        42: attention,
-        60: [autolink, htmlText],
-        91: labelStartLink,
-        92: [hardBreakEscape, characterEscape],
-        93: labelEnd,
-        95: attention,
-        96: codeText,
-      };
+  - match: "const text$constructs = AST_CONTAINS_BINDING(lineEnding);"
     bindings: [text$constructs]
   - match: "const insideSpan = { null: [attention, resolver] };"
     bindings: [insideSpan]
@@ -79,23 +39,5 @@ source_matches:
     bindings: [attentionMarkers]
   - match: "const disable = { null: [] };"
     bindings: [disable]
-  - match: |
-      const defaultConstructs = Object.freeze(
-        Object.defineProperty(
-          {
-            __proto__: null,
-            attentionMarkers,
-            contentInitial,
-            disable,
-            document: document$constructs,
-            flow: flow$constructs,
-            flowInitial,
-            insideSpan,
-            string: string$constructs,
-            text: text$constructs,
-          },
-          Symbol.toStringTag,
-          { value: "Module" },
-        ),
-      );
+  - match: "const defaultConstructs = AST_CONTAINS_BINDING(attentionMarkers);"
     bindings: [defaultConstructs]

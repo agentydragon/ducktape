@@ -7,25 +7,11 @@ imports:
 source_matches:
   - match: |
       function gfmFromMarkdown() {
-        return [
-          gfmAutolinkLiteralFromMarkdown(),
-          gfmFootnoteFromMarkdown(),
-          gfmStrikethroughFromMarkdown(),
-          gfmTableFromMarkdown(),
-          gfmTaskListItemFromMarkdown(),
-        ];
+        return AST_CONTAINS_BINDING(gfmAutolinkLiteralFromMarkdown);
       }
     bindings: [gfmFromMarkdown]
   - match: |
       function gfmToMarkdown(options) {
-        return {
-          extensions: [
-            gfmAutolinkLiteralToMarkdown(),
-            gfmFootnoteToMarkdown(options),
-            gfmStrikethroughToMarkdown(),
-            gfmTableToMarkdown(options),
-            gfmTaskListItemToMarkdown(),
-          ],
-        };
+        return AST_CONTAINS_BINDING(gfmAutolinkLiteralToMarkdown);
       }
     bindings: [gfmToMarkdown]

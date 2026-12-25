@@ -50,23 +50,7 @@ source_matches:
     bindings: [_getConsoleBreadcrumbHandler]
   - match: |
       function _getXhrBreadcrumbHandler(client) {
-        return function (handlerData) {
-          if (getClient$currentscopes() !== client) return;
-          const { startTimestamp, endTimestamp } = handlerData,
-            sentryXhrData = handlerData.xhr[SENTRY_XHR_DATA_KEY];
-          if (!startTimestamp || !endTimestamp || !sentryXhrData) return;
-          const { method, url, status_code, body } = sentryXhrData,
-            data = { method, url, status_code },
-            hint = { xhr: handlerData.xhr, input: body, startTimestamp, endTimestamp },
-            breadcrumb = {
-              category: "xhr",
-              data,
-              type: "http",
-              level: getBreadcrumbLogLevelFromHttpStatusCode(status_code),
-            };
-          (client.emit("beforeOutgoingRequestBreadcrumb", breadcrumb, hint),
-            addBreadcrumb(breadcrumb, hint));
-        };
+        return AST_CONTAINS_BINDING(SENTRY_XHR_DATA_KEY);
       }
     bindings: [_getXhrBreadcrumbHandler]
   - match: |

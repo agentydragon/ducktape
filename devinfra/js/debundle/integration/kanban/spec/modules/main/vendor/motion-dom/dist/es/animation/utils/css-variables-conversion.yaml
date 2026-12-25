@@ -6,10 +6,8 @@ source_matches:
     bindings: [splitCSSVariableRegex]
   - match: |
       function parseCSSVariable(current) {
-        const match = splitCSSVariableRegex.exec(current);
-        if (!match) return [,];
-        const [, token1, token2, fallback] = match;
-        return [`--${token1 ?? token2}`, fallback];
+        const match = AST_CONTAINS_BINDING(splitCSSVariableRegex);
+        STMT_LIST;
       }
     bindings: [parseCSSVariable]
   - match: |

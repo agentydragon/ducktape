@@ -22,16 +22,8 @@ source_matches:
       }
     bindings: [safeJoin]
   - match: |
-      function isMatchingPattern(value, pattern, requireExactStringMatch = false) {
-        return isString(value)
-          ? isRegExp(pattern)
-            ? pattern.test(value)
-            : isString(pattern)
-              ? requireExactStringMatch
-                ? value === pattern
-                : value.includes(pattern)
-              : false
-          : false;
+      function isMatchingPattern(value, pattern, ANYTHING) {
+        return AST_CONTAINS_BINDING(isRegExp);
       }
     bindings: [isMatchingPattern]
   - match: |

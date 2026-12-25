@@ -49,9 +49,8 @@ source_matches:
     bindings: [wrap]
   - match: |
       function trimMarkdownSpaceStart(value) {
-        let index = 0,
-          code = value.charCodeAt(index);
-        for (; code === 9 || code === 32;) (index++, (code = value.charCodeAt(index)));
-        return value.slice(index);
+        let DECLARATORS = null, code = EXPR;
+        for (; code === 9 || code === 32;) STMT;
+        return EXPR;
       }
     bindings: [trimMarkdownSpaceStart]

@@ -3,13 +3,7 @@ imports:
   - { module: vendor/micromark-core-commonmark/lib/blank-line }
   - { module: vendor/micromark-util-html-tag-name/index }
 source_matches:
-  - match: |
-      const htmlFlow = {
-        concrete: true,
-        name: "htmlFlow",
-        resolveTo: resolveToHtmlFlow,
-        tokenize: tokenizeHtmlFlow,
-      };
+  - match: "const htmlFlow = AST_CONTAINS_BINDING(resolveToHtmlFlow);"
     bindings: [htmlFlow]
   - match: "const blankLineBefore = { partial: true, tokenize: tokenizeBlankLineBefore };"
     bindings: [blankLineBefore]
@@ -42,14 +36,9 @@ source_matches:
     bindings: [tokenizeNonLazyContinuationStart]
   - match: |
       function tokenizeBlankLineBefore(effects, ok, nok) {
-        return start;
+        STMT_LIST;
         function start(code) {
-          return (
-            effects.enter("lineEnding"),
-            effects.consume(code),
-            effects.exit("lineEnding"),
-            effects.attempt(blankLine, ok, nok)
-          );
+          return AST_CONTAINS_BINDING(blankLine);
         }
       }
     bindings: [tokenizeBlankLineBefore]

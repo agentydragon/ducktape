@@ -38,32 +38,13 @@ source_matches:
       };
     bindings: [de$1, J$2]
   - match: |
-      var DECLARATORS = null,
-        qe$2 = [
-          [68097, 68099],
-          [68101, 68102],
-          [68108, 68111],
-          [68152, 68154],
-          [68159, 68159],
-          [119143, 119145],
-          [119155, 119170],
-          [119173, 119179],
-          [119210, 119213],
-          [119362, 119364],
-          [917505, 917505],
-          [917536, 917631],
-          [917760, 917999],
-        ],
-        DECLARATORS_2 = null;
-      STMT_LIST;
-      var de$1 = class class_ {
-          ANYTHING;
-          emit(e) {
-            STMT_LIST;
-          }
-          ANYTHING;
-        },
-        DECLARATORS_3 = null;
+      var H$2 = class class_ {
+        ANYTHING;
+        wcwidth(e) {
+          return EXPR ? EXPR : EXPR ? EXPR : EXPR ? EXPR : He$1(e, qe$2) ? EXPR : EXPR;
+        }
+        ANYTHING;
+      };
     bindings: [qe$2]
   - match: |
       var DECLARATORS = null,
@@ -116,19 +97,7 @@ source_matches:
       }
       var ce$1 = "Canceled";
     bindings: [ce$1]
-  - match: |
-      function Y$2(r) {
-        Je$1(r) || Ge$1.onUnexpectedError(r);
-      }
-      var ce$1 = "Canceled";
-      function Je$1(r) {
-        return r instanceof G$1 ? true : r instanceof Error && r.name === ce$1 && r.message === ce$1;
-      }
-      var G$1 = class class_ extends Error {
-        constructor() {
-          (super(ce$1), (this.name = this.message));
-        }
-      };
+  - match: "var G$1 = AST_CONTAINS_BINDING(ce$1);"
     bindings: [G$1]
   - match: |
       var G$1 = class class_ extends Error {
@@ -198,26 +167,12 @@ source_matches:
       }
     bindings: [Pe$1]
   - match: |
-      function Te$2(r) {
-        return r;
-      }
-      STMT_LIST;
       function me$1(r) {
-        let e = Te$2({
-          dispose: pe$2(() => {
-            r();
-          }),
-        });
-        return e;
+        let e = Te$2(ARGS);
+        STMT_LIST;
       }
     bindings: [me$1]
-  - match: |
-      function Pe$1(r) {
-        if (AST_CONTAINS_BINDING(fe$2)) STMT;
-        else STMT;
-      }
-      STMT_LIST;
-      var te$1 = AST_CONTAINS_BINDING(Pe$1);
+  - match: "var te$1 = AST_CONTAINS_BINDING(Pe$1);"
     bindings: [te$1]
   - match: |
       var te$1 = AST_CONTAINS_BINDING(Pe$1);
@@ -307,21 +262,13 @@ source_matches:
         STMT_LIST;
       })(it$1 || EXPR);
     bindings: [it$1]
-  - match: |
-      var DECLARATORS = null,
-        ne$1 = AST_CONTAINS_BINDING(tt$1);
-      STMT_LIST;
-      var M$1 = AST_CONTAINS_BINDING(ne$1);
+  - match: "var M$1 = AST_CONTAINS_BINDING(ne$1);"
     bindings: [M$1]
   - match: |
       var M$1 = AST_CONTAINS_BINDING(ne$1);
       ((M$1.all = new Set()), (M$1._idPool = 0));
     claim_statement: true
-  - match: |
-      var M$1 = AST_CONTAINS_BINDING(ne$1);
-      STMT_LIST;
-      var be = M$1,
-        DECLARATORS = null;
+  - match: "var be = M$1;"
     bindings: [be]
   - match: |
       var be = M$1,

@@ -2,19 +2,12 @@ imports: []
 source_matches:
   - match: |
       function truncateTaskTitle(value, maxChars) {
-        return maxChars <= 0
-          ? ""
-          : value.length <= maxChars
-            ? value
-            : `${value.slice(0, maxChars).trimEnd()}…`;
+        return EXPR ? EXPR : EXPR ? value : `${EXPR.trimEnd()}…`;
       }
     bindings: [truncateTaskTitle]
   - match: |
       function stripOuterUserInputTag(value) {
-        return value
-          .replace(/^<user_input(?:\s[^>]*)?>/u, "")
-          .replace(/<\/user_input>$/u, "")
-          .trim();
+        return EXPR(/<\/user_input>$/u, ARGS).trim();
       }
     bindings: [stripOuterUserInputTag]
   - match: |
@@ -27,12 +20,10 @@ source_matches:
     bindings: [deriveTaskTitleFromPrompt]
   - match: |
       function resolveTaskTitle(title, prompt) {
-        const normalizedTitle = normalizeTaskTitleWhitespace(title ?? "");
+        const normalizedTitle = normalizeTaskTitleWhitespace(ARGS);
         if (normalizedTitle) {
-          const strippedTitle = stripOuterUserInputTag(normalizedTitle);
-          return strippedTitle
-            ? truncateTaskTitle(strippedTitle, DEFAULT_TASK_TITLE_MAX_CHARS)
-            : deriveTaskTitleFromPrompt(prompt);
+          STMT_LIST;
+          return strippedTitle ? truncateTaskTitle(strippedTitle, DEFAULT_TASK_TITLE_MAX_CHARS) : EXPR;
         }
         return deriveTaskTitleFromPrompt(prompt);
       }

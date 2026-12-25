@@ -3,13 +3,7 @@ imports:
   - { module: vendor/motion-dom/dist/es/value/types/maps/number }
   - { module: vendor/motion-dom/dist/es/value/types/utils/get-as-type }
 source_matches:
-  - match: |
-      const translateAlias = {
-        x: "translateX",
-        y: "translateY",
-        z: "translateZ",
-        transformPerspective: "perspective",
-      };
+  - match: 'const translateAlias = { x: "translateX", ANYTHING };'
     bindings: [translateAlias]
   - match: "const numTransforms = transformPropOrder.length;"
     bindings: [numTransforms]

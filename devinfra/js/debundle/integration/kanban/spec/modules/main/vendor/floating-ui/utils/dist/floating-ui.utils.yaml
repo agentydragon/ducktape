@@ -54,12 +54,8 @@ source_matches:
     bindings: [getAlignmentSides]
   - match: |
       function getExpandedPlacements(placement) {
-        const oppositePlacement = getOppositePlacement(placement);
-        return [
-          getOppositeAlignmentPlacement(placement),
-          oppositePlacement,
-          getOppositeAlignmentPlacement(oppositePlacement),
-        ];
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(getOppositeAlignmentPlacement);
       }
     bindings: [getExpandedPlacements]
   - match: |
@@ -87,14 +83,8 @@ source_matches:
     bindings: [getSideList]
   - match: |
       function getOppositeAxisPlacements(placement, flipAlignment, direction, rtl) {
-        const alignment = getAlignment(placement);
-        let list = getSideList(getSide(placement), direction === "start", rtl);
-        return (
-          alignment &&
-            ((list = list.map((o) => o + "-" + alignment)),
-            flipAlignment && (list = list.concat(list.map(getOppositeAlignmentPlacement)))),
-          list
-        );
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(getOppositeAlignmentPlacement);
       }
     bindings: [getOppositeAxisPlacements]
   - match: |

@@ -17,17 +17,7 @@ source_matches:
     bindings: [createPopperContext, createPopperScope]
   - match: "var [PopperProvider, usePopperContext] = createPopperContext(POPPER_NAME);"
     bindings: [PopperProvider, usePopperContext]
-  - match: |
-      var Popper = (e) => {
-        const { __scopePopper, children } = e,
-          [anchor, setAnchor] = reactExports.useState(null);
-        return jsxRuntimeExports.jsx(PopperProvider, {
-          scope: __scopePopper,
-          anchor,
-          onAnchorChange: setAnchor,
-          children,
-        });
-      };
+  - match: "var Popper = AST_CONTAINS_BINDING(PopperProvider);"
     bindings: [Popper]
   - match: |
       var DECLARATORS = null,

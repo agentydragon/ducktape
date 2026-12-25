@@ -12,10 +12,7 @@ source_matches:
     bindings: [getPathBasename$isBinaryFilePath]
   - match: |
       function isBinaryFilePath(filePath) {
-        const basename = getPathBasename$isBinaryFilePath(filePath),
-          dotIndex = basename.lastIndexOf(".");
-        return dotIndex < 0 || dotIndex === basename.length - 1
-          ? false
-          : binaryExtensionSet.has(basename.slice(dotIndex + 1).toLowerCase());
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(binaryExtensionSet);
       }
     bindings: [isBinaryFilePath]

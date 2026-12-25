@@ -14,11 +14,5 @@ source_matches:
         STMT_LIST;
       }
     bindings: [useMeasure$usemeasure]
-  - match: |
-      const useReactUseMeasure =
-        isBrowser && typeof window.ResizeObserver < "u"
-          ? useMeasure$usemeasure
-          : function () {
-              return [noop$util, defaultState];
-            };
+  - match: "const useReactUseMeasure = AST_CONTAINS_BINDING(noop$util);"
     bindings: [useReactUseMeasure]

@@ -8,10 +8,7 @@ source_matches:
     bindings: [customTypes]
   - match: |
       function getAnimatableNone$animatableNone(key, value) {
-        let defaultValueType = getDefaultValueType(key);
-        return (
-          customTypes.has(defaultValueType) || (defaultValueType = complex),
-          defaultValueType.getAnimatableNone ? defaultValueType.getAnimatableNone(value) : void 0
-        );
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(customTypes);
       }
     bindings: [getAnimatableNone$animatableNone]

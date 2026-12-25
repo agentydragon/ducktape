@@ -5,10 +5,7 @@ imports:
 source_matches:
   - match: |
       function animateSingleValue(value, keyframes, options) {
-        const motionValue$1 = isMotionValue(value) ? value : motionValue(value);
-        return (
-          motionValue$1.start(animateMotionValue("", motionValue$1, keyframes, options)),
-          motionValue$1.animation
-        );
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(animateMotionValue);
       }
     bindings: [animateSingleValue]

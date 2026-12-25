@@ -1,12 +1,6 @@
 imports: []
 source_matches:
-  - match: |
-      const CLINE_RECOMMENDED_MODEL_IDS = [
-        "anthropic/claude-sonnet-4.6",
-        "anthropic/claude-opus-4.7",
-        "openai/gpt-5.5",
-        "deepseek/deepseek-v4-pro",
-      ];
+  - match: 'const CLINE_RECOMMENDED_MODEL_IDS = [EXPR, EXPR, "openai/gpt-5.5", EXPR];'
     bindings: [CLINE_RECOMMENDED_MODEL_IDS]
   - match: 'const CLINE_MODEL_NAME_BY_ID = AST_CONTAINS_STRING("Claude Sonnet 4.6");'
     bindings: [CLINE_MODEL_NAME_BY_ID]
@@ -22,23 +16,13 @@ source_matches:
     bindings: [buildClineAgentModelPickerOptions, CLINE_PROVIDER_ID]
   - match: |
       function formatClineReasoningEffortLabel(value) {
-        var _a2;
-        return (
-          ((_a2 = CLINE_REASONING_EFFORT_OPTIONS.find((t) => t.value === (value ?? ""))) == null
-            ? void 0
-            : _a2.label) ?? "Default"
-        );
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(CLINE_REASONING_EFFORT_OPTIONS);
       }
     bindings: [formatClineReasoningEffortLabel]
   - match: |
-      function formatClineSelectedModelButtonText({
-        modelName,
-        reasoningEffort,
-        showReasoningEffort = false,
-      }) {
-        return !showReasoningEffort || !reasoningEffort
-          ? modelName
-          : `${modelName} (${formatClineReasoningEffortLabel(reasoningEffort)})`;
+      function formatClineSelectedModelButtonText(ANYTHING) {
+        return AST_CONTAINS_BINDING(formatClineReasoningEffortLabel);
       }
     bindings: [formatClineSelectedModelButtonText]
   - match: |

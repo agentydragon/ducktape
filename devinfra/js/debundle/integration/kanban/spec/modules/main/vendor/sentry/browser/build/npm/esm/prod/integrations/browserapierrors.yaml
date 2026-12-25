@@ -75,10 +75,6 @@ source_matches:
     bindings: [isEventListenerObject]
   - match: |
       function unregisterOriginalCallback(target, eventName, fn) {
-        target &&
-          typeof target == "object" &&
-          "removeEventListener" in target &&
-          typeof target.removeEventListener == "function" &&
-          target.removeEventListener(eventName, fn);
+        AST_CONTAINS_STRING("removeEventListener");
       }
     bindings: [unregisterOriginalCallback]

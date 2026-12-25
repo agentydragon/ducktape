@@ -86,155 +86,54 @@ source_matches:
   - match: |
       function tokenizeWwwPrefix(effects, ok, nok) {
         let size = 0;
-        return wwwPrefixInside;
+        STMT_LIST;
         function wwwPrefixInside(code) {
-          return (code === 87 || code === 119) && size < 3
-            ? (size++, effects.consume(code), wwwPrefixInside)
-            : code === 46 && size === 3
-              ? (effects.consume(code), wwwPrefixAfter)
-              : nok(code);
+          return EXPR && size < 3 ? EXPR : EXPR;
         }
-        function wwwPrefixAfter(code) {
-          return code === null ? nok(code) : ok(code);
-        }
+        STMT_LIST;
       }
     bindings: [tokenizeWwwPrefix]
   - match: |
       function tokenizeDomain(effects, ok, nok) {
-        let underscoreInLastSegment, underscoreInLastLastSegment, seen;
-        return domainInside;
+        STMT_LIST;
         function domainInside(code) {
-          return code === 46 || code === 95
-            ? effects.check(trail, domainAfter, domainAtPunctuation)(code)
-            : code === null ||
-                markdownLineEndingOrSpace(code) ||
-                unicodeWhitespace(code) ||
-                (code !== 45 && unicodePunctuation(code))
-              ? domainAfter(code)
-              : ((seen = true), effects.consume(code), domainInside);
+          return AST_CONTAINS_BINDING(trail);
         }
-        function domainAtPunctuation(code) {
-          return (
-            code === 95
-              ? (underscoreInLastSegment = true)
-              : ((underscoreInLastLastSegment = underscoreInLastSegment),
-                (underscoreInLastSegment = void 0)),
-            effects.consume(code),
-            domainInside
-          );
-        }
-        function domainAfter(code) {
-          return underscoreInLastLastSegment || underscoreInLastSegment || !seen ? nok(code) : ok(code);
-        }
+        STMT_LIST;
       }
     bindings: [tokenizeDomain]
   - match: |
       function tokenizePath(effects, ok) {
-        let sizeOpen = 0,
-          sizeClose = 0;
-        return pathInside;
+        STMT_LIST;
         function pathInside(code) {
-          return code === 40
-            ? (sizeOpen++, effects.consume(code), pathInside)
-            : code === 41 && sizeClose < sizeOpen
-              ? pathAtPunctuation(code)
-              : code === 33 ||
-                  code === 34 ||
-                  code === 38 ||
-                  code === 39 ||
-                  code === 41 ||
-                  code === 42 ||
-                  code === 44 ||
-                  code === 46 ||
-                  code === 58 ||
-                  code === 59 ||
-                  code === 60 ||
-                  code === 63 ||
-                  code === 93 ||
-                  code === 95 ||
-                  code === 126
-                ? effects.check(trail, ok, pathAtPunctuation)(code)
-                : code === null || markdownLineEndingOrSpace(code) || unicodeWhitespace(code)
-                  ? ok(code)
-                  : (effects.consume(code), pathInside);
+          return AST_CONTAINS_BINDING(trail);
         }
-        function pathAtPunctuation(code) {
-          return (code === 41 && sizeClose++, effects.consume(code), pathInside);
-        }
+        STMT_LIST;
       }
     bindings: [tokenizePath]
   - match: |
       function tokenizeTrail(effects, ok, nok) {
-        return trail;
+        STMT_LIST;
         function trail(code) {
-          return code === 33 ||
-            code === 34 ||
-            code === 39 ||
-            code === 41 ||
-            code === 42 ||
-            code === 44 ||
-            code === 46 ||
-            code === 58 ||
-            code === 59 ||
-            code === 63 ||
-            code === 95 ||
-            code === 126
-            ? (effects.consume(code), trail)
-            : code === 38
-              ? (effects.consume(code), trailCharacterReferenceStart)
-              : code === 93
-                ? (effects.consume(code), trailBracketAfter)
-                : code === 60 ||
-                    code === null ||
-                    markdownLineEndingOrSpace(code) ||
-                    unicodeWhitespace(code)
-                  ? ok(code)
-                  : nok(code);
+          return AST_CONTAINS_BINDING(unicodeWhitespace);
         }
-        function trailBracketAfter(code) {
-          return code === null ||
-            code === 40 ||
-            code === 91 ||
-            markdownLineEndingOrSpace(code) ||
-            unicodeWhitespace(code)
-            ? ok(code)
-            : trail(code);
-        }
-        function trailCharacterReferenceStart(code) {
-          return asciiAlpha(code) ? trailCharacterReferenceInside(code) : nok(code);
-        }
+        STMT_LIST;
         function trailCharacterReferenceInside(code) {
-          return code === 59
-            ? (effects.consume(code), trail)
-            : asciiAlpha(code)
-              ? (effects.consume(code), trailCharacterReferenceInside)
-              : nok(code);
+          return AST_CONTAINS_BINDING(asciiAlpha);
         }
       }
     bindings: [tokenizeTrail]
   - match: |
       function tokenizeEmailDomainDotTrail(effects, ok, nok) {
-        return start;
-        function start(code) {
-          return (effects.consume(code), after);
-        }
+        STMT_LIST;
         function after(code) {
-          return asciiAlphanumeric(code) ? nok(code) : ok(code);
+          return AST_CONTAINS_BINDING(asciiAlphanumeric);
         }
       }
     bindings: [tokenizeEmailDomainDotTrail]
   - match: |
       function previousWww(code) {
-        return (
-          code === null ||
-          code === 40 ||
-          code === 42 ||
-          code === 95 ||
-          code === 91 ||
-          code === 93 ||
-          code === 126 ||
-          markdownLineEndingOrSpace(code)
-        );
+        return AST_CONTAINS_BINDING(markdownLineEndingOrSpace);
       }
     bindings: [previousWww]
   - match: |

@@ -34,19 +34,10 @@ source_matches:
     bindings: [TRIGGER_NAME]
   - match: |
       var DialogTrigger = reactExports.forwardRef((props, forwardedRef) => {
-        const { __scopeDialog, ...triggerProps } = props,
+        const DECLARATORS = null,
           context = useDialogContext(TRIGGER_NAME, __scopeDialog),
-          composedTriggerRef = useComposedRefs(forwardedRef, context.triggerRef);
-        return jsxRuntimeExports.jsx(Primitive.button, {
-          type: "button",
-          "aria-haspopup": "dialog",
-          "aria-expanded": context.open,
-          "aria-controls": context.contentId,
-          "data-state": getState(context.open),
-          ...triggerProps,
-          ref: composedTriggerRef,
-          onClick: composeEventHandlers(props.onClick, context.onOpenToggle),
-        });
+          DECLARATORS_2 = null;
+        return jsxRuntimeExports.jsx(ARGS, { ANYTHING, "data-state": getState(ARGS), ANYTHING });
       });
     bindings: [DialogTrigger, getState]
   - match: |
@@ -137,59 +128,11 @@ source_matches:
         STMT_LIST;
       });
     bindings: [DialogContentModal]
-  - match: |
-      var DialogContentImpl = reactExports.forwardRef((props, forwardedRef) => {
-        const { __scopeDialog, trapFocus, onOpenAutoFocus, onCloseAutoFocus, ...contentProps } = props,
-          context = useDialogContext(CONTENT_NAME, __scopeDialog),
-          contentRef = reactExports.useRef(null),
-          composedRefs = useComposedRefs(forwardedRef, contentRef);
-        return (
-          useFocusGuards(),
-          jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, {
-            children: [
-              jsxRuntimeExports.jsx(FocusScope, {
-                asChild: true,
-                loop: true,
-                trapped: trapFocus,
-                onMountAutoFocus: onOpenAutoFocus,
-                onUnmountAutoFocus: onCloseAutoFocus,
-                children: jsxRuntimeExports.jsx(DismissableLayer, {
-                  role: "dialog",
-                  id: context.contentId,
-                  "aria-describedby": context.descriptionId,
-                  "aria-labelledby": context.titleId,
-                  "data-state": getState(context.open),
-                  ...contentProps,
-                  ref: composedRefs,
-                  onDismiss: () => context.onOpenChange(false),
-                }),
-              }),
-              jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, {
-                children: [
-                  jsxRuntimeExports.jsx(TitleWarning, { titleId: context.titleId }),
-                  jsxRuntimeExports.jsx(DescriptionWarning, {
-                    contentRef,
-                    descriptionId: context.descriptionId,
-                  }),
-                ],
-              }),
-            ],
-          })
-        );
-      });
+  - match: "var DialogContentImpl = AST_CONTAINS_BINDING(TitleWarning);"
     bindings: [DialogContentImpl]
   - match: 'var TITLE_NAME = "DialogTitle";'
     bindings: [TITLE_NAME]
-  - match: |
-      var DialogTitle = reactExports.forwardRef((props, forwardedRef) => {
-        const { __scopeDialog, ...titleProps } = props,
-          context = useDialogContext(TITLE_NAME, __scopeDialog);
-        return jsxRuntimeExports.jsx(Primitive.h2, {
-          id: context.titleId,
-          ...titleProps,
-          ref: forwardedRef,
-        });
-      });
+  - match: "var DialogTitle = AST_CONTAINS_BINDING(TITLE_NAME);"
     bindings: [DialogTitle]
   - match: |
       var DECLARATORS = null,
@@ -206,16 +149,7 @@ source_matches:
     claim_statement: true
   - match: 'var DESCRIPTION_NAME = "DialogDescription";'
     bindings: [DESCRIPTION_NAME]
-  - match: |
-      var DialogDescription = reactExports.forwardRef((props, forwardedRef) => {
-        const { __scopeDialog, ...descriptionProps } = props,
-          context = useDialogContext(DESCRIPTION_NAME, __scopeDialog);
-        return jsxRuntimeExports.jsx(Primitive.p, {
-          id: context.descriptionId,
-          ...descriptionProps,
-          ref: forwardedRef,
-        });
-      });
+  - match: "var DialogDescription = AST_CONTAINS_BINDING(DESCRIPTION_NAME);"
     bindings: [DialogDescription]
   - match: |
       var DECLARATORS = null,
@@ -232,17 +166,7 @@ source_matches:
     claim_statement: true
   - match: 'var CLOSE_NAME = "DialogClose";'
     bindings: [CLOSE_NAME]
-  - match: |
-      var DialogClose = reactExports.forwardRef((props, forwardedRef) => {
-        const { __scopeDialog, ...closeProps } = props,
-          context = useDialogContext(CLOSE_NAME, __scopeDialog);
-        return jsxRuntimeExports.jsx(Primitive.button, {
-          type: "button",
-          ...closeProps,
-          ref: forwardedRef,
-          onClick: composeEventHandlers(props.onClick, () => context.onOpenChange(false)),
-        });
-      });
+  - match: "var DialogClose = AST_CONTAINS_BINDING(CLOSE_NAME);"
     bindings: [DialogClose]
   - match: |
       var DECLARATORS = null,
@@ -274,21 +198,7 @@ source_matches:
     bindings: [TitleWarning]
   - match: 'var DESCRIPTION_WARNING_NAME = "DialogDescriptionWarning";'
     bindings: [DESCRIPTION_WARNING_NAME]
-  - match: |
-      var DescriptionWarning = ({ contentRef, descriptionId }) => {
-        const MESSAGE = `Warning: Missing \`Description\` or \`aria-describedby={undefined}\` for {${useWarningContext(DESCRIPTION_WARNING_NAME).contentName}}.`;
-        return (
-          reactExports.useEffect(() => {
-            var _a2;
-            const describedById =
-              (_a2 = contentRef.current) == null ? void 0 : _a2.getAttribute("aria-describedby");
-            descriptionId &&
-              describedById &&
-              (document.getElementById(descriptionId) || console.warn(MESSAGE));
-          }, [MESSAGE, contentRef, descriptionId]),
-          null
-        );
-      };
+  - match: "var DescriptionWarning = AST_CONTAINS_BINDING(DESCRIPTION_WARNING_NAME);"
     bindings: [DescriptionWarning]
   - match: "var Root = Dialog$reactDialog;"
     bindings: [Root]

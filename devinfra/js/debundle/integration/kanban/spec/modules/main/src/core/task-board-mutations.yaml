@@ -14,15 +14,10 @@ source_matches:
     bindings: [cloneTaskImages]
   - match: |
       function cloneTaskClineSettings(settings) {
-        var _a2, _b;
+        var DECLARATORS = null;
         if (settings == null) return;
-        const providerId = (_a2 = settings.providerId) == null ? void 0 : _a2.trim(),
-          modelId = (_b = settings.modelId) == null ? void 0 : _b.trim();
-        return {
-          ...(providerId ? { providerId } : {}),
-          ...(modelId ? { modelId } : {}),
-          ...(settings.reasoningEffort ? { reasoningEffort: settings.reasoningEffort } : {}),
-        };
+        const providerId = EXPR, modelId = EXPR;
+        STMT_LIST;
       }
     bindings: [cloneTaskClineSettings]
   - match: |
@@ -82,10 +77,9 @@ source_matches:
     bindings: [addTaskToColumn, collectExistingTaskIds]
   - match: |
       function getTaskColumnId(board, taskId) {
-        const normalizedTaskId = taskId.trim();
-        if (!normalizedTaskId) return null;
+        STMT_LIST;
         const found = findTaskLocation(board, normalizedTaskId);
-        return found ? found.columnId : null;
+        STMT_LIST;
       }
     bindings: [getTaskColumnId]
   - match: |
@@ -108,9 +102,7 @@ source_matches:
     bindings: [removeTaskDependency]
   - match: |
       function trashTaskAndGetReadyLinkedTaskIds(board, taskId, now = Date.now()) {
-        const fromColumnId = getTaskColumnId(board, taskId),
-          readyTaskIds = getLinkedBacklogTaskIdsReadyAfterTaskTrashed(board, taskId, fromColumnId),
-          movedToTrash = moveTaskToColumn(board, taskId, "trash", now);
+        STMT_LIST;
         return { ...movedToTrash, readyTaskIds: movedToTrash.moved ? readyTaskIds : [] };
       }
     bindings: [trashTaskAndGetReadyLinkedTaskIds]

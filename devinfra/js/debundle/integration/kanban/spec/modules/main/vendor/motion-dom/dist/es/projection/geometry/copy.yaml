@@ -12,9 +12,6 @@ source_matches:
     bindings: [copyBoxInto]
   - match: |
       function copyAxisDeltaInto(delta, originDelta) {
-        ((delta.translate = originDelta.translate),
-          (delta.scale = originDelta.scale),
-          (delta.originPoint = originDelta.originPoint),
-          (delta.origin = originDelta.origin));
+        (SEQ_EXPRS, (delta.originPoint = EXPR), SEQ_EXPRS);
       }
     bindings: [copyAxisDeltaInto]

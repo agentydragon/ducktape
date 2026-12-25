@@ -97,13 +97,8 @@ source_matches:
     bindings: [ICON_NAME]
   - match: |
       var SelectIcon = reactExports.forwardRef((props, forwardedRef) => {
-        const { __scopeSelect, children, ...iconProps } = props;
-        return jsxRuntimeExports.jsx(Primitive.span, {
-          "aria-hidden": true,
-          ...iconProps,
-          ref: forwardedRef,
-          children: children || "▼",
-        });
+        const { __scopeSelect, ANYTHING } = props;
+        return jsxRuntimeExports.jsx(Primitive.span, ARGS);
       });
     bindings: [SelectIcon]
   - match: |
@@ -130,32 +125,7 @@ source_matches:
     claim_statement: true
   - match: 'var CONTENT_NAME$reactSelect = "SelectContent";'
     bindings: [CONTENT_NAME$reactSelect]
-  - match: |
-      var SelectContent = reactExports.forwardRef((props, forwardedRef) => {
-        const context = useSelectContext(CONTENT_NAME$reactSelect, props.__scopeSelect),
-          [fragment, setFragment] = reactExports.useState();
-        if (
-          (useLayoutEffect2(() => {
-            setFragment(new DocumentFragment());
-          }, []),
-          !context.open)
-        ) {
-          const frag = fragment;
-          return frag
-            ? reactDomExports.createPortal(
-                jsxRuntimeExports.jsx(SelectContentProvider, {
-                  scope: props.__scopeSelect,
-                  children: jsxRuntimeExports.jsx(Collection$reactSelect.Slot, {
-                    scope: props.__scopeSelect,
-                    children: jsxRuntimeExports.jsx("div", { children: props.children }),
-                  }),
-                }),
-                frag,
-              )
-            : null;
-        }
-        return jsxRuntimeExports.jsx(SelectContentImpl, { ...props, ref: forwardedRef });
-      });
+  - match: "var SelectContent = AST_CONTAINS_BINDING(SelectContentImpl);"
     bindings: [SelectContent]
   - match: "AST_CONTAINS_BINDING(SelectContent);"
     claim_statement: true
@@ -187,29 +157,9 @@ source_matches:
     bindings: [POPPER_POSITION_NAME]
   - match: |
       var SelectPopperPosition = reactExports.forwardRef((props, forwardedRef) => {
-        const {
-            __scopeSelect,
-            align = "start",
-            collisionPadding = CONTENT_MARGIN,
-            ...popperProps
-          } = props,
-          popperScope = usePopperScope$reactSelect(__scopeSelect);
-        return jsxRuntimeExports.jsx(Content$reactPopper, {
-          ...popperScope,
-          ...popperProps,
-          ref: forwardedRef,
-          align,
-          collisionPadding,
-          style: {
-            boxSizing: "border-box",
-            ...popperProps.style,
-            "--radix-select-content-transform-origin": "var(--radix-popper-transform-origin)",
-            "--radix-select-content-available-width": "var(--radix-popper-available-width)",
-            "--radix-select-content-available-height": "var(--radix-popper-available-height)",
-            "--radix-select-trigger-width": "var(--radix-popper-anchor-width)",
-            "--radix-select-trigger-height": "var(--radix-popper-anchor-height)",
-          },
-        });
+        const { ANYTHING, collisionPadding = CONTENT_MARGIN, ANYTHING } = props,
+          DECLARATORS = null;
+        return jsxRuntimeExports.jsx(Content$reactPopper, ARGS);
       });
     bindings: [SelectPopperPosition, CONTENT_MARGIN]
   - match: |
@@ -262,21 +212,7 @@ source_matches:
       var [SelectGroupContextProvider, useSelectGroupContext] =
         createSelectContext(GROUP_NAME$reactSelect);
     bindings: [SelectGroupContextProvider, useSelectGroupContext]
-  - match: |
-      var SelectGroup = reactExports.forwardRef((props, forwardedRef) => {
-        const { __scopeSelect, ...groupProps } = props,
-          groupId = useId();
-        return jsxRuntimeExports.jsx(SelectGroupContextProvider, {
-          scope: __scopeSelect,
-          id: groupId,
-          children: jsxRuntimeExports.jsx(Primitive.div, {
-            role: "group",
-            "aria-labelledby": groupId,
-            ...groupProps,
-            ref: forwardedRef,
-          }),
-        });
-      });
+  - match: "var SelectGroup = AST_CONTAINS_BINDING(SelectGroupContextProvider);"
     bindings: [SelectGroup]
   - match: |
       var DECLARATORS = null,
@@ -298,16 +234,7 @@ source_matches:
     claim_statement: true
   - match: 'var LABEL_NAME$reactSelect = "SelectLabel";'
     bindings: [LABEL_NAME$reactSelect]
-  - match: |
-      var SelectLabel = reactExports.forwardRef((props, forwardedRef) => {
-        const { __scopeSelect, ...labelProps } = props,
-          groupContext = useSelectGroupContext(LABEL_NAME$reactSelect, __scopeSelect);
-        return jsxRuntimeExports.jsx(Primitive.div, {
-          id: groupContext.id,
-          ...labelProps,
-          ref: forwardedRef,
-        });
-      });
+  - match: "var SelectLabel = AST_CONTAINS_BINDING(useSelectGroupContext);"
     bindings: [SelectLabel]
   - match: |
       var DECLARATORS = null,
@@ -344,17 +271,7 @@ source_matches:
     claim_statement: true
   - match: 'var ITEM_INDICATOR_NAME$reactSelect = "SelectItemIndicator";'
     bindings: [ITEM_INDICATOR_NAME$reactSelect]
-  - match: |
-      var SelectItemIndicator = reactExports.forwardRef((props, forwardedRef) => {
-        const { __scopeSelect, ...itemIndicatorProps } = props;
-        return useSelectItemContext(ITEM_INDICATOR_NAME$reactSelect, __scopeSelect).isSelected
-          ? jsxRuntimeExports.jsx(Primitive.span, {
-              "aria-hidden": true,
-              ...itemIndicatorProps,
-              ref: forwardedRef,
-            })
-          : null;
-      });
+  - match: "var SelectItemIndicator = AST_CONTAINS_BINDING(ITEM_INDICATOR_NAME$reactSelect);"
     bindings: [SelectItemIndicator]
   - match: |
       var DECLARATORS = null,
@@ -372,82 +289,13 @@ source_matches:
     claim_statement: true
   - match: 'var SCROLL_UP_BUTTON_NAME = "SelectScrollUpButton";'
     bindings: [SCROLL_UP_BUTTON_NAME]
-  - match: |
-      var SelectScrollUpButton = reactExports.forwardRef((props, forwardedRef) => {
-        const contentContext = useSelectContentContext(SCROLL_UP_BUTTON_NAME, props.__scopeSelect),
-          viewportContext = useSelectViewportContext(SCROLL_UP_BUTTON_NAME, props.__scopeSelect),
-          [canScrollUp, setCanScrollUp] = reactExports.useState(false),
-          composedRefs = useComposedRefs(forwardedRef, viewportContext.onScrollButtonChange);
-        return (
-          useLayoutEffect2(() => {
-            if (contentContext.viewport && contentContext.isPositioned) {
-              let handleScroll2 = function () {
-                const canScrollUp2 = viewport.scrollTop > 0;
-                setCanScrollUp(canScrollUp2);
-              };
-              const viewport = contentContext.viewport;
-              return (
-                handleScroll2(),
-                viewport.addEventListener("scroll", handleScroll2),
-                () => viewport.removeEventListener("scroll", handleScroll2)
-              );
-            }
-          }, [contentContext.viewport, contentContext.isPositioned]),
-          canScrollUp
-            ? jsxRuntimeExports.jsx(SelectScrollButtonImpl, {
-                ...props,
-                ref: composedRefs,
-                onAutoScroll: () => {
-                  const { viewport, selectedItem } = contentContext;
-                  viewport &&
-                    selectedItem &&
-                    (viewport.scrollTop = viewport.scrollTop - selectedItem.offsetHeight);
-                },
-              })
-            : null
-        );
-      });
+  - match: "var SelectScrollUpButton = AST_CONTAINS_BINDING(SCROLL_UP_BUTTON_NAME);"
     bindings: [SelectScrollUpButton]
   - match: "AST_CONTAINS_BINDING(SelectScrollUpButton);"
     claim_statement: true
   - match: 'var SCROLL_DOWN_BUTTON_NAME = "SelectScrollDownButton";'
     bindings: [SCROLL_DOWN_BUTTON_NAME]
-  - match: |
-      var SelectScrollDownButton = reactExports.forwardRef((props, forwardedRef) => {
-        const contentContext = useSelectContentContext(SCROLL_DOWN_BUTTON_NAME, props.__scopeSelect),
-          viewportContext = useSelectViewportContext(SCROLL_DOWN_BUTTON_NAME, props.__scopeSelect),
-          [canScrollDown, setCanScrollDown] = reactExports.useState(false),
-          composedRefs = useComposedRefs(forwardedRef, viewportContext.onScrollButtonChange);
-        return (
-          useLayoutEffect2(() => {
-            if (contentContext.viewport && contentContext.isPositioned) {
-              let handleScroll2 = function () {
-                const maxScroll = viewport.scrollHeight - viewport.clientHeight,
-                  canScrollDown2 = Math.ceil(viewport.scrollTop) < maxScroll;
-                setCanScrollDown(canScrollDown2);
-              };
-              const viewport = contentContext.viewport;
-              return (
-                handleScroll2(),
-                viewport.addEventListener("scroll", handleScroll2),
-                () => viewport.removeEventListener("scroll", handleScroll2)
-              );
-            }
-          }, [contentContext.viewport, contentContext.isPositioned]),
-          canScrollDown
-            ? jsxRuntimeExports.jsx(SelectScrollButtonImpl, {
-                ...props,
-                ref: composedRefs,
-                onAutoScroll: () => {
-                  const { viewport, selectedItem } = contentContext;
-                  viewport &&
-                    selectedItem &&
-                    (viewport.scrollTop = viewport.scrollTop + selectedItem.offsetHeight);
-                },
-              })
-            : null
-        );
-      });
+  - match: "var SelectScrollDownButton = AST_CONTAINS_BINDING(SCROLL_DOWN_BUTTON_NAME);"
     bindings: [SelectScrollDownButton]
   - match: "AST_CONTAINS_BINDING(SelectScrollDownButton);"
     claim_statement: true
@@ -457,12 +305,8 @@ source_matches:
     bindings: [SEPARATOR_NAME$reactSelect]
   - match: |
       var SelectSeparator = reactExports.forwardRef((props, forwardedRef) => {
-        const { __scopeSelect, ...separatorProps } = props;
-        return jsxRuntimeExports.jsx(Primitive.div, {
-          "aria-hidden": true,
-          ...separatorProps,
-          ref: forwardedRef,
-        });
+        STMT_LIST;
+        return jsxRuntimeExports.jsx(Primitive.div, { "aria-hidden": EXPR, ANYTHING });
       });
     bindings: [SelectSeparator]
   - match: |
@@ -479,16 +323,7 @@ source_matches:
     claim_statement: true
   - match: 'var ARROW_NAME$reactSelect = "SelectArrow";'
     bindings: [ARROW_NAME$reactSelect]
-  - match: |
-      var SelectArrow = reactExports.forwardRef((props, forwardedRef) => {
-        const { __scopeSelect, ...arrowProps } = props,
-          popperScope = usePopperScope$reactSelect(__scopeSelect),
-          context = useSelectContext(ARROW_NAME$reactSelect, __scopeSelect),
-          contentContext = useSelectContentContext(ARROW_NAME$reactSelect, __scopeSelect);
-        return context.open && contentContext.position === "popper"
-          ? jsxRuntimeExports.jsx(Arrow$reactPopper, { ...popperScope, ...arrowProps, ref: forwardedRef })
-          : null;
-      });
+  - match: "var SelectArrow = AST_CONTAINS_BINDING(ARROW_NAME$reactSelect);"
     bindings: [SelectArrow]
   - match: "AST_CONTAINS_BINDING(SelectArrow);"
     claim_statement: true

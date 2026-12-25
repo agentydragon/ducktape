@@ -8,30 +8,9 @@ imports:
   - { module: vendor/motion-utils/dist/es/easing/ease }
   - { module: vendor/motion-utils/dist/es/easing/utils/is-bezier-definition }
 source_matches:
-  - match: |
-      const easingLookup = {
-        linear: noop$noop,
-        easeIn,
-        easeInOut,
-        easeOut,
-        circIn,
-        circInOut,
-        circOut,
-        backIn,
-        backInOut,
-        backOut,
-        anticipate,
-      };
+  - match: "const easingLookup = AST_CONTAINS_BINDING(easeIn);"
     bindings: [easingLookup]
   - match: 'const isValidEasing = (e) => typeof e == "string";'
     bindings: [isValidEasing]
-  - match: |
-      const easingDefinitionToFunction = (e) => {
-        if (isBezierDefinition(e)) {
-          invariant(e.length === 4);
-          const [x1, y1, x2, y2] = e;
-          return cubicBezier(x1, y1, x2, y2);
-        } else if (isValidEasing(e)) return easingLookup[e];
-        return e;
-      };
+  - match: "const easingDefinitionToFunction = AST_CONTAINS_BINDING(isValidEasing);"
     bindings: [easingDefinitionToFunction]

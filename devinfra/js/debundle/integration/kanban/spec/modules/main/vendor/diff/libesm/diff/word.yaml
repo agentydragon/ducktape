@@ -8,11 +8,7 @@ source_matches:
   - match: |
       class WordsWithSpaceDiff extends Diff {
         tokenize(value) {
-          const regex = new RegExp(
-            `(\\r?\\n)|[${extendedWordChars}]+|[^\\S\\n\\r]+|[^${extendedWordChars}]`,
-            "ug",
-          );
-          return value.match(regex) || [];
+          STMT_LIST;
         }
       }
     bindings: [WordsWithSpaceDiff]

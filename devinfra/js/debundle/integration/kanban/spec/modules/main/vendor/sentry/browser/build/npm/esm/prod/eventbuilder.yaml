@@ -118,10 +118,6 @@ source_matches:
     bindings: [getObjectClassName]
   - match: |
       function getErrorPropertyFromObject(obj) {
-        for (const prop in obj)
-          if (Object.prototype.hasOwnProperty.call(obj, prop)) {
-            const value = obj[prop];
-            if (value instanceof Error) return value;
-          }
+        for (const prop in obj) if (Object.prototype.hasOwnProperty.call(obj, prop)) STMT;
       }
     bindings: [getErrorPropertyFromObject]

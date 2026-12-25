@@ -14,35 +14,17 @@ source_matches:
     bindings: [buildClineDescriptor]
   - match: |
       function buildTerminalDescriptor(config) {
-        return JSON.stringify({
-          agentId: config.selectedAgentId,
-          command: config.effectiveCommand ?? "",
-        });
+        return JSON.stringify(ARGS);
       }
     bindings: [buildTerminalDescriptor]
   - match: |
       function resolveHomeAgentBaseRef(workspaceGit) {
-        return (
-          (workspaceGit == null ? void 0 : workspaceGit.currentBranch) ??
-          (workspaceGit == null ? void 0 : workspaceGit.defaultBranch) ??
-          "HEAD"
-        );
+        return EXPR ?? "HEAD";
       }
     bindings: [resolveHomeAgentBaseRef]
   - match: |
       function pruneWorkspaceHomeAgentSessions(setSessionSummaries, workspaceId, keepTaskId) {
-        setSessionSummaries((r) => {
-          let didChange = false;
-          const nextSessions = {};
-          for (const [taskId, summary] of Object.entries(r)) {
-            if (isHomeAgentSessionIdForWorkspace(taskId, workspaceId) && taskId !== keepTaskId) {
-              didChange = true;
-              continue;
-            }
-            nextSessions[taskId] = summary;
-          }
-          return didChange ? nextSessions : r;
-        });
+        AST_CONTAINS_BINDING(isHomeAgentSessionIdForWorkspace);
       }
     bindings: [pruneWorkspaceHomeAgentSessions]
   - match: |
@@ -54,9 +36,7 @@ source_matches:
       async function stopHomeAgentSession(session) {
         if (session)
           try {
-            await getRuntimeTrpcClient(session.workspaceId).runtime.stopTaskSession.mutate({
-              taskId: session.taskId,
-            });
+            AST_CONTAINS_BINDING(getRuntimeTrpcClient);
           } catch {}
       }
     bindings: [stopHomeAgentSession]

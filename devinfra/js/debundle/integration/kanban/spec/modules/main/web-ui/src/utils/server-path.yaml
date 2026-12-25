@@ -9,10 +9,8 @@ source_matches:
     bindings: [toServerAbsolute, normalizeServerPath]
   - match: |
       function toUiRelative(rootPath, absolutePath) {
-        const normalizedRoot = normalizeServerPath(rootPath).replace(/\/+$/, ""),
+        const DECLARATORS = null,
           normalizedAbsolute = normalizeServerPath(absolutePath);
-        return normalizedAbsolute === normalizedRoot
-          ? ""
-          : normalizedAbsolute.slice(normalizedRoot.length).replace(/^\/+/, "");
+        STMT_LIST;
       }
     bindings: [toUiRelative]

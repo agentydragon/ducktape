@@ -32,13 +32,8 @@ source_matches:
     bindings: [normalizeDisplayToolName]
   - match: |
       function summarizeStringInput(input) {
-        const firstLine = input
-          .split(
-            `
-      `,
-          )
-          .find((n) => n.trim().length > 0);
-        return firstLine ? firstLine.trim().slice(0, 120) : null;
+        const firstLine = input.split(ARGS).find(ARGS);
+        return firstLine ? EXPR.slice(ARGS) : EXPR;
       }
     bindings: [summarizeStringInput]
   - match: |
@@ -106,9 +101,7 @@ source_matches:
   - match: |
       function formatClineToolCallLabel(toolName, inputSummary) {
         const normalizedToolName = normalizeDisplayToolName(toolName),
-          normalizedInputSummary = typeof inputSummary == "string" ? inputSummary.trim() : "";
-        return normalizedInputSummary
-          ? `${normalizedToolName}(${normalizedInputSummary})`
-          : normalizedToolName;
+          normalizedInputSummary = AST_CONTAINS_STRING("string");
+        STMT_LIST;
       }
     bindings: [formatClineToolCallLabel]

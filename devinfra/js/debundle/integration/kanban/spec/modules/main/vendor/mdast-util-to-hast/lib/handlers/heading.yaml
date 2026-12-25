@@ -2,12 +2,7 @@ imports: []
 source_matches:
   - match: |
       function heading(state, node) {
-        const result = {
-          type: "element",
-          tagName: "h" + node.depth,
-          properties: {},
-          children: state.all(node),
-        };
-        return (state.patch(node, result), state.applyData(node, result));
+        const result = { ANYTHING, tagName: EXPR + node.depth, ANYTHING };
+        STMT_LIST;
       }
     bindings: [heading]

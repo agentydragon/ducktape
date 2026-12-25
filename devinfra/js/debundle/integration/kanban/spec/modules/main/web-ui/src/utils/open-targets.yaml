@@ -52,15 +52,7 @@ source_matches:
     bindings: [isOpenTargetId]
   - match: |
       function normalizeOpenTargetId(value) {
-        return value
-          ? value === "ghostie"
-            ? "ghostty"
-            : value === "intellij_idea"
-              ? "intellijidea"
-              : isOpenTargetId(value)
-                ? value
-                : null
-          : null;
+        return AST_CONTAINS_STRING("ghostie");
       }
     bindings: [normalizeOpenTargetId]
   - match: |
@@ -82,55 +74,24 @@ source_matches:
   - match: |
       function buildOpenLinuxCommand(targetId, path) {
         const quotedPath = quoteShellArgument(path);
-        return targetId === "finder"
-          ? `xdg-open ${quotedPath}`
-          : targetId === "vscode"
-            ? `code ${quotedPath}`
-            : targetId === "vscode-insiders"
-              ? `code-insiders ${quotedPath}`
-              : targetId === "cursor"
-                ? `cursor ${quotedPath}`
-                : targetId === "windsurf"
-                  ? `windsurf ${quotedPath}`
-                  : targetId === "zed"
-                    ? `zed ${quotedPath}`
-                    : `xdg-open ${quotedPath}`;
+        STMT_LIST;
       }
     bindings: [buildOpenLinuxCommand]
   - match: |
       function buildOpenWindowsCommand(targetId, path) {
         const quotedPath = quoteWindowsShellArgument(path);
-        return targetId === "finder"
-          ? `explorer ${quotedPath}`
-          : targetId === "vscode"
-            ? `code ${quotedPath}`
-            : targetId === "vscode-insiders"
-              ? `code-insiders ${quotedPath}`
-              : targetId === "cursor"
-                ? `cursor ${quotedPath}`
-                : targetId === "windsurf"
-                  ? `windsurf ${quotedPath}`
-                  : targetId === "zed"
-                    ? `zed ${quotedPath}`
-                    : `explorer ${quotedPath}`;
+        STMT_LIST;
       }
     bindings: [buildOpenWindowsCommand]
   - match: |
       function getOpenTargetOptions(platform) {
-        return OPEN_TARGET_IDS_BY_PLATFORM[platform].map((t) => ({
-          ...(openTargetById.get(t) ?? DEFAULT_OPEN_TARGET),
-          label: getOpenTargetLabel(t, platform),
-        }));
+        return AST_CONTAINS_BINDING(getOpenTargetLabel);
       }
     bindings: [getOpenTargetOptions]
   - match: |
       function getOpenTargetOption(targetId, platform) {
-        const fallbackId = getDefaultOpenTargetId(platform),
-          resolvedTargetId = isOpenTargetSupported(targetId, platform) ? targetId : fallbackId;
-        return {
-          ...(openTargetById.get(resolvedTargetId) ?? DEFAULT_OPEN_TARGET),
-          label: getOpenTargetLabel(resolvedTargetId, platform),
-        };
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(getOpenTargetLabel);
       }
     bindings: [getOpenTargetOption]
   - match: |

@@ -40,20 +40,13 @@ source_matches:
   - match: |
       function startResizeObservers(element, constraintsElement, onResize) {
         const stopElement = resize(element, skipFirstCall(onResize)),
-          stopContainer = resize(constraintsElement, skipFirstCall(onResize));
-        return () => {
-          (stopElement(), stopContainer());
-        };
+          DECLARATORS = null;
+        STMT_LIST;
       }
     bindings: [startResizeObservers, skipFirstCall]
   - match: |
-      function getCurrentDirection(offset, lockThreshold = 10) {
-        let direction = null;
-        return (
-          Math.abs(offset.y) > lockThreshold
-            ? (direction = "y")
-            : Math.abs(offset.x) > lockThreshold && (direction = "x"),
-          direction
-        );
+      function getCurrentDirection(offset, ANYTHING) {
+        STMT_LIST;
+        return (Math.abs(ARGS) > lockThreshold ? EXPR : EXPR, SEQ_EXPRS);
       }
     bindings: [getCurrentDirection]

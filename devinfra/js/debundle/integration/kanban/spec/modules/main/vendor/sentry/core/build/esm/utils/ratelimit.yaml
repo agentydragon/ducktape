@@ -3,10 +3,8 @@ imports:
 source_matches:
   - match: |
       function parseRetryAfterHeader(header, now = safeDateNow()) {
-        const headerDelay = parseInt(`${header}`, 10);
-        if (!isNaN(headerDelay)) return headerDelay * 1e3;
-        const headerDate = Date.parse(`${header}`);
-        return isNaN(headerDate) ? DEFAULT_RETRY_AFTER : headerDate - now;
+        STMT_LIST;
+        return EXPR ? DEFAULT_RETRY_AFTER : EXPR;
       }
     bindings: [parseRetryAfterHeader, DEFAULT_RETRY_AFTER]
   - match: |

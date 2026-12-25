@@ -117,16 +117,7 @@ source_matches:
     claim_statement: true
   - match: 'var CHECKBOX_ITEM_NAME$reactDropdownMenu = "DropdownMenuCheckboxItem";'
     bindings: [CHECKBOX_ITEM_NAME$reactDropdownMenu]
-  - match: |
-      var DropdownMenuCheckboxItem = reactExports.forwardRef((props, forwardedRef) => {
-        const { __scopeDropdownMenu, ...checkboxItemProps } = props,
-          menuScope = useMenuScope(__scopeDropdownMenu);
-        return jsxRuntimeExports.jsx(CheckboxItem, {
-          ...menuScope,
-          ...checkboxItemProps,
-          ref: forwardedRef,
-        });
-      });
+  - match: "var DropdownMenuCheckboxItem = AST_CONTAINS_BINDING(CheckboxItem);"
     bindings: [DropdownMenuCheckboxItem]
   - match: |
       var DECLARATORS = null,
@@ -183,16 +174,7 @@ source_matches:
     claim_statement: true
   - match: 'var INDICATOR_NAME = "DropdownMenuItemIndicator";'
     bindings: [INDICATOR_NAME]
-  - match: |
-      var DropdownMenuItemIndicator = reactExports.forwardRef((props, forwardedRef) => {
-        const { __scopeDropdownMenu, ...itemIndicatorProps } = props,
-          menuScope = useMenuScope(__scopeDropdownMenu);
-        return jsxRuntimeExports.jsx(ItemIndicator, {
-          ...menuScope,
-          ...itemIndicatorProps,
-          ref: forwardedRef,
-        });
-      });
+  - match: "var DropdownMenuItemIndicator = AST_CONTAINS_BINDING(ItemIndicator);"
     bindings: [DropdownMenuItemIndicator]
   - match: |
       var DECLARATORS = null,
@@ -267,24 +249,7 @@ source_matches:
     claim_statement: true
   - match: 'var SUB_CONTENT_NAME$reactDropdownMenu = "DropdownMenuSubContent";'
     bindings: [SUB_CONTENT_NAME$reactDropdownMenu]
-  - match: |
-      var DropdownMenuSubContent = reactExports.forwardRef((props, forwardedRef) => {
-        const { __scopeDropdownMenu, ...subContentProps } = props,
-          menuScope = useMenuScope(__scopeDropdownMenu);
-        return jsxRuntimeExports.jsx(SubContent, {
-          ...menuScope,
-          ...subContentProps,
-          ref: forwardedRef,
-          style: {
-            ...props.style,
-            "--radix-dropdown-menu-content-transform-origin": "var(--radix-popper-transform-origin)",
-            "--radix-dropdown-menu-content-available-width": "var(--radix-popper-available-width)",
-            "--radix-dropdown-menu-content-available-height": "var(--radix-popper-available-height)",
-            "--radix-dropdown-menu-trigger-width": "var(--radix-popper-anchor-width)",
-            "--radix-dropdown-menu-trigger-height": "var(--radix-popper-anchor-height)",
-          },
-        });
-      });
+  - match: "var DropdownMenuSubContent = AST_CONTAINS_BINDING(SubContent);"
     bindings: [DropdownMenuSubContent]
   - match: |
       var DECLARATORS = null,

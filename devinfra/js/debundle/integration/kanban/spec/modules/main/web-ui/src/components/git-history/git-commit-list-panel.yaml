@@ -88,22 +88,12 @@ source_matches:
     bindings: [getRefDisplayOrder]
   - match: |
       function getRefBadgeBackground(ref, isSelected) {
-        return isSelected
-          ? REF_BADGE_BACKGROUND_SELECTED
-          : ref.isHead
-            ? REF_BADGE_BACKGROUND_HEAD
-            : ref.type === "remote"
-              ? REF_BADGE_BACKGROUND_REMOTE
-              : REF_BADGE_BACKGROUND_DEFAULT;
+        return isSelected ? REF_BADGE_BACKGROUND_SELECTED : EXPR ? REF_BADGE_BACKGROUND_HEAD : EXPR;
       }
     bindings: [getRefBadgeBackground, REF_BADGE_BACKGROUND_HEAD]
   - match: |
       function getRefBadgeColor(ref, isSelected) {
-        return isSelected
-          ? "var(--color-text-primary)"
-          : ref.isHead
-            ? "var(--color-status-blue)"
-            : "var(--color-text-secondary)";
+        return AST_CONTAINS_STRING("var(--color-text-secondary)");
       }
     bindings: [getRefBadgeColor]
   - match: |

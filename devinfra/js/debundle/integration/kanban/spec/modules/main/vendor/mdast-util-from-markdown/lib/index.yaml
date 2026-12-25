@@ -11,16 +11,7 @@ imports:
 source_matches:
   - match: |
       function fromMarkdown(value, encoding, options) {
-        return (
-          typeof encoding != "string" && ((options = encoding), (encoding = void 0)),
-          compiler(options)(
-            postprocess(
-              parse$parse(options)
-                .document()
-                .write(preprocess()(value, encoding, true)),
-            ),
-          )
-        );
+        return AST_CONTAINS_BINDING(compiler);
       }
     bindings: [fromMarkdown]
   - match: |
@@ -36,10 +27,10 @@ source_matches:
     bindings: [point$mdastUtilFromMarkdown]
   - match: |
       function configure(combined, extensions) {
-        let index = -1;
-        for (; ++index < extensions.length;) {
-          const value = extensions[index];
-          Array.isArray(value) ? configure(combined, value) : extension(combined, value);
+        STMT_LIST;
+        for (; EXPR;) {
+          STMT_LIST;
+          EXPR ? configure(ARGS) : extension(ARGS);
         }
       }
     bindings: [configure]

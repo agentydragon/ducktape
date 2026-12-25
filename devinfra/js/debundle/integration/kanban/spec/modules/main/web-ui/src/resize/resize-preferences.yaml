@@ -11,20 +11,12 @@ source_matches:
     bindings: [getResizePreferenceDefaultValue]
   - match: |
       function loadResizePreference(preference) {
-        return readPersistedResizeNumber({
-          key: preference.key,
-          fallback: getResizePreferenceDefaultValue(preference),
-          normalize: preference.normalize,
-        });
+        return readPersistedResizeNumber(ARGS);
       }
     bindings: [loadResizePreference]
   - match: |
       function persistResizePreference(preference, value) {
-        return writePersistedResizeNumber({
-          key: preference.key,
-          value,
-          normalize: preference.normalize,
-        });
+        return writePersistedResizeNumber(ARGS);
       }
     bindings: [persistResizePreference]
   - match: |

@@ -38,11 +38,11 @@ source_matches:
     bindings: [DESCRIPTION_EXPANDED_SUFFIX]
   - match: |
       function reconstructTaskWorktreeDisplayPath(taskId, workspacePath) {
-        if (!workspacePath) return null;
+        STMT_LIST;
         try {
-          return buildTaskWorktreeDisplayPath(taskId, workspacePath);
+          return buildTaskWorktreeDisplayPath(ARGS);
         } catch {
-          return null;
+          STMT_LIST;
         }
       }
     bindings: [reconstructTaskWorktreeDisplayPath]

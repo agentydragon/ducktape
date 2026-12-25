@@ -2,13 +2,7 @@ imports:
   - { module: vendor/motion-dom/dist/es/utils/resolve-elements }
   - { module: vendor/motion-dom/dist/es/utils/is-svg-element }
 source_matches:
-  - match: |
-      const getSize = (borderBoxAxis, svgAxis, htmlAxis) => (target, borderBoxSize) =>
-        borderBoxSize && borderBoxSize[0]
-          ? borderBoxSize[0][borderBoxAxis + "Size"]
-          : isSVGElement(target) && "getBBox" in target
-            ? target.getBBox()[svgAxis]
-            : target[htmlAxis];
+  - match: 'const getSize = AST_CONTAINS_STRING("Size");'
     bindings: [getSize]
   - match: 'const getWidth = getSize("inline", "width", "offsetWidth");'
     bindings: [getWidth]

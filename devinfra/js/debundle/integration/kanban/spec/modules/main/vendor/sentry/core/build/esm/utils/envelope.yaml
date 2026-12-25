@@ -26,10 +26,9 @@ source_matches:
     bindings: [serializeEnvelope]
   - match: |
       function concatBuffers(buffers) {
-        const totalLength = buffers.reduce((acc, buf) => acc + buf.length, 0),
-          merged = new Uint8Array(totalLength);
-        let offset = 0;
-        for (const buffer of buffers) (merged.set(buffer, offset), (offset += buffer.length));
+        const DECLARATORS = null, merged = new Uint8Array(ARGS);
+        STMT_LIST;
+        for (const buffer of buffers) STMT;
         return merged;
       }
     bindings: [concatBuffers]

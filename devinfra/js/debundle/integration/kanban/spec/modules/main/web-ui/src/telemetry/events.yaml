@@ -9,10 +9,7 @@ source_matches:
     bindings: [toTelemetrySelectedAgentId]
   - match: |
       function captureTelemetryEvent(eventName, properties) {
-        if (isTelemetryEnabled())
-          try {
-            ea.capture(eventName, properties);
-          } catch {}
+        if (isTelemetryEnabled()) STMT;
       }
     bindings: [captureTelemetryEvent]
   - match: |

@@ -47,12 +47,8 @@ source_matches:
       }
     bindings: [error]
   - match: |
-      function _maybeLog(level, ...args) {
-        DEBUG_BUILD &&
-          isEnabled() &&
-          consoleSandbox(() => {
-            GLOBAL_OBJ.console[level](`${PREFIX}[${level}]:`, ...args);
-          });
+      function _maybeLog(level, ANYTHING) {
+        AST_CONTAINS_BINDING(PREFIX);
       }
     bindings: [_maybeLog]
   - match: |
@@ -62,13 +58,5 @@ source_matches:
           : { enabled: false };
       }
     bindings: [_getLoggerSettings]
-  - match: |
-      const debug = {
-        enable,
-        disable: disable$debugLogger,
-        isEnabled,
-        log: log$debugLogger,
-        warn,
-        error,
-      };
+  - match: "const debug = AST_CONTAINS_BINDING(enable);"
     bindings: [debug]

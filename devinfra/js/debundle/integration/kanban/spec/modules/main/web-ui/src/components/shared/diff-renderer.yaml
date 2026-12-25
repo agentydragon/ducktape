@@ -31,12 +31,8 @@ source_matches:
     bindings: [resolvePrismGrammar]
   - match: |
       function toLines(text) {
-        const rawLines = text.split(`
-      `);
-        return text.endsWith(`
-      `)
-          ? rawLines.slice(0, -1)
-          : rawLines;
+        const rawLines = text.split(ARGS);
+        return text.endsWith(ARGS) ? rawLines.slice(ARGS) : rawLines;
       }
     bindings: [toLines]
   - match: |
@@ -48,14 +44,9 @@ source_matches:
     bindings: [getHighlightedLineHtml]
   - match: |
       function buildHighlightedLineMap(text, grammar, language) {
-        const lines = toLines(text ?? ""),
-          highlightedByLine = new Map();
-        for (let index = 0; index < lines.length; index += 1) {
-          const line = lines[index] ?? "",
-            highlighted = getHighlightedLineHtml(line, grammar, language);
-          highlighted != null && highlightedByLine.set(index + 1, highlighted);
-        }
-        return highlightedByLine;
+        const lines = toLines(ARGS),
+          DECLARATORS = null;
+        STMT_LIST;
       }
     bindings: [buildHighlightedLineMap]
   - match: |

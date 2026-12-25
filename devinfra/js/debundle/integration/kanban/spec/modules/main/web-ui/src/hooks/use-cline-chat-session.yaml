@@ -8,20 +8,14 @@ source_matches:
     bindings: [areMessagesEqual]
   - match: |
       function upsertMessage(currentMessages, nextMessage) {
-        const existingIndex = currentMessages.findIndex((i) => i.id === nextMessage.id);
-        if (existingIndex < 0) return [...currentMessages, nextMessage];
-        const existingMessage = currentMessages[existingIndex];
-        if (!existingMessage || areMessagesEqual(existingMessage, nextMessage)) return currentMessages;
-        const nextMessages = [...currentMessages];
-        return ((nextMessages[existingIndex] = nextMessage), nextMessages);
+        STMT_LIST;
+        if (AST_CONTAINS_BINDING(areMessagesEqual)) STMT;
+        STMT_LIST;
       }
     bindings: [upsertMessage]
   - match: |
       function mergeMessages(baseMessages, additionalMessages) {
-        return additionalMessages.reduce(
-          (nextMessages, message) => upsertMessage(nextMessages, message),
-          [...baseMessages],
-        );
+        return AST_CONTAINS_BINDING(upsertMessage);
       }
     bindings: [mergeMessages]
   - match: |

@@ -37,21 +37,12 @@ source_matches:
     bindings: [isString]
   - match: |
       function isParameterizedString(wat) {
-        return (
-          typeof wat == "object" &&
-          wat !== null &&
-          "__sentry_template_string__" in wat &&
-          "__sentry_template_values__" in wat
-        );
+        return AST_CONTAINS_STRING("__sentry_template_string__");
       }
     bindings: [isParameterizedString]
   - match: |
       function isPrimitive(wat) {
-        return (
-          wat === null ||
-          isParameterizedString(wat) ||
-          (typeof wat != "object" && typeof wat != "function")
-        );
+        return AST_CONTAINS_BINDING(isParameterizedString);
       }
     bindings: [isPrimitive]
   - match: |
@@ -76,21 +67,12 @@ source_matches:
     bindings: [isThenable]
   - match: |
       function isSyntheticEvent(wat) {
-        return (
-          isPlainObject$is(wat) &&
-          "nativeEvent" in wat &&
-          "preventDefault" in wat &&
-          "stopPropagation" in wat
-        );
+        return AST_CONTAINS_STRING("nativeEvent");
       }
     bindings: [isSyntheticEvent]
   - match: |
       function isVueViewModel(wat) {
-        return !!(
-          typeof wat == "object" &&
-          wat !== null &&
-          (wat.__isVue || wat._isVue || wat.__v_isVNode)
-        );
+        return !!(EXPR && (EXPR || wat.__v_isVNode));
       }
     bindings: [isVueViewModel]
   - match: |

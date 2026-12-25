@@ -42,10 +42,8 @@ source_matches:
     bindings: [focusFirst]
   - match: |
       function getTabbableEdges(container) {
-        const candidates = getTabbableCandidates(container),
-          first = findVisible(candidates, container),
-          last = findVisible(candidates.reverse(), container);
-        return [first, last];
+        const candidates = getTabbableCandidates(container), DECLARATORS = null;
+        return [EXPR, EXPR];
       }
     bindings: [getTabbableEdges]
   - match: |

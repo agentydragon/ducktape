@@ -7,10 +7,10 @@ source_matches:
   - match: |
       function notifyEventProcessors(processors, event, hint, index = 0) {
         try {
-          const result = _notifyEventProcessors(event, hint, processors, index);
-          return isThenable(result) ? result : resolvedSyncPromise(result);
+          const result = _notifyEventProcessors(ARGS);
+          STMT_LIST;
         } catch (error) {
-          return rejectedSyncPromise(error);
+          STMT_LIST;
         }
       }
     bindings: [notifyEventProcessors]

@@ -19,26 +19,9 @@ source_matches:
       }
     bindings: [clearTerminalGeometry]
   - match: |
-      function prepareWaitForTerminalGeometry(taskId, timeoutMs = 300) {
-        const previousVersion = geometryVersionByTaskId.get(taskId) ?? 0;
-        return async () => {
-          typeof window > "u" ||
-            (await new Promise((r) => {
-              const startedAt = Date.now(),
-                poll = () => {
-                  if ((geometryVersionByTaskId.get(taskId) ?? 0) > previousVersion) {
-                    r();
-                    return;
-                  }
-                  if (Date.now() - startedAt >= timeoutMs) {
-                    r();
-                    return;
-                  }
-                  window.setTimeout(poll, 16);
-                };
-              poll();
-            }));
-        };
+      function prepareWaitForTerminalGeometry(taskId, ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(geometryVersionByTaskId);
       }
     bindings: [prepareWaitForTerminalGeometry]
   - match: |

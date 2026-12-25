@@ -26,15 +26,7 @@ source_matches:
     bindings: [hasProp]
   - match: |
       function getUrlFromResource(resource) {
-        return typeof resource == "string"
-          ? resource
-          : resource
-            ? hasProp(resource, "url")
-              ? resource.url
-              : resource.toString
-                ? resource.toString()
-                : ""
-            : "";
+        return AST_CONTAINS_BINDING(hasProp);
       }
     bindings: [getUrlFromResource]
   - match: |

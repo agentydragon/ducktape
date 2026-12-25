@@ -20,25 +20,16 @@ source_matches:
     bindings: [getMixer]
   - match: |
       function mixArray(a, b) {
-        const output = [...a],
-          numValues = output.length,
-          blendValue = a.map((v, i) => getMixer(v)(v, b[i]));
-        return (i) => {
-          for (let i_ = 0; i_ < numValues; i_++) output[i_] = blendValue[i_](i);
-          return output;
-        };
+        const DECLARATORS = null,
+          blendValue = AST_CONTAINS_BINDING(getMixer);
+        STMT_LIST;
       }
     bindings: [mixArray]
   - match: |
       function mixObject(a, b) {
-        const output = { ...a, ...b },
-          blendValue = {};
-        for (const key in output)
-          a[key] !== void 0 && b[key] !== void 0 && (blendValue[key] = getMixer(a[key])(a[key], b[key]));
-        return (s) => {
-          for (const key in blendValue) output[key] = blendValue[key](s);
-          return output;
-        };
+        STMT_LIST;
+        for (const key in output) AST_CONTAINS_BINDING(getMixer);
+        STMT_LIST;
       }
     bindings: [mixObject]
   - match: |

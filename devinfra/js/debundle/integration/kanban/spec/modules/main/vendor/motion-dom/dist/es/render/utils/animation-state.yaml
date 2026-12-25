@@ -15,10 +15,7 @@ source_matches:
     bindings: [numAnimationTypes]
   - match: |
       function createAnimateFunction(visualElement) {
-        return (t) =>
-          Promise.all(
-            t.map(({ animation, options }) => animateVisualElement(visualElement, animation, options)),
-          );
+        return AST_CONTAINS_BINDING(animateVisualElement);
       }
     bindings: [createAnimateFunction]
   - match: |
@@ -29,11 +26,7 @@ source_matches:
     bindings: [createAnimationState]
   - match: |
       function checkVariantsDidChange(prev, next) {
-        return typeof next == "string"
-          ? next !== prev
-          : Array.isArray(next)
-            ? !shallowCompare(next, prev)
-            : false;
+        return AST_CONTAINS_BINDING(shallowCompare);
       }
     bindings: [checkVariantsDidChange]
   - match: |
@@ -43,14 +36,6 @@ source_matches:
     bindings: [createTypeState]
   - match: |
       function createState$animationState() {
-        return {
-          animate: createTypeState(true),
-          whileInView: createTypeState(),
-          whileHover: createTypeState(),
-          whileTap: createTypeState(),
-          whileDrag: createTypeState(),
-          whileFocus: createTypeState(),
-          exit: createTypeState(),
-        };
+        return AST_CONTAINS_BINDING(createTypeState);
       }
     bindings: [createState$animationState]

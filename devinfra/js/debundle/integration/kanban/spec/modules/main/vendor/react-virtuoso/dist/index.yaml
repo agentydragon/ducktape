@@ -37,10 +37,8 @@ source_matches:
     bindings: [L$reactVirtuoso, mo$reactVirtuoso]
   - match: |
       function yt$reactVirtuoso(t, e) {
-        const n = t(Wt$reactVirtuoso, (r) => {
-          (n(), e(r));
-        });
-        return n;
+        const n = t(Wt$reactVirtuoso, ARGS);
+        STMT_LIST;
       }
     bindings: [yt$reactVirtuoso]
   - match: |
@@ -57,41 +55,16 @@ source_matches:
       }
     bindings: [B$reactVirtuoso, re$reactVirtuoso]
   - match: |
-      function I$reactVirtuoso(t, ...e) {
-        const n = go$reactVirtuoso(...e);
-        return (o, r) => {
-          switch (o) {
-            case Zt$reactVirtuoso:
-              Me(t);
-              return;
-            case Wt$reactVirtuoso:
-              return Y$reactVirtuoso(t, n(r));
-          }
-        };
+      function I$reactVirtuoso(t, ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(Me);
       }
     bindings: [I$reactVirtuoso]
   - match: |
-      function $$reactVirtuoso(...t) {
-        const e = new Array(t.length);
-        let n = 0,
-          o = null;
-        const r = 2 ** t.length - 1;
-        return (
-          t.forEach((s, i) => {
-            const l = 2 ** i;
-            Y$reactVirtuoso(s, (l_) => {
-              const d = n;
-              ((n |= l), (e[i] = l_), d !== r && n === r && o && (o(), (o = null)));
-            });
-          }),
-          (i) => (o_) => {
-            const l = () => {
-              i([o_].concat(e));
-            };
-            n === r ? l() : (o = l);
-          }
-        );
-      }
+      const Ko = j$reactVirtuoso(
+        (ANYTHING) => (L$reactVirtuoso(I$reactVirtuoso(ARGS, $$reactVirtuoso(s), ARGS), i), SEQ_EXPRS),
+        ARGS,
+      );
     bindings: [$$reactVirtuoso]
   - match: |
       function go$reactVirtuoso(...t) {
@@ -100,37 +73,21 @@ source_matches:
     bindings: [go$reactVirtuoso, ho$reactVirtuoso]
   - match: |
       function Io$reactVirtuoso(t) {
-        let e, n;
-        const o = () => (e == null ? void 0 : e());
+        STMT_LIST;
         return function (r, s) {
           switch (r) {
             case Wt$reactVirtuoso:
-              return s ? (n === s ? void 0 : (o(), (n = s), (e = Y$reactVirtuoso(t, s)), e)) : (o(), Xt);
+              return s ? EXPR : (SEQ_EXPRS, Xt);
             case Zt$reactVirtuoso:
-              (o(), (n = null));
-              return;
+              STMT_LIST;
           }
         };
       }
     bindings: [Io$reactVirtuoso, Xt]
   - match: |
       function v$reactVirtuoso(t) {
-        let e = t;
-        const n = U$reactVirtuoso();
-        return (o, r) => {
-          switch (o) {
-            case we$reactVirtuoso:
-              e = r;
-              break;
-            case Wt$reactVirtuoso: {
-              r(e);
-              break;
-            }
-            case kn$reactVirtuoso:
-              return e;
-          }
-          return n(o, r);
-        };
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(we$reactVirtuoso);
       }
     bindings: [v$reactVirtuoso]
   - match: |
@@ -174,29 +131,9 @@ source_matches:
       }
     bindings: [So$reactVirtuoso]
   - match: |
-      function at(...t) {
-        const e = U$reactVirtuoso(),
-          n = new Array(t.length);
-        let o = 0;
-        const r = 2 ** t.length - 1;
-        return (
-          t.forEach((s, i) => {
-            const l = 2 ** i;
-            Y$reactVirtuoso(s, (l_) => {
-              ((n[i] = l_), (o |= l), o === r && _$reactVirtuoso(e, n));
-            });
-          }),
-          function (s, i) {
-            switch (s) {
-              case Zt$reactVirtuoso: {
-                Me(e);
-                return;
-              }
-              case Wt$reactVirtuoso:
-                return (o === r && i(n), Y$reactVirtuoso(e, i));
-            }
-          }
-        );
+      function at(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(Me);
       }
     bindings: [at]
   - match: |
@@ -205,26 +142,13 @@ source_matches:
       }
     bindings: [P$reactVirtuoso]
   - match: |
-      function ze(...t) {
-        return function (e, n) {
-          switch (e) {
-            case Zt$reactVirtuoso:
-              return;
-            case Wt$reactVirtuoso:
-              return po$reactVirtuoso(...t.map((r) => Y$reactVirtuoso(r, n)));
-          }
-        };
+      function ze(ANYTHING) {
+        return AST_CONTAINS_BINDING(po$reactVirtuoso);
       }
     bindings: [ze]
   - match: "const ft = { DEBUG: 0, INFO: 1, WARN: 2, ERROR: 3 };"
     bindings: [ft]
-  - match: |
-      const To$reactVirtuoso = {
-        [ft.DEBUG]: "debug",
-        [ft.ERROR]: "error",
-        [ft.INFO]: "log",
-        [ft.WARN]: "warn",
-      };
+  - match: 'const To$reactVirtuoso = { [EXPR]: "debug", ANYTHING };'
     bindings: [To$reactVirtuoso]
   - match: |
       const Gt$reactVirtuoso = j$reactVirtuoso(() => {
@@ -312,13 +236,7 @@ source_matches:
     bindings: [Rt]
   - match: |
       function Tt$reactVirtuoso(t, e, n) {
-        return J$reactVirtuoso(t)
-          ? Wn(e, n, 1)
-          : e === t.k
-            ? dt(t, { k: e, v: n })
-            : e < t.k
-              ? mn(dt(t, { l: Tt$reactVirtuoso(t.l, e, n) }))
-              : mn(dt(t, { r: Tt$reactVirtuoso(t.r, e, n) }));
+        return AST_CONTAINS_BINDING(mn);
       }
     bindings: [Tt$reactVirtuoso]
   - match: |
@@ -398,10 +316,8 @@ source_matches:
     bindings: [Gn]
   - match: |
       function Pe(t) {
-        const { lvl: e, r: n } = t;
-        return !J$reactVirtuoso(n) && !J$reactVirtuoso(n.r) && n.lvl === e && n.r.lvl === e
-          ? dt(n, { l: dt(t, { r: n.l }), lvl: e + 1 })
-          : t;
+        const { lvl: e, ANYTHING } = t;
+        STMT_LIST;
       }
     bindings: [Pe]
   - match: |
@@ -454,15 +370,7 @@ source_matches:
     bindings: [be]
   - match: |
       function bo$reactVirtuoso() {
-        return {
-          groupIndices: [],
-          groupOffsetTree: qt(),
-          lastIndex: 0,
-          lastOffset: 0,
-          lastSize: 0,
-          offsetTree: [],
-          sizeTree: qt(),
-        };
+        return AST_CONTAINS_BINDING(qt);
       }
     bindings: [bo$reactVirtuoso]
   - match: |
@@ -495,10 +403,8 @@ source_matches:
     bindings: [ce$reactVirtuoso]
   - match: |
       function _n$reactVirtuoso(t, e) {
-        if (!be(e)) return t;
-        let n = 0;
-        for (; e.groupIndices[n] <= t + n;) n++;
-        return t + n;
+        if (AST_CONTAINS_BINDING(be)) STMT;
+        STMT_LIST;
       }
     bindings: [_n$reactVirtuoso]
   - match: |
@@ -509,11 +415,8 @@ source_matches:
       }
     bindings: [Nn$reactVirtuoso]
   - match: |
-      function Bo(t, e, n, o = 0) {
-        return (
-          o > 0 && (e = Math.max(e, Mn(t, o, $e).offset)),
-          Fn$reactVirtuoso(yo$reactVirtuoso(t, e, n, Ho), Lo)
-        );
+      function Bo(t, e, n, ANYTHING) {
+        return (EXPR && (e = Math.max(e, Mn(t, o, $e).offset)), Fn$reactVirtuoso(ARGS, Lo));
       }
     bindings: [Bo, $e]
   - match: |
@@ -567,10 +470,7 @@ source_matches:
     bindings: [Lt, Ot$reactVirtuoso, pn]
   - match: |
       function Vo(t) {
-        return t.reduce((e, n) => (e.groupIndices.push(e.totalCount), (e.totalCount += n + 1), e), {
-          groupIndices: [],
-          totalCount: 0,
-        });
+        return t.reduce(ARGS, { groupIndices: EXPR, ANYTHING });
       }
     bindings: [Vo]
   - match: |
@@ -660,17 +560,11 @@ source_matches:
     bindings: [de$reactVirtuoso]
   - match: |
       function gn(t, e, n) {
-        return typeof t == "number"
-          ? (n === ue && e === ae$reactVirtuoso) || (n === ne && e === de$reactVirtuoso)
+        return EXPR == "number"
+          ? (n === ue && e === ae$reactVirtuoso) || (n === ne && EXPR)
             ? t
-            : 0
-          : n === ue
-            ? e === ae$reactVirtuoso
-              ? t.main
-              : t.reverse
-            : e === de$reactVirtuoso
-              ? t.main
-              : t.reverse;
+            : EXPR
+          : EXPR;
       }
     bindings: [gn, ue, ne, ae$reactVirtuoso]
   - match: |
@@ -703,18 +597,7 @@ source_matches:
         return [{ ANYTHING, offset: EXPR, ANYTHING }];
       }
     bindings: [_o$reactVirtuoso]
-  - match: |
-      const Be = {
-        bottom: 0,
-        firstItemIndex: 0,
-        items: [],
-        offsetBottom: 0,
-        offsetTop: 0,
-        top: 0,
-        topItems: [],
-        topListHeight: 0,
-        totalCount: 0,
-      };
+  - match: "const Be = { ANYTHING, topItems: EXPR, ANYTHING };"
     bindings: [Be]
   - match: |
       function Te(t, e, n, o, r, s) {
@@ -757,24 +640,10 @@ source_matches:
       }, ARGS);
     bindings: [jn$reactVirtuoso]
   - match: |
-      const No = j$reactVirtuoso(
-        ([{ viewportHeight: t }, { totalListHeight: e }]) => {
-          const n = v$reactVirtuoso(false),
-            o = ht$reactVirtuoso(
-              I$reactVirtuoso(
-                at(n, t, e),
-                W$reactVirtuoso(([r]) => r),
-                B$reactVirtuoso(([, r, s]) => Math.max(0, r - s)),
-                zt$reactVirtuoso(0),
-                et$reactVirtuoso(),
-              ),
-              0,
-            );
-          return { alignToBottom: n, paddingTopAddition: o };
-        },
-        ot(It, jn$reactVirtuoso),
-        { singleton: true },
-      );
+      const No = j$reactVirtuoso(([{ viewportHeight: t }, { totalListHeight: e }]) => {
+        const DECLARATORS = null, o = ht$reactVirtuoso(I$reactVirtuoso(EXPR, EXPR, EXPR, zt$reactVirtuoso(0), EXPR), EXPR);
+        return EXPR;
+      }, ARGS);
     bindings: ["No", zt$reactVirtuoso]
   - match: "const qn$reactVirtuoso = j$reactVirtuoso(() => ({ context: v$reactVirtuoso(null) }));"
     bindings: [qn$reactVirtuoso]
@@ -850,19 +719,7 @@ source_matches:
     bindings: [Jo]
   - match: |
       const Qo = j$reactVirtuoso(
-        ([t, e, n, o, r, s, i, l, c, d, m]) => ({
-          ...t,
-          ...e,
-          ...n,
-          ...o,
-          ...r,
-          ...s,
-          ...i,
-          ...l,
-          ...c,
-          ...d,
-          ...m,
-        }),
+        ARGS,
         ot(
           je$reactVirtuoso,
           Ko,
@@ -961,38 +818,8 @@ source_matches:
     bindings: [eo, ke, er$reactVirtuoso]
   - match: |
       const nr$reactVirtuoso = j$reactVirtuoso(() => {
-        const t = v$reactVirtuoso((a) => `Item ${a}`),
-          e = v$reactVirtuoso((a) => `Group ${a}`),
-          n = v$reactVirtuoso({}),
-          o = v$reactVirtuoso(Xe$reactVirtuoso),
-          r = v$reactVirtuoso("div"),
-          s = v$reactVirtuoso(Xt),
-          i = (l, c = null) =>
-            ht$reactVirtuoso(
-              I$reactVirtuoso(
-                n,
-                B$reactVirtuoso((u) => u[l]),
-                et$reactVirtuoso(),
-              ),
-              c,
-            );
-        return {
-          components: n,
-          computeItemKey: o,
-          EmptyPlaceholder: i("EmptyPlaceholder"),
-          FooterComponent: i("Footer"),
-          GroupComponent: i("Group", "div"),
-          groupContent: e,
-          HeaderComponent: i("Header"),
-          HeaderFooterTag: r,
-          ItemComponent: i("Item", "div"),
-          itemContent: t,
-          ListComponent: i("List", "div"),
-          ScrollerComponent: i("Scroller", "div"),
-          scrollerRef: s,
-          ScrollSeekPlaceholder: i("ScrollSeekPlaceholder"),
-          TopItemListComponent: i("TopItemList"),
-        };
+        const DECLARATORS = null, e = v$reactVirtuoso((a) => `Group ${a}`), DECLARATORS_2 = null, o = v$reactVirtuoso(Xe$reactVirtuoso), DECLARATORS_3 = null;
+        return EXPR;
       });
     bindings: [nr$reactVirtuoso, Xe$reactVirtuoso]
   - match: "const or = j$reactVirtuoso(([t, e]) => ({ ...t, ...e }), ot(Jn, nr$reactVirtuoso));"
@@ -1007,25 +834,11 @@ source_matches:
     bindings: [ir]
   - match: 'const Cn$reactVirtuoso = AST_CONTAINS_STRING("listState");'
     bindings: [Cn$reactVirtuoso]
-  - match: |
-      const lr$reactVirtuoso = {
-        height: "100%",
-        outline: "none",
-        overflowY: "auto",
-        position: "relative",
-        WebkitOverflowScrolling: "touch",
-      };
+  - match: 'const lr$reactVirtuoso = AST_CONTAINS_STRING("touch");'
     bindings: [lr$reactVirtuoso]
   - match: 'const cr$reactVirtuoso = { outline: "none", overflowX: "auto", position: "relative" };'
     bindings: [cr$reactVirtuoso]
-  - match: |
-      const Jt = (e) => ({
-        height: "100%",
-        position: "absolute",
-        top: 0,
-        width: "100%",
-        ...(e ? { display: "flex", flexDirection: "column" } : void 0),
-      });
+  - match: 'const Jt = AST_CONTAINS_STRING("column");'
     bindings: [Jt]
   - match: 'const ur$reactVirtuoso = { position: Ze(), top: 0, width: "100%", zIndex: 1 };'
     bindings: [ur$reactVirtuoso]
@@ -1040,45 +853,29 @@ source_matches:
       }
     bindings: [oo]
   - match: |
-      const ar = React.memo(function () {
-        const e = A$reactVirtuoso("HeaderComponent"),
-          n = Ct$reactVirtuoso("headerHeight"),
-          o = A$reactVirtuoso("HeaderFooterTag"),
-          r = kt(
-            React.useMemo(
-              () => (i) => {
-                n(Et$reactVirtuoso(i, "height"));
-              },
-              [n],
-            ),
-            true,
-            A$reactVirtuoso("skipAnimationFrameInResizeObserver"),
-          ),
-          s = A$reactVirtuoso("context");
-        return e != null
-          ? jsxRuntimeExports.jsx(o, { ref: r, children: jsxRuntimeExports.jsx(e, { ...nt(e, s) }) })
-          : null;
+      const hr$reactVirtuoso = React.memo(function (e) {
+        STMT_LIST;
+        return jsxRuntimeExports.jsxs(ARGS, {
+          ANYTHING,
+          children: [
+            EXPR,
+            jsxRuntimeExports.jsxs(ARGS, { children: [jsxRuntimeExports.jsx(ar, ARGS), EXPR, EXPR] }),
+          ],
+        });
       });
     bindings: [ar]
   - match: |
-      const dr$reactVirtuoso = React.memo(function () {
-        const e = A$reactVirtuoso("FooterComponent"),
-          n = Ct$reactVirtuoso("footerHeight"),
-          o = A$reactVirtuoso("HeaderFooterTag"),
-          r = kt(
-            React.useMemo(
-              () => (i) => {
-                n(Et$reactVirtuoso(i, "height"));
-              },
-              [n],
-            ),
-            true,
-            A$reactVirtuoso("skipAnimationFrameInResizeObserver"),
-          ),
-          s = A$reactVirtuoso("context");
-        return e != null
-          ? jsxRuntimeExports.jsx(o, { ref: r, children: jsxRuntimeExports.jsx(e, { ...nt(e, s) }) })
-          : null;
+      const hr$reactVirtuoso = React.memo(function (e) {
+        STMT_LIST;
+        return jsxRuntimeExports.jsxs(ARGS, {
+          ANYTHING,
+          children: [
+            EXPR,
+            jsxRuntimeExports.jsxs(ARGS, {
+              children: [EXPR, EXPR, jsxRuntimeExports.jsx(dr$reactVirtuoso, ARGS)],
+            }),
+          ],
+        });
       });
     bindings: [dr$reactVirtuoso]
   - match: |
@@ -1137,26 +934,12 @@ source_matches:
   - match: "Ze();"
     claim_statement: true
   - match: |
-      const bn = {
-        bottom: 0,
-        itemHeight: 0,
-        items: [],
-        itemWidth: 0,
-        offsetBottom: 0,
-        offsetTop: 0,
-        top: 0,
-      };
+      const bn = { bottom: 0, itemHeight: 0, items: [], itemWidth: 0, ANYTHING };
     bindings: [bn]
   - match: |
-      const Br = {
-        bottom: 0,
-        itemHeight: 0,
-        items: [{ index: 0 }],
-        itemWidth: 0,
-        offsetBottom: 0,
-        offsetTop: 0,
-        top: 0,
-      };
+      function Or$reactVirtuoso(t) {
+        return { ...Br, items: t };
+      }
     bindings: [Br]
   - match: |
       const {
@@ -1169,10 +952,7 @@ source_matches:
     bindings: [Rn$reactVirtuoso, Ce$reactVirtuoso, oe$reactVirtuoso, Le$reactVirtuoso, En$reactVirtuoso]
   - match: |
       function Hn$reactVirtuoso(t, e, n) {
-        return Array.from({ length: e - t + 1 }).map((o, r) => ({
-          data: n === null ? null : n[r + t],
-          index: r + t,
-        }));
+        return Array.from(ARGS).map((o, r) => ({ ANYTHING, index: EXPR }));
       }
     bindings: [Hn$reactVirtuoso]
   - match: |
@@ -1206,10 +986,9 @@ source_matches:
     bindings: [Bn$reactVirtuoso]
   - match: |
       function Ge$reactVirtuoso(t, e, n, o) {
-        const r = io(t.width, n.width, e.column),
-          s = Ce$reactVirtuoso(o / r),
-          i = s * n.height + oe$reactVirtuoso(0, s - 1) * e.row;
-        return i > 0 ? i + e.row : i;
+        const r = io(ARGS),
+          DECLARATORS = null;
+        STMT_LIST;
       }
     bindings: [Ge$reactVirtuoso]
   - match: 'const zr = AST_CONTAINS_STRING("virtuoso-grid-item");'
@@ -1234,85 +1013,38 @@ source_matches:
       });
     bindings: [Vr, to, "On"]
   - match: |
-      const Pr$reactVirtuoso = React.memo(function () {
-        const e = st("HeaderComponent"),
-          n = wt("headerHeight"),
-          o = st("headerFooterTag"),
-          r = kt(
-            React.useMemo(
-              () => (i) => {
-                n(Et$reactVirtuoso(i, "height"));
-              },
-              [n],
-            ),
-            true,
-            false,
-          ),
-          s = st("context");
-        return e != null
-          ? jsxRuntimeExports.jsx(o, { ref: r, children: jsxRuntimeExports.jsx(e, { ...nt(e, s) }) })
-          : null;
+      const Mr$reactVirtuoso = React.memo(function (ANYTHING) {
+        STMT_LIST;
+        return jsxRuntimeExports.jsx(r, {
+          ANYTHING,
+          children: jsxRuntimeExports.jsxs(s, {
+            children: [jsxRuntimeExports.jsx(Pr$reactVirtuoso, ARGS), EXPR, EXPR],
+          }),
+        });
       });
     bindings: [Pr$reactVirtuoso]
   - match: |
-      const Wr = React.memo(function () {
-        const e = st("FooterComponent"),
-          n = wt("footerHeight"),
-          o = st("headerFooterTag"),
-          r = kt(
-            React.useMemo(
-              () => (i) => {
-                n(Et$reactVirtuoso(i, "height"));
-              },
-              [n],
-            ),
-            true,
-            false,
-          ),
-          s = st("context");
-        return e != null
-          ? jsxRuntimeExports.jsx(o, { ref: r, children: jsxRuntimeExports.jsx(e, { ...nt(e, s) }) })
-          : null;
+      const Mr$reactVirtuoso = React.memo(function (ANYTHING) {
+        STMT_LIST;
+        return jsxRuntimeExports.jsx(r, {
+          ANYTHING,
+          children: jsxRuntimeExports.jsxs(s, {
+            children: [EXPR, EXPR, jsxRuntimeExports.jsx(Wr, ARGS)],
+          }),
+        });
       });
     bindings: [Wr]
   - match: 'const Gr = AST_CONTAINS_STRING("viewportDimensions");'
     bindings: [Gr]
   - match: |
-      const Ar$reactVirtuoso = ({ children: t }) => {
+      const Ar$reactVirtuoso = (ANYTHING) => {
         const e = React.useContext(Qn),
-          n = wt("windowViewportRect"),
-          o = wt("itemDimensions"),
-          r = st("customScrollParent"),
-          s = Ne$reactVirtuoso(n, r, false);
-        return (
-          React.useEffect(() => {
-            e &&
-              (o({ height: e.itemHeight, width: e.itemWidth }),
-              n({ offsetTop: 0, visibleHeight: e.viewportHeight, visibleWidth: e.viewportWidth }));
-          }, [e, n, o]),
-          jsxRuntimeExports.jsx("div", { ref: s, style: Jt(false), children: t })
-        );
+          DECLARATORS = null,
+          s = Ne$reactVirtuoso(ARGS);
+        STMT_LIST;
       };
     bindings: [Ar$reactVirtuoso, Qn]
-  - match: |
-      const Mr$reactVirtuoso = React.memo(function ({ ...e }) {
-        const n = st("useWindowScroll"),
-          o = st("customScrollParent"),
-          r = o || n ? Dr$reactVirtuoso : Nr$reactVirtuoso,
-          s = o || n ? Ar$reactVirtuoso : Gr,
-          i = st("context");
-        return jsxRuntimeExports.jsx(r, {
-          ...e,
-          ...nt(r, i),
-          children: jsxRuntimeExports.jsxs(s, {
-            children: [
-              jsxRuntimeExports.jsx(Pr$reactVirtuoso, {}),
-              jsxRuntimeExports.jsx(Vr, {}),
-              jsxRuntimeExports.jsx(Wr, {}),
-            ],
-          }),
-        });
-      });
+  - match: "const Mr$reactVirtuoso = AST_CONTAINS_BINDING(Dr$reactVirtuoso);"
     bindings: [Mr$reactVirtuoso]
   - match: |
       const {

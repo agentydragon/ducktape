@@ -9,16 +9,8 @@ imports:
   - { module: vendor/framer-motion/dist/es/context/motioncontext/index }
 source_matches:
   - match: |
-      function makeState(
-        { scrapeMotionValuesFromProps, createRenderState },
-        props,
-        context,
-        presenceContext,
-      ) {
-        return {
-          latestValues: makeLatestValues(props, context, presenceContext, scrapeMotionValuesFromProps),
-          renderState: createRenderState(),
-        };
+      function makeState(ANYTHING, props, context, presenceContext) {
+        return AST_CONTAINS_BINDING(makeLatestValues);
       }
     bindings: [makeState]
   - match: |
@@ -28,11 +20,5 @@ source_matches:
         STMT_LIST;
       }
     bindings: [makeLatestValues]
-  - match: |
-      const makeUseVisualState = (e) => (props, isStatic) => {
-        const context = reactExports.useContext(MotionContext),
-          presenceContext = reactExports.useContext(PresenceContext),
-          make = () => makeState(e, props, context, presenceContext);
-        return isStatic ? make() : useConstant(make);
-      };
+  - match: "const makeUseVisualState = AST_CONTAINS_BINDING(makeState);"
     bindings: [makeUseVisualState]

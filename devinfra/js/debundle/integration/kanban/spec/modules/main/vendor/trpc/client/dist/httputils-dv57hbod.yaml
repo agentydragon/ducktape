@@ -12,12 +12,7 @@ source_matches:
     bindings: [getFetch]
   - match: |
       function resolveHTTPLinkOptions(opts) {
-        return {
-          url: opts.url.toString(),
-          fetch: opts.fetch,
-          transformer: getTransformer(opts.transformer),
-          methodOverride: opts.methodOverride,
-        };
+        return AST_CONTAINS_BINDING(getTransformer);
       }
     bindings: [resolveHTTPLinkOptions]
   - match: 'const METHOD = { query: "GET", mutation: "POST", subscription: "PATCH" };'
@@ -40,21 +35,9 @@ source_matches:
     bindings: [getBody]
   - match: |
       const jsonHttpRequester = (e) =>
-        httpRequest(
-          (0, import_objectSpread2$httputilsDv57hbod.default)(
-            (0, import_objectSpread2$httputilsDv57hbod.default)({}, e),
-            {},
-            { contentTypeHeader: "application/json", getUrl, getBody },
-          ),
-        );
+        httpRequest((0, import_objectSpread2$httputilsDv57hbod.default)(ARGS));
     bindings: [jsonHttpRequester, import_objectSpread2$httputilsDv57hbod]
-  - match: |
-      var AbortError = class extends Error {
-        constructor() {
-          const name = "AbortError";
-          (super(name), (this.name = name), (this.message = name));
-        }
-      };
+  - match: 'var AbortError = AST_CONTAINS_STRING("AbortError");'
     bindings: [AbortError]
   - match: 'const throwIfAborted = AST_CONTAINS_STRING("AbortError");'
     bindings: [throwIfAborted]
@@ -68,10 +51,8 @@ source_matches:
     bindings: [fetchHTTPResponse]
   - match: |
       async function httpRequest(opts) {
-        const meta = {},
-          res = await fetchHTTPResponse(opts);
-        meta.response = res;
-        const json = await res.json();
-        return ((meta.responseJSON = json), { json, meta });
+        const DECLARATORS = null,
+          res = AST_CONTAINS_BINDING(fetchHTTPResponse);
+        STMT_LIST;
       }
     bindings: [httpRequest]

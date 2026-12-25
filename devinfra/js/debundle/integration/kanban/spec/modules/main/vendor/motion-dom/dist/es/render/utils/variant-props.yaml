@@ -1,15 +1,6 @@
 imports: []
 source_matches:
-  - match: |
-      const variantPriorityOrder = [
-        "animate",
-        "whileInView",
-        "whileFocus",
-        "whileHover",
-        "whileTap",
-        "whileDrag",
-        "exit",
-      ];
+  - match: 'const variantPriorityOrder = [EXPR, EXPR, EXPR, EXPR, "whileTap", EXPR, EXPR];'
     bindings: [variantPriorityOrder]
   - match: 'const variantProps = ["initial", ...variantPriorityOrder];'
     bindings: [variantProps]

@@ -3,12 +3,7 @@ imports:
 source_matches:
   - match: |
       function getValueTransition(transition, key) {
-        const valueTransition =
-          (transition == null ? void 0 : transition[key]) ??
-          (transition == null ? void 0 : transition.default) ??
-          transition;
-        return valueTransition !== transition
-          ? resolveTransition(valueTransition, transition)
-          : valueTransition;
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(resolveTransition);
       }
     bindings: [getValueTransition]

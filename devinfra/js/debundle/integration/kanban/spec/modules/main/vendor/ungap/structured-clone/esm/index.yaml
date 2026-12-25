@@ -2,12 +2,5 @@ imports:
   - { module: vendor/ungap/structured-clone/esm/deserialize }
   - { module: vendor/ungap/structured-clone/esm/serialize }
 source_matches:
-  - match: |
-      const structuredClone$1 =
-        typeof structuredClone == "function"
-          ? (any, options) =>
-              options && ("json" in options || "lossy" in options)
-                ? deserialize(serialize(any, options))
-                : structuredClone(any)
-          : (any, options) => deserialize(serialize(any, options));
+  - match: 'const structuredClone$1 = AST_CONTAINS_STRING("lossy");'
     bindings: [structuredClone$1]

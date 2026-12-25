@@ -41,8 +41,8 @@ source_matches:
     bindings: [Vs]
   - match: |
       function qs(s, t, e, i) {
-        if ((s.stopPropagation(), s.clipboardData)) {
-          let r = s.clipboardData.getData("text/plain");
+        if ((SEQ_EXPRS, s.clipboardData)) {
+          let r = EXPR;
           Cn(r, t, e, i);
         }
       }
@@ -392,11 +392,7 @@ source_matches:
         STMT_LIST;
       })($ || EXPR);
     bindings: [$]
-  - match: |
-      var DECLARATORS = null,
-        mr = AST_CONTAINS_BINDING(zl);
-      STMT_LIST;
-      var Mt = AST_CONTAINS_BINDING(mr);
+  - match: "var Mt = AST_CONTAINS_BINDING(mr);"
     bindings: [Mt]
   - match: |
       var Mt = AST_CONTAINS_BINDING(mr);
@@ -753,35 +749,20 @@ source_matches:
   - match: |
       function ca(s) {
         if (s.charCode) {
-          let e = String.fromCharCode(s.charCode).toUpperCase();
+          let e = EXPR;
           return Qn.fromString(e);
         }
-        let t = s.keyCode;
-        if (t === 3) return 7;
-        if (Ei)
+        STMT_LIST;
+        if (EXPR)
           switch (t) {
-            case 59:
-              return 85;
+            case CASE_REST:
             case 60:
               if (Zn) return 97;
               break;
-            case 61:
-              return 86;
-            case 107:
-              return 109;
-            case 109:
-              return 111;
-            case 173:
-              return 88;
-            case 224:
-              if (Te) return 57;
-              break;
+            case CASE_REST:
           }
-        else if (Bt) {
-          if (Te && t === 93) return 57;
-          if (!Te && t === 92) return 57;
-        }
-        return yo[t] || 0;
+        else STMT;
+        return yo[EXPR] || 0;
       }
     bindings: [ca, Zn, yo, Qn]
   - match: "var ua = Te ? 256 : 2048;"
@@ -937,31 +918,7 @@ source_matches:
         ANYTHING;
       };
     bindings: [Di]
-  - match: |
-      (function () {
-        let s = new Map(),
-          t = new Map(),
-          e = new Map(),
-          i = new Map(),
-          r = (n) => {
-            e.set(n, false);
-            let o = s.get(n) ?? [];
-            for (t.set(n, o), s.set(n, []), i.set(n, true); o.length > 0;)
-              (o.sort(Di.sort), o.shift().execute());
-            i.set(n, false);
-          };
-        mt = (n, o, l = 0) => {
-          let a = Oo(n),
-            u = new Di(o, l),
-            h = s.get(a);
-          return (
-            h || ((h = []), s.set(a, h)),
-            h.push(u),
-            e.get(a) || (e.set(a, true), n.requestAnimationFrame(() => r(a))),
-            u
-          );
-        };
-      })();
+  - match: "AST_CONTAINS_BINDING(Di);"
     claim_statement: true
   - match: |
       (function () {
@@ -1083,10 +1040,8 @@ source_matches:
     bindings: [Br]
   - match: |
       function as(s, t) {
-        let e = t - s;
-        return function (i) {
-          return s + e * ka(i);
-        };
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(ka);
       }
     bindings: [as]
   - match: |
@@ -1368,29 +1323,9 @@ source_matches:
     claim_statement: true
   - match: |
       var Vr = class extends De2 {
-        constructor(e, i, r) {
-          super();
-          this.content = 0;
-          this.combinedData = "";
-          ((this.fg = e.fg), (this.bg = e.bg), (this.combinedData = i), (this._width = r));
-        }
-        isCombined() {
-          return 2097152;
-        }
-        getWidth() {
-          return this._width;
-        }
-        getChars() {
-          return this.combinedData;
-        }
-        getCode() {
-          return 2097151;
-        }
-        setFromCharData(e) {
-          throw new Error("not implemented");
-        }
+        ANYTHING;
         getAsCharData() {
-          return [this.fg, this.getChars(), this.getWidth(), this.getCode()];
+          STMT_LIST;
         }
       };
     bindings: [Vr, De2]
@@ -1411,11 +1346,8 @@ source_matches:
       }
     bindings: [Oa]
   - match: |
-      function Oa(s) {
-        return 57508 <= s && s <= 57558;
-      }
-      function Ba(s) {
-        return 9472 <= s && s <= 9631;
+      function $o(s) {
+        return Oa(s) || Ba(s);
       }
     bindings: [Ba]
   - match: |
@@ -1659,19 +1591,14 @@ source_matches:
     bindings: [Ga]
   - match: |
       function sn(s, t, e, i) {
-        let r = s - gt(s, e),
-          n = t - gt(t, e),
-          o = Math.abs(r - n) - Va(s, t, e);
-        return Fi(o, Ni(Qo(s, t), i));
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(Qo);
       }
     bindings: [sn]
   - match: |
       function $a(s, t, e, i, r, n) {
-        let o;
-        sn(t, i, r, n).length > 0 ? (o = i - gt(i, r)) : (o = t);
-        let l = i,
-          a = qa(s, t, e, i, r, n);
-        return Fi(el(s, o, e, l, a === "C", r).length, Ni(a, n));
+        STMT_LIST;
+        return Fi(ARGS);
       }
     bindings: [$a]
   - match: |
@@ -1690,12 +1617,11 @@ source_matches:
       }
     bindings: [gt]
   - match: |
-      function qa(s, t, e, i, r, n) {
-        let o;
-        return (
-          sn(e, i, r, n).length > 0 ? (o = i - gt(i, r)) : (o = t),
-          (s < e && o <= i) || (s >= e && o < i) ? "C" : "D"
-        );
+      function $a(s, t, e, i, r, n) {
+        STMT_LIST;
+        let DECLARATORS = null,
+          a = qa(s, t, e, i, r, n);
+        return AST_CONTAINS_BINDING(el);
       }
     bindings: [qa]
   - match: |
@@ -1718,9 +1644,7 @@ source_matches:
   - match: |
       function Fi(s, t) {
         s = Math.floor(s);
-        let e = "";
-        for (let i = 0; i < s; i++) e += t;
-        return e;
+        STMT_LIST;
       }
     bindings: [Fi]
   - match: |
@@ -1968,107 +1892,23 @@ source_matches:
         "~": "´",
       };
     claim_statement: true
-  - match: |
-      ne.C = ne[5] = {
-        "[": "Ä",
-        "\\": "Ö",
-        "]": "Å",
-        "^": "Ü",
-        "`": "é",
-        "{": "ä",
-        "|": "ö",
-        "}": "å",
-        "~": "ü",
-      };
+  - match: "ne.C = EXPR;"
     claim_statement: true
-  - match: |
-      ne.R = {
-        "#": "£",
-        "@": "à",
-        "[": "°",
-        "\\": "ç",
-        "]": "§",
-        "{": "é",
-        "|": "ù",
-        "}": "è",
-        "~": "¨",
-      };
+  - match: "ne.R = EXPR;"
     claim_statement: true
-  - match: |
-      ne.Q = {
-        "@": "à",
-        "[": "â",
-        "\\": "ç",
-        "]": "ê",
-        "^": "î",
-        "`": "ô",
-        "{": "é",
-        "|": "ù",
-        "}": "è",
-        "~": "û",
-      };
+  - match: "ne.Q = EXPR;"
     claim_statement: true
   - match: 'ne.K = { "@": "§", "[": "Ä", "\\": "Ö", "]": "Ü", "{": "ä", "|": "ö", "}": "ü", "~": "ß" };'
     claim_statement: true
-  - match: |
-      ne.Y = {
-        "#": "£",
-        "@": "§",
-        "[": "°",
-        "\\": "ç",
-        "]": "é",
-        "`": "ù",
-        "{": "à",
-        "|": "ò",
-        "}": "è",
-        "~": "ì",
-      };
+  - match: "ne.Y = EXPR;"
     claim_statement: true
-  - match: |
-      ne.E = ne[6] = {
-        "@": "Ä",
-        "[": "Æ",
-        "\\": "Ø",
-        "]": "Å",
-        "^": "Ü",
-        "`": "ä",
-        "{": "æ",
-        "|": "ø",
-        "}": "å",
-        "~": "ü",
-      };
+  - match: "ne.E = EXPR;"
     claim_statement: true
   - match: 'ne.Z = { "#": "£", "@": "§", "[": "¡", "\\": "Ñ", "]": "¿", "{": "°", "|": "ñ", "}": "ç" };'
     claim_statement: true
-  - match: |
-      ne.H = ne[7] = {
-        "@": "É",
-        "[": "Ä",
-        "\\": "Ö",
-        "]": "Å",
-        "^": "Ü",
-        "`": "é",
-        "{": "ä",
-        "|": "ö",
-        "}": "å",
-        "~": "ü",
-      };
+  - match: "ne.H = EXPR;"
     claim_statement: true
-  - match: |
-      ne["="] = {
-        "#": "ù",
-        "@": "à",
-        "[": "é",
-        "\\": "ç",
-        "]": "ê",
-        "^": "î",
-        _: "è",
-        "`": "ô",
-        "{": "ä",
-        "|": "ö",
-        "}": "ü",
-        "~": "û",
-      };
+  - match: "ne[EXPR] = { ANYTHING, _: EXPR, ANYTHING };"
     claim_statement: true
   - match: |
       var $i = class {
@@ -2392,29 +2232,22 @@ source_matches:
       };
     bindings: [Sn, Tl]
   - match: |
-      var gc = {
-        48: ["0", ")"],
-        49: ["1", "!"],
-        50: ["2", "@"],
-        51: ["3", "#"],
-        52: ["4", "$"],
-        53: ["5", "%"],
-        54: ["6", "^"],
-        55: ["7", "&"],
-        56: ["8", "*"],
-        57: ["9", "("],
-        186: [";", ":"],
-        187: ["=", "+"],
-        188: [",", "<"],
-        189: ["-", "_"],
-        190: [".", ">"],
-        191: ["/", "?"],
-        192: ["`", "~"],
-        219: ["[", "{"],
-        220: ["\\", "|"],
-        221: ["]", "}"],
-        222: ["'", '"'],
-      };
+      function Il(s, t, e, i) {
+        STMT_LIST;
+        let r = { ANYTHING, cancel: EXPR, ANYTHING },
+          DECLARATORS = null;
+        switch (EXPR) {
+          case CASE_REST:
+          default:
+            if (EXPR) STMT;
+            else if (EXPR) {
+              let l = (_a_ = gc[EXPR]) == EXPR ? EXPR : EXPR;
+              STMT_LIST;
+            } else STMT;
+            STMT_LIST;
+        }
+        STMT_LIST;
+      }
     bindings: [gc]
   - match: |
       function Il(s, t, e, i) {

@@ -34,7 +34,7 @@ source_matches:
           point,
           delta: subtractPoint(point, lastDevicePoint(history)),
           offset: subtractPoint(point, startDevicePoint(history)),
-          velocity: getVelocity(history, 0.1),
+          velocity: EXPR,
         };
       }
     bindings: [getPanInfo, startDevicePoint, lastDevicePoint]

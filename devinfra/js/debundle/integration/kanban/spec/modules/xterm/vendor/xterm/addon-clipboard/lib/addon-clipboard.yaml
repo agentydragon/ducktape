@@ -36,45 +36,13 @@ source_matches:
     bindings: [I$1]
   - match: 'var F$2 = AST_CONTAINS_STRING("invalid character found");'
     bindings: [F$2]
-  - match: |
-      var m =
-        typeof btoa == "function"
-          ? (e) => btoa(e)
-          : f
-            ? (e) => Buffer.from(e, "binary").toString("base64")
-            : F$2;
+  - match: "var u = { ANYTHING, VERSION: $$1, ANYTHING, btoa: m, ANYTHING };"
     bindings: [m]
-  - match: |
-      var b$1 = f
-        ? (e) => Buffer.from(e).toString("base64")
-        : (e) => {
-            let r = [];
-            for (let o = 0, i = e.length; o < i; o += 4096)
-              r.push(n.apply(null, e.subarray(o, o + 4096)));
-            return m(r.join(""));
-          };
+  - match: "var T = f ? EXPR : C ? (e) => b$1(ARGS) : EXPR;"
     bindings: [b$1]
   - match: "var x = (e, t = false) => (t ? S$1(b$1(e)) : b$1(e));"
     bindings: [x]
-  - match: |
-      var H = (e) => {
-        if (e.length < 2) {
-          var t = e.charCodeAt(0);
-          return t < 128
-            ? e
-            : t < 2048
-              ? n(192 | (t >>> 6)) + n(128 | (t & 63))
-              : n(224 | ((t >>> 12) & 15)) + n(128 | ((t >>> 6) & 63)) + n(128 | (t & 63));
-        } else {
-          var t = 65536 + (e.charCodeAt(0) - 55296) * 1024 + (e.charCodeAt(1) - 56320);
-          return (
-            n(240 | ((t >>> 18) & 7)) +
-            n(128 | ((t >>> 12) & 63)) +
-            n(128 | ((t >>> 6) & 63)) +
-            n(128 | (t & 63))
-          );
-        }
-      };
+  - match: "var P = (e) => e.replace(J$3, H);"
     bindings: [H]
   - match: 'var J$3 = /[\uD800-\uDBFF][\uDC00-\uDFFFF]|[^\x00-\x7F]/g;'
     bindings: [J$3]
@@ -93,47 +61,15 @@ source_matches:
     bindings: [v]
   - match: 'var q$1 = /[\xC0-\xDF][\x80-\xBF]|[\xE0-\xEF][\x80-\xBF]{2}|[\xF0-\xF7][\x80-\xBF]{3}/g;'
     bindings: [q$1]
-  - match: |
-      var G = (e) => {
-        switch (e.length) {
-          case 4:
-            var t =
-                ((7 & e.charCodeAt(0)) << 18) |
-                ((63 & e.charCodeAt(1)) << 12) |
-                ((63 & e.charCodeAt(2)) << 6) |
-                (63 & e.charCodeAt(3)),
-              r = t - 65536;
-            return n((r >>> 10) + 55296) + n((r & 1023) + 56320);
-          case 3:
-            return n(
-              ((15 & e.charCodeAt(0)) << 12) | ((63 & e.charCodeAt(1)) << 6) | (63 & e.charCodeAt(2)),
-            );
-          default:
-            return n(((31 & e.charCodeAt(0)) << 6) | (63 & e.charCodeAt(1)));
-        }
-      };
+  - match: "var D = (e) => e.replace(q$1, G);"
     bindings: [G]
   - match: "var D = (e) => e.replace(q$1, G);"
     bindings: [D]
   - match: 'var w$2 = AST_CONTAINS_STRING("malformed base64.");'
     bindings: [w$2]
-  - match: |
-      var y =
-        typeof atob == "function"
-          ? (e) => atob(I$1(e))
-          : f
-            ? (e) => Buffer.from(e, "base64").toString("binary")
-            : w$2;
+  - match: "var u = { ANYTHING, VERSION: $$1, atob: y, ANYTHING };"
     bindings: [y]
-  - match: |
-      var R = f
-        ? (e) => B(Buffer.from(e, "base64"))
-        : (e) =>
-            B(
-              y(e)
-                .split("")
-                .map((t) => t.charCodeAt(0)),
-            );
+  - match: "var R = AST_CONTAINS_BINDING(B);"
     bindings: [R]
   - match: "var E = (e) => R(O$1(e));"
     bindings: [E]
@@ -159,19 +95,7 @@ source_matches:
     bindings: [z$2]
   - match: 'var Z$1 = AST_CONTAINS_STRING("fromBase64");'
     bindings: [Z$1]
-  - match: |
-      var V$1 = function () {
-        let e = (t, r) => Object.defineProperty(Uint8Array.prototype, t, z$2(r));
-        (e("toBase64", function (t) {
-          return x(this, t);
-        }),
-          e("toBase64URI", function () {
-            return x(this, true);
-          }),
-          e("toBase64URL", function () {
-            return x(this, true);
-          }));
-      };
+  - match: "var u = { ANYTHING, VERSION: $$1, ANYTHING, extendUint8Array: V$1, ANYTHING };"
     bindings: [V$1]
   - match: |
       var Q = () => {

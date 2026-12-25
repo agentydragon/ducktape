@@ -32,55 +32,35 @@ source_matches:
       }
     bindings: [AlertDialog]
   - match: |
-      function AlertDialogHeader({ children, className }) {
-        return jsxRuntimeExports.jsx("div", {
-          className: cn$cn(
-            "px-2 py-2 max-md:px-3 max-md:py-3 bg-surface-2 border-b border-[#5A6572] shrink-0 rounded-t-lg",
-            className,
-          ),
-          children,
+      function ClearTrashDialog(ANYTHING) {
+        STMT_LIST;
+        return jsxRuntimeExports.jsxs(AlertDialog, {
+          ANYTHING,
+          children: [jsxRuntimeExports.jsx(AlertDialogHeader, ARGS), EXPR, EXPR],
         });
       }
     bindings: [AlertDialogHeader]
   - match: |
-      function AlertDialogBody({ children, className }) {
-        return jsxRuntimeExports.jsx("div", {
-          className: cn$cn(
-            "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain bg-surface-1 p-4 text-[13px] text-text-secondary",
-            className,
-          ),
-          children,
+      function ClearTrashDialog(ANYTHING) {
+        STMT_LIST;
+        return jsxRuntimeExports.jsxs(AlertDialog, {
+          ANYTHING,
+          children: [EXPR, jsxRuntimeExports.jsxs(AlertDialogBody, ARGS), EXPR],
         });
       }
     bindings: [AlertDialogBody]
   - match: |
-      function AlertDialogFooter({ children, className }) {
-        return jsxRuntimeExports.jsx("div", {
-          className: cn$cn(
-            "flex justify-end gap-2 px-2 py-2 max-md:px-3 max-md:py-3 max-md:gap-3 bg-surface-2 border-t border-[#5A6572] shrink-0 rounded-b-lg",
-            className,
-          ),
-          children,
+      function ClearTrashDialog(ANYTHING) {
+        STMT_LIST;
+        return jsxRuntimeExports.jsxs(AlertDialog, {
+          ANYTHING,
+          children: [EXPR, EXPR, jsxRuntimeExports.jsxs(AlertDialogFooter, ARGS)],
         });
       }
     bindings: [AlertDialogFooter]
-  - match: |
-      const AlertDialogTitle = reactExports.forwardRef(function ({ className, ...props }, ref) {
-        return jsxRuntimeExports.jsx(Title2, {
-          ref,
-          className: cn$cn("text-sm font-semibold text-text-primary", className),
-          ...props,
-        });
-      });
+  - match: "const AlertDialogTitle = AST_CONTAINS_BINDING(Title2);"
     bindings: [AlertDialogTitle]
-  - match: |
-      const AlertDialogDescription = reactExports.forwardRef(function ({ className, ...props }, ref) {
-        return jsxRuntimeExports.jsx(Description2, {
-          ref,
-          className: cn$cn("text-[13px] text-text-secondary", className),
-          ...props,
-        });
-      });
+  - match: "const AlertDialogDescription = AST_CONTAINS_BINDING(Description2);"
     bindings: [AlertDialogDescription]
   - match: "const AlertDialogAction = Action;"
     bindings: [AlertDialogAction]

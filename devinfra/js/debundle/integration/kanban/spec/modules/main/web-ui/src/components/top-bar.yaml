@@ -32,10 +32,7 @@ source_matches:
     bindings: [MOBILE_TOUCH_TARGET]
   - match: |
       function getWorkspacePathSegments(path) {
-        return path
-          .replaceAll("\\", "/")
-          .split("/")
-          .filter((t) => t.length > 0);
+        return path.replaceAll(ARGS).split(ARGS).filter(ARGS);
       }
     bindings: [getWorkspacePathSegments]
   - match: |

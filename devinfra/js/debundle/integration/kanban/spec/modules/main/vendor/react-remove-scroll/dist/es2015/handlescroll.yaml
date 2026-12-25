@@ -5,19 +5,7 @@ source_matches:
         return node.tagName === "TEXTAREA";
       };
     bindings: [alwaysContainsScroll]
-  - match: |
-      var elementCanBeScrolled = function (node, overflow) {
-        if (!(node instanceof Element)) return false;
-        var styles = window.getComputedStyle(node);
-        return (
-          styles[overflow] !== "hidden" &&
-          !(
-            styles.overflowY === styles.overflowX &&
-            !alwaysContainsScroll(node) &&
-            styles[overflow] === "visible"
-          )
-        );
-      };
+  - match: "var elementCanBeScrolled = AST_CONTAINS_BINDING(alwaysContainsScroll);"
     bindings: [elementCanBeScrolled]
   - match: |
       var elementCouldBeVScrolled = function (node) {
@@ -38,18 +26,16 @@ source_matches:
     bindings: [locationCouldBeScrolled]
   - match: |
       var getVScrollVariables = function (_a) {
-        var scrollTop = _a.scrollTop,
-          scrollHeight = _a.scrollHeight,
+        var DECLARATORS = null,
           clientHeight = _a.clientHeight;
-        return [scrollTop, scrollHeight, clientHeight];
+        STMT_LIST;
       };
     bindings: [getVScrollVariables]
   - match: |
       var getHScrollVariables = function (_a) {
-        var scrollLeft = _a.scrollLeft,
-          scrollWidth = _a.scrollWidth,
+        var DECLARATORS = null,
           clientWidth = _a.clientWidth;
-        return [scrollLeft, scrollWidth, clientWidth];
+        STMT_LIST;
       };
     bindings: [getHScrollVariables]
   - match: |

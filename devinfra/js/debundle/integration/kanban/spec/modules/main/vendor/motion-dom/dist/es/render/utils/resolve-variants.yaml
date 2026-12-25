@@ -2,15 +2,8 @@ imports: []
 source_matches:
   - match: |
       function getValueState(visualElement) {
-        const state = [{}, {}];
-        return (
-          visualElement == null
-            ? void 0
-            : visualElement.values.forEach((value, key) => {
-                ((state[0][key] = value.get()), (state[1][key] = value.getVelocity()));
-              }),
-          state
-        );
+        STMT_LIST;
+        return (EXPR ? EXPR : visualElement.values.forEach(ARGS), SEQ_EXPRS);
       }
     bindings: [getValueState]
   - match: |

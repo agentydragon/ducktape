@@ -4,9 +4,7 @@ imports:
 source_matches:
   - match: |
       function thematicBreak$thematicBreak2(_, _1, state) {
-        const value = (checkRule(state) + (state.options.ruleSpaces ? " " : "")).repeat(
-          checkRuleRepetition(state),
-        );
-        return state.options.ruleSpaces ? value.slice(0, -1) : value;
+        const value = AST_CONTAINS_BINDING(checkRuleRepetition);
+        STMT_LIST;
       }
     bindings: [thematicBreak$thematicBreak2]

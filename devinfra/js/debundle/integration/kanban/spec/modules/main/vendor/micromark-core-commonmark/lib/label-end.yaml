@@ -8,13 +8,7 @@ imports:
   - { module: vendor/micromark-factory-title/index }
   - { module: vendor/micromark-factory-whitespace/index }
 source_matches:
-  - match: |
-      const labelEnd = {
-        name: "labelEnd",
-        resolveAll: resolveAllLabelEnd,
-        resolveTo: resolveToLabelEnd,
-        tokenize: tokenizeLabelEnd,
-      };
+  - match: "const labelEnd = AST_CONTAINS_BINDING(resolveAllLabelEnd);"
     bindings: [labelEnd]
   - match: "const resourceConstruct = { tokenize: tokenizeResource };"
     bindings: [resourceConstruct]

@@ -18,11 +18,9 @@ source_matches:
     bindings: [shouldIgnoreSpan]
   - match: |
       function reparentChildSpans(spans, dropSpan) {
-        const droppedSpanParentId = dropSpan.parent_span_id,
+        const DECLARATORS = null,
           droppedSpanId = dropSpan.span_id;
-        if (droppedSpanParentId)
-          for (const span of spans)
-            span.parent_span_id === droppedSpanId && (span.parent_span_id = droppedSpanParentId);
+        STMT_LIST;
       }
     bindings: [reparentChildSpans]
   - match: |

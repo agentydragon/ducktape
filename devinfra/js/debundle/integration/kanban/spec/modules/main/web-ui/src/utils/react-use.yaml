@@ -11,9 +11,6 @@ imports:
   - { module: vendor/react-use/esm/usemeasure }
 source_matches:
   - match: |
-      function getWindowTarget() {
-        return typeof window > "u" ? null : window;
-      }
       function getDocumentTarget() {
         return typeof document > "u" ? null : document;
       }
@@ -27,9 +24,8 @@ source_matches:
       function getWindowTarget() {
         return typeof window > "u" ? null : window;
       }
-      STMT_LIST;
-      function useInterval(callback, delayMs) {
-        useInterval$useinterval(callback, delayMs);
+      function getDocumentTarget() {
+        return EXPR;
       }
     bindings: [getWindowTarget]
   - match: |

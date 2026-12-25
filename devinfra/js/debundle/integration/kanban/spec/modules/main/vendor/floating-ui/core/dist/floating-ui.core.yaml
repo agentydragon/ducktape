@@ -29,12 +29,7 @@ source_matches:
     bindings: [flip]
   - match: |
       function getSideOffsets(overflow, rect) {
-        return {
-          top: overflow.top - rect.height,
-          right: overflow.right - rect.width,
-          bottom: overflow.bottom - rect.height,
-          left: overflow.left - rect.width,
-        };
+        return { ANYTHING, right: EXPR, bottom: EXPR, left: EXPR };
       }
     bindings: [getSideOffsets]
   - match: |

@@ -7,20 +7,12 @@ source_matches:
     bindings: [stringifyPosition]
   - match: |
       function point$unistUtilStringifyPosition(point) {
-        return (
-          index$unistUtilStringifyPosition(point && point.line) +
-          ":" +
-          index$unistUtilStringifyPosition(point && point.column)
-        );
+        return AST_CONTAINS_BINDING(index$unistUtilStringifyPosition);
       }
     bindings: [point$unistUtilStringifyPosition]
   - match: |
       function position$unistUtilStringifyPosition(pos) {
-        return (
-          point$unistUtilStringifyPosition(pos && pos.start) +
-          "-" +
-          point$unistUtilStringifyPosition(pos && pos.end)
-        );
+        return EXPR + point$unistUtilStringifyPosition(ARGS);
       }
     bindings: [position$unistUtilStringifyPosition]
   - match: |

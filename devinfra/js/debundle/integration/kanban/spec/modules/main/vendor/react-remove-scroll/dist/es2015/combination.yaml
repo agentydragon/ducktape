@@ -4,13 +4,7 @@ imports:
   - { module: vendor/react-remove-scroll/dist/es2015/ui }
   - { module: vendor/react-remove-scroll/dist/es2015/sidecar }
 source_matches:
-  - match: |
-      var ReactRemoveScroll = reactExports.forwardRef(function (props, ref) {
-        return reactExports.createElement(
-          RemoveScroll,
-          __assign({}, props, { ref, sideCar: SideCar$sidecar }),
-        );
-      });
+  - match: "var ReactRemoveScroll = AST_CONTAINS_BINDING(SideCar$sidecar);"
     bindings: [ReactRemoveScroll]
   - match: "ReactRemoveScroll.classNames = RemoveScroll.classNames;"
     claim_statement: true
