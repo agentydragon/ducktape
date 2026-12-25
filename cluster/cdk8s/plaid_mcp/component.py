@@ -7,6 +7,7 @@ from cdk8s import Chart
 from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpecArtifacts
 
 from cluster.cdk8s import generation
+from cluster.cdk8s.dashboard import app as dashboard
 from cluster.cdk8s.flux import (
     ConfigMapArgs,
     Kustomization,
@@ -16,7 +17,7 @@ from cluster.cdk8s.flux import (
 )
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
-from cluster.cdk8s.plaid_mcp import app, dashboard, db
+from cluster.cdk8s.plaid_mcp import app, db
 
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/agents/plaid-mcp"
 _NAMESPACE = db.NAMESPACE

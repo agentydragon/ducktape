@@ -683,11 +683,10 @@ py_library(
         "attendant-nginx.conf.template",
         "attendant-nginx.sh",
     ],
-    visibility = ["//cluster/cdk8s/plaid_mcp:__pkg__"],
+    visibility = ["//cluster/cdk8s/dashboard:__pkg__"],
     deps = [
         ":config_format",
         ":container_resources",
-        ":dashboard_endpoint",
         ":flux",
         ":gateway",
         ":manifest_roots",
@@ -700,6 +699,7 @@ py_library(
         ":secret_ref",
         ":service_ref",
         "//attendant:config",
+        "//cluster/cdk8s/dashboard:endpoint",
         "//cluster/cdk8s/external_secrets:minted_secret",
         "//cluster/cdk8s/gitlab:image_automation",
         "//cluster/cdk8s/providers/flux:kustomization",
@@ -1162,7 +1162,7 @@ py_library(
     srcs = ["aiquota.py"],
     visibility = [
         "//cluster/cdk8s/agentplane:__pkg__",
-        "//cluster/cdk8s/plaid_mcp:__pkg__",
+        "//cluster/cdk8s/dashboard:__pkg__",
     ],
     deps = [
         ":manifest_roots",
@@ -1172,16 +1172,6 @@ py_library(
         "//cluster/cdk8s/providers/external_secrets:external_secret",
         "//cluster/cdk8s/providers/external_secrets:externalsecret",
         "@pypi//cdk8s",
-    ],
-)
-
-py_library(
-    name = "dashboard_endpoint",
-    srcs = ["dashboard_endpoint.py"],
-    visibility = ["//cluster/cdk8s:__subpackages__"],
-    deps = [
-        ":secret_ref",
-        ":service_ref",
     ],
 )
 
@@ -2479,9 +2469,9 @@ py_test(
         "//cluster/cdk8s/agentplane:staging",
         "//cluster/cdk8s/agentplane/testing:fixtures",  # keep: pytest_plugins
         "//cluster/cdk8s/clickhouse:installation",
+        "//cluster/cdk8s/dashboard:app",
         "//cluster/cdk8s/haku:charts",
         "//cluster/cdk8s/haku:rbac",
-        "//cluster/cdk8s/plaid_mcp:dashboard",
         "//cluster/cdk8s/plaid_mcp:db",
         "//cluster/cdk8s/testing:manifests",
         "@pypi//cdk8s",
