@@ -14,8 +14,6 @@ from flux_helm.io.fluxcd.toolkit.helm import (
 )
 from redis_operator_redisreplication_crds.in_.opstreelabs.redis.redis import (
     RedisReplicationSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchExpressions,
-    RedisReplicationSpecKubernetesConfigUpdateStrategy,
-    RedisReplicationSpecKubernetesConfigUpdateStrategyRollingUpdate,
     RedisReplicationSpecTolerations,
 )
 
@@ -39,9 +37,6 @@ _RECREATE_ANNOTATIONS = {
     "redis.opstreelabs.in/recreate-statefulset": "true",
     "redis.opstreelabs.in/recreate-statefulset-strategy": "orphan",
 }
-# CLEANUP(added 2026-12-25): Remove once replica 1 of both Valkeys runs on SSD and replica 0
-#   has been switched over to a replica. It keeps replica 0, the master, on its HDD claim.
-_ROLLING_UPDATE_PARTITION = 1
 
 
 def chart(app: App) -> Chart:
@@ -123,12 +118,6 @@ def valkey_instance(
             ),
         ],
         preferred_node_affinity=None,
-        update_strategy=RedisReplicationSpecKubernetesConfigUpdateStrategy(
-            rolling_update=RedisReplicationSpecKubernetesConfigUpdateStrategyRollingUpdate(
-                partition=_ROLLING_UPDATE_PARTITION
-            ),
-            type="RollingUpdate",
-        ),
     )
     # The operator labels its Pods `app: <name>`.
     disruption_budget.add_disruption_budget(
