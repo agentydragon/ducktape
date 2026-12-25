@@ -7,9 +7,9 @@ a full HumanEval+ leaderboard result or a Terminal-Bench score.
 ## Local OpenCode profile
 
 Home Manager installed `rugged-opencode-eval` for this October run.
-For the current launcher, run `nix build .#rugged-opencode-eval` at the
-repository root and pass `result/bin/rugged-opencode-eval` to `--launcher`.
-The following notes describe the original setup.
+The scripts and selectors here reproduce the October Ollama setup with
+OpenCode 1.19.0. For the current llama.cpp harness and native `--model`
+selection, see [Daily OpenCode and evaluation harness](../../rugged_local_llm.md#daily-opencode-and-evaluation-harness).
 
 The launcher copies a minimal OpenCode config into a
 fresh writable home, disables plugins and MCP, disables delegation, and permits

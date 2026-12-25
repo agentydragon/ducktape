@@ -16,9 +16,9 @@ fallback. Choose once per session to preserve the prompt cache.
 The router loads one model at a time.
 
 ```bash
-RUGGED_OPENCODE_MODEL=minicpm5-15b-160k rugged-opencode
-RUGGED_OPENCODE_MODEL=flint11-40b-160k rugged-opencode
-RUGGED_OPENCODE_MODEL=qwen3.5-9b-128k rugged-opencode
+rugged-opencode
+rugged-opencode mini --model rugged/flint:1.1-40b-a2.5b-ud-iq3_xxs-160k
+rugged-opencode mini --model rugged/qwen3.5:9b-q4_K_M-128k
 ```
 
 At 09:40 PST on December 25, Rugged's installed launcher and b13676
@@ -235,32 +235,40 @@ model limit or compare the short-prompt mean as a controlled backend benchmark.
 
 ### Daily OpenCode and evaluation harness
 
-Run `rugged-opencode` to start OpenCode's mini interface with MiniCPM5.
-Set `RUGGED_OPENCODE_MODEL` to choose a different model for `mini` or `run`.
-Other subcommands pass through. List local choices with `rugged-opencode models | grep '^rugged/'`.
+Run `rugged-opencode` for the standard interface or `rugged-opencode mini`
+for the minimal one. The script starts a private OpenCode server with
+[`provider.use` policies](https://opencode.ai/docs/policies/#providers)
+from `~/.config/opencode/rugged.json`. Only the six local models are
+available. MiniCPM5 is the configured default. Pick a model in OpenCode
+or pass its full ID to `mini --model` or `run --model`.
 
-The launcher uses your normal OpenCode environment, history, credentials, tools and
-permissions. Inference runs locally. Tools retain network access. Plain `opencode`
-offers the same models under the `rugged` provider. Provider timeouts are off for
-long prefill.
+Your usual skills, history, credentials, tools and permissions remain
+available. Tools retain network access. Plain `opencode` keeps all providers,
+including `rugged`. Use plain `opencode serve` to start a server because
+`serve` rejects the launcher's `--standalone` flag. Local provider timeouts
+are off for long prefill.
 
 ```bash
+rugged-opencode models
 rugged-opencode run "Fix the failing tests, run them, and summarize the change."
-RUGGED_OPENCODE_MODEL=qwen4-35b-128k rugged-opencode
-RUGGED_OPENCODE_MODEL=neutrino2-64k rugged-opencode run "..."
+rugged-opencode mini --model rugged/qwen4:35b-a3b-ud-iq3_xxs-128k
+rugged-opencode run --model rugged/neutrino:2-packed-64k "..."
 ```
 
 Build the [evaluation launcher](../../../nix/debug/rugged/opencode-eval.nix)
-on demand. Home Manager installs only the daily launcher.
+on demand. It uses the same six models under `rugged-offline/`. Home Manager
+installs only the daily launcher.
 
 ```bash
-nix run ~/code/ducktape#rugged-opencode-eval -- run "Fix the failing tests."
+nix run ~/code/ducktape#rugged-opencode-eval -- run --model rugged-offline/neutrino:2-packed-64k "Fix the failing tests."
 ```
 
 The launcher uses a disposable HOME and state, cleared
-environment, writable project bind at its original absolute path, read-only Git metadata. Its
-`local-build` agent allows file/shell tools, denies other tool permissions including delegation
-and MCP, uses 20 steps, temperature 0.2 and top-p 0.95. All six models support tools. All except MiniCPM5 replay
+environment and a writable project bind at its original absolute path.
+Git uses separate read-only mounts. An in-tree `.git` is still writable
+through the project bind. The `local-build` agent permits file and shell
+tools and denies delegation and MCP. It uses 20 steps, temperature 0.2
+and top-p 0.95. All six models support tools. All except MiniCPM5 replay
 reasoning through `reasoning_content`. The launcher connects to port `11436` (override for mock servers:
 `RUGGED_OPENCODE_BACKEND_PORT`, eval command only; the daily endpoint is owned by Home Manager).
 It keeps host network access; `offline_exec` gives network isolation. Tool discovery needs
@@ -269,18 +277,18 @@ permissions let a trailing wildcard denial suppress all tools.
 
 ### OpenCode model choices after activation
 
-The [Nix picker](../../../nix/home/hosts/rugged-opencode-models.nix) is shared by both launchers.
+Both launchers use the same [model definitions](../../../nix/home/hosts/rugged-opencode-models.nix).
 Context includes the output budget and OpenCode's compaction reserve.
 The allocations below can exceed the longest prompt we have tested.
 
-| `RUGGED_OPENCODE_MODEL` |   Total | Max output | When to use                                       |
-| ----------------------- | ------: | ---------: | ------------------------------------------------- |
-| `minicpm5-15b-160k`     | 163,840 |      8,192 | Default for fast interactive edits                |
-| `flint11-40b-160k`      | 163,840 |     32,768 | Reasoning with a larger output budget             |
-| `qwen4-35b-128k`        | 139,264 |     16,384 | Long conversations with a warm prompt cache       |
-| `muse-glimmer-30b-32k`  |  32,768 |      8,192 | Shorter prompts where slow decode is acceptable   |
-| `neutrino2-64k`         |  65,536 |      8,192 | Packed weights with a 4,096-token thinking budget |
-| `qwen3.5-9b-128k`       | 139,264 |      4,096 | Lower-memory long-context fallback                |
+| Daily `--model` ID                           |   Total | Max output | When to use                                       |
+| -------------------------------------------- | ------: | ---------: | ------------------------------------------------- |
+| `rugged/minicpm5:15b-a2.5b-q4_K_M-160k`      | 163,840 |      8,192 | Default for fast interactive edits                |
+| `rugged/flint:1.1-40b-a2.5b-ud-iq3_xxs-160k` | 163,840 |     32,768 | Reasoning with a larger output budget             |
+| `rugged/qwen4:35b-a3b-ud-iq3_xxs-128k`       | 139,264 |     16,384 | Long conversations with a warm prompt cache       |
+| `rugged/muse-glimmer:1.5-30b-int4-32k`       |  32,768 |      8,192 | Shorter prompts where slow decode is acceptable   |
+| `rugged/neutrino:2-packed-64k`               |  65,536 |      8,192 | Packed weights with a 4,096-token thinking budget |
+| `rugged/qwen3.5:9b-q4_K_M-128k`              | 139,264 |      4,096 | Lower-memory long-context fallback                |
 
 The router loads one model at a time. Switching models evicts the previous
 one. Neutrino-2 uses a [patched Vulkan worker](../../../nix/packages/neutrino2-server.nix)
@@ -1020,7 +1028,7 @@ After activating the NixOS configuration and completion of background provisioni
 select `Qwen3.5 9B Q4 | 128k`, or launch directly:
 
 ```bash
-RUGGED_OPENCODE_MODEL=qwen3.5-9b-128k rugged-opencode
+rugged-opencode mini --model rugged/qwen3.5:9b-q4_K_M-128k
 ```
 
 The router alias `qwen3.5:9b-q4_K_M-128k` uses the pinned 9B artifact above,
