@@ -1,0 +1,30 @@
+.providers .account {
+  overflow-wrap: anywhere;
+  max-width: 16rem;
+}
+
+@media (max-width: 52em) {
+  .providers,
+  .providers tbody {
+    display: block;
+  }
+  .providers thead {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .providers tbody tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 0.5rem;
+    padding-block: 0.75rem;
+  }
+  .providers tbody :is(th, td) {
+    padding: 0;
+  }
+  .providers .account,
+  .providers td:last-child {
+    grid-column: 1 / -1;
+    max-width: none;
+  }
+}
