@@ -53,7 +53,7 @@ debugging. Desktop use, a CDP debugger and proxy requests can all run at once.
 Opening the desktop alone never takes over the profile. The exclusive lock on the persistent directory only
 prevents a second browser from writing the same profile.
 
-Attendant uses a single browser-level CDP connection on loopback. It attaches
+In normal operation Attendant uses a single browser-level CDP connection on loopback. It attaches
 to the target IDs returned when it creates provider tabs. It never auto-attaches
 to pages, popups or frames. An external owner debugger controls its own sessions.
 If the connection drops, keep Chrome and Xvfb running. On reconnect, identify
@@ -61,10 +61,16 @@ a managed tab by its Chrome target ID. Retire it only if it is still blank or
 on the configured origin, then start a fresh provider. Leave owner windows
 and cross-origin login redirects alone.
 
-Sign-in uses a separate owner window in the same running profile. Opening
+Ordinary sign-in uses a separate owner window in the same running profile. Opening
 or leaving the desktop preserves providers, active requests and other tabs.
 The dashboard reports Chrome, Attendant's CDP connection and the external
 debugger separately.
+
+Manual sign-in is an explicit exception. Restart only the chosen profile,
+keep its exclusive lock and desktop key relay, and open the configured login
+URL without a debugging socket or provider controller. After the viewer
+disconnects, allow 15 seconds for reconnection before resuming normal operation.
+If no viewer arrives, resume after two minutes. Keep the mode transient.
 
 ### Owner controls
 
@@ -81,6 +87,7 @@ requests and failures.
 | Pause / Resume requests | Profile    | Stop or resume admission of external API calls. Leave observation, desktop and CDP running.                          |
 | Provider on / off       | Connection | Persist whether Attendant should maintain the managed tab and its installation.                                      |
 | Sign in                 | Connection | Connect the desktop and open the selected provider’s login URL in an unmanaged window.                               |
+| Manual sign-in          | Profile    | Restart for exclusive owner access. Resume automatically after the viewer leaves.                                    |
 | Open login page         | Connection | Open an unmanaged window at the selected provider’s login URL from the desktop toolbar. Allow redirects and popups.  |
 | Focus tab               | Connection | Bring an existing managed tab into view for inspection.                                                              |
 

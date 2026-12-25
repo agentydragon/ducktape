@@ -2,7 +2,7 @@
 
 Attendant runs one headed Google Chrome Stable process per profile, with its own
 Xvfb display and exclusively locked directory. Attendant connects to Chrome's
-private debugging socket on startup and attaches only to tabs it creates for
+private debugging socket in normal operation and attaches only to tabs it creates for
 providers. Login windows and popups share the profile but stay unmanaged. If that connection drops,
 Attendant reconnects and rebuilds its managed tabs. Owner windows and the remote
 desktop stay open. A browser or service restart preserves only state Chrome
@@ -82,7 +82,7 @@ the browser and its windows open. If you're already on the desktop, select a pro
 use **Open login page** to open its sign-in URL in a separate window.
 **New window** opens a blank browser window.
 Use **Retry** if the managed tab needs to reload to see the new session.
-**Focus tab** brings the managed page forward. Exiting the desktop leaves the
+**Focus tab** brings the managed page forward. Normally, exiting the desktop leaves the
 browser, CDP and requests running. Each viewer uses a single-use WebSocket
 ticket valid for 20 seconds. x11vnc runs only for an attached viewer.
 
@@ -90,7 +90,23 @@ The profile header shows whether Chrome is running, whether Attendant has
 a CDP connection and whether an external debugger is attached. Provider rows
 report individual session health. Pause requests before switching accounts.
 
-POSTs to `/connections/{name}/{enable,disable,retry,login,focus}` and
+**Manual sign-in** opens the configured login URL after restarting Chrome
+on the same profile. This closes all windows on that profile. Providers,
+debugging and API requests stop for that profile only. You can still use
+**Enable local key**. Wait for sign-in to complete before leaving the desktop.
+
+Attendant allows 15 seconds to reconnect after disconnect, then restarts Chrome
+and resumes enabled providers. If nobody connects, it resumes after two minutes.
+Only state Chrome saves to disk survives. A service restart returns to normal
+operation. Neither path changes provider toggles, account bindings or request
+pause settings.
+
+`POST /connections/{name}/manual-login` returns 202 or 409 if the browser
+is unavailable or busy with a viewer, debugger, request or another transition.
+`GET /profiles` includes the selected connection in `manualLogin` and the
+automatic resume countdown in seconds in `resumeIn`. Both are nullable.
+
+Other controls use POSTs to `/connections/{name}/{enable,disable,retry,login,focus}` and
 `/profiles/{profile}/{pause,resume,window,desktop}`. Pause blocks new evaluations
 across that profile. Disable retires one provider. Both settings survive restart.
 

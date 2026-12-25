@@ -110,15 +110,17 @@ async def test_separate_evaluation_authority_and_saved_controls(tmp_path: Path, 
         assert (await api.post("/profiles/main/resume", headers=owner)).status_code == 204
         assert (await api.post(path, headers=caller, json={"function": "() => 1"})).json() == {"error": "not_ready"}
 
-        assert (await api.post("/connections/shop/manual-login", headers=owner)).status_code == 404
+        start = "/connections/shop/manual-login"
+        assert (await api.post(start, headers=caller)).status_code == 403
+        assert (await api.post(start, headers=owner)).status_code == 409  # No browser yet.
 
     # A profile saved during an old manual login must not get stuck or lose owner preferences.
     saved = state / "main" / ".attendant.json"
     saved.write_text('{"manual_login":"shop","enabled":{"shop":false},"accounts":{"shop":"alice"}}')
     async with client() as api:
         profile = (await api.get("/profiles", headers=owner)).json()["main"]
-        assert "manualLogin" not in profile
-        assert "resumeIn" not in profile
+        assert profile["manualLogin"] is None
+        assert profile["resumeIn"] is None
         shop = (await api.get("/connections", headers=owner)).json()["shop"]
         assert shop["state"] == "disabled"
         assert shop["expected"] == "alice"

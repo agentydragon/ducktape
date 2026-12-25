@@ -147,6 +147,8 @@ def create_app(
         return {
             name: {
                 "ready": p.ready,
+                "manualLogin": p.manual_login,
+                "resumeIn": p.resume_in,
                 "controllerConnected": p.browser is not None,
                 "attached": p.attached,
                 "viewing": p.viewing,
@@ -157,7 +159,11 @@ def create_app(
         }
 
     def connection_status() -> dict[str, dict[str, object]]:
-        return {name: c.status() for name, c in connections.items()}
+        result = {name: c.status() for name, c in connections.items()}
+        for name, c in connections.items():
+            if c.enabled and profiles[c.config.profile].exclusive:
+                result[name]["state"] = "manual_login"
+        return result
 
     async def status(request: Request) -> Response:
         return JSONResponse(profile_status())
@@ -170,6 +176,8 @@ def create_app(
         if profile is None:
             return Response(status_code=404)
         action = request.path_params["action"]
+        if profile.restarting or (profile.exclusive and action != "desktop"):
+            return Response(status_code=409)
         if action in ("pause", "resume"):
             profile.preferences.paused = action == "pause"
             profile.preferences.save(profile.preference_path)
@@ -200,14 +208,14 @@ def create_app(
         if time.monotonic() >= expiry or ticket not in client.scope["subprotocols"]:
             return await client.close()
         profile.ticket = None
-        profile.viewing = True
+        profile.set_viewing(True)
         display = profile.display
         try:
             await client.accept(subprotocol=ticket)
             await serve_desktop(client, display, profile.keys)
         finally:
             profile.keys.disconnect()
-            profile.viewing = False
+            profile.set_viewing(False)
             with suppress(WebSocketDisconnect):
                 await client.close()
 
@@ -228,6 +236,8 @@ def create_app(
                 call = Evaluation.model_validate_json(body)
             except ValidationError:
                 return fail("invalid_request", 400)
+        if profile.exclusive:
+            return fail("manual_login", 409)
         if profile.preferences.paused:
             return fail("paused", 409)
         if profile.busy:
@@ -289,6 +299,10 @@ def create_app(
         if connection is None:
             return Response(status_code=404)
         profile = profiles[connection.config.profile]
+        if action == "manual-login":
+            return Response(status_code=202 if profile.start_login(connection.name) else 409)
+        if profile.exclusive:
+            return Response(status_code=409)
         if action in ("enable", "disable", "retry"):
             await connection.control_provider(action)
         elif action in ("login", "focus"):
@@ -323,7 +337,7 @@ def create_app(
             return await reject(code)
         if profile is None:
             return await reject(404)
-        if profile.attached:
+        if profile.attached or profile.exclusive:
             return await reject(409)
         endpoint = profile.endpoint
         if endpoint is None:
