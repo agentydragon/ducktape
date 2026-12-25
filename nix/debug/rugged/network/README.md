@@ -10,17 +10,19 @@ local captures under `rugged-mobile-net-diag/` beside the script.
 
 ## Google Fi registration failures while roaming in Germany (2026-12-25)
 
-**Still unresolved.** Selecting QMI attach profile 4 briefly allowed
-[roaming registration on Telekom.de](#temporary-qmi-attach-selector).
-A repeat timed out. [Manual Telekom selection](#manual-telekom-selection)
-and [Vodafone and O2](#vodafone-and-o2-registration) timed out with
-both profiles. [LTE-only registration](#lte-only-registration) also
-timed out. No test verified cellular internet access. [Automatic
-retries](#automatic-retries-and-apn-backoff) showed no active per-APN
-throttle in 23 samples. Automatic selection and profile 1 are restored.
-Keep the US configuration available. Do not repeat the rejected MBIM write.
-The modem lists `DUMMY` for both roaming contexts. The actual APN in
-the failed registration requests is still unknown.
+**Verified cellular IPv4 HTTPS on Telekom.de with attach profile 4
+(`h2g2`) and automatic operator selection.** The [successful
+trial](#cellular-https-on-telekom) took almost five minutes. It restored
+profile 1 and the original settings immediately afterward. We have
+yet to establish reliable reconnection or sustained service.
+
+An [earlier trial](#temporary-qmi-attach-selector) also registered on
+Telekom.de with profile 4. A repeat timed out. [Manual Telekom
+selection](#manual-telekom-selection) and [Vodafone and O2](#vodafone-and-o2-registration)
+timed out with both profiles. [LTE-only registration](#lte-only-registration)
+also timed out. The modem lists `DUMMY` for both roaming contexts.
+The APN sent during failed requests remains unknown. Preserve the
+US settings and avoid repeating the rejected MBIM write.
 
 ### Evidence from Rugged
 
@@ -193,10 +195,8 @@ all four snapshots matched the originals. We did not edit the
 NetworkManager profile or Nix configuration.
 
 A successful selector write can leave the old profile active.
-Read back both lists and verify the tables after recovery. The
-single registration makes profile 4 worth investigating, but the
-timeouts leave network selection and radio conditions unresolved.
-Do not persist this selector or assume it works in the US.
+Read back both lists and verify the tables after recovery. Profile 4
+changes the home entry. Its effect on US service remains untested.
 
 ### Manual Telekom selection
 
@@ -355,12 +355,49 @@ The profile uses `connection.autoconnect-retries=-1`, consistent with
 [NetworkManager's default of four attempts](https://networkmanager.dev/docs/api/latest/settings-connection.html).
 Allow for these gaps when timing future comparisons.
 
+### Cellular HTTPS on Telekom
+
+At 10:26:09 PST, QMI confirmed current profile 4 with nothing pending.
+The trial kept automatic operator selection and 4G/5G with 5G preferred.
+It paused device autoconnect and used an in-memory NetworkManager
+connection with data APN `h2g2`, roaming allowed, MTU 1200 and IPv4 only.
+A separate timer protected recovery.
+
+- Four registration attempts timed out between 10:27:10 and 10:30:31.
+  ModemManager reported code 15 (`no-cells-in-location-area`) with
+  no operator ID. QMI sampled limited regional service on 262-02
+  with the corresponding rejection on LTE band 20.
+- At 10:30:48, during the pause after the fourth timeout, ModemManager
+  reported code 27 on Telekom.de twice at the same timestamp. All 28
+  QMI PDN throttle queries returned empty lists, including the one at
+  10:30:49 and the one after the successful request.
+- At 10:30:53 the modem registered for roaming before another activation.
+  The script started the fifth activation at 10:30:54 and ModemManager
+  reported connected within the same second.
+- At 10:30:56, `curl -4` bound to `if!wwan0` with proxies disabled
+  received HTTP 200 from `https://1.1.1.1/cdn-cgi/trace`. The source
+  address matched the interface. MBIM reported attachment on `h2g2`
+  and QMI confirmed an over-the-air attach with `h2g2` and IPv4v6
+  support. The modem reported Telekom.de (262-01), LTE band 3,
+  −97 dBm RSRP, −15 dB RSRQ and 2.2 dB SNR.
+- At 10:30:58 the script verified profile 1, no pending change,
+  four matching snapshots, automatic selection, original radio mode,
+  removal of the temporary connection and device autoconnect enabled.
+  At 10:31:02 ModemManager reported roaming → idle.
+
+This confirms data service on the companion SIM in Germany during
+the trial. The request used a numeric address and tested IPv4 only.
+It leaves DNS, IPv6 and connection stability open. The observations
+cannot isolate the effect of the attach selector from changes in
+radio conditions or network selection.
+
 ### Next checks
 
-Before changing more modem settings, check the companion SIM's
-international data status with Fi. A repeat from a location with
-stable Telekom service could help separate local radio conditions
-from a persistent SIM or modem issue.
+Keep the original settings between tests. In a longer supervised
+trial, compare automatic selection on profiles 1 and 4 under similar
+radio conditions. Allow time for registration between activations.
+After a successful request, check sustained IPv4 service and DNS
+over WWAN before restoring the original settings.
 
 1. Check [Fi's international service settings](https://support.google.com/fi/answer/6202294?hl=en)
    for **Service outside the US** and the homepage for suspension
@@ -386,7 +423,7 @@ from a persistent SIM or modem issue.
    The [MBIM specification](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/mb-lte-attach-operations)
    requires all three entries together. `restore-factory` loads SIM
    defaults and cannot guarantee recovery of the previous runtime state.
-   A successful German trial would still leave US service unverified.
+   The German trial leaves US service with profile 4 unverified.
 
 ### Read the LTE attachment settings locally
 
