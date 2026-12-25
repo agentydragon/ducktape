@@ -225,6 +225,50 @@ time Muse needed. At four concurrent 512K histories, the Muse replicas
 took longer to load but stayed warm and delivered 272 tok/s twice.
 Qwen4 on the deployed split still supports the longest histories.
 
+### Nemotron Labs Cascade 3 on llama.cpp
+
+[Q5_K_M](https://huggingface.co/bartowski/Nemotron-Labs-Cascade-3-30B-A3B-GGUF/tree/c7f1d2f6a84bee199e8f31f2d7ae92b308beb1f5)
+ran on GPU 1 with the official Linux CUDA build of
+[llama.cpp b13710](https://github.com/ggml-org/llama.cpp/releases/tag/b13710).
+We verified the download digests. [One slot](round2/cascade/config),
+131,072 context, Q8_0 K and V, bundled chat template and default
+reasoning settings. [GPU 1](round2/cascade/memory.csv) retained at
+least 5,984 MiB. Cold startup from scratch storage took 344 s. The
+[first tool call](round2/cascade/tool.jsonl) took a further 12.0 s to
+first output. Both parts of the exchange passed.
+
+- [Short decode and retrieval](round2/cascade/decode.jsonl) measured
+  321 tok/s on one short stream. Three labels at 34,539 tokens were
+  correct, with a 2.66 s first delta and 89 ms cached follow-up.
+- At [121,055 tokens](round2/cascade/long.jsonl) the first delta took
+  11.06 s. The request used 1,024 output tokens and returned no visible
+  answer. The prompt fit. Retrieval failed at this output budget.
+
+This is a viable one-GPU candidate for smaller coding tasks with a
+different server. The [published results](candidates.md) vary by task,
+and we have no local basis to replace Qwen4 for long histories.
+
+### Smaller abliterated option
+
+[Shockem's Qwen4 NVFP4 pack](https://huggingface.co/Shockem/Qwen4-35B-A3B-Abliterated-NVFP4-Basalt/tree/7e622c9c3ccd5e838e897199985a0d3db26e3a40)
+is 32.0 GiB. We verified its SHA-256 and used the
+[same split and MTP flags](round2/qabl/config) as stock Qwen4.
+Cold startup from scratch storage took 327 s. The [tool exchange](round2/qabl/basic.jsonl)
+passed and one short run gave 540 tok/s, 1,138 combined at four.
+[Peak host use](round2/qabl/memory.csv) was 36.3 GiB.
+These single measurements do not establish a speedup over stock Qwen4.
+
+| Input tokens                         | First delta | Follow-up first delta | Result                                 |
+| ------------------------------------ | ----------: | --------------------: | -------------------------------------- |
+| [123,303](round2/qabl/context.jsonl) |      2.73 s |                 38 ms | All three labels and follow-up correct |
+| [985,758](round2/qabl/longer.jsonl)  |     21.65 s |                 97 ms | All three labels and follow-up correct |
+
+This is my first candidate for a smaller opt-in route. It takes about
+23 GiB less disk than abliterated Nano, works with the existing engine
+and passed a much longer retrieval. We did not test refusal behavior,
+coding quality, simultaneous million-token sessions or a router switch
+for this pack. The deployed abliterated alias still serves Nano.
+
 ## Next four hours on Wyrm2
 
 **Started at 14:28 UTC.** Validate the [serving PR](https://github.com/agentydragon/ducktape/pull/27758)
