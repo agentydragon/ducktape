@@ -17,10 +17,28 @@ on OpenCode hosts. Existing sessions pinned to retired IDs need a new
 selection or thread. Each host reads its own `atlas-inference-<machine>`
 virtual key from SOPS. See [key rotation](../litellm/README.md#rotating-client-supplied-keys).
 
-- Muse runs on GPU 1 with INT8 KV. The pod reserves both GPUs across switches.
+- Muse uses one INT8 KV worker per 5090 in the same pod. Each worker has
+  two slots and a 1,792 MiB VRAM reserve. Keep `max-running` on each model.
+  A command-line override of four would give the pool eight slots.
 - Nano uses FP8 KV on GPU 1 with GPU 0 as peer. Leave 2 GiB for the display.
 - Abliterated Qwen4 uses NVFP4 weights and KV, MTP, a 10.7 GiB host n-gram
   table and four shared slots. GPU order `1,0` and shares `54,46` gave 20 layers per GPU.
+
+[Basalt's pool](https://github.com/jesdga95/basalt/blob/v0.11.0/docs/configuration/gpus.md#request-pooling)
+prefers the worker that served the previous turn. Agentplane's LLM ingress
+sets `x-litellm-session-id` from the verified Session. LiteLLM forwards it
+and Basalt checks it before built-in headers such as `x-opencode-session-id`.
+Direct clients can use `X-Session-ID`. Without an ID, the pool uses prompt
+prefixes and load. A full worker can send a conversation to its peer,
+which may have to read the history again. These IDs only guide scheduling.
+
+In the [Wyrm2 comparison](https://github.com/agentydragon/ducktape/blob/51693eff39a/cluster/docs/inference/runs/2026-12-25_wyrm2_models/round6/README.md),
+four simultaneous 112K reads took up to 28.7 s to first output with fixed
+worker assignments versus 57.5 s with a layer split. To check routing after
+rollout, send two concurrent requests with the same system prompt and distinct
+session IDs. Inspect `/metrics` for both replicas and check cached prompt
+tokens on follow-ups with the same IDs. Switching to Nano or Qwen4 drains
+both workers and releases their GPUs.
 
 [Basalt's router](https://github.com/jesdga95/basalt/blob/v0.11.0/docs/configuration/models.md)
 waits for active requests before switching. Startup checks every pack

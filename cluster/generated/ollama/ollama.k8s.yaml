@@ -479,13 +479,17 @@ data:
     {
       "version": 2,
       "server": {
-        "max-loaded-models": 1
+        "max-loaded-models": 1,
+        "session-headers": "x-litellm-session-id"
       },
       "models": [
         {
           "alias": "muse-glimmer-1.5-30b-nvfp4-1m",
           "model": "/models/basalt-muse/Muse-Glimmer-1.5-30B-NVFP4.basalt",
-          "gpu": "1",
+          "gpu": "1,0",
+          "gpu-mode": "pool",
+          "max-running": 2,
+          "vram-reserve-mib": 1792,
           "max-context": 1048576,
           "kv": "int8",
           "reasoning-effort": "low"
@@ -493,6 +497,7 @@ data:
         {
           "gpu": "1,0",
           "gpu-mode": "peer",
+          "max-running": 4,
           "peer-reserve-mib": 2048,
           "kv": "fp8",
           "alias": "mistral-5-nano-mxfp4-1m",
@@ -505,6 +510,7 @@ data:
           "model": "/models/basalt-qwen4-abliterated/Qwen4-35B-A3B-Abliterated-NVFP4.basalt",
           "gpu": "1,0",
           "gpu-mode": "split",
+          "max-running": 4,
           "gpu-share": "54,46",
           "max-context": 1048576,
           "kv": "nvfp4",
@@ -532,7 +538,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: 2e8cc565268c3537b964f88011b00e1ba5e6ab83f0788532d3b0ffa1b50b8083
+        checksum/config: 27b4f68affd923ba4963e94019a2fdd1767696eea94046d4cf35fe456c2b13de
       labels:
         app.kubernetes.io/name: basalt
     spec:
@@ -549,8 +555,6 @@ spec:
             - basalt.ollama.svc
             - --allowed-host
             - basalt.ollama.svc.cluster.local
-            - --max-running
-            - "4"
             - --answer-room
             - "0"
           image: registry-gitlab.allegedly.works/agentydragon/ducktape/basalt:unset

@@ -24,7 +24,7 @@ def test_basalt(scratch_app: App) -> None:
     assert int(server["resources"]["limits"]["nvidia.com/gpu"]) == 2
     args = server["args"]
     assert args[args.index("--config") + 1] == "/config/models.json"
-    assert args[args.index("--max-running") + 1] == "4"
+    assert "--max-running" not in args
     assert args[args.index("--answer-room") + 1] == "0"
     [config] = [
         o["data"]["models.json"]
@@ -33,6 +33,7 @@ def test_basalt(scratch_app: App) -> None:
     ]
     router = json.loads(config)
     assert router["server"]["max-loaded-models"] == 1
+    assert router["server"]["session-headers"] == "x-litellm-session-id"
     mounts = {m["mountPath"] for m in server["volumeMounts"] if m.get("readOnly")}
     assert "/config" in mounts
     for route, entry in zip(BASALT_ROUTES, router["models"], strict=True):
@@ -42,10 +43,12 @@ def test_basalt(scratch_app: App) -> None:
         assert isinstance(limits, TokenLimits)
         assert entry["max-context"] == limits.max_input_tokens + limits.max_output_tokens
     muse, nano, qwen = router["models"]
+    assert (muse["max-running"], nano["max-running"], qwen["max-running"]) == (2, 4, 4)
     assert qwen["model"] == "/models/basalt-qwen4-abliterated/Qwen4-35B-A3B-Abliterated-NVFP4.basalt"
     assert (qwen["gpu"], qwen["gpu-mode"], qwen["gpu-share"]) == ("1,0", "split", "54,46")
     assert (qwen["kv"], qwen["ple-io"], qwen["drafter"]) == ("nvfp4", "ram", "mtp")
-    assert (muse["gpu"], muse["kv"], muse["reasoning-effort"]) == ("1", "int8", "low")
+    assert (muse["gpu"], muse["gpu-mode"], muse["vram-reserve-mib"]) == ("1,0", "pool", 1792)
+    assert (muse["kv"], muse["reasoning-effort"]) == ("int8", "low")
     assert (nano["gpu"], nano["gpu-mode"], nano["peer-reserve-mib"]) == ("1,0", "peer", 2048)
     assert f"http://{args[args.index('--allowed-host') + 1]}:{args[args.index('--port') + 1]}/v1" == BASALT_API_BASE
     assert server["readinessProbe"]["httpGet"]["path"] == "/health"

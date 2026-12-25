@@ -24,9 +24,12 @@ async def test_basalt_keepalive_before_upstream_headers(tmp_path: Path, monkeypa
     params["keepalive_seconds"] = 0.1
     upstream = FastAPI()
     release = asyncio.Event()
+    session_headers = {"x-litellm-session-id": "from-ingress", "x-opencode-session-id": "from-client"}
+    received: list[dict[str, str]] = []
 
     @upstream.post("/v1/chat/completions")
     async def completion(request: Request) -> StreamingResponse:
+        received.append({key: request.headers[key] for key in session_headers if key in request.headers})
         body = await request.json()
         assert body["model"] == params["model"].removeprefix("openai/")
         assert "keepalive_seconds" not in body
@@ -64,7 +67,7 @@ async def test_basalt_keepalive_before_upstream_headers(tmp_path: Path, monkeypa
             client.stream(
                 "POST",
                 "/v1/chat/completions",
-                headers={"authorization": "Bearer sk-proxy-test"},
+                headers={"authorization": "Bearer sk-proxy-test", **session_headers},
                 json={"model": entry["model_name"], "stream": True, "messages": [{"role": "user", "content": "hello"}]},
             ) as response,
         ):
@@ -75,6 +78,8 @@ async def test_basalt_keepalive_before_upstream_headers(tmp_path: Path, monkeypa
             finally:
                 release.set()
             data = [line.removeprefix("data: ") async for line in lines if line.startswith("data: ")]
+            # Basalt prioritizes the ingress ID, then falls back to its native OpenCode header.
+            assert received == [session_headers]
             assert data[-1] == "[DONE]"
             assert (
                 "".join(c["delta"].get("content") or "" for item in data[:-1] for c in json.loads(item)["choices"])

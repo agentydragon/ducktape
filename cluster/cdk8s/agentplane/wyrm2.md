@@ -16,7 +16,10 @@ thread or reselect a model if your session still references a 128K or
 
 [December 25 measurements](https://github.com/agentydragon/ducktape/blob/c6e9c4c34c9/cluster/docs/inference/runs/2026-12-25_wyrm2_models/README.md) on Wyrm2's two RTX 5090s.
 The last column shows short-prompt decode and aggregate throughput over
-four requests. The Qwen4 figures come from a single run. Output includes
+four requests. The Muse figures used a single worker. The
+[Basalt pool](../inference/README.md#basalt) now uses one worker per GPU
+and prefers the same worker on a Session's later turns.
+The Qwen4 figures come from a single run. Output includes
 reasoning. All three packs passed a synthetic tool exchange in isolation.
 
 The compaction thresholds apply to Agentplane. OpenCode has its own

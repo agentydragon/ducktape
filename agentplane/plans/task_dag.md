@@ -1357,7 +1357,7 @@ flowchart LR
     SAMPLER_CHAINING_LIVE_CHECKS[Operator run: live sanity checks of continued API calls]
     SAMPLER_CHAINING_LIVE_CHECKS -. can supply exit evidence .-> SAMPLER_OPENAI_INCREMENTAL_INPUT
     SAMPLER_CHAINING_LIVE_CHECKS -. can supply exit evidence .-> SAMPLER_ANTHROPIC_INCREMENTAL_INPUT
-    BASALT_SESSION_AFFINITY[Unscheduled: route Basalt requests by Session]
+    BASALT_SESSION_AFFINITY[Unscheduled: verify Muse pool routing by Session]
     CENTRAL_SAMPLER_PROMPT_COMPACTION[Unscheduled: client-side compaction prompt for routes without server compaction]
     CENTRAL_SAMPLER_COMPACTION_HEADROOM[Unscheduled: compact long tool loops before output starvation]
     CENTRAL_SAMPLER_BACKGROUND_COMPACTION[Unscheduled: compact a prefix while sampling continues]
@@ -1816,17 +1816,15 @@ effort control goes among a continued request's new messages.
 
 **Exit.** Both manual targets pass against the real APIs.
 
-### `BASALT_SESSION_AFFINITY` — route Basalt requests by Session
+### `BASALT_SESSION_AFFINITY` — verify Muse pool routing by Session
 
-**Unscheduled. No prerequisites.** In [direct Wyrm2 tests](https://github.com/agentydragon/ducktape/pull/24974),
-Basalt sent four agents with a shared prompt prefix to one GPU. Distinct session IDs split them
-evenly. On the Basalt Chat Completions route, send `X-Session-ID` through LiteLLM using the
-Session ID verified by LLM ingress. Keep it stable across turns and tool calls, and give each
-independent agent Session its own value. Basalt can then prefer the GPU with the warm KV cache.
+**Unscheduled.** After the [Muse pool](../../cluster/cdk8s/inference/README.md#basalt)
+rolls out, check the deployed path from LLM ingress through LiteLLM. Basalt reads
+the existing verified `x-litellm-session-id` header first. No extra provider header is needed.
 
-**Exit.** Test that only the Basalt route adds the header. Verify forwarding through ingress and
-LiteLLM with two concurrent Sessions sharing a system prompt and one tool follow-up each.
-Check the IDs received by Basalt, GPU placement and cached tokens on the follow-ups.
+**Exit.** Start two concurrent Agentplane Sessions sharing a system prompt. Verify distinct
+IDs reach Basalt and both GPUs take work. Send one tool follow-up per Session and check
+that each keeps its ID, returns to its worker and reuses the cached prompt.
 
 ### `CENTRAL_SAMPLER_PROMPT_COMPACTION` — extend sampler-managed compaction
 
