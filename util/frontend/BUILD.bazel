@@ -301,6 +301,7 @@ ts_library(
         "//agentplane/app/frontend/shell:__pkg__",
         "//agentplane/app/frontend/testing:__pkg__",
         "//agentplane/app/frontend/transport:__pkg__",
+        "//agentplane/app/frontend/ui:__pkg__",
         "//ai_session_archive/frontend:__pkg__",
         "//aiquota/frontend:__pkg__",
         "//devinfra/claude/session_export/frontend:__pkg__",
