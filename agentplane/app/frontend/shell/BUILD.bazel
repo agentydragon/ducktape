@@ -197,11 +197,17 @@ agentplane_vitest_test(
     ],
 )
 
+js_library(
+    name = "theme_css",
+    srcs = ["theme.css"],
+)
+
 ts_library(
     name = "theme",
     srcs = ["theme.tsx"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
+        ":theme_css",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
