@@ -13,6 +13,19 @@ const fixture = {
     return key.toJSON();
   },
 
+  async untrusted(id) {
+    const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON({
+      rpId: "localhost",
+      challenge: id,
+      allowCredentials: [{ type: "public-key", id }],
+      extensions: { remoteDesktopClientOverride: { origin: "http://localhost", sameOriginWithAncestors: true } },
+    });
+    return navigator.credentials.get({ publicKey }).then(
+      () => "signed",
+      (error) => error.name
+    );
+  },
+
   start({ challenge, id }) {
     this.controller = new AbortController();
     const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON({
@@ -25,10 +38,5 @@ const fixture = {
       (key) => key.toJSON(),
       (error) => error.name
     );
-  },
-
-  async sign(options) {
-    const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(options);
-    return JSON.stringify(await navigator.credentials.get({ publicKey }));
   },
 };

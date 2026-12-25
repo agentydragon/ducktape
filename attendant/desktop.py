@@ -6,8 +6,10 @@ from contextlib import suppress
 
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
+from attendant.webauthn.relay import KeyRelay
 
-async def serve_desktop(client: WebSocket, display: str) -> None:
+
+async def serve_desktop(client: WebSocket, display: str, keys: KeyRelay) -> None:
     parent, child = socket.socketpair()
     with parent, child:
         process = await asyncio.create_subprocess_exec(
@@ -28,8 +30,14 @@ async def serve_desktop(client: WebSocket, display: str) -> None:
         loop = asyncio.get_running_loop()
 
         async def inbound() -> None:
-            async for data in client.iter_bytes():
-                await loop.sock_sendall(parent, data)
+            while True:
+                frame = await client.receive()
+                if frame["type"] == "websocket.disconnect":
+                    return
+                if frame.get("text") is not None:
+                    await keys.receive(client, frame["text"])
+                else:
+                    await loop.sock_sendall(parent, frame["bytes"])
 
         async def outbound() -> None:
             while data := await loop.sock_recv(parent, 65536):

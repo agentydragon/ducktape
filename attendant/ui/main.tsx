@@ -31,6 +31,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import "./dashboard.css";
+import { SecurityKey } from "./security_key";
 import { RFB } from "../../util/frontend/rfb";
 
 interface Profile {
@@ -66,14 +67,15 @@ function Desktop({ viewer, close, providers, act }: DesktopProps) {
   const [selection, setSelection] = useState(viewer.provider ?? "");
   const selected = providers.find(([id]) => id === selection) ?? providers[0];
   const screen = useRef<HTMLDivElement>(null);
-  const [connected, setConnected] = useState(false);
+  const [connected, setConnected] = useState<WebSocket>();
   useEffect(() => {
     if (!screen.current) return;
     const url = new URL(`${viewer.prefix}/profiles/${viewer.profile}/desktop`, location.href);
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
-    const rfb = new RFB(screen.current, url.href, { wsProtocols: [viewer.ticket] });
+    const socket = new WebSocket(url, [viewer.ticket]);
+    const rfb = new RFB(screen.current, socket);
     rfb.scaleViewport = true;
-    rfb.addEventListener("connect", () => setConnected(true));
+    rfb.addEventListener("connect", () => setConnected(socket));
     rfb.addEventListener("disconnect", close);
     return () => {
       rfb.removeEventListener("disconnect", close);
@@ -92,6 +94,7 @@ function Desktop({ viewer, close, providers, act }: DesktopProps) {
       </Group>
       {connected && (
         <Group gap="xs" role="group" aria-label="Browser controls">
+          <SecurityKey socket={connected} />
           {selected && (
             <>
               <NativeSelect

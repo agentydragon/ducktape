@@ -195,7 +195,10 @@ browser. See [the design](PLAN.md) for remaining validation and rollout work.
 
 Open [Attendant](https://attendant.allegedly.works/) and sign in with Authentik.
 Choose **Sign in** for a platform, complete any prompts in its remote desktop,
-and click **Retry**. Remote sign-in has no access to a local USB security key.
+and click **Retry**. To sign in with a physical security key, see
+[desktop security keys](webauthn/README.md). The viewer needs a compatible
+Chrome release and the [workstation policy](../nix/nixos/modules/workstation.nix).
+Forwarding starts off for each desktop and requires local confirmation.
 
 The gateway exposes the dashboard and desktop only. Call the `platforms`
 service inside the `attendant` namespace for the private bearer API. Use

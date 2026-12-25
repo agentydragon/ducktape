@@ -251,6 +251,7 @@ apt.install(
         "libxkbcommon0",
         "libxrandr2",
         "mawk",
+        "socat",
         "x11vnc",
         "xkb-data",
         "xvfb",

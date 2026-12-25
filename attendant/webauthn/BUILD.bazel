@@ -1,0 +1,93 @@
+# gazelle:resolve py attendant.webauthn.image_layout //attendant/webauthn:image_layout
+
+load("@rules_distroless//distroless:defs.bzl", "flatten")
+load("@rules_oci//oci:defs.bzl", "oci_image")
+load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
+load("//devinfra/oci:defs.bzl", "oci_layout_py")
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
+
+package(default_visibility = ["//attendant:__pkg__"])
+
+py_library(
+    name = "extension",
+    srcs = ["extension.py"],
+    data = [
+        "bridge.js",
+        "manifest.json",
+    ],
+    deps = [
+        "@pypi//cryptography",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
+    name = "relay",
+    srcs = ["relay.py"],
+    deps = ["@pypi//starlette"],
+)
+
+pkg_tar(
+    name = "native_layer",
+    files = {"native.sh": "usr/local/bin/attendant-native"},
+    mode = "0755",
+    symlinks = {
+        "etc/opt/chrome/native-messaging-hosts/works.allegedly.attendant.json": "/tmp/attendant-extension/host.json",
+        "etc/opt/chrome/policies/managed/attendant.json": "/tmp/attendant-extension/policy.json",
+    },
+)
+
+flatten(
+    name = "viewer_layer",
+    testonly = True,
+    compress = "gzip",
+    tars = ["@attendant_test_chrome_beta_amd64//:data.tar.xz"],
+)
+
+oci_image(
+    name = "trial_image",
+    testonly = True,
+    base = "//attendant:image",
+    tars = [":viewer_layer"],
+)
+
+oci_layout_py(
+    name = "image_layout",
+    testonly = True,
+    image = ":trial_image",
+)
+
+py_test(
+    name = "test_forwarding",
+    size = "medium",
+    srcs = ["test_forwarding.py"],
+    data = [
+        "fixture.js",
+    ],
+    requires_docker = True,
+    deps = [
+        "//:conftest",
+        "//attendant/webauthn:image_layout",
+        "//devinfra/oci",
+        "//testing:container_logs",
+        "//testing:ryuk",
+        "@pypi//cryptography",
+        "@pypi//httpx",
+        "@pypi//playwright",
+        "@pypi//pytest_bazel",
+        "@pypi//tenacity",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_test(
+    name = "test_relay",
+    srcs = ["test_relay.py"],
+    deps = [
+        ":relay",
+        "//:conftest",
+        "@pypi//pytest_asyncio",  # keep: pytest async plugin
+        "@pypi//pytest_bazel",
+        "@pypi//starlette",
+    ],
+)
