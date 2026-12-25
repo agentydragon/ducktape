@@ -586,6 +586,7 @@ async def test_mobile_drawer_covers_jump_to_latest(view: VisualPage, app: Agentp
     await view.capture()
 
 
+@DESKTOP_AND_MOBILE
 async def test_disconnected_threads_tooltip(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.THREAD_STREAM_DROPPED)
     await app.age_outage(10000)
@@ -593,6 +594,12 @@ async def test_disconnected_threads_tooltip(view: VisualPage, app: AgentplaneFix
     await view.check(context="fixture ready")
     page = view.page
     indicator = page.locator('[data-connection][aria-label*="reconnecting"]')
+    # The spinner sits out of the topbar's flow, beside the actions rather than over them.
+    spinner_box = await indicator.bounding_box()
+    actions_box = await page.locator(".agentplane-topbar-actions").bounding_box()
+    assert spinner_box is not None
+    assert actions_box is not None
+    assert spinner_box["x"] + spinner_box["width"] <= actions_box["x"]
     await indicator.focus()
     tooltip = page.get_by_text(re.compile("Threads: reconnecting since"))
     await expect(tooltip).to_be_visible()

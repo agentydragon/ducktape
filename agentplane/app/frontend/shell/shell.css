@@ -65,39 +65,38 @@
   z-index: 10;
 }
 
-/* Connection trouble: a bar over the topbar's bottom edge, out of flow so it never moves the topbar's
-   content. The element is a 4px hover/focus target; the bar is its bottom 2px. */
-.agentplane-connection-bar {
+/* The actions slot and, just left of it, the connection indicator (stream_status.tsx). */
+.agentplane-topbar-trailing {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+}
+
+/* Connection trouble: a spinner laid over the title's trailing end, out of flow so showing or hiding
+   it never moves the title or the actions. Its ::before fades out the title beneath it. */
+.agentplane-connection-indicator {
   position: absolute;
-  left: 0;
-  right: 0;
+  top: 50%;
+  right: 100%;
+  margin-right: 4px;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-body);
+}
+
+.agentplane-connection-indicator::before {
+  content: "";
+  position: absolute;
+  top: 0;
   bottom: 0;
-  height: 4px;
-  --connection-color: var(--mantine-color-gray-5);
-  background: linear-gradient(90deg, transparent, var(--connection-color) 30%, var(--connection-color) 70%, transparent)
-    no-repeat bottom / 40% 2px;
-  animation: agentplane-connection-sweep 1.6s ease-in-out infinite;
-}
-
-.agentplane-connection-bar[data-connection="stale"] {
-  --connection-color: var(--mantine-color-yellow-6);
-}
-
-@keyframes agentplane-connection-sweep {
-  from {
-    background-position: -40% bottom;
-  }
-  to {
-    background-position: 140% bottom;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .agentplane-connection-bar {
-    animation: none;
-    background-size: 100% 2px;
-    background-position: bottom;
-  }
+  right: 100%;
+  width: 12px;
+  background: linear-gradient(90deg, transparent, var(--mantine-color-body));
 }
 
 .agentplane-topbar-title {

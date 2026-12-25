@@ -68,7 +68,7 @@ function Page({ connection, stalled = null }: { connection: StreamConnection; st
   return null;
 }
 
-it("shows nothing within the grace, then a bar naming the stream, amber once it is stale", async () => {
+it("shows nothing within the grace, then a spinner naming the stream, amber once it is stale", async () => {
   const indicator = await renderWithMantine(<ConnectionIndicator />);
   const page = await mountWithMantine(
     <Page connection={{ phase: "reconnecting", since: Date.now(), attempt: 3, lastError: "HTTP 503" }} />
@@ -78,9 +78,9 @@ it("shows nothing within the grace, then a bar naming the stream, amber once it 
   await act(async () => vi.advanceTimersByTime(DEGRADED_AFTER_MS - 1));
   expect(indicator.querySelector("[data-connection]")).toBeNull();
   await act(async () => vi.advanceTimersByTime(1));
-  const bar = indicator.querySelector("[data-connection]");
-  expect(bar?.getAttribute("data-connection")).toBe("degraded");
-  expect(bar?.getAttribute("aria-label")).toMatch(
+  const spinner = indicator.querySelector("[data-connection]");
+  expect(spinner?.getAttribute("data-connection")).toBe("degraded");
+  expect(spinner?.getAttribute("aria-label")).toMatch(
     /^Actions: reconnecting since 5 s ago \(.+\) · attempt 3 · HTTP 503$/
   );
 
@@ -101,7 +101,7 @@ it("counts a connected stream stale at once when the server says its watch is fa
       stalled="watch failing (pods failing since 2m ago: test-failure)"
     />
   );
-  const bar = indicator.querySelector("[data-connection]");
-  expect(bar?.getAttribute("data-connection")).toBe("stale");
-  expect(bar?.getAttribute("aria-label")).toContain("watch failing (pods failing since 2m ago: test-failure)");
+  const spinner = indicator.querySelector("[data-connection]");
+  expect(spinner?.getAttribute("data-connection")).toBe("stale");
+  expect(spinner?.getAttribute("aria-label")).toContain("watch failing (pods failing since 2m ago: test-failure)");
 });
