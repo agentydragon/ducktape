@@ -202,7 +202,7 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
   for (file, original, sites) in input.files do
     templates := templates ++ sites.toArray
     let shared := ModuleLocation.sealedMeta input.sharedMeta file.nodes
-    let location := ModuleLocation.ofModule file.name input.emptyMap input.staticResolve file.nodes
+    let location := ModuleLocation.ofModule input.sharedMeta file.name input.emptyMap input.staticResolve file.nodes
     let part : GraphPart :=
       { file, base := GraphUnitId.ofNat nodes.size, original, modules := [original]
         literalOrigin := input.literalOrigin
