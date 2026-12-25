@@ -13,7 +13,8 @@ local captures under `rugged-mobile-net-diag/` beside the script.
 **Still unresolved.** Selecting QMI attach profile 4 briefly allowed
 [roaming registration on Telekom.de](#temporary-qmi-attach-selector).
 A repeat timed out. [Manual Telekom selection](#manual-telekom-selection)
-also timed out with both profiles. No test verified cellular internet
+and [Vodafone and O2](#vodafone-and-o2-registration) timed out with
+both profiles. No test verified cellular internet
 access. Automatic selection and profile 1 are restored. Keep the US
 configuration available. Do not repeat the rejected MBIM write.
 The modem lists `DUMMY` for both roaming contexts. The actual APN in
@@ -243,14 +244,51 @@ passes the provider's cellular class to a data class decoder.
 uses bit 0 for 3GPP in the former and GPRS in the latter. The scan
 therefore cannot establish that only 2G service is available.
 
+### Vodafone and O2 registration
+
+At 09:30:23 PST a QMI LTE-only scan found Telekom, Vodafone and O2
+available for roaming. Only Telekom was preferred. It was also the
+only German entry in the SIM operator preference list. The SIM
+forbidden list contained no German network before or after the trials.
+The modem reported the T-mobile carrier configuration (0A010503).
+The primary phone had slow cellular data on Telekom in the same location.
+That leaves the companion SIM's eligibility open.
+
+The LTE restriction applied to the scan alone. Two temporary NetworkManager
+profiles selected Vodafone and O2 with the same data APN (`h2g2`).
+All four attempts timed out. All 65 MBIM samples showed manual selection
+of the requested operator, deregistered and detached, with no network error.
+No attempt reached the cellular HTTPS, DNS or MTU checks.
+
+| Operator | QMI attach profile | ModemManager timeout | Bands in QMI samples matching the requested network |
+| -------- | -----------------: | -------------------- | --------------------------------------------------- |
+| Vodafone |                  1 | 09:31:26             | NR n3, n28                                          |
+| O2       |                  1 | 09:32:31             | NR n28                                              |
+| Vodafone |                  4 | 09:33:34             | NR n3                                               |
+| O2       |                  4 | 09:34:37             | NR n78                                              |
+
+These 13 matching samples all showed limited service on 5G and no
+LTE service. The first sample of each attempt still showed a different
+network. Sampling every 16–17 seconds could miss an LTE attempt.
+These results leave both radio mode and the attach APN open.
+
+At 09:35:41 recovery verified automatic selection, current profile 1,
+nothing pending, all four snapshots unchanged, temporary profiles gone
+and both WWAN and device autoconnect enabled.
+
 ### Next checks
+
+With approval, check supported modes and compare automatic selection
+with LTE-only registration on preferred Telekom using profile 1.
+Keep the APN fixed, capture the serving network and band, and restore
+and verify the original mode. This isolates one variable before
+another profile change.
 
 1. Check [Fi's international service settings](https://support.google.com/fi/answer/6202294?hl=en)
    for **Service outside the US** and the homepage for suspension
    notices. [Fi supports data-only SIMs](https://support.google.com/fi/answer/6330195?hl=en-UM)
    on Flexible and Unlimited Premium with coverage in over 200 countries
-   and regions. Compare the primary phone's cellular data with Rugged at
-   the same place and time. Use a tiny request. A [data speed limit](https://support.google.com/fi/answer/15938262)
+   and regions. A [data speed limit](https://support.google.com/fi/answer/15938262)
    can affect an established connection. It does not explain a registration
    timeout by itself. Google's iPad instructions specify `h2g2` for both Cellular
    Data and LTE Setup. Their applicability to Rugged is unconfirmed.
