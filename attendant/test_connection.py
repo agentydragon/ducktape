@@ -11,7 +11,7 @@ from playwright.async_api import BrowserContext, Route, async_playwright
 from tenacity import retry, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from attendant.browser import Profile
-from attendant.config import ConnectionConfig, Preferences
+from attendant.config import ConnectionConfig, Preferences, ProviderConfig
 from attendant.connection import Connection
 from attendant.metrics import Metrics
 from testing.browser.launcher import CONTAINER_BASE_BROWSER_ARGS, chromium_executable
@@ -119,17 +119,10 @@ async def _exercise(context: BrowserContext, connection: Connection) -> None:
 async def test_managed_document(tmp_path: Path) -> None:
     module = tmp_path / "cookie.js"
     module.write_text(_MODULE)
-    config = ConnectionConfig.model_validate(
-        {
-            "profile": "primary",
-            "url": _APP,
-            "api_base": "https://shop.example/api/",
-            "module": module,
-            "timeout_seconds": 2,
-        }
-    )
+    config = ConnectionConfig(profile="primary", provider="site", timeout_seconds=2)
+    provider = ProviderConfig.model_validate({"url": _APP, "api_base": "https://shop.example/api/", "module": module})
     path = tmp_path / "state.json"
-    connection = Connection("shop", config, Preferences(), path)
+    connection = Connection("shop", config, provider, Preferences(), path)
     async with (
         async_playwright() as playwright,
         await playwright.chromium.launch(
@@ -137,7 +130,7 @@ async def test_managed_document(tmp_path: Path) -> None:
         ) as browser,
     ):
         await _exercise(await browser.new_context(), connection)
-    restored = Connection("shop", config, Preferences.load(path), path)
+    restored = Connection("shop", config, provider, Preferences.load(path), path)
     assert not restored.enabled
     assert restored.expected == "alice"
 
@@ -152,8 +145,9 @@ async def test_reconnect_to_existing_browser(tmp_path: Path) -> None:
     server = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(tmp_path)))
     with serve_http_in_thread(server):
         url = f"http://127.0.0.1:{server.server_port}/"
-        config = ConnectionConfig.model_validate({"profile": "main", "url": url, "api_base": url, "module": module})
-        shop = Connection("shop", config, profile.preferences, profile.preference_path)
+        config = ConnectionConfig(profile="main", provider="site")
+        provider = ProviderConfig.model_validate({"url": url, "api_base": url, "module": module})
+        shop = Connection("shop", config, provider, profile.preferences, profile.preference_path)
         profile.connections["shop"] = shop
         async with (
             async_playwright() as playwright,

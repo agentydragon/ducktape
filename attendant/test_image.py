@@ -25,8 +25,10 @@ from testing.threaded_http import serve_http_in_thread
 
 _TOKEN = "synthetic-owner-token-for-browser-test"
 _HEADERS = {"Authorization": f"Bearer {_TOKEN}"}
-_READ_TOKEN = "synthetic-read-token-for-browser-test"
-_READ = {"Authorization": f"Bearer {_READ_TOKEN}"}
+_EVALUATION_TOKEN = "synthetic-evaluation-token-for-browser-test"
+_EVALUATOR = {"Authorization": f"Bearer {_EVALUATION_TOKEN}"}
+_FETCH_TOKEN = "synthetic-fetch-token-for-browser-test"
+_FETCH = {"Authorization": f"Bearer {_FETCH_TOKEN}"}
 _ITEMS = "/proxy/example/items"
 
 
@@ -51,14 +53,22 @@ def _config(directory: Path, port: int) -> str:
     directory.chmod(0o755)
     example = Path(str(Runfiles.CreateOrRaise().root() / "ducktape/attendant/example.js"))
     (directory / "provider.js").write_bytes(example.read_bytes())
-    config = {
-        "profile": "primary",
-        "url": origin + "/app",
-        "login_url": origin + "/signin",
-        "api_base": origin,
-        "module": "provider.js",
-    }
-    (directory / "connections.json").write_text(json.dumps({"example": config}))
+    (directory / "owner.token").write_text(_TOKEN + "\n")
+    (directory / "evaluation.token").write_text(_EVALUATION_TOKEN)
+    (directory / "fetch.token").write_text(_FETCH_TOKEN)
+    (directory / "attendant.yaml").write_text(f"""\
+profiles:
+  primary: {{}}
+  alternate: {{}}
+providers:
+  site:
+    url: {origin}/app
+    login_url: {origin}/signin
+    api_base: {origin}
+    module: provider.js
+connections:
+  example: {{profile: primary, provider: site}}
+""")
     return str(directory)
 
 
@@ -74,7 +84,7 @@ def _state(client: httpx.Client, expected: str) -> None:
 def _exercise_provider(client: httpx.Client, context: BrowserContext, desktop: Page, origin: str) -> None:
     _state(client, "sign_in_needed")
     assert client.post(_EVALUATE, json=_CALL).status_code == 401
-    assert client.post(_EVALUATE, headers=_HEADERS, json=_CALL).json() == {"error": "not_ready"}
+    assert client.post(_EVALUATE, headers=_EVALUATOR, json=_CALL).json() == {"error": "not_ready"}
     errors: list[str] = []
     desktop.on("pageerror", lambda exc: errors.append(str(exc)))
     desktop.goto("http://127.0.0.1:8080/")
@@ -101,29 +111,29 @@ def _exercise_provider(client: httpx.Client, context: BrowserContext, desktop: P
     page = replacement.value
     page.wait_for_url(origin + "/app")
     _state(client, "ready")
-    assert client.post(_EVALUATE, headers=_HEADERS, json=_CALL).json() == {"id": "alice"}
+    assert client.post(_EVALUATE, headers=_EVALUATOR, json=_CALL).json() == {"id": "alice"}
     # The page supplies the cookie and client header. The proxy forwards arbitrary bytes.
-    response = client.get(_ITEMS, headers={**_READ, "X-Client": "untrusted"})
+    response = client.get(_ITEMS, headers={**_FETCH, "X-Client": "untrusted"})
     assert response.status_code == 200
     assert response.content == b"\x00\xff\x01"
     assert response.headers["Content-Type"] == "application/octet-stream"
     assert response.headers["Cache-Control"] == "no-store"
     assert "X-Private" not in response.headers
-    assert client.get("/proxy/example/me", headers=_READ).status_code == 403
-    failure = client.get(_ITEMS + "/missing", headers=_READ)
+    assert client.get("/proxy/example/me", headers=_FETCH).json() == {"id": "alice"}
+    failure = client.get(_ITEMS + "/missing", headers=_FETCH)
     assert failure.status_code == 404
     assert failure.content == b"not found"
     assert failure.headers["Content-Type"] == "text/plain; charset=us-ascii"
-    assert client.get(_ITEMS + "/redirect", headers=_READ).status_code == 502
+    assert client.get(_ITEMS + "/redirect", headers=_FETCH).status_code == 502
     assert _value(client, "connection_ready", connection="example") == 1
     page.evaluate("client.verificationRequired=true; client.dispatchEvent(new Event('sessionchange'))")
     _state(client, "challenge_required")
-    assert client.post(_EVALUATE, headers=_HEADERS, json=_CALL).status_code == 409
+    assert client.post(_EVALUATE, headers=_EVALUATOR, json=_CALL).status_code == 409
     page.reload()
     _state(client, "ready")
-    assert client.post(_EVALUATE, headers=_HEADERS, json=_CALL).json() == {"id": "alice"}
+    assert client.post(_EVALUATE, headers=_EVALUATOR, json=_CALL).json() == {"id": "alice"}
     assert client.post("/profiles/primary/pause", headers=_HEADERS).is_success
-    assert client.post(_EVALUATE, headers=_HEADERS, json=_CALL).json() == {"error": "paused"}
+    assert client.post(_EVALUATE, headers=_EVALUATOR, json=_CALL).json() == {"error": "paused"}
     assert client.post("/profiles/primary/resume", headers=_HEADERS).is_success
     with page.expect_event("close"):
         assert client.post("/connections/example/disable", headers=_HEADERS).is_success
@@ -156,7 +166,7 @@ def _manual_login(client: httpx.Client, desktop: Page, url: str) -> None:
     assert client.get("/healthz").is_success
     _state(client, "manual_login")
     _denied(url, _HEADERS, 409)
-    assert client.post(_EVALUATE, headers=_HEADERS, json=_CALL).json() == {"error": "manual_login"}
+    assert client.post(_EVALUATE, headers=_EVALUATOR, json=_CALL).json() == {"error": "manual_login"}
     for _ in range(8):
         desktop.locator("canvas").click()
         if Site.logged_in.wait(1):
@@ -170,7 +180,7 @@ def _manual_login(client: httpx.Client, desktop: Page, url: str) -> None:
     # Close the whole tab. No client remains to tell the server to resume.
     desktop.close()
     _state.retry_with(stop=stop_after_delay(40))(client, "ready")
-    assert client.post(_EVALUATE, headers=_HEADERS, json=_CALL).json() == {"id": "alice"}
+    assert client.post(_EVALUATE, headers=_EVALUATOR, json=_CALL).json() == {"id": "alice"}
 
 
 class Site(BaseHTTPRequestHandler):
@@ -290,19 +300,18 @@ def test_persistent_profiles(tmp_path: Path) -> None:
                 "0.0.0.0",
                 "--state-dir",
                 "/tmp/profiles",
-                "--profile",
-                "primary",
-                "--profile",
-                "alternate",
-                "--connections",
-                "/config/connections.json",
+                "--config",
+                "/config/attendant.yaml",
+                "--owner-token-file",
+                "/config/owner.token",
+                "--evaluation-token-file",
+                "/config/evaluation.token",
+                "--fetch-token-file",
+                "/config/fetch.token",
                 "--no-sandbox",
             ],
         )
         .with_volume_mapping(_config(tmp_path, site.server_port), "/config", mode="ro")
-        .with_env("ATTENDANT_OWNER_TOKEN", _TOKEN)
-        .with_env("ATTENDANT_READ_TOKEN", _READ_TOKEN)
-        .with_env("ATTENDANT_READ_PATHS", '{"example":["/items","/items/missing","/items/redirect"]}')
         .with_exposed_ports(8080) as container,
         sync_playwright() as playwright,
     ):

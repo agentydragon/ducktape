@@ -11,12 +11,20 @@ Sites can detect automation and may refuse sign-in even in an owner window.
 
 ## Run the image
 
-Build `//attendant:image` or load it with `bb run //attendant:load`. Supply
-`ATTENDANT_OWNER_TOKEN` from a secret (at least 32 random printable ASCII characters,
-no spaces). Mount a persistent directory writable by UID 1000 and pass the image
-arguments `--state-dir /data --profile primary --profile alternate`. Use a fresh
-directory for each installation. Run with an init process to reap browser descendants
-and support Chrome's sandbox. The isolated Docker test disables that sandbox.
+Build `//attendant:image` or load it with `bb run //attendant:load`. Mount a
+persistent directory writable by UID 1000. Use a fresh directory for each
+installation. Mount the configuration, provider modules and token files
+read-only. Pass the following arguments to the image.
+
+```sh
+--state-dir /data --config /config/attendant.yaml --owner-token-file /secrets/owner
+```
+
+Use a distinct random bearer token for each role, with at least 32 printable
+ASCII characters and no spaces. Each file contains one token with an optional
+trailing newline. Restart to reload configuration and tokens. Run with an init
+process to reap browser descendants and support Chrome's sandbox. The isolated
+Docker test disables that sandbox.
 
 By default the service listens on loopback port 8080. Use `--host 0.0.0.0` only
 on a trusted network and terminate TLS before forwarding remote requests.
@@ -38,27 +46,29 @@ the persistent browsers. Neither CDP nor evaluation accepts dashboard cookies.
 
 ## Sign in and run a provider
 
-Mount a JSON file and self-contained JavaScript modules read-only, then add
-`--connections /config/connections.json`. Keys name connections. Each profile
-must also have a `--profile` argument. The service reads these files at startup.
-For example, a provider for a hypothetical site could use this config.
+In `attendant.yaml`, declare each browser profile and provider once. A connection
+runs one provider on one profile. Two connections can use the same module with
+separate logins, enabled states and saved account bindings.
 
-```json
-{
-  "shop": {
-    "profile": "primary",
-    "url": "https://shop.example/app",
-    "login_url": "https://shop.example/login",
-    "api_base": "https://shop.example/api/",
-    "module": "shop.js",
-    "timeout_seconds": 30,
-    "enabled": true
-  }
-}
+```yaml
+profiles:
+  primary: {}
+  alternate: {}
+providers:
+  shop:
+    module: shop.js
+    url: https://shop.example/app
+    login_url: https://shop.example/login
+    api_base: https://shop.example/api/
+connections:
+  shop: { profile: primary, provider: shop }
+  shop-alt: { profile: alternate, provider: shop, enabled: false }
 ```
 
-Paths are relative to the JSON file. The login URL defaults to the app URL.
-The last two fields show their defaults. Set `account_id` to require an exact
+The service reads YAML 1.2 and rejects duplicate keys, unknown fields and
+unresolved references. Module paths are absolute or relative to the YAML file.
+The login URL defaults to the app URL. Connections default to `enabled: true`
+and `timeout_seconds: 30`. Set `account_id` on a connection to require an exact
 match. Otherwise the first reported account ID becomes the saved binding.
 A later mismatch blocks calls. To deliberately switch accounts, pause requests,
 wait for outstanding work to finish and configure the new ID before restarting.
@@ -105,8 +115,8 @@ The helper checks the initial API origin. Browser cookie and CORS rules apply.
 Use `attendant.signal` for other work that should stop with the call.
 
 **This grants arbitrary JavaScript on every connection.** Use the owner token
-by default. To separate HTTP permissions, set a distinct
-`ATTENDANT_EVALUATION_TOKEN` with the same length rules. Then only that token
+by default. To separate HTTP permissions, pass
+`--evaluation-token-file /secrets/evaluation`. Then only that token
 can evaluate and only the owner can control the service, desktop or CDP. Keep
 both private. The API helper cannot confine arbitrary JavaScript.
 
@@ -117,16 +127,15 @@ HTTP 502 can mean the operation already took effect. Attendant never replays it.
 
 ## Delegate reads through the managed page
 
-Set a distinct `ATTENDANT_READ_TOKEN` with the same length rules to enable
-`GET /proxy/{name}/{path}` on the private service. Keep `/proxy` off the public
-gateway. By default the endpoint is disabled and no paths are allowed.
+Pass `--fetch-token-file /secrets/fetch` to enable `GET /proxy/{name}/{path}`
+on the private service. Only the fetch token grants access to this route. If
+the file argument is omitted the endpoint is disabled.
 
-Set `ATTENDANT_READ_PATHS` to a JSON object mapping connection names to lists
-of Python regular expressions. For example, `{"shop":["/items","/items/[0-9]+"]}`
-allows `GET /proxy/shop/items` and `GET /proxy/shop/items/12`. Each pattern must
-match the whole decoded path including the initial slash. Only simple unescaped
-path segments are accepted. Queries, dot segments and redirects are rejected.
-Every read-token holder can access every configured path.
+**The fetch token grants GET access to every connection and path.** Keep
+it private to a trusted gateway. Enforce each caller's permitted connections
+and paths at that gateway before supplying the upstream token. Keep `/proxy`
+off the public gateway. Attendant accepts simple unescaped path segments
+and rejects queries, dot segments and redirects.
 
 The managed page uses the installation's usual fetch with the request path
 resolved from the root of the configured API origin. Caller headers and
@@ -161,9 +170,10 @@ counting shared pages more than once. CPU sampling can miss short-lived processe
 
 ## Write a provider
 
-**Keep Attendant core provider-independent.** Put platform URLs, allowed
-paths, authentication details and response validation in provider code or
-configuration. The runtime manages browsers, lifecycle and request dispatch.
+**Keep Attendant core provider-independent.** Put platform URLs in configuration
+and authentication details in provider modules. The gateway owns per-caller
+path grants. Consumers interpret responses. The runtime manages browsers,
+lifecycle and request dispatch.
 
 Default-export an async `install` function matching [`Install`](provider.ts) from
 `//attendant:provider`. Its result supplies a stream of session observations and
@@ -192,7 +202,7 @@ and click **Retry**. Remote sign-in has no access to a local USB security key.
 The gateway exposes the dashboard and desktop only. Call the `platforms`
 service inside the `attendant` namespace for the private bearer API. Use
 `platforms-owner` for CDP and `platforms-evaluation` for evaluation.
-Use the distinct read bearer for delegated provider reads.
+Use the internal gateway for delegated provider reads.
 
 The cluster blocks nested user namespaces. This deployment runs Chrome with
 `--no-sandbox` in a nonroot pod with its own user namespace, runtime-default
