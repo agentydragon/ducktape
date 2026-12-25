@@ -13,6 +13,7 @@ from model_catalog.catalog import (
     ANTIGRAVITY_SONNET,
     BASALT_MUSE,
     BASALT_QWEN4_ABLITERATED,
+    BASALT_ROUTES,
     GPT6_2_ASTRA_RESPONSES,
     GPT6_RESPONSES_ROUTES,
     OPENAI_API_ROUTES,
@@ -22,7 +23,6 @@ from model_catalog.catalog import (
     TABBYAPI_QWEN_STOCK,
     Route,
 )
-from model_catalog.policies import AGENTPLANE_BASALT_ROUTES
 
 
 @dataclass(frozen=True)
@@ -70,7 +70,7 @@ def staging_app_models_for_backend(backend: Backend) -> HarnessRoutes:
     common_routes = (*CHATGPT_SUB_ROUTES, *OPENAI_API_ROUTES, *_AGENTPLANE_ANTIGRAVITY_ROUTES)
     if backend is Backend.BASALT:
         return HarnessRoutes(
-            central_sampler_chat=AGENTPLANE_BASALT_ROUTES,
+            central_sampler_chat=BASALT_ROUTES,
             claude=_AGENTPLANE_ANTIGRAVITY_ROUTES,
             codex=common_routes,
             central_sampler=(*common_routes, *ANTHROPIC_API_ROUTES),

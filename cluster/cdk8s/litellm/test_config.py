@@ -29,8 +29,6 @@ from cluster.cdk8s.testing.manifests import find_resource
 from model_catalog.catalog import (
     BASALT_MUSE,
     BASALT_NANO,
-    BASALT_NANO_ABLITERATED,
-    BASALT_QWEN4,
     BASALT_QWEN4_ABLITERATED,
     BASALT_ROUTES,
     QWEN4_35B_A3B,
@@ -73,10 +71,9 @@ def test_atlas_inference_key_is_limited_to_host_models(scratch_app_factory: Call
         TABBYAPI_QWEN_STOCK.id,
         TABBYAPI_QWEN_318.id,
         TABBYAPI_QWEN_ABLITERATED.id,
-        BASALT_QWEN4.id,
         BASALT_MUSE.id,
         BASALT_NANO.id,
-        BASALT_NANO_ABLITERATED.id,
+        BASALT_QWEN4_ABLITERATED.id,
     }
     if host == "wyrm2":
         expected.add(QWEN4_35B_A3B.id)
@@ -109,13 +106,13 @@ def test_qwen4_serving_contract(scratch_app_factory: Callable[[], App]) -> None:
 def test_basalt_serving_contract(scratch_app_factory: Callable[[], App], route: Route) -> None:
     resources = crossplane_keys_chart(scratch_app_factory()).to_json()
     agentplane = find_resource(resources, "Key", "key-agentplane-staging", namespace="litellm")
-    expected = (BASALT_MUSE, BASALT_NANO, BASALT_QWEN4_ABLITERATED)
-    assert (route.id in agentplane["spec"]["forProvider"]["models"]) == (route in expected)
+    assert route.id in agentplane["spec"]["forProvider"]["models"]
     [entry] = [item for item in main_proxy_config()["model_list"] if item["model_name"] == route.id]
     params = entry["litellm_params"]
     assert params["model"] == f"openai/{route.model.id}"
     assert params["api_base"] == BASALT_API_BASE
     assert params["api_key"] == "basalt"
+    assert params["keepalive_seconds"] == 30
     assert params["allowed_openai_params"] == ["reasoning_effort"]
     assert params["use_chat_completions_api"] is True
     assert "reasoning_effort" not in params.get("extra_body", {})
@@ -123,13 +120,7 @@ def test_basalt_serving_contract(scratch_app_factory: Callable[[], App], route: 
     info = entry["model_info"]
     assert info["mode"] == "chat"
     assert info["supports_function_calling"]
-    assert info["max_input_tokens"] + info["max_output_tokens"] == (
-        1_048_576
-        if route in (BASALT_QWEN4, BASALT_QWEN4_ABLITERATED)
-        else 32_768
-        if route is BASALT_NANO_ABLITERATED
-        else 131_072
-    )
+    assert info["max_input_tokens"] + info["max_output_tokens"] == 1_048_576
 
 
 def test_tana_routes_project_to_the_in_process_provider() -> None:
@@ -166,7 +157,7 @@ def test_tabbyapi_routes_pass_reasoning_effort_to_their_own_checkpoint(route: Ro
 
 
 @pytest.mark.parametrize(
-    ("route", "effort"), [(TABBYAPI_QWEN_STOCK, "medium"), (QWEN4_35B_A3B, "xhigh"), (BASALT_QWEN4, "high")]
+    ("route", "effort"), [(TABBYAPI_QWEN_STOCK, "medium"), (QWEN4_35B_A3B, "xhigh"), (BASALT_QWEN4_ABLITERATED, "high")]
 )
 def test_chat_adapter_preserves_message_history(route: Route, effort: str) -> None:
     params = model_entry(route)["litellm_params"]

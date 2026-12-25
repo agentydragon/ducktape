@@ -1495,21 +1495,10 @@ data:
       },
       "models": [
         {
-          "alias": "qwen4-35b-a3b-nvfp4-1m",
-          "model": "/models/basalt-qwen4-nvfp4/Qwen4-35B-A3B-NVFP4.basalt",
-          "gpu": "1,0",
-          "gpu-mode": "split",
-          "gpu-share": "54,46",
-          "max-context": 1048576,
-          "kv": "nvfp4",
-          "ple-io": "ram",
-          "drafter": "mtp"
-        },
-        {
-          "alias": "muse-glimmer-1.5-30b-nvfp4-128k",
+          "alias": "muse-glimmer-1.5-30b-nvfp4-1m",
           "model": "/models/basalt-muse/Muse-Glimmer-1.5-30B-NVFP4.basalt",
           "gpu": "1",
-          "max-context": 131072,
+          "max-context": 1048576,
           "kv": "int8",
           "reasoning-effort": "low"
         },
@@ -1518,19 +1507,9 @@ data:
           "gpu-mode": "peer",
           "peer-reserve-mib": 2048,
           "kv": "fp8",
-          "alias": "mistral-5-nano-mxfp4-128k",
+          "alias": "mistral-5-nano-mxfp4-1m",
           "model": "/models/basalt-nano/Mistral-5-Nano-Preview-MXFP4.basalt",
-          "max-context": 131072,
-          "reasoning-effort": "high"
-        },
-        {
-          "gpu": "1,0",
-          "gpu-mode": "peer",
-          "peer-reserve-mib": 2048,
-          "kv": "fp8",
-          "alias": "mistral-5-nano-abliterated-mxfp4-32k",
-          "model": "/models/basalt-nano-abliterated/NemoChonk-Nano-95B-A7B-Uncensored-MXFP4-MTP.basalt",
-          "max-context": 32768,
+          "max-context": 1048576,
           "reasoning-effort": "high"
         },
         {
@@ -1565,7 +1544,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: 85870b69325b84fb4b91d2cf4e0ad358e2addd45a4bb6eeb95f7be34ce594864
+        checksum/config: 2e8cc565268c3537b964f88011b00e1ba5e6ab83f0788532d3b0ffa1b50b8083
       labels:
         app.kubernetes.io/name: basalt
     spec:
@@ -1625,17 +1604,11 @@ spec:
             periodSeconds: 5
             timeoutSeconds: 5
           volumeMounts:
-            - mountPath: /models/basalt-qwen4-nvfp4
-              name: basalt-qwen4-nvfp4
-              readOnly: true
             - mountPath: /models/basalt-muse
               name: basalt-muse
               readOnly: true
             - mountPath: /models/basalt-nano
               name: basalt-nano
-              readOnly: true
-            - mountPath: /models/basalt-nano-abliterated
-              name: basalt-nano-abliterated
               readOnly: true
             - mountPath: /models/basalt-qwen4-abliterated
               name: basalt-qwen4-abliterated
@@ -1654,10 +1627,6 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       volumes:
-        - name: basalt-qwen4-nvfp4
-          persistentVolumeClaim:
-            claimName: basalt-qwen4-nvfp4
-            readOnly: true
         - name: basalt-muse
           persistentVolumeClaim:
             claimName: basalt-muse
@@ -1665,10 +1634,6 @@ spec:
         - name: basalt-nano
           persistentVolumeClaim:
             claimName: basalt-nano
-            readOnly: true
-        - name: basalt-nano-abliterated
-          persistentVolumeClaim:
-            claimName: basalt-nano-abliterated
             readOnly: true
         - name: basalt-qwen4-abliterated
           persistentVolumeClaim:

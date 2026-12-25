@@ -65,16 +65,14 @@ one deployment go here; reusable service scripts live with the workload
 ## Current state
 
 The [Wyrm2 backend flag](../../cdk8s/ollama/backend.py) selects one GPU server.
-Use [Basalt](../../cdk8s/ollama/README.md#basalt) for daily work. Start with
-Qwen4 for parallel long histories, Muse for shorter coding sessions or
-Mistral 5 Nano for agent workflows. Agentplane starts Haku on
-Muse and offers abliterated Qwen4 for long histories. Stock Qwen4 and
-abliterated Nano remain available through OpenCode.
+[Basalt](../../cdk8s/ollama/README.md#basalt) offers the same three models in
+Agentplane staging and OpenCode. New Haku threads use Muse at high effort.
+For large cold prompts, try Mistral 5 Nano or abliterated Qwen4.
 See [Agentplane's picker and budgets](../../cdk8s/agentplane/wyrm2.md).
 
 The [December 25 Wyrm2 measurements](runs/2026-12-25_wyrm2_models/README.md)
 cover tool round trips, decode speed, retrieval and GPU residency. On two 5090s,
-one Qwen4 instance split 20/20 sustained four cached million-token histories.
+one **stock** Qwen4 instance split 20/20 sustained four cached million-token histories.
 See [concurrent decode and cache turnover](runs/2026-12-25_wyrm2_models/README.md#qwen-placement-and-turnover)
 and [other models and runtimes](runs/2026-12-25_wyrm2_models/candidates.md).
 The [earlier pool setup](runs/2026-12-15_basalt_pool/README.md) had higher burst

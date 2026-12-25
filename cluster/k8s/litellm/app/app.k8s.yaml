@@ -181,9 +181,9 @@ data:
           max_input_tokens: 1015808
           max_output_tokens: 32768
           max_tokens: 32768
-      - model_name: basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m
+      - model_name: basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
         litellm_params:
-          model: openai/qwen4-35b-a3b-nvfp4-1m
+          model: openai/muse-glimmer-1.5-30b-nvfp4-1m
           api_base: http://basalt.ollama.svc:8080/v1
           api_key: basalt
           timeout: 900
@@ -191,31 +191,16 @@ data:
           allowed_openai_params:
             - reasoning_effort
           use_chat_completions_api: true
+          keepalive_seconds: 30
         model_info:
           mode: chat
           supports_function_calling: true
-          max_input_tokens: 1015808
-          max_output_tokens: 32768
-          max_tokens: 32768
-      - model_name: basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-128k
-        litellm_params:
-          model: openai/muse-glimmer-1.5-30b-nvfp4-128k
-          api_base: http://basalt.ollama.svc:8080/v1
-          api_key: basalt
-          timeout: 900
-          stream_timeout: 900
-          allowed_openai_params:
-            - reasoning_effort
-          use_chat_completions_api: true
-        model_info:
-          mode: chat
-          supports_function_calling: true
-          max_input_tokens: 114688
+          max_input_tokens: 1032192
           max_output_tokens: 16384
           max_tokens: 16384
-      - model_name: basalt/oai-chat/mistral-5-nano-mxfp4-128k
+      - model_name: basalt/oai-chat/mistral-5-nano-mxfp4-1m
         litellm_params:
-          model: openai/mistral-5-nano-mxfp4-128k
+          model: openai/mistral-5-nano-mxfp4-1m
           api_base: http://basalt.ollama.svc:8080/v1
           api_key: basalt
           timeout: 900
@@ -223,28 +208,13 @@ data:
           allowed_openai_params:
             - reasoning_effort
           use_chat_completions_api: true
+          keepalive_seconds: 30
         model_info:
           mode: chat
           supports_function_calling: true
-          max_input_tokens: 114688
+          max_input_tokens: 1032192
           max_output_tokens: 16384
           max_tokens: 16384
-      - model_name: basalt/oai-chat/mistral-5-nano-abliterated-mxfp4-32k
-        litellm_params:
-          model: openai/mistral-5-nano-abliterated-mxfp4-32k
-          api_base: http://basalt.ollama.svc:8080/v1
-          api_key: basalt
-          timeout: 900
-          stream_timeout: 900
-          allowed_openai_params:
-            - reasoning_effort
-          use_chat_completions_api: true
-        model_info:
-          mode: chat
-          supports_function_calling: true
-          max_input_tokens: 24576
-          max_output_tokens: 8192
-          max_tokens: 8192
       - model_name: basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
         litellm_params:
           model: openai/qwen4-35b-a3b-abliterated-nvfp4-1m
@@ -255,6 +225,7 @@ data:
           allowed_openai_params:
             - reasoning_effort
           use_chat_completions_api: true
+          keepalive_seconds: 30
         model_info:
           mode: chat
           supports_function_calling: true

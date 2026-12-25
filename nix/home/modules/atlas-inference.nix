@@ -65,20 +65,17 @@ in
           };
         in
         {
-          "basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m" = localModel "Qwen4 35B-A3B NVFP4 (1M)" 1048576 32768 [
-            "high"
-          ];
-          "basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-128k" =
-            localModel "Muse Glimmer 1.5 30B NVFP4 (128K)" 131072 16384
+          "basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m" =
+            localModel "Muse Glimmer 1.5 30B NVFP4 (1M)" 1048576 16384
               [
-                "low"
                 "high"
+                "low"
               ];
-          "basalt/oai-chat/mistral-5-nano-mxfp4-128k" =
-            localModel "Mistral 5 Nano Preview MXFP4 (128K)" 131072 16384
+          "basalt/oai-chat/mistral-5-nano-mxfp4-1m" =
+            localModel "Mistral 5 Nano Preview MXFP4 (1M)" 1048576 16384
               [ "high" ];
-          "basalt/oai-chat/mistral-5-nano-abliterated-mxfp4-32k" =
-            localModel "Mistral 5 Nano Abliterated MXFP4 (32K)" 32768 8192
+          "basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m" =
+            localModel "Qwen4 35B-A3B Abliterated NVFP4 (1M)" 1048576 32768
               [ "high" ];
           "tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k" = qwen "Qwen3.8 Flash-Next EXL3 2.68 bpw (256K)";
           "tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw" =

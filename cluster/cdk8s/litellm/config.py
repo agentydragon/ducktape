@@ -53,6 +53,10 @@ def model_entry(entry: Route | RouteAlias) -> dict:
         )
     elif route.num_ctx is not None:
         params["extra_body"] = {"options": {"num_ctx": route.num_ctx}}
+    if upstream == BASALT_CHAT:
+        # A cold 1M Muse prefill outlasts the public gateway's 300 s idle timeout.
+        # Send an SSE comment even while LiteLLM is waiting for upstream headers.
+        params["keepalive_seconds"] = 30
     if upstream.provider == Provider.TANA:
         params.update(
             timeout=60,

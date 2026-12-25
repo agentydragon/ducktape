@@ -1898,7 +1898,6 @@ py_library(
         "//agentplane/llm_ingress:config_pb2",
         "//cluster/cdk8s/ollama:backend",
         "//model_catalog:catalog",
-        "//model_catalog:policies",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
     ],
 )

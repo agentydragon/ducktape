@@ -8,8 +8,6 @@ import pytest_bazel
 from model_catalog.catalog import (
     BASALT_MUSE,
     BASALT_NANO,
-    BASALT_NANO_ABLITERATED,
-    BASALT_QWEN4,
     BASALT_QWEN4_ABLITERATED,
     BASALT_ROUTES,
     GPT6_2_ASTRA_MESSAGES,
@@ -31,11 +29,8 @@ def test_basalt_access_by_client() -> None:
         for name, lane in KEY_MODEL_LANES.items()
         if not set(lane.allowed).isdisjoint(BASALT_ROUTES)
     }
-    assert lanes == {
-        "basalt_chat_client_models": {BASALT_QWEN4, BASALT_MUSE, BASALT_NANO, BASALT_NANO_ABLITERATED},
-        "basalt_agentplane_models": {BASALT_MUSE, BASALT_NANO, BASALT_QWEN4_ABLITERATED},
-    }
-    assert set(lanes).intersection(AGENTPLANE_STAGING_MODEL_LANES) == {"basalt_agentplane_models"}
+    assert lanes == {"basalt_chat_client_models": {BASALT_MUSE, BASALT_NANO, BASALT_QWEN4_ABLITERATED}}
+    assert set(lanes).intersection(AGENTPLANE_STAGING_MODEL_LANES) == {"basalt_chat_client_models"}
 
 
 def test_lane_cannot_authorize_an_unserved_route() -> None:
