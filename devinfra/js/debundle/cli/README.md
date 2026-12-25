@@ -1255,8 +1255,10 @@ at that path, so an absolute request below it and the relative request for the
 same file load one module.
 
 A changed file imports by relative path; an unchanged file keeps its bytes. An
-absolute import outside the base path is refused. A literal absolute `import()`
-keeps its text, and no new module can take the path it names. The
+absolute import outside the base path is refused. A literal `import()` below the
+base path is read the same way, so its unit can [move](#dynamic-imports-and-importmeta);
+a file that the split changes gets the relative spelling. No new module can take
+the path it names. The
 [base URL test](tests/publication/base_url_test.mjs) covers these forms.
 
 ### Entry in a subdirectory

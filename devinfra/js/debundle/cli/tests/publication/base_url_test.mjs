@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { certifyEquivalence, stageMove, strictRefusal } from "../../check_move.mjs";
 
 const base = ["--base-url", "/$app/root/"];
@@ -57,6 +58,35 @@ for (const [name, flags, request] of [
     );
     strictRefusal([...flags, entry, operation, out]);
     assert.equal(existsSync(out), false);
+  });
+}
+
+test("move an absolute import() below the base URL to another directory", async () => {
+  const { entry, operation, out } = stage(
+    `const load = () => import("/$app/root/lazy.mjs");
+    const elsewhere = () => import("/$other/lazy.mjs");
+    export { load, elsewhere };`,
+    [0],
+    { target: "lib/moved.mjs", imports: { "entry.mjs": ["lib/moved.mjs"] } }
+  );
+  certifyEquivalence([...base, entry, operation, out]);
+  writeFileSync(path.join(out, "lazy.mjs"), "export const value = 7;\n");
+  const { load } = await import(pathToFileURL(path.join(out, "entry.mjs")));
+  assert.equal((await load()).value, 7);
+  assert.match(readFileSync(path.join(out, "entry.mjs"), "utf8"), /import\("\/\$other\/lazy\.mjs"\)/);
+});
+
+for (const [name, flags, request] of [
+  ["without a base URL", [], "/$app/root/lazy.mjs"],
+  ["outside the base URL", base, "/$other/lazy.mjs"],
+]) {
+  test(`keep an absolute import() ${name} in its module`, () => {
+    const { entry, operation, out } = stage(`const load = () => import("${request}"); export { load };`, [0], {
+      target: "lib/moved.mjs",
+      imports: { "entry.mjs": ["lib/moved.mjs"] },
+    });
+    const verdict = certifyEquivalence([...flags, entry, operation, out], 1);
+    assert.match(verdict.reason, /uses import\(\) or import\.meta and must stay/);
   });
 }
 
