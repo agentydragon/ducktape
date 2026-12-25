@@ -5,12 +5,12 @@ import { Link, useLocation } from "react-router";
 
 import { JsonBlock } from "../ui/text_block";
 import { ResizeHandle, usePaneSize } from "../../../../util/frontend/resize_handle";
-import { MissingActionRendering, useActionRendering } from "./rendering/dispatch";
+import { ACTION_RENDERERS, MissingActionRendering, useActionRendering } from "./rendering/dispatch";
 import { ActionState, type ActionRequest } from "../../../action_service/api/contracts/action_service_pb";
 import { actionArguments, actionIdentity, executionPrincipal } from "./presentation";
 import { ActionRequestsContext, RequestDecisionButtons } from "./requests";
 import { LastSeen } from "../ui/last_seen";
-import { Placeholder } from "../ui/placeholder";
+import { Placeholder, SuspensePlaceholder } from "../ui/placeholder";
 import "./sidebar.css";
 
 const MANUAL_CLOSE_KEY = "agentplane-actions-sidebar-manually-closed";
@@ -50,11 +50,13 @@ interface PendingActionListProps {
 }
 
 /** One row per pending request: expandable preview where it adds something, decision buttons where eligible,
-    details link. The rows show once the Action renderers have loaded; if they did not load, a notice above
-    the rows offers a reload. */
+    details link. The rows wait for the Action renderers; if they did not load, a notice above the rows offers a
+    reload. */
 export function PendingActionList(props: PendingActionListProps): JSX.Element {
   return (
-    <Suspense fallback={null}>
+    <Suspense
+      fallback={<SuspensePlaceholder waitingFor={ACTION_RENDERERS} shape="rows" count={props.pending.length} />}
+    >
       <PendingActionRows {...props} />
     </Suspense>
   );

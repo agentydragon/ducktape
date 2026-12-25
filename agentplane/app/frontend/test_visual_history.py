@@ -730,7 +730,7 @@ async def test_dispatcher_queued_while_sandbox_wakes(
 async def test_thread_waiting(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.THREAD_WINDOW_WAITING)
     await app.mount_thread(RUNNING_THREAD)
-    waiting = view.page.get_by_role("status", name="Waiting for Thread")
+    waiting = view.page.get_by_role("status", name="Waiting for Thread", exact=True)
     # The wait starts on the frozen clock when the thread mounts; aging the outage after that ages the wait.
     await expect(waiting).to_be_attached()
     await app.age_outage(6000)

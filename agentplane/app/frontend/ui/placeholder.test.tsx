@@ -65,6 +65,17 @@ it("measures the wait on the stream registry's clock", async () => {
   expect(caption(view)).toBe("Waiting for Test watch · 10 s");
 });
 
+it("keeps its clock running when the clock has not moved by the time its timer fires", async () => {
+  // A stepped-back clock, or the visual harness's frozen one, which `app.age_outage` moves.
+  const since = Date.now();
+  streamRegistry.now = () => since;
+  const view = await renderWithMantine(<Placeholder waitingFor="Test watch" since={since} shape="lines" count={1} />);
+  await elapse(SHOW_AFTER_MS + 100);
+  streamRegistry.now = () => since + DEGRADED_AFTER_MS;
+  await elapse(1_000);
+  expect(caption(view)).toBe("Waiting for Test watch · 5 s");
+});
+
 it("stands a dot in for a status mark, naming its source only on hover, tap or focus", async () => {
   streamRegistry.now = () => Date.now() + DEGRADED_AFTER_MS;
   const view = await renderWithMantine(<Placeholder waitingFor="Test watch" since={Date.now()} shape="dot" />);

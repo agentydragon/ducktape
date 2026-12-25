@@ -19,23 +19,36 @@ import { createAppQueryClient } from "../transport/query";
 import { TopbarContext, TopbarTitle, type TopbarSlots } from "./topbar";
 import { NewVersionNotice } from "./new_version";
 import { appDocumentTitle } from "./tab_metadata";
-import { lazyScreen, ScreenBoundary } from "./lazy_screen";
+import { lazyChunk, lazyScreen, ScreenBoundary } from "./lazy_screen";
 import "./shell.css";
 
 // Every screen but Home comes in its own chunk: Home needs little that the sidebar does not.
-const ActionHistory = lazyScreen(async () => (await import("../actions/history")).ActionHistory);
-const ActionRequestDetail = lazyScreen(async () => (await import("../actions/detail")).ActionRequestDetail);
-const AuthoredRoute = lazyScreen(async () => (await import("../sessions/authored")).AuthoredRoute);
-const ConnectionConsent = lazyScreen(async () => (await import("../connections/consent")).ConnectionConsent);
-const IdentityList = lazyScreen(async () => (await import("../identities/list")).IdentityList);
-const IdentityPage = lazyScreen(async () => (await import("../identities/identity_page")).IdentityPage);
-const SandboxList = lazyScreen(async () => (await import("../sandboxes/list")).SandboxList);
-const SandboxRoute = lazyScreen(async () => (await import("../sandboxes/sandbox_page")).SandboxRoute);
-const Settings = lazyScreen(async () => (await import("../settings/dialog")).Settings);
-const SystemStatus = lazyScreen(async () => (await import("../system/system")).SystemStatus);
-const ThreadIndex = lazyScreen(async () => (await import("../sessions/authored")).ThreadIndex);
-const ThreadPage = lazyScreen(async () => (await import("../sessions/page")).ThreadPage);
-const VolumesPage = lazyScreen(async () => (await import("../sandboxes/volumes")).VolumesPage);
+const ActionHistory = lazyScreen("Action history page", async () => (await import("../actions/history")).ActionHistory);
+const ActionRequestDetail = lazyScreen(
+  "Action page",
+  async () => (await import("../actions/detail")).ActionRequestDetail
+);
+const AuthoredRoute = lazyScreen(
+  "authored thread page",
+  async () => (await import("../sessions/authored")).AuthoredRoute
+);
+const ConnectionConsent = lazyScreen(
+  "consent page",
+  async () => (await import("../connections/consent")).ConnectionConsent
+);
+const IdentityList = lazyScreen("Identities page", async () => (await import("../identities/list")).IdentityList);
+const IdentityPage = lazyScreen(
+  "Identity page",
+  async () => (await import("../identities/identity_page")).IdentityPage
+);
+const SandboxList = lazyScreen("Sandboxes page", async () => (await import("../sandboxes/list")).SandboxList);
+const SandboxRoute = lazyScreen("Sandbox page", async () => (await import("../sandboxes/sandbox_page")).SandboxRoute);
+// A dialog: until its chunk arrives, nothing opens.
+const Settings = lazyChunk(async () => (await import("../settings/dialog")).Settings);
+const SystemStatus = lazyScreen("System page", async () => (await import("../system/system")).SystemStatus);
+const ThreadIndex = lazyScreen("authored threads page", async () => (await import("../sessions/authored")).ThreadIndex);
+const ThreadPage = lazyScreen("thread page", async () => (await import("../sessions/page")).ThreadPage);
+const VolumesPage = lazyScreen("Volumes page", async () => (await import("../sandboxes/volumes")).VolumesPage);
 
 // Most of what Action views weigh, so the first load leaves them out; one with no Action to show never fetches them.
 const APP_ACTION_RENDERING = new ActionRenderingChunk(
@@ -200,7 +213,7 @@ function AppRoutes(): JSX.Element {
             <ActionsAttentionBar visible={!sidebarOpen && actionsRoute === null} />
             <div className={`agentplane-shell-main-content${fullBleed ? " agentplane-shell-fullbleed" : ""}`}>
               <ScreenBoundary path={location.pathname}>
-                <Suspense fallback={null}>{routes}</Suspense>
+                {routes}
                 {settingsLoaded && (
                   // A portal: its place here only puts its load failure in the content area.
                   <Suspense fallback={null}>

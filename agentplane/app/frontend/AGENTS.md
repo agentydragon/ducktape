@@ -94,6 +94,8 @@ Keep the observed value separate from whether its source is current. In every li
 - Before the first observation, use a neutral placeholder: `Placeholder` (`ui/placeholder.tsx`), shaped like the
   content and named for its stream as `useStreamStatus` reports it, never a “Loading X…” line or an inline error. A
   current source explicitly reporting an unknown state is a different fact and may warrant an item-level warning.
+  A `Suspense` fallback is a `SuspensePlaceholder` named for the code it waits for; a routed screen is a
+  `lazyScreen(<name>, …)`, which brings its own.
 - On disconnect or partial replay, retain the last complete observation for the same identity and
   target. Wrap it in `LastSeen` (`ui/last_seen.tsx`) with the stream's `StreamStatus`: it dims it, stops activity
   animations, and labels it “Last seen” in accessible text and details, once the topbar's grace has passed. Around a
