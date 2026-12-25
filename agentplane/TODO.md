@@ -186,8 +186,8 @@
       `skills/skills_registry.json` entry, per [skills README](../skills/README.md)) so Nix installs it into
       agent homes. Until then it is read from the repository.
 
-- [ ] [Open one Sampler attempt in Langfuse](plans/task_dag.md#langfuse_attempt_links--open-one-sampler-attempt-in-langfuse)
-      from the Session view or CLI.
+- [ ] [Link a Session's model calls to Langfuse](plans/task_dag.md#langfuse_attempt_links--link-a-sessions-model-calls-to-langfuse)
+      from the Session view or CLI. Design first; not urgent.
 
 - [ ] Revisit a [short-lived HTTP recorder](plans/task_freezer.md#llm_http_recorder--short-lived-raw-http-debugging)
       if debugging needs the original bytes or SSE framing. Deferred.
