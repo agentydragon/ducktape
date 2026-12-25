@@ -553,7 +553,7 @@ export function OutstandingDispatchCommands({
                   ? original.value.text
                   : originals.complete
                     ? "Original input unavailable"
-                    : "Loading original input…"
+                    : null
               }
               phase={issue ? "failed" : "pending"}
               pending={!issue}

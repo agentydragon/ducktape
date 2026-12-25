@@ -1125,7 +1125,8 @@ async def test_session_pending_input_echo(view: VisualPage, app: AgentplaneFixtu
         state="attached",
     )
     await view.page.wait_for_selector(
-        '[data-command-id="remote-pending"] :text("Loading complete revision…")', state="attached"
+        '[data-command-id="remote-pending"] [role="status"][aria-label="Waiting for Complete revision"]',
+        state="attached",
     )
     await view.capture()
 

@@ -6,6 +6,7 @@ import {
 import {
   ActionIcon,
   Anchor,
+  Box,
   Button,
   Group,
   Menu,
@@ -328,12 +329,8 @@ function ConversationBody({
   const [modelSettingsOpen, setModelSettingsOpen] = useState(false);
   const appliedModel = controls?.appliedModel ?? null;
   const appliedEffort = controls?.appliedReasoningEffort ?? spec?.reasoningEffort ?? null;
-  const modelPlaceholder =
-    history.error || operational?.status === ThreadFeedStatus.FAILED
-      ? "Model unavailable"
-      : !history.caughtUp
-        ? "Catching up…"
-        : "Model";
+  const modelUnavailable = history.error || operational?.status === ThreadFeedStatus.FAILED;
+  const modelPlaceholder = modelUnavailable ? "Model unavailable" : "Model";
   const modelLabel = appliedModel ? (picker.labels.get(appliedModel) ?? appliedModel) : modelPlaceholder;
   const modelSettings = (inDialog: boolean): JSX.Element => (
     <>
@@ -348,6 +345,12 @@ function ConversationBody({
         renderOption={picker.renderOption}
         value={appliedModel}
         placeholder={modelPlaceholder}
+        // Until the thread has caught up, its model is not known yet.
+        rightSection={
+          !modelUnavailable && !history.caughtUp && stream !== null ? (
+            <Placeholder waitingFor={stream.name} since={stream.connection.since} shape="dot" />
+          ) : undefined
+        }
         disabled={!canSend}
         onChange={(model) => model && void commands.changeModel(model)}
       />
@@ -519,11 +522,18 @@ function ConversationBody({
         items={inline.filter((item) => !historyIds.has(item.commandId) && !localIds.has(item.commandId))}
         onOpenDeliveryHistory={onOpenDeliveryHistory}
       />
-      {!history.caughtUp && !history.error && history.connection.phase !== "reconnecting" && (
-        <Text role="status" size="sm" c="dimmed" data-thread-catchup="true">
-          {entities.length > 0 ? "Showing saved messages. Checking for updates…" : "Catching up thread…"}
-        </Text>
-      )}
+      {!history.caughtUp &&
+        !history.error &&
+        history.connection.phase !== "reconnecting" &&
+        (entities.length > 0 ? (
+          <Text role="status" size="sm" c="dimmed" data-thread-catchup="true">
+            Showing saved messages. Checking for updates…
+          </Text>
+        ) : (
+          <Box data-thread-catchup="true">
+            <Placeholder waitingFor="Thread" since={history.connection.since} shape="lines" count={6} />
+          </Box>
+        ))}
       <Stack className="agentplane-thread-tail-activity" gap={0}>
         <AutosuspendHint threadId={threadId} hint={sandboxAutosuspend} className="agentplane-thread-tail-autosuspend" />
         <ModelActivityHint

@@ -178,7 +178,7 @@ function PlaceholderBody(props: Extract<PlaceholderShape, { shape: "lines" | "it
   }
 }
 
-/** A `Placeholder` for a `Suspense` fallback: its wait begins when it mounts. */
+/** A `Placeholder` whose wait begins when it mounts: a `Suspense` fallback, or a read that the view showing it starts. */
 export function SuspensePlaceholder(props: { waitingFor: string } & PlaceholderShape): JSX.Element {
   const [since] = useState(() => streamRegistry.now());
   return <Placeholder {...props} since={since} />;
