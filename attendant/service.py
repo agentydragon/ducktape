@@ -16,7 +16,7 @@ import uvicorn
 from fastapi import FastAPI
 from playwright.async_api import async_playwright
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
-from pydantic import Base64Bytes, BaseModel, Field, JsonValue, TypeAdapter, ValidationError
+from pydantic import Base64Bytes, BaseModel, Field, JsonValue, ValidationError
 from python.runfiles import Runfiles
 from starlette.applications import Starlette
 from starlette.middleware.gzip import GZipMiddleware
@@ -28,7 +28,7 @@ from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, WebSocketException
 
 from attendant.browser import Profile
-from attendant.config import NAME, ConnectionConfig, load_connections
+from attendant.config import Config, load_config
 from attendant.connection import Connection
 from attendant.desktop import serve_desktop
 from attendant.metrics import Metrics
@@ -81,41 +81,34 @@ class ReadResult(BaseModel):
 
 
 def create_app(
-    names: list[str],
+    config: Config,
     state_dir: Path,
     owner_token: str,
     *,
     sandbox: bool,
-    configs: dict[str, ConnectionConfig] | None = None,
     evaluation_token: str | None = None,
-    read_token: str | None = None,
-    read_paths: dict[str, list[str]] | None = None,
+    fetch_token: str | None = None,
     oidc: LoginConfig | None = None,
 ) -> Starlette:
     if not re.fullmatch(r"[!-~]{32,}", owner_token):
         raise ValueError("Expected an owner token of at least 32 visible ASCII characters")
-    if not names or len(names) != len(set(names)) or any(not NAME.fullmatch(n) for n in names):
-        raise ValueError("Expected unique profile names matching [a-z][a-z0-9-]{0,62}")
     metrics = Metrics()
-    profiles = {name: Profile(name, state_dir / name, metrics) for name in names}
+    profiles = {name: Profile(name, state_dir / name, metrics) for name in config.profiles}
 
     if evaluation_token is not None and (
         evaluation_token == owner_token or not re.fullmatch(r"[!-~]{32,}", evaluation_token)
     ):
         raise ValueError("Expected a distinct evaluation token of at least 32 visible ASCII characters")
-    if read_token is not None and (
-        read_token in (owner_token, evaluation_token) or not re.fullmatch(r"[!-~]{32,}", read_token)
+    if fetch_token is not None and (
+        fetch_token in (owner_token, evaluation_token) or not re.fullmatch(r"[!-~]{32,}", fetch_token)
     ):
-        raise ValueError("Expected a distinct read token of at least 32 visible ASCII characters")
-    allowed = {name: [re.compile(pattern) for pattern in paths] for name, paths in (read_paths or {}).items()}
+        raise ValueError("Expected a distinct fetch token of at least 32 visible ASCII characters")
     # Queue concurrent reads per profile, keeping arbitrary evaluations non-queueing.
     read_locks = {name: asyncio.Lock() for name in profiles}
     connections = {}
-    for name, cfg in (configs or {}).items():
-        if not NAME.fullmatch(name) or cfg.profile not in profiles:
-            raise ValueError(f"Invalid connection or profile for {name}")
+    for name, cfg in config.connections.items():
         profile = profiles[cfg.profile]
-        connection = Connection(name, cfg, profile.preferences, profile.preference_path)
+        connection = Connection(name, cfg, config.providers[cfg.provider], profile.preferences, profile.preference_path)
         profile.connections[name] = connections[name] = connection
         metrics.ready.labels(profile.name, name).set_function(connection.is_ready)
 
@@ -274,9 +267,9 @@ def create_app(
         return await evaluate(request, connection)
 
     async def read(request: Request) -> Response:
-        if read_token is None:
+        if fetch_token is None:
             return Response(status_code=404)
-        if code := denial(request, read_token):
+        if code := denial(request, fetch_token):
             return Response(status_code=code)
         name, path = request.path_params["name"], request.path_params["path"]
         connection = connections.get(name)
@@ -284,15 +277,11 @@ def create_app(
             return Response(status_code=404)
         if request.method != "GET" or request.scope["query_string"] or b"%" in request.scope.get("raw_path", b""):
             return Response(status_code=403)
-        # Only simple path segments. Reject URL syntax and normalization before
-        # comparing with the configured patterns for this connection.
+        # Keep paths unambiguous across the external authorization proxy and Chrome.
         if not all(re.fullmatch(r"[a-zA-Z0-9_.~-]+", part) and part not in (".", "..") for part in path.split("/")):
             return Response(status_code=403)
-        target = "/" + path
-        if not any(pattern.fullmatch(target) for pattern in allowed.get(name, [])):
-            return Response(status_code=403)
         async with read_locks[connection.config.profile]:
-            return await evaluate(request, connection, read_path=target)
+            return await evaluate(request, connection, read_path="/" + path)
 
     async def connection_action(request: Request) -> Response:
         action = request.path_params["action"]
@@ -307,7 +296,7 @@ def create_app(
         if action in ("enable", "disable", "retry"):
             await connection.control_provider(action)
         elif action == "login" and profile.browser:
-            await profile.window(str(connection.config.login_url or connection.config.url))
+            await profile.window(str(connection.provider.login_url or connection.provider.url))
         elif action == "focus" and connection.page:
             await connection.page.bring_to_front()
         elif action in ("login", "focus"):
@@ -407,11 +396,17 @@ def create_app(
     return app
 
 
+def _token(path: Path) -> str:
+    return path.read_text(encoding="ascii").removesuffix("\n")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--owner-origin", help="Enable Authentik for the dashboard at this HTTPS origin")
-    parser.add_argument("--connections", type=Path)
-    parser.add_argument("--profile", action="append", required=True)
+    parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument("--owner-token-file", type=Path, required=True)
+    parser.add_argument("--evaluation-token-file", type=Path)
+    parser.add_argument("--fetch-token-file", type=Path)
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8080)
@@ -420,15 +415,13 @@ def main() -> None:
     )
     args = parser.parse_args()
     app = create_app(
-        args.profile,
+        load_config(args.config),
         args.state_dir,
-        os.environ.pop("ATTENDANT_OWNER_TOKEN"),
+        _token(args.owner_token_file),
         sandbox=not args.no_sandbox,
         oidc=owner_config(args.owner_origin, os.environ) if args.owner_origin else None,
-        configs=load_connections(args.connections) if args.connections else None,
-        evaluation_token=os.environ.pop("ATTENDANT_EVALUATION_TOKEN", None),
-        read_token=os.environ.pop("ATTENDANT_READ_TOKEN", None),
-        read_paths=TypeAdapter(dict[str, list[str]]).validate_json(os.environ.pop("ATTENDANT_READ_PATHS", "{}")),
+        evaluation_token=_token(args.evaluation_token_file) if args.evaluation_token_file else None,
+        fetch_token=_token(args.fetch_token_file) if args.fetch_token_file else None,
     )
     uvicorn.run(app, host=args.host, port=args.port, access_log=False)
 

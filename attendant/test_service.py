@@ -6,39 +6,90 @@ from pathlib import Path
 import httpx
 import pytest
 import pytest_bazel
+from ruamel.yaml.error import YAMLError
 
-from attendant.config import load_connections
+from attendant.config import Config, load_config
 from attendant.connection import Connection
 from attendant.service import create_app
 
+_CONFIG = """\
+profiles:
+  main: {}
+providers:
+  site: {url: https://shop.example, api_base: https://shop.example/api/, module: provider.js}
+connections:
+  shop: {profile: main, provider: site}
+  store: {profile: main, provider: site}
+"""
 
-@pytest.mark.parametrize("names", [[], ["a", "a"], ["../main"], [""], ["/tmp"], ["a/b"], ["primary", ".."]])
-def test_reject_invalid_profile_names(tmp_path: Path, names: list[str]) -> None:
-    with pytest.raises(ValueError, match="profile names"):
-        create_app(names, tmp_path, "t" * 32, sandbox=True)
+
+@pytest.fixture
+def config(tmp_path: Path) -> Config:
+    path = tmp_path / "attendant.yaml"
+    path.write_text(_CONFIG)
+    (tmp_path / "provider.js").write_text("export default async () => ({})")
+    return load_config(path)
+
+
+def test_shared_provider(tmp_path: Path) -> None:
+    path = tmp_path / "attendant.yaml"
+    path.write_text("""\
+profiles: {on: {}, off: {}}
+providers:
+  site: {url: https://shop.example, api_base: https://shop.example/api/, module: shop.js}
+  other: {url: https://other.example, api_base: https://other.example, module: /opt/other.js}
+connections:
+  shop: {profile: on, provider: site, account_id: yes}
+  shop-alt: {profile: off, provider: site, enabled: false, timeout_seconds: 5}
+""")
+    config = load_config(path)
+    assert config.providers["site"].module == tmp_path / "shop.js"
+    assert config.providers["other"].module == Path("/opt/other.js")
+    assert config.connections["shop"].account_id == "yes"
+    assert config.connections["shop"].enabled
+    assert not config.connections["shop-alt"].enabled
+    assert config.connections["shop-alt"].timeout_seconds == 5
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("main: {}", "../main: {}"),
+        ("shop:", "'':"),
+        ("site:", "site/bad:"),
+        ("main: {}", "main: {invalid: 1}"),
+        ("main: {}", "main: {}\n  main: {}"),
+        ("module: provider.js", "module: provider.js, invalid: true"),
+        ("module: provider.js", "module: !!python/tuple [test]"),
+        ("profile: main", "profile: missing"),
+        ("provider: site", "provider: missing"),
+        ("provider: site", "provider: site, invalid: true"),
+        ("provider: site", "provider: site, enabled: yes"),
+        ("provider: site", 'provider: site, timeout_seconds: "3"'),
+        ("profiles:", "%YAML 1.1\n---\nprofiles:"),
+    ],
+)
+def test_invalid_config(tmp_path: Path, old: str, new: str) -> None:
+    path = tmp_path / "attendant.yaml"
+    path.write_text(_CONFIG.replace(old, new))
+    with pytest.raises((ValueError, YAMLError)):
+        load_config(path)
 
 
 @pytest.mark.parametrize("token", ["", "short", "a" * 32 + "\n", " " * 32])
-def test_reject_invalid_token(tmp_path: Path, token: str) -> None:
+def test_reject_invalid_token(tmp_path: Path, config: Config, token: str) -> None:
     with pytest.raises(ValueError, match="owner token"):
-        create_app(["main"], tmp_path, token, sandbox=True)
+        create_app(config, tmp_path, token, sandbox=True)
 
 
-async def test_separate_evaluation_authority_and_saved_controls(tmp_path: Path) -> None:
+async def test_separate_evaluation_authority_and_saved_controls(tmp_path: Path, config: Config) -> None:
     owner = {"Authorization": "Bearer " + "o" * 32}
     caller = {"Authorization": "Bearer " + "e" * 32}
-    config = tmp_path / "connections.json"
-    config.write_text(
-        '{"shop":{"profile":"main","url":"https://shop.example","api_base":"https://shop.example/api/","module":"provider.js"}}'
-    )
-    (tmp_path / "provider.js").write_text("export default async () => ({})")
     state = tmp_path / "profiles"
     (state / "main").mkdir(parents=True)
 
     def client() -> httpx.AsyncClient:
-        app = create_app(
-            ["main"], state, "o" * 32, sandbox=True, configs=load_connections(config), evaluation_token="e" * 32
-        )
+        app = create_app(config, state, "o" * 32, sandbox=True, evaluation_token="e" * 32)
         return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
 
     path = "/connections/shop/evaluate"
@@ -52,7 +103,9 @@ async def test_separate_evaluation_authority_and_saved_controls(tmp_path: Path) 
         assert (await api.post("/profiles/main/pause", headers=owner)).status_code == 204
         assert (await api.post("/connections/shop/disable", headers=owner)).status_code == 204
     async with client() as api:
-        assert (await api.get("/connections", headers=owner)).json()["shop"]["state"] == "disabled"
+        states = (await api.get("/connections", headers=owner)).json()
+        assert states["shop"]["state"] == "disabled"
+        assert states["store"]["state"] != "disabled"
         assert (await api.post(path, headers=caller, json={"function": "() => 1"})).json() == {"error": "paused"}
         assert (await api.post("/profiles/main/resume", headers=owner)).status_code == 204
         assert (await api.post(path, headers=caller, json={"function": "() => 1"})).json() == {"error": "not_ready"}
@@ -67,44 +120,25 @@ async def test_separate_evaluation_authority_and_saved_controls(tmp_path: Path) 
 
 
 @pytest.mark.parametrize("token", ["", "short", "o" * 32, "e" * 32])
-def test_reject_invalid_or_shared_read_token(tmp_path: Path, token: str) -> None:
-    with pytest.raises(ValueError, match="read token"):
-        create_app(["main"], tmp_path, "o" * 32, sandbox=True, evaluation_token="e" * 32, read_token=token)
+def test_reject_invalid_or_shared_fetch_token(tmp_path: Path, config: Config, token: str) -> None:
+    with pytest.raises(ValueError, match="fetch token"):
+        create_app(config, tmp_path, "o" * 32, sandbox=True, evaluation_token="e" * 32, fetch_token=token)
 
 
-async def test_provider_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    config = tmp_path / "connections.json"
-    site = {
-        "profile": "main",
-        "url": "https://site.example",
-        "api_base": "https://site.example/",
-        "module": "provider.js",
-    }
-    config.write_text(json.dumps(dict.fromkeys(("shop", "store"), site)))
-    (tmp_path / "provider.js").write_text("export default async () => ({})")
+async def test_provider_reads(tmp_path: Path, config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / "main").mkdir()
 
-    def client(token: str | None, paths: dict[str, list[str]] | None = None) -> httpx.AsyncClient:
-        app = create_app(
-            ["main"],
-            tmp_path,
-            "o" * 32,
-            sandbox=True,
-            configs=load_connections(config),
-            evaluation_token="e" * 32,
-            read_token=token,
-            read_paths=paths,
-        )
+    def client(token: str | None) -> httpx.AsyncClient:
+        app = create_app(config, tmp_path, "o" * 32, sandbox=True, evaluation_token="e" * 32, fetch_token=token)
         return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
 
     headers = {"Authorization": "Bearer " + "b" * 32}
     path = "/proxy/shop/items"
     async with client(None) as api:
-        assert (await api.get(path, headers=headers)).status_code == 404
+        for key in ("o", "e", "b"):
+            assert (await api.get(path, headers={"Authorization": "Bearer " + key * 32})).status_code == 404
 
     async with client("b" * 32) as api:
-        assert (await api.get(path, headers=headers)).status_code == 403
-    async with client("b" * 32, {"shop": ["/items"], "store": ["/items/[0-9]+"]}) as api:
         assert (await api.get(path)).status_code == 401
         for key in ("o", "e"):
             assert (await api.get(path, headers={"Authorization": "Bearer " + key * 32})).status_code == 403
@@ -114,9 +148,6 @@ async def test_provider_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         assert (await api.head(path, headers=headers)).status_code == 403
         for target in (
             path + "?extra=true",
-            path + "/1",
-            "/proxy/store/items",
-            "/proxy/store/items/1/other",
             "/proxy/store/items%2F1",
             "/proxy/store/items/%31",
             path + "/%2E%2e",
@@ -134,7 +165,7 @@ async def test_provider_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
             return {"json": json.dumps({"status": 200, "content_type": "application/json", "body": body})}
 
         monkeypatch.setattr(Connection, "read", read)
-        reads = [("shop", "/items"), ("store", "/items/1"), ("store", "/items/2")]
+        reads = [("shop", "/items"), ("store", "/items/1"), ("store", "/other/2/any-path")]
         responses = await asyncio.gather(
             *(api.get("/proxy/" + name + target, headers=headers) for name, target in reads)
         )

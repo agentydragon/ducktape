@@ -1,12 +1,16 @@
 """Owner-operated Chromium desktops and their durable profiles."""
 
-import json
+from pathlib import Path
 
 from cdk8s import ApiObjectMetadata, App, Chart, Size
 from cdk8s_plus_34 import PersistentVolumeAccessMode, PersistentVolumeClaim, k8s
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
+from pydantic import AnyHttpUrl
+from python.runfiles import Runfiles
 
+from attendant.config import Config, ConnectionConfig, ProfileConfig, ProviderConfig
 from cluster.cdk8s import gateway, namespaces, node_scheduling, piraeus_storage, pod_policy, public_web_pki
+from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.dashboard_endpoint import SERVICE as DASHBOARD
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
@@ -23,14 +27,30 @@ OUTPUT_DIR = f"{GENERATED_ROOT}/{NAME}"
 PINS_DIR = f"{HAND_WRITTEN_ROOT}/{NAME}-image-pins"
 SERVICE = ServiceRef.for_app(namespace=NAME, name="platforms", port=Port(name="http", number=8080))
 BILLING_SECRET = "platforms-billing"
-# Dashboard has one read-only bearer. Each path matches the entire path of a GET.
-_GRANTS = "/v1/dashboard/billing/credit_grants"
-_ORG_ID = "[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
-_DASHBOARD_READ_PATHS = {
-    "openai": [_GRANTS],
-    "openai-alt": [_GRANTS],
-    "anthropic": ["/api/organizations", f"/api/organizations/{_ORG_ID}/prepaid/credits"],
-}
+BILLING = ServiceRef(name="billing", pods=SERVICE.pods, port=Port(name="billing", number=8081))
+_NGINX = "mirror.gcr.io/nginxinc/nginx-unprivileged:1.31-alpine@sha256:c3bcf3d1a53a027bfa515b9fe4fbbe7bf6b791476a5af853de439ad494b145bd"
+_CONFIG = Config(
+    profiles={"primary": ProfileConfig(), "alternate": ProfileConfig()},
+    providers={
+        "openai": ProviderConfig(
+            module=Path("/providers/openai.js"),
+            url=AnyHttpUrl("https://platform.openai.com/settings/organization/billing/overview"),
+            login_url=AnyHttpUrl("https://platform.openai.com/login"),
+            api_base=AnyHttpUrl("https://api.openai.com/"),
+        ),
+        "anthropic": ProviderConfig(
+            module=Path("/providers/anthropic.js"),
+            url=AnyHttpUrl("https://platform.claude.com/settings/billing"),
+            login_url=AnyHttpUrl("https://platform.claude.com/"),
+            api_base=AnyHttpUrl("https://platform.claude.com/"),
+        ),
+    },
+    connections={
+        "openai": ConnectionConfig(provider="openai", profile="primary"),
+        "openai-alt": ConnectionConfig(provider="openai", profile="alternate"),
+        "anthropic": ConnectionConfig(provider="anthropic", profile="primary"),
+    },
+)
 _OIDC_KEYS = ("ISSUER", "CLIENT_ID", "CLIENT_SECRET", "SESSION_SECRET", "ALLOWED_SUBJECT")
 
 
@@ -89,10 +109,17 @@ def _platforms(chart: Chart, oidc: SecretRef) -> ServiceRef:
     for key in _OIDC_KEYS:
         var = f"ATTENDANT_{key}"
         env.append(oidc.key(var).env_var(var))
-    for role in ("owner", "evaluation"):
+    token_args: list[str] = []
+    tokens: list[k8s.VolumeProjection] = []
+    for role in ("owner", "evaluation", "fetch"):
         token = SecretRef(namespace=NAME, name=f"{name}-{role}").key("token")
         mint_bearer_secret(chart, f"{name}-{role}", target=token, immutable=True)
-        env.append(token.env_var(f"ATTENDANT_{role.upper()}_TOKEN"))
+        tokens.append(
+            k8s.VolumeProjection(
+                secret=k8s.SecretProjection(name=token.secret.name, items=[k8s.KeyToPath(key=token.key, path=role)])
+            )
+        )
+        token_args.extend([f"--{role}-token-file", f"/tokens/{role}"])
 
     billing = SecretRef(namespace=NAME, name=BILLING_SECRET).key("token")
     mint_bearer_secret(
@@ -102,8 +129,38 @@ def _platforms(chart: Chart, oidc: SecretRef) -> ServiceRef:
         immutable=True,
         target_annotations=mirror_annotations([DASHBOARD.pods.namespace]),
     )
-    env.append(billing.env_var("ATTENDANT_READ_TOKEN"))
-    env.append(k8s.EnvVar(name="ATTENDANT_READ_PATHS", value=json.dumps(_DASHBOARD_READ_PATHS)))
+    source = Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s"
+    config = k8s.KubeConfigMap(
+        chart,
+        "config",
+        metadata=metadata,
+        data={
+            "attendant.yaml": yaml_config(_CONFIG),
+            "nginx.conf.template": (source / "attendant-nginx.conf.template").read_text(),
+            "nginx.sh": (source / "attendant-nginx.sh").read_text(),
+        },
+    )
+    config_mount = k8s.VolumeMount(name="config", mount_path="/config", read_only=True)
+    proxy = k8s.Container(
+        name="billing",
+        image=_NGINX,
+        command=["/bin/sh", "/config/nginx.sh"],
+        ports=[BILLING.port.k8s_container_port()],
+        env=[
+            billing.env_var("BILLING_TOKEN"),
+            SecretRef(namespace=NAME, name=f"{name}-fetch").key("token").env_var("FETCH_TOKEN"),
+        ],
+        readiness_probe=k8s.Probe(tcp_socket=k8s.TcpSocketAction(port=k8s.IntOrString.from_number(BILLING.pod_port))),
+        resources=container_resources(cpu="10m", memory="16Mi", memory_limit="64Mi"),
+        security_context=k8s.SecurityContext(read_only_root_filesystem=True),
+        volume_mounts=[config_mount, k8s.VolumeMount(name="nginx-tmp", mount_path="/tmp")],
+    )
+    k8s.KubeService(
+        chart,
+        "billing-service",
+        metadata=k8s.ObjectMeta(name=BILLING.name, namespace=NAME),
+        spec=k8s.ServiceSpec(selector=BILLING.pods.selector, ports=[BILLING.port.k8s_service_port()]),
+    )
 
     health = k8s.HttpGetAction(path="/healthz", port=k8s.IntOrString.from_string(port.name))
     runtime = k8s.Container(
@@ -133,12 +190,9 @@ exec /attendant/service_image_bin "$@"
             "/data/profiles",
             "--host",
             "0.0.0.0",
-            "--profile",
-            "primary",
-            "--profile",
-            "alternate",
-            "--connections",
-            "/providers/connections.json",
+            "--config",
+            "/config/attendant.yaml",
+            *token_args,
         ],
         env=env,
         ports=[k8s.ContainerPort(name=port.name, container_port=port.number)],
@@ -148,6 +202,8 @@ exec /attendant/service_image_bin "$@"
         security_context=k8s.SecurityContext(read_only_root_filesystem=True),
         volume_mounts=[
             public_web_pki.VOLUME_MOUNT,
+            config_mount,
+            k8s.VolumeMount(name="tokens", mount_path="/tokens", read_only=True),
             k8s.VolumeMount(name="profiles", mount_path="/data"),
             k8s.VolumeMount(name="providers", mount_path="/providers", read_only=True),
             k8s.VolumeMount(name="tmp", mount_path="/tmp"),
@@ -163,9 +219,12 @@ exec /attendant/service_image_bin "$@"
         security_context=k8s.PodSecurityContext(
             run_as_non_root=True, run_as_user=1000, run_as_group=1000, fs_group=1000
         ),
-        containers=[runtime],
+        containers=[runtime, proxy],
         volumes=[
             public_web_pki.VOLUME,
+            k8s.Volume(name="config", config_map=k8s.ConfigMapVolumeSource(name=config.name)),
+            k8s.Volume(name="tokens", projected=k8s.ProjectedVolumeSource(sources=tokens)),
+            k8s.Volume(name="nginx-tmp", empty_dir=k8s.EmptyDirVolumeSource(medium="Memory")),
             k8s.Volume(
                 name="profiles", persistent_volume_claim=k8s.PersistentVolumeClaimVolumeSource(claim_name=profiles.name)
             ),
