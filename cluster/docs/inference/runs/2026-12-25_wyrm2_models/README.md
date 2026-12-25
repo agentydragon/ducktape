@@ -1,14 +1,16 @@
 # Wyrm2 model trials, 2026-12-25
 
-**Both runs complete.** We paused Basalt at 11:58 and restored it at 13:38
+We paused Basalt at 11:58 and restored it at 13:38
 on 0.11.0 with the original flags. After the serving change rolled out, we
 paused it again at 14:28 and restored the four-model router at 16:01:52.
-See [production verification](#production-verification). Times are UTC.
+See [production verification](#production-verification). A third pause
+started at 16:24 for [one million tokens on Muse and Nano](#one-million-tokens-on-muse-and-nano).
+Times are UTC.
 
 ## Recommendation
 
-For private coding agents with long histories, keep **Qwen4 on Basalt
-0.11.0** and use the [20/20 layer split](#qwen4-with-an-equal-layer-split).
+For four private coding agents with long histories, the proven option is
+**stock Qwen4 on Basalt 0.11.0**. Use MTP with the [20/20 layer split](#qwen4-with-an-equal-layer-split).
 Basalt’s automatic split incurred a host restore at four million-token histories.
 The new placement kept all four on GPU and cut the slowest cached first
 delta from 1.034 s to 88 ms. The configuration shipped in
@@ -17,7 +19,9 @@ delta from 1.034 s to 88 ms. The configuration shipped in
 For shorter jobs, **Muse Glimmer on one GPU** is the first alternative
 I would try given its published coding results. Leave the other GPU free
 or run a second replica. Use low effort for short retrieval answers.
-**Mistral 5 Nano in peer mode** is the larger option for concurrent use.
+**Mistral 5 Nano in peer mode** took 138 seconds to ingest a million
+tokens, compared with 666 seconds for Muse. Both passed the follow-up
+from cache.
 [Neutrino-2](#neutrino-2) saves checkpoint storage but its million-token
 reads took minutes, even on these GPUs.
 
@@ -27,7 +31,7 @@ when a new agent joins. Keep MTP for that use. For 112K sessions,
 [split DFlash2](#qwen-session-ids-and-drafters) improved both warm
 bursts. Pooling was faster with stable IDs but stalled at 1M.
 [Abliterated Qwen4](#smaller-abliterated-option) passed a 986K read
-and warrants a closer look before changing the abliterated route.
+and is the smaller modified checkpoint in [the proposed roster](https://github.com/agentydragon/ducktape/pull/27781).
 
 ### First run
 
@@ -388,6 +392,45 @@ from an Agentplane thread. The switch times include loading
 and the first request. They vary with disk activity and cache state.
 Group jobs by model to avoid repeatedly paying these costs. We left
 Qwen4 loaded.
+
+## One million tokens on Muse and Nano
+
+[Serving PR #27781](https://github.com/agentydragon/ducktape/pull/27781)
+proposes Muse, Nano and abliterated Qwen4 in Agentplane and OpenCode.
+We tested one history per model on Wyrm2 with Basalt 0.11.0 and a
+1,048,576-token context including output. Each run used a 52 GiB host
+memory limit, four slots, a single active request and synthetic data.
+The older 128K and 32K client budgets reflected what we had exercised.
+
+| Pack                             | Input tokens | First delta | Cached follow-up | Uncached follow-up tokens |                    Min free MiB, GPU 0 / 1 |
+| -------------------------------- | -----------: | ----------: | ---------------: | ------------------------: | -----------------------------------------: |
+| [Nano](round3/nano1m/high.jsonl) |    1,005,877 |     137.6 s |            90 ms |                        16 |  [2,048 / 1,190](round3/nano1m/memory.csv) |
+| [Muse](round3/muse1m/high.jsonl) |    1,004,276 |     666.0 s |           621 ms |                        20 | [30,839 / 5,246](round3/muse1m/memory.csv) |
+
+First delta includes prefill and may be reasoning. Times exclude loading
+the checkpoint. “Cached follow-up” is also time to first delta. The last
+column shows the minimum sampled free VRAM per device over the trial.
+Memory samples cannot establish how many additional requests would fit.
+
+For the [probe](probe.py), the model had to return the exact labels of
+three records placed near 5%, 50% and 95% of the input, then look up the
+middle one again with the previous turn in context. We allowed 8,192
+output tokens and 4,096 on the follow-up. This checks retrieval and cache
+reuse. It says little about a long coding task. The value of `--read` seeds
+the word count. Use the reported prompt tokens for comparisons.
+
+    python3 probe.py --effort high --trial 310 --read 1070000 --read-output 8192 --append-output 4096 --timeout 1050
+    python3 probe.py --effort high --trial 310 --read 1027000 --read-output 8192 --append-output 4096 --timeout 1050
+
+Use the first command for [Nano](round3/nano1m/launch.txt) and the
+second for [Muse](round3/muse1m/launch.txt). Nano used FP8 KV and peer
+mode with a 2,048 MiB display reserve. Muse used INT8 KV on GPU 1.
+
+Both models answered both queries exactly at high effort. Muse took
+11 minutes and 6 seconds to reach the first delta. At that latency a
+silent stream through the public gateway can exceed its
+[300-second idle timeout](#production-verification). The proxy change
+in #27781 sends keepalives while waiting for a stream to start.
 
 ## Next four hours on Wyrm2
 
