@@ -111,9 +111,34 @@ own 4.80 GB checkpoint. Peak board memory includes display use on GPU 0.
 Forcing [two slots on GPU 0](fer1m2/config) started at 1M.
 One cold input already left just 748 MiB free and memory was still growing.
 Stopped at that point to protect the display. This establishes pressure,
-not an OOM. No claim that a second full slot works. The short lookup
+not an OOM. The short lookup
 passed on GPU 1. A single 512-token decode measured 177 tok/s. At 1M,
 the two retrieval replies decoded at 68–70 tok/s including reasoning.
+
+At 131K, the [four-slot rerun](fer4clean/probes.jsonl) on GPU 1 used BF16
+KV with drafting off. It hit 178.4 tok/s on one stream and 383.4 at four
+(28,878 MiB peak). Tool use, a 33,309-token read and a cached append all
+passed. One batched instance served four short requests at slightly higher
+aggregate throughput than two single-slot replicas.
+
+### Two long sessions on one 5090
+
+[Both passed on GPU 1](ferpair/probes.jsonl) with `--parallel 2 --ctx 1004544 --kv compact --no-spec`.
+This leaves much less output space than a 1,048,576-token window.
+[Both slots were busy](ferpair/observed.jsonl) with no queue. The server
+reported 8,654,159,872 KV bytes per slot and exposed the cache mode as
+`balanced` (4-bit on CUDA). [Peak use](ferpair/memory.csv) was 32,024 MiB,
+only 148 MiB below the board's usable 32,172 MiB. No resets recorded.
+
+| Input tokens | First delta | Cached tokens / follow-up | Follow-up first delta |
+| -----------: | ----------: | ------------------------: | --------------------: |
+|    1,001,174 |   475.696 s |     1,001,212 / 1,001,227 |               2.604 s |
+|    1,001,259 |   812.981 s |     1,001,429 / 1,001,444 |               2.907 s |
+
+Reproduce with `--model neutrino-2 --sessions 2 --session-words 927000 --timeout 1250`.
+One slot on the display card plus two on the other card looks possible
+under pressure. The two configurations were tested separately. Two slots
+per card would leave insufficient room for the desktop at this peak.
 
 ### Why the smaller checkpoint still hits pressure
 
@@ -156,6 +181,15 @@ cached follow-up). On one card the longer prompt was rejected at
 1,056,438 tokens, then ran at 898,103 and also exhausted the output
 budget after a 527 s prefill. A 1M configuration alone says little
 about interactive use.
+
+## Inkling 2 Mini
+
+[One GPU with FP8 KV](ink1/config) and a 1,048,576-token limit passed
+the tool exchange and [133,226-token retrieval](ink1/probes.jsonl).
+It took 11.445 s to start answering and 57 ms on the cached follow-up.
+Median 366.3 tok/s, 757.1 aggregate at four. Peak 23,446 MiB.
+This is a stronger single-card throughput result than Neutrino-2.
+We did not fill the entire configured context on Inkling.
 
 ## Placement estimates before maintenance
 
