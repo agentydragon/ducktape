@@ -8,17 +8,19 @@ for the exact Attendant HTTPS origin. In `chrome://policy`, look for
 script on that origin** to request authentication on behalf of other sites.
 Keep the viewer isolated from untrusted content.
 
-Choose **Sign in** beside the provider and follow the **Continue to** link
-in the remote Chrome window. Select **Enable local key** before starting the
-security key step. Once the button reads **Disable local key**, repeat any
-prompt already open in the remote browser. Check both the origin and relying
-party in the local prompt. Choose **Use local key** and follow the local
-browser's instructions. Decline any request you didn't initiate.
+Choose **Sign in** beside the provider. The viewer starts forwarding when
+the desktop connects. Wait for **Disable local key** before following the
+**Continue to** link in remote Chrome. If a prompt was already open, restart
+that sign-in step. Check both the origin and relying party in each local
+prompt. Choose **Use local key** to continue with your browser or **Decline**
+if you didn't initiate the request.
 
 Forwarding covers sign-in requests from **any tab in that profile**, including
 provider tabs. It excludes registration, cross-origin frames and optional
-authenticator extensions. **Disable local key**, leaving the desktop or ending
-the owner session stops forwarding. A later viewer must enable it again.
+authenticator extensions. Choose **Disable local key** to restore remote
+Chrome's normal WebAuthn handling. **Enable local key** resumes forwarding.
+Leaving the desktop or ending the owner session stops forwarding. Each new
+desktop connection starts with forwarding enabled.
 
 ## How it works
 
@@ -36,10 +38,10 @@ for the extension. It connects to a private Unix socket unique to that browser.
 This port also carries tab commands, session observations and proxy reads.
 Those continue when the viewer disconnects.
 The [WebAuthn proxy](https://developer.chrome.com/docs/extensions/reference/api/webAuthenticationProxy)
-attaches only on the viewer's request. Text frames on the existing authenticated
-desktop WebSocket carry requests, cancellations and replies. Binary frames
-carry VNC. Each attachment has a fresh session ID and the extension accepts
-only the current request ID. The viewer passes Chrome's origin override to
+attaches when the viewer sends its initial enable message. Text frames on
+the authenticated desktop WebSocket carry requests, cancellations and replies.
+Binary frames carry VNC. Each attachment has a fresh session ID. The extension
+accepts only the current request ID. The viewer passes Chrome's origin override to
 its own WebAuthn implementation after local confirmation. The remote site
 receives the resulting signed assertion. No USB device is exposed to the pod.
 
@@ -48,10 +50,11 @@ receives the resulting signed assertion. No USB device is exposed to the pod.
 Run `bbr test //attendant/webauthn:test_forwarding`. The test runs the real
 Attendant desktop, extension and profile in the image. A second container
 runs a viewer with a machine policy and a virtual USB authenticator. The
-test follows the local sign-in link, declines and cancels challenges, then
-verifies the signature, challenge, credential ID, origin, RP ID hash and user
-presence on a successful assertion. It also checks rejection of registration
-and an untrusted viewer origin, and closes the viewer during a pending request.
+test checks automatic attachment, follows the local sign-in link, then declines
+and cancels challenges. On a successful assertion it verifies the signature,
+challenge, credential ID, origin, RP ID hash and user presence. It also checks
+rejection of registration and an untrusted viewer origin, reconnects after
+disabling forwarding and closes the viewer during a pending request.
 Physical hardware and third-party login pages still need a separate trial.
 
 [Chrome 159](https://chromium.googlesource.com/chromium/src/+/refs/tags/159.0.8154.112/chrome/browser/webauthn/chrome_web_authentication_delegate_base.cc)

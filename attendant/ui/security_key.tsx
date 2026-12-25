@@ -24,8 +24,14 @@ function validCaller({ options }: KeyRequest): boolean {
   );
 }
 
-export function SecurityKey({ socket }: { socket: WebSocket }): React.JSX.Element {
-  const [state, setState] = useState<"off" | "connecting" | "ready">("off");
+interface SecurityKeyProps {
+  socket: WebSocket;
+  controllerConnected: boolean;
+}
+
+export function SecurityKey({ socket, controllerConnected }: SecurityKeyProps): React.JSX.Element {
+  const [state, setState] = useState<"off" | "connecting" | "ready">("connecting");
+  const enabled = state !== "off";
   const [request, setRequest] = useState<KeyRequest>();
   const [error, setError] = useState("");
   const signing = useRef<AbortController | null>(null);
@@ -43,6 +49,7 @@ export function SecurityKey({ socket }: { socket: WebSocket }): React.JSX.Elemen
       if (typeof event.data !== "string") return;
       // noVNC consumes only binary RFB frames on this desktop connection.
       event.stopImmediatePropagation();
+      if (!enabled) return;
       const message = JSON.parse(event.data) as Message;
       switch (message.type) {
         case "ready":
@@ -68,12 +75,16 @@ export function SecurityKey({ socket }: { socket: WebSocket }): React.JSX.Elemen
     }
     socket.addEventListener("message", receive, true);
     socket.addEventListener("close", cancel);
+    // The desktop can connect before Chrome starts the extension.
+    const attach = enabled && controllerConnected && socket.readyState === WebSocket.OPEN;
+    if (attach) socket.send(JSON.stringify({ type: "enable" }));
     return () => {
+      if (attach && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "disable" }));
       socket.removeEventListener("message", receive, true);
       socket.removeEventListener("close", cancel);
       signing.current?.abort();
     };
-  }, [socket]);
+  }, [socket, enabled, controllerConnected]);
 
   function reply(responseJson: string | null) {
     if (request && socket.readyState === WebSocket.OPEN) {
@@ -101,7 +112,6 @@ export function SecurityKey({ socket }: { socket: WebSocket }): React.JSX.Elemen
     }
   }
 
-  const enabled = state !== "off";
   return (
     <>
       <Button
@@ -111,8 +121,6 @@ export function SecurityKey({ socket }: { socket: WebSocket }): React.JSX.Elemen
         onClick={() => {
           setError("");
           cancel();
-          if (socket.readyState !== WebSocket.OPEN) return;
-          socket.send(JSON.stringify({ type: enabled ? "disable" : "enable" }));
           setState(enabled ? "off" : "connecting");
         }}
       >

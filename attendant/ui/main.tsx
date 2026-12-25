@@ -102,7 +102,7 @@ function Desktop({ viewer, close, providers, act, controllerConnected }: Desktop
       </Group>
       {connected && (
         <Group gap="xs" role="group" aria-label="Browser controls">
-          <SecurityKey socket={connected} />
+          <SecurityKey socket={connected} controllerConnected={controllerConnected} />
           {selected && (
             <>
               <NativeSelect
