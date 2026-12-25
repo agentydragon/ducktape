@@ -238,7 +238,13 @@ export function PushSettings(): JSX.Element {
       )}
       {devices === null ? (
         waitingSince === null && (
-          <Placeholder waitingFor={devicesStream.name} since={devicesStream.connection.since} shape="rows" count={1} />
+          <Placeholder
+            waitingFor={devicesStream.name}
+            since={devicesStream.connection.since}
+            shape="cards"
+            count={1}
+            height={70}
+          />
         )
       ) : (
         <LastSeen status={devicesStream}>

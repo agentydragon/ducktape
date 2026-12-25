@@ -395,20 +395,21 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
         <ChangeFailure error={launching.error} />
       </Group>
       {live.snapshot === null ? (
-        <Placeholder waitingFor={live.stream.name} since={live.stream.connection.since} shape="rows" count={3} />
+        <Table>
+          <SandboxTableHead />
+          <Placeholder
+            waitingFor={live.stream.name}
+            since={live.stream.connection.since}
+            shape="table"
+            columns={6}
+            count={3}
+            height={51}
+          />
+        </Table>
       ) : (
         <LastSeen status={live.stream}>
           <Table>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Status</Table.Th>
-                <Table.Th>Name</Table.Th>
-                <Table.Th visibleFrom="sm">Node</Table.Th>
-                <Table.Th visibleFrom="sm">Wake on message</Table.Th>
-                <Table.Th visibleFrom="sm">Suspend when idle (min)</Table.Th>
-                <Table.Th />
-              </Table.Tr>
-            </Table.Thead>
+            <SandboxTableHead />
             <Table.Tbody>
               {rows.map((row) => {
                 const ip = podIp(row);
@@ -489,6 +490,21 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
       )}
       <RuntimeAssignments onOpen={onOpen} />
     </Stack>
+  );
+}
+
+function SandboxTableHead(): JSX.Element {
+  return (
+    <Table.Thead>
+      <Table.Tr>
+        <Table.Th>Status</Table.Th>
+        <Table.Th>Name</Table.Th>
+        <Table.Th visibleFrom="sm">Node</Table.Th>
+        <Table.Th visibleFrom="sm">Wake on message</Table.Th>
+        <Table.Th visibleFrom="sm">Suspend when idle (min)</Table.Th>
+        <Table.Th />
+      </Table.Tr>
+    </Table.Thead>
   );
 }
 

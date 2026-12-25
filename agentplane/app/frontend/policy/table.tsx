@@ -6,8 +6,10 @@ import { useSearchParams } from "react-router";
 
 import type { PolicyBinding, PolicySet } from "../../../policy/v1/policy_service_pb";
 import { itemMutation, useMutationProgress } from "../transport/query";
+import type { StreamStatus } from "../transport/stream_status";
 import { ChangeFailure } from "../ui/change_failure";
 import { MarkGlyph } from "../ui/mark_glyph";
+import { Placeholder } from "../ui/placeholder";
 import { BINDING_STATE_MARKS } from "../ui/status_mark";
 import { TimeAgo } from "../ui/time_ago";
 import { IDENTITY_UID_LABEL, matchesPolicySetReference } from "./metadata";
@@ -39,6 +41,38 @@ const NOT_REVOCABLE = {
   identity: "Owned by its identity, and deleted with it.",
 } as const;
 
+function BindingsTableHead({ revocable }: { revocable: boolean }): JSX.Element {
+  return (
+    <Table.Thead>
+      <Table.Tr>
+        <Table.Th />
+        <Table.Th>Binding</Table.Th>
+        <Table.Th visibleFrom="sm">Provenance</Table.Th>
+        <Table.Th visibleFrom="sm">Expires</Table.Th>
+        <Table.Th visibleFrom="sm">Policy sets</Table.Th>
+        {revocable && <Table.Th />}
+      </Table.Tr>
+    </Table.Thead>
+  );
+}
+
+/** A read-only `BindingsTable` whose rows wait on `status`. */
+export function BindingsPlaceholder({ status }: { status: StreamStatus }): JSX.Element {
+  return (
+    <Table>
+      <BindingsTableHead revocable={false} />
+      <Placeholder
+        waitingFor={status.name}
+        since={status.connection.since}
+        shape="table"
+        columns={5}
+        count={2}
+        height={37}
+      />
+    </Table>
+  );
+}
+
 export function BindingsTable({
   bindings,
   policySets,
@@ -65,16 +99,7 @@ export function BindingsTable({
   const columns = onRevoke === null ? 5 : 6;
   return (
     <Table>
-      <Table.Thead>
-        <Table.Tr>
-          <Table.Th />
-          <Table.Th>Binding</Table.Th>
-          <Table.Th visibleFrom="sm">Provenance</Table.Th>
-          <Table.Th visibleFrom="sm">Expires</Table.Th>
-          <Table.Th visibleFrom="sm">Policy sets</Table.Th>
-          {onRevoke && <Table.Th />}
-        </Table.Tr>
-      </Table.Thead>
+      <BindingsTableHead revocable={onRevoke !== null} />
       <Table.Tbody>
         {bindings.length === 0 && (
           <Table.Tr>

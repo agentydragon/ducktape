@@ -75,6 +75,23 @@ function deletable(v: Volume, references: References): boolean {
   );
 }
 
+function VolumeTableHead({ picking }: { picking: boolean }): JSX.Element {
+  return (
+    <Table.Thead>
+      <Table.Tr>
+        {picking ? <Table.Th>Choose</Table.Th> : <Table.Th>Purpose</Table.Th>}
+        <Table.Th>Volume ID</Table.Th>
+        {!picking && <Table.Th>Actions</Table.Th>}
+        <Table.Th ta="right">Capacity</Table.Th>
+        {!picking && <Table.Th>Attachment</Table.Th>}
+        <Table.Th>Storage class</Table.Th>
+        <Table.Th>Layout</Table.Th>
+        <Table.Th>Claim state</Table.Th>
+      </Table.Tr>
+    </Table.Thead>
+  );
+}
+
 function VolumeTable({
   items,
   onPick,
@@ -132,18 +149,7 @@ function VolumeTable({
       ) : (
         <Table.ScrollContainer minWidth={onPick ? 580 : 780}>
           <Table highlightOnHover aria-label={onPick ? "Available volumes" : "Retained volumes"}>
-            <Table.Thead>
-              <Table.Tr>
-                {onPick ? <Table.Th>Choose</Table.Th> : <Table.Th>Purpose</Table.Th>}
-                <Table.Th>Volume ID</Table.Th>
-                {onDelete && <Table.Th>Actions</Table.Th>}
-                <Table.Th ta="right">Capacity</Table.Th>
-                {!onPick && <Table.Th>Attachment</Table.Th>}
-                <Table.Th>Storage class</Table.Th>
-                <Table.Th>Layout</Table.Th>
-                <Table.Th>Claim state</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
+            <VolumeTableHead picking={onPick !== undefined} />
             <Table.Tbody>
               {visible.map((v) => {
                 const r = v.request;
@@ -340,7 +346,23 @@ export function VolumesPage(): JSX.Element {
         </Text>
       ))}
       {items === null ? (
-        <Placeholder waitingFor={status.name} since={status.connection.since} shape="rows" count={3} />
+        <Stack gap="xs">
+          {/* Where the list's search goes, so the table does not move when the list arrives. */}
+          <TextInput type="search" aria-label="Search volumes" placeholder="Search volumes" disabled />
+          <Table.ScrollContainer minWidth={780}>
+            <Table aria-label="Retained volumes">
+              <VolumeTableHead picking={false} />
+              <Placeholder
+                waitingFor={status.name}
+                since={status.connection.since}
+                shape="table"
+                columns={8}
+                count={3}
+                height={43}
+              />
+            </Table>
+          </Table.ScrollContainer>
+        </Stack>
       ) : (
         <LastSeen status={status}>
           <VolumeTable items={items} references={references} onDelete={setTargets} stale={!current || pending} />

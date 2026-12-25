@@ -23,14 +23,14 @@ import { useEnvironmentWatch, sandboxInventoryFresh, useRequiredSandboxesLive } 
 import { ConfirmDelete, deletable, DELETE_NEEDS_SUSPENDED, LifecycleFailure, SuspendResume } from "./lifecycle";
 import { identityBindingsPath } from "../policy/effective_sets";
 import { useIdentities, usePolicyResources } from "../policy/watch";
-import { BindingsTable } from "../policy/table";
+import { BindingsPlaceholder, BindingsTable } from "../policy/table";
 import { SandboxConsole } from "./sandbox_console";
 import { StatusView } from "./sandbox_status_view";
 import { containerStatuses, hasVmConsole, sandboxReady, sandboxSummary, sandboxSuspended } from "./sandbox_status";
 import { sessionActivityFresh } from "../sessions/thread_status";
 import { pendingThread, threadPath } from "../sessions/authored_client";
 import { NewThreadForm } from "../sessions/new_thread_form";
-import { SandboxThreadsTable } from "../sessions/sandbox_threads";
+import { SandboxThreadsPlaceholder, SandboxThreadsTable } from "../sessions/sandbox_threads";
 import { useThreadsLive } from "../sessions/live";
 import { beginSessionCreate, finishSessionCreate, withinSessionCreate } from "../observability/tracing";
 import { langfuseSandboxTraceUrl } from "../observability/langfuse_search";
@@ -569,12 +569,7 @@ export function SandboxPage({
               </LastSeen>
             )}
             {target && identityName && !identity && identities.identities === null && (
-              <Placeholder
-                waitingFor={identities.status.name}
-                since={identities.status.connection.since}
-                shape="rows"
-                count={2}
-              />
+              <BindingsPlaceholder status={identities.status} />
             )}
             {target && identityName && !identity && identities.identities !== null && (
               <Text role="status">Identity {identityName} is unavailable; policy bindings are not shown.</Text>
@@ -582,14 +577,7 @@ export function SandboxPage({
             {target && sandbox && !identityName && (
               <Text role="status">This Sandbox has no Identity for policy bindings.</Text>
             )}
-            {target && !policy.resources && policy.status && (
-              <Placeholder
-                waitingFor={policy.status.name}
-                since={policy.status.connection.since}
-                shape="rows"
-                count={2}
-              />
-            )}
+            {target && !policy.resources && policy.status && <BindingsPlaceholder status={policy.status} />}
             {tab === "identity" && target && verifiedUid && (
               <ActionPolicyWatch subject={{ name: identityName, uid: verifiedUid }} fence={target.uid} />
             )}
@@ -666,14 +654,7 @@ export function SandboxPage({
               />
             </div>
             {currentThreads === null ? (
-              !threadsUnavailable && (
-                <Placeholder
-                  waitingFor={threadsSource.name}
-                  since={threadsSource.connection.since}
-                  shape="rows"
-                  count={3}
-                />
-              )
+              !threadsUnavailable && <SandboxThreadsPlaceholder status={threadsSource} />
             ) : visibleThreads.length === 0 && !threadsUnavailable ? (
               <Text c="dimmed">No threads yet.</Text>
             ) : (

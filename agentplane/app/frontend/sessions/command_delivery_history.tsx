@@ -71,7 +71,7 @@ export function PagedHistory<T>({
   const next = loaded?.page?.nextPageToken;
   return (
     <Stack gap="sm">
-      {!loaded && <Placeholder waitingFor="delivery history" since={waiting.since} shape="rows" count={3} />}
+      {!loaded && <Placeholder waitingFor="delivery history" since={waiting.since} shape="lines" count={4} />}
       {loaded?.error && (
         <Stack gap="xs" align="flex-start">
           <Text role="alert" size="sm">

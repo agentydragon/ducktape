@@ -390,7 +390,13 @@ export function ThreadList({
       </div>
       <div className="agentplane-thread-list-results">
         {data === null && (
-          <Placeholder waitingFor={live.stream.name} since={live.stream.connection.since} shape="rows" count={4} />
+          <Placeholder
+            waitingFor={live.stream.name}
+            since={live.stream.connection.since}
+            shape="rows"
+            count={4}
+            height={32}
+          />
         )}
         {data !== null && groups.length === 0 && (
           <Text c="dimmed" size="xs" px={4}>

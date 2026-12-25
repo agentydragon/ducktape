@@ -131,7 +131,7 @@ interface ActionHistoryCardProps {
  * renderers. */
 export function ActionHistoryCard(props: ActionHistoryCardProps): JSX.Element {
   return (
-    <Suspense fallback={<SuspensePlaceholder waitingFor={ACTION_RENDERERS} shape="rows" count={1} />}>
+    <Suspense fallback={<SuspensePlaceholder waitingFor={ACTION_RENDERERS} shape="cards" count={1} height={150} />}>
       <Receipt {...props} />
     </Suspense>
   );
@@ -446,7 +446,7 @@ function ActionHistoryRequests({
       {groups.error && (
         <Alert color="orange">Action group metadata could not be loaded. {displayableError(groups.error)}</Alert>
       )}
-      {loading && <Placeholder waitingFor="Action history" since={waitingSince} shape="rows" count={3} />}
+      {loading && <Placeholder waitingFor="Action history" since={waitingSince} shape="cards" count={3} height={150} />}
       {!loading && !error && decided.length === 0 && (
         <Stack gap="xs">
           <Text c="dimmed">
@@ -469,7 +469,13 @@ function ActionHistoryRequests({
       ))}
       <div ref={sentinel} data-testid="action-history-sentinel">
         {loadingMoreSince !== null && (
-          <Placeholder waitingFor="older Action history" since={loadingMoreSince} shape="rows" count={1} />
+          <Placeholder
+            waitingFor="older Action history"
+            since={loadingMoreSince}
+            shape="cards"
+            count={1}
+            height={150}
+          />
         )}
         {pageError && (
           <Alert color="red" title="Older actions could not be loaded">

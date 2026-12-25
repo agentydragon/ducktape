@@ -877,8 +877,10 @@ function diagnosticsError(): string | null {
 it("waits for the Sandbox's threads under a placeholder, not an empty table", async () => {
   live.snapshot.threads = null;
   await render();
-  expect(container.querySelector('[aria-label="Waiting for Threads"]')).not.toBeNull();
-  expect(container.textContent).not.toContain("Last activity");
+  // The table's header stays; no rows claim it is empty.
+  const table = container.querySelector('[aria-label="Waiting for Threads"]')?.closest("table");
+  expect(table?.querySelector("thead")?.textContent).toContain("Last activity");
+  expect(table?.querySelectorAll('tbody:not([role="status"])')).toHaveLength(0);
   live.snapshot.threads = [];
   await rerender();
   expect(container.querySelector('[aria-label="Waiting for Threads"]')).toBeNull();

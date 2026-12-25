@@ -156,7 +156,8 @@ function DecisionGroupRows({
   );
 }
 
-function DecisionsTable({ decisions }: { decisions: Decision[] }): JSX.Element {
+/** Until the first frame, `decisions` is null and the table's rows wait on `stream`. */
+function DecisionsTable({ decisions, stream }: { decisions: Decision[] | null; stream: StreamStatus }): JSX.Element {
   const [searchParams, setSearchParams] = useSearchParams();
   const everyRequest = searchParams.has(EVERY_REQUEST_PARAM);
   const open = new Set((searchParams.get(GROUPS_PARAM) ?? "").split(",").filter((key) => key));
@@ -170,7 +171,7 @@ function DecisionsTable({ decisions }: { decisions: Decision[] }): JSX.Element {
     if (!next.delete(key)) next.add(key);
     update((params) => (next.size === 0 ? params.delete(GROUPS_PARAM) : params.set(GROUPS_PARAM, [...next].join(","))));
   }
-  const groups = groupDecisions(decisions);
+  const groups = decisions && groupDecisions(decisions);
   return (
     <Stack gap="xs">
       <SegmentedControl
@@ -196,30 +197,41 @@ function DecisionsTable({ decisions }: { decisions: Decision[] }): JSX.Element {
             <Table.Th visibleFrom="sm">Reason</Table.Th>
           </Table.Tr>
         </Table.Thead>
-        <Table.Tbody>
-          {decisions.length === 0 && (
-            <Table.Tr>
-              <Table.Td colSpan={5}>
-                <Text size="sm" c="dimmed">
-                  No decisions yet.
-                </Text>
-              </Table.Td>
-            </Table.Tr>
-          )}
-          {everyRequest
-            ? // Newest first: the log is served oldest first.
-              [...decisions]
-                .reverse()
-                .map((decision, index) => <DecisionRow key={index} decision={decision} nested={false} />)
-            : groups.map((group) => (
-                <DecisionGroupRows
-                  key={group.key}
-                  group={group}
-                  open={open.has(group.key)}
-                  onToggle={() => toggle(group.key)}
-                />
-              ))}
-        </Table.Tbody>
+        {decisions === null || groups === null ? (
+          <Placeholder
+            waitingFor={stream.name}
+            since={stream.connection.since}
+            shape="table"
+            columns={5}
+            count={3}
+            height={35}
+          />
+        ) : (
+          <Table.Tbody>
+            {decisions.length === 0 && (
+              <Table.Tr>
+                <Table.Td colSpan={5}>
+                  <Text size="sm" c="dimmed">
+                    No decisions yet.
+                  </Text>
+                </Table.Td>
+              </Table.Tr>
+            )}
+            {everyRequest
+              ? // Newest first: the log is served oldest first.
+                [...decisions]
+                  .reverse()
+                  .map((decision, index) => <DecisionRow key={index} decision={decision} nested={false} />)
+              : groups.map((group) => (
+                  <DecisionGroupRows
+                    key={group.key}
+                    group={group}
+                    open={open.has(group.key)}
+                    onToggle={() => toggle(group.key)}
+                  />
+                ))}
+          </Table.Tbody>
+        )}
       </Table>
     </Stack>
   );
@@ -271,11 +283,7 @@ export function EgressLog({ identity }: { identity: Pick<Identity, "name" | "uid
       <Text size="xs" c="dimmed">
         Requests made as Identity {identity.name}, across all Sandboxes using this incarnation.
       </Text>
-      {decisions === null ? (
-        <Placeholder waitingFor={stream.name} since={stream.connection.since} shape="rows" count={3} />
-      ) : (
-        <DecisionsTable decisions={decisions} />
-      )}
+      <DecisionsTable decisions={decisions} stream={stream} />
     </Stack>
   );
 }

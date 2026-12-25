@@ -55,7 +55,19 @@ export function RuntimeAssignments({ onOpen }: { onOpen: (name: string) => void 
         Runtime placement and admission reported by EnvironmentService.
       </Text>
       {items === null ? (
-        <Placeholder waitingFor={status.name} since={status.connection.since} shape="rows" count={2} />
+        <Table.ScrollContainer minWidth={1050}>
+          <Table aria-label="Runtime assignments">
+            <AssignmentTableHead />
+            <Placeholder
+              waitingFor={status.name}
+              since={status.connection.since}
+              shape="table"
+              columns={6}
+              count={2}
+              height={56}
+            />
+          </Table>
+        </Table.ScrollContainer>
       ) : (
         <LastSeen status={status}>
           {items.length === 0 ? (
@@ -63,16 +75,7 @@ export function RuntimeAssignments({ onOpen }: { onOpen: (name: string) => void 
           ) : (
             <Table.ScrollContainer minWidth={1050}>
               <Table aria-label="Runtime assignments">
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th>Environment</Table.Th>
-                    <Table.Th>Runtime</Table.Th>
-                    <Table.Th>Generation</Table.Th>
-                    <Table.Th>Admission</Table.Th>
-                    <Table.Th>Expected peer URI</Table.Th>
-                    <Table.Th>Accepted boot ID</Table.Th>
-                  </Table.Tr>
-                </Table.Thead>
+                <AssignmentTableHead />
                 <Table.Tbody>
                   {items.map((assignment) => (
                     <Table.Tr key={assignment.environmentUid}>
@@ -112,5 +115,20 @@ export function RuntimeAssignments({ onOpen }: { onOpen: (name: string) => void 
         </LastSeen>
       )}
     </Stack>
+  );
+}
+
+function AssignmentTableHead(): JSX.Element {
+  return (
+    <Table.Thead>
+      <Table.Tr>
+        <Table.Th>Environment</Table.Th>
+        <Table.Th>Runtime</Table.Th>
+        <Table.Th>Generation</Table.Th>
+        <Table.Th>Admission</Table.Th>
+        <Table.Th>Expected peer URI</Table.Th>
+        <Table.Th>Accepted boot ID</Table.Th>
+      </Table.Tr>
+    </Table.Thead>
   );
 }

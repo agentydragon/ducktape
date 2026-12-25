@@ -115,6 +115,20 @@ function IdentityRow({
 }
 
 /** Every identity with its bindings, the accounts they reach, and what references it. */
+function IdentityTableHead(): JSX.Element {
+  return (
+    <Table.Thead>
+      <Table.Tr>
+        <Table.Th>Identity</Table.Th>
+        <Table.Th visibleFrom="sm">Bindings</Table.Th>
+        <Table.Th visibleFrom="sm">Kubernetes accounts</Table.Th>
+        <Table.Th visibleFrom="sm">Referenced by</Table.Th>
+        <Table.Th aria-label="Actions" />
+      </Table.Tr>
+    </Table.Thead>
+  );
+}
+
 export function IdentityList({ onOpen }: { onOpen: (name: string) => void }): JSX.Element {
   const [params, setParams] = useSearchParams();
   const onlyUnreferenced = params.get("unreferenced") === "1";
@@ -159,20 +173,22 @@ export function IdentityList({ onOpen }: { onOpen: (name: string) => void }): JS
         identity are not shown yet.
       </Text>
       {rows === null && (
-        <Placeholder waitingFor={waiting.name} since={waiting.connection.since} shape="rows" count={3} />
+        <Table aria-label="Identities">
+          <IdentityTableHead />
+          <Placeholder
+            waitingFor={waiting.name}
+            since={waiting.connection.since}
+            shape="table"
+            columns={5}
+            count={3}
+            height={95}
+          />
+        </Table>
       )}
       {rows && (
         <LastSeen status={identityStatus.standing === "current" ? policyStatus : identityStatus}>
           <Table aria-label="Identities">
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Identity</Table.Th>
-                <Table.Th visibleFrom="sm">Bindings</Table.Th>
-                <Table.Th visibleFrom="sm">Kubernetes accounts</Table.Th>
-                <Table.Th visibleFrom="sm">Referenced by</Table.Th>
-                <Table.Th aria-label="Actions" />
-              </Table.Tr>
-            </Table.Thead>
+            <IdentityTableHead />
             <Table.Tbody>
               {rows.length === 0 && (
                 <Table.Tr>
