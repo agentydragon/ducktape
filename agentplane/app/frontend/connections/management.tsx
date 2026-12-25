@@ -114,12 +114,17 @@ function ConnectionRow({
   }
 
   const rename = useMutation({
-    ...itemMutation("connection", row.id, "rename"),
+    ...itemMutation("connection", row.id, "rename", `Rename OAuth client ${row.displayName}`),
     mutationFn: (name: string) =>
       unlessChanged(() => renameConnection(row, name), "Latest state loaded; review it before renaming again."),
     onSuccess: answered,
   });
-  const rebindChange = itemMutation("connection", row.id, "rebind");
+  const rebindChange = itemMutation(
+    "connection",
+    row.id,
+    "rebind",
+    `Change the Identity of OAuth client ${row.displayName}`
+  );
   const rebind = useMutation({
     ...rebindChange,
     mutationFn: (requested: Rebinding) => {
@@ -137,7 +142,7 @@ function ConnectionRow({
     },
   });
   const rebindProgress = useMutationProgress(rebindChange.mutationKey);
-  const unbindChange = itemMutation("connection", row.id, "unbind");
+  const unbindChange = itemMutation("connection", row.id, "unbind", `Unlink OAuth client ${row.displayName}`);
   const unbind = useMutation({
     ...unbindChange,
     mutationFn: (connection: Connection) =>
@@ -161,7 +166,7 @@ function ConnectionRow({
     identities.some((identity) => identity.name === row.boundIdentity?.name && identity.uid === row.boundIdentity?.uid);
   return (
     <Fragment>
-      <Table.Tr data-connection-id={row.id}>
+      <Table.Tr ref={changes.shownBy} data-connection-id={row.id}>
         <Table.Td>
           <InlineName
             label="Client name"

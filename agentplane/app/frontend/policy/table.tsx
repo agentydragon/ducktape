@@ -240,7 +240,7 @@ export function BindingsTable({
 }
 
 function revokeChange(binding: PolicyBinding): ReturnType<typeof itemMutation> {
-  return itemMutation("policy-binding", binding.identity?.uid ?? "", "revoke");
+  return itemMutation("policy-binding", binding.identity?.uid ?? "", "revoke", `Revoke ${binding.identity?.name}`);
 }
 
 /** Holds only this binding while its revoke is sent; the watch then drops the row. */
@@ -255,9 +255,10 @@ function RevokeButton({
 }): JSX.Element {
   const change = revokeChange(binding);
   const { mutate } = useMutation({ ...change, mutationFn: () => revoke(binding) });
-  const pending = useMutationProgress(change.mutationKey).pending;
+  const { pending, shownBy } = useMutationProgress(change.mutationKey);
   return (
     <Button
+      ref={shownBy}
       size="compact-xs"
       color="red"
       variant="light"

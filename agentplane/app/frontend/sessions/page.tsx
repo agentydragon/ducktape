@@ -130,7 +130,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
     !thread.historical &&
     thread.session?.status?.acceptsDetachedInput === true;
   const [destination, setDestination] = useState<string | null>(null);
-  const attachChange = itemMutation("thread", threadId, "attach");
+  const attachChange = itemMutation("thread", threadId, "attach", `Attach thread ${threadId} to an Environment`);
   const attach = useMutation({
     ...attachChange,
     mutationFn: ({ generation, environment }: { generation: bigint; environment: EnvironmentDescriptor }) =>
@@ -310,6 +310,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
               data={candidates.map((candidate) => ({ value: candidate.uid, label: candidate.name }))}
             />
             <Button
+              ref={attaching.shownBy}
               loading={attaching.pending}
               disabled={!attaching.pending && !selected}
               onClick={() => {

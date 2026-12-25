@@ -9,8 +9,8 @@ import { type ThreadView, renameThread } from "./client";
 import { InlineName } from "../ui/inline_name";
 import "./thread_title.css";
 
-function renameChange(threadId: string): ReturnType<typeof itemMutation> {
-  return itemMutation("thread", threadId, "rename");
+function renameChange(threadId: string, name: string | null): ReturnType<typeof itemMutation> {
+  return itemMutation("thread", threadId, "rename", `Rename thread ${name ?? threadId}`);
 }
 
 /** The thread's name. The placeholder is the thread ID; a blank name clears it back to that. A refused rename shows
@@ -28,7 +28,7 @@ export function ThreadTitle({
   onRenamed: (metadata: ThreadMetadata) => void;
 }): JSX.Element {
   const { mutate: rename } = useMutation({
-    ...renameChange(threadId),
+    ...renameChange(threadId, thread?.metadata.name ?? null),
     mutationFn: (name: string | null) => renameThread(threadId, name),
     onSuccess: (metadata) => onRenamed(metadata),
   });
@@ -50,5 +50,5 @@ export function ThreadTitle({
 
 /** Why this Thread's latest rename failed, until its next one. */
 export function ThreadRenameFailure({ threadId }: { threadId: string }): JSX.Element | null {
-  return <ChangeFailure error={useMutationProgress(renameChange(threadId).mutationKey).error} />;
+  return <ChangeFailure error={useMutationProgress(renameChange(threadId, null).mutationKey).error} />;
 }

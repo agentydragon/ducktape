@@ -27,12 +27,19 @@ export function DismissNotice<N extends Parameters<typeof noticeKey>[0]>({
   acknowledge: (notice: N) => Promise<void>;
   label: string;
 }): JSX.Element {
-  const change = itemMutation("command-notice", noticeKey(notice), "acknowledge");
+  const change = itemMutation("command-notice", noticeKey(notice), "acknowledge", label);
   const { mutate } = useMutation({ ...change, mutationFn: () => acknowledge(notice) });
-  const { pending, error } = useMutationProgress(change.mutationKey);
+  const { pending, error, shownBy } = useMutationProgress(change.mutationKey);
   return (
     <>
-      <Button size="compact-xs" variant="subtle" loading={pending} onClick={() => mutate()} aria-label={label}>
+      <Button
+        ref={shownBy}
+        size="compact-xs"
+        variant="subtle"
+        loading={pending}
+        onClick={() => mutate()}
+        aria-label={label}
+      >
         Dismiss
       </Button>
       <ChangeFailure error={error} size="xs" />

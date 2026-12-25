@@ -25,16 +25,17 @@ export function WakeOnSendCheckbox({
   useEffect(() => {
     if (requested === stored) setRequested(null);
   }, [requested, stored]);
-  const change = itemMutation("sandbox", sandbox.uid, "wake-on-send");
+  const change = itemMutation("sandbox", sandbox.uid, "wake-on-send", `Change wake on message for ${sandbox.name}`);
   const { mutate } = useMutation({
     ...change,
     mutationFn: (wakeOnSend: boolean) => setEnvironmentWakeOnSend(sandbox, wakeOnSend),
     onError: () => setRequested(null),
   });
-  const { pending, error } = useMutationProgress(change.mutationKey);
+  const { pending, error, shownBy } = useMutationProgress(change.mutationKey);
 
   return (
     <Checkbox
+      ref={shownBy}
       label={label}
       aria-label={"Wake on message for " + sandbox.name}
       checked={requested ?? stored}

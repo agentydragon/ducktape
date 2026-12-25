@@ -238,7 +238,7 @@ async function render(
         <MemoryRouter initialEntries={[options.initialPath ?? "/"]}>
           <RoutedThreadsLiveProvider>
             <SandboxesLiveProvider>
-              <ConnectionIndicator />
+              <ConnectionIndicator changes={[]} />
               <Sidebar
                 settingsOpen={options.settingsOpen ?? false}
                 onOpenSettings={onOpenSettings}

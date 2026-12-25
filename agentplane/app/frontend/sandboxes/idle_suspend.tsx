@@ -52,13 +52,13 @@ export function IdleSuspendInput({
   const stored = sandboxIdleSuspendAfterSeconds(sandbox);
   const [draft, setDraft] = useState<number | string>(idleMinutes(stored));
   useEffect(() => setDraft(idleMinutes(stored)), [stored]);
-  const change = itemMutation("sandbox", sandbox.uid, "idle-suspend");
+  const change = itemMutation("sandbox", sandbox.uid, "idle-suspend", `Change idle suspend for ${sandbox.name}`);
   const { mutate } = useMutation({
     ...change,
     mutationFn: (seconds: number | null) => setEnvironmentIdleSuspend(sandbox, seconds),
     onError: () => setDraft(idleMinutes(stored)),
   });
-  const { pending, error } = useMutationProgress(change.mutationKey);
+  const { pending, error, shownBy } = useMutationProgress(change.mutationKey);
 
   function save(): void {
     if (draft !== idleMinutes(stored)) mutate(idleSeconds(draft));
@@ -66,6 +66,7 @@ export function IdleSuspendInput({
 
   return (
     <NumberInput
+      ref={shownBy}
       aria-label={"Idle suspend minutes for " + sandbox.name}
       placeholder="Never"
       min={1}

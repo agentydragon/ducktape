@@ -63,12 +63,12 @@ function ForgetButton({
   /** The list is not current. */
   disabled: boolean;
 }): JSX.Element {
-  const change = itemMutation("push-subscription", endpoint, "forget");
+  const change = itemMutation("push-subscription", endpoint, "forget", "Forget a registered browser");
   const { mutate } = useMutation({ ...change, mutationFn: () => forget(endpoint) });
-  const { pending, error } = useMutationProgress(change.mutationKey);
+  const { pending, error, shownBy } = useMutationProgress(change.mutationKey);
   return (
     <Stack gap={4} align="flex-end">
-      <Button color="red" variant="light" onClick={() => mutate()} loading={pending} disabled={disabled}>
+      <Button ref={shownBy} color="red" variant="light" onClick={() => mutate()} loading={pending} disabled={disabled}>
         Forget
       </Button>
       <ChangeFailure error={error} />
@@ -97,7 +97,7 @@ export function PushSettings(): JSX.Element {
     void notificationPreviewsEnabled().then(setShowPreviews);
   }, []);
 
-  const previewsChange = itemMutation("notification-previews", THIS_BROWSER, "set");
+  const previewsChange = itemMutation("notification-previews", THIS_BROWSER, "set", "Change notification previews");
   const updatePreviews = useMutation({
     ...previewsChange,
     mutationFn: (enabled: boolean) => setNotificationPreviewsEnabled(enabled),
@@ -171,7 +171,12 @@ export function PushSettings(): JSX.Element {
     await refresh();
   }
 
-  const registerChange = itemMutation("push-subscription", THIS_BROWSER, "register");
+  const registerChange = itemMutation(
+    "push-subscription",
+    THIS_BROWSER,
+    "register",
+    "Register this browser for notifications"
+  );
   const registerBrowser = useMutation({ ...registerChange, mutationFn: register });
   const registering = useMutationProgress(registerChange.mutationKey);
 
@@ -206,7 +211,7 @@ export function PushSettings(): JSX.Element {
       {unavailable && <Text role="status">{unavailable}</Text>}
       {waitingSince === null && !thisBrowserRegistered && unavailable === null && (
         <Stack gap={4} align="flex-start">
-          <Button onClick={() => registerBrowser.mutate()} loading={registering.pending}>
+          <Button ref={registering.shownBy} onClick={() => registerBrowser.mutate()} loading={registering.pending}>
             Register this browser
           </Button>
           <ChangeFailure error={registering.error} />
@@ -215,6 +220,7 @@ export function PushSettings(): JSX.Element {
       {thisBrowserRegistered && "caches" in window && (
         <Stack gap={4}>
           <Switch
+            ref={previews.shownBy}
             label="Show Gmail subjects and Tana node names in this browser’s notifications"
             description="These details may be visible on the lock screen."
             checked={showPreviews ?? false}

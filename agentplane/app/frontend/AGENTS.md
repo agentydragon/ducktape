@@ -74,11 +74,15 @@ Everything the user waits on follows one convention. The two sections below give
 Follow react-query's mutation model and the records the services already watch; never hand-roll a tracker.
 
 - A change the user starts is a `useMutation` on the app's one `QueryClient` (`shell/app.tsx`; tests and visual
-  harnesses supply their own). Spread `itemMutation(<resource>, <item id>, <operation>)` (`transport/query.ts`) into
-  it for its key and scope: changes to one item run in order, changes to different items run at once.
+  harnesses supply their own). Spread `itemMutation(<resource>, <item id>, <operation>, <label>)` (`transport/query.ts`)
+  into it for its key, scope and label: changes to one item run in order, changes to different items run at once. The
+  label names the operation and the item as the reader knows them ("Suspend sandbox-a"); a change with no item names
+  itself with `meta: { label }`.
 - Read progress and failure with `useMutationProgress` (by that key, or `[<resource>, <item id>]` for every change to
   the item) and show them at the item's own control (`loading` on its Button or ActionIcon, the error beside it), on
-  every view of the item. No component-level busy flags (`useState<string | null>` of the id in flight) or page-wide
+  every view of the item. Pass its `shownBy` as that control's `ref`: while one is on screen the topbar leaves the
+  change out, and once a change has run 1 s with none on screen, the topbar's spinner lists it by its label
+  (`transport/change_views.ts`). No component-level busy flags (`useState<string | null>` of the id in flight) or page-wide
   error slots: they track one change at a time and lose the others. Example: `useActionDecision` in
   `actions/requests.tsx`.
 - Work that outlives its RPC (a Sandbox starting or suspending, a Session closing) shows the item's watched status from

@@ -62,12 +62,44 @@ ts_library(
 )
 
 ts_library(
+    name = "change_views",
+    srcs = ["change_views.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":listeners",
+        ":stream_status",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "change_views_test",
+    srcs = ["change_views.test.tsx"],
+    deps = [
+        ":change_views",
+        ":query",
+        ":stream_status",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+ts_library(
     name = "query",
     srcs = ["query.ts"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
+        ":change_views",
         ":client",
         "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
     ],
 )
 

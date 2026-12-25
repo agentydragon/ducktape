@@ -6,7 +6,7 @@ import { type JSX, useEffect, useRef, useState } from "react";
  * action when it will be accepted, not so it enforces anything.
  */
 import { ActionIcon, Alert, Anchor, Button, Checkbox, Group, List, Modal, Stack, Text, Tooltip } from "@mantine/core";
-import { useMutation } from "@tanstack/react-query";
+import { type MutationKey, useMutation } from "@tanstack/react-query";
 import type { EnvironmentDescriptor } from "../../../controlplane/environments/v1/environment_service_pb";
 import type { Identity } from "../../../policy/v1/policy_service_pb";
 import {
@@ -42,23 +42,35 @@ export function deleting(sandbox: EnvironmentDescriptor): boolean {
 
 /** Suspend and resume of one Sandbox incarnation are one kind of change: they run in order, and the latest one's
  * failure is the one that stands. */
-export function lifecycleChange(sandbox: EnvironmentRef): ReturnType<typeof itemMutation> {
-  return itemMutation("sandbox", sandbox.uid, "lifecycle");
+function lifecycleChange(sandbox: EnvironmentRef, action: "suspend" | "resume"): ReturnType<typeof itemMutation> {
+  return itemMutation(
+    "sandbox",
+    sandbox.uid,
+    "lifecycle",
+    `${action === "resume" ? "Resume" : "Suspend"} ${sandbox.name}`
+  );
 }
 
-/** Sends this Sandbox's suspend or resume, from whichever view offers it, and says whether one is being sent. What
- * follows shows in its watched status; its failure shows wherever the view puts `LifecycleFailure`. */
+/** The key that this Sandbox's suspends and resumes are read back by. */
+export function lifecycleKey(sandbox: EnvironmentRef): MutationKey {
+  return lifecycleChange(sandbox, "suspend").mutationKey;
+}
+
+/** Sends this Sandbox's suspend or resume, from whichever view offers it, and reads back its progress. What follows
+ * shows in its watched status; its failure shows wherever the view puts `LifecycleFailure`. */
 function useLifecycleChange(sandbox: EnvironmentDescriptor): {
   send: (action: "suspend" | "resume") => void;
-  pending: boolean;
+  progress: ReturnType<typeof useMutationProgress>;
 } {
-  const change = lifecycleChange(sandbox);
-  const { mutate } = useMutation({
-    ...change,
-    mutationFn: (action: "suspend" | "resume") =>
-      action === "resume" ? resumeSandbox(sandbox) : suspendEnvironment(sandbox),
+  const suspend = useMutation({
+    ...lifecycleChange(sandbox, "suspend"),
+    mutationFn: () => suspendEnvironment(sandbox),
   });
-  return { send: mutate, pending: useMutationProgress(change.mutationKey).pending };
+  const resume = useMutation({ ...lifecycleChange(sandbox, "resume"), mutationFn: () => resumeSandbox(sandbox) });
+  return {
+    send: (action) => (action === "resume" ? resume : suspend).mutate(),
+    progress: useMutationProgress(lifecycleKey(sandbox)),
+  };
 }
 
 /** Holds only this Sandbox while its suspend or resume is sent. */
@@ -69,7 +81,8 @@ export function SuspendResume({
   sandbox: EnvironmentDescriptor;
   stale?: boolean;
 }): JSX.Element {
-  const { send, pending } = useLifecycleChange(sandbox);
+  const { send, progress } = useLifecycleChange(sandbox);
+  const pending = progress.pending;
   const mode = sandboxOperatingMode(sandbox);
   const resume = mode === "Suspended";
   const modeUnknown = mode === null;
@@ -84,6 +97,7 @@ export function SuspendResume({
   return (
     <Tooltip label={label} withArrow>
       <ActionIcon
+        ref={progress.shownBy}
         variant="light"
         aria-label={modeUnknown ? "Sandbox mode unavailable" : resume ? "Resume" : "Suspend"}
         loading={pending}
@@ -98,9 +112,9 @@ export function SuspendResume({
 
 /** Resumes a suspended Sandbox where a view offers nothing else, such as the composer in place of Send. */
 export function ResumeSandboxButton({ sandbox }: { sandbox: EnvironmentDescriptor }): JSX.Element {
-  const { send, pending } = useLifecycleChange(sandbox);
+  const { send, progress } = useLifecycleChange(sandbox);
   return (
-    <Button size="xs" variant="light" loading={pending} onClick={() => send("resume")}>
+    <Button ref={progress.shownBy} size="xs" variant="light" loading={progress.pending} onClick={() => send("resume")}>
       Resume Sandbox
     </Button>
   );
@@ -108,7 +122,7 @@ export function ResumeSandboxButton({ sandbox }: { sandbox: EnvironmentDescripto
 
 /** Why this Sandbox's latest suspend or resume failed, until its next one. */
 export function LifecycleFailure({ sandbox }: { sandbox: EnvironmentRef }): JSX.Element | null {
-  return <ChangeFailure error={useMutationProgress(lifecycleChange(sandbox).mutationKey).error} />;
+  return <ChangeFailure error={useMutationProgress(lifecycleKey(sandbox)).error} />;
 }
 
 /** What deleting asks before it happens; rendered only while the question stands. */

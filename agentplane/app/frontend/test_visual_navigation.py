@@ -274,6 +274,25 @@ async def test_thread_row_archive_button_without_hover(view: VisualPage, app: Ag
     await view.capture(target=home)
 
 
+async def test_off_screen_change_in_topbar(view: VisualPage, app: AgentplaneFixture) -> None:
+    """An archive started from the sidebar, still in flight once the sidebar closes: nothing on screen shows it any
+    more, so the topbar's spinner lists it with its age."""
+    await app.age_outage(2000)
+    await app.mount_thread(IDLE_THREAD)
+    await view.check(context="fixture ready")
+    page = view.page
+    sidebar = page.get_by_role("navigation")
+    row = sidebar.locator(".agentplane-thread-list-row").filter(has=page.get_by_text("Idle thread", exact=True))
+    await row.hover()
+    await row.get_by_role("button", name="Archive Idle thread", exact=True).click()
+    await page.get_by_role("button", name="Toggle navigation").click()
+    await expect(page.locator(".agentplane-sidebar-open")).to_have_count(0)
+    # Hovered: after the clicks, a focus would not count as keyboard focus, which opens the tooltip.
+    await page.locator('[data-connection="changing"]').hover()
+    await expect(page.get_by_text("Archive Idle thread · 2 s", exact=True)).to_be_visible()
+    await view.capture()
+
+
 async def test_thread_notice_badges(view: VisualPage, app: AgentplaneFixture) -> None:
     """Unprocessed-entry counts and a failed delivery on Thread rows; an empty inbox shows nothing."""
     await app.mount_app("/")

@@ -12,6 +12,7 @@ import { RoutedThreadsLiveProvider } from "../sessions/live";
 import { SandboxesLiveProvider } from "../sandboxes/live";
 import type { SettingsTab } from "../settings/dialog";
 import { Sidebar } from "./sidebar";
+import { useOffScreenChanges } from "../transport/change_views";
 import { ConnectionIndicator } from "../transport/stream_status";
 import { DraftPresenceProvider } from "../sessions/draft_presence";
 import { ThreadSyncContext, type ThreadSync } from "../sessions/thread_sync";
@@ -204,7 +205,7 @@ function AppRoutes(): JSX.Element {
               </ActionIcon>
               <div className="agentplane-topbar-title" ref={titleRef} />
               <div className="agentplane-topbar-trailing">
-                <ConnectionIndicator />
+                <TopbarSpinner />
                 <div className="agentplane-topbar-actions" ref={actionsRef} />
               </div>
             </div>
@@ -232,6 +233,11 @@ function AppRoutes(): JSX.Element {
       </ActionRequestsProvider>
     </TopbarContext.Provider>
   );
+}
+
+/** The topbar's spinner, on its own so that the ages it shows re-render only it. */
+function TopbarSpinner(): JSX.Element | null {
+  return <ConnectionIndicator changes={useOffScreenChanges()} />;
 }
 
 /** The app, keeping threads in sync with `threadSync`. */

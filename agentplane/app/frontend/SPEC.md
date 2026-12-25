@@ -119,6 +119,10 @@ holds and reports in its own row, so revoking several bindings at once keeps eac
 New sandbox and Create volume hold while sent, so a second click creates nothing more, and report
 a refusal beside the button. The form keeps what was entered.
 
+A change still being sent after 1 s whose control is not on screen, say an archive started in the sidebar
+before it closed, spins the topbar's spinner, dimmed. Its tooltip lists each such change by operation and item,
+with how long it has run, after any stream that is not current. Connection trouble keeps the spinner's colour.
+
 ## Waiting and stale content
 
 Until a watch sends its first value, a skeleton shaped like the content stands in for it. The skeleton shows

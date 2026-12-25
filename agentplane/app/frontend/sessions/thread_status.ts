@@ -45,8 +45,9 @@ export function observedSession(thread: ThreadView | undefined, fresh: boolean):
 }
 
 /** The `useMutation` key and scope of archiving or unarchiving one Thread, from whichever view shows it. */
-export function threadArchiveChange(threadId: string): ReturnType<typeof itemMutation> {
-  return itemMutation("thread", threadId, "archive");
+export function threadArchiveChange(thread: ThreadView): ReturnType<typeof itemMutation> {
+  const { threadId, name, archived } = thread.metadata;
+  return itemMutation("thread", threadId, "archive", `${archived ? "Unarchive" : "Archive"} ${name ?? threadId}`);
 }
 
 export function archiveBlockReason(thread: ThreadView, fresh: boolean): string | null {

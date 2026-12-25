@@ -203,13 +203,13 @@ function LinkageButtons({
   disabled: boolean;
   onDisconnected: (updated: McpServerLinkage) => void;
 }): JSX.Element {
-  const linkChange = itemMutation("mcp-server", linkage.serverId, "link");
+  const linkChange = itemMutation("mcp-server", linkage.serverId, "link", `Link an account for ${linkage.serverId}`);
   const link = useMutation({
     ...linkChange,
     mutationFn: () => startMcpLinkage(linkage.serverId, linkage.scopes),
     onSuccess: (authorizationUrl) => window.location.assign(authorizationUrl),
   });
-  const disconnectChange = itemMutation("mcp-server", linkage.serverId, "disconnect");
+  const disconnectChange = itemMutation("mcp-server", linkage.serverId, "disconnect", `Disconnect ${linkage.serverId}`);
   const disconnect = useMutation({
     ...disconnectChange,
     mutationFn: () => disconnectMcpLinkage(linkage.serverId),
@@ -223,7 +223,7 @@ function LinkageButtons({
   return (
     <>
       <ChangeFailure error={server.error} mt="sm" />
-      <Group justify="flex-end" mt="sm">
+      <Group ref={server.shownBy} justify="flex-end" mt="sm">
         <Button loading={linking} disabled={disabled || server.pending || linking} onClick={() => link.mutate()}>
           {linkage.status === McpLinkageStatus.LINKED ? "Reconnect" : "Link account"}
         </Button>

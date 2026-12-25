@@ -7,8 +7,9 @@
  * the topbar shows a spinner for it; at `STALE_AFTER_MS` the spinner turns amber. A stream that is
  * connected but whose server-side source reports its watch unhealthy is stale at once, with the reason in
  * `stalled`. The spinner shows every such stream, with the details in its tooltip; content kept from one is
- * marked `LastSeen` (`ui/last_seen.tsx`) where it is shown. The spinner is out of the topbar's flow, so showing or
- * hiding it never moves anything.
+ * marked `LastSeen` (`ui/last_seen.tsx`) where it is shown. It also spins, dimmed, for changes in flight that
+ * nothing on screen shows (`change_views.ts`), and lists them after the streams. The spinner is out of the topbar's
+ * flow, so showing or hiding it never moves anything.
  */
 import { Box, Loader, Tooltip } from "@mantine/core";
 import { type JSX, useEffect, useState, useSyncExternalStore } from "react";
@@ -147,14 +148,30 @@ export function streamDetail({ name, connection, stalled }: StreamStatus): strin
   return parts.join(" · ");
 }
 
-/** Nothing while every stream is current; otherwise a spinner, amber once one is stale, whose
- * tooltip names each stream that is not, since when and why. Every stream retries by itself. */
-export function ConnectionIndicator(): JSX.Element | null {
+/** A change the browser has sent and not yet heard back about: what it is (`label`), and since when (epoch
+ * milliseconds). */
+export interface ChangeInFlight {
+  label: string;
+  since: number;
+}
+
+/** Nothing while every stream is current and no change waits; otherwise a spinner, amber once a stream is stale,
+ * whose tooltip names each stream that is not current, since when and why, then each change in `changes` and how long
+ * it has run. Every stream retries by itself. */
+export function ConnectionIndicator({ changes }: { changes: readonly ChangeInFlight[] }): JSX.Element | null {
   const statuses = useSyncExternalStore(streamRegistry.subscribe, streamRegistry.getStatuses);
   const affected = [...statuses.values()].filter((status) => status.standing !== "current");
-  if (affected.length === 0) return null;
-  const standing = affected.some((status) => status.standing === "stale") ? "stale" : "degraded";
-  const lines = affected.map(streamDetail);
+  if (affected.length === 0 && changes.length === 0) return null;
+  const standing = affected.some((status) => status.standing === "stale")
+    ? "stale"
+    : affected.length > 0
+      ? "degraded"
+      : "changing";
+  const now = streamRegistry.now();
+  const lines = [
+    ...affected.map(streamDetail),
+    ...changes.map(({ label, since }) => `${label} · ${timeAgo(since, now, { showDirection: false })}`),
+  ];
   return (
     <Tooltip
       label={lines.map((line) => (

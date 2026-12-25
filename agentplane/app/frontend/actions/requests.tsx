@@ -88,19 +88,22 @@ export function stateLabel(state: ActionState): string {
 /** Paired human decisions, shared by the Actions list, detail page, and compact card. */
 export function ActionDecisionButtons({
   deciding,
+  shownBy,
   onDecide,
   size,
   title,
   approveDisabled = false,
 }: {
   deciding: boolean;
+  /** The decision's `useMutationProgress(...).shownBy`. */
+  shownBy: ReturnType<typeof useMutationProgress>["shownBy"];
   onDecide: (verdict: Verdict) => void;
   size: "xs" | "sm";
   title?: string;
   approveDisabled?: boolean;
 }): JSX.Element {
   return (
-    <Group gap={6} wrap="nowrap">
+    <Group ref={shownBy} gap={6} wrap="nowrap">
       <Button
         className={size === "sm" ? "action-decision-button" : undefined}
         aria-label={title === undefined ? "Deny" : `Deny ${title}`}
@@ -227,18 +230,19 @@ export function useActionDecision(request: ActionRequest): {
   deciding: boolean;
   error: string | null;
   decide: (verdict: Verdict) => void;
+  shownBy: ReturnType<typeof useMutationProgress>["shownBy"];
 } {
   const actions = useContext(ActionRequestsContext);
   if (actions === null) throw new Error("Action decisions require an ActionRequestsProvider.");
-  const change = itemMutation("action-request", request.id, "decide");
+  const change = itemMutation("action-request", request.id, "decide", `Decide “${request.title}”`);
   const { mutate } = useMutation({
     ...change,
     mutationFn: ({ version, verdict }: { version: bigint; verdict: Verdict }) =>
       decideActionById(request.id, version, verdict),
     onSuccess: actions.applyDecision,
   });
-  const { pending, error } = useMutationProgress(change.mutationKey);
-  return { deciding: pending, error, decide: (verdict) => mutate({ version: request.version, verdict }) };
+  const { pending, error, shownBy } = useMutationProgress(change.mutationKey);
+  return { deciding: pending, error, decide: (verdict) => mutate({ version: request.version, verdict }), shownBy };
 }
 
 /** `ActionDecisionButtons` for `request`, with its own decision's progress, and its failure beneath them. */
@@ -251,10 +255,10 @@ export function RequestDecisionButtons({
   size: "xs" | "sm";
   title?: string;
 }): JSX.Element {
-  const { deciding, error, decide } = useActionDecision(request);
+  const { deciding, error, decide, shownBy } = useActionDecision(request);
   return (
     <Stack gap={4}>
-      <ActionDecisionButtons size={size} title={title} deciding={deciding} onDecide={decide} />
+      <ActionDecisionButtons size={size} title={title} deciding={deciding} shownBy={shownBy} onDecide={decide} />
       <ChangeFailure error={error} size="xs" />
     </Stack>
   );
@@ -270,7 +274,7 @@ export function PendingActionCard({
 }): JSX.Element {
   const [raw, setRaw] = useState(false);
   const principal = executionPrincipal(request);
-  const { deciding, error, decide } = useActionDecision(request);
+  const { deciding, error, decide, shownBy } = useActionDecision(request);
   return (
     <Paper withBorder p="md">
       <Stack gap="sm">
@@ -281,6 +285,7 @@ export function PendingActionCard({
             <ActionDecisionButtons
               size="sm"
               deciding={deciding}
+              shownBy={shownBy}
               approveDisabled={principal?.canApprove === false}
               onDecide={(verdict) => {
                 onDecisionStarted?.();

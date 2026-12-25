@@ -70,7 +70,7 @@ function SandboxThreadRow({
   onOpen: (threadId: string) => void;
 }): JSX.Element {
   const threadId = thread.metadata.threadId;
-  const change = threadArchiveChange(threadId);
+  const change = threadArchiveChange(thread);
   const archive = useMutation({ ...change, mutationFn: (archived: boolean) => archiveThread(threadId, archived) });
   const archiving = useMutationProgress(change.mutationKey);
   const metadata = thread.metadata;
@@ -123,7 +123,12 @@ function SandboxThreadRow({
           <Menu position="bottom-end">
             <Menu.Target>
               {/* The archive runs from the menu, so its progress shows on the menu's button. */}
-              <ActionIcon variant="subtle" aria-label={`More actions for ${threadId}`} loading={archiving.pending}>
+              <ActionIcon
+                ref={archiving.shownBy}
+                variant="subtle"
+                aria-label={`More actions for ${threadId}`}
+                loading={archiving.pending}
+              >
                 <IconDotsVertical />
               </ActionIcon>
             </Menu.Target>

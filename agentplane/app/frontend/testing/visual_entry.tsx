@@ -889,6 +889,8 @@ registerRoutes(
       status: { activity: { kind: { case: "observed" as const, value: { sessionId: input.sessionId } } } },
     },
   })),
+  // An archive stays in flight, so a scene can show a change that nothing on screen holds any more.
+  rpcRoute(SessionDispatcher.method.archiveSession, () => new Promise<never>(() => {})),
   rpcRoute(SessionDispatcher.method.listSubscriptions, () => ({
     subscriptions: flags.has("authoredThreads")
       ? [{ source: { provider: { case: "threads" as const, value: { threadId: "demo" } } }, accepted: true }]
