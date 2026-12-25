@@ -519,7 +519,7 @@ async def test_returning_to_a_thread_reads_only_what_changed_while_the_reader_wa
     async with page.expect_request(lambda request: older_page_bound(request) is not None):
         await page.mouse.wheel(0, -10_000)
     await expect(page.get_by_text("Thread 0 message 40", exact=True)).to_be_visible()
-    await expect(region.get_by_role("status").filter(has_text="Loading earlier…")).to_have_count(0)
+    await expect(region.get_by_role("status", name="Waiting for Earlier messages", exact=True)).to_have_count(0)
 
     await open_thread(1)
     await expect(page.get_by_text("Thread 1 message 129", exact=True)).to_be_visible()

@@ -40,8 +40,9 @@ own decoding, grouping, fetching, loading/error UI and any provisional tail.
   Expanding content preserves the disclosure's position; subsequent native scrolling
   releases that pinned target, including any nested-landmark lookup, so anchor
   restoration cannot undo the reader's movement.
-- `earlier` offers optional prepend loading near the start; `tail` holds provisional
-  content or an empty state. The library owns neither API nor cursor semantics. A reader
+- `earlier` offers optional prepend loading near the start. Its `placeholder` is the first row while
+  earlier rows exist or load, so a reader reaching the start finds it in place; the reader is never
+  anchored on it. `tail` holds provisional content or an empty state. The library owns neither API nor cursor semantics. A reader
   scrolled into a tail below the last row is anchored to the tail, which may be taller than
   the viewport.
 - `diagnostics` optionally receives geometry and interaction events. Applications can pass a

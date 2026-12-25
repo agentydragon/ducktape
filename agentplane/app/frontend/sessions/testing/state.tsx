@@ -298,7 +298,7 @@ export function threadState({
       rows,
       caughtUp,
       olderAvailable: false,
-      loadingOlder: false,
+      loadingOlderSince: null,
       loadOlder: () => {},
       connection:
         reconnectingFor !== null

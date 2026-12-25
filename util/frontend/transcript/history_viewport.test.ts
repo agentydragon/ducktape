@@ -108,13 +108,8 @@ class ViewportRig {
     this.widthValue = width;
     this.viewportHeight = viewportHeight;
     this.content.style.position = "relative";
-    this.rows = rows.map(({ key, height }, index) => {
-      const node = document.createElement("div");
-      node.dataset.historyRowKey = key;
-      node.dataset.index = String(index);
-      this.content.append(node);
-      return { key, revision: "revision-1", height, node };
-    });
+    this.rows = rows.map(({ key, height }) => this.row(key, height));
+    this.content.append(...this.rows.map(({ node }) => node));
     this.viewport.append(this.content, this.tail);
     document.body.append(this.viewport);
 
@@ -140,13 +135,6 @@ class ViewportRig {
       configurable: true,
       value: () => rect(this.contentHeight() - this.viewport.scrollTop, this.widthValue, this.tailHeight),
     });
-    for (const row of this.rows) {
-      Object.defineProperty(row.node, "getBoundingClientRect", {
-        configurable: true,
-        value: () => rect(this.rowTop(row) - this.viewport.scrollTop, this.widthValue, row.height),
-      });
-    }
-
     const presentations = new Map<string, { kind: string; entityCount: number }>();
     for (const { key } of this.rows) presentations.set(key, { kind: "entity", entityCount: 1 });
     this.presentations = presentations;
@@ -184,9 +172,10 @@ class ViewportRig {
   commitCurrentPlan(): LayoutPlan {
     const plan = this.geometry.plan(this.descriptors(), this.controller.width);
     this.content.style.height = `${plan.total}px`;
-    for (const row of plan.rows) {
+    for (const [index, row] of plan.rows.entries()) {
       const node = this.rows.find((candidate) => candidate.key === row.key)!.node;
       node.style.top = `${row.start}px`;
+      node.dataset.index = String(index);
     }
     const entities = new Map<string, string>();
     for (const { key, node } of this.rows) {
@@ -207,6 +196,16 @@ class ViewportRig {
       if (this.renderRequests.length === 0) return plan;
     }
     throw new Error(`HistoryViewport did not settle in ${maxCommits} commits`);
+  }
+
+  /** Puts `rows` after the row `key`, which stays unless `replace`. */
+  insertRows(key: string, rows: readonly { readonly key: string; readonly height: number }[], replace: boolean): void {
+    const index = this.rows.findIndex((row) => row.key === key);
+    const added = rows.map((row) => this.row(row.key, row.height));
+    this.rows[index].node.after(...added.map(({ node }) => node));
+    if (replace) this.rows[index].node.remove();
+    this.rows.splice(index + 1, 0, ...added);
+    if (replace) this.rows.splice(index, 1);
   }
 
   setWidth(width: number): void {
@@ -232,6 +231,17 @@ class ViewportRig {
   dispose(): void {
     this.controller.dispose();
     activeRigs.delete(this);
+  }
+
+  private row(key: string, height: number): TestRow {
+    const node = document.createElement("div");
+    node.dataset.historyRowKey = key;
+    const row = { key, revision: "revision-1", height, node };
+    Object.defineProperty(node, "getBoundingClientRect", {
+      configurable: true,
+      value: () => rect(this.rowTop(row) - this.viewport.scrollTop, this.widthValue, row.height),
+    });
+    return row;
   }
 
   private contentHeight(): number {
@@ -699,6 +709,43 @@ describe("HistoryViewport DOM boundary", () => {
     expect(rig.controller.snapshot()?.capturing).toBe(true);
     expect(rig.viewport.scrollTop).toBe(150);
     expect(loadOlderCalls).toBe(1);
+  });
+
+  it.each([
+    { case: "more remain", replace: false },
+    { case: "it was the last", replace: true },
+  ])("keeps the reader's row in place when an earlier page lands below its stand-in and $case", ({ replace }) => {
+    const rig = new ViewportRig(
+      [
+        { key: "earlier", height: 60 },
+        ...Array.from({ length: 5 }, (_, index) => ({ key: `row:${index}`, height: 100 })),
+      ],
+      400,
+      200
+    );
+    rig.rows[0].node.dataset.historyEarlier = "";
+    rig.mount();
+    rig.flush();
+    // At the top, the reader sees the stand-in and the oldest loaded row below it.
+    rig.controller.pointerDown();
+    rig.userScrollTo(0);
+    rig.controller.scrolled();
+    rig.controller.pointerUp();
+    rig.flush();
+    expect(rig.viewport.scrollTop).toBe(0);
+
+    rig.insertRows(
+      "earlier",
+      [
+        { key: "page:0", height: 100 },
+        { key: "page:1", height: 100 },
+      ],
+      replace
+    );
+    rig.flush();
+    // The page lands above that row, which stays 60 px down the view.
+    expect(rig.viewport.scrollTop).toBe(replace ? 140 : 200);
+    expect(rig.viewport.dataset.scrollMode).toBe("reading");
   });
 
   it("keeps a deep disclosure control in range, then follows the row after native scrolling", () => {

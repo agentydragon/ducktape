@@ -517,7 +517,8 @@ browser on desktop and phone.
 - **Recent history is immediately readable** — opening a thread shows enough preceding conversation
   to scroll naturally without a page-by-page wait. A short thread shows its full history.
 - **Older history arrives before it is needed** — scrolling toward the start of the visible history
-  reveals earlier messages without stopping at an empty edge.
+  reveals earlier messages without stopping at an empty edge. While earlier messages exist, the space above the
+  oldest one shown is kept for them; while they load, a skeleton there names "Earlier messages", as any wait does.
 - **Returning to a retained thread** shows its saved messages immediately. Until the window catches
   up they are last seen: past the topbar's grace they dim under “Last seen”, as content from any
   stream still connecting does, with no time on the label, since the window has not confirmed them.

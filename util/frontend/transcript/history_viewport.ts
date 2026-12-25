@@ -286,7 +286,12 @@ export class HistoryViewport {
     if (!element || !tail) return null;
     const top = element.getBoundingClientRect().top;
     const selected = target?.closest<HTMLElement>("[data-history-row-key]");
-    const row = selected ?? [...this.nodes.values()].find((node) => node.getBoundingClientRect().bottom > top);
+    // Never the row standing in for an earlier page: that page replaces it, so the reader would move.
+    const row =
+      selected ??
+      [...this.nodes.values()].find(
+        (node) => node.dataset.historyEarlier === undefined && node.getBoundingClientRect().bottom > top
+      );
     // Every row is above the viewport: the reader is in the tail, which can be taller than the view.
     const box = row ?? tail;
     const visibleTarget = target?.isConnected && target.getClientRects().length > 0 ? target : null;

@@ -63,7 +63,7 @@ export function fixtureThreadSync(threads: FixtureThreads): { sync: ThreadSync; 
         rows: shownState === "catchingUp" ? [] : threads.rows(threadId),
         caughtUp: shownState !== "catchingUp" && shownState !== "savedCatchingUp",
         olderAvailable: false,
-        loadingOlder: false,
+        loadingOlderSince: null,
         loadOlder: () => undefined,
         connection,
         error: null,

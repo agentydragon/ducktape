@@ -7,6 +7,7 @@ import { HistoryRowView } from "./history_row_views";
 import { revealEvidenceOnTap } from "./thread_evidence";
 import { threadViewRecorder } from "./thread_view_recorder";
 import { threadEntityKind, threadEntityTurnId } from "./thread_entity";
+import { Placeholder } from "../ui/placeholder";
 
 const MemoizedHistoryRowView = memo(HistoryRowView);
 
@@ -19,7 +20,7 @@ export interface VirtualizedHistoryProps {
   projectedProgress?: ReadonlyMap<string, JSX.Element | null>;
   running: boolean;
   activeTurn: string | null;
-  history: Pick<ThreadWindow, "olderAvailable" | "loadingOlder" | "loadOlder" | "connection">;
+  history: Pick<ThreadWindow, "olderAvailable" | "loadingOlderSince" | "loadOlder" | "connection">;
 }
 
 export function VirtualizedHistory({
@@ -42,7 +43,14 @@ export function VirtualizedHistory({
       scopeId={threadId}
       label="Thread history"
       showJumpToLatest={running}
-      earlier={{ available: history.olderAvailable, loading: history.loadingOlder, load: history.loadOlder }}
+      earlier={{
+        available: history.olderAvailable,
+        loading: history.loadingOlderSince !== null,
+        load: history.loadOlder,
+        placeholder: (
+          <Placeholder waitingFor="Earlier messages" since={history.loadingOlderSince} shape="lines" count={3} />
+        ),
+      }}
       tail={tail}
       onClick={revealEvidenceOnTap}
       diagnostics={threadViewRecorder}

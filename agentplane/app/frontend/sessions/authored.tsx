@@ -248,12 +248,17 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
   const [thread, setThread] = useState<Thread>();
   const [messages, setMessages] = useState<Message[]>([]);
   const [limit, setLimit] = useState(50);
+  // When the reader last asked for earlier messages. Asking reopens the watch for more of them: until it sends
+  // them, it is loading that page, not reconnecting.
+  const [olderSince, setOlderSince] = useState<number | null>(null);
+  const loadingOlder =
+    olderSince !== null && messages.length > 0 && messages.length < limit && messages[0].position > 1n;
   const [connection, setConnection] = useState<StreamConnection | null>(null);
   useOptionalStreamStatus("Thread messages", connection);
   const readError =
     connection?.phase === "reconnecting"
       ? (connection.lastError ?? "Thread unavailable")
-      : thread && connection?.phase !== "live"
+      : thread && connection?.phase !== "live" && !loadingOlder
         ? "Reconnecting…"
         : "";
   const [editBody, setEditBody] = useState("");
@@ -390,8 +395,20 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
             showJumpToLatest
             earlier={{
               available: !readError && (messages[0]?.position ?? 1n) > 1n,
-              loading: !readError && messages.length > 0 && messages.length < limit && messages[0].position > 1n,
-              load: () => setLimit(messages.length + 50),
+              loading: loadingOlder,
+              load: () => {
+                if (loadingOlder) return;
+                setOlderSince(streamRegistry.now());
+                setLimit(messages.length + 50);
+              },
+              placeholder: (
+                <Placeholder
+                  waitingFor="Earlier messages"
+                  since={loadingOlder ? olderSince : null}
+                  shape="lines"
+                  count={3}
+                />
+              ),
             }}
             rows={messages.map((m) => ({ key: m.messageId, revision: m.revision.toString(), value: m }))}
             renderRow={(m) => {

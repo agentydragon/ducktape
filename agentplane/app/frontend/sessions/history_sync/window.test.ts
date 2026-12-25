@@ -296,7 +296,7 @@ it("reads back a page at a time, and the earlier entries of an item a page conti
           entries: [started(50, "test-long"), delta(55, "test-long", "Test long"), delta(60, "test-long", " answer")],
         };
   view.loadOlder();
-  await vi.waitFor(() => expect(view.getState().loadingOlder).toBe(false));
+  await vi.waitFor(() => expect(view.getState().loadingOlderSince).toBeNull());
   expect(history.reads.map((request) => request.select)).toEqual([
     { case: "beforeCursor", value: 101n },
     { case: "items", value: { itemIds: ["test-long"], afterCursor: 0n } },
