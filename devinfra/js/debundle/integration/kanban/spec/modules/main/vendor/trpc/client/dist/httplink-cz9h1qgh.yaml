@@ -3,11 +3,9 @@ imports:
 source_matches:
   - match: |
       async function httpRequest(opts) {
-        const meta = {},
-          res = await fetchHTTPResponse(opts);
-        meta.response = res;
-        const json = await res.json();
-        return ((meta.responseJSON = json), { json, meta });
+        const DECLARATORS = null,
+          res = AST_CONTAINS_BINDING(fetchHTTPResponse);
+        STMT_LIST;
       }
-      __toESM(require_objectSpread2());
+      AST_CONTAINS_BINDING(require_objectSpread2);
     claim_statement: true

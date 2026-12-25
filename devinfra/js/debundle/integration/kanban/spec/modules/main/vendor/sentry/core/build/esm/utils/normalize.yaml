@@ -37,10 +37,8 @@ source_matches:
     bindings: [stringifyValue]
   - match: |
       function getConstructorName(value) {
-        const prototype = Object.getPrototypeOf(value);
-        return (prototype == null ? void 0 : prototype.constructor)
-          ? prototype.constructor.name
-          : "null prototype";
+        STMT_LIST;
+        return EXPR ? EXPR : "null prototype";
       }
     bindings: [getConstructorName]
   - match: |

@@ -58,14 +58,10 @@ source_matches:
       }
     bindings: [finalPropsSelectorFactory]
   - match: |
-      function bindActionCreators$reactRedux(actionCreators, dispatch) {
-        const boundActionCreators = {};
-        for (const key in actionCreators) {
-          const actionCreator = actionCreators[key];
-          typeof actionCreator == "function" &&
-            (boundActionCreators[key] = (...args) => dispatch(actionCreator(...args)));
-        }
-        return boundActionCreators;
+      function mapDispatchToPropsFactory(mapDispatchToProps) {
+        return EXPR
+          ? wrapMapToPropsConstant((t) => bindActionCreators$reactRedux(mapDispatchToProps, t))
+          : EXPR;
       }
     bindings: [bindActionCreators$reactRedux]
   - match: |
@@ -105,11 +101,7 @@ source_matches:
     bindings: [mapDispatchToPropsFactory]
   - match: |
       function mapStateToPropsFactory(mapStateToProps) {
-        return mapStateToProps
-          ? typeof mapStateToProps == "function"
-            ? wrapMapToPropsFunc(mapStateToProps)
-            : createInvalidArgFactory(mapStateToProps, "mapStateToProps")
-          : wrapMapToPropsConstant(() => ({}));
+        return AST_CONTAINS_STRING("mapStateToProps");
       }
     bindings: [mapStateToPropsFactory]
   - match: |
@@ -121,11 +113,7 @@ source_matches:
     bindings: [wrapMergePropsFunc]
   - match: |
       function mergePropsFactory(mergeProps) {
-        return mergeProps
-          ? typeof mergeProps == "function"
-            ? wrapMergePropsFunc(mergeProps)
-            : createInvalidArgFactory(mergeProps, "mergeProps")
-          : () => defaultMergeProps;
+        return mergeProps ? (EXPR ? wrapMergePropsFunc(mergeProps) : EXPR) : () => defaultMergeProps;
       }
     bindings: [mergePropsFactory, defaultMergeProps]
   - match: |
@@ -174,35 +162,11 @@ source_matches:
     bindings: [shallowEqual, is]
   - match: "var REACT_STATICS = { ANYTHING, mixins: EXPR, ANYTHING };"
     bindings: [REACT_STATICS]
-  - match: |
-      var KNOWN_STATICS = {
-        name: true,
-        length: true,
-        prototype: true,
-        caller: true,
-        callee: true,
-        arguments: true,
-        arity: true,
-      };
+  - match: "var KNOWN_STATICS = { ANYTHING, arity: EXPR };"
     bindings: [KNOWN_STATICS]
-  - match: |
-      var FORWARD_REF_STATICS = {
-        $$typeof: true,
-        render: true,
-        defaultProps: true,
-        displayName: true,
-        propTypes: true,
-      };
+  - match: "var FORWARD_REF_STATICS = { ANYTHING, propTypes: EXPR };"
     bindings: [FORWARD_REF_STATICS]
-  - match: |
-      var MEMO_STATICS = {
-        $$typeof: true,
-        compare: true,
-        defaultProps: true,
-        displayName: true,
-        propTypes: true,
-        type: true,
-      };
+  - match: "var MEMO_STATICS = { ANYTHING, compare: EXPR, ANYTHING };"
     bindings: [MEMO_STATICS]
   - match: "var TYPE_STATICS = { [ForwardRef]: FORWARD_REF_STATICS, [Memo]: MEMO_STATICS };"
     bindings: [TYPE_STATICS]
@@ -262,18 +226,8 @@ source_matches:
       }
     bindings: [useIsomorphicLayoutEffectWithArgs]
   - match: |
-      function captureWrapperProps(
-        lastWrapperProps,
-        lastChildProps,
-        renderIsScheduled,
-        wrapperProps,
-        childPropsFromStoreUpdate,
-        notifyNestedSubs,
-      ) {
-        ((lastWrapperProps.current = wrapperProps),
-          (renderIsScheduled.current = false),
-          childPropsFromStoreUpdate.current &&
-            ((childPropsFromStoreUpdate.current = null), notifyNestedSubs()));
+      function captureWrapperProps(lastWrapperProps, lastChildProps, renderIsScheduled, wrapperProps, childPropsFromStoreUpdate, notifyNestedSubs) {
+        (SEQ_EXPRS, (renderIsScheduled.current = false), SEQ_EXPRS);
       }
     bindings: [captureWrapperProps]
   - match: |

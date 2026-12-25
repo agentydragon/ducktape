@@ -7,16 +7,7 @@ source_matches:
     bindings: [hasScale, isIdentityScale]
   - match: |
       function hasTransform(values) {
-        return (
-          hasScale(values) ||
-          has2DTranslate(values) ||
-          values.z ||
-          values.rotate ||
-          values.rotateX ||
-          values.rotateY ||
-          values.skewX ||
-          values.skewY
-        );
+        return AST_CONTAINS_BINDING(hasScale);
       }
     bindings: [hasTransform]
   - match: |

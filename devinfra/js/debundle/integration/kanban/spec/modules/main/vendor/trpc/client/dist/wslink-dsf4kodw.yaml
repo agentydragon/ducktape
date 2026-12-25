@@ -10,22 +10,14 @@ source_matches:
     claim_statement: true
   - match: |
       function withResolvers() {
-        let resolve, reject;
-        return {
-          promise: new Promise((res, rej) => {
-            ((resolve = res), (reject = rej));
-          }),
-          resolve,
-          reject,
-        };
+        STMT_LIST;
+        return { promise: EXPR, ANYTHING };
       }
     bindings: [withResolvers]
   - match: |
       async function prepareUrl(urlOptions) {
-        const url = await resultOf(urlOptions.url);
-        if (!urlOptions.connectionParams) return url;
-        const connectionParams = `${url.includes("?") ? "&" : "?"}connectionParams=1`;
-        return url + connectionParams;
+        const url = AST_CONTAINS_BINDING(resultOf);
+        STMT_LIST;
       }
     bindings: [prepareUrl]
   - match: |

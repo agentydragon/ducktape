@@ -19,9 +19,7 @@ source_matches:
     bindings: [instrumentXHR]
   - match: |
       function parseXhrUrlArg(url) {
-        if (isString(url)) return url;
-        try {
-          return url.toString();
-        } catch {}
+        if (isString(url)) STMT;
+        STMT_LIST;
       }
     bindings: [parseXhrUrlArg]

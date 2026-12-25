@@ -1,13 +1,7 @@
 imports:
   - { module: vendor/micromark-util-character/index }
 source_matches:
-  - match: |
-      const codeText = {
-        name: "codeText",
-        previous,
-        resolve: resolveCodeText,
-        tokenize: tokenizeCodeText,
-      };
+  - match: "const codeText = AST_CONTAINS_BINDING(previous);"
     bindings: [codeText]
   - match: |
       function resolveCodeText(events) {

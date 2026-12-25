@@ -33,23 +33,13 @@ source_matches:
     bindings: [SLOTTABLE_IDENTIFIER]
   - match: |
       function createSlottable(ownerName) {
-        const Slottable2 = ({ children }) =>
-          jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children });
-        return (
-          (Slottable2.displayName = `${ownerName}.Slottable`),
-          (Slottable2.__radixId = SLOTTABLE_IDENTIFIER),
-          Slottable2
-        );
+        STMT_LIST;
+        return (SEQ_EXPRS, (Slottable2.__radixId = SLOTTABLE_IDENTIFIER), SEQ_EXPRS);
       }
     bindings: [createSlottable]
   - match: |
       function isSlottable(child) {
-        return (
-          reactExports.isValidElement(child) &&
-          typeof child.type == "function" &&
-          "__radixId" in child.type &&
-          child.type.__radixId === SLOTTABLE_IDENTIFIER
-        );
+        return AST_CONTAINS_STRING("__radixId");
       }
     bindings: [isSlottable]
   - match: |

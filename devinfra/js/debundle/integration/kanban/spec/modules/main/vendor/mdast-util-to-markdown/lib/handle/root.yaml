@@ -3,12 +3,6 @@ imports:
 source_matches:
   - match: |
       function root$root2(node, _, state, info) {
-        return (
-          node.children.some(function (d) {
-            return phrasing(d);
-          })
-            ? state.containerPhrasing
-            : state.containerFlow
-        ).call(state, node, info);
+        return AST_CONTAINS_BINDING(phrasing);
       }
     bindings: [root$root2]

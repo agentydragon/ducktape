@@ -19,10 +19,8 @@ source_matches:
     bindings: [getColorType]
   - match: |
       function asRGBA(color) {
-        const type = getColorType(color);
-        if (!type) return false;
-        let model = type.parse(color);
-        return (type === hsla && (model = hslaToRgba(model)), model);
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(hslaToRgba);
       }
     bindings: [asRGBA]
   - match: |

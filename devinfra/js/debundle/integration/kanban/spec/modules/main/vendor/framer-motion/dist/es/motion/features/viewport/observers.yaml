@@ -21,13 +21,7 @@ source_matches:
     bindings: [initIntersectionObserver, observers]
   - match: |
       function observeIntersection(element, options, callback) {
-        const rootInteresectionObserver = initIntersectionObserver(options);
-        return (
-          observerCallbacks.set(element, callback),
-          rootInteresectionObserver.observe(element),
-          () => {
-            (observerCallbacks.delete(element), rootInteresectionObserver.unobserve(element));
-          }
-        );
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(observerCallbacks);
       }
     bindings: [observeIntersection]

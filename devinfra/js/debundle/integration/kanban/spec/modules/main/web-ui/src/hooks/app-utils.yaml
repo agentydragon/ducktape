@@ -19,24 +19,20 @@ source_matches:
       }
     bindings: [countTasksByColumn]
   - match: |
-      function parseProjectIdFromPathname(pathname) {
-        const segments = pathname.split("/").filter((r) => r.length > 0);
-        if (segments.length === 0) return null;
-        const firstSegment = segments[0];
-        if (!firstSegment) return null;
-        try {
-          return decodeURIComponent(firstSegment);
-        } catch {
-          return null;
-        }
+      function useProjectNavigation(ANYTHING) {
+        const [requestedProjectId, setRequestedProjectId] = reactExports.useState(() =>
+            EXPR ? EXPR : parseProjectIdFromPathname(ARGS),
+          ),
+          DECLARATORS = null;
+        AST_CONTAINS_BINDING(buildProjectPathname);
+        STMT_LIST;
       }
     bindings: [parseProjectIdFromPathname]
   - match: |
       function parseDetailTaskIdFromSearch(search) {
-        var _a2;
-        const taskId =
-          (_a2 = new URLSearchParams(search).get(DETAIL_TASK_QUERY_PARAM)) == null ? void 0 : _a2.trim();
-        return taskId || null;
+        STMT_LIST;
+        const taskId = (_a = EXPR.get(DETAIL_TASK_QUERY_PARAM)) == EXPR ? EXPR : _a.trim();
+        STMT_LIST;
       }
     bindings: [parseDetailTaskIdFromSearch, DETAIL_TASK_QUERY_PARAM]
   - match: |

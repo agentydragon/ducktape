@@ -5,11 +5,7 @@ imports:
 source_matches:
   - match: |
       function renderSVG(element, renderState, _styleProp, projection) {
-        renderHTML(element, renderState, void 0, projection);
-        for (const key in renderState.attrs)
-          element.setAttribute(
-            camelCaseAttributes.has(key) ? key : camelToDash(key),
-            renderState.attrs[key],
-          );
+        renderHTML(ARGS);
+        STMT_LIST;
       }
     bindings: [renderSVG]

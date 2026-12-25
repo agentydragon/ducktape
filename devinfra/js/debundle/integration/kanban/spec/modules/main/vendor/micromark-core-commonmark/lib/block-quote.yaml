@@ -2,13 +2,7 @@ imports:
   - { module: vendor/micromark-util-character/index }
   - { module: vendor/micromark-factory-space/index }
 source_matches:
-  - match: |
-      const blockQuote = {
-        continuation: { tokenize: tokenizeBlockQuoteContinuation },
-        exit,
-        name: "blockQuote",
-        tokenize: tokenizeBlockQuoteStart,
-      };
+  - match: "const blockQuote = AST_CONTAINS_BINDING(tokenizeBlockQuoteContinuation);"
     bindings: [blockQuote]
   - match: |
       function tokenizeBlockQuoteStart(effects, ok, nok) {

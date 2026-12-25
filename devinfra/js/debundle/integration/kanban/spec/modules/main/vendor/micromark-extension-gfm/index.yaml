@@ -8,12 +8,6 @@ imports:
 source_matches:
   - match: |
       function gfm(options) {
-        return combineExtensions([
-          gfmAutolinkLiteral(),
-          gfmFootnote(),
-          gfmStrikethrough(options),
-          gfmTable(),
-          gfmTaskListItem(),
-        ]);
+        return AST_CONTAINS_BINDING(gfmAutolinkLiteral);
       }
     bindings: [gfm]

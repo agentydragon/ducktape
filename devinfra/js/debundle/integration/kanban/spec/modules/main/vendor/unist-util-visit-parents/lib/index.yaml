@@ -25,12 +25,6 @@ source_matches:
     bindings: [visitParents, EXIT, SKIP]
   - match: |
       function toResult(value) {
-        return Array.isArray(value)
-          ? value
-          : typeof value == "number"
-            ? [CONTINUE, value]
-            : value == null
-              ? empty$unistUtilVisitParents
-              : [value];
+        return EXPR ? EXPR : EXPR ? [CONTINUE, value] : EXPR ? empty$unistUtilVisitParents : EXPR;
       }
     bindings: [toResult, empty$unistUtilVisitParents, CONTINUE]

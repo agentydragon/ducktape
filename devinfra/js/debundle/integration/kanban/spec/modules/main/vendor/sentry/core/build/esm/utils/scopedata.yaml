@@ -6,12 +6,8 @@ imports:
 source_matches:
   - match: |
       function applyScopeDataToEvent(event, data) {
-        const { fingerprint, span, breadcrumbs, sdkProcessingMetadata } = data;
-        (applyDataToEvent(event, data),
-          span && applySpanToEvent(event, span),
-          applyFingerprintToEvent(event, fingerprint),
-          applyBreadcrumbsToEvent(event, breadcrumbs),
-          applySdkMetadataToEvent(event, sdkProcessingMetadata));
+        STMT_LIST;
+        AST_CONTAINS_BINDING(applyDataToEvent);
       }
     bindings: [applyScopeDataToEvent]
   - match: |
@@ -27,12 +23,8 @@ source_matches:
     bindings: [mergeAndOverwriteScopeData]
   - match: |
       function getCombinedScopeData(isolationScope, currentScope) {
-        const scopeData = getGlobalScope().getScopeData();
-        return (
-          isolationScope && mergeScopeData(scopeData, isolationScope.getScopeData()),
-          currentScope && mergeScopeData(scopeData, currentScope.getScopeData()),
-          scopeData
-        );
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(mergeScopeData);
       }
     bindings: [getCombinedScopeData]
   - match: |

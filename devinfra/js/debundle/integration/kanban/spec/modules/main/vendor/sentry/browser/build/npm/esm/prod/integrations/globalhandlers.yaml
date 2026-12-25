@@ -40,16 +40,7 @@ source_matches:
     bindings: [_getUnhandledRejectionError]
   - match: |
       function _eventFromRejectionWithPrimitive(reason) {
-        return {
-          exception: {
-            values: [
-              {
-                type: "UnhandledRejection",
-                value: `Non-Error promise rejection captured with value: ${String(reason)}`,
-              },
-            ],
-          },
-        };
+        return AST_CONTAINS_STRING("UnhandledRejection");
       }
     bindings: [_eventFromRejectionWithPrimitive]
   - match: |
@@ -67,13 +58,8 @@ source_matches:
     bindings: [globalHandlerLog]
   - match: |
       function getOptions$globalhandlers() {
-        var _a2;
-        return (
-          ((_a2 = getClient$currentscopes()) == null ? void 0 : _a2.getOptions()) || {
-            stackParser: () => [],
-            attachStacktrace: false,
-          }
-        );
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(getClient$currentscopes);
       }
     bindings: [getOptions$globalhandlers]
   - match: |

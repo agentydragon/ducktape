@@ -58,12 +58,7 @@ source_matches:
     bindings: [getFinalScope]
   - match: |
       function parseEventHintOrCaptureContext(hint) {
-        if (hint)
-          return hintIsScopeOrFunction(hint)
-            ? { captureContext: hint }
-            : hintIsScopeContext(hint)
-              ? { captureContext: hint }
-              : hint;
+        if (hint) return AST_CONTAINS_BINDING(hintIsScopeOrFunction);
       }
     bindings: [parseEventHintOrCaptureContext]
   - match: |
@@ -71,16 +66,7 @@ source_matches:
         return hint instanceof Scope || typeof hint == "function";
       }
     bindings: [hintIsScopeOrFunction]
-  - match: |
-      const captureContextKeys = [
-        "user",
-        "level",
-        "extra",
-        "contexts",
-        "tags",
-        "fingerprint",
-        "propagationContext",
-      ];
+  - match: 'const captureContextKeys = [EXPR, "level", EXPR, EXPR, EXPR, EXPR, EXPR];'
     bindings: [captureContextKeys]
   - match: |
       function hintIsScopeContext(hint) {

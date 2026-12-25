@@ -54,23 +54,16 @@ source_matches:
     bindings: [TRIGGER_NAME$reactPopover]
   - match: |
       var PopoverTrigger = reactExports.forwardRef((props, forwardedRef) => {
-        const { __scopePopover, ...triggerProps } = props,
+        const DECLARATORS = null,
           context = usePopoverContext(TRIGGER_NAME$reactPopover, __scopePopover),
           popperScope = usePopperScope$reactPopover(__scopePopover),
-          composedTriggerRef = useComposedRefs(forwardedRef, context.triggerRef),
-          trigger = jsxRuntimeExports.jsx(Primitive.button, {
-            type: "button",
-            "aria-haspopup": "dialog",
-            "aria-expanded": context.open,
-            "aria-controls": context.contentId,
-            "data-state": getState$reactPopover(context.open),
-            ...triggerProps,
-            ref: composedTriggerRef,
-            onClick: composeEventHandlers(props.onClick, context.onOpenToggle),
+          DECLARATORS_2 = null,
+          trigger = jsxRuntimeExports.jsx(ARGS, {
+            ANYTHING,
+            "data-state": getState$reactPopover(ARGS),
+            ANYTHING,
           });
-        return context.hasCustomAnchor
-          ? trigger
-          : jsxRuntimeExports.jsx(Anchor, { asChild: true, ...popperScope, children: trigger });
+        STMT_LIST;
       });
     bindings: [PopoverTrigger, usePopperScope$reactPopover, getState$reactPopover]
   - match: |
@@ -154,17 +147,7 @@ source_matches:
     bindings: [PopoverContentImpl]
   - match: 'var CLOSE_NAME$reactPopover = "PopoverClose";'
     bindings: [CLOSE_NAME$reactPopover]
-  - match: |
-      var PopoverClose = reactExports.forwardRef((props, forwardedRef) => {
-        const { __scopePopover, ...closeProps } = props,
-          context = usePopoverContext(CLOSE_NAME$reactPopover, __scopePopover);
-        return jsxRuntimeExports.jsx(Primitive.button, {
-          type: "button",
-          ...closeProps,
-          ref: forwardedRef,
-          onClick: composeEventHandlers(props.onClick, () => context.onOpenChange(false)),
-        });
-      });
+  - match: "var PopoverClose = AST_CONTAINS_BINDING(CLOSE_NAME$reactPopover);"
     bindings: [PopoverClose]
   - match: "AST_CONTAINS_BINDING(PopoverClose);"
     claim_statement: true
@@ -172,13 +155,8 @@ source_matches:
     bindings: [ARROW_NAME$reactPopover]
   - match: |
       var PopoverArrow = reactExports.forwardRef((props, forwardedRef) => {
-        const { __scopePopover, ...arrowProps } = props,
-          popperScope = usePopperScope$reactPopover(__scopePopover);
-        return jsxRuntimeExports.jsx(Arrow$reactPopper, {
-          ...popperScope,
-          ...arrowProps,
-          ref: forwardedRef,
-        });
+        const DECLARATORS = null, popperScope = usePopperScope$reactPopover(ARGS);
+        return jsxRuntimeExports.jsx(Arrow$reactPopper, EXPR);
       });
     bindings: [PopoverArrow]
   - match: |

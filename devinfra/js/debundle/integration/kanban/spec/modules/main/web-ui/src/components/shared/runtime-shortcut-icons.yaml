@@ -16,17 +16,7 @@ source_matches:
     bindings: [SHORTCUT_ICON_ALIASES]
   - match: 'const DEFAULT_SHORTCUT_ICON_ID = "console";'
     bindings: [DEFAULT_SHORTCUT_ICON_ID]
-  - match: |
-      const SHORTCUT_PICKER_ICON_IDS = [
-        "play",
-        "console",
-        "bug",
-        "download",
-        "upload",
-        "build",
-        "code",
-        "rocket",
-      ];
+  - match: 'const SHORTCUT_PICKER_ICON_IDS = [EXPR, EXPR, EXPR, EXPR, EXPR, "build", EXPR, EXPR];'
     bindings: [SHORTCUT_PICKER_ICON_IDS]
   - match: |
       const RUNTIME_SHORTCUT_ICON_OPTIONS = SHORTCUT_PICKER_ICON_IDS.map((e) => ({
@@ -41,12 +31,8 @@ source_matches:
     bindings: [DEFAULT_SHORTCUT_PICKER_ICON_OPTION]
   - match: |
       function resolveShortcutIconId(icon) {
-        const normalized = icon == null ? void 0 : icon.trim().toLowerCase();
-        return normalized
-          ? normalized in SHORTCUT_ICON_DEFINITIONS
-            ? normalized
-            : (SHORTCUT_ICON_ALIASES[normalized] ?? DEFAULT_SHORTCUT_ICON_ID)
-          : DEFAULT_SHORTCUT_ICON_ID;
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(SHORTCUT_ICON_ALIASES);
       }
     bindings: [resolveShortcutIconId]
   - match: |
@@ -56,10 +42,7 @@ source_matches:
     bindings: [getRuntimeShortcutIconComponent]
   - match: |
       function getRuntimeShortcutPickerOption(icon) {
-        const resolved = resolveShortcutIconId(icon);
-        return resolved === "settings" || resolved === "plus"
-          ? DEFAULT_SHORTCUT_PICKER_ICON_OPTION
-          : (RUNTIME_SHORTCUT_ICON_OPTIONS.find((r) => r.value === resolved) ??
-              DEFAULT_SHORTCUT_PICKER_ICON_OPTION);
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(DEFAULT_SHORTCUT_PICKER_ICON_OPTION);
       }
     bindings: [getRuntimeShortcutPickerOption]

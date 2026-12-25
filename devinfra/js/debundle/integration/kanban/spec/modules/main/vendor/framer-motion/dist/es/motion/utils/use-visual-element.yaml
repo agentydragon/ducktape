@@ -38,9 +38,6 @@ source_matches:
     bindings: [createProjectionNode$useVisualElement]
   - match: |
       function getClosestProjectingNode(visualElement) {
-        if (visualElement)
-          return visualElement.options.allowProjection !== false
-            ? visualElement.projection
-            : getClosestProjectingNode(visualElement.parent);
+        if (visualElement) return EXPR ? visualElement.projection : EXPR;
       }
     bindings: [getClosestProjectingNode]

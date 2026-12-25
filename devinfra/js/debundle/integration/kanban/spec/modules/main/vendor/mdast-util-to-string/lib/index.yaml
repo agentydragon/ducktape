@@ -19,11 +19,9 @@ source_matches:
     bindings: [one$mdastUtilToString]
   - match: |
       function all(values, includeImageAlt, includeHtml) {
-        const result = [];
-        let index = -1;
-        for (; ++index < values.length;)
-          result[index] = one$mdastUtilToString(values[index], includeImageAlt, includeHtml);
-        return result.join("");
+        STMT_LIST;
+        for (; EXPR;) AST_CONTAINS_BINDING(one$mdastUtilToString);
+        STMT_LIST;
       }
     bindings: [all]
   - match: |

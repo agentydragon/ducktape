@@ -5,13 +5,7 @@ imports:
   - { module: vendor/motion-dom/dist/es/value/types/numbers/units }
   - { module: vendor/motion-dom/dist/es/utils/mix/number }
 source_matches:
-  - match: |
-      const borderLabels = [
-        "borderTopLeftRadius",
-        "borderTopRightRadius",
-        "borderBottomLeftRadius",
-        "borderBottomRightRadius",
-      ];
+  - match: 'const borderLabels = ["borderTopLeftRadius", EXPR, EXPR, EXPR];'
     bindings: [borderLabels]
   - match: "const numBorders = borderLabels.length;"
     bindings: [numBorders]

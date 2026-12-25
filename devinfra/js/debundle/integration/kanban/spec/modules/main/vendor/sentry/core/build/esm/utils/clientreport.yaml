@@ -4,10 +4,7 @@ imports:
 source_matches:
   - match: |
       function createClientReportEnvelope(discarded_events, dsn, timestamp) {
-        const clientReportItem = [
-          { type: "client_report" },
-          { timestamp: dateTimestampInSeconds(), discarded_events },
-        ];
-        return createEnvelope(dsn ? { dsn } : {}, [clientReportItem]);
+        STMT_LIST;
+        return createEnvelope(ARGS);
       }
     bindings: [createClientReportEnvelope]

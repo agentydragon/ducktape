@@ -1,12 +1,6 @@
 imports: []
 source_matches:
-  - match: |
-      const USD_FORMATTER = new Intl.NumberFormat("en-US", {
-        style: "currency",
-        currency: "USD",
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      });
+  - match: 'const USD_FORMATTER = new Intl.NumberFormat("en-US", ARGS);'
     bindings: [USD_FORMATTER]
   - match: |
       function formatBalance(microUnits) {

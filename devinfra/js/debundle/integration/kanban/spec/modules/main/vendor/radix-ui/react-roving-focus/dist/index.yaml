@@ -89,27 +89,11 @@ source_matches:
         RovingFocusGroupItem = AST_CONTAINS_BINDING(getFocusIntent);
       RovingFocusGroupItem.displayName = ITEM_NAME;
     claim_statement: true
-  - match: |
-      var MAP_KEY_TO_FOCUS_INTENT = {
-        ArrowLeft: "prev",
-        ArrowUp: "prev",
-        ArrowRight: "next",
-        ArrowDown: "next",
-        PageUp: "first",
-        Home: "first",
-        PageDown: "last",
-        End: "last",
-      };
+  - match: 'var MAP_KEY_TO_FOCUS_INTENT = AST_CONTAINS_STRING("first");'
     bindings: [MAP_KEY_TO_FOCUS_INTENT]
   - match: |
       function getDirectionAwareKey(key, dir) {
-        return dir !== "rtl"
-          ? key
-          : key === "ArrowLeft"
-            ? "ArrowRight"
-            : key === "ArrowRight"
-              ? "ArrowLeft"
-              : key;
+        return AST_CONTAINS_STRING("ArrowLeft");
       }
     bindings: [getDirectionAwareKey]
   - match: |

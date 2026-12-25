@@ -4,9 +4,7 @@ imports:
 source_matches:
   - match: |
       function loadFeatures(features) {
-        const featureDefinitions = getInitializedFeatureDefinitions();
-        for (const key in features)
-          featureDefinitions[key] = { ...featureDefinitions[key], ...features[key] };
-        setFeatureDefinitions(featureDefinitions);
+        STMT_LIST;
+        setFeatureDefinitions(featureDefinitions_);
       }
     bindings: [loadFeatures]

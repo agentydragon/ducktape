@@ -3,21 +3,12 @@ imports:
 source_matches:
   - match: |
       function gfmTaskListItemFromMarkdown() {
-        return {
-          exit: {
-            taskListCheckValueChecked: exitCheck,
-            taskListCheckValueUnchecked: exitCheck,
-            paragraph: exitParagraphWithTaskListItem,
-          },
-        };
+        return AST_CONTAINS_BINDING(exitCheck);
       }
     bindings: [gfmTaskListItemFromMarkdown]
   - match: |
       function gfmTaskListItemToMarkdown() {
-        return {
-          unsafe: [{ atBreak: true, character: "-", after: "[:|-]" }],
-          handlers: { listItem: listItemWithTaskListItem },
-        };
+        return AST_CONTAINS_BINDING(listItemWithTaskListItem);
       }
     bindings: [gfmTaskListItemToMarkdown]
   - match: |

@@ -15,10 +15,9 @@ source_matches:
     bindings: [resolveTemplate]
   - match: |
       function interpolateTemplate(template, variables) {
-        let result = template;
-        for (const [key, value] of Object.entries(variables))
-          result = result.replaceAll(`{{${key}}}`, value);
-        return result;
+        STMT_LIST;
+        for (const [key, value] of EXPR) result = result.replaceAll(ARGS);
+        STMT_LIST;
       }
     bindings: [interpolateTemplate]
   - match: |

@@ -4,11 +4,5 @@ imports:
   - { module: vendor/framer-motion/dist/es/gestures/press }
   - { module: vendor/framer-motion/dist/es/motion/features/viewport/index }
 source_matches:
-  - match: |
-      const gestureAnimations = {
-        inView: { Feature: InViewFeature },
-        tap: { Feature: PressGesture },
-        focus: { Feature: FocusGesture },
-        hover: { Feature: HoverGesture },
-      };
+  - match: "const gestureAnimations = AST_CONTAINS_BINDING(InViewFeature);"
     bindings: [gestureAnimations]

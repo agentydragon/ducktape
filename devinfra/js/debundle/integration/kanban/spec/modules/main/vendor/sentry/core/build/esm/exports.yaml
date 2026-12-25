@@ -40,18 +40,13 @@ source_matches:
     bindings: [endSession]
   - match: |
       function _sendSessionUpdate() {
-        const isolationScope = getIsolationScope(),
-          client = getClient$currentscopes(),
-          session = isolationScope.getSession();
+        STMT_LIST;
         session && client && client.captureSession(session);
       }
     bindings: [_sendSessionUpdate]
   - match: |
-      function captureSession(end = false) {
-        if (end) {
-          endSession();
-          return;
-        }
+      function captureSession(ANYTHING) {
+        STMT_LIST;
         _sendSessionUpdate();
       }
     bindings: [captureSession]

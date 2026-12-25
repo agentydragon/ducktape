@@ -27,10 +27,9 @@ source_matches:
     bindings: [writePresence]
   - match: |
       function pruneStaleEntries(presence, now, staleMs = TAB_VISIBILITY_STALE_MS) {
-        const next = {};
-        for (const [tabId, entry] of Object.entries(presence))
-          now - entry.timestamp <= staleMs && (next[tabId] = entry);
-        return next;
+        STMT_LIST;
+        for (const [tabId, entry] of EXPR) now - entry.timestamp <= staleMs && EXPR;
+        STMT_LIST;
       }
     bindings: [pruneStaleEntries, TAB_VISIBILITY_STALE_MS]
   - match: |
@@ -48,10 +47,8 @@ source_matches:
     bindings: [markTabVisible]
   - match: |
       function markTabHidden(tabId) {
-        if (!tabId || typeof window > "u") return;
-        const now = Date.now(),
-          next = pruneStaleEntries(readPresence(), now);
-        (delete next[tabId], writePresence(next));
+        STMT_LIST;
+        AST_CONTAINS_BINDING(writePresence);
       }
     bindings: [markTabHidden]
   - match: |

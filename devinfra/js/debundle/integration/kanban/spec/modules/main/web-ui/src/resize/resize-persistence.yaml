@@ -19,23 +19,15 @@ source_matches:
       }
     bindings: [clampWidthToContainer]
   - match: |
-      function readPersistedResizeNumber({ key, fallback, normalize }) {
-        const storedValue = readLocalStorageItem(key);
-        if (!storedValue) return fallback;
-        const parsedValue = Number(storedValue);
-        return Number.isFinite(parsedValue)
-          ? normalize
-            ? normalize(parsedValue)
-            : parsedValue
-          : fallback;
+      function readPersistedResizeNumber({ ANYTHING, fallback, ANYTHING }) {
+        STMT_LIST;
       }
     bindings: [readPersistedResizeNumber]
   - match: |
-      function readOptionalPersistedResizeNumber({ key, normalize }) {
+      function readOptionalPersistedResizeNumber({ ANYTHING, normalize }) {
         const storedValue = readLocalStorageItem(key);
-        if (!storedValue) return;
-        const parsedValue = Number(storedValue);
-        if (Number.isFinite(parsedValue)) return normalize ? normalize(parsedValue) : parsedValue;
+        STMT_LIST;
+        if (Number.isFinite(parsedValue)) STMT;
       }
     bindings: [readOptionalPersistedResizeNumber]
   - match: |

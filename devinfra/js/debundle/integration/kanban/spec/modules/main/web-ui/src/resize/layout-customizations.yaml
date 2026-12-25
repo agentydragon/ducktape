@@ -15,9 +15,7 @@ source_matches:
   - match: |
       function useLayoutCustomizations() {
         const value = reactExports.useContext(LayoutCustomizationsContext);
-        if (!value)
-          throw new Error("useLayoutCustomizations must be used within a LayoutCustomizationsProvider.");
-        return value;
+        STMT_LIST;
       }
     bindings: [useLayoutCustomizations, LayoutCustomizationsContext]
   - match: |

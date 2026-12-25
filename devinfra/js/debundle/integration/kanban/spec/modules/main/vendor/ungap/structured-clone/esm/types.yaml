@@ -14,58 +14,26 @@ source_matches:
     bindings: [ARRAY]
   - match: |
       const typeOf = (e) => {
-        const type = typeof e;
-        if (type !== "object" || !e) return [PRIMITIVE, type];
-        const asString = toString$serialize.call(e).slice(8, -1);
+        STMT_LIST;
         switch (asString) {
-          case "Array":
-            return [ARRAY, EMPTY];
+          case CASE_REST:
           case "Object":
-            return [OBJECT, EMPTY];
-          case "Date":
-            return [DATE, EMPTY];
-          case "RegExp":
-            return [REGEXP, EMPTY];
-          case "Map":
-            return [MAP, EMPTY];
-          case "Set":
-            return [SET, EMPTY];
-          case "DataView":
-            return [ARRAY, asString];
+            return [OBJECT, EXPR];
+          case CASE_REST:
         }
-        return asString.includes("Array")
-          ? [ARRAY, asString]
-          : asString.includes("Error")
-            ? [ERROR, asString]
-            : [OBJECT, asString];
+        STMT_LIST;
       };
     bindings: [OBJECT]
   - match: |
       const typeOf = (e) => {
-        const type = typeof e;
-        if (type !== "object" || !e) return [PRIMITIVE, type];
-        const asString = toString$serialize.call(e).slice(8, -1);
+        STMT_LIST;
         switch (asString) {
-          case "Array":
-            return [ARRAY, EMPTY];
-          case "Object":
-            return [OBJECT, EMPTY];
+          case CASE_REST:
           case "Date":
-            return [DATE, EMPTY];
-          case "RegExp":
-            return [REGEXP, EMPTY];
-          case "Map":
-            return [MAP, EMPTY];
-          case "Set":
-            return [SET, EMPTY];
-          case "DataView":
-            return [ARRAY, asString];
+            return [DATE, EXPR];
+          case CASE_REST:
         }
-        return asString.includes("Array")
-          ? [ARRAY, asString]
-          : asString.includes("Error")
-            ? [ERROR, asString]
-            : [OBJECT, asString];
+        STMT_LIST;
       };
     bindings: [DATE]
   - match: |

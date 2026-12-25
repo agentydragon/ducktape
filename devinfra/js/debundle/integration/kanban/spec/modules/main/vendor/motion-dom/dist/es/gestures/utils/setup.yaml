@@ -4,8 +4,7 @@ source_matches:
   - match: |
       function setupGesture(elementOrSelector, options) {
         const elements = resolveElements(elementOrSelector),
-          gestureAbortController = new AbortController(),
-          eventOptions = { passive: true, ...options, signal: gestureAbortController.signal };
-        return [elements, eventOptions, () => gestureAbortController.abort()];
+          DECLARATORS = null;
+        STMT_LIST;
       }
     bindings: [setupGesture]

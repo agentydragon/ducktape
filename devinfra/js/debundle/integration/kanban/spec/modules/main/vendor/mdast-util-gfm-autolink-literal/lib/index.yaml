@@ -75,10 +75,7 @@ source_matches:
     bindings: [splitUrl]
   - match: |
       function previous$mdastUtilGfmAutolinkLiteral(match, email) {
-        const code = match.input.charCodeAt(match.index - 1);
-        return (
-          (match.index === 0 || unicodeWhitespace(code) || unicodePunctuation(code)) &&
-          (!email || code !== 47)
-        );
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(unicodePunctuation);
       }
     bindings: [previous$mdastUtilGfmAutolinkLiteral]

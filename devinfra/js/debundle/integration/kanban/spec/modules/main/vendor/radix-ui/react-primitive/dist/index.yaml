@@ -5,25 +5,7 @@ imports:
   - { module: vendor/radix-ui/react-slot/dist/index }
 source_matches:
   - match: |
-      var NODES = [
-        "a",
-        "button",
-        "div",
-        "form",
-        "h2",
-        "h3",
-        "img",
-        "input",
-        "label",
-        "li",
-        "nav",
-        "ol",
-        "p",
-        "select",
-        "span",
-        "svg",
-        "ul",
-      ];
+      var NODES = AST_CONTAINS_STRING("nav");
     bindings: [NODES]
   - match: 'var Primitive = AST_CONTAINS_STRING("radix-ui");'
     bindings: [Primitive]

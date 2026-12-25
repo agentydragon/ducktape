@@ -14,40 +14,21 @@ source_matches:
     bindings: [dedupeIntegration]
   - match: |
       function _shouldDropEvent$dedupe(currentEvent, previousEvent) {
-        return previousEvent
-          ? !!(
-              _isSameMessageEvent(currentEvent, previousEvent) ||
-              _isSameExceptionEvent(currentEvent, previousEvent)
-            )
-          : false;
+        return AST_CONTAINS_BINDING(_isSameMessageEvent);
       }
     bindings: [_shouldDropEvent$dedupe]
   - match: |
       function _isSameMessageEvent(currentEvent, previousEvent) {
         const currentMessage = currentEvent.message,
-          previousMessage = previousEvent.message;
-        return !(
-          (!currentMessage && !previousMessage) ||
-          (currentMessage && !previousMessage) ||
-          (!currentMessage && previousMessage) ||
-          currentMessage !== previousMessage ||
-          !_isSameFingerprint(currentEvent, previousEvent) ||
-          !_isSameStacktrace(currentEvent, previousEvent)
-        );
+          DECLARATORS = null;
+        return AST_CONTAINS_BINDING(_isSameFingerprint);
       }
     bindings: [_isSameMessageEvent]
   - match: |
       function _isSameExceptionEvent(currentEvent, previousEvent) {
         const previousException = _getExceptionFromEvent(previousEvent),
-          currentException = _getExceptionFromEvent(currentEvent);
-        return !(
-          !previousException ||
-          !currentException ||
-          previousException.type !== currentException.type ||
-          previousException.value !== currentException.value ||
-          !_isSameFingerprint(currentEvent, previousEvent) ||
-          !_isSameStacktrace(currentEvent, previousEvent)
-        );
+          DECLARATORS = null;
+        return AST_CONTAINS_BINDING(_isSameFingerprint);
       }
     bindings: [_isSameExceptionEvent, _getExceptionFromEvent]
   - match: |

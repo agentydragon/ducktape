@@ -34,13 +34,8 @@ source_matches:
     bindings: [roundByDPR]
   - match: |
       function useLatestRef(value) {
-        const ref = reactExports.useRef(value);
-        return (
-          index(() => {
-            ref.current = value;
-          }),
-          ref
-        );
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(index);
       }
     bindings: [useLatestRef]
   - match: |

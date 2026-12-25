@@ -5,9 +5,8 @@ source_matches:
       function requireJsxRuntime() {
         return (
           hasRequiredJsxRuntime ||
-            ((hasRequiredJsxRuntime = 1),
-            (jsxRuntimeModule.exports = requireReactJsxRuntimeProductionMin())),
-          jsxRuntimeModule.exports
+            (SEQ_EXPRS, (jsxRuntimeModule.exports = requireReactJsxRuntimeProductionMin())),
+          SEQ_EXPRS
         );
       }
     bindings: [requireJsxRuntime, jsxRuntimeModule, hasRequiredJsxRuntime]

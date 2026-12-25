@@ -37,11 +37,11 @@ source_matches:
     bindings: [BOARD_SURFACE_HORIZONTAL_PADDING_PX]
   - match: |
       const SIDEBAR_WIDTH_PREFERENCE = {
-        key: LocalStorageKey.ProjectNavigationPanelWidth,
-        defaultValue: getDefaultExpandedSidebarWidth,
+        key: EXPR,
+        defaultValue: EXPR,
         normalize: (e) =>
           clampBetween(
-            e,
+            EXPR,
             SIDEBAR_MIN_EXPANDED_WIDTH$useProjectNavigationLayout,
             SIDEBAR_MAX_EXPANDED_WIDTH$useProjectNavigationLayout,
           ),

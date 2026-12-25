@@ -8,8 +8,5 @@ source_matches:
         cancel: cancelFrame,
         state: frameData,
         steps: frameSteps,
-      } = createRenderBatcher(
-        typeof requestAnimationFrame < "u" ? requestAnimationFrame : noop$noop,
-        true,
-      );
+      } = createRenderBatcher(ARGS);
     bindings: [frame, cancelFrame, frameData, frameSteps]

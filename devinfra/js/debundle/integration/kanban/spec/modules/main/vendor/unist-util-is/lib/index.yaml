@@ -8,45 +8,30 @@ source_matches:
     bindings: [convert, ok$unistUtilIs]
   - match: |
       function anyFactory(tests) {
-        const checks = [];
-        let index = -1;
-        for (; ++index < tests.length;) checks[index] = convert(tests[index]);
-        return castFactory(any);
-        function any(...parameters) {
-          let index_ = -1;
-          for (; ++index_ < checks.length;) if (checks[index_].apply(this, parameters)) return true;
-          return false;
-        }
+        STMT_LIST;
+        for (; EXPR;) AST_CONTAINS_BINDING(convert);
+        STMT_LIST;
       }
     bindings: [anyFactory]
   - match: |
-      function propertiesFactory(check) {
-        const checkAsRecord = check;
-        return castFactory(all);
-        function all(node) {
-          const nodeAsRecord = node;
-          let key;
-          for (key in check) if (nodeAsRecord[key] !== checkAsRecord[key]) return false;
-          return true;
-        }
-      }
+      const convert = function (test) {
+        if (EXPR) return ok$unistUtilIs;
+        STMT_LIST;
+        if (EXPR) return EXPR ? EXPR : propertiesFactory(test);
+        STMT_LIST;
+      };
     bindings: [propertiesFactory]
   - match: |
       function typeFactory(check) {
         return castFactory(type);
-        function type(node) {
-          return node && node.type === check;
-        }
+        STMT_LIST;
       }
     bindings: [typeFactory]
   - match: |
       function castFactory(testFunction) {
-        return check;
+        STMT_LIST;
         function check(value, index, parent) {
-          return !!(
-            looksLikeANode(value) &&
-            testFunction.call(this, value, typeof index == "number" ? index : void 0, parent || void 0)
-          );
+          return AST_CONTAINS_BINDING(looksLikeANode);
         }
       }
     bindings: [castFactory]

@@ -44,11 +44,8 @@ source_matches:
       }
     bindings: [useResizeHandler]
   - match: |
-      function SkeletonLine({ width, mb }) {
-        return jsxRuntimeExports.jsx("div", {
-          className: cn$cn("kb-skeleton h-[13px] rounded-sm", mb && "mb-[7px]"),
-          style: { width },
-        });
+      function SkeletonLine(ANYTHING) {
+        return AST_CONTAINS_STRING("mb-[7px]");
       }
     bindings: [SkeletonLine]
   - match: |

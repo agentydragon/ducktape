@@ -1,21 +1,5 @@
 imports:
   - { module: vendor/property-information/lib/util/types }
 source_matches:
-  - match: |
-      const types = Object.freeze(
-        Object.defineProperty(
-          {
-            __proto__: null,
-            boolean,
-            booleanish,
-            commaOrSpaceSeparated,
-            commaSeparated,
-            number,
-            overloadedBoolean,
-            spaceSeparated,
-          },
-          Symbol.toStringTag,
-          { value: "Module" },
-        ),
-      );
+  - match: "const checks = Object.keys(types);"
     bindings: [types]

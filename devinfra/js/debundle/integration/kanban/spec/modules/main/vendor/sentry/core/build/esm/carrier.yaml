@@ -9,11 +9,8 @@ source_matches:
     bindings: [getMainCarrier]
   - match: |
       function getSentryCarrier(carrier) {
-        const __SENTRY__ = (carrier.__SENTRY__ = carrier.__SENTRY__ || {});
-        return (
-          (__SENTRY__.version = __SENTRY__.version || SDK_VERSION),
-          (__SENTRY__[SDK_VERSION] = __SENTRY__[SDK_VERSION] || {})
-        );
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(SDK_VERSION);
       }
     bindings: [getSentryCarrier]
   - match: |

@@ -11,12 +11,6 @@ source_matches:
       function formatPathForDisplay(path) {
         const normalized = normalizeDisplayPath(path),
           homePrefix = detectHomePrefix(normalized);
-        return homePrefix
-          ? normalized === homePrefix
-            ? "~"
-            : normalized.startsWith(`${homePrefix}/`)
-              ? `~/${normalized.slice(homePrefix.length + 1)}`
-              : normalized
-          : normalized;
+        STMT_LIST;
       }
     bindings: [formatPathForDisplay, normalizeDisplayPath]

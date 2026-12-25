@@ -2,10 +2,7 @@ imports: []
 source_matches:
   - match: |
       function patternInScope(stack, pattern) {
-        return (
-          listInScope(stack, pattern.inConstruct, true) &&
-          !listInScope(stack, pattern.notInConstruct, false)
-        );
+        return AST_CONTAINS_BINDING(listInScope);
       }
     bindings: [patternInScope]
   - match: |

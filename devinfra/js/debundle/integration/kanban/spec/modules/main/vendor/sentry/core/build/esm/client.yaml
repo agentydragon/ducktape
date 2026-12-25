@@ -89,20 +89,9 @@ source_matches:
     bindings: [getDataCategoryByType]
   - match: |
       function _validateBeforeSendResult(beforeSendResult, beforeSendLabel) {
-        const invalidValueError = `${beforeSendLabel} must return \`null\` or a valid event.`;
-        if (isThenable(beforeSendResult))
-          return beforeSendResult.then(
-            (r) => {
-              if (!isPlainObject$is(r) && r !== null) throw _makeInternalError(invalidValueError);
-              return r;
-            },
-            (r) => {
-              throw _makeInternalError(`${beforeSendLabel} rejected with ${r}`);
-            },
-          );
-        if (!isPlainObject$is(beforeSendResult) && beforeSendResult !== null)
-          throw _makeInternalError(invalidValueError);
-        return beforeSendResult;
+        STMT_LIST;
+        if (isThenable(beforeSendResult)) STMT;
+        STMT_LIST;
       }
     bindings: [_validateBeforeSendResult]
   - match: |
@@ -120,21 +109,14 @@ source_matches:
     bindings: [isTransactionEvent]
   - match: |
       function estimateMetricSizeInBytes(metric) {
-        let weight = 0;
-        return (
-          metric.name && (weight += metric.name.length * 2),
-          (weight += 8),
-          weight + estimateAttributesSizeInBytes(metric.attributes)
-        );
+        STMT_LIST;
+        return (metric.name && EXPR, SEQ_EXPRS);
       }
     bindings: [estimateMetricSizeInBytes]
   - match: |
       function estimateLogSizeInBytes(log) {
-        let weight = 0;
-        return (
-          log.message && (weight += log.message.length * 2),
-          weight + estimateAttributesSizeInBytes(log.attributes)
-        );
+        STMT_LIST;
+        return (log.message && EXPR, SEQ_EXPRS);
       }
     bindings: [estimateLogSizeInBytes]
   - match: |
@@ -145,12 +127,6 @@ source_matches:
     bindings: [estimateAttributesSizeInBytes]
   - match: |
       function estimatePrimitiveSizeInBytes(value) {
-        return typeof value == "string"
-          ? value.length * 2
-          : typeof value == "number"
-            ? 8
-            : typeof value == "boolean"
-              ? 4
-              : 0;
+        return AST_CONTAINS_STRING("boolean");
       }
     bindings: [estimatePrimitiveSizeInBytes]

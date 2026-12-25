@@ -25,12 +25,7 @@ source_matches:
     bindings: [normalizeMcpServers]
   - match: |
       function buildLinearMcpServer() {
-        return {
-          name: LINEAR_MCP_SERVER_NAME,
-          disabled: false,
-          type: "streamableHttp",
-          url: LINEAR_MCP_SERVER_URL,
-        };
+        return AST_CONTAINS_BINDING(LINEAR_MCP_SERVER_NAME);
       }
     bindings: [buildLinearMcpServer]
   - match: |

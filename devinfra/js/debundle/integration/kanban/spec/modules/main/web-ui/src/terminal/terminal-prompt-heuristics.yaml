@@ -26,33 +26,18 @@ source_matches:
     bindings: [GENERIC_PATH_PROMPT_PATTERN]
   - match: |
       function stripAnsiSequences(text) {
-        return text
-          .replace(OSC_ESCAPE_PATTERN, "")
-          .replace(CSI_ESCAPE_PATTERN, "")
-          .replace(SINGLE_ESCAPE_PATTERN, "");
+        return EXPR(SINGLE_ESCAPE_PATTERN, ARGS);
       }
     bindings: [stripAnsiSequences]
   - match: |
       function sanitizeTerminalHeuristicText(text) {
-        return stripAnsiSequences(text)
-          .replace(
-            /\r\n/g,
-            `
-      `,
-          )
-          .replace(
-            /\r/g,
-            `
-      `,
-          );
+        return AST_CONTAINS_BINDING(stripAnsiSequences);
       }
     bindings: [sanitizeTerminalHeuristicText]
   - match: |
       function appendTerminalHeuristicText(buffer, chunk) {
-        const combined = `${buffer}${sanitizeTerminalHeuristicText(chunk)}`;
-        return combined.length > MAX_HEURISTIC_BUFFER_CHARS
-          ? combined.slice(-MAX_HEURISTIC_BUFFER_CHARS)
-          : combined;
+        const combined = AST_CONTAINS_BINDING(sanitizeTerminalHeuristicText);
+        return EXPR > MAX_HEURISTIC_BUFFER_CHARS ? EXPR : combined;
       }
     bindings: [appendTerminalHeuristicText, MAX_HEURISTIC_BUFFER_CHARS]
   - match: |
@@ -62,12 +47,6 @@ source_matches:
     bindings: [hasInterruptAcknowledgement]
   - match: |
       function hasLikelyShellPrompt(text) {
-        return (
-          POWER_SHELL_PROMPT_PATTERN.test(text) ||
-          CMD_PROMPT_PATTERN.test(text) ||
-          POSIX_PROMPT_PATTERN.test(text) ||
-          GLYPH_PROMPT_PATTERN.test(text) ||
-          GENERIC_PATH_PROMPT_PATTERN.test(text)
-        );
+        return AST_CONTAINS_BINDING(POWER_SHELL_PROMPT_PATTERN);
       }
     bindings: [hasLikelyShellPrompt]

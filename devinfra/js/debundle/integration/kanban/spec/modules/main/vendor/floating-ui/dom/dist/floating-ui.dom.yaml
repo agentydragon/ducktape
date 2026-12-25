@@ -29,20 +29,13 @@ source_matches:
     bindings: [noOffsets]
   - match: |
       function getVisualOffsets(element) {
-        const win = getWindow(element);
-        return !isWebKit() || !win.visualViewport
-          ? noOffsets
-          : { x: win.visualViewport.offsetLeft, y: win.visualViewport.offsetTop };
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(isWebKit);
       }
     bindings: [getVisualOffsets]
   - match: |
       function shouldAddVisualOffsets(element, isFixed, floatingOffsetParent) {
-        return (
-          isFixed === void 0 && (isFixed = false),
-          !floatingOffsetParent || (isFixed && floatingOffsetParent !== getWindow(element))
-            ? false
-            : isFixed
-        );
+        return AST_CONTAINS_BINDING(getWindow);
       }
     bindings: [shouldAddVisualOffsets]
   - match: |
@@ -55,18 +48,14 @@ source_matches:
     bindings: [getBoundingClientRect]
   - match: |
       function getWindowScrollBarX(element, rect) {
-        const leftScroll = getNodeScroll(element).scrollLeft;
-        return rect
-          ? rect.left + leftScroll
-          : getBoundingClientRect(getDocumentElement(element)).left + leftScroll;
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(getBoundingClientRect);
       }
     bindings: [getWindowScrollBarX]
   - match: |
       function getHTMLOffset(documentElement, scroll) {
-        const htmlRect = documentElement.getBoundingClientRect(),
-          x = htmlRect.left + scroll.scrollLeft - getWindowScrollBarX(documentElement, htmlRect),
-          y = htmlRect.top + scroll.scrollTop;
-        return { x, y };
+        const DECLARATORS = null, x = EXPR + scroll.scrollLeft - getWindowScrollBarX(ARGS), DECLARATORS_2 = null;
+        STMT_LIST;
       }
     bindings: [getHTMLOffset]
   - match: |
@@ -119,11 +108,8 @@ source_matches:
     bindings: [getClientRectFromClippingAncestor]
   - match: |
       function hasFixedPositionAncestor(element, stopNode) {
-        const parentNode = getParentNode(element);
-        return parentNode === stopNode || !isElement(parentNode) || isLastTraversableNode(parentNode)
-          ? false
-          : getComputedStyle$floatingUiUtilsDom(parentNode).position === "fixed" ||
-              hasFixedPositionAncestor(parentNode, stopNode);
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(isElement);
       }
     bindings: [hasFixedPositionAncestor]
   - match: |
@@ -172,26 +158,8 @@ source_matches:
     bindings: [getTrueOffsetParent]
   - match: |
       function getOffsetParent(element, polyfill) {
-        const win = getWindow(element);
-        if (isTopLayer(element)) return win;
-        if (!isHTMLElement(element)) {
-          let svgOffsetParent = getParentNode(element);
-          for (; svgOffsetParent && !isLastTraversableNode(svgOffsetParent);) {
-            if (isElement(svgOffsetParent) && !isStaticPositioned(svgOffsetParent))
-              return svgOffsetParent;
-            svgOffsetParent = getParentNode(svgOffsetParent);
-          }
-          return win;
-        }
-        let offsetParent = getTrueOffsetParent(element, polyfill);
-        for (; offsetParent && isTableElement(offsetParent) && isStaticPositioned(offsetParent);)
-          offsetParent = getTrueOffsetParent(offsetParent, polyfill);
-        return offsetParent &&
-          isLastTraversableNode(offsetParent) &&
-          isStaticPositioned(offsetParent) &&
-          !isContainingBlock(offsetParent)
-          ? win
-          : offsetParent || getContainingBlock(element) || win;
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(isStaticPositioned);
       }
     bindings: [getOffsetParent]
   - match: |
@@ -251,11 +219,5 @@ source_matches:
     bindings: [arrow$floatingUiDom]
   - match: "const limitShift$floatingUiDom = limitShift;"
     bindings: [limitShift$floatingUiDom]
-  - match: |
-      const computePosition$floatingUiDom = (reference, floating, options) => {
-        const cache = new Map(),
-          mergedOptions = { platform, ...options },
-          platformWithCache = { ...mergedOptions.platform, _c: cache };
-        return computePosition(reference, floating, { ...mergedOptions, platform: platformWithCache });
-      };
+  - match: "const computePosition$floatingUiDom = AST_CONTAINS_BINDING(platform);"
     bindings: [computePosition$floatingUiDom]

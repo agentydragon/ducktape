@@ -4,13 +4,10 @@ imports:
   - { module: vendor/motion-dom/dist/es/projection/geometry/delta-apply }
 source_matches:
   - match: |
-      function removePointDelta(point, translate, scale, originPoint, boxScale) {
-        return (
-          (point -= translate),
-          (point = scalePoint(point, 1 / scale, originPoint)),
-          boxScale !== void 0 && (point = scalePoint(point, 1 / boxScale, originPoint)),
-          point
-        );
+      function removeAxisDelta(axis, ANYTHING, ANYTHING, ANYTHING, boxScale, ANYTHING, ANYTHING) {
+        STMT_LIST;
+        let originPoint = mixNumber(ARGS);
+        (SEQ_EXPRS, (axis.min = removePointDelta(ARGS)), SEQ_EXPRS);
       }
     bindings: [removePointDelta]
   - match: |
@@ -20,16 +17,8 @@ source_matches:
       }
     bindings: [removeAxisDelta]
   - match: |
-      function removeAxisTransforms(axis, transforms, [key, scaleKey, originKey], origin, sourceAxis) {
-        removeAxisDelta(
-          axis,
-          transforms[key],
-          transforms[scaleKey],
-          transforms[originKey],
-          transforms.scale,
-          origin,
-          sourceAxis,
-        );
+      function removeAxisTransforms(axis, transforms, ANYTHING, origin, sourceAxis) {
+        removeAxisDelta(ARGS);
       }
     bindings: [removeAxisTransforms]
   - match: 'const xKeys = ["x", "scaleX", "originX"];'
@@ -38,19 +27,6 @@ source_matches:
     bindings: [yKeys]
   - match: |
       function removeBoxTransforms(box, transforms, originBox, sourceBox) {
-        (removeAxisTransforms(
-          box.x,
-          transforms,
-          xKeys,
-          originBox ? originBox.x : void 0,
-          sourceBox ? sourceBox.x : void 0,
-        ),
-          removeAxisTransforms(
-            box.y,
-            transforms,
-            yKeys,
-            originBox ? originBox.y : void 0,
-            sourceBox ? sourceBox.y : void 0,
-          ));
+        AST_CONTAINS_BINDING(removeAxisTransforms);
       }
     bindings: [removeBoxTransforms]

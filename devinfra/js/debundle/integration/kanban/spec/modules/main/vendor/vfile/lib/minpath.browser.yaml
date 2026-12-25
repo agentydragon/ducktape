@@ -28,14 +28,9 @@ source_matches:
       }
     bindings: [extname]
   - match: |
-      function join(...segments) {
-        let index = -1,
-          joined;
-        for (; ++index < segments.length;)
-          (assertPath(segments[index]),
-            segments[index] &&
-              (joined = joined === void 0 ? segments[index] : joined + "/" + segments[index]));
-        return joined === void 0 ? "." : normalize$minpathBrowser(joined);
+      function join(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(normalize$minpathBrowser);
       }
     bindings: [join]
   - match: |

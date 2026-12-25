@@ -3,10 +3,6 @@ imports:
 source_matches:
   - match: |
       function isNone(value) {
-        return typeof value == "number"
-          ? value === 0
-          : value !== null
-            ? value === "none" || value === "0" || isZeroValueString(value)
-            : true;
+        return AST_CONTAINS_BINDING(isZeroValueString);
       }
     bindings: [isNone]

@@ -25,18 +25,7 @@ source_matches:
     bindings: [extractRef]
   - match: |
       var generateStyle = function (id) {
-        return `
-        .block-interactivity-`
-          .concat(
-            id,
-            ` {pointer-events: none;}
-        .allow-interactivity-`,
-          )
-          .concat(
-            id,
-            ` {pointer-events: all;}
-      `,
-          );
+        return EXPR.concat(ARGS);
       };
     bindings: [generateStyle]
   - match: |
@@ -65,9 +54,7 @@ source_matches:
     bindings: [RemoveScrollSideCar, deltaCompare, idCounter, lockStack]
   - match: |
       function getOutermostShadowParent(node) {
-        for (var shadowParent = null; node !== null;)
-          (node instanceof ShadowRoot && ((shadowParent = node.host), (node = node.host)),
-            (node = node.parentNode));
-        return shadowParent;
+        for (var shadowParent = EXPR; EXPR;) (EXPR && ((shadowParent = node.host), SEQ_EXPRS), SEQ_EXPRS);
+        STMT_LIST;
       }
     bindings: [getOutermostShadowParent]

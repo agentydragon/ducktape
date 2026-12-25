@@ -4,14 +4,7 @@ imports:
 source_matches:
   - match: |
       function createMetricContainerEnvelopeItem(items) {
-        return [
-          {
-            type: "trace_metric",
-            item_count: items.length,
-            content_type: "application/vnd.sentry.items.trace-metric+json",
-          },
-          { items },
-        ];
+        return AST_CONTAINS_STRING("trace_metric");
       }
     bindings: [createMetricContainerEnvelopeItem]
   - match: |

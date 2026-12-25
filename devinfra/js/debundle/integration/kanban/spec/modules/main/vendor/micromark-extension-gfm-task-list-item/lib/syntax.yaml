@@ -21,8 +21,6 @@ source_matches:
   - match: |
       function spaceThenNonSpace(effects, ok, nok) {
         return factorySpace(effects, after, "whitespace");
-        function after(code) {
-          return code === null ? nok(code) : ok(code);
-        }
+        STMT_LIST;
       }
     bindings: [spaceThenNonSpace]

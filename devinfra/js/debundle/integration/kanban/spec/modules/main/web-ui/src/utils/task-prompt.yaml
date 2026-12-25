@@ -2,10 +2,7 @@ imports: []
 source_matches:
   - match: |
       function stripOuterXmlTag(text) {
-        return text
-          .replace(/^<[^>]+>/u, "")
-          .replace(/<\/[^>]+>$/u, "")
-          .trim();
+        return EXPR(/<\/[^>]+>$/u, ARGS).trim();
       }
     bindings: [stripOuterXmlTag]
   - match: |

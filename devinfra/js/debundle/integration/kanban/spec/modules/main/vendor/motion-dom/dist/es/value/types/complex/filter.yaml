@@ -13,12 +13,5 @@ source_matches:
     bindings: [applyDefaultFilter]
   - match: 'const functionRegex = /\b([a-z-]*)\(.*?\)/gu;'
     bindings: [functionRegex]
-  - match: |
-      const filter = {
-        ...complex,
-        getAnimatableNone: (e) => {
-          const functions = e.match(functionRegex);
-          return functions ? functions.map(applyDefaultFilter).join(" ") : e;
-        },
-      };
+  - match: "const filter = AST_CONTAINS_BINDING(functionRegex);"
     bindings: [filter]

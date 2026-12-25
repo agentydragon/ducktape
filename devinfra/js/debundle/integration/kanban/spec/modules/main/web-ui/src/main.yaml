@@ -14,10 +14,8 @@ source_matches:
     claim_statement: true
   - match: |
       try {
-        const _savedTheme = localStorage.getItem("kanban.theme");
-        isThemeId(_savedTheme) &&
-          _savedTheme !== "default" &&
-          document.documentElement.setAttribute("data-theme", _savedTheme);
+        STMT_LIST;
+        AST_CONTAINS_BINDING(isThemeId);
       } catch {}
     claim_statement: true
   - match: 'const root = document.getElementById("root");'

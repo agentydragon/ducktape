@@ -8,17 +8,5 @@ source_matches:
         return [parse(left), EXPR, EXPR];
       };
     bindings: [getOffset, parse]
-  - match: |
-      var getGapWidth = function (gapMode) {
-        if ((gapMode === void 0 && (gapMode = "margin"), typeof window > "u")) return zeroGap;
-        var offsets = getOffset(gapMode),
-          documentWidth = document.documentElement.clientWidth,
-          windowWidth = window.innerWidth;
-        return {
-          left: offsets[0],
-          top: offsets[1],
-          right: offsets[2],
-          gap: Math.max(0, windowWidth - documentWidth + offsets[2] - offsets[0]),
-        };
-      };
+  - match: "var getGapWidth = AST_CONTAINS_BINDING(zeroGap);"
     bindings: [getGapWidth]

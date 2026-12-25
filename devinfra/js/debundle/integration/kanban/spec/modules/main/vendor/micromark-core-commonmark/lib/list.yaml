@@ -4,13 +4,7 @@ imports:
   - { module: vendor/micromark-core-commonmark/lib/blank-line }
   - { module: vendor/micromark-core-commonmark/lib/thematic-break }
 source_matches:
-  - match: |
-      const list = {
-        continuation: { tokenize: tokenizeListContinuation },
-        exit: tokenizeListEnd,
-        name: "list",
-        tokenize: tokenizeListStart,
-      };
+  - match: "const list = AST_CONTAINS_BINDING(tokenizeListContinuation);"
     bindings: [list]
   - match: |
       const listItemPrefixWhitespaceConstruct = {

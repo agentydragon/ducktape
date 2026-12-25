@@ -51,14 +51,5 @@ source_matches:
         STMT_LIST;
       }
     bindings: [spring]
-  - match: |
-      spring.applyToOptions = (e) => {
-        const generatorOptions = createGeneratorEasing(e, 100, spring);
-        return (
-          (e.ease = generatorOptions.ease),
-          (e.duration = secondsToMilliseconds(generatorOptions.duration)),
-          (e.type = "keyframes"),
-          e
-        );
-      };
+  - match: "AST_CONTAINS_BINDING(createGeneratorEasing);"
     claim_statement: true

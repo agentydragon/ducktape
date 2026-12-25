@@ -30,11 +30,7 @@ source_matches:
   - match: |
       async function extractImagesFromDataTransfer(dataTransfer) {
         const files = collectImageFilesFromDataTransfer(dataTransfer),
-          images = [];
-        for (const file of files) {
-          const image = await fileToTaskImage(file);
-          image && images.push(image);
-        }
-        return images;
+          DECLARATORS = null;
+        STMT_LIST;
       }
     bindings: [extractImagesFromDataTransfer]

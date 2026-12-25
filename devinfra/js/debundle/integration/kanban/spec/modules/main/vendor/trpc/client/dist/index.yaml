@@ -57,32 +57,12 @@ source_matches:
       __toESM(require_asyncIterator());
       __toESM(require_objectSpread2());
     claim_statement: true
-  - match: 'var require_usingCtx = AST_CONTAINS_STRING("SuppressedError");'
-    bindings: [require_usingCtx]
   - match: |
-      var require_OverloadYield = __commonJS({
-        "../../node_modules/.pnpm/@oxc-project+runtime@0.72.2/node_modules/@oxc-project/runtime/src/helpers/OverloadYield.js"(
-          exports,
-          module,
-        ) {
-          STMT_LIST;
-          (SEQ_EXPRS, (module.exports.__esModule = EXPR), SEQ_EXPRS);
-        },
-      });
-    bindings: [require_OverloadYield]
-  - match: |
-      var require_awaitAsyncGenerator = __commonJS({
-        "../../node_modules/.pnpm/@oxc-project+runtime@0.72.2/node_modules/@oxc-project/runtime/src/helpers/awaitAsyncGenerator.js"(
-          exports,
-          module,
-        ) {
-          STMT_LIST;
-          (SEQ_EXPRS, (module.exports.__esModule = EXPR), SEQ_EXPRS);
-        },
-      });
-    bindings: [require_awaitAsyncGenerator]
-  - match: 'var require_wrapAsyncGenerator = AST_CONTAINS_STRING("return");'
-    bindings: [require_wrapAsyncGenerator]
+      var require_usingCtx = AST_CONTAINS_STRING("SuppressedError"),
+        require_OverloadYield = EXPR,
+        require_awaitAsyncGenerator = EXPR,
+        require_wrapAsyncGenerator = EXPR;
+    bindings: [require_usingCtx, require_OverloadYield, require_awaitAsyncGenerator, require_wrapAsyncGenerator]
   - match: "__toESM(require_usingCtx());"
     claim_statement: true
   - match: "__toESM(require_awaitAsyncGenerator());"

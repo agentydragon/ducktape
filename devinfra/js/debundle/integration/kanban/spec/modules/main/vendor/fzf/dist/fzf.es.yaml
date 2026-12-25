@@ -61,13 +61,7 @@ source_matches:
     bindings: [alloc32]
   - match: |
       function charClassOfAscii(rune) {
-        return rune >= SMALL_A_RUNE && rune <= SMALL_Z_RUNE
-          ? 1
-          : rune >= CAPITAL_A_RUNE && rune <= CAPITAL_Z_RUNE
-            ? 2
-            : rune >= NUMERAL_ZERO_RUNE && rune <= NUMERAL_NINE_RUNE
-              ? 4
-              : 0;
+        return AST_CONTAINS_BINDING(NUMERAL_ZERO_RUNE);
       }
     bindings: [charClassOfAscii]
   - match: |
@@ -83,13 +77,7 @@ source_matches:
     bindings: [charClassOf]
   - match: |
       function bonusFor(prevClass, currClass) {
-        return prevClass === 0 && currClass !== 0
-          ? BONUS_BOUNDARY
-          : (prevClass === 1 && currClass === 2) || (prevClass !== 4 && currClass === 4)
-            ? BONUS_CAMEL_123
-            : currClass === 0
-              ? BONUS_NON_WORD
-              : 0;
+        return EXPR ? BONUS_BOUNDARY : EXPR ? BONUS_CAMEL_123 : EXPR ? BONUS_NON_WORD : 0;
       }
     bindings: [bonusFor, BONUS_BOUNDARY, BONUS_NON_WORD, BONUS_CAMEL_123]
   - match: |
@@ -108,15 +96,13 @@ source_matches:
     bindings: [trySkip]
   - match: |
       function asciiFuzzyIndex(input, pattern, caseSensitive) {
-        if (!isAscii(input)) return 0;
-        if (!isAscii(pattern)) return -1;
-        let firstIdx = 0,
-          idx = 0;
-        for (let pidx = 0; pidx < pattern.length; pidx++) {
-          if (((idx = trySkip(input, caseSensitive, pattern[pidx], idx)), idx < 0)) return -1;
-          (pidx === 0 && idx > 0 && (firstIdx = idx - 1), idx++);
+        if (!isAscii(input)) STMT;
+        STMT_LIST;
+        for (let pidx = EXPR; EXPR; EXPR) {
+          if (AST_CONTAINS_BINDING(trySkip)) STMT;
+          STMT_LIST;
         }
-        return firstIdx;
+        STMT_LIST;
       }
     bindings: [asciiFuzzyIndex, isAscii]
   - match: |
@@ -132,43 +118,22 @@ source_matches:
     bindings: [fuzzyMatchV2, fuzzyMatchV1]
   - match: |
       function calculateScore(caseSensitive, normalize, text, pattern, sidx, eidx, withPos) {
-        let pidx = 0,
-          score = 0,
-          inGap = false,
-          consecutive = 0,
-          firstBonus = 0;
+        STMT_LIST;
         const pos = createPosSet(withPos);
-        let prevCharClass = 0;
-        sidx > 0 && (prevCharClass = charClassOf(text[sidx - 1]));
-        for (let idx = sidx; idx < eidx; idx++) {
-          let rune = text[idx];
-          const charClass = charClassOf(rune);
-          if (
-            (caseSensitive ||
-              (rune >= CAPITAL_A_RUNE && rune <= CAPITAL_Z_RUNE
-                ? (rune += 32)
-                : rune > MAX_ASCII && (rune = String.fromCodePoint(rune).toLowerCase().codePointAt(0))),
-            normalize && (rune = normalizeRune(rune)),
-            rune === pattern[pidx])
-          ) {
-            (withPos && pos !== null && pos.add(idx), (score += SCORE_MATCH));
-            let bonus = bonusFor(prevCharClass, charClass);
-            (consecutive === 0
-              ? (firstBonus = bonus)
-              : (bonus === BONUS_BOUNDARY && (firstBonus = bonus),
-                (bonus = maxInt16(maxInt16(bonus, firstBonus), BONUS_CONSECUTIVE))),
-              pidx === 0 ? (score += bonus * BONUS_FIRST_CHAR_MULTIPLIER) : (score += bonus),
-              (inGap = false),
-              consecutive++,
-              pidx++);
-          } else
-            (inGap ? (score += SCORE_GAP_EXTENTION) : (score += SCORE_GAP_START),
-              (inGap = true),
-              (consecutive = 0),
-              (firstBonus = 0));
-          prevCharClass = charClass;
+        STMT_LIST;
+        AST_CONTAINS_BINDING(charClassOf);
+        for (let idx = sidx; EXPR; EXPR) {
+          STMT_LIST;
+          if (EXPR) {
+            (SEQ_EXPRS, (score += SCORE_MATCH));
+            STMT_LIST;
+            (EXPR ? EXPR : (SEQ_EXPRS, (bonus = maxInt16(ARGS, BONUS_CONSECUTIVE))),
+              EXPR ? (score += bonus * BONUS_FIRST_CHAR_MULTIPLIER) : EXPR,
+              SEQ_EXPRS);
+          } else (inGap ? (score += SCORE_GAP_EXTENTION) : (score += SCORE_GAP_START), SEQ_EXPRS);
+          STMT_LIST;
         }
-        return [score, pos];
+        STMT_LIST;
       }
     bindings:
       [
@@ -221,17 +186,7 @@ source_matches:
         STMT_LIST;
       }
     bindings: [basicMatch]
-  - match: |
-      const defaultOpts = {
-        limit: 1 / 0,
-        selector: (e) => e,
-        casing: "smart-case",
-        normalize: true,
-        fuzzy: "v2",
-        tiebreakers: [],
-        sort: true,
-        forward: true,
-      };
+  - match: 'const defaultOpts = { ANYTHING, casing: "smart-case", ANYTHING };'
     bindings: [defaultOpts]
   - match: |
       class BaseFinder {
@@ -253,14 +208,7 @@ source_matches:
         }
       }
     bindings: [SyncFinder]
-  - match: |
-      const createResultItemWithEmptyPos = (e) => ({
-        item: e,
-        start: -1,
-        end: -1,
-        score: 0,
-        positions: new Set(),
-      });
+  - match: "const createResultItemWithEmptyPos = (e) => ({ ANYTHING, score: EXPR, ANYTHING });"
     bindings: [createResultItemWithEmptyPos]
   - match: |
       function postProcessResultItems(result, opts) {
@@ -270,9 +218,8 @@ source_matches:
     bindings: [postProcessResultItems]
   - match: |
       class Fzf {
-        constructor(list, ...optionsTuple) {
-          ((this.finder = new SyncFinder(list, ...optionsTuple)),
-            (this.find = this.finder.find.bind(this.finder)));
+        constructor(list, ANYTHING) {
+          AST_CONTAINS_BINDING(SyncFinder);
         }
       }
     bindings: [Fzf]

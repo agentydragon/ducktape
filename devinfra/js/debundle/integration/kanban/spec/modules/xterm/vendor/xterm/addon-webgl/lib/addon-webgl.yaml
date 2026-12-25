@@ -14,23 +14,11 @@ source_matches:
       var fi = "Canceled";
     bindings: [fi]
   - match: |
-      function Pe(i) {
-        Dr$1(i) || Rr$1.onUnexpectedError(i);
-      }
-      var fi = "Canceled";
       function Dr$1(i) {
-        return i instanceof Ye$1 ? true : i instanceof Error && i.name === fi && i.message === fi;
+        return AST_CONTAINS_BINDING(Ye$1);
       }
     bindings: [Dr$1]
-  - match: |
-      function Dr$1(i) {
-        return i instanceof Ye$1 ? true : i instanceof Error && i.name === fi && i.message === fi;
-      }
-      var Ye$1 = class class_ extends Error {
-        constructor() {
-          (super(fi), (this.name = this.message));
-        }
-      };
+  - match: "var Ye$1 = AST_CONTAINS_BINDING(fi);"
     bindings: [Ye$1]
   - match: |
       var Ye$1 = class class_ extends Error {
@@ -114,11 +102,7 @@ source_matches:
       STMT_LIST;
       var xt$1 = AST_CONTAINS_BINDING(un$1);
     bindings: [pi]
-  - match: |
-      var DECLARATORS = null,
-        Rr$1 = new pi();
-      STMT_LIST;
-      var xt$1 = AST_CONTAINS_BINDING(un$1);
+  - match: "var Rr$1 = new pi();"
     bindings: [Rr$1]
   - match: "xt$1.DISABLE_DISPOSED_WARNING = false;"
     claim_statement: true
@@ -279,12 +263,8 @@ source_matches:
       }
     bindings: [F$1]
   - match: |
-      function F$1(i) {
-        if (!i) throw new Error("value must not be falsy");
-        return i;
-      }
       function Rt$1(i) {
-        return 57508 <= i && i <= 57558;
+        return EXPR;
       }
       function fn$1(i) {
         return 57520 <= i && i <= 57527;
@@ -344,26 +324,7 @@ source_matches:
   - match: 'var Hr = { "▀": [{ x: EXPR, ANYTHING, w: EXPR, h: EXPR }], ANYTHING };'
     bindings: [Hr]
   - match: |
-      var Wr$1 = {
-        "░": [
-          [1, 0, 0, 0],
-          [0, 0, 0, 0],
-          [0, 0, 1, 0],
-          [0, 0, 0, 0],
-        ],
-        "▒": [
-          [1, 0],
-          [0, 0],
-          [0, 1],
-          [0, 0],
-        ],
-        "▓": [
-          [0, 1],
-          [1, 1],
-          [1, 0],
-          [1, 1],
-        ],
-      };
+      var Wr$1 = { "░": EXPR, ANYTHING };
     bindings: [Wr$1]
   - match: 'var Gr$1 = AST_CONTAINS_STRING("M0,.5 L1,.5");'
     bindings: [Gr$1]
@@ -375,14 +336,8 @@ source_matches:
     claim_statement: true
   - match: |
       function yn$1(i, e, t, n, s, o, r, a) {
-        let l = Hr[e];
-        if (l) return ($r$1(i, l, t, n, s, o), true);
-        let u = Wr$1[e];
-        if (u) return (Kr$1(i, u, t, n, s, o), true);
-        let c = Gr$1[e];
-        if (c) return (Vr$1(i, c, t, n, s, o, a), true);
-        let d = et[e];
-        return d ? (Cr(i, d, t, n, s, o, r, a), true) : false;
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(Cr);
       }
     bindings: [yn$1]
   - match: |
@@ -500,21 +455,13 @@ source_matches:
     bindings: [ee$1]
   - match: "AST_CONTAINS_BINDING(It$1);"
     claim_statement: true
-  - match: |
-      var DECLARATORS = null,
-        kt$1 = AST_CONTAINS_BINDING(zr$1);
-      STMT_LIST;
-      var We$1 = AST_CONTAINS_BINDING(kt$1);
+  - match: "var We$1 = AST_CONTAINS_BINDING(kt$1);"
     bindings: [We$1]
   - match: |
       var We$1 = AST_CONTAINS_BINDING(kt$1);
       ((We$1.all = new Set()), (We$1._idPool = 0));
     claim_statement: true
-  - match: |
-      var We$1 = AST_CONTAINS_BINDING(kt$1);
-      STMT_LIST;
-      var Ei$1 = We$1,
-        DECLARATORS = null;
+  - match: "var Ei$1 = We$1;"
     bindings: [Ei$1]
   - match: |
       var Ei$1 = We$1,
@@ -651,36 +598,7 @@ source_matches:
         Xr$1 = 0,
         DECLARATORS_2 = null;
     bindings: [Xr$1]
-  - match: |
-      var DECLARATORS = null,
-        nt$1 = class i {
-          constructor(e) {
-            this.value = e;
-          }
-          static create() {
-            let e = new Error();
-            return new i(e.stack ?? "");
-          }
-          print() {
-            console.warn(
-              this.value
-                .split(
-                  `
-      `,
-                )
-                .slice(2).join(`
-      `),
-            );
-          }
-        },
-        DECLARATORS_2 = null,
-        Ge = class {
-          constructor(e) {
-            this.value = e;
-            this.id = Xr$1++;
-          }
-        },
-        DECLARATORS_3 = null;
+  - match: "var Ge = AST_CONTAINS_BINDING(Xr$1);"
     bindings: [Ge]
   - match: |
       var DECLARATORS = null,
@@ -871,10 +789,9 @@ source_matches:
     bindings: [Pn$1]
   - match: |
       function Bn(i, e) {
-        let t = Math.min(i.length * 2, e),
-          n = new Float32Array(t);
-        for (let s = 0; s < i.length; s++) n[s] = i[s];
-        return n;
+        let t = Math.min(ARGS),
+          DECLARATORS = null;
+        STMT_LIST;
       }
     bindings: [Bn]
   - match: |
@@ -885,50 +802,15 @@ source_matches:
       };
     bindings: [Wt$1]
   - match: |
-      var is = `#version 300 es
-      layout (location = 0) in vec2 a_unitquad;
-      layout (location = 1) in vec2 a_cellpos;
-      layout (location = 2) in vec2 a_offset;
-      layout (location = 3) in vec2 a_size;
-      layout (location = 4) in float a_texpage;
-      layout (location = 5) in vec2 a_texcoord;
-      layout (location = 6) in vec2 a_texsize;
-
-      uniform mat4 u_projection;
-      uniform vec2 u_resolution;
-
-      out vec2 v_texcoord;
-      flat out int v_texpage;
-
-      void main() {
-        vec2 zeroToOne = (a_offset / u_resolution) + a_cellpos + (a_unitquad * a_size);
-        gl_Position = u_projection * vec4(zeroToOne, 0.0, 1.0);
-        v_texpage = int(a_texpage);
-        v_texcoord = a_texcoord + a_unitquad * a_texsize;
-      }`;
-    bindings: [is]
-  - match: |
-      function ns(i) {
-        let e = "";
-        for (let t = 1; t < i; t++)
-          e += ` else if (v_texpage == ${t}) { outColor = texture(u_texture[${t}], v_texcoord); }`;
-        return `#version 300 es
-      precision lowp float;
-
-      in vec2 v_texcoord;
-      flat in int v_texpage;
-
-      uniform sampler2D u_texture[${i}];
-
-      out vec4 outColor;
-
-      void main() {
-        if (v_texpage == 0) {
-          outColor = texture(u_texture[0], v_texcoord);
-        } ${e}
-      }`;
-      }
-    bindings: [ns]
+      var Kt$1 = class class_ extends B$1 {
+        constructor(t, n, s, o) {
+          STMT_LIST;
+          (SEQ_EXPRS, (this._program = F$1($t$1(r, is, ns(ARGS)))), SEQ_EXPRS);
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [is, ns]
   - match: |
       var Kt$1 = class class_ extends B$1 {
         constructor(t, n, s, o) {
@@ -985,33 +867,24 @@ source_matches:
       };
     bindings: [Vt$1, Ce$1]
   - match: |
-      var ss$1 = `#version 300 es
-      layout (location = 0) in vec2 a_position;
-      layout (location = 1) in vec2 a_size;
-      layout (location = 2) in vec4 a_color;
-      layout (location = 3) in vec2 a_unitquad;
-
-      uniform mat4 u_projection;
-
-      out vec4 v_color;
-
-      void main() {
-        vec2 zeroToOne = a_position + (a_unitquad * a_size);
-        gl_Position = u_projection * vec4(zeroToOne, 0.0, 1.0);
-        v_color = a_color;
-      }`;
+      var qt = class extends B$1 {
+        constructor(t, n, s, o) {
+          STMT_LIST;
+          ((this._program = F$1($t$1(r, ss$1, os$1))), SEQ_EXPRS);
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
     bindings: [ss$1]
   - match: |
-      var os$1 = `#version 300 es
-      precision lowp float;
-
-      in vec4 v_color;
-
-      out vec4 outColor;
-
-      void main() {
-        outColor = v_color;
-      }`;
+      var qt = class extends B$1 {
+        constructor(t, n, s, o) {
+          STMT_LIST;
+          ((this._program = F$1($t$1(r, ss$1, os$1))), SEQ_EXPRS);
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
     bindings: [os$1]
   - match: "var as$1 = 20 * Ee$1;"
     bindings: [as$1, Ee$1]
@@ -1105,15 +978,9 @@ source_matches:
       Zt$1.INSTANCE = new Zt$1();
       var Qt$1 = Zt$1;
     bindings: [Qt$1]
-  - match: |
-      var Qt$1 = Zt$1;
-      STMT_LIST;
-      Qt$1.INSTANCE.onDidChangeZoomLevel;
+  - match: "Qt$1.INSTANCE.onDidChangeZoomLevel;"
     claim_statement: true
-  - match: |
-      var Qt$1 = Zt$1;
-      STMT_LIST;
-      Qt$1.INSTANCE.onDidChangeFullscreen;
+  - match: "Qt$1.INSTANCE.onDidChangeFullscreen;"
     claim_statement: true
   - match: 'je.indexOf("Firefox") >= 0;'
     claim_statement: true
@@ -1446,30 +1313,11 @@ source_matches:
     bindings: [ui$1, It$1, _n$1, ze, qe$1, Ct$1, Un$1, mr$1]
   - match: |
       var Ci$1 = class class_ extends he$1 {
-        constructor(t, n, s) {
-          super();
-          this.content = 0;
-          this.combinedData = "";
-          ((this.fg = t.fg), (this.bg = t.bg), (this.combinedData = n), (this._width = s));
-        }
-        isCombined() {
-          return 2097152;
-        }
-        getWidth() {
-          return this._width;
-        }
-        getChars() {
-          return this.combinedData;
-        }
-        getCode() {
-          return 2097151;
-        }
+        ANYTHING;
         setFromCharData(t) {
           throw new Error("not implemented");
         }
-        getAsCharData() {
-          return [this.fg, this.getChars(), this.getWidth(), this.getCode()];
-        }
+        ANYTHING;
       };
     bindings: [Ci$1, he$1]
   - match: |
@@ -1542,13 +1390,8 @@ source_matches:
         DECLARATORS_2 = null;
     bindings: [br$1]
   - match: |
-      var _r$1 = "di$target",
-        DECLARATORS = null;
-      STMT_LIST;
       function Us$1(i, e, t) {
-        e[_r$1] === e
-          ? e[br$1].push({ id: i, index: t })
-          : ((e[br$1] = [{ id: i, index: t }]), (e[_r$1] = e));
+        AST_CONTAINS_BINDING(_r$1);
       }
     bindings: [Us$1]
   - match: 'pe$1("BufferService");'

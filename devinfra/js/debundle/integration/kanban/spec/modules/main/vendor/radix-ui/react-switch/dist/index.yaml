@@ -38,42 +38,13 @@ source_matches:
   - match: 'var BUBBLE_INPUT_NAME$reactSwitch = "SwitchBubbleInput";'
     bindings: [BUBBLE_INPUT_NAME$reactSwitch]
   - match: |
-      var SwitchBubbleInput = reactExports.forwardRef(
-        ({ __scopeSwitch, control, checked, bubbles = true, ...props }, forwardedRef) => {
-          const ref = reactExports.useRef(null),
-            composedRefs = useComposedRefs(ref, forwardedRef),
-            prevChecked = usePrevious$reactUsePrevious(checked),
-            controlSize = useSize(control);
-          return (
-            reactExports.useEffect(() => {
-              const input = ref.current;
-              if (!input) return;
-              const inputProto = window.HTMLInputElement.prototype,
-                setChecked = Object.getOwnPropertyDescriptor(inputProto, "checked").set;
-              if (prevChecked !== checked && setChecked) {
-                const event = new Event("click", { bubbles });
-                (setChecked.call(input, checked), input.dispatchEvent(event));
-              }
-            }, [prevChecked, checked, bubbles]),
-            jsxRuntimeExports.jsx("input", {
-              type: "checkbox",
-              "aria-hidden": true,
-              defaultChecked: checked,
-              ...props,
-              tabIndex: -1,
-              ref: composedRefs,
-              style: {
-                ...props.style,
-                ...controlSize,
-                position: "absolute",
-                pointerEvents: "none",
-                opacity: 0,
-                margin: 0,
-              },
-            })
-          );
-        },
-      );
+      var Switch = reactExports.forwardRef((props, forwardedRef) => {
+        STMT_LIST;
+        return jsxRuntimeExports.jsxs(SwitchProvider, {
+          ANYTHING,
+          children: [EXPR, isFormControl && jsxRuntimeExports.jsx(SwitchBubbleInput, ARGS)],
+        });
+      });
     bindings: [SwitchBubbleInput]
   - match: |
       var DECLARATORS = null,

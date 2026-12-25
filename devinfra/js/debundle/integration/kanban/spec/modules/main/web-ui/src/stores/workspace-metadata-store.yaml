@@ -1,14 +1,7 @@
 imports:
   - { module: vendor/react/index.es-import }
 source_matches:
-  - match: |
-      const workspaceMetadataState = {
-        homeGitSummary: null,
-        homeGitStateVersion: 0,
-        taskWorkspaceInfoByTaskId: {},
-        taskWorkspaceSnapshotByTaskId: {},
-        taskWorkspaceStateVersionByTaskId: {},
-      };
+  - match: "const workspaceMetadataState = { homeGitSummary: EXPR, ANYTHING };"
     bindings: [workspaceMetadataState]
   - match: |
       function emitTaskMetadata(taskId) {
@@ -57,9 +50,7 @@ source_matches:
     bindings: [setHomeGitMetadata]
   - match: |
       function setHomeGitSummary(summary) {
-        const nextStateVersion = areGitSummariesEqual(workspaceMetadataState.homeGitSummary, summary)
-          ? workspaceMetadataState.homeGitStateVersion
-          : Date.now();
+        STMT_LIST;
         return setHomeGitMetadata(summary, nextStateVersion);
       }
     bindings: [setHomeGitSummary]
@@ -86,10 +77,8 @@ source_matches:
     bindings: [clearTaskWorkspaceInfo]
   - match: |
       function getTaskWorkspaceSnapshot(taskId) {
-        const normalizedTaskId = taskId == null ? void 0 : taskId.trim();
-        return normalizedTaskId
-          ? (workspaceMetadataState.taskWorkspaceSnapshotByTaskId[normalizedTaskId] ?? null)
-          : null;
+        const normalizedTaskId = EXPR ? EXPR : taskId.trim();
+        return AST_CONTAINS_BINDING(workspaceMetadataState);
       }
     bindings: [getTaskWorkspaceSnapshot]
   - match: |
@@ -110,60 +99,33 @@ source_matches:
     bindings: [replaceWorkspaceMetadata]
   - match: |
       function subscribeToAnyTaskMetadata(listener) {
-        return (
-          anyTaskMetadataListeners.add(listener),
-          () => {
-            anyTaskMetadataListeners.delete(listener);
-          }
-        );
+        return AST_CONTAINS_BINDING(anyTaskMetadataListeners);
       }
     bindings: [subscribeToAnyTaskMetadata]
   - match: |
       function useHomeGitSummaryValue() {
         return reactExports.useSyncExternalStore(
-          (e) => (
-            homeGitSummaryListeners.add(e),
-            () => {
-              homeGitSummaryListeners.delete(e);
-            }
-          ),
+          (e) => (homeGitSummaryListeners.add(e), SEQ_EXPRS),
           () => workspaceMetadataState.homeGitSummary,
-          () => null,
+          ARGS,
         );
       }
     bindings: [useHomeGitSummaryValue, homeGitSummaryListeners]
   - match: |
       function useHomeGitStateVersionValue() {
-        return reactExports.useSyncExternalStore(
-          (e) => (
-            homeGitSummaryListeners.add(e),
-            () => {
-              homeGitSummaryListeners.delete(e);
-            }
-          ),
-          () => workspaceMetadataState.homeGitStateVersion,
-          () => 0,
-        );
+        return reactExports.useSyncExternalStore(EXPR, () => workspaceMetadataState.homeGitStateVersion, EXPR);
       }
     bindings: [useHomeGitStateVersionValue]
   - match: |
       function useTaskWorkspaceInfoValue(taskId, baseRef) {
-        const normalizedTaskId = (taskId == null ? void 0 : taskId.trim()) ?? "";
-        return reactExports.useSyncExternalStore(
-          (r) => (normalizedTaskId ? subscribeToTaskId(normalizedTaskId, r) : () => {}),
-          () => getTaskWorkspaceInfo(normalizedTaskId, baseRef),
-          () => null,
-        );
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(subscribeToTaskId);
       }
     bindings: [useTaskWorkspaceInfoValue]
   - match: |
       function useTaskWorkspaceSnapshotValue(taskId) {
-        const normalizedTaskId = (taskId == null ? void 0 : taskId.trim()) ?? "";
-        return reactExports.useSyncExternalStore(
-          (n) => (normalizedTaskId ? subscribeToTaskId(normalizedTaskId, n) : () => {}),
-          () => getTaskWorkspaceSnapshot(normalizedTaskId),
-          () => null,
-        );
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(getTaskWorkspaceSnapshot);
       }
     bindings: [useTaskWorkspaceSnapshotValue]
   - match: |

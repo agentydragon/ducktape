@@ -57,31 +57,17 @@ source_matches:
     bindings: [mdxEsm]
   - match: |
       function mdxJsxElement(state, node, key) {
-        const parentSchema = state.schema;
-        let schema = parentSchema;
-        (node.name === "svg" &&
-          parentSchema.space === "html" &&
-          ((schema = svg$propertyInformation), (state.schema = schema)),
-          state.ancestors.push(node));
-        const type = node.name === null ? state.Fragment : findComponentFromName(state, node.name, true),
+        STMT_LIST;
+        const DECLARATORS = null,
           props = createJsxElementProps(state, node),
-          children = createChildren(state, node);
-        return (
-          addNode(state, props, type, node),
-          addChildren(props, children),
-          state.ancestors.pop(),
-          (state.schema = parentSchema),
-          state.create(node, type, props, key)
-        );
+          DECLARATORS_2 = null;
+        STMT_LIST;
       }
     bindings: [mdxJsxElement]
   - match: |
       function root$hastUtilToJsxRuntime(state, node, key) {
-        const props = {};
-        return (
-          addChildren(props, createChildren(state, node)),
-          state.create(node, state.Fragment, props, key)
-        );
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(createChildren);
       }
     bindings: [root$hastUtilToJsxRuntime]
   - match: |
@@ -170,11 +156,10 @@ source_matches:
     bindings: [crashEstree]
   - match: |
       function transformStylesToCssCasing(domCasing) {
-        const cssCasing = {};
-        let from;
+        STMT_LIST;
         for (from in domCasing)
-          own.call(domCasing, from) && (cssCasing[transformStyleToCssCasing(from)] = domCasing[from]);
-        return cssCasing;
+          own.call(domCasing, from) && (cssCasing[transformStyleToCssCasing(from)] = EXPR);
+        STMT_LIST;
       }
     bindings: [transformStylesToCssCasing, own]
   - match: |

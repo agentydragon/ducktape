@@ -4,10 +4,10 @@ imports:
 source_matches:
   - match: |
       function fillOffset(offset, remaining) {
-        const min = offset[offset.length - 1];
+        STMT_LIST;
         for (let i = 1; i <= remaining; i++) {
-          const offsetProgress = progress(0, remaining, i);
-          offset.push(mixNumber(min, 1, offsetProgress));
+          const offsetProgress = progress(ARGS);
+          STMT_LIST;
         }
       }
     bindings: [fillOffset]

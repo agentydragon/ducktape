@@ -115,48 +115,22 @@ source_matches:
     bindings: [CONTENT_NAME$reactMenu]
   - match: "var [MenuContentProvider, useMenuContentContext] = createMenuContext(CONTENT_NAME$reactMenu);"
     bindings: [MenuContentProvider, useMenuContentContext]
+  - match: "var MenuContent = AST_CONTAINS_BINDING(MenuRootContentModal);"
+    bindings: [MenuContent]
   - match: |
       var MenuContent = reactExports.forwardRef((props, forwardedRef) => {
-        const portalContext = usePortalContext$reactMenu(CONTENT_NAME$reactMenu, props.__scopeMenu),
-          { forceMount = portalContext.forceMount, ...contentProps } = props,
-          context = useMenuContext(CONTENT_NAME$reactMenu, props.__scopeMenu),
-          rootContext = useMenuRootContext(CONTENT_NAME$reactMenu, props.__scopeMenu);
-        return jsxRuntimeExports.jsx(Collection$reactMenu.Provider, {
-          scope: props.__scopeMenu,
+        const portalContext = usePortalContext$reactMenu(ARGS),
+          DECLARATORS = null;
+        return jsxRuntimeExports.jsx(ARGS, {
+          ANYTHING,
           children: jsxRuntimeExports.jsx(Presence, {
-            present: forceMount || context.open,
-            children: jsxRuntimeExports.jsx(Collection$reactMenu.Slot, {
-              scope: props.__scopeMenu,
-              children: rootContext.modal
-                ? jsxRuntimeExports.jsx(MenuRootContentModal, { ...contentProps, ref: forwardedRef })
-                : jsxRuntimeExports.jsx(MenuRootContentNonModal, { ...contentProps, ref: forwardedRef }),
+            ANYTHING,
+            children: jsxRuntimeExports.jsx(ARGS, {
+              ANYTHING,
+              children: EXPR ? jsxRuntimeExports.jsx(MenuRootContentModal, ARGS) : EXPR,
             }),
           }),
         });
-      });
-    bindings: [MenuContent]
-  - match: |
-      var MenuRootContentModal = reactExports.forwardRef((props, forwardedRef) => {
-        const context = useMenuContext(CONTENT_NAME$reactMenu, props.__scopeMenu),
-          ref = reactExports.useRef(null),
-          composedRefs = useComposedRefs(forwardedRef, ref);
-        return (
-          reactExports.useEffect(() => {
-            const content = ref.current;
-            if (content) return hideOthers(content);
-          }, []),
-          jsxRuntimeExports.jsx(MenuContentImpl, {
-            ...props,
-            ref: composedRefs,
-            trapFocus: context.open,
-            disableOutsidePointerEvents: context.open,
-            disableOutsideScroll: true,
-            onFocusOutside: composeEventHandlers(props.onFocusOutside, (i) => i.preventDefault(), {
-              checkForDefaultPrevented: false,
-            }),
-            onDismiss: () => context.onOpenChange(false),
-          })
-        );
       });
     bindings: [MenuRootContentModal]
   - match: |
@@ -301,16 +275,7 @@ source_matches:
     claim_statement: true
   - match: 'var SEPARATOR_NAME = "MenuSeparator";'
     bindings: [SEPARATOR_NAME]
-  - match: |
-      var MenuSeparator = reactExports.forwardRef((props, forwardedRef) => {
-        const { __scopeMenu, ...separatorProps } = props;
-        return jsxRuntimeExports.jsx(Primitive.div, {
-          role: "separator",
-          "aria-orientation": "horizontal",
-          ...separatorProps,
-          ref: forwardedRef,
-        });
-      });
+  - match: 'var MenuSeparator = AST_CONTAINS_STRING("separator");'
     bindings: [MenuSeparator]
   - match: |
       var DECLARATORS = null,
@@ -329,13 +294,8 @@ source_matches:
     bindings: [ARROW_NAME$reactMenu]
   - match: |
       var MenuArrow = reactExports.forwardRef((props, forwardedRef) => {
-        const { __scopeMenu, ...arrowProps } = props,
-          popperScope = usePopperScope$reactMenu(__scopeMenu);
-        return jsxRuntimeExports.jsx(Arrow$reactPopper, {
-          ...popperScope,
-          ...arrowProps,
-          ref: forwardedRef,
-        });
+        const DECLARATORS = null, popperScope = usePopperScope$reactMenu(ARGS);
+        return jsxRuntimeExports.jsx(Arrow$reactPopper, EXPR);
       });
     bindings: [MenuArrow]
   - match: |
@@ -390,26 +350,16 @@ source_matches:
   - match: |
       function focusFirst$reactMenu(candidates) {
         const PREVIOUSLY_FOCUSED_ELEMENT = document.activeElement;
-        for (const candidate of candidates)
-          if (
-            candidate === PREVIOUSLY_FOCUSED_ELEMENT ||
-            (candidate.focus(), document.activeElement !== PREVIOUSLY_FOCUSED_ELEMENT)
-          )
-            return;
+        STMT_LIST;
       }
     bindings: [focusFirst$reactMenu]
   - match: |
       function getNextMatch(values, search, currentMatch) {
-        const normalizedSearch =
-            search.length > 1 && Array.from(search).every((u) => u === search[0]) ? search[0] : search,
-          currentMatchIndex = currentMatch ? values.indexOf(currentMatch) : -1;
-        let wrappedValues = wrapArray$reactMenu(values, Math.max(currentMatchIndex, 0));
-        normalizedSearch.length === 1 &&
-          (wrappedValues = wrappedValues.filter((u) => u !== currentMatch));
-        const nextMatch = wrappedValues.find((u) =>
-          u.toLowerCase().startsWith(normalizedSearch.toLowerCase()),
-        );
-        return nextMatch !== currentMatch ? nextMatch : void 0;
+        const DECLARATORS = null;
+        let wrappedValues = wrapArray$reactMenu(ARGS);
+        STMT_LIST;
+        const nextMatch = wrappedValues.find((u) => u.toLowerCase().startsWith(ARGS));
+        STMT_LIST;
       }
     bindings: [getNextMatch, wrapArray$reactMenu]
   - match: |

@@ -5,11 +5,10 @@ source_matches:
     bindings: [featureProps]
   - match: |
       function requireDefinitions() {
-        if (isInitialized) return;
-        const initialFeatureDefinitions = {};
-        for (const key in featureProps)
-          initialFeatureDefinitions[key] = { isEnabled: (n) => featureProps[key].some((r) => !!n[r]) };
-        (setFeatureDefinitions(initialFeatureDefinitions), (isInitialized = true));
+        if (isInitialized) STMT;
+        STMT_LIST;
+        for (const key in featureProps) STMT;
+        STMT_LIST;
       }
     bindings: [requireDefinitions, isInitialized]
   - match: |

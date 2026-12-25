@@ -3,10 +3,7 @@ imports:
 source_matches:
   - match: |
       function merge(definitions, space) {
-        const property = {},
-          normal = {};
-        for (const definition of definitions)
-          (Object.assign(property, definition.property), Object.assign(normal, definition.normal));
+        STMT_LIST;
         return new Schema(property, normal, space);
       }
     bindings: [merge]

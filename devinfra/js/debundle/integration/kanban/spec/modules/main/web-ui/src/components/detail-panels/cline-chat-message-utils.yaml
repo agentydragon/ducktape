@@ -27,12 +27,7 @@ source_matches:
     bindings: [isToolOperationResult]
   - match: |
       function toToolOutputResult(item) {
-        return {
-          query: String(item.query ?? ""),
-          content: stripAnsi(item.result),
-          error: typeof item.error == "string" ? stripAnsi(item.error) : null,
-          success: item.success,
-        };
+        return AST_CONTAINS_BINDING(stripAnsi);
       }
     bindings: [toToolOutputResult]
   - match: |
@@ -49,13 +44,8 @@ source_matches:
     bindings: [parseToolOutput]
   - match: |
       function normalizeSectionValue(lines) {
-        const value = lines
-          .join(
-            `
-      `,
-          )
-          .trim();
-        return value.length > 0 ? value : null;
+        const value = lines.join(ARGS).trim();
+        STMT_LIST;
       }
     bindings: [normalizeSectionValue]
   - match: |

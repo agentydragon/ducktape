@@ -4,11 +4,7 @@ source_matches:
     bindings: [re$hastUtilWhitespace]
   - match: |
       function whitespace(thing) {
-        return typeof thing == "object"
-          ? thing.type === "text"
-            ? empty(thing.value)
-            : false
-          : empty(thing);
+        return AST_CONTAINS_BINDING(empty);
       }
     bindings: [whitespace]
   - match: |

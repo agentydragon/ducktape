@@ -4,13 +4,7 @@ imports:
   - { module: vendor/posthog/react/dist/esm/index }
 source_matches:
   - match: |
-      function TelemetryProvider({ children }) {
-        return !isTelemetryEnabled() || !posthogApiKey
-          ? jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children })
-          : jsxRuntimeExports.jsx(PostHogProvider, {
-              apiKey: posthogApiKey,
-              options: posthogOptions,
-              children,
-            });
+      function TelemetryProvider(ANYTHING) {
+        return AST_CONTAINS_BINDING(PostHogProvider);
       }
     bindings: [TelemetryProvider]

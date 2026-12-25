@@ -21,15 +21,10 @@ source_matches:
     bindings: [useTaskAgentModelPicker]
   - match: |
       function cloneTaskClineSettings$taskAgentModelPicker(settings) {
-        var _a2, _b;
+        var DECLARATORS = null;
         if (settings === void 0) return;
-        const providerId = (_a2 = settings.providerId) == null ? void 0 : _a2.trim(),
-          modelId = (_b = settings.modelId) == null ? void 0 : _b.trim();
-        return {
-          ...(providerId ? { providerId } : {}),
-          ...(modelId ? { modelId } : {}),
-          ...(settings.reasoningEffort ? { reasoningEffort: settings.reasoningEffort } : {}),
-        };
+        const providerId = EXPR, modelId = EXPR;
+        STMT_LIST;
       }
     bindings: [cloneTaskClineSettings$taskAgentModelPicker]
   - match: |

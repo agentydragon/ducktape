@@ -41,13 +41,7 @@ source_matches:
     bindings: [normalizeTaskImages]
   - match: |
       function normalizeTaskClineReasoningEffort(rawReasoningEffort) {
-        if (
-          rawReasoningEffort === "low" ||
-          rawReasoningEffort === "medium" ||
-          rawReasoningEffort === "high" ||
-          rawReasoningEffort === "xhigh"
-        )
-          return rawReasoningEffort;
+        if (AST_CONTAINS_STRING("medium")) STMT;
       }
     bindings: [normalizeTaskClineReasoningEffort]
   - match: |

@@ -5,14 +5,8 @@ imports:
 source_matches:
   - match: |
       function useCreateMotionContext(props) {
-        const { initial, animate } = getCurrentTreeVariants(
-          props,
-          reactExports.useContext(MotionContext),
-        );
-        return reactExports.useMemo(
-          () => ({ initial, animate }),
-          [variantLabelsAsDependency(initial), variantLabelsAsDependency(animate)],
-        );
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(variantLabelsAsDependency);
       }
     bindings: [useCreateMotionContext]
   - match: |

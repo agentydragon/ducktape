@@ -5,9 +5,8 @@ source_matches:
   - match: |
       function requireReact() {
         return (
-          hasRequiredReact ||
-            ((hasRequiredReact = 1), (reactModule.exports = requireReactProductionMin())),
-          reactModule.exports
+          hasRequiredReact || (SEQ_EXPRS, (reactModule.exports = requireReactProductionMin())),
+          SEQ_EXPRS
         );
       }
     bindings: [requireReact, reactModule, hasRequiredReact]

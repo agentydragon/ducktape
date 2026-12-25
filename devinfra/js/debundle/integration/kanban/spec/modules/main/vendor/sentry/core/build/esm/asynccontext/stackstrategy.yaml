@@ -14,10 +14,8 @@ source_matches:
     bindings: [AsyncContextStack]
   - match: |
       function getAsyncContextStack() {
-        const registry = getMainCarrier(),
-          sentry = getSentryCarrier(registry);
-        return (sentry.stack =
-          sentry.stack || new AsyncContextStack(getDefaultCurrentScope(), getDefaultIsolationScope()));
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(AsyncContextStack);
       }
     bindings: [getAsyncContextStack]
   - match: |

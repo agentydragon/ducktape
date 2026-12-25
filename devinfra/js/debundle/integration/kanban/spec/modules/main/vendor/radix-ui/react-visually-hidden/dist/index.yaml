@@ -8,13 +8,7 @@ source_matches:
   - match: 'var NAME$reactVisuallyHidden = "VisuallyHidden";'
     bindings: [NAME$reactVisuallyHidden]
   - match: |
-      var VisuallyHidden = reactExports.forwardRef((props, forwardedRef) =>
-        jsxRuntimeExports.jsx(Primitive.span, {
-          ...props,
-          ref: forwardedRef,
-          style: { ...VISUALLY_HIDDEN_STYLES, ...props.style },
-        }),
-      );
+      var VisuallyHidden = reactExports.forwardRef((props, forwardedRef) => jsxRuntimeExports.jsx(Primitive.span, { ANYTHING, style: { ...VISUALLY_HIDDEN_STYLES, ...EXPR } }));
     bindings: [VisuallyHidden]
   - match: |
       var DECLARATORS = null,

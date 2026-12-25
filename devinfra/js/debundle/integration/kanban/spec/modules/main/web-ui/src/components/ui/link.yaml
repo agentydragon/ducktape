@@ -5,15 +5,6 @@ imports:
 source_matches:
   - match: |
       const Link = reactExports.forwardRef(function ({ external, className, children, ...props }, ref) {
-        return jsxRuntimeExports.jsx("a", {
-          ref,
-          className: cn$cn(
-            "cursor-pointer text-accent underline-offset-2 hover:text-accent-hover hover:underline",
-            className,
-          ),
-          ...(external ? { target: "_blank", rel: "noreferrer" } : {}),
-          ...props,
-          children,
-        });
+        return jsxRuntimeExports.jsx("a", EXPR);
       });
     bindings: [Link]

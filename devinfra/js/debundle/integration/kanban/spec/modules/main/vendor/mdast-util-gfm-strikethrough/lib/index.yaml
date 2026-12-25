@@ -1,14 +1,6 @@
 imports: []
 source_matches:
-  - match: |
-      const constructsWithoutStrikethrough = [
-        "autolink",
-        "destinationLiteral",
-        "destinationRaw",
-        "reference",
-        "titleQuote",
-        "titleApostrophe",
-      ];
+  - match: 'const constructsWithoutStrikethrough = [EXPR, EXPR, EXPR, EXPR, "titleQuote", EXPR];'
     bindings: [constructsWithoutStrikethrough]
   - match: "handleDelete.peek = peekDelete;"
     claim_statement: true
@@ -16,21 +8,12 @@ source_matches:
     bindings: [peekDelete]
   - match: |
       function gfmStrikethroughFromMarkdown() {
-        return {
-          canContainEols: ["delete"],
-          enter: { strikethrough: enterStrikethrough },
-          exit: { strikethrough: exitStrikethrough },
-        };
+        return { canContainEols: EXPR, ANYTHING, exit: { strikethrough: exitStrikethrough } };
       }
     bindings: [gfmStrikethroughFromMarkdown, exitStrikethrough]
   - match: |
       function gfmStrikethroughToMarkdown() {
-        return {
-          unsafe: [
-            { character: "~", inConstruct: "phrasing", notInConstruct: constructsWithoutStrikethrough },
-          ],
-          handlers: { delete: handleDelete },
-        };
+        return AST_CONTAINS_BINDING(constructsWithoutStrikethrough);
       }
     bindings: [gfmStrikethroughToMarkdown]
   - match: |

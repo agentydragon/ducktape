@@ -1,18 +1,6 @@
 imports: []
 source_matches:
-  - match: |
-      const orchestrationKeys = new Set([
-        "when",
-        "delay",
-        "delayChildren",
-        "staggerChildren",
-        "staggerDirection",
-        "repeat",
-        "repeatType",
-        "repeatDelay",
-        "from",
-        "elapsed",
-      ]);
+  - match: 'const orchestrationKeys = AST_CONTAINS_STRING("delay");'
     bindings: [orchestrationKeys]
   - match: |
       function isTransitionDefined(transition) {

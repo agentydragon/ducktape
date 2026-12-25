@@ -14,10 +14,7 @@ source_matches:
     bindings: [unwrapScopeFromWeakRef]
   - match: |
       function getCapturedScopesOnSpan(span) {
-        const spanWithScopes = span;
-        return {
-          scope: spanWithScopes[SCOPE_ON_START_SPAN_FIELD],
-          isolationScope: unwrapScopeFromWeakRef(spanWithScopes[ISOLATION_SCOPE_ON_START_SPAN_FIELD]),
-        };
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(SCOPE_ON_START_SPAN_FIELD);
       }
     bindings: [getCapturedScopesOnSpan]

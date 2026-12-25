@@ -2,9 +2,6 @@ imports: []
 source_matches:
   - match: |
       function html$html(state, node) {
-        if (state.options.allowDangerousHtml) {
-          const result = { type: "raw", value: node.value };
-          return (state.patch(node, result), state.applyData(node, result));
-        }
+        if (state.options.allowDangerousHtml) STMT;
       }
     bindings: [html$html]

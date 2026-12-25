@@ -37,24 +37,11 @@ source_matches:
     bindings: [isExceptionGroup]
   - match: |
       function applyExceptionGroupFieldsForParentException(exception, exceptionId, error) {
-        exception.mechanism = {
-          handled: true,
-          type: "auto.core.linked_errors",
-          ...(isExceptionGroup(error) && { is_exception_group: true }),
-          ...exception.mechanism,
-          exception_id: exceptionId,
-        };
+        AST_CONTAINS_STRING("auto.core.linked_errors");
       }
     bindings: [applyExceptionGroupFieldsForParentException]
   - match: |
       function applyExceptionGroupFieldsForChildException(exception, source, exceptionId, parentId) {
-        exception.mechanism = {
-          handled: true,
-          ...exception.mechanism,
-          type: "chained",
-          source,
-          exception_id: exceptionId,
-          parent_id: parentId,
-        };
+        AST_CONTAINS_STRING("chained");
       }
     bindings: [applyExceptionGroupFieldsForChildException]

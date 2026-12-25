@@ -8,15 +8,9 @@ source_matches:
     bindings: [KANBAN_TASK_WORKTREES_DISPLAY_ROOT]
   - match: |
       function normalizeTaskIdForWorktreePath(taskId) {
-        const normalized = taskId.trim();
-        if (
-          !normalized ||
-          normalized.includes("/") ||
-          normalized.includes("\\") ||
-          normalized.includes("..")
-        )
-          throw new Error(WORKTREE_TASK_ID_INVALID_MESSAGE);
-        return normalized;
+        STMT_LIST;
+        if (EXPR) throw new Error(WORKTREE_TASK_ID_INVALID_MESSAGE);
+        STMT_LIST;
       }
     bindings: [normalizeTaskIdForWorktreePath]
   - match: |

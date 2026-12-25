@@ -40,16 +40,8 @@ source_matches:
       }
     bindings: [bindActionCreators, bindActionCreator]
   - match: |
-      function compose(...funcs) {
-        return funcs.length === 0
-          ? (t) => t
-          : funcs.length === 1
-            ? funcs[0]
-            : funcs.reduce(
-                (a, b) =>
-                  (...args) =>
-                    a(b(...args)),
-              );
+      function compose(ANYTHING) {
+        return EXPR ? EXPR : EXPR ? EXPR : funcs.reduce(ARGS);
       }
     bindings: [compose]
   - match: |

@@ -23,16 +23,7 @@ imports:
   - { module: vendor/motion-dom/dist/es/render/utils/reduced-motion/state }
   - { module: vendor/motion-dom/dist/es/render/utils/reduced-motion/index }
 source_matches:
-  - match: |
-      const propEventHandlers = [
-        "AnimationStart",
-        "AnimationComplete",
-        "Update",
-        "BeforeLayoutMeasure",
-        "LayoutMeasure",
-        "LayoutAnimationStart",
-        "LayoutAnimationComplete",
-      ];
+  - match: 'const propEventHandlers = [EXPR, EXPR, "Update", EXPR, EXPR, EXPR, EXPR];'
     bindings: [propEventHandlers]
   - match: |
       function setFeatureDefinitions(definitions) {

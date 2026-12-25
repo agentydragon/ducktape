@@ -6,15 +6,7 @@ imports:
 source_matches:
   - match: |
       function checkAndWarnIfIsEmbeddedBrowserExtension() {
-        return _isEmbeddedBrowserExtension()
-          ? (DEBUG_BUILD$debugBuild2 &&
-              consoleSandbox(() => {
-                console.error(
-                  "[Sentry] You cannot use Sentry.init() in a browser extension, see: https://docs.sentry.io/platforms/javascript/best-practices/browser-extensions/",
-                );
-              }),
-            true)
-          : false;
+        return AST_CONTAINS_BINDING(_isEmbeddedBrowserExtension);
       }
     bindings: [checkAndWarnIfIsEmbeddedBrowserExtension]
   - match: |

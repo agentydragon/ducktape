@@ -10,20 +10,12 @@ source_matches:
   - match: 'const REMOVED_PROJECT_ERROR_PREFIX = "Project no longer exists on disk and was removed:";'
     bindings: [REMOVED_PROJECT_ERROR_PREFIX]
   - match: |
-      const DIRECTORY_PICKER_UNAVAILABLE_MARKERS = [
-        "could not open directory picker",
-        'install "zenity" or "kdialog"',
-        'install powershell ("powershell" or "pwsh")',
-        'command "osascript" is not available',
-      ];
+      const DIRECTORY_PICKER_UNAVAILABLE_MARKERS = [EXPR, 'install "zenity" or "kdialog"', EXPR, EXPR];
     bindings: [DIRECTORY_PICKER_UNAVAILABLE_MARKERS]
   - match: |
       function isDirectoryPickerUnavailableError(message) {
-        if (!message) return false;
-        const normalized = message.trim().toLowerCase();
-        return normalized
-          ? DIRECTORY_PICKER_UNAVAILABLE_MARKERS.some((n) => normalized.includes(n))
-          : false;
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(DIRECTORY_PICKER_UNAVAILABLE_MARKERS);
       }
     bindings: [isDirectoryPickerUnavailableError]
   - match: |

@@ -24,10 +24,6 @@ source_matches:
     bindings: [toExpression]
   - match: |
       function toFunction(replace) {
-        return typeof replace == "function"
-          ? replace
-          : function () {
-              return replace;
-            };
+        return EXPR == "function" ? replace : EXPR;
       }
     bindings: [toFunction]

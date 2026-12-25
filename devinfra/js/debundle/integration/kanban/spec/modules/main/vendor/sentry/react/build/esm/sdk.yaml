@@ -6,11 +6,7 @@ imports:
 source_matches:
   - match: |
       function init$sdk(options) {
-        const opts = { ...options };
-        return (
-          applySdkMetadata(opts, "react"),
-          setContext("react", { version: reactExports.version }),
-          init(opts)
-        );
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(setContext);
       }
     bindings: [init$sdk]

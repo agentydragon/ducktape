@@ -10,11 +10,7 @@ source_matches:
     bindings: [defaultFootnoteBackContent]
   - match: |
       function defaultFootnoteBackLabel(referenceIndex, rereferenceIndex) {
-        return (
-          "Back to reference " +
-          (referenceIndex + 1) +
-          (rereferenceIndex > 1 ? "-" + rereferenceIndex : "")
-        );
+        return AST_CONTAINS_STRING("Back to reference ");
       }
     bindings: [defaultFootnoteBackLabel]
   - match: |

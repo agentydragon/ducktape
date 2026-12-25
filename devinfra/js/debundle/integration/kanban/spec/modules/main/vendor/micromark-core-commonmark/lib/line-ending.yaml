@@ -5,14 +5,9 @@ source_matches:
     bindings: [lineEnding]
   - match: |
       function tokenizeLineEnding(effects, ok) {
-        return start;
+        STMT_LIST;
         function start(code) {
-          return (
-            effects.enter("lineEnding"),
-            effects.consume(code),
-            effects.exit("lineEnding"),
-            factorySpace(effects, ok, "linePrefix")
-          );
+          return (SEQ_EXPRS, factorySpace(ARGS));
         }
       }
     bindings: [tokenizeLineEnding]

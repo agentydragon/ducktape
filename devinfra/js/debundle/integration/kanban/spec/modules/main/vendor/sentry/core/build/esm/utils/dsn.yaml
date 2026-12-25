@@ -44,15 +44,8 @@ source_matches:
     bindings: [extractOrgIdFromDsnHost]
   - match: |
       function extractOrgIdFromClient(client) {
-        const options = client.getOptions(),
-          { host } = client.getDsn() || {};
-        let org_id;
-        return (
-          options.orgId
-            ? (org_id = String(options.orgId))
-            : host && (org_id = extractOrgIdFromDsnHost(host)),
-          org_id
-        );
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(extractOrgIdFromDsnHost);
       }
     bindings: [extractOrgIdFromClient]
   - match: |
