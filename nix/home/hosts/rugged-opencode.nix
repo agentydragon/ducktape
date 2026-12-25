@@ -6,24 +6,15 @@
   ...
 }:
 let
-  inherit (import ./rugged-opencode-models.nix { inherit lib; }) provider selectModel;
+  inherit (import ./rugged-opencode-models.nix { inherit lib; }) provider selectModel dispatch;
   dailyLauncher = pkgs.writeShellApplication {
     name = "rugged-opencode";
     text = ''
       ${selectModel (_: "")}
-      case "''${1:-}" in
-        run|mini)
-          command="$1"
-          shift
-          exec ${pkgsUnstable.opencode}/bin/opencode "$command" --model "rugged/$selected_model" "$@"
-          ;;
-        ""|-*)
-          exec ${pkgsUnstable.opencode}/bin/opencode mini --model "rugged/$selected_model" "$@"
-          ;;
-        *)
-          exec ${pkgsUnstable.opencode}/bin/opencode "$@"
-          ;;
-      esac
+      ${dispatch {
+        inherit (pkgsUnstable) opencode;
+        providerName = "rugged";
+      }}
     '';
   };
 in
