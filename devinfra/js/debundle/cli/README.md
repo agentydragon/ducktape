@@ -1022,6 +1022,12 @@ its patches, then the subclass, and also runs with the subclass left in the
 entry. Its consumer then patches the parent's prototype and statics and checks
 that the subclass sees the new members.
 
+A derived constructor needs one `super(...)` call on each path. The call can be
+a statement of the constructor or of the arms of nested `if`/`else` statements,
+with statements before and after it in the arm. A `return` or a `var` after the
+call in an arm still refuses, and so does a second call. The
+[super prefix fixture](fixtures/super_prefix/) moves such constructors.
+
 Constructors, ordinary functions and arrows inside them may read `new.target`.
 Construction binds the constructor's newTarget at function entry, a call binds
 `undefined`, and an arrow reads its enclosing function's binding. A default or

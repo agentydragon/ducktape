@@ -184,9 +184,9 @@ def evalSuperArguments (evalArgs : List Expr → M W (List Val)) (env : Env) (re
   | .conditional choice yes no => do
     match ← readVar env choice with
     | .bool true =>
-      evalArgs yes
+      evalSuperArguments evalArgs env received yes
     | .bool false =>
-      evalArgs no
+      evalSuperArguments evalArgs env received no
     | _ =>
       unknown "invalid conditional super choice"
 

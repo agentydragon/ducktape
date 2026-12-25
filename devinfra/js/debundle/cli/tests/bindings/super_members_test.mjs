@@ -171,13 +171,13 @@ test("a comma expression in a derived constructor throw runs after super", () =>
   assert.deepEqual(observeModule(consumer), { output: "TypeError blocked\n", exports: {} });
 });
 
-test("move subclasses whose constructors branch, throw or read `this` before super", () => {
+test("move subclasses whose constructors branch around super, throw or read `this` before it", () => {
   const { modules, original, observed } = moveFixture("super_prefix", [
     { source: "entry.mjs", target: "base.mjs", units: [0, 1], importOrder: [], imports: { "entry.mjs": ["base.mjs"] } },
     {
       source: "entry.mjs",
       target: "classes.mjs",
-      units: [2, 3, 4],
+      units: [2, 3, 4, 5],
       importOrder: ["base.mjs"],
       imports: { "entry.mjs": ["base.mjs", "classes.mjs"] },
     },
@@ -192,18 +192,41 @@ test("move subclasses whose constructors branch, throw or read `this` before sup
       '{"value":"else","flag":false}\n' +
       '{"value":"late"}\n' +
       "ReferenceError\n" +
-      "base named,lenient,base item-7,then,base then,else,base else,base late\n",
+      '{"value":"direct","same":true}\n' +
+      '{"value":"late 1","text":"late 1","others":{"kept":2},"same":true}\n' +
+      '{"value":3,"others":{"kept":4},"same":true}\n' +
+      "base named,lenient,base item-7,then,base then,else,base else,base late," +
+      "base direct,base late 1,base 3\n",
     exports: {},
   });
   assert.deepEqual(observed, original);
 });
 
-test("refuse a constructor that calls super twice", () => {
-  // Needs the receiver's binding state; the model has one superclass call per constructor.
-  rejectMove(
-    "class A {} class B extends A { constructor() { super(); super(); } } export { B };",
-    [0],
-    [],
-    /unsupported linked expression Super/
-  );
-});
+// The model has one superclass call on each path of a constructor, and runs an arm's statements after it in an arrow.
+for (const [name, constructor, refusal] of [
+  ["calls super twice", "constructor() { super(); super(); }", /unsupported linked expression Super/],
+  [
+    "calls super twice in an arm",
+    "constructor(a) { if (a) { super(); super(); } else super(); }",
+    /unsupported Super before super/,
+  ],
+  [
+    "calls super again after a conditional call",
+    "constructor(a) { if (a) super(); else super(); super(); }",
+    /unsupported linked expression Super/,
+  ],
+  [
+    "returns from an arm after super",
+    "constructor(a) { if (a) { super(); return; } else super(); }",
+    /unsupported ReturnStatement before super/,
+  ],
+  [
+    "declares a var in an arm after super",
+    "constructor(a) { if (a) { super(); var b = 1; } else super(); }",
+    /unsupported var declaration after a conditional super call/,
+  ],
+  ["reads this in a default", "constructor(a = () => this) { super(a); }", /unsupported ThisExpression before super/],
+])
+  test(`refuse a constructor that ${name}`, () => {
+    rejectMove(`class A {} class B extends A { ${constructor} } export { B };`, [0], [], refusal);
+  });
