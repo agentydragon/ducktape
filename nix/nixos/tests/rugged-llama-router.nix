@@ -30,7 +30,6 @@ assert builtins.all
     && unit.serviceConfig.User == "ollama"
     && unit.serviceConfig.Group == "ollama"
     && unit.serviceConfig.UMask == "0077"
-    && elem manifest unit.restartTriggers
   )
   [
     router
@@ -40,6 +39,7 @@ assert builtins.all
 # The offline router can start before the weights arrive.
 assert !(elem provisionUnit (router.requires ++ router.after));
 assert elem preset router.restartTriggers;
+assert !(elem manifest router.restartTriggers);
 assert !router.serviceConfig.DynamicUser && !router.serviceConfig.PrivateUsers;
 assert !router.serviceConfig.MemoryDenyWriteExecute;
 assert elem store router.serviceConfig.ReadOnlyPaths;
@@ -58,6 +58,7 @@ assert builtins.all (arg: lib.hasInfix " ${arg} " " ${router.serviceConfig.ExecS
   "--offline"
 ];
 
+assert elem manifest provision.restartTriggers;
 assert !(elem "network-online.target" (provision.wants ++ provision.after));
 assert provision.serviceConfig.Type == "exec" && provision.serviceConfig.RemainAfterExit;
 assert provision.serviceConfig.StateDirectory == "rugged-llm";
