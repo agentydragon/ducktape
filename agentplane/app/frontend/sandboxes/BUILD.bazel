@@ -564,6 +564,7 @@ ts_library(
         "//agentplane/app/frontend/transport:stream_reader",
         "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/app/frontend/ui:icons",
+        "//agentplane/app/frontend/ui:placeholder",
         "//agentplane/app/frontend/ui:time_ago",
         "//agentplane/controlplane/environments/v1:environment_service_pb",
     ],

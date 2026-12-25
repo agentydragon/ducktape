@@ -197,6 +197,8 @@ export function SandboxPage({
     isTab(requestedTab) && (requestedTab !== "console" || vmConsoleAvailable) ? requestedTab : DEFAULT_TAB;
   const currentThreads = threadUID && threadLive.snapshot?.sandbox_uid === threadUID ? threadLive.snapshot : null;
   const threadsUnavailable = threadLive.stream.stalled;
+  // Until the Sandbox's UID is known, its threads wait on the inventory that names it.
+  const threadsSource = threadUID ? threadLive.stream : inventory.stream;
   const threads = currentThreads?.threads ?? [];
   const ready = sandboxReady(sandbox);
   const canWakeForThread = sandboxSuspended(sandbox) && sandbox?.configuration?.wakeOnSend === true;
@@ -663,7 +665,16 @@ export function SandboxPage({
                 onError={setError}
               />
             </div>
-            {currentThreads !== null && visibleThreads.length === 0 && !threadsUnavailable ? (
+            {currentThreads === null ? (
+              !threadsUnavailable && (
+                <Placeholder
+                  waitingFor={threadsSource.name}
+                  since={threadsSource.connection.since}
+                  shape="rows"
+                  count={3}
+                />
+              )
+            ) : visibleThreads.length === 0 && !threadsUnavailable ? (
               <Text c="dimmed">No threads yet.</Text>
             ) : (
               <SandboxThreadsTable
