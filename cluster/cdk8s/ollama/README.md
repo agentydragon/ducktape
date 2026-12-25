@@ -29,7 +29,7 @@ threads use Basalt Qwen4 at high effort or Tabby stock Flash-Next at medium.
 
 ## Basalt
 
-[Agentplane models and budgets](../agentplane/wyrm2.md) · [Wyrm2 measurements](https://github.com/agentydragon/ducktape/blob/50d2d7440b04c83cf36853d5b9dda3bdd482b7cb/cluster/docs/inference/runs/2026-12-25_wyrm2_models/README.md) · [Inference history](../../docs/inference/README.md#current-state)
+[Agentplane models and budgets](../agentplane/wyrm2.md) · [Wyrm2 measurements](../../docs/inference/runs/2026-12-25_wyrm2_models/README.md) · [Inference history](../../docs/inference/README.md#current-state)
 
 The [server](basalt.py) loads Qwen4 first and serves one checkpoint at a time.
 Select a model in Agentplane's central sampler or OpenCode's `atlas-inference`
@@ -43,7 +43,9 @@ provider on Wyrm2, rugged, iguana or atlas. LiteLLM route IDs start with
 - Both Nano packs use FP8 KV on GPU 1 with GPU 0 as peer. Leave 2 GiB for the display.
 
 [Basalt's router](https://github.com/jesdga95/basalt/blob/v0.11.0/docs/configuration/models.md)
-queues a switch until active requests finish. Startup checks every model and
+queues a switch until active requests finish. [Measured switches](../../docs/inference/runs/2026-12-25_wyrm2_models/README.md#sequential-model-switches)
+took 24–30 s on fast storage and over eight minutes for the abliterated pack
+under disk contention. Startup checks every model and
 waits for Qwen4 to load. Readiness uses `/health` during swaps so queued clients
 retain a Service endpoint. Inspect `/v1/models` for each alias's status and
 `/v1/status` for registration errors or a swap in progress. If the pod fails

@@ -133,6 +133,49 @@ lost. Even before turnover, starting the second and third bursts took
 memory limit prevented pinning the large snapshots. These results apply
 to pageable host memory. Keep this option off for the tested workload.
 
+### Built-in pool
+
+[Basalt's own pool](round2/qpool/config) used DFlash2 and two slots per
+GPU. Engine logs confirmed GPU 1 created a 10.73 GiB shared n-gram table
+and GPU 0 attached without a second read. Both workers fit within one
+52 GiB cgroup ([49.0 GiB peak](round2/qpool/memory.csv)). The status
+endpoint reported loaded after 37 s while the second worker was still
+loading. The first [tool request](round2/qpool/basic.jsonl) waited another
+13.4 s to the first streamed delta.
+
+One short stream generated 637 tok/s. Four together delivered 1,669 tok/s.
+With no session header, four [112K reads](round2/qpool/med.jsonl) all
+answered correctly in 2.9–5.8 s to first output. Only two of the four
+returning agents hit their prefixes. That burst fell to 277 tok/s total.
+We stopped before 1M on this configuration.
+
+### Muse with one worker per GPU
+
+The [default split](round2/musesplit/config) placed 16.1 GiB on GPU 0 and
+0.3 GiB on GPU 1. [Two workers](round2/musepair/config) each had a 26 GiB
+host limit and two slots. We assigned each conversation to one port for
+the whole run. Both setups used INT8 KV, low effort, a 1,792 MiB VRAM
+reserve and a 1,048,576-token server ceiling. The deployed alias uses
+one card and a 131,072-token ceiling. The probes here use longer server
+limits to explore capacity.
+
+| Layout                                  | Histories | Cold first delta | Warm first delta | Warm total tok/s |
+| --------------------------------------- | --------- | ---------------: | ---------------: | ---------------: |
+| [Split](round2/musesplit/m1.jsonl)      | 1 × 112K  |           14.5 s |       100–106 ms |        262 / 249 |
+| [Split](round2/musesplit/m2.jsonl)      | 2 × 112K  |           29.0 s |       186–215 ms |        361 / 381 |
+| [Split](round2/musesplit/m4.jsonl)      | 4 × 112K  |      14.5–58.1 s |       363–406 ms |        429 / 420 |
+| [Pair](round2/musepair/m1.jsonl)        | 1 × 112K  |           13.9 s |       111–131 ms |        215 / 237 |
+| [Pair](round2/musepair/m2.jsonl)        | 2 × 112K  |      14.0–14.3 s |        99–128 ms |        597 / 369 |
+| [Pair](round2/musepair/m4.jsonl)        | 4 × 112K  |      14.0–28.7 s |       110–251 ms |        532 / 596 |
+| [Pair](round2/musepair/m246000-1.jsonl) | 1 × 256K  |           52.9 s |       356–367 ms |        138 / 129 |
+
+All 112K retrievals and oldest-history replays passed. Each burst produced
+256 tokens per stream with at least 99% of every prompt cached. For four
+short prompts, the [pair](round2/musepair/short.jsonl) delivered 1,152 tok/s
+vs 764 on the [split](round2/musesplit/short.jsonl). The replicas use both
+cards productively on concurrent reads. No evidence here to split one
+interactive session across the two GPUs.
+
 ## Next four hours on Wyrm2
 
 **Started at 14:28 UTC.** Validate the [serving PR](https://github.com/agentydragon/ducktape/pull/27758)

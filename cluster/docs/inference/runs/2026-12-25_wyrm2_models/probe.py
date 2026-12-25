@@ -60,7 +60,13 @@ def user(text: str) -> Record:
 
 
 def request(
-    args: argparse.Namespace, case: str, messages: list[Record], cap: int, port: int | None = None, tools: bool = False
+    args: argparse.Namespace,
+    case: str,
+    messages: list[Record],
+    cap: int,
+    port: int | None = None,
+    tools: bool = False,
+    session: int | None = None,
 ) -> tuple[Record, Record]:
     start = time.monotonic()
     summary: Record = {"case": case, "port": port, "start": round(time.time(), 3)}
@@ -77,6 +83,8 @@ def request(
     if tools:
         data["tools"] = [TOOL]
     headers = {"Content-Type": "application/json"}
+    if args.session_ids and session is not None:
+        headers["X-Session-Id"] = f"trial-{args.trial}-{session}"
     if args.host:
         headers["Host"] = args.host
     if args.key_file:
@@ -240,7 +248,7 @@ def sessions(args: argparse.Namespace) -> None:
         return args.ports[i % len(args.ports)] if args.ports else None
 
     def load(i: int) -> tuple[int, Record]:
-        row, answer = request(args, f"load{i}", histories[i], 384, port(i))
+        row, answer = request(args, f"load{i}", histories[i], 384, port(i), session=i)
         row["ok"] = answer["content"].strip() == labels[i]
         emit(row)
         if row["finish"] == "stop":
@@ -259,7 +267,7 @@ def sessions(args: argparse.Namespace) -> None:
             question = user(
                 f"Task {args.trial}-{stage}-{i}. Implement a Python CSV import library with streaming validation, error collection, deduplication and a CLI. Include comprehensive tests. Provide complete source."
             )
-            return request(args, f"{stage}{i}", [*histories[i][:-1], question], 256, port(i))[0]
+            return request(args, f"{stage}{i}", [*histories[i][:-1], question], 256, port(i), session=i)[0]
 
         def burst(stage: str, indices: list[int]) -> bool:
             with ThreadPoolExecutor(len(indices)) as group:
@@ -280,7 +288,7 @@ def sessions(args: argparse.Namespace) -> None:
         for rep in range(args.concurrent):
             if not burst(f"batch{rep}.", list(range(args.sessions))):
                 return
-        reply, msg = request(args, f"replay{oldest}", histories[oldest], 256, port(oldest))
+        reply, msg = request(args, f"replay{oldest}", histories[oldest], 256, port(oldest), session=oldest)
         reply["ok"] = msg["content"].strip() == labels[oldest]
         emit(reply)
         if args.mixed and args.sessions > 1:
@@ -293,7 +301,7 @@ def sessions(args: argparse.Namespace) -> None:
                 + "\nReply with just the label of RECORD K."
             )
             with ThreadPoolExecutor(1) as background:
-                cold = background.submit(request, args, "cold", [job], 384, port(oldest))
+                cold = background.submit(request, args, "cold", [job], 384, port(oldest), session=args.sessions)
                 time.sleep(1)
                 burst("mixed.", [i for i in range(args.sessions) if i != oldest])
                 reply, msg = cold.result()
@@ -303,7 +311,7 @@ def sessions(args: argparse.Namespace) -> None:
     for i, row in sorted(rows, key=lambda entry: -entry[1]["seconds"]):
         if len(histories[i]) == 1:
             continue
-        reply, msg = request(args, f"resume{i}", histories[i], 256, port(i))
+        reply, msg = request(args, f"resume{i}", histories[i], 256, port(i), session=i)
         reply["ok"] = msg["content"].strip() == labels[i]
         emit(reply)
         # One miss can evict the next prefix. Stop before triggering a chain of full reads.
@@ -326,6 +334,7 @@ def main() -> None:
     p.add_argument("--read", type=int, nargs="+", default=[])
     p.add_argument("--sessions", type=int, default=0, help="Concurrent independent contexts, followed by cache checks")
     p.add_argument("--concurrent", type=int, default=0, help="Number of parallel 256-token bursts on warm histories")
+    p.add_argument("--session-ids", action="store_true", help="Send a distinct, stable X-Session-Id per history")
     p.add_argument("--mixed", action="store_true", help="Follow bursts with one cold prefill and N-1 warm requests")
     p.add_argument("--session-words", type=int, default=1_000_000)
     args = p.parse_args()
