@@ -44,7 +44,24 @@ counting shared pages more than once. CPU sampling can miss short-lived processe
 
 ## Write a provider
 
-[provider.ts](provider.ts) exports the contract from `//attendant:provider`.
-[example.ts](example.ts) uses `satisfies CreateProvider` to type-check a provider
-without widening its inferred type. Run `bbr build //attendant:example` to check it.
-The [design](PLAN.md) describes future provider execution and interactive login.
+Export an object matching [`Provider`](provider.ts) from `//attendant:provider`.
+For example, suppose a cookie-authenticated endpoint returns 204 for a valid
+session and 401 after logout.
+
+```ts
+import type { Provider, SessionCheck } from "./provider";
+
+export default {
+  async checkSession({ fetch }): Promise<SessionCheck> {
+    const { status } = await fetch("/session");
+    if (status === 204) return { state: "ready" };
+    if (status === 401) return { state: "sign_in_needed" };
+    throw new Error(`Unexpected session status ${status}`);
+  },
+} satisfies Provider;
+```
+
+[The checked example](example.ts) adds an authenticated read, a custom `fetch`
+and a `watch` subscription that requests a check when the site signals a change.
+Run `bbr build //attendant:example` to type-check it. The [design](PLAN.md)
+describes future provider execution and interactive login.

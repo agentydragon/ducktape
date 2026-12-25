@@ -178,36 +178,73 @@ Closing the tunnel cannot undo debugger actions.
 
 ## JavaScript provider interface
 
-Ducktape owns browser lifecycle, execution, recording, status and notifications.
-Gaffer-private supplies an application URL, API base, a small JS module and separate API
-notes for agents. An author can work offline from a HAR or JS dump.
+A provider module exports a plain object matching [`Provider`](provider.ts). Only
+`checkSession` is required. Gaffer-private supplies the application URL, API base,
+module and API notes. Plain JavaScript works. [The TypeScript example](example.ts)
+demonstrates all three methods against a fictional site.
 
-The module exports a default factory. [The TypeScript contract](provider.ts) defines
-`CreateProvider`, `Provider` and `SessionCheck`. Plain JavaScript is sufficient. All
-calls run in the managed page's main JS world.
+### How does a page ask for attention?
 
-[The checked example](example.ts) uses a fictional site's authenticated client.
-Its `fetch` returns the client's `Promise<Response>` directly. A provider can use
-`async` and `await` when it needs to inspect a response.
+Install the optional `watch(requestCheck)` once in the managed document's main JS
+world, then run an initial check so we see an already-open dialog. A watcher can
+subscribe to an application event or observe a particular DOM transition. On a change,
+call `requestCheck()`. For example, when a challenge appears, `checkSession` can see
+it in the DOM and immediately return `challenge_required` without a network request.
+A watcher can also handle a known idle prompt locally. A click alone proves nothing
+about the login.
 
-- **Fetch.** Omit the method for ordinary browser authentication. Attendant uses
-  `window.fetch` with credentials included for the configured API origin. Otherwise the
-  provider calls the site's client or constructs the authenticated request in the page.
-  Preserve upstream HTTP status and body. A thrown exception reports an execution failure.
-  Page JS cannot assume access to a token held in a private closure. If no usable client
-  is exposed, the platform author must find a supported in-page request path or report
-  that the integration is blocked. Attendant never derives credentials from recorded traffic.
-  Requests must work with diagnostic recording disabled.
-- **Verify.** Check a cheap authenticated read or equivalent frontend evidence. A login
-  page served as HTTP 200 fails verification. Return an account ID when available.
-  Unexpected shapes or missing client APIs surface as integration failures. The runtime
-  compares identities, schedules checks and reports status without needing site knowledge.
-- **Lifetime.** Create one provider after each managed document loads on an allowed
-  application origin. Let the provider wait for application readiness within the call
-  deadline. It can install a listener for a known idle prompt during creation. Tie listeners
-  and timers to the supplied signal. Abort it before exclusive takeover or replacement, discard the
-  instance on navigation and reject stale results. Create a fresh instance on Resume.
-  Never install the module on owner pages or identity-provider popups.
+Attendant schedules the check as soon as the profile is available. Coalesce bursts
+and rate-limit repeated hints. If a hint arrives during a check, discard that check's
+stale result and run one follow-up. Keep the last verified observation and mark it
+stale until rechecked. Never clear an alert, authorize a call or notify the owner
+based on a hint alone. Keep low-frequency checks for sites without events and for
+missed changes. A site-specific watcher never needs a polling loop.
+
+### How do checks and requests authenticate?
+
+- **Check.** `checkSession({ fetch, signal })` inspects the frontend or makes a cheap
+  authenticated read. Its `fetch(path, init)` uses the connection's API base and
+  the same authentication path as `attendant.fetch`. A login page served as HTTP
+  200 fails verification. Return an account ID when available. Unexpected response
+  shapes or missing client APIs surface as integration failures.
+- **Fetch.** By default Attendant uses `window.fetch` with credentials included for
+  the configured API origin. A provider can implement `fetch(request)` to forward
+  the browser `Request` to the current site client or add application authentication.
+  Preserve the request signal, HTTP status and body. A thrown exception reports an
+  execution failure. The hook is the final transport and must avoid calling
+  `attendant.fetch` recursively. A check's own read does not trigger another check.
+  Page JS cannot assume access to a token held in a private closure. Report a blocked
+  integration if no usable in-page path exists. Requests must work with diagnostic
+  recording disabled.
+
+### Who decides when to retry?
+
+Both `checkSession` and `fetch` return promises. Attendant invokes each once per
+operation. A provider that knows a verification read is safe to repeat can retry
+it within the same check. For example, a site can briefly return 503 while it
+renews a session. Keep the attempt limit and delays in that provider's configuration.
+Default to one attempt. A shared helper can handle abortable waits. The provider
+decides which failures qualify. Report a login prompt or challenge immediately.
+
+All attempts share one deadline. Once a check finishes, Attendant schedules the
+next observation and backs off during outages. An ordinary caller request gets
+one dispatch, even if the provider would retry a similar read during verification.
+
+### What gets cancelled?
+
+Attendant owns an installation per managed document on an allowed application
+origin. Each check and evaluation has its own deadline and cancellation. The host
+combines the installation lifetime, operation cancellation and any caller signal
+before handing a `Request` to the transport. A check's helper does this automatically.
+Use `context.signal` for other work within the check. Cancelling one request leaves
+its siblings and watcher alone. Cancelling the check stops all of its requests.
+Cancellation is cooperative and cannot undo a dispatched request.
+
+Before exclusive takeover or replacement, invalidate the installation, abort its
+work and invoke the cleanup function returned by `watch` once. On navigation the old
+document can disappear before cleanup runs. Ignore callbacks and late results from
+retired installations in either case. Install afresh on Resume. Never install on
+owner pages or identity-provider popups.
 
 Let the frontend renew its own credentials. Verify the intended account where the site
 exposes a stable identity. Require explicit owner confirmation to change that binding.
@@ -239,11 +276,14 @@ contain reusable credentials. Show capture state and provide a delete control.
    Check that repeated handoffs do not accumulate tabs or interrupt a second profile.
 2. **Debug API.** Exercise cookie-only fetch and a provider using a rotating application
    client with recording disabled. Check cross-origin reads, listener cleanup on Resume,
-   stalled calls, lost responses without replay and notification deduplication. Separately
-   test recording eviction and owner-only viewer and recording access. If CDP tunneling
-   ships, connect directly with Playwright, verify denial with an evaluation bearer,
-   attach to a running page, revoke access mid-session and confirm a subsequent provider
-   read works without a fresh login.
+   stalled calls, lost responses without replay and notification deduplication. Trigger a
+   challenge during an in-flight successful check and verify one fresh check wins. Cancel
+   one of two sibling fetches and verify the other completes. Retire the installation
+   and verify late hints and results are ignored. Cancel a check during retry backoff
+   and verify no further read occurs. Test recording eviction and
+   owner-only viewer and recording access. Connect directly with Playwright over CDP,
+   verify denial with an evaluation bearer, attach to a running page, revoke access
+   mid-session and confirm a subsequent provider read works without a fresh login.
 3. **Billing.** Sign in afresh. For each OpenAI account prove the dashboard frontend can
    authorize a cross-origin credit read from a fresh managed tab. For Anthropic prove
    organization discovery and a permitted credit read. Compare each with AIQuota, repeat

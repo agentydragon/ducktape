@@ -1,11 +1,14 @@
-import type { CreateProvider, SessionCheck } from "./provider";
+import type { Provider, SessionCheck } from "./provider";
 
-// Example of a site exposing its own authenticated API client.
+// This fictional site exposes an authenticated client and emits "sessionchange"
+// when its account changes or a verification dialog opens or closes.
 declare const applicationClient: { fetch(request: Request): Promise<Response> };
 
-export default ((signal) => ({
-  async checkSession(): Promise<SessionCheck> {
-    const response = await applicationClient.fetch(new Request(new URL("/api/me", location.href), { signal }));
+export default {
+  async checkSession({ fetch }): Promise<SessionCheck> {
+    if (document.querySelector("dialog[open][data-verification]")) return { state: "challenge_required" };
+
+    const response = await fetch("/api/me");
     if (response.status === 401) return { state: "sign_in_needed" };
     if (response.status >= 500) return { state: "upstream_unavailable" };
     if (!response.ok) throw new Error("Unexpected profile response");
@@ -14,7 +17,13 @@ export default ((signal) => ({
       throw new Error("Missing account ID");
     return { state: "ready", accountId: profile.id };
   },
+
   fetch(request) {
     return applicationClient.fetch(request);
   },
-})) satisfies CreateProvider;
+
+  watch(requestCheck) {
+    window.addEventListener("sessionchange", requestCheck);
+    return () => window.removeEventListener("sessionchange", requestCheck);
+  },
+} satisfies Provider;
