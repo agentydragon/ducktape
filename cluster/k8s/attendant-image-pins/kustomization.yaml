@@ -4,6 +4,6 @@ images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/attendant
     newTag: main-20261216085259-510db45 # {"$imagepolicy": "flux-system:attendant:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/attendant-runtime
-    newTag: devel-20261225150635-a01ce50 # {"$imagepolicy": "flux-system:attendant-runtime:tag"}
+    newTag: devel-20261225154332-66feb31 # {"$imagepolicy": "flux-system:attendant-runtime:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/attendant-providers
     newTag: main-20261225135837-61c0159 # {"$imagepolicy": "flux-system:attendant-providers:tag"}
