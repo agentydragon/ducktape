@@ -19,6 +19,22 @@ Detect stalled or failing requests without evicting the resident model.
 Account for intentional serving pauses. If a probe needs credentials,
 grant access only to the route it checks.
 
+### Can a returning Muse session avoid a cold read on the other GPU?
+
+In the next approved Wyrm2 window, replay three overlapping synthetic
+sessions with stable IDs and 60K–120K histories. Fill both slots on the
+worker with the warm prefix, then resume that session while its peer has
+room. Compare [Basalt's immediate spillover](https://github.com/jesdga95/basalt/blob/v0.11.0/serve/router.py#L763-L769)
+with three slots per GPU. Also evaluate a bounded wait for the warm worker
+(e.g. up to two seconds before spilling) if upstream adds it or in an
+isolated scheduler experiment. Basalt 0.11.0 has no such setting.
+
+Measure worker changes, cached tokens, p95 time to first output including
+queueing, aggregate throughput and preemptions. Check VRAM headroom and
+repeat with one 1M history per card plus short turns before raising the
+limit. [The two-slot baseline](runs/2026-12-25_wyrm2_models/round4/README.md#two-1m-muse-histories-on-separate-workers)
+shares each card's KV pool across its slots.
+
 ### Can Muse use both RTX 5090s to speed up a single agent?
 
 In a future approved Wyrm2 window, compare vLLM tensor parallelism

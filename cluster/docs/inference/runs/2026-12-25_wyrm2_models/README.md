@@ -24,9 +24,8 @@ The new placement kept all four on GPU and cut the slowest cached first
 delta from 1.034 s to 88 ms. The configuration shipped in
 [the serving PR](https://github.com/agentydragon/ducktape/pull/27758).
 
-For shorter jobs, **Muse Glimmer on one GPU** is the first alternative
-I would try given its published coding results. Leave the other GPU free
-or run a second replica. Use low effort for short retrieval answers.
+For shorter coding jobs, use **Muse Glimmer** with
+[one worker per GPU](#muse-with-one-worker-per-gpu). Use low effort for short retrieval answers.
 **Mistral 5 Nano in peer mode** took 138 seconds to ingest a million
 tokens, compared with 666 seconds for Muse. Both passed the follow-up
 from cache.
@@ -180,8 +179,9 @@ The [default split](round2/musesplit/config) placed 16.1 GiB on GPU 0 and
 host limit and two slots. We assigned each conversation to one port for
 the whole run. Both setups used INT8 KV, low effort, a 1,792 MiB VRAM
 reserve and a 1,048,576-token server ceiling. The alias at the time used
-one card and a 131,072-token ceiling. The [current route](#three-model-router)
-uses one card at 1M. For a 22/30 layer split with substantial weights
+one card and a 131,072-token ceiling. The [three-model router](#three-model-router)
+initially used one card at 1M. The [production pool](https://github.com/agentydragon/ducktape/pull/27871)
+now has two slots per card. For a 22/30 layer split with substantial weights
 on each card, see the [equal-share comparison](round6/README.md).
 See also the [two-worker 1M test](round4/README.md#two-1m-muse-histories-on-separate-workers).
 
@@ -210,7 +210,7 @@ hits establish reuse. The live gauge only reported one sequence's worth
 of KV per worker during much of the last test, so these measurements
 cannot establish where Basalt stored every byte.
 
-Keep a single worker for one interactive conversation. For parallel Muse
+For parallel Muse
 reads, two independent workers with fixed routing cut the longest cold
 wait at 112K in half. A 256K option looks useful for agents reusing a
 prefix. Allow over six minutes for four cold loads around 512K.

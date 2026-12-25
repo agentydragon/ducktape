@@ -145,9 +145,19 @@ remained free on the desktop card. Docker was unpacking the comparison
 image during part of prefill, so monitoring samples have gaps.
 
 Both workers used INT8 KV and separate 26 GiB cgroups. We bound each
-history to its worker port. The deployed Muse route has **one** worker.
-Consider a second worker with stable routing if two large Muse sessions
-are common. For faster cold reads prioritize Qwen4 or Nano.
+history to its worker port. The [production pool](https://github.com/agentydragon/ducktape/pull/27871)
+subsequently adopted the same two slots per GPU. This preserved the
+previous four-request limit. We verified one 1M history per GPU here and
+[two 512K histories per GPU](../README.md#muse-with-one-worker-per-gpu)
+earlier. Neither run compared two slots against three.
+
+The [concurrency limit](https://github.com/jesdga95/basalt/blob/v0.11.0/docs/running.md#concurrent-requests)
+is separate from the 1,048,576-token ceiling per request. On December 25
+at 20:31 UTC, the running workers reported shared INT8 KV pools of
+1,378,480 positions on GPU 0 and 1,577,497 on GPU 1. Neither could keep
+two independent full 1M histories in VRAM at once. Extra slots share
+that capacity and increase working memory. See the
+[spillover experiment](../../../TODO.md#can-a-returning-muse-session-avoid-a-cold-read-on-the-other-gpu).
 
     python3 ../probe.py --effort low --ports 18080 18081 --trial 403 --sessions 2 --session-words 962000 --concurrent 2 --timeout 1050
 
