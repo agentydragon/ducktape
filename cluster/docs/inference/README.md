@@ -64,7 +64,6 @@ one deployment go here; reusable service scripts live with the workload
 
 ## Current state
 
-The [Wyrm2 backend flag](../../cdk8s/ollama/backend.py) selects one GPU server.
 [Basalt](../../cdk8s/ollama/README.md#basalt) offers the same three models in
 Agentplane staging and OpenCode. New Haku threads use Muse at high effort.
 For large cold prompts, try Mistral 5 Nano or abliterated Qwen4.
@@ -79,14 +78,15 @@ The [earlier pool setup](runs/2026-12-15_basalt_pool/README.md) had higher burst
 throughput but [lost throughput after long sessions](runs/2026-12-15_basalt_long_agents/README.md).
 See the [engine comparison](runs/2026-12-15_qwen4_engines/README.md) for the QEngine streaming issue.
 
-When selected, TabbyAPI shares both RTX 5090s on `wyrm2` across four EXL3
-checkpoints. Qwen3.8 Flash-Next uses a 262,144-token window on stock
-2.68 bpw, 3.18 bpw and abliterated 2.50 bpw. Qwen4-35B-A3B 5.13 bpw
-uses 1,048,576 tokens including generation. The server loads one
-checkpoint at a time and runs one generation at a time. Its prefix
-caches use 8 GiB of RAM and 16 GiB of NVMe. Ollama is scaled to zero and its
-volumes are retained for rollback. Checkpoint pins, routes, and rollback
-steps are in the [workload README](../../cdk8s/ollama/README.md).
+## Earlier Wyrm2 deployments
+
+[Basalt replaced TabbyAPI on December 15](https://github.com/agentydragon/ducktape/pull/24954).
+The [TabbyAPI fork](https://github.com/agentydragon/tabbyAPI/tree/tool-call-correctness-v4)
+served Qwen3.8 Flash-Next and Qwen4 EXL3 with constrained tool calls and one generation slot.
+The [old runbook](https://github.com/agentydragon/ducktape/blob/4bcbe62b182/cluster/cdk8s/ollama/README.md#tabbyapi-checkpoint-staging)
+records the checkpoint revisions and storage paths. The 3.18 bpw pack moved to
+`/mnt/tankshare/llm-models/qwen38-exl3-318`. Restage it on SSD before reuse.
+The retained prefix cache contains prompt tokens.
 
 - The [December sampling replay](runs/2026-12-14_qwen_sampling/README.md)
   checks Flash-Next sampling on three Agentplane failures and covers
@@ -132,6 +132,6 @@ agent results; E1–E5 are completed historical baselines. Record runs per
 
 ## See also
 
-- <../../cdk8s/ollama/> — Basalt and TabbyAPI switch and retained Ollama configuration
+- <../../cdk8s/ollama/> — Basalt deployment and retained Ollama configuration
 - <../../../x/local_llm/> — wyrm2 host scripts (vLLM/Ollama/comfyui)
 - <../gpu.md> — GPU/CDI runtime stack on wyrm2

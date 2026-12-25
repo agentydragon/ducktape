@@ -31,13 +31,9 @@ from model_catalog.catalog import (
     BASALT_NANO,
     BASALT_QWEN4_ABLITERATED,
     BASALT_ROUTES,
-    QWEN4_35B_A3B,
     RUGGED_LOCAL_CANDIDATE_ROUTES,
     RUGGED_LOCAL_EXPERIMENTAL_ROUTES,
     RUGGED_LOCAL_OPENAI,
-    TABBYAPI_QWEN_318,
-    TABBYAPI_QWEN_ABLITERATED,
-    TABBYAPI_QWEN_STOCK,
     TANA_ROUTES,
     Model,
     Route,
@@ -63,43 +59,15 @@ def test_agentplane_opt_in_key_covers_the_served_catalog(scratch_app_factory: Ca
 
 
 @pytest.mark.parametrize("host", ["wyrm2", "rugged", "iguana", "atlas"])
-def test_atlas_inference_key_is_limited_to_host_models(scratch_app_factory: Callable[[], App], host: str) -> None:
+def test_atlas_inference_key_is_limited_to_basalt_models(scratch_app_factory: Callable[[], App], host: str) -> None:
     resources = crossplane_keys_chart(scratch_app_factory()).to_json()
     key = find_resource(resources, "Key", f"key-atlas-inference-{host}", namespace="litellm")
     provider = key["spec"]["forProvider"]
-    expected = {
-        TABBYAPI_QWEN_STOCK.id,
-        TABBYAPI_QWEN_318.id,
-        TABBYAPI_QWEN_ABLITERATED.id,
-        BASALT_MUSE.id,
-        BASALT_NANO.id,
-        BASALT_QWEN4_ABLITERATED.id,
-    }
-    if host == "wyrm2":
-        expected.add(QWEN4_35B_A3B.id)
+    expected = {BASALT_MUSE.id, BASALT_NANO.id, BASALT_QWEN4_ABLITERATED.id}
     assert set(provider["models"]) == expected
     assert provider["keyWoSecretRef"] == {"name": f"litellm-client-key-atlas-inference-{host}", "key": "api-key"}
     assert provider["keyWoVersion"] == "1"
     assert "teamIdRef" not in provider
-
-
-def test_qwen4_serving_contract(scratch_app_factory: Callable[[], App]) -> None:
-    resources = crossplane_keys_chart(scratch_app_factory()).to_json()
-    agentplane = find_resource(resources, "Key", "key-agentplane-staging", namespace="litellm")
-    assert QWEN4_35B_A3B.id in agentplane["spec"]["forProvider"]["models"]
-    [entry] = [item for item in main_proxy_config()["model_list"] if item["model_name"] == QWEN4_35B_A3B.id]
-    params = entry["litellm_params"]
-    assert params["model"] == "openai/qwen4-exl3-513"
-    assert params["api_base"] == model_entry(TABBYAPI_QWEN_STOCK)["litellm_params"]["api_base"]
-    assert params["timeout"] == params["stream_timeout"] == 900
-    assert params["allowed_openai_params"] == ["reasoning_effort"]
-    # LiteLLM's extra_body would overwrite an explicit low or xhigh in the request.
-    assert "reasoning_effort" not in params.get("extra_body", {})
-    info = entry["model_info"]
-    assert info["mode"] == "chat"
-    assert info["supports_function_calling"]
-    assert info["max_input_tokens"] >= 1_004_870  # The measured long prompt.
-    assert info["max_input_tokens"] + info["max_output_tokens"] == 1_048_576
 
 
 @pytest.mark.parametrize("route", BASALT_ROUTES)
@@ -147,20 +115,11 @@ def test_rugged_routes_register_and_inject_the_bearer_key(deployment_env: dict[s
     assert RUGGED_LOCAL_LLM_KEY_ENV in deployment_env
 
 
-@pytest.mark.parametrize("route", [TABBYAPI_QWEN_STOCK, TABBYAPI_QWEN_318, TABBYAPI_QWEN_ABLITERATED, QWEN4_35B_A3B])
-def test_tabbyapi_routes_pass_reasoning_effort_to_their_own_checkpoint(route: Route) -> None:
-    entries = {entry["model_name"]: entry for entry in main_proxy_config()["model_list"]}
-    params = entries[route.id]["litellm_params"]
-    assert params["model"] == f"openai/{route.upstream_model}"
-    assert params["allowed_openai_params"] == ["reasoning_effort"]
-    assert params["use_chat_completions_api"] is True
-
-
-@pytest.mark.parametrize(
-    ("route", "effort"), [(TABBYAPI_QWEN_STOCK, "medium"), (QWEN4_35B_A3B, "xhigh"), (BASALT_QWEN4_ABLITERATED, "high")]
-)
-def test_chat_adapter_preserves_message_history(route: Route, effort: str) -> None:
+@pytest.mark.parametrize("route", BASALT_ROUTES)
+def test_basalt_chat_adapter_preserves_message_history(route: Route) -> None:
     params = model_entry(route)["litellm_params"]
+    effort = route.default_reasoning_effort
+    assert effort is not None
     model, provider, *_ = litellm.get_llm_provider(model=params["model"])
     config = litellm.ProviderConfigManager.get_provider_chat_config(
         model=model, provider=litellm.LlmProviders(provider)

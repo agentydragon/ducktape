@@ -41,7 +41,7 @@ from cluster.cdk8s.agentplane.egress import (
     PACKAGES_POLICY,
     PUBLIC_CODER_VISUALS_POLICY,
 )
-from cluster.cdk8s.agentplane.model_selections import HarnessRoutes, chat_completions_id
+from cluster.cdk8s.agentplane.model_selections import HarnessRoutes
 from model_catalog.catalog import Provider, Route
 from util.urls import HttpEndpointUrl
 
@@ -65,7 +65,6 @@ _PICKER_PROVIDER_NAMES = {
     Provider.OPENAI: "OpenAI API",
     Provider.ANTIGRAVITY: "Google Antigravity",
     Provider.OLLAMA: "cluster Ollama",
-    Provider.TABBYAPI: "TabbyAPI",
     Provider.BASALT: "Basalt",
 }
 
@@ -81,25 +80,17 @@ def model_catalog(models: HarnessRoutes, *, central_sampler_enabled: bool = Fals
     options: dict[str, ModelOption] = {}
     option_routes: dict[str, Route] = {}
 
-    def add_option(
-        route: Route,
-        model_id: str,
-        display_name: str,
-        reasoning_efforts: list[str] | None = None,
-        replace_existing: bool = True,
-    ) -> None:
-        if not replace_existing and model_id in options:
-            return
-        options[model_id] = ModelOption(
-            model=model_id,
+    def add_option(route: Route, display_name: str) -> None:
+        options[route.id] = ModelOption(
+            model=route.id,
             display_name=display_name,
-            reasoning_efforts=reasoning_efforts if reasoning_efforts is not None else _reasoning_efforts(route, models),
+            reasoning_efforts=_reasoning_efforts(route, models),
             default_reasoning_effort=route.default_reasoning_effort,
         )
-        option_routes[model_id] = route
+        option_routes[route.id] = route
 
     for route in models.all:
-        add_option(route, route.id, route.display_name)
+        add_option(route, route.display_name)
 
     harnesses = {
         session_pb2.HARNESS_CLAUDE: [route.id for route in models.claude],
@@ -108,15 +99,10 @@ def model_catalog(models: HarnessRoutes, *, central_sampler_enabled: bool = Fals
     if central_sampler_enabled:
         sampler_ids = [route.id for route in models.central_sampler]
         for route in models.central_sampler_chat:
-            model_id = chat_completions_id(route, models.central_sampler)
-            add_option(
-                route,
-                model_id,
-                f"{route.display_name} Chat Completions",
-                reasoning_efforts=list(route.reasoning_efforts),
-                replace_existing=False,
-            )
-            sampler_ids.append(model_id)
+            if route.id in options:
+                raise ValueError(f"Duplicate Chat Completions route: {route.id}")
+            add_option(route, f"{route.display_name} Chat Completions")
+            sampler_ids.append(route.id)
         harnesses[session_pb2.HARNESS_CENTRAL_SAMPLER] = sampler_ids
     grouped_models: dict[Provider, list[str]] = {}
     for model_id, route in option_routes.items():

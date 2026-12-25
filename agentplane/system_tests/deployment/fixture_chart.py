@@ -160,7 +160,7 @@ from cluster.cdk8s.agentplane.environment import (
     ServiceActionGroupProps,
 )
 from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccounts
-from cluster.cdk8s.agentplane.model_selections import HarnessRoutes, model_configs
+from cluster.cdk8s.agentplane.model_selections import HarnessRoutes
 from cluster.cdk8s.agentplane.namespaces import kubernetes_accounts_namespace
 from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.cert_manager.cluster_ca import add_workload_ca
@@ -436,9 +436,7 @@ def environment(
         history_commit_byte_limit=1 << 20,
         history_frame_queue_limit=16,
         central_sampler=central_sampler,
-        llm_ingress=LlmIngressProps(
-            litellm_key_secret_name=_LITELLM_KEY_SECRET, models=model_configs(routes), codex_routes=routes.codex
-        ),
+        llm_ingress=LlmIngressProps(litellm_key_secret_name=_LITELLM_KEY_SECRET, models=[], codex_routes=routes.codex),
         egress=EgressProps(
             basic_action_rules=(egress.unprofiled_session_rule(),),
             ca_secret_name=_EGRESS_CA,

@@ -1,34 +1,5 @@
 # Local inference on wyrm2
 
-## Switching between Basalt and TabbyAPI
-
-[WYRM2_BACKEND](backend.py) selects the only GPU Deployment with a replica.
-Either choice reserves both 5090s. The inactive Deployment stays at zero,
-so it holds no GPU or RAM. Both retain their checkpoints. Ollama stays at
-zero independently.
-
-1. Let active generations finish. Check that the target image has a real
-   `devel-…` tag in the [Flux pins](../../k8s/ollama/image-pins/kustomization.yaml)
-   and every mounted checkpoint is on SSD. Before enabling TabbyAPI,
-   [restore the parked 3.18 bpw checkpoint](#tabbyapi-checkpoint-staging).
-   The pod mounts all four packs at startup.
-2. Set `WYRM2_BACKEND = Backend.BASALT` for the three Basalt models or
-   `WYRM2_BACKEND = Backend.TABBYAPI` to restore all four EXL3 routes.
-   Run `bb run //cluster/cdk8s:generate_manifests` and include the generated
-   changes in the same PR.
-3. After merge, Flux scales the Deployments and updates its readiness check,
-   Gatus, Agentplane's picker and the Haku preset. Expect downtime while the old
-   pod releases its GPU allocation, the new one loads and clients roll out.
-   Check `kubectl -n ollama get deployments basalt tabbyapi` and
-   `kubectl -n ducktape-flux get kustomization ollama`. Confirm the selected
-   model can complete a tool turn through LiteLLM.
-
-LiteLLM keeps separate model IDs, upstreams and key grants across switches.
-An inactive backend has no Service endpoints. Its IDs can still appear in
-OpenCode and LiteLLM. Select an available model or start a new session when
-switching backends. Existing conversations keep their model ID. New Haku
-threads use Basalt Muse Glimmer at high effort or Tabby stock Flash-Next at medium.
-
 ## Basalt
 
 [Agentplane models and budgets](../agentplane/wyrm2.md) · [Wyrm2 measurements](../../docs/inference/runs/2026-12-25_wyrm2_models/README.md) · [Inference history](../../docs/inference/README.md#current-state)
@@ -43,7 +14,8 @@ OpenCode and Agentplane both offer Muse, Nano and abliterated Qwen4 with
 a 1,048,576-token window including output. After a route change, apply
 the [Home Manager configuration](../../../nix/home/modules/atlas-inference.nix)
 on OpenCode hosts. Existing sessions pinned to retired IDs need a new
-selection or thread.
+selection or thread. Each host reads its own `atlas-inference-<machine>`
+virtual key from SOPS. See [key rotation](../litellm/README.md#rotating-client-supplied-keys).
 
 - Muse runs on GPU 1 with INT8 KV. The pod reserves both GPUs across switches.
 - Nano uses FP8 KV on GPU 1 with GPU 0 as peer. Leave 2 GiB for the display.
@@ -114,175 +86,13 @@ mv -nT --no-copy "$stage" "$dest"
 test ! -e "$stage"
 ```
 
-## TabbyAPI
-
-TabbyAPI starts with Qwen3.8 Flash-Next EXL3 2.68 bpw. The same server
-can load the 3.18 bpw or abliterated 2.50 bpw Flash-Next checkpoint, or
-Qwen4-35B-A3B EXL3 5.13 bpw. Flash-Next uses 262,144 tokens. Qwen4 uses
-1,048,576 tokens including generation. All four share one generation slot
-and the same two 5090s. TabbyAPI switches checkpoints
-by reloading weights from NVMe. Its model-loading lock does not cover the whole
-interval between preparing a request and starting its generation, so concurrent
-requests for different checkpoints can race with a switch. Matching prompt
-prefixes can be restored from the NVMe cache after the switch.
-
-Ducktape builds the [constrained tool-call fork](https://github.com/agentydragon/tabbyAPI/tree/tool-call-correctness-v4)
-as a [source image](tabbyapi-image/Dockerfile). An init container copies the pinned source into
-`/app`. The serving container uses the upstream parent commit’s CUDA 12 image for Python,
-PyTorch and ExLlamaV3. When updating the fork, check its runtime requirements against that image.
-The Qwen checkpoints enable constrained sampling when a Chat Completions request supplies tools.
-
-TabbyAPI uses an 8 GiB pinned RAM prefix cache and a 16 GiB persistent NVMe
-prefix cache on `/games/tabbyapi-prefix-cache`. Kubernetes requests 20 GiB of
-RAM for the pod, including the pinned cache. The NVMe budget is enforced by
-TabbyAPI and shared across checkpoints. The cache stores prompt token
-IDs and recurrent state from serving traffic. The dedicated local volume
-retains those files across pod replacement. Keep its directory accessible
-only to the host owner and TabbyAPI's UID 0. See the
-[211K-prefix measurements](../../docs/inference/runs/2026-11-19_tabby_prefix_cache/README.md)
-and [directory setup](prefix-cache-probe.md#prepare-the-gitops-rollout).
-
-### Qwen4
-
-Send Chat Completions with model `qwen4-exl3-513` through the same
-`tabbyapi-model-switching.ollama.svc:5000` Service as Flash-Next.
-Qwen4 uses its native template and defaults to high reasoning. It also
-accepts `low` and `xhigh`. Agentplane sends top_p 0.95 and top_k 20 per request.
-Other clients should supply these values explicitly. Qwen4's 19.4 GiB
-n-gram table loads into system RAM.
-
-### Flash-Next
-
-With the original 28/30 GiB loader budgets, a 137K-token prefill ran out of
-memory with about 200 MiB free on GPU 0 and 11.3 GiB free on GPU 1. The
-warm TabbyAPI process used 29.97 GiB and 20.03 GiB, respectively. Allowing
-GPU 0 another 1 GiB for desktop growth and dividing the remaining headroom
-evenly gives warm-use targets of 23.9 GiB and 26.1 GiB, or about 6 GiB to
-move from GPU 0. The 22/30 GiB loader budgets use that estimate to guide
-placement. After rollout, measure warm and peak VRAM on both cards while
-completing a cold prompt plus generation near the 256K limit through LiteLLM.
-Repeat with a fresh prefix after mixed requests.
-
-Select `tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k` for 2.68 bpw,
-`tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw` for 3.18 bpw, or
-`tabbyapi/oai-chat/qwen3.8-flash-next-abliterated` for the abliterated checkpoint.
-Agentplane offers all three in its Codex and central sampler pickers. Codex uses
-LiteLLM's Responses bridge and the central sampler also offers Chat Completions.
-Gatus probes the private
-`/v1/models` endpoint. LiteLLM handles client authentication.
-
-On wyrm2, rugged, iguana and atlas, Home Manager exposes these routes to OpenCode under the
-`atlas-inference` provider, through LiteLLM. For example:
-
-```bash
-opencode run --model 'atlas-inference/tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k#high' 'Inspect this project.'
-```
-
-Each machine has its own `atlas-inference-<machine>` virtual key for Basalt
-Qwen4 and the three Flash-Next routes. Wyrm2 also has TabbyAPI Qwen4 EXL3.
-Flux and each machine read its SOPS Secret. OpenCode reads the decrypted
-file at runtime.
-For rotation, see the [LiteLLM key procedures](../litellm/README.md#rotating-client-supplied-keys).
-The TabbyAPI routes share a generation slot. Switching checkpoints reloads
-weights and can disrupt concurrent requests.
-
-The static local volumes mount the [staged checkpoints](#tabbyapi-checkpoint-staging)
-on the wyrm2 NVMe read-only. For Flash-Next only, the ConfigMap overlays a chat template that supports
-mid-conversation system messages and maps the established `high` effort to
-Qwen's `xhigh`.
-
-The initial deployment took 55 seconds to load the model. The first
-authenticated request took 37 seconds while the engine compiled kernels.
-During that request the health endpoint timed out, and Kubernetes briefly
-removed the Service endpoint. TabbyAPI's built-in warmup runs during model
-load. The readiness probe also tolerates six consecutive timeouts to cover
-remaining first-use compilation. After a restart, watch the initial request
-and confirm the Service endpoint stays ready.
+## Ollama provisioning
 
 Ollama is scaled to zero. Its direct API, embeddings, and other model routes
-are offline. To restore Ollama through GitOps, first disable the selected GPU
+are offline. To restore Ollama through GitOps, first disable the Basalt
 Deployment and its LiteLLM bindings. Wait for the serving pod to stop.
 Then restore the Ollama Deployment to one replica. Its existing claims,
 registry, and completed setup Job support that rollback.
-
-### TabbyAPI checkpoint staging
-
-TabbyAPI reads local SSD directories under `/games/llm-models/` on Wyrm2.
-While Basalt serves, the 3.18 bpw pack can stay on HDD at
-`/mnt/tankshare/llm-models/qwen38-exl3-318` (Atlas
-`/tank/share/llm-models/qwen38-exl3-318`). The completed staging Job
-does not recheck the directory when TabbyAPI scales up.
-
-To restore, confirm that `findmnt -T /mnt/tankshare` shows the `tankshare`
-virtiofs mount, TabbyAPI is at zero replicas, the staging Job is idle
-and `/games` has at least 100 GiB available. As root on Wyrm2, take
-the [staging lock](stage_tabbyapi_checkpoint.sh), copy to a new directory
-on SSD, verify the copy and publish it at the volume path.
-
-```bash
-set -euo pipefail
-root=/games/llm-models/tabbyapi-checkpoints
-model=qwen38-exl3-318
-cold=/mnt/tankshare/llm-models
-exec 9>"$root/.$model.lock"
-flock -n 9
-test ! -e "$root/$model" && test ! -L "$root/$model" || exit 1
-stage=$(mktemp -d "$root/.$model.restore-XXXXXXXX")
-rsync -a --numeric-ids "$cold/$model/" "$stage/"
-(cd "$stage" && /run/current-system/sw/bin/sha256sum --check "$cold/$model.sha256")
-mv -nT --no-copy -- "$stage" "$root/$model"
-test ! -e "$stage"
-```
-
-Keep the HDD copy until the restored checkpoint is verified. Avoid symlinks
-to the share. The staging script rejects them.
-
-| Directory                     | Use                                                   | Source                                                                                                                                                           |
-| ----------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `qwen38-exl3-268`             | Serving, 2.68 bpw self-calibrated, 8-bit n-gram table | [turboderp revision `d660113`](https://huggingface.co/turboderp/Qwen3.8-Flash-Next-exl3/tree/d660113325e1eba20e760a9063580139bdbdfc22)                           |
-| `qwen38-exl3-250-abliterated` | Serving on demand, 2.50 bpw, 3-bit n-gram table       | [ghost-actual revision `1354024`](https://huggingface.co/ghost-actual/Qwen3.8-Flash-Next-Abliterated-EXL3-2.50bpw/tree/135402464a8d351ca6ecb6969f2a6f4061681a24) |
-
-The initial Flux Job stages [the pinned 3.18-bpw revision](https://huggingface.co/turboderp/Qwen3.8-Flash-Next-exl3/tree/2bfc9dade6be0b5b42e2b381d7a6cc160c1d409c)
-under `/games/llm-models/tabbyapi-checkpoints/qwen38-exl3-318`. Its CPU-only Job downloads
-the full 106.5 GB snapshot into a resumable staging directory, verifies the upstream checksums,
-and renames it before Flux rolls Tabby. Follow the download with
-`kubectl -n tabbyapi-checkpoints logs -f job/stage-318-2bfc9dad`.
-The candidate uses a 26/30 GiB GPU split to accommodate the larger weights.
-A [261K-token cold prefill](../../docs/inference/runs/2026-12-04_tabby_318/README.md#cold-prefix-and-gpu-headroom)
-left at least 2,010/1,708 MiB free on GPUs 0/1 at one-second sampling intervals.
-
-The `stage-qwen4-34fe0e01` Job uses the same verification and rename procedure
-for the [Qwen4 5.13 bpw snapshot](https://huggingface.co/turboderp/Qwen4-35B-A3B-exl3/tree/34fe0e015c89c25f80704ef724f48934e90dca70)
-under `tabbyapi-checkpoints/qwen4-exl3-513`. Allow 43 GiB for a new copy.
-On a fork upgrade, check both the TabbyAPI Image workflow and the init
-container tag in `cluster/k8s/ollama/image-pins/kustomization.yaml`.
-The source image and CUDA runtime have independent pins.
-
-The abliterated model quantizes [OrcaRouter's abliterated BF16 checkpoint](https://huggingface.co/orcarouter/Qwen3.8-Flash-Next-Uncensored).
-The ablation is in the model weights. The download includes the MTP weights and
-`ngram_embedding.safetensors`. Full-context serving and MTP throughput on the
-cluster image still need measurement.
-
-To stage the abliterated model from a Ducktape checkout on `wyrm2`, use the Hugging
-Face CLI from the repository's Nixpkgs pin.
-
-```sh
-nixpkgs_revision=$(jq -er '.nodes.nixpkgs.locked.rev' flake.lock)
-nix shell "github:NixOS/nixpkgs/$nixpkgs_revision#python3Packages.huggingface-hub" \
-  --command ionice -c 3 nice -n 10 bash cluster/cdk8s/ollama/stage_tabbyapi_checkpoint.sh
-```
-
-The wrapper uses `hf download` to resume partial downloads and `hf cache verify`
-to check the pinned snapshot before renaming the staging directory. Hugging Face
-locks individual files. The wrapper holds a separate lock through the rename so
-overlapping runs can safely share the staging directory. Rerunning the wrapper
-verifies the existing checkpoint. The pinned CLI reports its own `.cache/huggingface/`
-resume metadata as extra files. To restore the serving checkpoint onto a replacement
-disk, stage its pinned snapshot with the n-gram table and verify its weight hashes
-before starting TabbyAPI.
-See [the declarative-staging TODO](TODO.md).
-
-## Ollama provisioning
 
 `app.py` renders `setup-gpt-oss-v2.sh.j2` using the source declarations in
 `model_catalog/ollama.py` and packages the result as `setup-gpt-oss-v2.sh`.

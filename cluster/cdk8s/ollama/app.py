@@ -24,8 +24,8 @@ from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomizat
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
-from cluster.cdk8s.ollama import basalt, tabby
-from cluster.cdk8s.ollama.backend import NAMESPACE, WYRM2_BACKEND, Backend
+from cluster.cdk8s.ollama import basalt, gpu
+from cluster.cdk8s.ollama.backend import NAMESPACE
 from cluster.cdk8s.reflector import mirror_annotations
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
@@ -184,7 +184,7 @@ def _deployment(scope: Construct, scripts: ConfigMap, auth_proxy_config: ConfigM
         "deployment",
         metadata=k8s.ObjectMeta(name=_NAME, namespace=NAMESPACE, labels=_PODS.selector),
         spec=k8s.DeploymentSpec(
-            # TabbyAPI owns both GPUs. Keep Ollama available for GitOps rollback.
+            # Basalt owns both GPUs. Keep Ollama available for GitOps rollback.
             replicas=0,
             strategy=k8s.DeploymentStrategy(type="Recreate"),
             selector=k8s.LabelSelector(match_labels=_PODS.selector),
@@ -367,7 +367,7 @@ def _direct_token(scope: Construct) -> None:
     )
 
 
-def chart(app: App, *, backend: Backend = WYRM2_BACKEND) -> Chart:
+def chart(app: App) -> Chart:
     chart = Chart(app, _NAME, disable_resource_name_hashes=True)
     _namespace(chart)
     _claims(chart)
@@ -417,8 +417,14 @@ def chart(app: App, *, backend: Backend = WYRM2_BACKEND) -> Chart:
     _rbac(chart)
     _setup_job(chart, scripts)
     _direct_token(chart)
-    tabby.add_tabbyapi(chart, enabled=backend == Backend.TABBYAPI)
-    basalt.add_basalt(chart, enabled=backend == Backend.BASALT)
+    # Keep the retired server's static volumes bound. Flux prunes objects removed from this chart.
+    root = gpu.MODELS_ROOT
+    gpu.local_claim(chart, f"{root}/qwen38-exl3-268", "tabbyapi-flash-next", "100Gi")
+    gpu.local_claim(chart, f"{root}/tabbyapi-checkpoints/qwen38-exl3-318", "tabbyapi-flash-next-318", "100Gi")
+    gpu.local_claim(chart, f"{root}/qwen38-exl3-250-abliterated", "tabbyapi-flash-next-abliterated", "61Gi")
+    gpu.local_claim(chart, f"{root}/tabbyapi-checkpoints/qwen4-exl3-513", "tabbyapi-qwen4-513", "43Gi")
+    gpu.local_claim(chart, "/games/tabbyapi-prefix-cache", "tabbyapi-prefix-cache", "16Gi")
+    basalt.add_basalt(chart)
     return chart
 
 
@@ -428,7 +434,6 @@ def ollama(
     external_secrets_operator: Kustomization,
     kyverno: Kustomization,
     monitoring_crds: Kustomization,
-    checkpoints: Kustomization,
 ) -> Kustomization:
     return flux_kustomization(
         chart,
@@ -439,7 +444,7 @@ def ollama(
         timeout="10m",
         health_checks=[
             KustomizationSpecHealthChecks(
-                api_version="apps/v1", kind="Deployment", name=WYRM2_BACKEND.value, namespace=NAMESPACE
+                api_version="apps/v1", kind="Deployment", name=basalt.SERVICE.name, namespace=NAMESPACE
             ),
             KustomizationSpecHealthChecks(
                 api_version="external-secrets.io/v1",
@@ -449,12 +454,11 @@ def ollama(
             ),
         ],
         depends_on=flux_kustomization_depends_on_many(
-            checkpoints,
             # ExternalSecret CRD and ESO's failurePolicy: Fail webhook
             external_secrets_operator,
             # Kyverno's failurePolicy: Fail webhooks admit the Deployment, HTTPRoute and Namespace.
             kyverno,
-            # TabbyAPI's PodMonitor.
+            # Basalt's PodMonitor.
             monitoring_crds,
         ),
     )

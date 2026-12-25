@@ -200,31 +200,6 @@ py_test(
 )
 
 py_library(
-    name = "tabbyapi_catalog",
-    srcs = ["tabbyapi_catalog.py"],
-    deps = [
-        "//agentplane/controlplane/environments/runtimeconfig:model_catalog",
-        "//agentplane/proto:session_pb2",
-        "@pypi//protobuf",
-    ],
-)
-
-py_test(
-    name = "test_tabbyapi_catalog",
-    srcs = ["test_tabbyapi_catalog.py"],
-    deps = [
-        ":tabbyapi_catalog",
-        "//:conftest",
-        "//agentplane/controlplane/environments/runtimeconfig:model_catalog",
-        "//agentplane/proto:session_pb2",
-        "//agentplane/system_tests:conftest",
-        "@pypi//protobuf",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-py_library(
     name = "cleanup_diagnostics",
     srcs = ["cleanup_diagnostics.py"],
     deps = [":cleanup"],

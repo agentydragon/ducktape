@@ -3,5 +3,3 @@ kind: Component
 images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/basalt
     newTag: devel-20261225114111-d987025 # {"$imagepolicy": "flux-system:basalt:tag"}
-  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/tabbyapi
-    newTag: devel-20261216053325-ccafb59 # {"$imagepolicy": "flux-system:tabbyapi:tag"}

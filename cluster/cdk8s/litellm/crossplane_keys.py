@@ -289,16 +289,7 @@ def chart(app: App) -> Chart:
         ),
         # Keep nix/home/modules/atlas-inference.nix aligned with this lane.
         *(
-            (
-                f"atlas-inference-{host}",
-                (
-                    "tabbyapi_chat_client_models",
-                    *(("tabbyapi_qwen4_client_models",) if host == "wyrm2" else ()),
-                    "basalt_chat_client_models",
-                ),
-                f"{host}-atlas-inference",
-                None,
-            )
+            (f"atlas-inference-{host}", ("basalt_chat_client_models",), f"{host}-atlas-inference", None)
             for host in ("wyrm2", "rugged", "iguana", "atlas")
         ),
     ):

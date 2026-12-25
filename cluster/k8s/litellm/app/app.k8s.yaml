@@ -132,55 +132,6 @@ data:
         model_info:
           mode: chat
           supports_function_calling: true
-      - model_name: tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k
-        litellm_params:
-          model: openai/qwen38-exl3-268
-          api_base: http://tabbyapi-model-switching.ollama.svc:5000/v1
-          api_key: tabbyapi
-          allowed_openai_params:
-            - reasoning_effort
-          use_chat_completions_api: true
-        model_info:
-          mode: chat
-          supports_function_calling: true
-      - model_name: tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw
-        litellm_params:
-          model: openai/qwen38-exl3-318
-          api_base: http://tabbyapi-model-switching.ollama.svc:5000/v1
-          api_key: tabbyapi
-          allowed_openai_params:
-            - reasoning_effort
-          use_chat_completions_api: true
-        model_info:
-          mode: chat
-          supports_function_calling: true
-      - model_name: tabbyapi/oai-chat/qwen3.8-flash-next-abliterated
-        litellm_params:
-          model: openai/qwen38-exl3-250-abliterated
-          api_base: http://tabbyapi-model-switching.ollama.svc:5000/v1
-          api_key: tabbyapi
-          allowed_openai_params:
-            - reasoning_effort
-          use_chat_completions_api: true
-        model_info:
-          mode: chat
-          supports_function_calling: true
-      - model_name: tabbyapi/oai-chat/qwen4-35b-a3b-exl3-5.13bpw-1m
-        litellm_params:
-          model: openai/qwen4-exl3-513
-          api_base: http://tabbyapi-model-switching.ollama.svc:5000/v1
-          api_key: tabbyapi
-          timeout: 900
-          stream_timeout: 900
-          allowed_openai_params:
-            - reasoning_effort
-          use_chat_completions_api: true
-        model_info:
-          mode: chat
-          supports_function_calling: true
-          max_input_tokens: 1015808
-          max_output_tokens: 32768
-          max_tokens: 32768
       - model_name: basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
         litellm_params:
           model: openai/muse-glimmer-1.5-30b-nvfp4-1m

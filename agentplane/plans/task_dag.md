@@ -1360,7 +1360,6 @@ flowchart LR
     BASALT_SESSION_AFFINITY[Unscheduled: route Basalt requests by Session]
     CENTRAL_SAMPLER_PROMPT_COMPACTION[Unscheduled: client-side compaction prompt for routes without server compaction]
     CENTRAL_SAMPLER_COMPACTION_HEADROOM[Unscheduled: compact long tool loops before output starvation]
-    TABBY_REASONING_REPLAY[Blocked while Wyrm2 serves Basalt: Tabby reasoning replay check]
     CENTRAL_SAMPLER_BACKGROUND_COMPACTION[Unscheduled: compact a prefix while sampling continues]
     CENTRAL_SAMPLER_BACKGROUND_REPLAY[Unscheduled: verify retained turns on each provider route]
     CENTRAL_SAMPLER_BACKGROUND_COMPACTION --> CENTRAL_SAMPLER_BACKGROUND_ROLLOUT[Unscheduled: enable a verified route]
@@ -1860,24 +1859,6 @@ multiple compactions, a live cell and a failed summary. Measure actual rendered 
 available output tokens and whether the agent resumes the original task without losing a result
 or repeating an effect. Verify historical reasoning at the tokenizer on the deployed model route
 with a paired prompt-token measurement; include both a tool follow-up and a new user turn.
-
-### `TABBY_REASONING_REPLAY` — preserve assistant reasoning on ordinary Tabby requests
-
-**Blocked while Wyrm2 serves Basalt** (#24954, 2026-12-15): the TabbyAPI aliases are offline. Run
-after a TabbyAPI rollback, or repeat the paired check on the Basalt route; the operator chooses.
-Nov 24 staging evidence: the sampler recorded 18,416 characters of assistant
-reasoning in a tool exchange, but Tabby's next prompt grew by only 99 tokens. Another exchange
-added 10,283 reasoning characters and 93 tokens. Both Tabby aliases used LiteLLM's
-[`hosted_vllm` adapter](https://github.com/BerriAI/litellm/blob/v1.103.0/litellm/llms/hosted_vllm/chat/transformation.py#L161-L174),
-which removes `reasoning_content` from each assistant message before sending the request.
-Qwen's template cannot replay a field that never reaches Tabby.
-
-The generic OpenAI adapter [passed a direct replay probe](../../cluster/cdk8s/litellm/README.md#tabbyapi-reasoning-replay)
-on the abliterated checkpoint. After rollout, repeat the paired prompt-token check through the
-public model aliases, including the stock checkpoint. Verify streamed tool use and the
-placement of a mid-conversation system message. Repeat through LiteLLM’s Responses and Anthropic
-Messages bridges with their native reasoning items; the old stock route accepted both but
-showed no prompt-token increase. Budget for the larger prompts; any omission at compaction is a separate policy.
 
 ### `CENTRAL_SAMPLER_BACKGROUND_COMPACTION` — summarize while sampling continues
 

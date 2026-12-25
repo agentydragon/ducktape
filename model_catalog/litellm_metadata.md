@@ -260,8 +260,7 @@ from LiteLLM's publication behavior.
   Its configured budgets come from our OpenClaw projection.
 - Our Agentplane launch adapters do not obtain their context overrides from
   `/model/info`. Environment Runtime reads `ModelConfigService.GetModelConfig` from Agentplane ingress,
-  populated from `RUNNER_CONTEXT_OVERRIDES`, not `Model.limits`. The result is
-  explicit client policy, not a LiteLLM catalogue lookup.
+  which serves the environment's explicit client policy. Staging has no per-model overrides.
 - Claude and Codex have their own model recognition/catalogues. Removing a LiteLLM
   metadata key does not remove a harness's built-in assumption.
 

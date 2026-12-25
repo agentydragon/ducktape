@@ -74,9 +74,8 @@ The settled boundaries are:
 - `cluster/cdk8s/agentplane/app_settings.py` projects named selections into the app's
   existing offering schema. Environments supply those selections at the renderer;
   `Environment` does not carry an unused `model_routes` field.
-- `cluster/cdk8s/agentplane/llm_ingress.py` projects selected routes and explicit
-  `RUNNER_CONTEXT_OVERRIDES` into ingress-owned configuration, not runner environment
-  or guest-config budget maps. `agentplane/llm_ingress/models.py` owns the shared
+- `cluster/cdk8s/agentplane/llm_ingress.py` renders the environment's Codex route
+  catalog and client configuration. `agentplane/llm_ingress/models.py` owns the shared
   `ModelConfig` contract; `settings.py` owns ingress configuration.
 - `agentplane/env/configuration/configuration.go` performs the authenticated lookup. Runner
   configuration selects the harness endpoint/credential, and session handling applies
@@ -85,10 +84,10 @@ The settled boundaries are:
 
 Source disposition and remaining work:
 
-| Files / boundary                                                                              | Disposition / remaining question                                                                                                                                                                                  |
-| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cluster/cdk8s/agentplane/model_selections.py`; Agentplane environment and preset definitions | Reviewed 2026-10-10: retain named-route offerings and explicit preset defaults. Staging/testing public-coder defaults select Luna; Haku selects Qwen 256K. No reconstructed default slugs or second roster found. |
-| Ingress `app.py`, `settings.py`; runner lookup and session handling                           | Should exposed model IDs differ from LiteLLM IDs? Translation remains a TODO, not an implemented or activated mapping. Coordinate request/response identity, authorization and accounting.                        |
+| Files / boundary                                                                              | Disposition / remaining question                                                                                                                                                                             |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `cluster/cdk8s/agentplane/model_selections.py`; Agentplane environment and preset definitions | Reviewed 2026-10-10: retain named-route offerings and explicit preset defaults. Staging/testing public-coder defaults select Luna; Haku selects Muse. No reconstructed default slugs or second roster found. |
+| Ingress `app.py`, `settings.py`; runner lookup and session handling                           | Should exposed model IDs differ from LiteLLM IDs? Translation remains a TODO, not an implemented or activated mapping. Coordinate request/response identity, authorization and accounting.                   |
 
 Runtime acceptance remains open: verify new-runner startup/session/model-switch
 behavior and existing-runner inference/stream continuity. Source wiring and template

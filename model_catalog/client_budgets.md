@@ -87,15 +87,13 @@ for fixing the active Codex path.
 
 ## Codex and Agentplane
 
-Agentplane's ingress owns per-model client configuration. Each environment projects
-its selected routes and explicit `RUNNER_CONTEXT_OVERRIDES` into ingress settings;
-the Runtime looks up the selected model through the authenticated gRPC
-`ModelConfigService.GetModelConfig`. `total_context_budget_tokens` is an input-plus-output
+Agentplane's ingress owns per-model client configuration. Staging and the system-test
+fixture supply no runner context overrides. The Runtime looks up the selected model
+through the authenticated gRPC method `ModelConfigService.GetModelConfig`. `total_context_budget_tokens` is an input-plus-output
 client budget, not provider capacity. The resolved budget is persisted with the session and used when resuming
 its harness. See the [lookup contract](../agentplane/llm_ingress/README.md#per-model-client-configuration)
 for no-override and failure behavior.
 
-The stock and abliterated TabbyAPI Qwen routes have a 262144-token client override.
 The active GPT subscription routes do **not** receive 872000
 or 372000 merely because a wrapper or OpenClaw uses those values.
 

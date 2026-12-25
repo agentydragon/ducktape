@@ -7,7 +7,6 @@ from model_catalog.catalog import (
     BASALT_CHAT,
     HIDDEN_ALIASES,
     SERVED_ROUTES,
-    TABBYAPI_CHAT,
     ApiShape,
     EmbeddingLimits,
     Provider,
@@ -31,32 +30,30 @@ def model_entry(entry: Route | RouteAlias) -> dict:
         params["timeout"] = route.timeout
     if route.stream_timeout is not None:
         params["stream_timeout"] = route.stream_timeout
-    if route.default_reasoning_effort is not None and upstream not in (TABBYAPI_CHAT, BASALT_CHAT):
+    if route.default_reasoning_effort is not None and upstream != BASALT_CHAT:
         # Local OpenAI-compatible model IDs are not in LiteLLM's OpenAI model
         # capability catalog, so drop_params=True would strip a top-level
         # reasoning_effort. extra_body preserves the default at the HTTP boundary.
-        # Tabby's and Basalt's Qwen4 backends default to high. An extra_body default
-        # there would overwrite the caller's explicit reasoning effort.
+        # Basalt's Qwen4 backend defaults to high. An extra_body default there would
+        # overwrite the caller's explicit reasoning effort.
         extra_body = params.setdefault("extra_body", {})
         extra_body["reasoning_effort"] = route.default_reasoning_effort
     if upstream.shape == ApiShape.OLM_EMBED:
         # Fail instead of silently embedding a truncated prefix, including Ollama's
         # retry at num_batch after a runner rejects a longer input.
         params["truncate"] = False
-    if upstream in (TABBYAPI_CHAT, BASALT_CHAT):
+    if upstream == BASALT_CHAT:
         # Route these local model IDs through Chat Completions and keep reasoning_effort.
-        # For the Tabby reasoning_content case, see README.md#tabbyapi-reasoning-replay.
         params.update(
             allowed_openai_params=["reasoning_effort"],
-            # Both providers implement Chat Completions; let LiteLLM translate Responses.
+            # Basalt implements Chat Completions; let LiteLLM translate Responses.
             use_chat_completions_api=True,
+            # A cold 1M Muse prefill outlasts the public gateway's 300 s idle timeout.
+            # Send an SSE comment even while LiteLLM is waiting for upstream headers.
+            keepalive_seconds=30,
         )
     elif route.num_ctx is not None:
         params["extra_body"] = {"options": {"num_ctx": route.num_ctx}}
-    if upstream == BASALT_CHAT:
-        # A cold 1M Muse prefill outlasts the public gateway's 300 s idle timeout.
-        # Send an SSE comment even while LiteLLM is waiting for upstream headers.
-        params["keepalive_seconds"] = 30
     if upstream.provider == Provider.TANA:
         params.update(
             timeout=60,

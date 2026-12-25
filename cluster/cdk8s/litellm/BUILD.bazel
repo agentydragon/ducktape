@@ -35,7 +35,6 @@ py_library(
     ],
     deps = [
         ":upstreams",
-        "//cluster/cdk8s/ollama:tabby_endpoint",
         "//model_catalog:catalog",
     ],
 )
@@ -263,7 +262,6 @@ py_library(
     srcs = ["upstreams.py"],
     deps = [
         "//cluster/cdk8s/ollama:backend",
-        "//cluster/cdk8s/ollama:tabby_endpoint",
         "//model_catalog:catalog",
     ],
 )
