@@ -15,22 +15,11 @@ topologies.
   Docker-init and recycling properties. Its snapshot-save policy is deliberately
   unset. These settings describe the hosted path; they do not configure a local
   BuildBuddy server.
-- The checked-in cluster configuration defines opt-in executor pools, not a
-  self-hosted BuildBuddy control plane. The `wyrm2-kvm` OCI pool is configured
-  with zero replicas and the `wyrm2-vm-tests` Firecracker driver is suspended.
-  The separate `kvm-vm` worker is configured to connect to
-  `remote.buildbuddy.io` for a manual, trusted-code test lane. Its setup,
-  isolation boundary and recorded validation status live in the
-  [KVM executor guide](../kvm/README.md) and
-  [worker guide](../../../cluster/k8s/buildbuddy-kvm-worker/README.md).
-- The worker image is named `buildbuddy-executor-enterprise`. That repository
-  configuration does not establish current licensing eligibility, product
-  support or pricing for other topologies. Confirm those directly with
-  BuildBuddy before making a licensing or cost decision.
+- [Ordinary CI](../../ci/README.md#where-bazel-ci-runs-tests) already routes `test_vm` and `test_firecracker` to self-hosted `kvm-vm` workers connected to [BuildBuddy Cloud](../kvm/worker/executor.yaml). Both recycle Docker runners inside KubeVirt VMs. The [manual cold comparisons](../kvm/README.md#agentplane-vm-system-test-lane) have separate targets.
+- [Trusted code only](../../../cluster/k8s/buildbuddy-kvm-worker/README.md). Test root can control the persistent guest and its BuildBuddy key. The VM isolates the outer cluster.
+- The [separate Wyrm2 pools](../kvm/README.md) have zero OCI replicas and a suspended Firecracker driver. See [self-hosted experiments](../plans/self_hosted_execution.md) for ordinary actions and outer runners.
 
-The [service reuse guide](service_reuse.md#local-execution-and-self-hosted-executors)
-records additional executor lifecycle constraints. In particular, a self-hosted
-executor and a self-hosted BuildBuddy service are separate deployment choices.
+Keep [executor lifecycle](service_reuse.md#local-execution-and-self-hosted-executors) separate from hosting the BuildBuddy service. The executor image name alone establishes no licensing or support terms.
 
 ## GitLab evaluation boundary
 
@@ -61,7 +50,7 @@ Before expanding a self-hosted topology or cutting over CI:
 3. Run a representative Bazel workload through the candidate endpoint. Check
    remote execution and cache behavior, required Docker use, cancellation and
    cleanup, and the same assertions as the hosted path. The KVM guide links the
-   current manual-lane evidence and its remaining limits.
+   KVM trial evidence and its remaining limits.
 4. For GitLab, prove each required workflow, private secret, artifact, registry
    publish, webhook and deployment path independently. In particular, choose
    and test the builder for workloads that need Dockerfile semantics.
