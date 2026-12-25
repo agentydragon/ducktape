@@ -114,6 +114,7 @@ py_library(
         "@pypi//dbus_fast",
         "@pypi//httpx",
         "@pypi//rich",
+        "@pypi//typer",
     ],
 )
 
