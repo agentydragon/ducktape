@@ -138,6 +138,7 @@ data:
       primary: {}
       openai-main: {}
       alternate: {}
+      thrive: {}
     providers:
       openai:
         url: https://platform.openai.com/settings/organization/billing/overview
@@ -148,6 +149,11 @@ data:
         url: https://chatgpt.com/
         api_base: https://chatgpt.com/
         module: /providers/chatgpt.js
+      thrive:
+        url: https://thrivemarket.com/account/orders
+        api_base: https://thrivemarket.com/
+        module: /providers/thrive.js
+        login_url: https://thrivemarket.com/login
       anthropic:
         url: https://platform.claude.com/settings/billing
         api_base: https://platform.claude.com/
@@ -162,6 +168,12 @@ data:
       chatgpt:
         profile: openai-main
         provider: chatgpt
+        enabled: false
+        allow_query: true
+        timeout_seconds: 30
+      thrive:
+        profile: thrive
+        provider: thrive
         enabled: false
         allow_query: true
         timeout_seconds: 30
