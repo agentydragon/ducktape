@@ -142,7 +142,7 @@ measured middle phase. The initial interrupt check remains tracked.
 For an incident, compare the p95 completion lag with the p95 generation time.
 If lag rises, check wire-to-projection and the storage phases. A high completion
 lag alone can include network buffering. For a single thread, use the
-[journal matching procedure](stream_latency.md) to correlate exact attempts.
+[journal matching procedure](../../debug/2026_11_23_sampler_stream_latency.md#matching-journal-events) to correlate exact attempts.
 
 ## Automatic native recovery
 
