@@ -37,6 +37,7 @@ import {
 import { PolicyService } from "../../../policy/v1/policy_service_pb";
 import { rpcFetch } from "../testing/connect_fetch";
 import { rpcWatchRoute } from "../testing/rpc_watch";
+import { liveStream } from "../testing/stream_status";
 
 const liveSandboxData: { opening: { environments: EnvironmentDescriptor[] } | null } = {
   opening: { environments: [] },
@@ -64,7 +65,8 @@ const UNSET_DEFAULTS: NewSandboxDefaults = create(NewSandboxDefaultsSchema);
 async function render(
   newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS,
   identityNames: string[] = [],
-  initialVolumes: Volume[] = []
+  initialVolumes: Volume[] = [],
+  templates: Promise<string[]> = Promise.resolve(["test-template", "other-template"])
 ) {
   const volumes = rpcWatchRoute(EnvironmentService.method.watchVolumes, (watch) => {
     for (const value of initialVolumes) watch.send({ frame: { case: "upsert", value } });
@@ -102,7 +104,7 @@ async function render(
       },
     })
   );
-  vi.spyOn(sandboxClient, "listEnvironmentTemplates").mockResolvedValue(["test-template", "other-template"]);
+  vi.spyOn(sandboxClient, "listEnvironmentTemplates").mockReturnValue(templates);
   vi.spyOn(appConfigClient, "getSandboxForm").mockResolvedValue({
     ...create(GetSandboxFormResponseSchema, { policySets: ["test-basic", "test-packages"] }),
     newSandboxDefaults,
@@ -334,6 +336,15 @@ it("requires choosing an existing Identity again after its name is reused", asyn
   expect(button.disabled).toBe(false);
   await act(async () => button.click());
   expect(create).toHaveBeenCalledWith(expect.objectContaining({ actingIdentityUid: "replacement-uid" }));
+});
+
+it("waits for the Runtime templates under a mark named for them, until they are read", async () => {
+  let answer!: (templates: string[]) => void;
+  const { container } = await render(UNSET_DEFAULTS, [], [], new Promise((resolve) => (answer = resolve)));
+  const waiting = () => container.querySelector('[role="status"][aria-label="Waiting for Runtime templates"]');
+  expect(waiting()).not.toBeNull();
+  await act(async () => answer(["test-template"]));
+  expect(waiting()).toBeNull();
 });
 
 it("waits for the Sandbox inventory before launching with a suggested name", async () => {
@@ -706,9 +717,10 @@ it("keeps the last rows read-only, marked Last seen, until the full replacement 
 });
 
 it("links a detached Session instead of offering its retained store for deletion", async () => {
-  vi.spyOn(sessionsLive, "useSessionInventory").mockReturnValue([
-    create(SessionSchema, { sessionId: "detached", status: { detached: true, harnessStoreUid: "store" } }),
-  ]);
+  vi.spyOn(sessionsLive, "useSessionInventory").mockReturnValue({
+    sessions: [create(SessionSchema, { sessionId: "detached", status: { detached: true, harnessStoreUid: "store" } })],
+    stream: liveStream("Threads"),
+  });
   const { container } = await renderVolumes([
     create(VolumeSchema, {
       request: { uid: "store", purpose: "HarnessStore" },
@@ -740,9 +752,10 @@ it("offers deletion only for unattached volumes with confirmed claim ownership",
 });
 
 it("only submits confirmed unused volumes and continues after a per-volume refusal", async () => {
-  vi.spyOn(sessionsLive, "useSessionInventory").mockReturnValue([
-    create(SessionSchema, { sessionId: "detached", status: { detached: true, harnessStoreUid: "keep" } }),
-  ]);
+  vi.spyOn(sessionsLive, "useSessionInventory").mockReturnValue({
+    sessions: [create(SessionSchema, { sessionId: "detached", status: { detached: true, harnessStoreUid: "keep" } })],
+    stream: liveStream("Threads"),
+  });
   const workspace = create(VolumeSchema, {
     request: { uid: "workspace", purpose: "Workspace" },
     claimUid: "pinned",

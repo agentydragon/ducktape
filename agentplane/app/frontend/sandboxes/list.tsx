@@ -46,6 +46,7 @@ import { podIp } from "./sandbox_status";
 import { TopbarTitle } from "../shell/topbar";
 import { WakeOnSendCheckbox } from "./wake_on_send";
 import { useMutationProgress } from "../transport/query";
+import { streamRegistry } from "../transport/stream_status";
 import { ChangeFailure } from "../ui/change_failure";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
@@ -97,7 +98,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   // failed reads.
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<NewSandboxForm>(EMPTY_FORM);
-  const { identities, current: identitiesCurrent } = useIdentities();
+  const { identities, current: identitiesCurrent, status: identitiesStatus } = useIdentities();
   const [identityOverride, setIdentityOverride] = useState<{ name: string; uid?: string } | null>(null);
   const [defaults, setDefaults] = useState<DefaultFields>({
     wake_on_send: false,
@@ -108,7 +109,9 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   const [workspace, setWorkspace] = useState<string | null>(null);
   const [store, setStore] = useState<string | null>(null);
   const choices = useVolumeChoices(workspace, store);
-  const [templates, setTemplates] = useState<string[]>([]);
+  // Read once, when the page opens; null until that read ends.
+  const [templates, setTemplates] = useState<string[] | null>(null);
+  const [templatesSince] = useState(() => streamRegistry.now());
   // The PolicySets a new Sandbox may name; a preset pre-fills the pick and the operator edits it.
   const [policySets, setPolicySets] = useState<string[]>([]);
   // Keep the exact UID selected when opening the confirmation, even if its name is reused.
@@ -192,6 +195,8 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
       try {
         setTemplates(await listEnvironmentTemplates());
       } catch (failure) {
+        // The page's error says why there are none to choose.
+        setTemplates([]);
         setError(displayableError(failure));
       }
     })();
@@ -297,10 +302,15 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
               description="The Pod or VM shape this Sandbox runs on"
               searchable
               clearable
-              data={templates}
+              data={templates ?? []}
               value={form.template || null}
               onChange={(template) => setForm({ ...form, template: template ?? "" })}
-              placeholder={templates.length > 0 ? "Choose a template" : "Loading templates…"}
+              placeholder="Choose a template"
+              rightSection={
+                templates === null ? (
+                  <Placeholder waitingFor="Runtime templates" since={templatesSince} shape="dot" />
+                ) : undefined
+              }
               style={{ flex: "1 1 14rem" }}
             />
           </Group>
@@ -355,9 +365,15 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
             onChange={pickIdentity}
             onOptionSubmit={pickIdentity}
             error={identityChanged ? "Choose the current Identity again." : undefined}
+            rightSection={
+              identities === null ? (
+                <Placeholder waitingFor={identitiesStatus.name} since={identitiesStatus.connection.since} shape="dot" />
+              ) : undefined
+            }
+            // Until the Identities say whether the name is taken, a blank line keeps the field from moving.
             description={
               identities === null
-                ? "Checking identities…"
+                ? "\u00a0"
                 : existing
                   ? "Uses this existing identity and its current grants."
                   : `Creates a new identity: ${identityName}`

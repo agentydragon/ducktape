@@ -98,9 +98,16 @@ function VolumeTable({
   onDelete,
   stale = false,
   references = null,
+  referencesStatus = null,
 }: { items: Volume[]; stale?: boolean } & (
-  | { onPick: (uid: string) => void; onDelete?: never; references?: never }
-  | { onPick?: never; references: References; onDelete: (requests: CreateVolumeRequest[]) => void }
+  | { onPick: (uid: string) => void; onDelete?: never; references?: never; referencesStatus?: never }
+  | {
+      onPick?: never;
+      references: References;
+      /** The stream `references` comes from, which a harness store's delete waits for. */
+      referencesStatus: StreamStatus | null;
+      onDelete: (requests: CreateVolumeRequest[]) => void;
+    }
 )): JSX.Element {
   const [query, setQuery] = useState("");
   const visible = items.filter((v) =>
@@ -192,7 +199,13 @@ function VolumeTable({
                     </Table.Td>
                     {onDelete && (
                       <Table.Td>
-                        {needsSessions && !references && <Text size="xs">Checking Sessions…</Text>}
+                        {needsSessions && !references && referencesStatus && (
+                          <Placeholder
+                            waitingFor={referencesStatus.name}
+                            since={referencesStatus.connection.since}
+                            shape="dot"
+                          />
+                        )}
                         {linked.map((id) => (
                           <Anchor
                             key={id}
@@ -296,7 +309,8 @@ export function VolumePicker({
 
 export function VolumesPage(): JSX.Element {
   const { items, current, status } = useVolumeInventory();
-  const sessions = useSessionInventory();
+  const inventory = useSessionInventory();
+  const sessions = inventory?.sessions;
   const references = useMemo(() => {
     if (!sessions) return null;
     const byStore = new Map<string, string[]>();
@@ -384,7 +398,13 @@ export function VolumesPage(): JSX.Element {
         </Stack>
       ) : (
         <LastSeen status={status}>
-          <VolumeTable items={items} references={references} onDelete={setTargets} stale={!current || pending} />
+          <VolumeTable
+            items={items}
+            references={references}
+            referencesStatus={inventory?.stream ?? null}
+            onDelete={setTargets}
+            stale={!current || pending}
+          />
         </LastSeen>
       )}
       {targets.length > 0 && (
