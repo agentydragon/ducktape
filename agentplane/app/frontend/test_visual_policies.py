@@ -935,6 +935,9 @@ async def test_pending_actions_waiting(view: VisualPage, app: AgentplaneFixture)
     page = view.page
     await expect(page.get_by_role("status", name="Waiting for Actions")).to_be_visible()
     await expect(page.get_by_text(re.compile(r"^Waiting for Actions · \d+ s$"))).to_be_visible()
+    # History has loaded, and its receipts are past the wait for the Action renderers.
+    await expect(page.get_by_text("End of action history.", exact=True)).to_be_visible()
+    await expect(page.get_by_role("status", name="Waiting for Action renderers", exact=True)).to_have_count(0)
     await view.capture(target=page.locator("#app"))
 
 
