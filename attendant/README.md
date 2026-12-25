@@ -146,20 +146,14 @@ browser. See [the design](PLAN.md) for remaining validation and rollout work.
 
 ## Cluster access
 
-The `platforms` service in namespace `attendant` has no public route. From
-a workstation with cluster access, run the following in separate terminals
-(the second command uses a Wayland clipboard).
+Open [Attendant](https://attendant.allegedly.works/) and sign in with Authentik.
+Choose **Sign in** for a platform, complete any prompts in its remote desktop,
+and click **Retry**. Remote sign-in has no access to a local USB security key.
 
-```sh
-kubectl -n attendant port-forward service/platforms 8080:8080
-kubectl -n attendant get secret platforms-owner -o jsonpath='{.data.token}' | base64 --decode | wl-copy
-```
-
-Open <http://localhost:8080/> and paste the owner token. Keep the port forward
-on loopback. The `platforms-evaluation` secret holds the separate evaluation
-token. Neither token belongs in a URL. The older OIDC desktop uses a separate
-Service and PVC. The new profiles start empty and remote sign-in has no access
-to a local USB security key.
+The gateway exposes the dashboard and desktop only. Call the `platforms`
+service inside the `attendant` namespace for the private bearer API. Use
+`platforms-owner` for CDP and `platforms-evaluation` for evaluation. The old
+pilot retains its separate private Service and PVC.
 
 The cluster blocks nested user namespaces. This deployment runs Chromium with
 `--no-sandbox` in a nonroot pod with its own user namespace, runtime-default

@@ -334,68 +334,6 @@ spec:
   type: ClusterIP
 ---
 apiVersion: v1
-kind: Service
-metadata:
-  name: owner
-  namespace: attendant
-spec:
-  ports:
-    - name: http
-      port: 8080
-      protocol: TCP
-      targetPort: 8080
-  selector:
-    attendant.allegedly.works/owner-auth: oidc
----
-apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
-metadata:
-  name: attendant
-  namespace: attendant
-spec:
-  hostnames:
-    - attendant.allegedly.works
-  parentRefs:
-    - name: cluster-gateway
-      namespace: gateway-system
-      sectionName: https-wildcard
-  rules:
-    - backendRefs:
-        - name: owner
-          port: 8080
-      filters:
-        - responseHeaderModifier:
-            set:
-              - name: Strict-Transport-Security
-                value: max-age=31536000
-          type: ResponseHeaderModifier
-      matches:
-        - path:
-            type: Exact
-            value: /
-        - path:
-            type: Exact
-            value: /main.js
-        - path:
-            type: Exact
-            value: /main.css
-        - path:
-            type: Exact
-            value: /auth/login
-        - path:
-            type: Exact
-            value: /auth/callback
-        - path:
-            type: Exact
-            value: /auth/logout
-        - path:
-            type: Exact
-            value: /auth/signed-out
-        - path:
-            type: PathPrefix
-            value: /owner
----
-apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   annotations:
@@ -493,11 +431,14 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: platforms
+        attendant.allegedly.works/owner-auth: platforms
     spec:
       automountServiceAccountToken: false
       containers:
         - args:
             - --no-sandbox
+            - --owner-origin
+            - https://attendant.allegedly.works
             - --state-dir
             - /data/profiles
             - --host
@@ -520,6 +461,33 @@ spec:
               exec /attendant/service_image_bin "$@"
             - attendant
           env:
+            - name: SSL_CERT_FILE
+              value: /var/run/public-web-pki/ca-certificates.crt
+            - name: ATTENDANT_ISSUER
+              valueFrom:
+                secretKeyRef:
+                  key: ATTENDANT_ISSUER
+                  name: attendant-oidc
+            - name: ATTENDANT_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  key: ATTENDANT_CLIENT_ID
+                  name: attendant-oidc
+            - name: ATTENDANT_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: ATTENDANT_CLIENT_SECRET
+                  name: attendant-oidc
+            - name: ATTENDANT_SESSION_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: ATTENDANT_SESSION_SECRET
+                  name: attendant-oidc
+            - name: ATTENDANT_ALLOWED_SUBJECT
+              valueFrom:
+                secretKeyRef:
+                  key: ATTENDANT_ALLOWED_SUBJECT
+                  name: attendant-oidc
             - name: ATTENDANT_OWNER_TOKEN
               valueFrom:
                 secretKeyRef:
@@ -559,6 +527,9 @@ spec:
               port: http
             periodSeconds: 5
           volumeMounts:
+            - mountPath: /var/run/public-web-pki
+              name: public-web-pki
+              readOnly: true
             - mountPath: /data
               name: profiles
             - mountPath: /providers
@@ -580,6 +551,9 @@ spec:
           type: RuntimeDefault
       shareProcessNamespace: true
       volumes:
+        - configMap:
+            name: public-web-pki
+          name: public-web-pki
         - name: profiles
           persistentVolumeClaim:
             claimName: platforms
@@ -603,3 +577,93 @@ spec:
       targetPort: 8080
   selector:
     app.kubernetes.io/name: platforms
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: owner
+  namespace: attendant
+spec:
+  ports:
+    - name: http
+      port: 8080
+      protocol: TCP
+      targetPort: 8080
+  selector:
+    app.kubernetes.io/name: platforms
+    attendant.allegedly.works/owner-auth: platforms
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: attendant
+  namespace: attendant
+spec:
+  hostnames:
+    - attendant.allegedly.works
+  parentRefs:
+    - name: cluster-gateway
+      namespace: gateway-system
+      sectionName: https-wildcard
+  rules:
+    - backendRefs:
+        - name: owner
+          port: 8080
+      filters:
+        - responseHeaderModifier:
+            set:
+              - name: Strict-Transport-Security
+                value: max-age=31536000
+          type: ResponseHeaderModifier
+      matches:
+        - path:
+            type: Exact
+            value: /
+        - path:
+            type: Exact
+            value: /main.js
+        - path:
+            type: Exact
+            value: /main.css
+        - path:
+            type: Exact
+            value: /auth/login
+        - path:
+            type: Exact
+            value: /auth/callback
+        - path:
+            type: Exact
+            value: /auth/logout
+        - path:
+            type: Exact
+            value: /auth/signed-out
+        - path:
+            type: PathPrefix
+            value: /owner
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: owner-chunks
+  namespace: attendant
+spec:
+  hostnames:
+    - attendant.allegedly.works
+  parentRefs:
+    - name: cluster-gateway
+      namespace: gateway-system
+      sectionName: https-wildcard
+  rules:
+    - backendRefs:
+        - name: owner
+          port: 8080
+      filters:
+        - responseHeaderModifier:
+            set:
+              - name: Strict-Transport-Security
+                value: max-age=31536000
+          type: ResponseHeaderModifier
+      matches:
+        - path:
+            type: PathPrefix
+            value: /chunks
