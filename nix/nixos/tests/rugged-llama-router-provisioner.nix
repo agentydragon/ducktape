@@ -7,9 +7,10 @@ let
   flake = builtins.getFlake "path:${toString ../../..}";
   inherit (flake.nixosConfigurations.rugged) config pkgs;
   inherit (config.systemd.services.rugged-llama-model-provision.serviceConfig) ExecStart;
+  manifest = config.environment.etc."llama-router/artifacts.json".source;
   provisioner = builtins.head (pkgs.lib.splitString " " ExecStart);
 in
 pkgs.runCommand "rugged-llama-router-provisioner-test" { } ''
-  ${pkgs.python3}/bin/python3 ${./test_rugged_llama_router_provisioner.py} ${provisioner}
+  ${pkgs.python3}/bin/python3 ${./test_rugged_llama_router_provisioner.py} ${provisioner} ${manifest}
   touch "$out"
 ''

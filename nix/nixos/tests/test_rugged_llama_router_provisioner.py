@@ -90,7 +90,7 @@ def require(condition: bool, message: str) -> None:
 
 
 def main() -> None:
-    helper = Path(sys.argv[1])
+    helper, manifest = map(Path, sys.argv[1:])
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FixtureHandler)
     server_thread = threading.Thread(target=server.serve_forever, daemon=True)
     server_thread.start()
@@ -137,20 +137,22 @@ def main() -> None:
             require(result.returncode == 0, "cached local model required a second import")
             require(FixtureHandler.counts == before, "local import used the network")
 
-            # Missing artifacts download through the real llama.cpp binary and verify before promotion.
-            downloaded = root / "downloaded-store"
+            # Replay the pinned URL paths with fixture bytes. Bare numbered GGUF URLs
+            # make llama.cpp fetch the whole set instead of just the requested shard.
             download_manifest = root / "download-manifest.json"
-            write_manifest(
-                download_manifest, {"download-model": artifact(f"{base_url}/download", FixtureHandler.content)}
-            )
-            result = run_provisioner(helper, download_manifest, downloaded)
-            require(result.returncode == 0, f"llama.cpp fixture download failed: {result.stderr}")
-            downloaded_target = downloaded / "blobs" / f"sha256-{digest}"
-            require(downloaded_target.read_bytes() == FixtureHandler.content, "downloaded bytes differ")
-            require(FixtureHandler.counts.get("/download", 0) >= 1, "expected an actual llama.cpp request")
-            require(
-                not list((downloaded / ".staging").glob("*.partial")), "verified partial was not atomically promoted"
-            )
+            for name, pin in json.loads(manifest.read_text())["artifacts"].items():
+                if "url" not in pin:
+                    continue
+                path = pin["url"].removeprefix("https://huggingface.co")
+                downloaded = root / name
+                write_manifest(download_manifest, {name: artifact(base_url + path, FixtureHandler.content)})
+                result = run_provisioner(helper, download_manifest, downloaded)
+                require(result.returncode == 0, f"{name}: {result.stderr}")
+                require(set(FixtureHandler.counts) == {path}, f"unexpected requests: {FixtureHandler.counts}")
+                FixtureHandler.counts.clear()
+                target = downloaded / "blobs" / f"sha256-{digest}"
+                require(target.read_bytes() == FixtureHandler.content, "downloaded bytes differ")
+                require(not list((downloaded / ".staging").glob("*.partial")), "verified partial left in staging")
 
             # A broken response leaves a llama.cpp temporary file; the retry must
             # request only the remaining bytes and still verify the whole blob.

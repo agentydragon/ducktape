@@ -42,7 +42,6 @@ def check_artifacts(router: configparser.ConfigParser, artifacts: dict, profiles
         used.add(profile["model_artifact"])
         if "second_shard" in profile:
             used.add(profile["second_shard"])
-            assert artifacts[profile["second_shard"]]["local_file"] == "q4-00002-of-00002.gguf"
             assert model.name == "model-00001-of-00002.gguf"
             assert model.readlink() == blob(profile["model_artifact"])
             assert model.with_name("model-00002-of-00002.gguf").readlink() == blob(profile["second_shard"])
@@ -55,12 +54,15 @@ def check_artifacts(router: configparser.ConfigParser, artifacts: dict, profiles
         digest = artifact["sha256"]
         assert re.fullmatch("[0-9a-f]{64}", digest), key
         assert artifact["size_bytes"] > 0, key
-        if "local_file" in artifact:
+        if key == "neutrino2-model":
+            assert artifact["local_file"] == "neutrino-2-packed.gguf"
             assert "url" not in artifact, key
-            assert re.fullmatch(r"[a-z0-9.-]+\.gguf", artifact["local_file"]), key
         else:
-            url = artifact["url"]
-            assert re.fullmatch(r"https://huggingface\.co/[^/]+/[^/]+/resolve/[0-9a-f]{40}/.+\.gguf", url), key
+            assert "local_file" not in artifact, key
+            assert re.fullmatch(
+                r"https://huggingface\.co/[^/]+/[^/]+/resolve/[0-9a-f]{40}/.+\.gguf(?:\?download=true)?",
+                artifact["url"],
+            ), key
 
 
 def check_clients(router: configparser.ConfigParser, configured: dict) -> None:
