@@ -1,5 +1,7 @@
 """Owner-operated Chromium desktops and their durable profiles."""
 
+import json
+
 from cdk8s import ApiObjectMetadata, App, Chart, Size
 from cdk8s_plus_34 import PersistentVolumeAccessMode, PersistentVolumeClaim, k8s
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
@@ -21,6 +23,14 @@ OUTPUT_DIR = f"{GENERATED_ROOT}/{NAME}"
 PINS_DIR = f"{HAND_WRITTEN_ROOT}/{NAME}-image-pins"
 SERVICE = ServiceRef.for_app(namespace=NAME, name="platforms", port=Port(name="http", number=8080))
 BILLING_SECRET = "platforms-billing"
+# Dashboard has one read-only bearer. Each path matches the entire path of a GET.
+_GRANTS = "/v1/dashboard/billing/credit_grants"
+_ORG_ID = "[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+_DASHBOARD_READ_PATHS = {
+    "openai": [_GRANTS],
+    "openai-alt": [_GRANTS],
+    "anthropic": ["/api/organizations", f"/api/organizations/{_ORG_ID}/prepaid/credits"],
+}
 _OIDC_KEYS = ("ISSUER", "CLIENT_ID", "CLIENT_SECRET", "SESSION_SECRET", "ALLOWED_SUBJECT")
 
 
@@ -93,6 +103,7 @@ def _platforms(chart: Chart, oidc: SecretRef) -> ServiceRef:
         target_annotations=mirror_annotations([DASHBOARD.pods.namespace]),
     )
     env.append(billing.env_var("ATTENDANT_READ_TOKEN"))
+    env.append(k8s.EnvVar(name="ATTENDANT_READ_PATHS", value=json.dumps(_DASHBOARD_READ_PATHS)))
 
     health = k8s.HttpGetAction(path="/healthz", port=k8s.IntOrString.from_string(port.name))
     runtime = k8s.Container(

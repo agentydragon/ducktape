@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 from pathlib import Path
 
@@ -83,7 +84,7 @@ async def test_provider_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     (tmp_path / "provider.js").write_text("export default async () => ({})")
     (tmp_path / "main").mkdir()
 
-    def client(token: str | None) -> httpx.AsyncClient:
+    def client(token: str | None, paths: dict[str, list[str]] | None = None) -> httpx.AsyncClient:
         app = create_app(
             ["main"],
             tmp_path,
@@ -92,6 +93,7 @@ async def test_provider_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
             configs=load_connections(config),
             evaluation_token="e" * 32,
             read_token=token,
+            read_paths=paths,
         )
         return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
 
@@ -101,6 +103,8 @@ async def test_provider_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         assert (await api.get(path, headers=headers)).status_code == 404
 
     async with client("b" * 32) as api:
+        assert (await api.get(path, headers=headers)).status_code == 403
+    async with client("b" * 32, {"shop": ["/items"], "store": ["/items/[0-9]+"]}) as api:
         assert (await api.get(path)).status_code == 401
         for key in ("o", "e"):
             assert (await api.get(path, headers={"Authorization": "Bearer " + key * 32})).status_code == 403
@@ -110,6 +114,11 @@ async def test_provider_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         assert (await api.head(path, headers=headers)).status_code == 403
         for target in (
             path + "?extra=true",
+            path + "/1",
+            "/proxy/store/items",
+            "/proxy/store/items/1/other",
+            "/proxy/store/items%2F1",
+            "/proxy/store/items/%31",
             path + "/%2E%2e",
             "/proxy/shop//other",
             path + "%3Fother",
@@ -121,7 +130,8 @@ async def test_provider_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         async def read(connection: Connection, target: str) -> dict[str, str]:
             # Overlap the callers. Without serialization, one would be refused as busy.
             await asyncio.sleep(0)
-            return {"json": json.dumps({"status": 200, "body": json.dumps([connection.name, target])})}
+            body = base64.b64encode(json.dumps([connection.name, target]).encode()).decode()
+            return {"json": json.dumps({"status": 200, "content_type": "application/json", "body": body})}
 
         monkeypatch.setattr(Connection, "read", read)
         reads = [("shop", "/items"), ("store", "/items/1"), ("store", "/items/2")]

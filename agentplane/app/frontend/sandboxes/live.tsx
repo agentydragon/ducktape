@@ -17,7 +17,7 @@ import {
 import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
 import { followConnect } from "../transport/connect";
 import { type StreamConnection } from "../transport/stream_reader";
-import { useStreamStatus } from "../transport/stream_status";
+import { type StreamStatus, useStreamStatus } from "../transport/stream_status";
 
 import { type Live } from "../transport/live";
 
@@ -120,8 +120,7 @@ function followVolumes(handlers: CollectionWatchHandlers<CollectionFrame<Volume,
   });
 }
 
-export function useVolumeInventory(): { items: Volume[] | null; current: boolean } {
+export function useVolumeInventory(): { items: Volume[] | null; current: boolean; status: StreamStatus } {
   const { items, current, connection } = useWatchCollection(VOLUMES, followVolumes);
-  useStreamStatus("Volumes", connection, current ? null : "Waiting for volume snapshot");
-  return { items, current };
+  return { items, current, status: useStreamStatus("Volumes", connection) };
 }

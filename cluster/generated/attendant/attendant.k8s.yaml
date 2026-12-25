@@ -215,6 +215,8 @@ spec:
                 secretKeyRef:
                   key: token
                   name: platforms-billing
+            - name: ATTENDANT_READ_PATHS
+              value: '{"openai": ["/v1/dashboard/billing/credit_grants"], "openai-alt": ["/v1/dashboard/billing/credit_grants"], "anthropic": ["/api/organizations", "/api/organizations/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/prepaid/credits"]}'
           image: registry-gitlab.allegedly.works/agentydragon/ducktape/attendant-runtime:unset
           name: platforms
           ports:
