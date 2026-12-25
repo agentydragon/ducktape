@@ -22,6 +22,13 @@ go_deps = use_extension(
 )
 go_deps.from_file(go_mod = "//third_party:go.mod")
 
+# Agentplane uses WebSockets for its execution adapters and model providers.
+go_deps.module(
+    path = "github.com/coder/websocket",
+    sum = "h1:9L0p0iKiNOibykf283eHkKUHHrpG7f65OE3BhhO7v9g=",
+    version = "v1.8.14",
+)
+
 # pgx's generated pgconn BUILD file references these transitive modules
 # directly, so expose their repositories alongside the pgx module.
 go_deps.module(
@@ -605,7 +612,9 @@ use_repo(
     "com_github_cli_go_gh_v2",
     "com_github_cli_safeexec",
     "com_github_cli_shurcool_graphql",
+    "com_github_coder_websocket",
     "com_github_coreos_go_iptables",
+    "com_github_coreos_go_oidc_v3",
     "com_github_coreos_go_systemd_v22",
     "com_github_cosi_project_runtime",
     "com_github_dlclark_regexp2_v2",
@@ -616,6 +625,7 @@ use_repo(
     "com_github_firebase_genkit_go",
     "com_github_gertd_go_pluralize",
     "com_github_go_git_go_git_v5",
+    "com_github_go_jose_go_jose_v4",
     "com_github_go_json_experiment_json",
     "com_github_go_kit_log",
     "com_github_go_logfmt_logfmt",
@@ -627,6 +637,8 @@ use_repo(
     "com_github_google_uuid",
     "com_github_goretk_gore",
     "com_github_goretk_redress",
+    "com_github_gorilla_securecookie",
+    "com_github_grpc_ecosystem_grpc_gateway_v2",
     "com_github_hashicorp_go_immutable_radix_v2",
     "com_github_henvic_httpretty",
     "com_github_invopop_jsonschema",
@@ -681,6 +693,8 @@ use_repo(
     "com_github_zitadel_oidc_v3",
     "dev_dny_code_ssrf",
     "in_gopkg_yaml_v3",
+    "in_yaml_go_yaml_v3",
+    "in_yaml_go_yaml_v4",
     "io_etcd_go_bbolt",
     "io_k8s_api",
     "io_k8s_apimachinery",
@@ -710,124 +724,23 @@ use_repo(
     "land_charm_bubbles_v2",
     "land_charm_bubbletea_v2",
     "land_charm_lipgloss_v2",
+    "org_golang_google_genproto_googleapis_api",
+    "org_golang_google_genproto_googleapis_rpc",
+    "org_golang_google_grpc",
+    "org_golang_google_protobuf",
     "org_golang_x_arch",
+    "org_golang_x_crypto",
     "org_golang_x_exp_typeparams",
     "org_golang_x_image",
+    "org_golang_x_net",
+    "org_golang_x_oauth2",
+    "org_golang_x_sync",
+    "org_golang_x_sys",
     "org_golang_x_term",
+    "org_golang_x_text",
     "org_golang_x_time",
     "org_golang_x_tools",
     "org_modernc_sqlite",
     "org_uber_go_mock",
     "org_uber_go_zap",
-)
-
-# Export the Go repositories needed by the session management facade and gateway.
-# The remaining first-party Go dependencies stay root-only for RE-only consumers.
-session_go_deps = use_extension("@bazel_gazelle//:extensions.bzl", "go_deps")
-session_go_deps.module(
-    path = "github.com/coder/websocket",
-    sum = "h1:9L0p0iKiNOibykf283eHkKUHHrpG7f65OE3BhhO7v9g=",
-    version = "v1.8.14",
-)
-session_go_deps.module(
-    path = "github.com/coreos/go-oidc/v3",
-    sum = "h1:wZo4Q9Pum8dYEj0eMUPrqR+kvuGkeUplbLpNCkBqoWM=",
-    version = "v3.21.0",
-)
-session_go_deps.module(
-    path = "github.com/go-jose/go-jose/v4",
-    sum = "h1:pKfeQkig1NmgK4hJrZYXLEYURXfoJB61Larw0uIW4gY=",
-    version = "v4.1.9",
-)
-session_go_deps.module(
-    path = "github.com/gorilla/securecookie",
-    sum = "h1:YCIWL56dvtr73r6715mJs5ZvhtnY73hBvEF8kXD8ePA=",
-    version = "v1.1.2",
-)
-session_go_deps.module(
-    path = "golang.org/x/crypto",
-    sum = "h1:xS2jhqYbzNrpvkWP2YTDf4TJwBy3ykR03i8vFDxEc7c=",
-    version = "v0.59.0",
-)
-session_go_deps.module(
-    path = "golang.org/x/oauth2",
-    sum = "h1:JUlcxA8oAtauLfiH8FX2/FkAWHAdi0QtGCGc+hofE98=",
-    version = "v0.37.0",
-)
-session_go_deps.module(
-    path = "github.com/grpc-ecosystem/grpc-gateway/v2",
-    sum = "h1:vzlTzzi4tHLa/JQdIE5LeXw6SEX5EVVhq/VPqKHnKOk=",
-    version = "v2.34.0",
-)
-session_go_deps.module(
-    path = "google.golang.org/genproto/googleapis/api",
-    sum = "h1:Sarq1nPxinXbamk46A/FHjQ375qcoDiTSJUhJHnabTg=",
-    version = "v0.0.0-20261201194521-28d205f37f71",
-)
-session_go_deps.module(
-    path = "google.golang.org/grpc",
-    sum = "h1:BPBCfuVRQ1qvBhKDOq9uvQllMvO59rKsYhXpp7Dd8vw=",
-    version = "v1.85.0",
-)
-session_go_deps.module(
-    path = "google.golang.org/protobuf",
-    sum = "h1:pJOKDDOyeXErUroCihFAd5LQuwXBSpVnKGrj5o/fwxc=",
-    version = "v1.36.12",
-)
-session_go_deps.module(
-    path = "go.yaml.in/yaml/v3",
-    sum = "h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=",
-    version = "v3.0.6",
-)
-
-# grpc-gateway's descriptor package imports yaml/v4.
-session_go_deps.module(
-    path = "go.yaml.in/yaml/v4",
-    sum = "h1:/LG1pNO84Z4l603j/xMn69CcS5OYhMQ/f7l2LoQUGuw=",
-    version = "v4.0.0",
-)
-session_go_deps.module(
-    path = "golang.org/x/net",
-    sum = "h1:HCoTmNh9EpD1PpK8gBNFY4gcTY4N+KQEO8ylfIKqFJ0=",
-    version = "v0.63.0",
-)
-session_go_deps.module(
-    path = "golang.org/x/sys",
-    sum = "h1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=",
-    version = "v0.50.0",
-)
-session_go_deps.module(
-    path = "golang.org/x/text",
-    sum = "h1:YItdp/mQNGnsmrgpcdA5yQ3bnRxCfo/Tj/iByGW9GGo=",
-    version = "v0.44.0",
-)
-session_go_deps.module(
-    path = "golang.org/x/sync",
-    sum = "h1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx6IqvtLcmRs=",
-    version = "v0.25.0",
-)
-session_go_deps.module(
-    path = "google.golang.org/genproto/googleapis/rpc",
-    sum = "h1:EEZX+sNHTiELjDp5e7Oqpul0SOkJe5YkGT8liGd8EhQ=",
-    version = "v0.0.0-20261201194521-28d205f37f71",
-)
-use_repo(
-    session_go_deps,
-    "com_github_coder_websocket",
-    "com_github_coreos_go_oidc_v3",
-    "com_github_go_jose_go_jose_v4",
-    "com_github_gorilla_securecookie",
-    "com_github_grpc_ecosystem_grpc_gateway_v2",
-    "in_yaml_go_yaml_v3",
-    "in_yaml_go_yaml_v4",
-    "org_golang_google_genproto_googleapis_api",
-    "org_golang_google_genproto_googleapis_rpc",
-    "org_golang_google_grpc",
-    "org_golang_google_protobuf",
-    "org_golang_x_crypto",
-    "org_golang_x_net",
-    "org_golang_x_oauth2",
-    "org_golang_x_sync",
-    "org_golang_x_sys",
-    "org_golang_x_text",
 )
