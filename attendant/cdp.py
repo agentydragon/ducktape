@@ -82,29 +82,7 @@ class Browser:
                         else:
                             future.set_result(message["result"])
                     continue
-                method = message["method"]
-                params = message.get("params", {})
-                session = message.get("sessionId")
-                if method == "Target.detachedFromTarget":
-                    self._detach(params["sessionId"])
-                elif session in self.tabs:
-                    tab = self.tabs[session]
-                    if method in ("Inspector.detached", "Inspector.targetCrashed"):
-                        self._detach(session)
-                    elif method == "Page.frameNavigated" and "parentId" not in params["frame"]:
-                        tab.url = params["frame"]["url"]
-                        tab.loaded.clear()
-                        tab.document += 1
-                        # A frozen document can keep a pending promise indefinitely.
-                        for call in self.pending.values():
-                            if (
-                                call.session == session
-                                and call.method.startswith("Runtime.")
-                                and not call.result.done()
-                            ):
-                                call.result.set_exception(CDPError("Document replaced"))
-                    elif method == "Page.domContentEventFired":
-                        tab.loaded.set()
+                self._event(message)
         except WebSocketException:
             pass
         finally:
@@ -114,6 +92,33 @@ class Browser:
             for call in self.pending.values():
                 if not call.result.done():
                     call.result.set_exception(CDPError("Disconnected"))
+
+    def _event(self, message: dict[str, Any]) -> None:
+        method = message["method"]
+        params = message.get("params", {})
+        session = message.get("sessionId")
+        if method == "Target.detachedFromTarget":
+            self._detach(params["sessionId"])
+            return
+        if session is None or session not in self.tabs:
+            return
+        tab = self.tabs[session]
+        if method in ("Inspector.detached", "Inspector.targetCrashed"):
+            self._detach(session)
+        elif method == "Page.frameNavigated" and "parentId" not in params["frame"]:
+            tab.url = params["frame"]["url"]
+            tab.document += 1
+            # Restoring a cached document doesn't fire DOMContentLoaded again.
+            if params.get("type") == "BackForwardCacheRestore":
+                tab.loaded.set()
+            else:
+                tab.loaded.clear()
+            # A frozen document can keep a pending promise indefinitely.
+            for call in self.pending.values():
+                if call.session == session and call.method.startswith("Runtime.") and not call.result.done():
+                    call.result.set_exception(CDPError("Document replaced"))
+        elif method == "Page.domContentEventFired":
+            tab.loaded.set()
 
     async def new_tab(self) -> Tab:
         target = (await self.send("Target.createTarget", url="about:blank", background=True))["targetId"]

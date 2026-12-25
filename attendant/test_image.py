@@ -91,6 +91,8 @@ def _exercise_provider(client: httpx.Client, context: BrowserContext, desktop: P
     assert not errors, errors
     desktop.locator('input[name="token"]').fill(_TOKEN, timeout=5000)
     desktop.get_by_role("button", name="Connect", exact=True).click()
+    desktop.get_by_text("Attendant connected", exact=True).first.wait_for()
+    desktop.get_by_text("External debugger attached", exact=True).first.wait_for()
     desktop.get_by_role("button", name="Open desktop").first.click()
     viewer = desktop.get_by_role("region", name="primary desktop")
     viewer.get_by_text("primary · Desktop connected").wait_for(timeout=12000)
