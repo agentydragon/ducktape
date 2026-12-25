@@ -11,6 +11,7 @@ pkg_files(
         "icons/openai-symbolic.svg",
         "icons/zai-symbolic.svg",
         "quota.js",
+        "quotaTest.js",
         "schemas/org.gnome.shell.extensions.aiquota.gschema.xml",
     ],
     strip_prefix = strip_prefix.from_pkg(),

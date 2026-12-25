@@ -10,6 +10,7 @@ pkg_files(
         "panelOrder.js",
         "schemas/org.gnome.shell.extensions.plaid-spend.gschema.xml",
         "spend.js",
+        "spendTest.js",
     ],
     strip_prefix = strip_prefix.from_pkg(),
     visibility = ["//dashboard/gnome:__pkg__"],

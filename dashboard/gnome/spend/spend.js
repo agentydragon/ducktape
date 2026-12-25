@@ -1,20 +1,18 @@
-import Gio from "gi://Gio";
 import GLib from "gi://GLib";
 import GObject from "gi://GObject";
 import St from "gi://St";
 import Clutter from "gi://Clutter";
 
 import { DBusGetter, ViewDaemon } from "./dbus.js";
-import { actorGeometry, exportShellTest } from "./shellTest.js";
+import { DashboardViewLifecycle } from "./lifecycle.js";
+import { exportSpendShellTest } from "./spendTest.js";
 import {
   addDashboardMenuActions,
   dashboardHeader,
   formatDesktopTiming,
   hasCurrentData,
-  readDashboardProperties,
   sourceHealthText,
 } from "./status.js";
-import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as PanelMenu from "resource:///org/gnome/shell/ui/panelMenu.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import { panelOrder } from "./panelOrder.js";
@@ -213,10 +211,10 @@ export const PlaidSpendIndicator = GObject.registerClass(
       this._settings = settings;
       this._openPreferences = openPreferences;
       this._session = session;
+      this._viewLifecycle = new DashboardViewLifecycle();
       this._destroyed = false;
       this._view = { cards: [], generated_at: null };
       this._status = "starting";
-      this._daemonStatus = "starting";
       this._error = "";
       this._sourceHealth = "unknown";
       this._sourceDetail = "";
@@ -225,7 +223,6 @@ export const PlaidSpendIndicator = GObject.registerClass(
       this._lastAttemptAt = 0;
       this._nextRetryAt = 0;
       this._hasView = false;
-      this._awaitingView = false;
       this._daemon = new ViewDaemon({
         name: "works.allegedly.Dashboard",
         path: "/works/allegedly/Dashboard/Spend",
@@ -234,8 +231,8 @@ export const PlaidSpendIndicator = GObject.registerClass(
         onView: this._acceptView.bind(this),
         onProperties: this._readProperties.bind(this),
         onOwnerChanged: () => {
+          this._viewLifecycle.ownerChanged();
           this._historyGetter.cancel();
-          this._awaitingView = true;
         },
         onConnectError: this._daemonConnectFailed.bind(this),
         onReadError: this._daemonConnectFailed.bind(this),
@@ -297,29 +294,28 @@ export const PlaidSpendIndicator = GObject.registerClass(
 
     _daemonConnectFailed(error) {
       if (this._destroyed) return;
-      this._error = error.message;
-      this._status = "offline";
-      this._sourceHealth = "unknown";
-      this._sourceDetail = "";
-      this._freshness = this._hasView ? "cached" : "unknown";
+      const state = this._viewLifecycle.transportFailure(error, this._hasView);
+      this._error = state.lastError;
+      this._status = state.status;
+      this._sourceHealth = state.sourceHealth;
+      this._sourceDetail = state.sourceDetail;
+      this._freshness = state.freshness;
       this._render();
     }
 
     _readProperties(proxy, lastAttemptAt, nextRetryAt) {
-      const properties = readDashboardProperties(proxy, lastAttemptAt, nextRetryAt, {
+      const properties = this._viewLifecycle.readProperties(proxy, lastAttemptAt, nextRetryAt, {
         hasView: this._hasView,
         previousObservedAt: this._observedAt,
       });
       this._lastAttemptAt = properties.lastAttemptAt;
       this._nextRetryAt = properties.nextRetryAt;
       const previousStatus = this._status;
-      this._daemonStatus = properties.status;
       this._status = properties.status;
       this._sourceHealth = properties.sourceHealth;
       this._sourceDetail = properties.sourceDetail;
       this._observedAt = properties.observedAt;
       this._freshness = properties.freshness;
-      if (this._awaitingView && this._status === "live") this._status = "connecting";
       this._error = properties.lastError;
       if (previousStatus !== "live" && this._status === "live") this._fetchHistory();
       this._render();
@@ -480,16 +476,17 @@ export const PlaidSpendIndicator = GObject.registerClass(
     }
 
     _acceptView(rawView) {
-      try {
-        const view = JSON.parse(rawView);
-        if (!view?.spending || !Array.isArray(view.cards)) throw new Error("invalid Plaid Spend view");
-        this._daemon.viewGetter.cancel();
-        // A restarting daemon can return its empty startup placeholder before the first event.
-        if (!view.generated_at) return;
-        if (this._awaitingView) {
-          this._awaitingView = false;
-          this._status = this._daemonStatus;
-        }
+      this._daemon.viewGetter.cancel();
+      const accepted = this._viewLifecycle.accept(
+        rawView,
+        (view) => {
+          if (!view?.spending || !Array.isArray(view.cards)) throw new Error("invalid Plaid Spend view");
+        },
+        (view) => !view.generated_at
+      );
+      if (accepted.kind === "accepted") {
+        const view = accepted.view;
+        if (accepted.status) this._status = accepted.status;
         this._view = view;
         this._hasView = true;
         if (view.spending.status === "unconfigured") {
@@ -498,8 +495,8 @@ export const PlaidSpendIndicator = GObject.registerClass(
         }
         this._fetchHistory();
         this._render();
-      } catch (error) {
-        this._error = error.message;
+      } else if (accepted.kind === "invalid") {
+        this._error = accepted.error.message;
         this._sourceHealth = "unavailable";
         this._sourceDetail = "invalid spending view";
         this._freshness = this._hasView ? "cached" : "unknown";
@@ -649,43 +646,11 @@ export const PlaidSpendIndicator = GObject.registerClass(
     }
 
     _exportTestInterface() {
-      this._unexportTestInterface = exportShellTest("spend-shell-test.xml", this.menu, {
-        GetIndicatorVisible: () => this.mapped,
-        Reload: (path) => this._loadFixtureFile(path),
-        AdvanceClock: (seconds) => {
-          if (TEST_NOW_MS === null || !Number.isFinite(seconds) || seconds <= 0) {
-            throw new Error("test clock can only advance by a positive number of seconds");
-          }
+      this._unexportTestInterface = exportSpendShellTest(this, {
+        getNow: () => TEST_NOW_MS,
+        advanceClock: (seconds) => {
           TEST_NOW_MS += seconds * 1000;
-          this._renderPopup();
         },
-        OpenPreferences: () => this._openPreferences(),
-        HideOverview: () => Main.overview.hide(),
-        GetOverviewVisible: () => Main.overview.visible,
-        GetPanelLabel: () => this._panelText,
-        GetPanelState: () => {
-          const actors = new Map([
-            [this._icon, "status"],
-            [this._label, "balance"],
-            [this._paceWindowLabel, "pace-window"],
-            [this._paceLabel, "pace"],
-            [this._sparkline, "sparkline"],
-            [this._sparklineUnavailable, "sparkline-unavailable"],
-          ]);
-          return JSON.stringify({
-            items: this._box.get_children().map((actor) => actors.get(actor)),
-            level: this._panelLevel,
-            window: this._settings.get_string("pace-window"),
-          });
-        },
-        GetDaemonOwner: () => this._daemon.proxy?.g_name_owner || "",
-        GetMenuText: () =>
-          this.menu
-            ._getMenuItems()
-            .filter((item) => item.visible)
-            .map((item) => item.label?.get_text() || "")
-            .join("\n"),
-        GetSparklineGeometry: () => actorGeometry(this._sparkline),
       });
     }
 
@@ -806,11 +771,6 @@ export const PlaidSpendIndicator = GObject.registerClass(
       }
       if (recent?.last_synced_at)
         this._addReadOnly(`Oldest linked sync ${formatSyncAge(recent.last_synced_at)} ago`, "plaid-spend-caption");
-      if (this._view?.dashboard_url?.startsWith("https://")) {
-        const link = new PopupMenu.PopupMenuItem("Check a purchase / dashboard…");
-        link.connect("activate", () => Gio.AppInfo.launch_default_for_uri(this._view.dashboard_url, null));
-        this.menu.addMenuItem(link);
-      }
       if (allowance?.status !== "active") {
         if (cards.length === 0) {
           if (this._status !== "authentication-required") this._addReadOnly("No card data is available.");
@@ -846,10 +806,13 @@ export const PlaidSpendIndicator = GObject.registerClass(
         this._status === "authentication-required" && this._error === "Dashboard needs you to sign in";
       if (this._error && !genericSignIn && this._error !== this._sourceDetail)
         this._addReadOnly(`Details: ${this._error.slice(0, 120)}`);
+      const viewDashboardUrl = this._view?.dashboard_url;
+      const hasViewDashboardUrl = typeof viewDashboardUrl === "string" && viewDashboardUrl.startsWith("https://");
       addDashboardMenuActions(this.menu, {
         openPreferences: this._openPreferences,
         session: this._session,
-        dashboardUrl: "https://dashboard.allegedly.works/spending",
+        dashboardUrl: hasViewDashboardUrl ? viewDashboardUrl : "https://dashboard.allegedly.works/spending",
+        dashboardLabel: hasViewDashboardUrl ? "Check a purchase / dashboard…" : "Open in Dashboard",
         loginVisible: this._status === "authentication-required",
       });
     }

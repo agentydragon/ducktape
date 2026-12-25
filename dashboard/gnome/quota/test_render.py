@@ -296,6 +296,45 @@ def test_live_shaped_multiple_accounts(session: GnomeSession, capture_menu: Gnom
         session.close_menu()
 
 
+@pytest.mark.parametrize("aggregate_freshness", ["current", "stale", "unknown"])
+def test_panel_tints_follow_account_freshness_during_another_provider_failure(
+    session: GnomeSession, aggregate_freshness: str
+) -> None:
+    view = json.loads(_multiple_accounts_with_mixed_pace())
+    claude = next(provider for provider in view["providers"] if provider["provider"] == "claude")
+    claude["display_windows"] = []
+    claude["error_summary"] = "Refresh failed"
+    codex_max = next(provider for provider in view["providers"] if provider["account_id"] == "example-max")
+    codex_max["stale_since"] = view["presentation_at"]
+    session.call("SetViewForTest", json.dumps(view))
+    session.call("SetStreamStatus", "live", "")
+    session.call("SetSourceState", "degraded", "one provider failed", aggregate_freshness)
+
+    assert _ProviderPopup(session, "claude:example-claude").panel_tint == "quota-error"
+    assert _ProviderPopup(session, "codex:example-pro").panel_tint == "quota-cool"
+    assert _ProviderPopup(session, "codex:example-max").panel_tint == "quota-stale"
+    assert json.loads(string_reply(session.call("GetPanelProviders"))) == ["claude:example-claude", "codex:example-pro"]
+
+    codex_max["stale_since"] = None
+    codex_max["display"]["source"] = "last_success"
+    session.call("SetViewForTest", json.dumps(view))
+    assert _ProviderPopup(session, "codex:example-pro").panel_tint == "quota-cool"
+    assert _ProviderPopup(session, "codex:example-max").panel_tint == "quota-stale"
+
+    for source_health, freshness in (("waiting", "unknown"), ("unavailable", "cached")):
+        session.call("SetSourceState", source_health, "source cannot provide current data", freshness)
+        assert _ProviderPopup(session, "claude:example-claude").panel_tint == "quota-stale"
+        assert _ProviderPopup(session, "codex:example-pro").panel_tint == "quota-stale"
+        assert _ProviderPopup(session, "codex:example-max").panel_tint == "quota-stale"
+
+    session.call("SetSourceState", "degraded", "one provider failed", "current")
+    assert _ProviderPopup(session, "codex:example-pro").panel_tint == "quota-cool"
+    session.call("SetStreamStatus", "offline", "Dashboard transport lost")
+    assert _ProviderPopup(session, "claude:example-claude").panel_tint == "quota-stale"
+    assert _ProviderPopup(session, "codex:example-pro").panel_tint == "quota-stale"
+    assert _ProviderPopup(session, "codex:example-max").panel_tint == "quota-stale"
+
+
 def test_balance_only_provider_keeps_details_toggle(session: GnomeSession) -> None:
     _reload_fixture(session, "openai_platform_credits")
     session.open_menu()
@@ -921,6 +960,7 @@ def test_render_disconnected_stream(session: GnomeSession, capture_menu: GnomeMe
         stream_status = string_reply(session.call("GetStreamStatus"))
         assert stream_status.startswith("Dashboard offline\nSource health unknown · cached")
         assert stream_status.endswith("Last attempt 42s ago · Retry in 19s")
+        assert _ProviderPopup(session, "claude").panel_tint == "quota-stale"
         session.call("SetSyncState", "958", "1019", "1001")
         assert string_reply(session.call("GetStreamStatus")).endswith("Last attempt 43s ago · Retry in 18s")
         session.call("SetSyncState", "958", "1019", "1000")
