@@ -94,11 +94,7 @@ export function useEnvironmentWatch(target: EnvironmentRef | undefined): {
       });
   }, [identity, name, uid]);
   const { value: environment, connection } = useWatchValue(follow, false, identity);
-  const stream = useStreamStatus(
-    "Environment",
-    identity === null ? DISABLED_ENVIRONMENT_CONNECTION : connection,
-    identity !== null && environment === null ? "Waiting for environment snapshot" : null
-  );
+  const stream = useStreamStatus("Environment", identity === null ? DISABLED_ENVIRONMENT_CONNECTION : connection);
   return { environment, stream };
 }
 

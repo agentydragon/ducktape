@@ -163,10 +163,13 @@ export function SandboxPage({
     [threadUID, threadLimit, includeArchived]
   );
   const threadLive = useThreadsLive(threadRequest, null, true);
-  // Never combine policy or thread data from an old incarnation with its same-name replacement.
-  const observation = useEnvironmentWatch(target);
+  // Never combine policy or thread data from an old incarnation with its same-name replacement. Through an inventory
+  // reconnect, the exact-UID Environment watch follows the last row seen, for display only; only a current inventory
+  // picks the target.
+  const observation = useEnvironmentWatch(candidate?.name && candidate.uid ? candidate : undefined);
+  const statusStream = target ? observation.stream : inventory.stream;
   const sandbox =
-    observation.stream.standing === "current" && observation.stream.connection.phase === "live"
+    target && observation.stream.standing === "current" && observation.stream.connection.phase === "live"
       ? observation.environment
       : null;
   const displayedSandbox = sandbox ?? observation.environment ?? candidate;
@@ -591,12 +594,29 @@ export function SandboxPage({
           </Stack>
         </Tabs.Panel>
         <Tabs.Panel value="status" pt="sm">
-          {sandbox && tab === "status" && (
-            <Stack>
-              <EnvironmentIdentity sandbox={sandbox} />
-              <StatusView sandbox={sandbox} headlamp={headlamp} active={tab === "status"} />
-            </Stack>
-          )}
+          {tab === "status" &&
+            (observation.environment ? (
+              <LastSeen status={statusStream}>
+                <Stack>
+                  <EnvironmentIdentity sandbox={observation.environment} current={sandbox !== null} />
+                  <StatusView
+                    sandbox={observation.environment}
+                    current={sandbox !== null}
+                    headlamp={headlamp}
+                    active={tab === "status"}
+                  />
+                </Stack>
+              </LastSeen>
+            ) : (
+              !deleted && (
+                <Placeholder
+                  waitingFor={statusStream.name}
+                  since={statusStream.connection.since}
+                  shape="lines"
+                  count={4}
+                />
+              )
+            ))}
         </Tabs.Panel>
         {vmConsoleAvailable && (
           <Tabs.Panel value="console" pt="sm">

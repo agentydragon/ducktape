@@ -1199,6 +1199,7 @@ const visualHarness = {
         <QueryClientProvider client={createAppQueryClient()}>
           <StatusView
             sandbox={sandbox}
+            current
             headlamp={create(HeadlampSchema, {
               baseUrl: "https://headlamp.test.invalid",
               clusterName: "test-cluster",

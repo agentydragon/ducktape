@@ -6,6 +6,8 @@ import { followConnect } from "../transport/connect";
 import { environments } from "../transport/environments_client";
 import { useOptionalStreamStatus } from "../transport/stream_status";
 import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
+import { LastSeen } from "../ui/last_seen";
+import { Placeholder } from "../ui/placeholder";
 import type {
   EnvironmentDescriptor,
   GetEnvironmentIdentityRecordResponse,
@@ -22,7 +24,15 @@ function apiMessage(reason: unknown): string {
   return displayableError(reason);
 }
 
-export function EnvironmentIdentity({ sandbox }: { sandbox: EnvironmentDescriptor }): JSX.Element {
+/** The Sandbox's Identity, and its change while stopped once `current`: the descriptor shown may be one kept through a
+ * reconnect. */
+export function EnvironmentIdentity({
+  sandbox,
+  current,
+}: {
+  sandbox: EnvironmentDescriptor;
+  current: boolean;
+}): JSX.Element {
   // Each status update carries a new descriptor; the record watch follows the target, not the object.
   const { name: sandboxName, uid } = sandbox;
   const target = useMemo<EnvironmentRef | undefined>(
@@ -51,7 +61,7 @@ export function EnvironmentIdentity({ sandbox }: { sandbox: EnvironmentDescripto
   }, [boundUid, uid]);
 
   async function save(): Promise<void> {
-    if (!target || !stopped || saving || !changed || unavailable || !identities.current) return;
+    if (!current || !target || !stopped || saving || !changed || unavailable || !identities.current) return;
     setSaving(true);
     setSaveError(null);
     try {
@@ -79,8 +89,7 @@ export function EnvironmentIdentity({ sandbox }: { sandbox: EnvironmentDescripto
     [target]
   );
   const { value: record, connection } = useWatchValue(follow, false, key);
-  useOptionalStreamStatus("Retained identity", target ? connection : null);
-  const stale = connection.phase !== "live";
+  const recordStatus = useOptionalStreamStatus("Retained identity", target ? connection : null);
 
   return (
     <Stack gap="xs" component="section" aria-label="Environment identity">
@@ -106,7 +115,7 @@ export function EnvironmentIdentity({ sandbox }: { sandbox: EnvironmentDescripto
             clearable
             clearButtonProps={{ "aria-label": "Clear Identity selection" }}
             searchable
-            disabled={!identities.identities || saving}
+            disabled={!current || !identities.identities || saving}
           />
           {changed && unavailable && <Text role="status">Choose the current Identity again.</Text>}
           {changed && !unavailable && (
@@ -118,7 +127,7 @@ export function EnvironmentIdentity({ sandbox }: { sandbox: EnvironmentDescripto
           <Button
             size="sm"
             style={{ alignSelf: "flex-start" }}
-            disabled={!target || !identities.current || !changed || unavailable}
+            disabled={!current || !target || !identities.current || !changed || unavailable}
             loading={saving}
             onClick={() => void save()}
           >
@@ -134,17 +143,17 @@ export function EnvironmentIdentity({ sandbox }: { sandbox: EnvironmentDescripto
       <Title order={4} size="h6">
         Retained identity record
       </Title>
-      {!record ? (
-        <Text size="sm" role="status">
-          Loading current credential record…
-        </Text>
-      ) : (
-        <Text size="sm" c={stale ? "dimmed" : undefined} role="status">
-          {stale && "Last seen: "}
-          {record.identity?.name
-            ? "Credential at last check: " + record.identity.name
-            : "At last check, no retained credential named an Identity."}
-        </Text>
+      {recordStatus && !record && (
+        <Placeholder waitingFor={recordStatus.name} since={recordStatus.connection.since} shape="lines" count={1} />
+      )}
+      {recordStatus && record && (
+        <LastSeen status={recordStatus}>
+          <Text size="sm" role="status">
+            {record.identity?.name
+              ? "Credential at last check: " + record.identity.name
+              : "At last check, no retained credential named an Identity."}
+          </Text>
+        </LastSeen>
       )}
       <Text size="xs" c="dimmed">
         This check reads the current WorkloadCredential. Earlier records are revoked when the environment stops, so this

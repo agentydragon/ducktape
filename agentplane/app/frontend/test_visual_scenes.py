@@ -297,6 +297,18 @@ async def test_sandboxes_stale(view: VisualPage, app: AgentplaneFixture) -> None
     await view.capture(target=view.page.locator("#app"))
 
 
+@MOBILE_ONLY
+async def test_sandbox_status_last_seen(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.WATCH_STALE)
+    await app.age_outage(90000)
+    await app.mount_app("/sandboxes/ready-sandbox?tab=status")
+    page = view.page
+    await expect(page.get_by_text("Last seen", exact=False).first).to_be_visible()
+    await expect(page.get_by_text("Credential at last check: sandbox-policy-identity")).to_be_visible()
+    await expect(page.get_by_label("Wake on message for ready-sandbox")).to_be_disabled()
+    await view.capture(target=page.locator("#app"))
+
+
 @DESKTOP_AND_MOBILE
 async def test_profiled_action_requires_full_review(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.PROFILED_ACTION)
