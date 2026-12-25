@@ -88,7 +88,8 @@ the checker could guess the only possible order.
 An entry names a logical `module` in the same chunk, a `chunk` entry, or a
 `module` relative to the specified `chunk`. Resolve paths as in `import_order`.
 Reject missing rows, duplicates, unknown keys or targets and uncovered
-dependencies. Preserve side-effect requests and list order from input
+dependencies. Several imports of one target share one entry, at the first of
+them. Preserve side-effect requests and list order from input
 through placement, linking, printing and physical readback. Refuse a
 layout the input format cannot express.
 

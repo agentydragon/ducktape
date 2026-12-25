@@ -253,3 +253,8 @@ test("pruning a named import from the entry retains its module's load order", as
   const { first, second } = await importOutput();
   assert.deepEqual([first, second], ["source:first", "source:first:second"]);
 });
+
+test("two imports of one module count as one request", async () => {
+  const { importOutput } = runSpec("realizability_repeated_request", { chunks: ["dep=dep.mjs"] });
+  assert.equal((await importOutput()).describe(), "label:default:named");
+});

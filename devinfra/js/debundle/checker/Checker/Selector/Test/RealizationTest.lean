@@ -120,6 +120,12 @@ private def suite (root : System.FilePath) : IO Unit := do
           throw (IO.userError "resolver changed the authored requests")
         if (checkRequests other tree).isOk then
           throw (IO.userError "accepted a different authored entry row")
+      let entrySource ← IO.FS.readFile (tree.directory / entry)
+      for (source, same) in [(entrySource ++ "\nimport './main/left.mjs';", true),
+          ("import './main/right.mjs';\n" ++ entrySource, false)] do
+        let repeated ← IO.ofExcept (NativeJs.resolveSource source)
+        unless (checkRequests layout { tree with files := tree.files.insert entry repeated.program }).isOk == same do
+          throw (IO.userError "a repeated request counts at its first declaration only")
       let redirect ← IO.ofExcept (NativeJs.resolveSource "import './right.mjs'; export const first = 7;")
       let changed := {tree with files := tree.files.insert "main/left.mjs" redirect.program}
       if (checkRequests layout changed).isOk then
