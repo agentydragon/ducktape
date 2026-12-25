@@ -124,17 +124,6 @@ rules:
   - apiGroups:
       - ""
     resourceNames:
-      - aiquota-oidc
-    resources:
-      - secrets
-    verbs:
-      - get
-      - update
-      - patch
-      - delete
-  - apiGroups:
-      - ""
-    resourceNames:
       - grocy-mcp-oidc-sf
     resources:
       - secrets

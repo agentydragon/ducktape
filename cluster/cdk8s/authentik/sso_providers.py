@@ -43,8 +43,6 @@ def chart(app: App) -> Chart:
                     "langfuse-oidc-config",
                     "matrix-oidc-config",
                     "plaid-link-oidc-config",
-                    # Keep delete access through the migration to dashboard-web-oidc-config.
-                    "plaid-spend-web-oidc-config",
                     "props-oidc-config",
                     # keep-sorted end
                 ),
