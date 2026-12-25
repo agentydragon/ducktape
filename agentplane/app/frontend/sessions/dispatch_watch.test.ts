@@ -184,11 +184,14 @@ it.each([false, true])("times out before the initial checkpoint with partial row
   const start = Date.now();
   await vi.waitFor(() => expect(store.getSnapshot().commands[0].dispatch?.updatedAt !== undefined).toBe(partialRows));
   await vi.advanceTimersByTimeAsync(59_999 - (Date.now() - start));
-  expect(store.getSnapshot().dispatchWatchError).toBeNull();
+  expect(store.getSnapshot().dispatchWatch?.connection.phase).toBe("connecting");
   expect(first.signal?.aborted).toBe(false);
   await vi.advanceTimersByTimeAsync(1);
   expect(first.signal?.aborted).toBe(true);
-  expect(store.getSnapshot().dispatchWatchError).toBe("stream did not reach its initial checkpoint");
+  expect(store.getSnapshot().dispatchWatch).toMatchObject({
+    connection: { phase: "reconnecting", lastError: "stream did not reach its initial checkpoint" },
+    confirmed: false,
+  });
 
   await vi.advanceTimersByTimeAsync(1_000);
   const retry = fetchMock.served[1];
@@ -198,31 +201,38 @@ it.each([false, true])("times out before the initial checkpoint with partial row
   await vi.waitFor(() => expect(store.dispatchWatchResumeToken(SESSION, ["a"])).toBe("retried-checkpoint"));
   await vi.advanceTimersByTimeAsync(60_000);
   expect(retry.signal?.aborted).toBe(false);
-  expect(store.getSnapshot().dispatchWatchError).toBeNull();
+  expect(store.getSnapshot().dispatchWatch?.connection.phase).toBe("live");
   expect(stateOf(store, "a")).toBe(DeliveryState.QUEUED_IN_DISPATCHER);
 });
 
-it("suppresses a clean lease renewal that catches up promptly", async () => {
+// A lease renewal's clean close is an outage like any other; the topbar's grace keeps a prompt one off the screen.
+it("stands as reconnecting from a clean lease renewal until the next connection catches up", async () => {
   const store = await restoredStore(SESSION);
   await queued(store, "a");
   await store.saveDispatchWatchResumeToken(SESSION, ["a"], "previous-checkpoint");
   stop = watchDispatches(store, SESSION, ["a"]);
   await settle();
+  expect(store.getSnapshot().dispatchWatch?.connection.phase).toBe("connecting");
   fetchMock.served[0].send(caughtUp("initial-checkpoint"));
   await vi.waitFor(() => expect(store.dispatchWatchResumeToken(SESSION, ["a"])).toBe("initial-checkpoint"));
   await settle();
+  expect(store.getSnapshot().dispatchWatch?.connection.phase).toBe("live");
 
+  const closedAt = Date.now();
   fetchMock.served[0].end();
   await settle();
-  expect(store.getSnapshot().dispatchWatchError).toBeNull();
+  expect(store.getSnapshot().dispatchWatch?.connection).toMatchObject({
+    phase: "reconnecting",
+    since: closedAt,
+    lastError: null,
+  });
   await vi.advanceTimersByTimeAsync(1_000);
   fetchMock.served[1].send(caughtUp("renewed-checkpoint"));
   await vi.waitFor(() => expect(store.dispatchWatchResumeToken(SESSION, ["a"])).toBe("renewed-checkpoint"));
-  await vi.advanceTimersByTimeAsync(3_000);
-  expect(store.getSnapshot().dispatchWatchError).toBeNull();
+  expect(store.getSnapshot().dispatchWatch?.connection.phase).toBe("live");
 });
 
-it("warns after a prolonged clean disconnect and keeps the receipt through partial catch-up", async () => {
+it("keeps an outage's clock and the receipt through a partial catch-up after a clean disconnect", async () => {
   const store = await restoredStore(SESSION);
   await queued(store, "a");
   stop = watchDispatches(store, SESSION, ["a"]);
@@ -232,11 +242,11 @@ it("warns after a prolonged clean disconnect and keeps the receipt through parti
   first.send(caughtUp("initial-checkpoint"));
   await vi.waitFor(() => expect(store.dispatchWatchResumeToken(SESSION, ["a"])).toBe("initial-checkpoint"));
   await settle();
-  expect(store.getSnapshot().dispatchWatchError).toBeNull();
+  expect(store.getSnapshot().dispatchWatch?.connection.phase).toBe("live");
 
+  const closedAt = Date.now();
   first.end();
   await settle();
-  expect(store.getSnapshot().dispatchWatchError).toBeNull();
   expect(stateOf(store, "a")).toBe(DeliveryState.QUEUED_IN_DISPATCHER);
   await vi.advanceTimersByTimeAsync(1_000);
   const resumed = fetchMock.served[1];
@@ -244,13 +254,16 @@ it("warns after a prolonged clean disconnect and keeps the receipt through parti
 
   resumed.send(dispatchFrame("a", DeliveryState.DELIVERING_TO_RUNNER, "resumed-row"));
   await vi.waitFor(() => expect(store.dispatchWatchResumeToken(SESSION, ["a"])).toBe("resumed-row"));
-  await vi.advanceTimersByTimeAsync(2_000);
-  expect(store.getSnapshot().dispatchWatchError).toBe("The Dispatcher closed the stream.");
+  // A row is not a checkpoint: the outage runs on from the close.
+  expect(store.getSnapshot().dispatchWatch).toEqual({
+    connection: { phase: "connecting", since: closedAt },
+    confirmed: true,
+  });
   expect(stateOf(store, "a")).toBe(DeliveryState.DELIVERING_TO_RUNNER);
   resumed.send(caughtUp("resumed-checkpoint"));
   await vi.waitFor(() => expect(store.dispatchWatchResumeToken(SESSION, ["a"])).toBe("resumed-checkpoint"));
   await settle();
-  expect(store.getSnapshot().dispatchWatchError).toBeNull();
+  expect(store.getSnapshot().dispatchWatch?.connection.phase).toBe("live");
   expect(store.dispatchWatchResumeToken(SESSION, ["a"])).toBe("resumed-checkpoint");
 });
 
@@ -273,7 +286,10 @@ it("surfaces active-stream OUT_OF_RANGE, clears its cursor, and keeps the warnin
   const fresh = fetchMock.served[1];
   expect(first.request.resumeToken).toBe("");
   expect(fresh.request.resumeToken).toBe("");
-  expect(store.getSnapshot().dispatchWatchError).toContain("dispatch deletion coverage expired");
+  expect(store.getSnapshot().dispatchWatch?.connection).toMatchObject({
+    phase: "reconnecting",
+    lastError: expect.stringContaining("dispatch deletion coverage expired"),
+  });
   expect(store.getSnapshot().dispatchWatchCoverageLost).toBe(true);
   fresh.send(dispatchFrame("a", DeliveryState.FAILED, "fresh-row", "2026-10-19T12:00:02Z"));
   fresh.send(caughtUp("fresh-checkpoint"));
@@ -281,7 +297,7 @@ it("surfaces active-stream OUT_OF_RANGE, clears its cursor, and keeps the warnin
   await settle();
 
   expect(stateOf(store, "a")).toBe(DeliveryState.FAILED);
-  expect(store.getSnapshot().dispatchWatchError).toBeNull();
+  expect(store.getSnapshot().dispatchWatch?.connection.phase).toBe("live");
   expect((await restoredStore(SESSION)).getSnapshot().dispatchWatchCoverageLost).toBe(true);
   expect(store.dispatchWatchResumeToken(SESSION, ["a"])).toBe("fresh-checkpoint");
 });

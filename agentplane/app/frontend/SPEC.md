@@ -391,13 +391,16 @@ are binary protobuf. Sending waits for the command and its attempt marker to com
 re-read the Session's records on notification. Receipt ownership and echo handoff are transactional.
 Older localStorage command records are ignored.
 
-When the Dispatch watch disconnects, the thread warns that queued and delivering states may
-be stale. Stream errors appear immediately. Each connection has one minute to reach its
-first checkpoint before the browser reports a timeout and retries. A clean closure gets a
-three-second grace period for expected watch lease renewals. The warning clears when the
-browser applies and saves a `CaughtUp` checkpoint or has no commands left to watch. Previously
-saved receipts remain visible, and History continues to supply command outcomes. A warning
-about expired deletion coverage remains after recovery.
+While commands are queued or delivering, the browser watches their Dispatches. A connection is
+current once the browser applies and saves its `CaughtUp` checkpoint. Until then, and through a
+disconnect, the thread's pending commands dim under "Last seen" past the topbar's grace, and the
+topbar's spinner names the Command delivery stream with its attempt and last error; the grace
+also covers the clean closure of an expected watch lease renewal. The label gives no time until
+the watch has applied a checkpoint, as the states shown until then were stored earlier. Each
+connection has one minute to reach its first checkpoint before the browser reports a timeout and
+retries. Nothing is marked once no command is left to watch. Previously saved receipts remain
+visible, and History continues to supply command outcomes. A warning about expired deletion
+coverage remains after recovery.
 
 ## Sandbox resources
 

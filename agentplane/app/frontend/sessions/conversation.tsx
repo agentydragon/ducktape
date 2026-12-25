@@ -392,6 +392,7 @@ function ConversationBody({
     entities.flatMap((row) => (row.entity.case === "confirmedInput" ? row.entity.value.originCommandIds : []))
   );
   const localCommands = commands.local.commands;
+  const commandDelivery = useOptionalStreamStatus("Command delivery", commands.local.dispatchWatch?.connection ?? null);
   const deliveryAttention = delivery.attention;
   const inline = inlineDispatches(delivery);
   // Invite History to surface the older exact IDs before showing a second representation.
@@ -491,8 +492,9 @@ function ConversationBody({
       inputEchoes.set(local.command.commandId, local.command.operation.value.text);
     }
   }
-  const commandTail = (
-    <Stack gap="xs">
+  // The Dispatcher watch keeps the queued and delivering states of these commands current; it runs while any is.
+  const localTail = (
+    <>
       <PendingInputMessages
         commands={localCommands}
         entities={entities}
@@ -515,6 +517,17 @@ function ConversationBody({
           deliver={commands.deliver}
           localNotice={localNotice}
         />
+      )}
+    </>
+  );
+  const commandTail = (
+    <Stack gap="xs">
+      {commandDelivery === null ? (
+        localTail
+      ) : (
+        <LastSeen status={commandDelivery} undated={!commands.local.dispatchWatch?.confirmed}>
+          <Stack gap="xs">{localTail}</Stack>
+        </LastSeen>
       )}
       <OutstandingDispatchCommands
         delivery={delivery}
@@ -572,14 +585,6 @@ function ConversationBody({
             {operational.feedError.cursor === undefined
               ? `Projection failed: ${operational.feedError.message}. Showing verified history through event ${operational.lastVerifiedCursor}.`
               : `Rejected event ${operational.feedError.cursor}: ${operational.feedError.message}. Showing verified history through event ${operational.lastVerifiedCursor}.`}
-          </Text>
-        )}
-        {commands.local.dispatchWatchError && (
-          <Text role="alert" size="sm" c="red" style={{ overflowWrap: "anywhere" }}>
-            Command delivery updates disconnected. Queued or delivering states may be out of date while reconnecting.
-            <Text component="span" inherit display="block">
-              {commands.local.dispatchWatchError}
-            </Text>
           </Text>
         )}
         {commands.local.dispatchWatchCoverageLost && (

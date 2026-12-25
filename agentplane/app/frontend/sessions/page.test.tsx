@@ -73,7 +73,7 @@ import { timestampLabel } from "./thread_presentation";
 import { useDispatchWorkset } from "./thread_delivery";
 import { HistoryRowView } from "./history_row_views";
 import { RetainedDisclosureProvider } from "../../../../util/frontend/transcript/retained_disclosures";
-import { DEGRADED_AFTER_MS, STALE_AFTER_MS } from "../transport/stream_status";
+import { DEGRADED_AFTER_MS, STALE_AFTER_MS, streamRegistry } from "../transport/stream_status";
 import { testItem } from "./testing/entity";
 import {
   entity,
@@ -2456,6 +2456,40 @@ it("follows the dispatches of queued commands only until they settle", async () 
   ]);
 
   await vi.waitFor(() => expect(watch.signal.aborted).toBe(true));
+});
+
+it("keeps queued commands under Last seen while their Dispatcher watch is out, until it catches up again", async () => {
+  const waiting = message("queued-through-outage");
+  await (await restoredStore(THREAD.metadata.threadId)).remember(waiting);
+  const queued = (at: string) =>
+    dispatchReceipt(waiting.commandId, DeliveryState.QUEUED_IN_DISPATCHER, "sandbox_not_ready", at);
+  vi.mocked(submitInput).mockResolvedValue(queued("2026-10-17T12:26:30Z"));
+  const container = await render();
+  await sendDispatches([queued("2026-10-17T12:26:31Z")]);
+  const kept = () => pendingRow(container, waiting.commandId).closest('.agentplane-last-seen[data-stale="true"]');
+  expect(kept()).toBeNull();
+
+  const clock = streamRegistry.now;
+  streamRegistry.now = () => Date.now() + DEGRADED_AFTER_MS;
+  try {
+    const first = await openedWatch();
+    await act(async () => first.refuse(Code.Unavailable, "test dispatcher unavailable"));
+    await vi.waitFor(() => expect(kept()?.textContent).toMatch(/^Last seen \d+ s ago/));
+    expect(container.textContent).not.toContain("Command delivery updates disconnected");
+
+    const next = await vi.waitFor(
+      () => {
+        const watch = dispatchWatches.find((w) => w !== first && w.request.filter?.commandIds.length);
+        if (!watch) throw new Error("No second command-ID Dispatcher watch");
+        return watch;
+      },
+      { timeout: 3_000 }
+    );
+    await act(async () => next.send({ frame: { case: "caughtUp", value: {} }, resumeToken: "after-outage" }));
+    await vi.waitFor(() => expect(kept()).toBeNull());
+  } finally {
+    streamRegistry.now = clock;
+  }
 });
 
 it("keeps a missing Dispatcher receipt unconfirmed, as after Sandbox deletion", async () => {

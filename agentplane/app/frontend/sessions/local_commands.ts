@@ -9,6 +9,7 @@ import {
 } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 
 import { normalizeDeliveryState } from "./client";
+import type { StreamConnection } from "../transport/stream_reader";
 
 /** A typed operation retained for lost-response recovery; Command protobuf belongs to the journal. */
 type PlainOperation =
@@ -50,10 +51,17 @@ export interface LocalCommandSnapshot {
   /** Inputs whose admission is projected but whose referenced echo body has not arrived yet. */
   inputEchoes: Array<{ commandId: string; text: string }>;
   error: string | null;
-  /** Transient interruption of updates for commands still queued or delivering. */
-  dispatchWatchError: string | null;
+  /** How the watch of commands still queued or delivering stands, null while none is watched. */
+  dispatchWatch: DispatchWatchStanding | null;
   /** Sticky warning that the Dispatcher could no longer prove deletion coverage for this Session. */
   dispatchWatchCoverageLost: boolean;
+}
+
+/** Until a connection applies a checkpoint it stands as connecting, so the commands' states may be out of date. */
+export interface DispatchWatchStanding {
+  connection: StreamConnection;
+  /** Whether the watch has applied a checkpoint: before that, the states shown are the ones stored earlier. */
+  confirmed: boolean;
 }
 
 export const MAX_RETAINED_COMMANDS = 128;
@@ -224,7 +232,7 @@ export class LocalCommands {
     commands: [],
     inputEchoes: [],
     error: null,
-    dispatchWatchError: null,
+    dispatchWatch: null,
     dispatchWatchCoverageLost: false,
   };
   private copies = new Map<string, LocalCommand | Echo>();
@@ -529,8 +537,8 @@ export class LocalCommands {
       return false;
     }
   }
-  setDispatchWatchError(error: string | null): void {
-    if (this.snapshot.dispatchWatchError !== error) this.publish({ dispatchWatchError: error });
+  setDispatchWatch(standing: DispatchWatchStanding | null): void {
+    if (this.snapshot.dispatchWatch !== standing) this.publish({ dispatchWatch: standing });
   }
   async recordDispatchWatchCoverageLoss(ids: readonly string[] = []): Promise<void> {
     this.publish({ dispatchWatchCoverageLost: true });
