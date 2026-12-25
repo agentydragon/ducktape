@@ -210,7 +210,7 @@ spec:
                 secretKeyRef:
                   key: token
                   name: platforms-evaluation
-            - name: ATTENDANT_BILLING_TOKEN
+            - name: ATTENDANT_READ_TOKEN
               valueFrom:
                 secretKeyRef:
                   key: token
