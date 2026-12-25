@@ -27,7 +27,6 @@ from cluster.cdk8s.helm import helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
-from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Port, ServiceRef
 
 OUTPUT_DIR = f"{GENERATED_ROOT}/gatus"
@@ -38,7 +37,6 @@ DATABASE = cluster.PostgresRef.generated(name="gatus-db", namespace=_NAMESPACE)
 _HELM_REPOSITORY = "twin"
 # The chart's Service: port 80 to the Pods' `http` (8080), selecting `app.kubernetes.io/name`.
 SERVICE = ServiceRef(name=_NAME, port=Port(name="http", number=80), pods=cilium.PROBER, target_port=8080)
-_LITELLM_KEY = SecretRef(namespace=_NAMESPACE, name="litellm-master-key").key("api-key")
 
 
 def _namespace(scope: Construct) -> None:
@@ -88,10 +86,7 @@ def _helm_release(scope: Construct, config_map: ConfigMap) -> None:
         ),
         values={
             "externalConfigMap": config_map.name,
-            "env": {
-                config.DB_URI_ENV: {"valueFrom": DATABASE.app_secret.key("uri").value_from()},
-                config.LITELLM_API_KEY_ENV: {"valueFrom": _LITELLM_KEY.value_from()},
-            },
+            "env": {config.DB_URI_ENV: {"valueFrom": DATABASE.app_secret.key("uri").value_from()}},
             "envFrom": [{"secretRef": {"name": "gatus-oidc-secret"}}],
             "ingress": {"enabled": False},
             # Storage moved off the local SQLite PVC onto the gatus-db CNPG

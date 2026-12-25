@@ -9,9 +9,7 @@ substitution to expand them first.
 
 from __future__ import annotations
 
-import json
-import textwrap
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict
@@ -29,16 +27,13 @@ from cluster.cdk8s.monitoring import grafana_instance, loki_endpoints, mimir
 from cluster.cdk8s.nix_cache import attic
 from cluster.cdk8s.ollama import basalt
 from cluster.cdk8s.service_ref import ServiceRef
-from model_catalog.catalog import OLLAMA_GPT_OSS_20B_128K
 
 DB_URI_ENV = "GATUS_DB_URI"
-LITELLM_API_KEY_ENV = "LITELLM_API_KEY"
 # What tf/gitops/gatus-sso creates in Authentik, and the key it writes the client secret under.
 _OIDC_APPLICATION_SLUG = "gatus"
 _OIDC_CLIENT_ID = "gatus"
 _CLIENT_SECRET_ENV = "GATUS_CLIENT_SECRET"
 _STATUS_OK = "[STATUS] == 200"
-_INFERENCE_MODEL = OLLAMA_GPT_OSS_20B_128K.id
 
 
 class Group(StrEnum):
@@ -56,12 +51,8 @@ class Endpoint(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     name: str
-    enabled: bool = True
     group: Group
     url: str
-    method: str = "GET"
-    headers: Mapping[str, str] | None = None
-    body: str | None = None
     interval: str
     conditions: Sequence[str]
 
@@ -121,24 +112,6 @@ def _endpoints() -> list[Endpoint]:
             url=f"{litellm_url}/health/liveliness",
             interval="60s",
             conditions=[_STATUS_OK],
-        ),
-        Endpoint(
-            name="LiteLLM inference",
-            # This periodic request evicts the locally serving Qwen model from Ollama.
-            enabled=False,
-            group=Group.AI,
-            url=f"{litellm_url}/v1/chat/completions",
-            method="POST",
-            headers={"Content-Type": "application/json", "Authorization": f"Bearer ${{{LITELLM_API_KEY_ENV}}}"},
-            body=textwrap.dedent(f"""\
-                {{
-                  "model": {json.dumps(_INFERENCE_MODEL)},
-                  "messages": [{{"role": "user", "content": "Respond with exactly the number that equals 5 times 7"}}],
-                  "max_tokens": 1000
-                }}
-                """),
-            interval="30m",
-            conditions=[_STATUS_OK, "[BODY].choices[0].message.content == pat(*35*)"],
         ),
         Endpoint(
             name="Langfuse",
@@ -245,6 +218,6 @@ def render(*, hostname: str) -> str:
                 }
             },
             "storage": {"type": "postgres", "path": f"${{{DB_URI_ENV}}}"},
-            "endpoints": [endpoint.model_dump(mode="json", exclude_defaults=True) for endpoint in _endpoints()],
+            "endpoints": [endpoint.model_dump(mode="json") for endpoint in _endpoints()],
         }
     )

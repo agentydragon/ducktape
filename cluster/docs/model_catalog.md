@@ -26,7 +26,6 @@ provider metadata does not select client budgets.
 | Agentplane app               | `HarnessRoutes`                                          | App-owned `ModelCatalog` records and harness ID lists          |
 | Paused Public Coder renderer | Explicit selections and budgets in `public_coder/app.py` | OpenClaw IDs, names, limits, and reasoning flags               |
 | Parked Haku OpenClaw         | Selected subscription routes and command aliases         | Native Claude Code model slugs                                 |
-| Gatus                        | Selected Ollama route                                    | Probe request model ID                                         |
 | LLM ingress                  | Environment-selected Codex routes and client budgets     | Ingress-owned model configuration and authenticated response   |
 
 The app projects named routes into IDs, display names and reasoning choices;
