@@ -2886,7 +2886,7 @@ Automatic titles remain deferred under
 
 **Operator direction, December 17.** Agentplane backups have been disabled and deleted for now.
 Do not re-enable them without new operator direction. The December 14–15 archive and restore measurements
-in [the storage plan](storage_representations.md#restore-archive-headroom) are historical; they do
+in [the archive investigation](../debug/storage/2026_12_15_archive.md) are historical. They do
 not establish current backup coverage or recoverability. The current cleanup guard's `archive OK`
 reading is not a base-backup or restore check. Keep Sampler journal deletion and retirement of its rollback path
 gated until the operator changes direction and fresh recovery evidence exists.
@@ -2938,10 +2938,7 @@ completed intents separately from their diagnostic payloads.
 
 ### `SAMPLER_RESULT_DEDUP` — rewrite stored provider responses to summaries
 
-**Decided December 22** ([provider recording](../docs/adr_provider_recording.md)); new writes keep
-summaries. Remaining: run the Sampler and History [background rewrites](storage_representations.md#minimize-completed-results)
-of existing rows, then `VACUUM FULL` of `sampler_event_block`. Keep failed,
-interrupted and unknown outcomes distinct.
+Run the [summary rewrites](storage_representations.md#minimize-completed-results) on existing rows, then `VACUUM FULL` of `sampler_event_block` when staging is idle. Keep failed, interrupted and unknown outcomes distinct under the [recording policy](../docs/adr_provider_recording.md).
 
 ### `CENTRAL_DELTA_SETTLEMENT` — consider dropping central Sessions' streamed deltas
 
@@ -2968,7 +2965,7 @@ expire. Measure optional diagnostics and the exported journal tail separately.
 
 ### `HISTORY_BODY_SHARING` — measure repeated bodies in History
 
-**Ready, read-only.** Follow a [tool output](storage_representations.md#measured-targets)
+**Ready, read-only.** Follow a [tool output](../debug/storage/2026_11_13_growth.md#measured-targets)
 from native frame to semantic event and projected chunks. Measure the net savings from
 [one immutable body](storage_representations.md#share-bodies-across-events-and-projections)
 including references and indexes. Preserve distinct calls, source links and revision reads.
@@ -2982,9 +2979,9 @@ whether aggregate usage survives and how much wire and stored payload each saves
 
 ### `JOURNAL_STORAGE_BASELINE` — measure staging journal packing
 
-Both writers now pack events. The [December samples](storage_representations.md#why-ordinary-rows-still-churn)
+Both writers now pack events. The [December samples](../debug/storage/2026_12_14_wal.md#why-ordinary-rows-still-churn)
 measure insert and delete churn. Compare relation growth per day and bytes per retained event
-against the [November baseline](storage_representations.md#november-24-recurrence-and-storage-decision).
+against the [November baseline](../debug/storage/2026_11_13_growth.md#november-24-recurrence).
 Distinguish historical backfill from new writes and measure append sizes and partial seal
 outcomes by kind before tuning.
 
@@ -2992,7 +2989,7 @@ outcomes by kind before tuning.
 
 **Ready, read-only.** The [earlier comparison](../sampler/docs/journal_audit.md#december-15-staging-follow-up-utc)
 found inline bodies on one side and matching digests on the other. With
-[HTTP cleanup verified](storage_representations.md#complete-the-historical-http-body-migration),
+[HTTP cleanup verified](../debug/storage/2026_12_19_cleanup.md#http-body-cleanup),
 repeat the [exact audit](../sampler/docs/journal_audit.md) with a
 4,096-entry tail. Report complete matching prefixes, encoded bytes, exclusions and inspection
 limits. A checkpoint estimate cannot establish equality. Do not issue protection or delete entries.
@@ -3018,30 +3015,18 @@ reuse before considering a wider prune. This task does not re-enable backups.
 
 ### `JOURNAL_TABLE_SQUEEZE` — return emptied journal space to the disk
 
-**In flight (Claude thread, 2026-12-20 UTC).** After the HTTP body and Code Mode frame rewrites,
-most of `sampler_event_block` and `session_event_block` is free space inside the tables
-([December 20 sizes](../debug/storage/README.md#after-the-journal-rewrites-december-20)).
-Autovacuum makes it reusable; only a rewrite returns it to the volume. Rewrite both online with
-pg_squeeze, which takes the table's exclusive lock only to swap in the new files, instead of
-`VACUUM FULL`, which holds it for the whole rewrite. In order, one PR per change:
+**In flight.** Return the [space freed by HTTP and Code Mode cleanup](../debug/storage/README.md#after-the-journal-rewrites-december-20) without holding an exclusive lock for the whole rewrite.
 
-1. Build and publish the extension image ([#26921](https://github.com/agentydragon/ducktape/pull/26921)).
-2. Mount it on the shared Cluster and move the operand from PostgreSQL 18.1 to 18.7, which the
-   PGDG package needs. One rolling restart.
-3. Once both instances run the mount, add `pg_squeeze` to `shared_preload_libraries` and create
-   the extension in `central_sampler` and `sandbox_service`. A second rolling restart.
-4. Run `squeeze.squeeze_table` on one table at a time, Sampler first, with
-   `squeeze.max_xlock_time` bounding the final lock. Each run needs free space for a copy of the
-   table's live rows plus the WAL it writes; watch its replication slot against
-   `max_slot_wal_keep_size`. Keep this WAL out of the steady-state WAL and export measurements.
+1. Verify [PostgreSQL 18.7 and the extension mount](../../cluster/cdk8s/agentplane/pg_squeeze.py) on both instances, [preload and extension](../../cluster/cdk8s/agentplane/database.py) in `central_sampler` and `sandbox_service`. Confirm which tables still need rewriting.
+2. Run `squeeze.squeeze_table` one table at a time, `sampler_event_block` before `session_event_block`. Bound the final swap with `squeeze.max_xlock_time`. Budget space for a copy of live rows plus WAL. Watch the slot against `max_slot_wal_keep_size`. Exclude the rewrite from steady-state WAL and export measurements.
 
 **Exit:** both tables rewritten. Record their sizes, free space on both instances, WAL, replica
 lag and the final lock time in the [census](../debug/storage/README.md).
 
 ### `SAMPLER_EXPORT_COALESCING_TRIAL` — deferred staging experiment
 
-Keep the coalescing window at zero. The [WAL and backlog samples](storage_representations.md#wal-during-historical-cleanup)
-include migration traffic. The [first instrumented window](storage_representations.md#history-packing-before-export-coalescing)
+Keep the coalescing window at zero. The [WAL and backlog samples](../debug/storage/2026_12_14_wal.md#wal-during-historical-cleanup)
+include migration traffic. The [first instrumented window](../debug/storage/2026_12_14_wal.md#history-packing-before-export-coalescing)
 found too few total or fresh entries in 77% of packing attempts. The short
 [window between Jobs](../debug/storage/2026_12_18_sampler.md#between-the-history-scan-and-its-retry)
 measured 41%. Outside maintenance windows, match the zero-window control to the workload of the
@@ -3061,7 +3046,7 @@ recovery, History replay and whole-session deletion? Prioritize engine-managed c
 evaluate content references, including alternatives to PostgreSQL. Begin the workload study now. Use the
 post-rollout baseline for the final comparison. **Exit:** bring the operator a measured
 recommendation, including the option of retaining the stopgap, before scheduling implementation.
-The [storage plan](storage_representations.md#november-24-recurrence-and-storage-decision) owns
+The [storage plan](storage_representations.md#journal-storage-decision) owns
 the comparisons. Coordinate any change to what History retains with the journal representation
 decision below.
 

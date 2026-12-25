@@ -1,9 +1,16 @@
 # Agentplane staging storage
 
-- [Exhaustion and snapshot growth](2026_11_11_exhaustion.md) · [November capacity and encoding estimates](2026_11_25_census.md) · [PostgreSQL compression trials](2026_11_25_event_compaction.md)
-- [Sampler migration, WAL and recovery](2026_12_18_sampler.md) · [Repeat the census](#repeating-the-census)
+- [Exhaustion and snapshot growth](2026_11_11_exhaustion.md) · [Growth after the first packing pass](2026_11_13_growth.md) · [November capacity and encoding estimates](2026_11_25_census.md) · [PostgreSQL compression trials](2026_11_25_event_compaction.md)
+- [Append sizes, WAL and checkpoints](2026_12_14_wal.md) · [Archive pressure](2026_12_15_archive.md)
+- [HTTP cleanup and response exclusions](2026_12_19_cleanup.md) · [Sampler migration, WAL and recovery](2026_12_18_sampler.md) · [Repeat the census](#repeating-the-census)
 
 **Backup hold.** Staging backups disabled and deleted December 17, 2026 ([#25426](https://github.com/agentydragon/ducktape/pull/25426)). Repack WAL (~170 GiB/day) filled the OVH HDD pools even at one day of retention. [Staging config](../../../cluster/cdk8s/agentplane/staging.py) sets `wal_archive=False`. No re-enable or Sampler journal deletion under the [operator hold](../../plans/task_dag.md#backup_restore_hold--respect-the-current-backup-disablement).
+
+## December 22
+
+Staging block census — all APB v1 with sizes, 6,891,901 History and 2,682,717 Sampler. [Writer and repack checks](../../journal/eventblock/rollout.md).
+
+Sampled Sampler journal blocks — final Responses objects accounted for 35% of bytes, `response.created` and `response.in_progress` echoes another 21.5%. [Summary rewrites](../../plans/storage_representations.md#minimize-completed-results) target existing rows. The [November audit deduplication](https://github.com/agentydragon/ducktape/blob/9860064cb82ba09a55442f3af8e7a9d8e629412a/agentplane/debug/2026_11_12_sampler_audit_dedup.md) removed duplicate event arrays.
 
 ## After the journal rewrites, December 20
 

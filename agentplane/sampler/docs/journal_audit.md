@@ -139,7 +139,7 @@ reduced every row to **zero bytes**.
 
 A separate replica comparison examined complete Sampler records ending within the first
 256 cursors of each Session. Of 133 Sessions, 132 matched the current writer and source.
-The remaining source matched a [former writer](../../plans/storage_representations.md#complete-the-historical-http-body-migration).
+The remaining source matched a [former writer](../../debug/storage/2026_12_19_cleanup.md#http-body-cleanup).
 This comparison counted entries across the sample, including entries past the first audit
 stop. The earlier audit counted Sessions by first stop.
 

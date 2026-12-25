@@ -1710,7 +1710,7 @@ and `correlation_id`. Reconstructing the request also needs the sampler's frozen
 **Decision, December 17.** Retire raw provider HTTP capture from both stores. Preserve
 attempt identity, HTTP status, provider request IDs, parsed stream evidence, results and
 continuation state. Historical wire events keep their cursors and fragment digests.
-[Removing the recordings](storage_representations.md#complete-the-historical-http-body-migration)
+[Removing the recordings](../debug/storage/2026_12_19_cleanup.md#http-body-cleanup)
 left [duplicate parsed results](storage_representations.md#remove-redundant-response-capture),
 decided December 22: [Sampler and History keep response summaries](../docs/adr_provider_recording.md).
 If an incident calls for exact bytes, revisit a

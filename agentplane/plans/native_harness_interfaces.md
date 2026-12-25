@@ -115,7 +115,7 @@ delta frames. The app parses Claude `Bash` and Codex `commandExecution` argument
 status, so the generic projection cannot mark it successful
 ([`CODEX_IMAGE_VIEW_ITEM`](task_freezer.md#codex_image_view_item--project-workspace-image-view-lifecycle)).
 Content is also stored three times: one 1.6 MB tool output occupies a native completion, a semantic
-completion and a projected output ([storage representations](storage_representations.md#measured-targets)).
+completion and a projected output ([storage representations](../debug/storage/2026_11_13_growth.md#measured-targets)).
 
 ## The earlier generic interface is the current one
 

@@ -26,7 +26,7 @@ are valid with `--apply`. Apply uses workload mTLS for History protection and ve
 without direct History SQL access. The minimum local tail is 4,096 entries.
 
 The fixed Job name `http-body-prune` excludes overlapping runs with the pinned historical
-[HTTP cleanup](../../plans/storage_representations.md#complete-the-historical-http-body-migration).
+[HTTP cleanup](../../debug/storage/2026_12_19_cleanup.md#http-body-cleanup).
 Keep the existing monitor role, Secret and network policy while the journal guard uses them.
 Verify that no previous Job or orphaned Pod remains. Check the deployed image, scope, current
 [disk inventory](metrics.go) and guard thresholds before launching a reviewed preview.

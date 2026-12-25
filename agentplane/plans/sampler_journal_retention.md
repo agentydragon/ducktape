@@ -95,7 +95,7 @@ any floor advanced. [Inventory](../sampler/internal/sessionstore/inventory_journ
 - **Export and rollback.** [Export](../sampler/historyexport/exporter.go) reannounces a
   Session if the floor overtakes the stream. Demonstrate that deployed readers, rollback
   images and maintenance jobs all honor the floor. Fence incompatible versions.
-- **Legacy evidence.** The [inline HTTP cleanup](storage_representations.md#complete-the-historical-http-body-migration)
+- **Legacy evidence.** The [inline HTTP cleanup](../debug/storage/2026_12_19_cleanup.md#http-body-cleanup)
   is complete. Repeat the [exact audit](../sampler/internal/sessionstore/journal_audit.go) before issuing proofs.
 
 Keep admission metadata and frozen request rows available after their journal entries leave the
