@@ -6,7 +6,6 @@ import {
   Container,
   Group,
   MantineProvider,
-  Modal,
   NativeSelect,
   Paper,
   PasswordInput,
@@ -28,7 +27,6 @@ import IconPower from "@tabler/icons-react/dist/esm/icons/IconPower.mjs";
 import IconRefresh from "@tabler/icons-react/dist/esm/icons/IconRefresh.mjs";
 import IconUserCircle from "@tabler/icons-react/dist/esm/icons/IconUserCircle.mjs";
 import IconWindow from "@tabler/icons-react/dist/esm/icons/IconWindow.mjs";
-import IconX from "@tabler/icons-react/dist/esm/icons/IconX.mjs";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -37,8 +35,7 @@ import { RFB } from "../../util/frontend/rfb";
 
 interface Profile {
   ready: boolean;
-  manualLogin: string | null;
-  resumeIn: number | null;
+  controllerConnected: boolean;
   attached: boolean;
   busy: boolean;
   paused: boolean;
@@ -55,18 +52,18 @@ interface Viewer {
   prefix: string;
   profile: string;
   ticket: string;
+  provider?: string;
 }
 
 interface DesktopProps {
   viewer: Viewer;
   close: () => void;
   providers: [string, Connection][];
-  manual: boolean;
   act: (path: string) => Promise<void>;
 }
 
-function Desktop({ viewer, close, providers, manual, act }: DesktopProps) {
-  const [selection, setSelection] = useState("");
+function Desktop({ viewer, close, providers, act }: DesktopProps) {
+  const [selection, setSelection] = useState(viewer.provider ?? "");
   const selected = providers.find(([id]) => id === selection) ?? providers[0];
   const screen = useRef<HTMLDivElement>(null);
   const [connected, setConnected] = useState(false);
@@ -93,7 +90,7 @@ function Desktop({ viewer, close, providers, manual, act }: DesktopProps) {
           Exit desktop
         </Button>
       </Group>
-      {connected && !manual && (
+      {connected && (
         <Group gap="xs" role="group" aria-label="Browser controls">
           {selected && (
             <>
@@ -151,8 +148,6 @@ function App({ initial }: { initial: Dashboard | null }) {
   const [connections, setConnections] = useState(initial?.connections ?? {});
   const [error, setError] = useState("");
   const [refreshError, setRefreshError] = useState("");
-  const [confirmation, setConfirmation] = useState<{ profile: string; id: string }>();
-  const [opening, setOpening] = useState<string>();
   const [viewer, setViewer] = useState<Viewer>();
   const close = useCallback(() => setViewer(undefined), []);
   const api = useCallback(
@@ -197,29 +192,21 @@ function App({ initial }: { initial: Dashboard | null }) {
     };
   }, [refresh, connected, oidc]);
   const act = useCallback(
-    async (path: string, desktop?: string) => {
+    async (path: string, desktop?: string, provider?: string) => {
       try {
         setError("");
         if (desktop && viewer?.profile !== desktop) {
           const { ticket } = (await (await api(`/profiles/${desktop}/desktop`, "POST")).json()) as Viewer;
-          setViewer({ prefix, profile: desktop, ticket });
+          setViewer({ prefix, profile: desktop, ticket, provider });
         }
         if (path) await api(path, "POST");
         await refresh();
       } catch (e) {
-        setOpening(undefined);
         setError(String(e));
       }
     },
     [api, refresh, viewer?.profile, prefix]
   );
-  useEffect(() => {
-    if (opening && profiles[opening]?.manualLogin && profiles[opening].ready) {
-      setOpening(undefined);
-      void act("", opening);
-    }
-  }, [opening, profiles, act]);
-
   return (
     <Container size="xl" py="lg">
       <Stack>
@@ -282,10 +269,14 @@ function App({ initial }: { initial: Dashboard | null }) {
                     <Title order={2} size="h4">
                       {name}
                     </Title>
-                    <Badge color={p.ready ? "teal" : "gray"}>{p.ready ? "Online" : "Starting"}</Badge>
-                    {p.attached && <Text size="sm">CDP attached</Text>}
+                    <Badge color={p.ready ? "teal" : "gray"}>{p.ready ? "Chrome online" : "Starting Chrome"}</Badge>
+                    <Badge variant="light" color={p.controllerConnected ? "blue" : "gray"}>
+                      {p.controllerConnected ? "Attendant connected" : "Attendant disconnected"}
+                    </Badge>
+                    <Text size="sm" c={p.attached ? "orange" : "dimmed"}>
+                      {p.attached ? "External debugger attached" : "No external debugger"}
+                    </Text>
                     {p.busy && <Text size="sm">Request in flight</Text>}
-                    {p.manualLogin && <Text size="sm">Manual sign-in for {p.manualLogin}</Text>}
                     {viewer?.profile !== name && (
                       <Button
                         leftSection={<IconDeviceDesktop size={16} aria-hidden="true" />}
@@ -297,145 +288,95 @@ function App({ initial }: { initial: Dashboard | null }) {
                         Open desktop
                       </Button>
                     )}
-                    {!p.manualLogin && (
-                      <Group gap="xs" wrap="nowrap" role="group" aria-label={`${name} requests`}>
-                        <Text size="sm">{p.paused ? "Requests paused" : "Requests enabled"}</Text>
-                        <Button
-                          leftSection={
-                            p.paused ? (
-                              <IconPlayerPlay size={16} aria-hidden="true" />
-                            ) : (
-                              <IconPlayerPause size={16} aria-hidden="true" />
-                            )
-                          }
-                          size="xs"
-                          variant="default"
-                          onClick={() => void act(`/profiles/${name}/${p.paused ? "resume" : "pause"}`)}
-                        >
-                          {p.paused ? "Resume" : "Pause"} requests
-                        </Button>
-                      </Group>
-                    )}
+                    <Group gap="xs" wrap="nowrap" role="group" aria-label={`${name} requests`}>
+                      <Text size="sm">{p.paused ? "Requests paused" : "Requests enabled"}</Text>
+                      <Button
+                        leftSection={
+                          p.paused ? (
+                            <IconPlayerPlay size={16} aria-hidden="true" />
+                          ) : (
+                            <IconPlayerPause size={16} aria-hidden="true" />
+                          )
+                        }
+                        size="xs"
+                        variant="default"
+                        onClick={() => void act(`/profiles/${name}/${p.paused ? "resume" : "pause"}`)}
+                      >
+                        {p.paused ? "Resume" : "Pause"} requests
+                      </Button>
+                    </Group>
                   </Group>
-                  {p.manualLogin ? (
-                    <Text size="sm">
-                      {p.viewing
-                        ? "Sign in on the desktop. Providers resume automatically after you leave."
-                        : p.resumeIn != null
-                          ? `Providers resume in ${p.resumeIn}s. Reopen the desktop to continue signing in.`
-                          : "Restarting Chrome…"}
-                    </Text>
-                  ) : (
-                    <Table className="providers" aria-label={`${name} providers`} verticalSpacing="sm">
-                      <Table.Thead>
-                        <Table.Tr>
-                          <Table.Th>Provider</Table.Th>
-                          <Table.Th>Status</Table.Th>
-                          <Table.Th>Account</Table.Th>
-                          <Table.Th>Actions</Table.Th>
-                        </Table.Tr>
-                      </Table.Thead>
-                      <Table.Tbody>
-                        {providers.map(([id, c]) => {
-                          const path = `/connections/${id}/`;
-                          return (
-                            <Table.Tr key={id}>
-                              <Table.Th scope="row">{id}</Table.Th>
-                              <Table.Td>
-                                <Badge variant="light" color={c.state === "ready" ? "teal" : "orange"}>
-                                  {c.state.replaceAll("_", " ")}
-                                </Badge>
-                              </Table.Td>
-                              <Table.Td className="account">
-                                <Text size="sm">
-                                  {c.account ?? "—"}
-                                  {c.expected && c.account !== c.expected && ` (expected ${c.expected})`}
-                                </Text>
-                              </Table.Td>
-                              <Table.Td>
-                                <Group gap={6}>
+                  <Table className="providers" aria-label={`${name} providers`} verticalSpacing="sm">
+                    <Table.Thead>
+                      <Table.Tr>
+                        <Table.Th>Provider</Table.Th>
+                        <Table.Th>Status</Table.Th>
+                        <Table.Th>Account</Table.Th>
+                        <Table.Th>Actions</Table.Th>
+                      </Table.Tr>
+                    </Table.Thead>
+                    <Table.Tbody>
+                      {providers.map(([id, c]) => {
+                        const path = `/connections/${id}/`;
+                        return (
+                          <Table.Tr key={id}>
+                            <Table.Th scope="row">{id}</Table.Th>
+                            <Table.Td>
+                              <Badge variant="light" color={c.state === "ready" ? "teal" : "orange"}>
+                                {c.state.replaceAll("_", " ")}
+                              </Badge>
+                            </Table.Td>
+                            <Table.Td className="account">
+                              <Text size="sm">
+                                {c.account ?? "—"}
+                                {c.expected && c.account !== c.expected && ` (expected ${c.expected})`}
+                              </Text>
+                            </Table.Td>
+                            <Table.Td>
+                              <Group gap={6}>
+                                {viewer?.profile !== name && (
                                   <Button
                                     leftSection={<IconUserCircle size={16} aria-hidden="true" />}
                                     size="xs"
                                     variant="light"
-                                    disabled={!p.ready || p.viewing || p.attached || p.busy}
-                                    onClick={() => setConfirmation({ profile: name, id })}
+                                    disabled={!p.controllerConnected || p.viewing}
+                                    onClick={() => void act(path + "login", name, id)}
                                   >
-                                    Manual sign-in
+                                    Sign in
                                   </Button>
-                                  <Button
-                                    leftSection={<IconRefresh size={16} aria-hidden="true" />}
-                                    size="xs"
-                                    variant="default"
-                                    disabled={!c.enabled}
-                                    onClick={() => void act(path + "retry")}
-                                  >
-                                    Retry
-                                  </Button>
+                                )}
+                                <Button
+                                  leftSection={<IconRefresh size={16} aria-hidden="true" />}
+                                  size="xs"
+                                  variant="default"
+                                  disabled={!c.enabled}
+                                  onClick={() => void act(path + "retry")}
+                                >
+                                  Retry
+                                </Button>
 
-                                  <Button
-                                    leftSection={<IconPower size={16} aria-hidden="true" />}
-                                    size="xs"
-                                    variant="subtle"
-                                    onClick={() => void act(path + (c.enabled ? "disable" : "enable"))}
-                                  >
-                                    {c.enabled ? "Disable" : "Enable"}
-                                  </Button>
-                                </Group>
-                              </Table.Td>
-                            </Table.Tr>
-                          );
-                        })}
-                      </Table.Tbody>
-                    </Table>
-                  )}
+                                <Button
+                                  leftSection={<IconPower size={16} aria-hidden="true" />}
+                                  size="xs"
+                                  variant="subtle"
+                                  onClick={() => void act(path + (c.enabled ? "disable" : "enable"))}
+                                >
+                                  {c.enabled ? "Disable" : "Enable"}
+                                </Button>
+                              </Group>
+                            </Table.Td>
+                          </Table.Tr>
+                        );
+                      })}
+                    </Table.Tbody>
+                  </Table>
                   {viewer?.profile === name && (
-                    <Desktop
-                      key={viewer.ticket}
-                      viewer={viewer}
-                      close={close}
-                      providers={providers}
-                      manual={!!p.manualLogin}
-                      act={act}
-                    />
+                    <Desktop key={viewer.ticket} viewer={viewer} close={close} providers={providers} act={act} />
                   )}
                 </Stack>
               </Paper>
             );
           })}
-        <Modal
-          opened={!!confirmation}
-          onClose={() => setConfirmation(undefined)}
-          title="Restart Chrome for manual sign-in?"
-        >
-          {confirmation && (
-            <Stack>
-              <Text>
-                This closes all windows in {confirmation.profile}. Providers and debugging pause while you sign in to{" "}
-                {confirmation.id} and resume automatically after you leave the desktop.
-              </Text>
-              <Group justify="end">
-                <Button
-                  leftSection={<IconX size={16} aria-hidden="true" />}
-                  variant="default"
-                  onClick={() => setConfirmation(undefined)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  leftSection={<IconRefresh size={16} aria-hidden="true" />}
-                  onClick={() => {
-                    setConfirmation(undefined);
-                    setOpening(confirmation.profile);
-                    void act(`/connections/${confirmation.id}/manual-login`);
-                  }}
-                >
-                  Restart for sign-in
-                </Button>
-              </Group>
-            </Stack>
-          )}
-        </Modal>
         {connected && (
           <Text size="sm" c="dimmed">
             Windows share a login. Pause requests and wait for active calls to finish before switching accounts.

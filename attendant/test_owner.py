@@ -164,6 +164,9 @@ def test_owner_ui(tmp_path: Path) -> None:
         page.goto(_ORIGIN)
         page.get_by_text("shop", exact=True).wait_for()
         page.get_by_role("button", name="Open desktop").wait_for()
+        page.get_by_role("button", name="Sign in", exact=True).wait_for()
+        page.get_by_text("Attendant connected", exact=True).wait_for()
+        page.get_by_text("No external debugger", exact=True).wait_for()
         for label in ("New window", "Open login page", "Focus tab"):
             assert page.get_by_role("button", name=label).count() == 0
         assert compressed

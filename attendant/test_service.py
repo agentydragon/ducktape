@@ -110,13 +110,20 @@ async def test_separate_evaluation_authority_and_saved_controls(tmp_path: Path, 
         assert (await api.post("/profiles/main/resume", headers=owner)).status_code == 204
         assert (await api.post(path, headers=caller, json={"function": "() => 1"})).json() == {"error": "not_ready"}
 
-        start = "/connections/shop/manual-login"
-        assert (await api.post(start, headers=caller)).status_code == 403
-        assert (await api.post(start, headers=owner)).status_code == 202
+        assert (await api.post("/connections/shop/manual-login", headers=owner)).status_code == 404
+
+    # A profile saved during an old manual login must not get stuck or lose owner preferences.
+    saved = state / "main" / ".attendant.json"
+    saved.write_text('{"manual_login":"shop","enabled":{"shop":false},"accounts":{"shop":"alice"}}')
     async with client() as api:
-        assert (await api.get("/profiles", headers=owner)).json()["main"]["manualLogin"] == "shop"
-        assert (await api.post(path, headers=caller, json={"function": "() => 1"})).json() == {"error": "manual_login"}
-        assert (await api.get("/connections", headers=owner)).json()["shop"]["state"] == "disabled"
+        profile = (await api.get("/profiles", headers=owner)).json()["main"]
+        assert "manualLogin" not in profile
+        assert "resumeIn" not in profile
+        shop = (await api.get("/connections", headers=owner)).json()["shop"]
+        assert shop["state"] == "disabled"
+        assert shop["expected"] == "alice"
+        assert (await api.post("/profiles/main/pause", headers=owner)).status_code == 204
+        assert "manual_login" not in saved.read_text()
 
 
 @pytest.mark.parametrize("token", ["", "short", "o" * 32, "e" * 32])

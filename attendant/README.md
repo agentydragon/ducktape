@@ -1,8 +1,9 @@
 # Attendant
 
 Attendant runs one headed Google Chrome Stable process per profile, with its own
-Xvfb display and exclusively locked directory. Playwright attaches automatically
-to Chrome's private debugging socket on startup. If that connection drops,
+Xvfb display and exclusively locked directory. Attendant connects to Chrome's
+private debugging socket on startup and attaches only to tabs it creates for
+providers. Login windows and popups share the profile but stay unmanaged. If that connection drops,
 Attendant reconnects and rebuilds its managed tabs. Owner windows and the remote
 desktop stay open. A browser or service restart preserves only state Chrome
 saved to disk.
@@ -75,7 +76,9 @@ wait for outstanding work to finish and configure the new ID before restarting.
 A provider without an account ID cannot detect account switches.
 
 Visit `/` and enter the owner token or sign in with Authentik when configured.
-Choose **Open desktop**, select a provider in the toolbar above the browser and
+Choose **Sign in** next to a provider to open the desktop and its login page
+in a separate Chrome window. Providers keep running. Closing the viewer leaves
+the browser and its windows open. If you're already on the desktop, select a provider in the toolbar above the browser and
 use **Open login page** to open its sign-in URL in a separate window.
 **New window** opens a blank browser window.
 Use **Retry** if the managed tab needs to reload to see the new session.
@@ -83,17 +86,11 @@ Use **Retry** if the managed tab needs to reload to see the new session.
 browser, CDP and requests running. Each viewer uses a single-use WebSocket
 ticket valid for 20 seconds. x11vnc runs only for an attached viewer.
 
-**Manual sign-in** restarts Chrome for that profile with no debugging socket,
-Playwright attachment or providers. This closes all its windows. First exit
-the desktop, disconnect any debugger and wait for active requests to finish.
-The browser opens the selected site's login URL. Sign in, then exit the
-desktop or close the dashboard tab. Attendant waits 15 seconds for reconnects,
-then restarts Chrome and resumes the providers. Only state Chrome persisted
-survives the restart. If no viewer connects, including after a service restart,
-providers resume after two minutes. Other profiles keep running.
+The profile header shows whether Chrome is running, whether Attendant has
+a CDP connection and whether an external debugger is attached. Provider rows
+report individual session health. Pause requests before switching accounts.
 
-`GET /connections` reports the last observed state. The dashboard uses authenticated
-POSTs to `/connections/{name}/{enable,disable,retry,login,manual-login,focus}` and
+POSTs to `/connections/{name}/{enable,disable,retry,login,focus}` and
 `/profiles/{profile}/{pause,resume,window,desktop}`. Pause blocks new evaluations
 across that profile. Disable retires one provider. Both settings survive restart.
 
@@ -142,8 +139,7 @@ resolved from the root of the configured API origin. Caller headers and
 bodies stay out of the browser. Attendant returns the status, Content-Type
 and bytes from the browser response, including error bodies. The 4 MiB
 evaluation result limit includes base64 encoding for transport. Reads
-queue behind other reads on the same profile and obey the usual pause,
-manual login and readiness checks.
+queue behind other reads on the same profile and obey the usual pause and readiness checks.
 
 ## Attach a debugger
 
@@ -161,7 +157,9 @@ await browser.close(); // Disconnect this Playwright client.
 
 One debugger may attach per profile. An upgrade can fail with 401 (missing
 token), 403 (wrong token), 404 (unknown profile), 409 (busy) or 503 (starting).
-Authenticated `GET /profiles` reports browser readiness, debugger and viewer presence, request pause and activity.
+Authenticated `GET /profiles` reports Chrome readiness (`ready`), the internal
+CDP connection (`controllerConnected`), an external debugger (`attached`),
+viewer presence, request pause and activity.
 
 Keep the two unauthenticated endpoints internal. `GET /healthz` returns 200 when
 all browsers are ready and 503 otherwise. `GET /metrics` exports Prometheus

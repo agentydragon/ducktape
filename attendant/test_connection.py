@@ -11,6 +11,7 @@ from playwright.async_api import BrowserContext, Route, async_playwright
 from tenacity import retry, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from attendant.browser import Profile
+from attendant.cdp import Browser
 from attendant.config import ConnectionConfig, Preferences, ProviderConfig
 from attendant.connection import Connection
 from attendant.metrics import Metrics
@@ -45,17 +46,15 @@ async def _serve(route: Route) -> None:
         await route.fulfill(content_type="text/html", body="<title>Fixture</title>")
 
 
-async def _exercise(context: BrowserContext, connection: Connection) -> None:
+async def _exercise(context: BrowserContext, browser: Browser, connection: Connection) -> None:
     await context.route("**/*", _serve)
-    owner = await context.new_page()
+    owner = context.pages[0]
     await owner.goto(_APP)
     await owner.evaluate("document.cookie='session=fixture'")
-    await connection.bind(context)
+    await connection.bind(browser)
     try:
         await _state(connection, "ready")
-        page = connection.page
-        assert page
-        assert page != owner
+        (page,) = [p for p in context.pages if p != owner]
         assert await connection.evaluate("async path => (await attendant.fetch(path)).text()", "me") == {
             "json": '"session=fixture"'
         }
@@ -87,11 +86,12 @@ async def _exercise(context: BrowserContext, connection: Connection) -> None:
         await owner.evaluate("localStorage.removeItem('account')")
         await page.reload()
         await _state(connection, "ready")
-        assert connection.page is page
+        assert page in context.pages
+        assert await page.evaluate("window.installs") == 1
         async with context.expect_page():
             await page.close()
         await _state(connection, "ready")
-        assert connection.page != owner
+        assert owner in context.pages
         timed_out = await connection.evaluate(
             """async () => {
                localStorage.setItem("count", String(Number(localStorage.getItem("count")) + 1));
@@ -106,8 +106,8 @@ async def _exercise(context: BrowserContext, connection: Connection) -> None:
         pending = asyncio.create_task(
             connection.evaluate("async () => { window.started = true; await new Promise(() => {}); }", None)
         )
-        assert connection.page
-        await connection.page.wait_for_function("window.started")
+        (current,) = [p for p in context.pages if p != owner]
+        await current.wait_for_function("window.started")
         await connection.control_provider("disable")
         assert await pending == {"error": "outcome_unknown"}
         assert await owner.evaluate("localStorage.getItem('retired')") == "yes"
@@ -125,11 +125,15 @@ async def test_managed_document(tmp_path: Path) -> None:
     connection = Connection("shop", config, provider, Preferences(), path)
     async with (
         async_playwright() as playwright,
-        await playwright.chromium.launch(
-            executable_path=chromium_executable(), args=CONTAINER_BASE_BROWSER_ARGS
-        ) as browser,
+        await playwright.chromium.launch_persistent_context(
+            tmp_path / "chrome",
+            executable_path=chromium_executable(),
+            args=[*CONTAINER_BASE_BROWSER_ARGS, "--remote-debugging-port=0"],
+        ) as context,
     ):
-        await _exercise(await browser.new_context(), connection)
+        port, endpoint = (tmp_path / "chrome" / "DevToolsActivePort").read_text().splitlines()
+        async with Browser.connect(f"ws://127.0.0.1:{port}{endpoint}") as browser:
+            await _exercise(context, browser, connection)
     restored = Connection("shop", config, provider, Preferences.load(path), path)
     assert not restored.enabled
     assert restored.expected == "alice"
@@ -161,17 +165,38 @@ async def test_reconnect_to_existing_browser(tmp_path: Path) -> None:
             await owner.goto(url)
             await owner.evaluate("window.inProgress = true")
             port, path = (directory / "DevToolsActivePort").read_text().splitlines()
-            task = asyncio.create_task(profile._manage(playwright, f"ws://127.0.0.1:{port}{path}"))
+            task = asyncio.create_task(profile._manage(f"ws://127.0.0.1:{port}{path}"))
             try:
                 await _state(shop, "ready")
                 first = profile.browser
                 assert first is not None
+                assert len(first.tabs) == 1
+                assert next(iter(first.tabs.values())) is shop.page
+                async with owner.expect_popup() as popup:
+                    await owner.evaluate("url => { window.open(url); }", url)
+                child = await popup.value
+                await child.wait_for_load_state()
+                assert await child.evaluate("typeof window.installs") == "undefined"
+                assert len(first.tabs) == 1
+                call = asyncio.create_task(
+                    shop.evaluate(
+                        """async () => {
+                        localStorage.setItem("calls", String(Number(localStorage.getItem("calls")) + 1));
+                        await new Promise(() => {});
+                    }""",
+                        None,
+                    )
+                )
+                await owner.wait_for_function("localStorage.getItem('calls') === '1'")
                 async with context.expect_page(timeout=10000):
-                    await first.close()
+                    await first.socket.close()
+                assert await call == {"error": "outcome_unknown"}
                 assert profile.browser is not first
                 await _state(shop, "ready")
                 assert await owner.evaluate("window.inProgress")
-                assert len([p for p in context.pages if p.url == url]) == 2
+                assert await owner.evaluate("localStorage.getItem('calls')") == "1"
+                assert not child.is_closed()
+                assert len([p for p in context.pages if p.url == url]) == 3
             finally:
                 task.cancel()
                 with suppress(asyncio.CancelledError):
