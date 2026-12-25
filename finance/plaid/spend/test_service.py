@@ -21,6 +21,7 @@ from fastapi import FastAPI, Request
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
+from dashboard.server.spend import _event_stream, _spend_health, build_router
 from finance.plaid.spend import service
 from finance.plaid.spend.account_history import AccountHistory, AccountOpening, DocumentedHistory
 from finance.plaid.spend.account_mappings import AccountMapping, PriorTransactionSource
@@ -32,7 +33,6 @@ from finance.plaid.spend.allowance import (
     Status,
     prepare_accounting,
 )
-from finance.plaid.spend.app import _event_stream, _spend_health, build_router
 from finance.plaid.spend.configuration import CardConfig, SpendConfiguration
 from finance.plaid.spend.models import (
     AlertState,

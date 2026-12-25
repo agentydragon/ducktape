@@ -21,7 +21,8 @@ export interface EventStreamState<T> {
 
 export function streamStatusLabel<T>(stream: EventStreamState<T>, source: string): string {
   const label = source.charAt(0).toUpperCase() + source.slice(1).toLowerCase();
-  if (stream.connection === "offline") return "Browser offline · latest received view retained";
+  if (stream.connection === "offline")
+    return stream.view === null ? "Browser offline" : "Browser offline · latest received view retained";
   if (stream.connection === "connecting") return `Connecting to ${source.toLowerCase()} updates`;
   if (stream.connection === "reconnecting") return `Reconnecting to ${source.toLowerCase()} updates`;
   if (stream.health?.waiting && stream.view === null) return `Waiting for the first ${source.toLowerCase()} snapshot`;
@@ -77,10 +78,13 @@ export function restoreDashboardLocation(): void {
 
 export function probeDashboardSession(): Promise<void> {
   if (sessionProbe) return sessionProbe;
-  sessionProbe = fetch("/api/session", {
-    cache: "no-store",
-    credentials: "same-origin",
-  })
+  sessionProbe = Promise.resolve()
+    .then(() =>
+      fetch("/api/session", {
+        cache: "no-store",
+        credentials: "same-origin",
+      })
+    )
     .then((response) => {
       if (response.status === 401) redirectToDashboardLogin();
     })
@@ -112,7 +116,7 @@ function healthPayload(raw: string): StreamHealth {
   return health;
 }
 
-export function useEventStream<T>(url: string, enabled = true): EventStreamState<T> {
+export function useEventStream<T>(url: string): EventStreamState<T> {
   const [state, setState] = useState<EventStreamState<T>>({
     view: null,
     connection: "connecting",
@@ -122,7 +126,6 @@ export function useEventStream<T>(url: string, enabled = true): EventStreamState
   });
 
   useEffect(() => {
-    if (!enabled) return;
     let active = true;
     let source: EventSource | null = null;
     let retry: ReturnType<typeof setTimeout> | undefined;
@@ -175,6 +178,7 @@ export function useEventStream<T>(url: string, enabled = true): EventStreamState
         setState((current) => ({
           ...current,
           connection: online ? "reconnecting" : "offline",
+          health: null,
           error: online ? "Live updates are interrupted; the browser is retrying." : "Browser is offline.",
         }));
         if (events.readyState === EventSource.CLOSED) {
@@ -185,7 +189,7 @@ export function useEventStream<T>(url: string, enabled = true): EventStreamState
     };
 
     const onOffline = () => {
-      setState((current) => ({ ...current, connection: "offline", error: "Browser is offline." }));
+      setState((current) => ({ ...current, connection: "offline", health: null, error: "Browser is offline." }));
     };
     const onOnline = () => {
       connect();
@@ -201,7 +205,7 @@ export function useEventStream<T>(url: string, enabled = true): EventStreamState
       if (retry !== undefined) globalThis.clearTimeout(retry);
       source?.close();
     };
-  }, [enabled, url]);
+  }, [url]);
 
   return state;
 }

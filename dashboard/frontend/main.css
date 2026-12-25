@@ -24,6 +24,9 @@
 
 .dashboard-summary-card {
   min-height: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  gap: var(--mantine-spacing-md);
   background: color-mix(in srgb, var(--mantine-color-body) 96%, var(--mantine-color-text));
 }
 

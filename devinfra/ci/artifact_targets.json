@@ -71,7 +71,7 @@
       "release": "aiquota"
     },
     "dashboard-desktop": {
-      "target": "//dashboard/desktop:dashboard_desktop_wheel",
+      "target": "//dashboard:dashboard_desktop_wheel",
       "filename": "dashboard_desktop-0.1.0-py3-none-any.whl",
       "release": "dashboard-desktop"
     },
@@ -173,7 +173,7 @@
       "nixPackage": true
     },
     "dashboard-desktop": {
-      "tests": "//dashboard/desktop/... //finance/plaid/spend/desktop/... //aiquota/gnome/... //finance/plaid/spend/gnome/...",
+      "tests": "//dashboard/cli/... //dashboard/daemon/... //dashboard/gnome/...",
       "nixPackage": true
     },
     "bbapi": {

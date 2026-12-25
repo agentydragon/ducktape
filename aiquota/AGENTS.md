@@ -6,9 +6,9 @@ Follow the shared [personal dashboard presentation expectations](../docs/persona
 
 Three surfaces render one data model (<models.py>):
 
-- **CLI** `aiquota` (<../dashboard/desktop/quota.py>, <render/human.py>)
-- **GNOME extension** (<gnome/quota.js>)
-- **Browser dashboard** (<frontend/>, served by the API)
+- **CLI** `aiquota` (<../dashboard/cli/quota.py>, <render/human.py>)
+- **GNOME extension** (<../dashboard/gnome/quota/quota.js>)
+- **Browser dashboard** (<../dashboard/frontend/quota/>, served by the API)
 
 ## Surfaces in lockstep
 
@@ -39,14 +39,14 @@ Scenarios in `testing/fixtures/*.yaml` are `AllQuotas` Pydantic model data with 
 CLI snapshots (`render/test_human.py`) load those models directly; GNOME and browser fixtures
 are generated through `to_view(...).model_dump(mode="json")`, the same snake_case view contract
 served by `/api/quota/v1/quotas` and the desktop daemon. GNOME passes that payload through `_loadViewData`.
-The scenarios feed GNOME renders (`gnome/test_render.py`) and dashboard screenshots in both
-themes (`frontend:screenshots`).
+The scenarios feed GNOME renders (`../dashboard/gnome/quota/test_render.py`) and dashboard screenshots in both
+themes (`//dashboard/frontend/quota:screenshots`).
 
-GNOME layout bugs: reproduce in `//aiquota/gnome:test_render` with `GNOME_LAYOUT_DEBUG=1` and read
+GNOME layout bugs: reproduce in `//dashboard/gnome/quota:test_render` with `GNOME_LAYOUT_DEBUG=1` and read
 the actor tree and overlay it publishes (<../gnome/README.md#layout-debugging>); assert the
 layout relation in a test rather than eyeballing a screenshot.
 
-**The board must survive embedding**: `frontend/board.css` is `aiquota-`-prefixed with the
+**The board must survive embedding**: `../dashboard/frontend/quota/board.css` is `aiquota-`-prefixed with the
 palette scoped to `.aiquota-scope` and derived from the host Mantine theme; the host supplies
 `MantineProvider` and Mantine styles. The component neither fetches nor reads a clock (host passes
 `now`). No bare element selectors, `:root` tokens or `useEffect` fetches.

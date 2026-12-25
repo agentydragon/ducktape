@@ -41,10 +41,10 @@ python314Packages.buildPythonApplication {
     sparklineLibrary
   ];
   pythonImportsCheck = [
-    "finance.plaid.spend.desktop.cli"
-    "dashboard.desktop.cli"
-    "dashboard.desktop.daemon"
-    "dashboard.desktop.quota"
+    "dashboard.cli.spend"
+    "dashboard.cli.main"
+    "dashboard.daemon.main"
+    "dashboard.cli.quota"
     "util.network_monitor"
   ];
   doCheck = true;

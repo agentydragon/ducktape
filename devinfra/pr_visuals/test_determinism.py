@@ -441,7 +441,7 @@ def test_the_fleet_reads_test_labels_amid_runner_progress() -> None:
     stdout = (
         "Waiting for available remote runner...\n"
         "\x1b[90m2026-09-12 15:28:14.665 UTC \x1b[mSyncing existing repo...\n"
-        "Finishing query output...\x1b[0mpy_test rule //aiquota/frontend:screenshots\n"
+        "Finishing query output...\x1b[0mpy_test rule //dashboard/frontend/quota:screenshots\n"
         "source file //props/frontend:harness.mjs\n"
         "py_test rule //props/frontend:visual\n"
         "\x1b[32mINFO: \x1b[mElapsed time: 2.2s\n"
@@ -454,7 +454,10 @@ def test_the_fleet_reads_test_labels_amid_runner_progress() -> None:
         assert flags[-1] == 'kind(".*_test rule", attr(tags, visual, //...))'
         return subprocess.CompletedProcess(command, 0, stdout, "")
 
-    assert visual_fleet(bbr=Path("bbr"), run=fake_run) == ["//aiquota/frontend:screenshots", "//props/frontend:visual"]
+    assert visual_fleet(bbr=Path("bbr"), run=fake_run) == [
+        "//dashboard/frontend/quota:screenshots",
+        "//props/frontend:visual",
+    ]
 
 
 def test_a_fleet_query_that_matches_nothing_is_an_error_not_an_empty_sweep() -> None:

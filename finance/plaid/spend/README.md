@@ -43,7 +43,7 @@ Flux has Secret-only permissions in its isolated namespace. The canonical policy
 ## API
 
 The response models in [`models.py`](models.py) and [`allowance.py`](allowance.py) define the wire contract. The
-`//finance/plaid/spend:openapi_schema` build target exports the schema used for the browser types. Money
+`//dashboard/server:spend_schema` build target exports the schema used for the browser types. Money
 values calculated by the service are integer currency minor units. Original Plaid transaction amounts in the
 authenticated detail view remain decimal strings in major units. Card percentages and sustainability rates are
 `Decimal` values serialized as strings. Browser calculations use Decimal.js until the display/chart boundary.

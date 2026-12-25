@@ -4,7 +4,24 @@
 on one page. Open [Quotas](https://dashboard.allegedly.works/quotas) for account details
 or [Spending](https://dashboard.allegedly.works/spending) for the full finance dashboard.
 
-## Desktop
+## Components
+
+| Component                 | Responsibility                                                                                        |
+| ------------------------- | ----------------------------------------------------------------------------------------------------- |
+| [Cluster server](server/) | Authenticates requests and serves the web bundle and both APIs.                                       |
+| [Web frontend](frontend/) | Owns browser navigation, session checks and the two subscriptions.                                    |
+| [User daemon](daemon/)    | Runs as `dashboard.service` on each machine. Connects to the cluster, writes caches and serves D-Bus. |
+| [CLI](cli/)               | Reads D-Bus or the caches. With a machine token, reads the permitted API directly.                    |
+| [GNOME extension](gnome/) | Renders the two panel buttons and menus from the same D-Bus session.                                  |
+
+The server and daemon share the [source health contract](health.py). The daemon
+and CLI share the [D-Bus contract](bus.py) and [spending cache](spend_cache.py).
+The `dashboard-desktop` wheel packages both Python programs. The extension ships
+as a separate ZIP in the same release. Provider polling and quota models live in
+[aiquota](../aiquota/). Spending policy and database access live in
+[finance/plaid/spend](../finance/plaid/spend/).
+
+## Desktop session
 
 One `dashboard.service` user unit maintains an Authentik session and two independent
 event streams. One GNOME extension, `dashboard@allegedly.works`, adds two panel buttons.
@@ -66,7 +83,7 @@ daemon is down, the CLI can still read each snapshot. The Claude Code status lin
 reads the quota snapshot without making provider requests.
 
 See [quota presentation](../aiquota/README.md#presentation) and
-[spending and offline behavior](../finance/plaid/spend/desktop/README.md).
+[spending and offline behavior](cli/spending.md).
 
 ## Access boundaries
 

@@ -12,14 +12,13 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import { useCallback, useEffect, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 
-import { App as QuotaPage } from "../../aiquota/frontend/app";
-import { effectiveQuota } from "../../aiquota/frontend/quotas";
-import type { AllQuotasView, ProviderView } from "../../aiquota/frontend/schema";
-import { SpendApp, type SpendView } from "../../finance/plaid/spend/ui/app";
-import { SpendSummary } from "../../finance/plaid/spend/ui/summary";
+import { App as QuotaPage } from "./quota/app";
+import type { AllQuotasView, ProviderView } from "./quota/schema";
+import { SpendApp, type SpendView } from "./spend/app";
+import { SpendSummary } from "./spend/summary";
 import {
   probeDashboardSession,
   restoreDashboardLocation,
@@ -29,9 +28,9 @@ import {
   type EventStreamState,
 } from "./event_stream";
 import "@mantine/core/styles.css";
-import "../../aiquota/frontend/board.css";
-import "../../aiquota/frontend/page.css";
-import "../../finance/plaid/spend/ui/styles.css";
+import "./quota/board.css";
+import "./quota/page.css";
+import "./spend/styles.css";
 import "./main.css";
 
 const sections = [
@@ -64,31 +63,21 @@ function internalNavigation(path: RoutePath, onNavigate: (path: RoutePath) => vo
   };
 }
 
-function providerLabel(provider: ProviderView): string {
-  const names: Record<string, string> = {
-    claude: "Claude",
-    codex: "Codex",
-    openai_platform: "OpenAI API",
-    anthropic_platform: "Anthropic API",
-    zai: "z.ai",
-  };
-  return provider.label || names[provider.provider] || provider.provider;
-}
-
-function QuotaSummary({
+function SummaryCard<T>({
+  title,
+  path,
   stream,
   onNavigate,
+  children,
 }: {
-  stream: EventStreamState<AllQuotasView>;
+  title: "Quotas" | "Spending";
+  path: RoutePath;
+  stream: EventStreamState<T>;
   onNavigate: (path: RoutePath) => void;
+  children: ReactNode;
 }) {
-  const providers = (stream.view?.providers ?? []).filter(
-    (provider) => provider.provider !== "openai_platform" && provider.provider !== "anthropic_platform"
-  );
-  const apiProviders = (stream.view?.providers ?? []).filter(
-    (provider) => provider.provider === "openai_platform" || provider.provider === "anthropic_platform"
-  );
-  const status = streamStatusLabel(stream, "Quota");
+  const labelId = title.toLowerCase() + "-summary";
+  const observed = stream.health?.observed_at;
   return (
     <Card
       component="section"
@@ -96,97 +85,77 @@ function QuotaSummary({
       radius="lg"
       p="lg"
       className="dashboard-summary-card"
-      aria-labelledby="quota-summary-title"
+      aria-labelledby={labelId}
     >
-      <Stack gap="md">
-        <Group justify="space-between" align="start" gap="xs">
-          <div>
-            <Text size="xs" c="dimmed" fw={700} tt="uppercase" lts="0.08em">
-              AI subscriptions
-            </Text>
-            <Title id="quota-summary-title" order={2} size="h3" mt={4}>
-              Quota outlook
-            </Title>
-          </div>
-          <Badge color={streamIsHealthyCurrent(stream) ? "teal" : "gray"} variant="light">
-            {status}
-          </Badge>
-        </Group>
+      <Group justify="space-between" gap="xs">
+        <Title id={labelId} order={2} size="h3">
+          {title}
+        </Title>
+        <Badge color={streamIsHealthyCurrent(stream) ? "teal" : "gray"} variant="light" aria-live="polite">
+          {streamStatusLabel(stream, title === "Quotas" ? "Quota" : "Spend")}
+        </Badge>
+      </Group>
+      <Stack gap="sm" className="dashboard-summary-rows">
         {stream.error && (
-          <Text role="status" c="red" size="sm">
+          <Text role="status" c="dimmed" size="sm">
             {stream.error}
           </Text>
         )}
-        {stream.health?.status !== "healthy" && stream.health?.detail && (
+        {stream.health?.detail && (
           <Text c="dimmed" size="sm">
             {stream.health.detail}
           </Text>
         )}
-        {providers.length || apiProviders.length ? (
-          <Stack gap="xs" className="dashboard-summary-rows">
-            {providers.slice(0, 3).map((provider) => {
-              const window = effectiveQuota(provider).windows[0];
-              const detail = window
-                ? `${window.label} · ${window.used}% used · ${window.reset_pending ? "awaiting updated usage" : `resets in ${window.reset}`}`
-                : provider.status || "No quota window available";
-              return (
-                <Group
-                  key={`${provider.provider}:${provider.account_id ?? ""}`}
-                  justify="space-between"
-                  gap="md"
-                  wrap="wrap"
-                >
-                  <Text fw={600}>{providerLabel(provider)}</Text>
-                  <Text size="sm" c="dimmed">
-                    {detail}
-                  </Text>
-                </Group>
-              );
-            })}
-            {apiProviders.flatMap((provider) =>
-              (provider.balances ?? []).slice(0, 2).map((balance) => (
-                <Group
-                  key={`${provider.provider}:${provider.account_id ?? ""}:${balance.label}`}
-                  justify="space-between"
-                  gap="md"
-                  wrap="wrap"
-                >
-                  <Text fw={600}>
-                    {providerLabel(provider)} · {balance.label}
-                  </Text>
-                  <Text size="sm" c="dimmed">
-                    {balance.value}
-                  </Text>
-                </Group>
-              ))
-            )}
-            {apiProviders.some((provider) => (provider.balances ?? []).length === 0) && (
-              <Text size="sm" c="dimmed">
-                Configured API billing balance is not available in the latest view.
-              </Text>
-            )}
-            {providers.length > 3 && (
-              <Text size="xs" c="dimmed">
-                And {providers.length - 3} more subscription accounts
-              </Text>
-            )}
-          </Stack>
+        {stream.view !== null ? (
+          children
         ) : (
           <Text c="dimmed" size="sm">
-            {stream.view ? "No subscription quota windows are available." : "Waiting for a quota snapshot."}
+            No {title.toLowerCase()} data received yet.
           </Text>
         )}
-        {stream.health?.observed_at && (
-          <Text size="xs" c="dimmed">
-            Source checked {new Date(stream.health.observed_at).toLocaleString()}
-          </Text>
-        )}
-        <Anchor href="/quotas" onClick={internalNavigation("/quotas", onNavigate)}>
-          Open quotas
-        </Anchor>
       </Stack>
+      <Group justify="space-between" gap="xs" mt="auto">
+        <Anchor href={path} onClick={internalNavigation(path, onNavigate)}>
+          Open {title.toLowerCase()}
+        </Anchor>
+        {observed && (
+          <Text size="xs" c="dimmed">
+            Oldest reading {new Date(observed).toLocaleString()}
+          </Text>
+        )}
+      </Group>
     </Card>
   );
+}
+
+function QuotaRow({ provider }: { provider: ProviderView }) {
+  const window = provider.display_windows?.[provider.summary_index ?? 0];
+  const balances = provider.balances ?? [];
+  const fallback = provider.error_summary || provider.status || "No reading available";
+  return (
+    <Group justify="space-between" align="baseline" gap="xs">
+      <Title order={3} size="sm" fw={600}>
+        {provider.label || provider.provider}
+      </Title>
+      <Text size="sm" c="dimmed">
+        {window
+          ? [
+              window.label,
+              window.used + "% used",
+              window.reset_pending ? "awaiting updated usage" : "resets in " + window.reset,
+            ].join(" · ")
+          : balances.map((balance) => [balance.label, balance.value].filter(Boolean).join(" ")).join(" · ") || fallback}
+        {provider.display.source === "last_success" && " · last successful reading"}
+      </Text>
+    </Group>
+  );
+}
+
+function QuotaSummary({ view }: { view: AllQuotasView }) {
+  if (!view.providers.length) return <Text c="dimmed">No quota accounts configured.</Text>;
+  return view.providers.map((provider) => (
+    <QuotaRow key={provider.provider + ":" + (provider.account_id ?? "")} provider={provider} />
+  ));
 }
 
 function Dashboard() {
@@ -259,7 +228,7 @@ function Dashboard() {
           </Group>
         </Container>
       </Paper>
-      <div hidden={currentPath !== "/"}>
+      {currentPath === "/" && (
         <Container component="main" size="lg" py="xl" className="dashboard-overview">
           <Stack gap="lg">
             <div>
@@ -268,22 +237,24 @@ function Dashboard() {
               </Title>
             </div>
             <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg" className="dashboard-summary-grid">
-              <QuotaSummary stream={quotaStream} onNavigate={navigate} />
-              <SpendSummary stream={spendStream} onNavigate={() => navigate("/spending")} />
+              <SummaryCard title="Quotas" path="/quotas" stream={quotaStream} onNavigate={navigate}>
+                {quotaStream.view && <QuotaSummary view={quotaStream.view} />}
+              </SummaryCard>
+              <SummaryCard title="Spending" path="/spending" stream={spendStream} onNavigate={navigate}>
+                {spendStream.view && <SpendSummary view={spendStream.view} />}
+              </SummaryCard>
             </SimpleGrid>
           </Stack>
         </Container>
-      </div>
-      <div hidden={currentPath !== "/quotas"}>
-        <QuotaPage stream={quotaStream} />
-      </div>
-      <div hidden={currentPath !== "/spending"}>
+      )}
+      {currentPath === "/quotas" && <QuotaPage stream={quotaStream} />}
+      {currentPath === "/spending" && (
         <SpendApp
-          active={currentPath === "/spending"}
           stream={spendStream}
+          selectedEstimatePeriodId={estimatePeriodId}
           onEstimatePeriodChange={setEstimatePeriodId}
         />
-      </div>
+      )}
     </MantineProvider>
   );
 }

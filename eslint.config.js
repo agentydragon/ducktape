@@ -28,12 +28,12 @@ const unusedVarsOptions = { argsIgnorePattern: "^_", varsIgnorePattern: "^_" };
 //
 const reactProjects = [
   "agentplane/app/frontend/**",
-  "aiquota/frontend/**",
+  "dashboard/frontend/quota/**",
   "airlock/frontend/**",
   "attendant/ui/**",
   "devinfra/claude/session_export/frontend/**",
   "finance/augur/frontend/**",
-  "finance/plaid/spend/ui/**",
+  "dashboard/frontend/spend/**",
   "haku/console/frontend/**",
   "props/frontend/**",
   "util/frontend/**",

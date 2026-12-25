@@ -29,7 +29,7 @@ py_library(
     srcs = ["human.py"],
     visibility = [
         "//aiquota:__pkg__",
-        "//dashboard/desktop:__pkg__",
+        "//dashboard/cli:__pkg__",
     ],
     deps = [
         ":format_lib",
@@ -44,7 +44,7 @@ py_library(
     srcs = ["tmux.py"],
     visibility = [
         "//aiquota:__pkg__",
-        "//dashboard/desktop:__pkg__",
+        "//dashboard/cli:__pkg__",
     ],
     deps = [":view_model_lib"],
 )

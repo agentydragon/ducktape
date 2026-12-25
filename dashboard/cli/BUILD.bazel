@@ -1,0 +1,107 @@
+load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+
+py_library(
+    name = "quota",
+    srcs = ["quota.py"],
+    deps = [
+        "//aiquota:cache",
+        "//aiquota:remote",
+        "//aiquota/render:human_lib",
+        "//aiquota/render:tmux_lib",
+        "//aiquota/render:view_model_lib",
+        "//dashboard:bus",
+        "@pypi//dbus_fast",
+        "@pypi//httpx",
+        "@pypi//rich",
+        "@pypi//typer",
+    ],
+)
+
+py_library(
+    name = "spend",
+    srcs = ["spend.py"],
+    deps = [
+        "//dashboard:bus",
+        "//dashboard:spend_cache",
+        "//finance/plaid/spend:allowance",
+        "//finance/plaid/spend:models",
+        "//finance/plaid/spend:pace_history_models",
+        "@pypi//babel",
+        "@pypi//dbus_fast",
+        "@pypi//httpx",
+        "@pypi//sparklines",
+        "@pypi//typer",
+    ],
+)
+
+py_library(
+    name = "main",
+    srcs = ["main.py"],
+    visibility = ["//dashboard:__pkg__"],
+    deps = [
+        ":quota",
+        ":spend",
+        "//aiquota/render:human_lib",
+        "//dashboard:bus",
+        "@pypi//dbus_fast",
+        "@pypi//httpx",
+        "@pypi//rich",
+        "@pypi//typer",
+    ],
+)
+
+py_binary(
+    name = "dashboard",
+    main_module = "dashboard.cli.main",
+    visibility = ["//visibility:public"],
+    deps = [":main"],
+)
+
+py_test(
+    name = "test_cli",
+    srcs = ["test_cli.py"],
+    deps = [
+        ":main",
+        "//:conftest",
+        "//dashboard:bus",
+        "@pypi//dbus_fast",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//respx",
+    ],
+)
+
+py_test(
+    name = "test_quota_cli",
+    srcs = ["test_quota_cli.py"],
+    deps = [
+        ":quota",
+        "//:conftest",
+        "//aiquota:cache",
+        "//aiquota:models",
+        "//aiquota/render:view_model_lib",
+        "//dashboard:bus",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//typer",
+    ],
+)
+
+py_test(
+    name = "test_spend_cli",
+    srcs = ["test_spend_cli.py"],
+    data = ["__snapshots__/test_spend_cli.ambr"],
+    uses_syrupy = True,
+    deps = [
+        ":spend",
+        "//:conftest",
+        "//dashboard:bus",
+        "//dashboard:spend_cache",
+        "//finance/plaid/spend:allowance",
+        "//finance/plaid/spend:models",
+        "//finance/plaid/spend:pace_history_models",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//syrupy",
+    ],
+)

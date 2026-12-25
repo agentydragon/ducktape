@@ -52,7 +52,7 @@ The [quota dashboard](https://dashboard.allegedly.works/quotas) renders the same
 CLI and GNOME. Browser and GNOME meters pair usage fill with a tick for elapsed window
 time. CLI rows show usage and the same reset countdown and forecast, plus banked resets,
 extra spend, and peak-burn hours. The browser types come from the quota route models
-(`//aiquota/frontend:schema`). [Dashboard server authentication](../dashboard/server/README.md)
+(`//dashboard/frontend/quota:schema`). [Dashboard server authentication](../dashboard/server/README.md)
 covers the shared browser login and desktop client.
 
 ## Local clients

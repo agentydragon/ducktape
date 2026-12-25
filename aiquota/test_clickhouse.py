@@ -7,8 +7,8 @@ import httpx
 import pytest
 import pytest_bazel
 
-from aiquota.api import BackgroundCollector, CollectorMetrics, HistoryCollector
 from aiquota.clickhouse import ClickHouseSnapshotSink, schema_statements
+from aiquota.collector import BackgroundCollector, CollectorMetrics, HistoryCollector
 from aiquota.models import (
     AllQuotas,
     FetchSuccess,

@@ -14,11 +14,14 @@ import pytest_bazel
 from fastapi import FastAPI
 from pydantic import SecretStr
 
-from aiquota.api import SnapshotFeed, create_router
+from aiquota.collector import SnapshotFeed
 from aiquota.models import AllQuotas, QuotaSnapshot
 from dashboard.health import HealthStatus, SourceHealth
 from dashboard.server.app import create_app, web_login_config
 from dashboard.server.main import frontend_dir
+from dashboard.server.oidc_principal import InvalidOidcPrincipalError, VerifiedOidcPrincipal
+from dashboard.server.quota import create_router
+from dashboard.server.settings import DashboardSettings
 from finance.plaid.spend.allowance import EstimatePeriodId, Period, PeriodId, TransactionPeriodId
 from finance.plaid.spend.configuration import SpendConfiguration
 from finance.plaid.spend.models import (
@@ -29,10 +32,8 @@ from finance.plaid.spend.models import (
     UnconfiguredSpending,
 )
 from finance.plaid.spend.net_worth import NetWorthHistory
-from finance.plaid.spend.oidc_principal import InvalidOidcPrincipalError, VerifiedOidcPrincipal
 from finance.plaid.spend.pace_history_models import PaceHistory
 from finance.plaid.spend.service import SpendService
-from finance.plaid.spend.settings import SpendSettings
 from finance.plaid.spend.sustainability import SustainabilityDashboard, SustainabilityView, disabled_view
 from testing.asgi import serve_app_in_loop
 from testing.oidc_session import login_cookie
@@ -118,8 +119,8 @@ class _QuotaFetcher:
 
 
 @pytest.fixture
-def settings() -> SpendSettings:
-    return SpendSettings(
+def settings() -> DashboardSettings:
+    return DashboardSettings(
         DATABASE_URL="postgresql://test-user@127.0.0.1:1/test-db",
         view_bearer_token=SecretStr("example-spend-token"),
         api_oidc_issuer="https://idp.test",
@@ -140,13 +141,13 @@ def reader() -> _Reader:
 
 
 @pytest.fixture
-def app(settings: SpendSettings, reader: _Reader) -> FastAPI:
+def app(settings: DashboardSettings, reader: _Reader) -> FastAPI:
     app = _create_app(settings, cast(SpendService, reader))
     app.state.principal_resolver = _Resolver()
     return app
 
 
-def _create_app(settings: SpendSettings, reader: SpendService) -> FastAPI:
+def _create_app(settings: DashboardSettings, reader: SpendService) -> FastAPI:
     return create_app(
         settings,
         quota_token=SecretStr("example-quota-token"),
@@ -157,7 +158,7 @@ def _create_app(settings: SpendSettings, reader: SpendService) -> FastAPI:
 
 
 @pytest.fixture
-def cookie(settings: SpendSettings) -> dict[str, str]:
+def cookie(settings: DashboardSettings) -> dict[str, str]:
     config = web_login_config(settings)
     signed = login_cookie(config.session_secret, issuer=config.issuer, subject="example-user", username="example-user")
     return {"Cookie": f"{config.session_cookie_name}={signed}"}
@@ -299,7 +300,7 @@ async def test_quota_stream_delivers_while_spending_waits_for_postgres(app: Fast
             assert not spend_health.waiting
 
 
-async def test_spend_db_outage_does_not_block_quota_startup(settings: SpendSettings) -> None:
+async def test_spend_db_outage_does_not_block_quota_startup(settings: DashboardSettings) -> None:
     reader = SpendService(
         settings.database_url,
         SpendConfiguration(time_zone=ZoneInfo("UTC"), cards=[]),
@@ -316,7 +317,7 @@ async def test_spend_db_outage_does_not_block_quota_startup(settings: SpendSetti
         assert quotas.status_code == 200
 
 
-async def test_spending_machine_access_is_opt_in(settings: SpendSettings, reader: _Reader) -> None:
+async def test_spending_machine_access_is_opt_in(settings: DashboardSettings, reader: _Reader) -> None:
     settings.view_bearer_token = None
     app = _create_app(settings, cast(SpendService, reader))
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://app.test") as client:
@@ -324,7 +325,7 @@ async def test_spending_machine_access_is_opt_in(settings: SpendSettings, reader
         assert response.status_code == 401
 
 
-def test_machine_scope_credentials_must_be_distinct(settings: SpendSettings, reader: _Reader) -> None:
+def test_machine_scope_credentials_must_be_distinct(settings: DashboardSettings, reader: _Reader) -> None:
     settings.view_bearer_token = SecretStr("example-quota-token")
     with pytest.raises(ValueError, match="must be distinct"):
         _create_app(settings, cast(SpendService, reader))

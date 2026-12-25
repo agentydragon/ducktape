@@ -1,0 +1,103 @@
+load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+
+py_library(
+    name = "credentials",
+    srcs = ["credentials.py"],
+)
+
+py_library(
+    name = "oauth",
+    srcs = ["oauth.py"],
+    deps = [
+        ":credentials",
+        "@pypi//aiohttp",
+        "@pypi//authlib",
+        "@pypi//httpx",
+        "@pypi//httpx2",
+    ],
+)
+
+py_library(
+    name = "main",
+    srcs = ["main.py"],
+    visibility = ["//dashboard:__pkg__"],
+    deps = [
+        ":credentials",
+        ":oauth",
+        "//aiquota:cache",
+        "//aiquota:models",
+        "//aiquota/render:view_model_lib",
+        "//dashboard:bus",
+        "//dashboard:health",
+        "//dashboard:spend_cache",
+        "//finance/plaid/spend:pace_history_models",
+        "//util:network_monitor",
+        "@pypi//dbus_fast",
+        "@pypi//httpx",
+        "@pypi//httpx_sse",
+    ],
+)
+
+py_binary(
+    name = "dashboard_daemon",
+    main_module = "dashboard.daemon.main",
+    visibility = ["//visibility:public"],
+    deps = [":main"],
+)
+
+py_test(
+    name = "test_daemon",
+    srcs = ["test_daemon.py"],
+    data = ["//dashboard/gnome:dashboard_zip"],
+    env = {"GNOME_EXTENSION_ZIP": "$(rlocationpath //dashboard/gnome:dashboard_zip)"},
+    deps = [
+        ":credentials",
+        ":main",
+        ":oauth",
+        "//:conftest",
+        "//finance/plaid/spend/testing:dashboard",
+        "//gnome/testing:view_daemon",
+        "@pypi//dbus_fast",
+        "@pypi//httpx",
+        "@pypi//httpx_sse",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//respx",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_test(
+    name = "test_oauth",
+    srcs = ["test_oauth.py"],
+    deps = [
+        ":credentials",
+        ":oauth",
+        "//:conftest",
+        "@pypi//aiohttp",
+        "@pypi//authlib",
+        "@pypi//httpx",
+        "@pypi//httpx2",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_quota",
+    srcs = ["test_quota.py"],
+    data = ["//dashboard/gnome:dashboard_zip"],
+    env = {"GNOME_EXTENSION_ZIP": "$(rlocationpath //dashboard/gnome:dashboard_zip)"},
+    deps = [
+        ":main",
+        "//:conftest",
+        "//aiquota:cache",
+        "//aiquota:models",
+        "//gnome/testing:view_daemon",
+        "@pypi//httpx",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//respx",
+        "@rules_python//python/runfiles",
+    ],
+)

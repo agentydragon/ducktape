@@ -12,14 +12,14 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from pydantic import SecretStr
 from starlette.types import Scope
 
-from finance.plaid.spend.app import build_router
-from finance.plaid.spend.oidc_principal import (
+from dashboard.server.oidc_principal import (
     AuthentikOidcPrincipalResolver,
     InvalidOidcPrincipalError,
     OidcPrincipalVerificationUnavailableError,
 )
+from dashboard.server.settings import DashboardSettings
+from dashboard.server.spend import build_router
 from finance.plaid.spend.service import SpendService
-from finance.plaid.spend.settings import SpendSettings
 from util.oidc_login import LoginConfig, current_session, install_login_routes
 from util.vite_bundle_files import ViteBundleFiles
 
@@ -95,7 +95,7 @@ class DashboardAccess:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "OIDC verification unavailable") from error
 
 
-def web_login_config(settings: SpendSettings) -> LoginConfig:
+def web_login_config(settings: DashboardSettings) -> LoginConfig:
     return LoginConfig(
         issuer=settings.web_oidc_issuer,
         client_id=settings.web_oidc_client_id.get_secret_value(),
@@ -123,7 +123,7 @@ class AuthenticatedBundle(ViteBundleFiles):
 
 
 def create_app(
-    settings: SpendSettings,
+    settings: DashboardSettings,
     *,
     quota_token: SecretStr,
     quota_routes: Callable[[Authorization], APIRouter],

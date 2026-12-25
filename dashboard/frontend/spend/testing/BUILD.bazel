@@ -1,0 +1,74 @@
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
+
+package(default_testonly = True)
+
+py_library(
+    name = "sustainability",
+    srcs = ["sustainability.py"],
+    visibility = ["//dashboard/frontend/spend:__pkg__"],
+    deps = [
+        "//finance/plaid/spend:account_history",
+        "//finance/plaid/spend:portfolio_models",
+        "//finance/plaid/spend:reconciliation",
+        "//finance/plaid/spend:sustainability",
+    ],
+)
+
+py_library(
+    name = "transactions",
+    srcs = ["transactions.py"],
+    visibility = ["//dashboard/frontend/spend:__pkg__"],
+    deps = [
+        "//finance/plaid/spend:allowance",
+        "//finance/plaid/spend:models",
+        "//finance/plaid/spend:transaction_views",
+        "//finance/plaid/spend/testing:dashboard",
+        "//finance/plaid/spend/testing:ledger",
+    ],
+)
+
+py_test(
+    name = "test_visual_data",
+    srcs = ["test_visual_data.py"],
+    deps = [
+        ":sustainability",
+        ":transactions",
+        "//:conftest",
+        "//finance/plaid/spend:allowance",
+        "//finance/plaid/spend:models",
+        "//finance/plaid/spend:rules",
+        "//finance/plaid/spend:sustainability",
+        "//finance/plaid/spend/testing:dashboard",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "spend_page",
+    srcs = ["spend_page.py"],
+    visibility = ["//dashboard/frontend/spend:__pkg__"],
+    deps = [
+        ":sustainability",
+        ":transactions",
+        "//aiquota:models",
+        "//aiquota/render:view_model_lib",
+        "//devinfra/testing:output_writer",
+        "//finance/plaid/spend:account_history",
+        "//finance/plaid/spend:allowance",
+        "//finance/plaid/spend:models",
+        "//finance/plaid/spend:pace_history",
+        "//finance/plaid/spend:pace_history_models",
+        "//finance/plaid/spend:sustainability",
+        "//finance/plaid/spend/testing:dashboard",
+        "//finance/plaid/spend/testing:ledger",
+        "//testing:asgi",
+        "//testing/frontend_visual:capture",
+        "//testing/frontend_visual:context",
+        "//util:playwright",
+        "@pypi//fastapi",
+        "@pypi//playwright",
+        "@pypi//pytest",
+        "@rules_python//python/runfiles",
+    ],
+)

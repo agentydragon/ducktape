@@ -5,7 +5,11 @@ py_library(
     testonly = True,
     srcs = ["quota_fixtures.py"],
     data = glob(["fixtures/*.yaml"]),  # keep: fixture_paths discovers scenarios in runfiles.
-    visibility = ["//aiquota:__subpackages__"],
+    visibility = [
+        "//aiquota:__subpackages__",
+        "//dashboard/frontend/quota:__pkg__",
+        "//dashboard/gnome/quota:__pkg__",
+    ],
     deps = [
         "//aiquota:models",
         "//aiquota/render:view_model_lib",
@@ -22,11 +26,11 @@ py_library(
 )
 
 # Generates the browser dashboard's scenes; run by
-# //aiquota/frontend's fixture genrule.
+# //dashboard/frontend/quota's fixture genrule.
 py_binary(
     name = "export_web_fixtures_bin",
     testonly = True,
     main_module = "aiquota.testing.export_web_fixtures",
-    visibility = ["//aiquota/frontend:__pkg__"],
+    visibility = ["//dashboard/frontend/quota:__pkg__"],
     deps = [":export_web_fixtures"],
 )
