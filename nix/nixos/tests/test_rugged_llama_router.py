@@ -12,12 +12,12 @@ LITELLM = {
     "rugged-gemma4-e2b-it-qat-long-128k-b128": ("gemma4:e2b-it-qat-long-128k-b128", 131072, 128),
 }
 OPENCODE = {
-    "minicpm5-15b-160k": ("minicpm5:15b-a2.5b-q4_K_M-160k", 163840),
-    "flint11-40b-160k": ("flint:1.1-40b-a2.5b-ud-iq3_xxs-160k", 163840),
-    "qwen4-35b-128k": ("qwen4:35b-a3b-ud-iq3_xxs-128k", 139264),
-    "muse-glimmer-30b-32k": ("muse-glimmer:1.5-30b-int4-32k", 32768),
-    "neutrino2-64k": ("neutrino:2-packed-64k", 65536),
-    "qwen3.5-9b-128k": ("qwen3.5:9b-q4_K_M-128k", 139264),
+    "rugged-minicpm5-15b-160k": ("minicpm5:15b-a2.5b-q4_K_M-160k", 163840),
+    "rugged-flint11-40b-160k": ("flint:1.1-40b-a2.5b-ud-iq3_xxs-160k", 163840),
+    "rugged-qwen4-35b-128k": ("qwen4:35b-a3b-ud-iq3_xxs-128k", 139264),
+    "rugged-muse-glimmer-30b-32k": ("muse-glimmer:1.5-30b-int4-32k", 32768),
+    "rugged-neutrino2-64k": ("neutrino:2-packed-64k", 65536),
+    "rugged-qwen35-9b-128k": ("qwen3.5:9b-q4_K_M-128k", 139264),
 }
 
 
@@ -75,11 +75,9 @@ def check_artifacts(router: configparser.ConfigParser, artifacts: dict, profiles
             ), key
 
 
-def check_clients(router: configparser.ConfigParser, data: dict) -> None:
-    picker, configured = data["models"], data["configured"]
-    assert picker.keys() == OPENCODE.keys()
+def check_clients(router: configparser.ConfigParser, configured: dict) -> None:
     assert configured.keys() == {alias for alias, _ in OPENCODE.values()}
-    assert set(router.sections()) == LITELLM.keys() | {m["profile"] for m in picker.values()}
+    assert set(router.sections()) == LITELLM.keys() | OPENCODE.keys()
 
     for name, (alias, context, batch) in LITELLM.items():
         section = router[name]
@@ -89,24 +87,24 @@ def check_clients(router: configparser.ConfigParser, data: dict) -> None:
         assert section["cache-type-k"] == section["cache-type-v"] == "f16", name
         assert section["flash-attn"] == section["reasoning"] == "off", name
 
-    for selector, (alias, context) in OPENCODE.items():
-        section = router[picker[selector]["profile"]]
+    for name, (alias, context) in OPENCODE.items():
+        section = router[name]
         client = configured[alias]
-        assert section["alias"] == picker[selector]["id"] == alias, selector
+        assert section["alias"] == alias, name
         assert client["limit"]["output"] < client["limit"]["context"] == context
-        assert section.getint("ctx-size") == context, selector
-        assert client["capabilities"]["tools"], selector
-        reasoning = selector != "minicpm5-15b-160k"
-        assert client["capabilities"]["reasoning"]["supported"] == reasoning, selector
+        assert section.getint("ctx-size") == context, name
+        assert client["capabilities"]["tools"], name
+        reasoning = name != "rugged-minicpm5-15b-160k"
+        assert client["capabilities"]["reasoning"]["supported"] == reasoning, name
         if reasoning:
-            assert client["compatibility"]["reasoningField"] == "reasoning_content", selector
-        kv = "f16" if selector == "neutrino2-64k" else "q4_0"
-        assert section["cache-type-k"] == section["cache-type-v"] == kv, selector
-        assert section["load-mode"] == "dio", selector
-        assert section["flash-attn"] == "on", selector
-        assert section["fit"] == "off", selector
-        batch = 256 if selector == "qwen3.5-9b-128k" else 512
-        assert section.getint("batch-size") == section.getint("ubatch-size") == batch, selector
+            assert client["compatibility"]["reasoningField"] == "reasoning_content", name
+        kv = "f16" if name == "rugged-neutrino2-64k" else "q4_0"
+        assert section["cache-type-k"] == section["cache-type-v"] == kv, name
+        assert section["load-mode"] == "dio", name
+        assert section["flash-attn"] == "on", name
+        assert section["fit"] == "off", name
+        batch = 256 if name == "rugged-qwen35-9b-128k" else 512
+        assert section.getint("batch-size") == section.getint("ubatch-size") == batch, name
 
     qwen = router["rugged-qwen35-9b-128k"]
     assert qwen["reasoning"] == "on"

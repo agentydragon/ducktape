@@ -15,14 +15,10 @@ let
   preset = config.environment.etc."llama-router/models.ini".source;
   pins = lib.importJSON ../hosts/rugged/llama_router_artifacts.json;
   localFiles = lib.filterAttrs (_: a: a ? local_file) pins.artifacts;
-  picker = import ../../home/hosts/rugged-opencode-models.nix { inherit lib; };
-  inherit (config.home-manager.users.agentydragon.ducktape.opencode) providers;
-  clients = pkgs.writeText "rugged-opencode-models.json" (
-    builtins.toJSON {
-      inherit (picker) models;
-      configured = providers.rugged.models;
-    }
-  );
+  home = config.home-manager.users.agentydragon;
+  inherit (home.ducktape.opencode) providers;
+  overlay = builtins.fromJSON home.xdg.configFile."opencode/rugged.json".text;
+  clients = pkgs.writeText "rugged-opencode-models.json" (builtins.toJSON providers.rugged.models);
 in
 assert config.ducktape.localLlm.llamaRouter.enable;
 assert !config.services.ollama.enable && !(services ? ollama-model-prefetch);
@@ -91,7 +87,21 @@ assert
 assert lib.hasSuffix " ${store} --stage-from /run/rugged-llm-import" stage.serviceConfig.ExecStart;
 
 assert !(providers ? rugged-litert);
-assert lib.hasInfix "RUGGED_OPENCODE_MODEL:-minicpm5-15b-160k" (picker.selectModel (_: ""));
+assert overlay.model == "rugged/minicpm5:15b-a2.5b-q4_K_M-160k";
+assert
+  overlay.policies == [
+    {
+      action = "provider.use";
+      resource = "*";
+      effect = "deny";
+    }
+    {
+      action = "provider.use";
+      resource = "rugged";
+      effect = "allow";
+    }
+  ];
+assert builtins.any (p: (p.name or "") == "rugged-opencode") home.home.packages;
 pkgs.runCommand "rugged-llama-router-test" { } ''
   ${pkgs.python3}/bin/python3 ${./test_rugged_llama_router.py} ${preset} ${manifest} ${clients}
   touch "$out"
