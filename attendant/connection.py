@@ -47,10 +47,11 @@ class Connection:
         return float(self.enabled and self.state == "ready")
 
     def status(self) -> dict[str, object]:
+        state = "manual_login" if self.preferences.manual_login is not None else self.state
         return {
             "profile": self.config.profile,
             "enabled": self.enabled,
-            "state": self.state if self.enabled else "disabled",
+            "state": state if self.enabled else "disabled",
             "account": self.account,
             "expected": self.expected,
         }

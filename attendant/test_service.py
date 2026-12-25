@@ -53,6 +53,20 @@ async def test_separate_evaluation_authority_and_saved_controls(tmp_path: Path) 
         assert (await api.post("/profiles/main/resume", headers=owner)).status_code == 204
         assert (await api.post(path, headers=caller, json={"function": "() => 1"})).json() == {"error": "not_ready"}
 
+        start = "/connections/shop/manual-login"
+        finish = "/profiles/main/finish-login"
+        assert (await api.post(start, headers=caller)).status_code == 403
+        assert (await api.post(start, headers=owner)).status_code == 202
+        assert (await api.post(finish, headers=owner)).status_code == 409
+    async with client() as api:
+        assert (await api.get("/profiles", headers=owner)).json()["main"]["manualLogin"] == "shop"
+        assert (await api.post(path, headers=caller, json={"function": "() => 1"})).json() == {"error": "manual_login"}
+        assert (await api.post(finish, headers=caller)).status_code == 403
+        assert (await api.post(finish, headers=owner)).status_code == 202
+    async with client() as api:
+        assert (await api.get("/profiles", headers=owner)).json()["main"]["manualLogin"] is None
+        assert (await api.get("/connections", headers=owner)).json()["shop"]["state"] == "disabled"
+
 
 if __name__ == "__main__":
     pytest_bazel.main()

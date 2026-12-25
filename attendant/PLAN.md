@@ -47,7 +47,7 @@ application page while active.
 **Use one headed Google Chrome Stable instance on one Xvfb display per profile.** The owner opens a
 separate window in that same browser. Keep managed tabs alive and visible for
 debugging. Desktop use, a CDP debugger and proxy requests can all run at once.
-There is no takeover lock. The exclusive lock on the persistent directory only
+Opening the desktop alone never takes over the profile. The exclusive lock on the persistent directory only
 prevents a second browser from writing the same profile.
 
 Playwright attaches on startup over the private loopback debugging socket.
@@ -55,6 +55,12 @@ If the connection drops, keep Chrome and Xvfb running. On reconnect, identify
 a managed tab by its Chrome target ID. Retire it only if it is still blank or
 on the configured origin, then start a fresh provider. Leave owner windows
 and cross-origin login redirects alone.
+
+For a site that requires a human-operated browser, the owner can explicitly
+switch one profile to manual sign-in. Restart Chrome without remote debugging
+and keep providers and evaluations off until the owner finishes. Persist that
+choice through disconnects and service restarts. Switching in either direction
+closes all windows in this profile and can lose session-only state.
 
 ### Owner controls
 
@@ -87,7 +93,7 @@ debugger changes neither toggle.
 
 ### What does enabling a provider guarantee?
 
-**Enabled is desired state.** For each enabled connection Attendant works to
+**Enabled is desired state.** Outside manual sign-in, for each enabled connection Attendant works to
 maintain one managed tab with one live installation. Show starting, ready, needs
 sign-in, challenge, account mismatch, outage or integration failure separately.
 An enabled connection can be unavailable. Track tabs by handles Attendant created,

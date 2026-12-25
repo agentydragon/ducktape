@@ -34,6 +34,7 @@ def load_connections(path: Path) -> dict[str, ConnectionConfig]:
 
 class Preferences(BaseModel):
     paused: bool = False
+    manual_login: str | None = None
     enabled: dict[str, bool] = Field(default_factory=dict)
     accounts: dict[str, str] = Field(default_factory=dict)
 

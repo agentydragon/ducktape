@@ -6,6 +6,7 @@ import {
   Container,
   Group,
   MantineProvider,
+  Modal,
   Paper,
   PasswordInput,
   Stack,
@@ -19,6 +20,7 @@ import { RFB } from "../../util/frontend/rfb";
 
 interface Profile {
   ready: boolean;
+  manualLogin: string | null;
   attached: boolean;
   busy: boolean;
   paused: boolean;
@@ -82,6 +84,8 @@ function App({ initial }: { initial: Dashboard | null }) {
   const [connections, setConnections] = useState(initial?.connections ?? {});
   const [error, setError] = useState("");
   const [refreshError, setRefreshError] = useState("");
+  const [confirmation, setConfirmation] = useState<{ profile: string; id: string }>();
+  const [opening, setOpening] = useState<string>();
   const [viewer, setViewer] = useState<Viewer>();
   const close = useCallback(() => setViewer(undefined), []);
   const api = useCallback(
@@ -125,19 +129,30 @@ function App({ initial }: { initial: Dashboard | null }) {
       clearTimeout(timer);
     };
   }, [refresh, connected, oidc]);
-  async function act(path: string, desktop?: string) {
-    try {
-      setError("");
-      if (desktop && viewer?.profile !== desktop) {
-        const { ticket } = (await (await api(`/profiles/${desktop}/desktop`, "POST")).json()) as Viewer;
-        setViewer({ prefix, profile: desktop, ticket });
+  const act = useCallback(
+    async (path: string, desktop?: string) => {
+      try {
+        setError("");
+        if (desktop && viewer?.profile !== desktop) {
+          const { ticket } = (await (await api(`/profiles/${desktop}/desktop`, "POST")).json()) as Viewer;
+          setViewer({ prefix, profile: desktop, ticket });
+        }
+        if (path) await api(path, "POST");
+        await refresh();
+      } catch (e) {
+        setOpening(undefined);
+        setError(String(e));
       }
-      if (path) await api(path, "POST");
-      await refresh();
-    } catch (e) {
-      setError(String(e));
+    },
+    [api, refresh, viewer?.profile, prefix]
+  );
+  useEffect(() => {
+    if (opening && profiles[opening]?.manualLogin && profiles[opening].ready) {
+      setOpening(undefined);
+      void act("", opening);
     }
-  }
+  }, [opening, profiles, act]);
+
   return (
     <Container size="xl" py="lg">
       <Stack>
@@ -199,73 +214,128 @@ function App({ initial }: { initial: Dashboard | null }) {
                   <Text size="sm">
                     {p.attached && "CDP attached · "}
                     {p.busy && "Request in flight · "}
-                    {p.paused ? "Requests paused" : "Requests enabled"}
+                    {p.manualLogin
+                      ? `Manual sign-in for ${p.manualLogin}`
+                      : p.paused
+                        ? "Requests paused"
+                        : "Requests enabled"}
                   </Text>
                   <Button size="xs" variant="light" disabled={!p.ready || p.viewing} onClick={() => void act("", name)}>
                     Open desktop
                   </Button>
-                  <Button
-                    size="xs"
-                    variant="default"
-                    disabled={!p.ready}
-                    onClick={() => void act(`/profiles/${name}/window`, name)}
-                  >
-                    New window
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant="default"
-                    onClick={() => void act(`/profiles/${name}/${p.paused ? "resume" : "pause"}`)}
-                  >
-                    {p.paused ? "Resume" : "Pause"} requests
-                  </Button>
+                  {p.manualLogin ? (
+                    <Button size="xs" disabled={p.viewing} onClick={() => void act(`/profiles/${name}/finish-login`)}>
+                      Finish and restart Chrome
+                    </Button>
+                  ) : (
+                    <>
+                      <Button
+                        size="xs"
+                        variant="default"
+                        disabled={!p.ready}
+                        onClick={() => void act(`/profiles/${name}/window`, name)}
+                      >
+                        New window
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="default"
+                        onClick={() => void act(`/profiles/${name}/${p.paused ? "resume" : "pause"}`)}
+                      >
+                        {p.paused ? "Resume" : "Pause"} requests
+                      </Button>
+                    </>
+                  )}
                 </Group>
-                {Object.entries(connections)
-                  .filter(([, c]) => c.profile === name)
-                  .map(([id, c]) => {
-                    const path = `/connections/${id}/`;
-                    return (
-                      <Group key={id}>
-                        <Text fw={600}>{id}</Text>
-                        <Badge variant="light" color={c.state === "ready" ? "teal" : "orange"}>
-                          {c.state.replaceAll("_", " ")}
-                        </Badge>
-                        <Text size="sm">
-                          {c.account}
-                          {c.expected && c.account !== c.expected && ` (expected ${c.expected})`}
-                        </Text>
-                        <Button size="xs" disabled={!p.ready} onClick={() => void act(path + "login", name)}>
-                          Sign in
-                        </Button>
-                        <Button
-                          size="xs"
-                          variant="default"
-                          disabled={!c.enabled}
-                          onClick={() => void act(path + "retry")}
-                        >
-                          Retry
-                        </Button>
-                        <Button
-                          size="xs"
-                          variant="default"
-                          disabled={!c.enabled}
-                          onClick={() => void act(path + "focus", name)}
-                        >
-                          Focus tab
-                        </Button>
-                        <Button
-                          size="xs"
-                          variant="subtle"
-                          onClick={() => void act(path + (c.enabled ? "disable" : "enable"))}
-                        >
-                          {c.enabled ? "Disable" : "Enable"}
-                        </Button>
-                      </Group>
-                    );
-                  })}
+                {p.manualLogin ? (
+                  <Text size="sm">
+                    Providers and debugging are off. Complete sign-in on the desktop, exit the desktop, then finish to
+                    restart Chrome with the saved profile.
+                  </Text>
+                ) : (
+                  Object.entries(connections)
+                    .filter(([, c]) => c.profile === name)
+                    .map(([id, c]) => {
+                      const path = `/connections/${id}/`;
+                      return (
+                        <Group key={id}>
+                          <Text fw={600}>{id}</Text>
+                          <Badge variant="light" color={c.state === "ready" ? "teal" : "orange"}>
+                            {c.state.replaceAll("_", " ")}
+                          </Badge>
+                          <Text size="sm">
+                            {c.account}
+                            {c.expected && c.account !== c.expected && ` (expected ${c.expected})`}
+                          </Text>
+                          <Button size="xs" disabled={!p.ready} onClick={() => void act(path + "login", name)}>
+                            Sign in
+                          </Button>
+                          <Button
+                            size="xs"
+                            variant="light"
+                            disabled={!p.ready || p.viewing || p.attached || p.busy}
+                            onClick={() => setConfirmation({ profile: name, id })}
+                          >
+                            Manual sign-in
+                          </Button>
+                          <Button
+                            size="xs"
+                            variant="default"
+                            disabled={!c.enabled}
+                            onClick={() => void act(path + "retry")}
+                          >
+                            Retry
+                          </Button>
+                          <Button
+                            size="xs"
+                            variant="default"
+                            disabled={!c.enabled}
+                            onClick={() => void act(path + "focus", name)}
+                          >
+                            Focus tab
+                          </Button>
+                          <Button
+                            size="xs"
+                            variant="subtle"
+                            onClick={() => void act(path + (c.enabled ? "disable" : "enable"))}
+                          >
+                            {c.enabled ? "Disable" : "Enable"}
+                          </Button>
+                        </Group>
+                      );
+                    })
+                )}
               </Stack>
             </Paper>
           ))}
+        <Modal
+          opened={!!confirmation}
+          onClose={() => setConfirmation(undefined)}
+          title="Restart Chrome for manual sign-in?"
+        >
+          {confirmation && (
+            <Stack>
+              <Text>
+                This closes all windows in {confirmation.profile}. Providers and debugging will stop until you finish
+                signing in to {confirmation.id}.
+              </Text>
+              <Group justify="end">
+                <Button variant="default" onClick={() => setConfirmation(undefined)}>
+                  Cancel
+                </Button>
+                <Button
+                  onClick={() => {
+                    setConfirmation(undefined);
+                    setOpening(confirmation.profile);
+                    void act(`/connections/${confirmation.id}/manual-login`);
+                  }}
+                >
+                  Restart for sign-in
+                </Button>
+              </Group>
+            </Stack>
+          )}
+        </Modal>
         {viewer && <Desktop key={viewer.ticket} viewer={viewer} close={close} />}
         {connected && (
           <Text size="sm" c="dimmed">

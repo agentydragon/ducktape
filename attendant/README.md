@@ -65,16 +65,23 @@ wait for outstanding work to finish and configure the new ID before restarting.
 A provider without an account ID cannot detect account switches.
 
 Visit `/` and enter the owner token or sign in with Authentik when configured.
-**Sign in** opens a
-separate Chrome window on that profile's desktop. Complete the site's login.
+**Sign in** opens a separate Chrome window on that profile's desktop.
 Use **Retry** if the managed tab needs to reload to see the new session.
 **Focus tab** brings the managed page forward. Exiting the desktop leaves the
 browser, CDP and requests running. Each viewer uses a single-use WebSocket
 ticket valid for 20 seconds. x11vnc runs only for an attached viewer.
 
+**Manual sign-in** restarts Chrome for that profile with no debugging socket,
+Playwright attachment or providers. This closes all its windows. First exit
+the desktop, disconnect any debugger and wait for active requests to finish.
+The browser opens the selected site's login URL. Complete the login, exit the
+desktop, then choose **Finish and restart Chrome**. Only state Chrome persisted
+survives the restart. Manual mode survives closing the viewer and restarting
+the service. Other profiles keep running.
+
 `GET /connections` reports the last observed state. The dashboard uses authenticated
-POSTs to `/connections/{name}/{enable,disable,retry,login,focus}` and
-`/profiles/{profile}/{pause,resume,window,desktop}`. Pause blocks new evaluations
+POSTs to `/connections/{name}/{enable,disable,retry,login,manual-login,focus}` and
+`/profiles/{profile}/{pause,resume,window,desktop,finish-login}`. Pause blocks new evaluations
 across that profile. Disable retires one provider. Both settings survive restart.
 
 ## Evaluate a function
