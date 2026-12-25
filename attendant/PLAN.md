@@ -75,7 +75,7 @@ For the third option, [CDP's `Target.createTarget`](https://chromedevtools.githu
 supports experimental `hidden: true` with `background: true`. The target lives only as long
 as the creating protocol session. [Chromium checks remote debugging and browser context](https://github.com/chromium/chromium/blob/main/content/browser/devtools/protocol/target_handler.cc#L1472-L1515).
 Keep the controller independent of the viewer connection. Test the shipped browser and
-driver for persistent-profile access, network observation, script injection and recovery
+driver for persistent-profile access, diagnostic recording, script injection and recovery
 after controller loss. This option still runs a headed browser.
 
 Compare the options on the same cross-origin redirect, popup callback and reconnect
@@ -98,8 +98,8 @@ still send a request with cookies the owner just changed.
   stop admitting work for the affected profile, drain active calls and pause maintenance
   before giving the owner input. Report busy before dispatch. The frontend itself can still
   run. A lock does not require closing healthy tabs. Persist the pause for reconnect.
-- **Resume.** Revoke viewer input, retire temporary login pages and invalidate observed
-  authentication headers. Recheck each affected managed page against the current account.
+- **Resume.** Revoke viewer input, retire temporary login pages and recreate each affected
+  provider in place. Recheck the current account from each managed page.
   An old bearer may still work after switching accounts. Reuse a healthy page, reload a
   stale one and block ambiguous or changed identities. A dropped viewer can reconnect to
   a surviving login flow. Never resume a locked profile just because the socket closed.
@@ -124,8 +124,10 @@ async ({ org }) => {
 };
 ```
 
-`attendant.fetch` resolves the platform's API base and applies its JS adapter. Callers can
-also use the page directly. Browser origin and CORS rules still apply. Pass arguments as
+`attendant.fetch(path, init)` resolves the path against the configured API base, constructs
+a browser `Request` and calls the provider's `fetch`. The response stays in the page until
+the caller selects what to return. Trusted evaluation code can also use the page directly.
+Browser origin and CORS rules still apply. Pass arguments as
 data. Serialize operations per profile initially. Reject a busy or paused profile before
 dispatch. Give each call a deadline and response size limit. On tab loss, timeout or
 disconnect after dispatch, treat effects as unknown. Never replay automatically. Retire a
@@ -144,25 +146,68 @@ path. Keep the [two OpenAI account URLs and Anthropic URL](../cluster/cdk8s/aiqu
 independently configurable. Only the billing interface needs to support these clients.
 Defer general agent delegation until a specific consumer needs it.
 
-## What a platform author supplies
+## JavaScript provider interface
 
-Ducktape owns the browser, handoff, JS execution, recording, status and notifications.
-Gaffer-private owns the application URL, API base, verification rule, optional JS and
-API notes for future agents. An author can work offline from a HAR or JS dump. No endpoint
-discovery UI, HAR importer or business schema in the runtime.
+Ducktape owns browser lifecycle, execution, recording, status and notifications.
+Gaffer-private supplies an application URL, API base, a small JS module and separate API
+notes for agents. An author can work offline from a HAR or JS dump.
 
-- Default to the page's `fetch` with browser-managed credentials. A successful application
-  bootstrap can supply a verification signal. Otherwise define a cheap authenticated read
-  and what constitutes success. A login redirect or a sign-in page served as HTTP 200
-  cannot pass.
-- For application-managed headers, observe matching frontend requests from the managed
-  tab. Scope each rule to its source, destination and header names. Keep values in memory
-  for that connection and document lifetime. Invalidate them on navigation, handoff or
-  failed authentication. Reacquire them through the frontend. Never replay a recording.
-- Optional JS can wrap fetch, call the application's own client, inspect sign-in state or
-  install a document observer, such as a handler for one known idle prompt. Install once
-  per managed document at a configured application origin. Tear down on navigation and
-  surface hook failures. Leave login pages and identity-provider popups alone.
+The module exports a default factory. TypeScript describes the contract. Plain JavaScript
+is sufficient. All calls run in the managed page's main JS world.
+
+```ts
+type SessionCheck =
+  { state: "ready"; accountId?: string } | { state: "sign_in_needed" | "challenge_required" | "upstream_unavailable" };
+
+interface Provider {
+  checkSession(): Promise<SessionCheck>;
+  fetch?(request: Request): Promise<Response>;
+}
+
+type CreateProvider = (signal: AbortSignal) => Provider;
+```
+
+For example, a fictional site exposes an authenticated client that accepts a browser
+`Request` and returns a `Response`. Each call uses the current client, so the application
+can replace it during renewal.
+
+```js
+export default function createProvider(signal) {
+  return {
+    async checkSession() {
+      const response = await window.app.client.fetch(new Request(new URL("/api/me", location.href), { signal }));
+      if (response.status === 401) return { state: "sign_in_needed" };
+      if (response.status >= 500) return { state: "upstream_unavailable" };
+      if (!response.ok) throw new Error("Unexpected profile response");
+      const { id } = await response.json();
+      if (typeof id !== "string" || !id) throw new Error("Missing account ID");
+      return { state: "ready", accountId: id };
+    },
+    fetch(request) {
+      return window.app.client.fetch(request);
+    },
+  };
+}
+```
+
+- **Fetch.** Omit the method for ordinary browser authentication. Attendant uses
+  `window.fetch` with credentials included for the configured API origin. Otherwise the
+  provider calls the site's client or constructs the authenticated request in the page.
+  Preserve upstream HTTP status and body. A thrown exception reports an execution failure.
+  Page JS cannot assume access to a token held in a private closure. If no usable client
+  is exposed, the platform author must find a supported in-page request path or report
+  that the integration is blocked. Attendant never derives credentials from recorded traffic.
+  Requests must work with diagnostic recording disabled.
+- **Verify.** Check a cheap authenticated read or equivalent frontend evidence. A login
+  page served as HTTP 200 fails verification. Return an account ID when available.
+  Unexpected shapes or missing client APIs surface as integration failures. The runtime
+  compares identities, schedules checks and reports status without needing site knowledge.
+- **Lifetime.** Create one provider after each managed document loads on an allowed
+  application origin. Let the provider wait for application readiness within the call
+  deadline. It can install a listener for a known idle prompt during creation. Tie listeners
+  and timers to the supplied signal. Abort it before exclusive takeover or replacement, discard the
+  instance on navigation and reject stale results. Create a fresh instance on Resume.
+  Never install the module on owner pages or identity-provider popups.
 
 Let the frontend renew its own credentials. Verify the intended account where the site
 exposes a stable identity. Require explicit owner confirmation to change that binding.
@@ -192,9 +237,10 @@ contain reusable credentials. Show capture state and provide a delete control.
    switch and process restart. Verify the state that survives each option. Race account
    changes against a proxy call. Require the original account or a refusal before dispatch.
    Check that repeated handoffs do not accumulate tabs or interrupt a second profile.
-2. **Debug API.** Test real page JS, cross-origin API calls, header rotation, stalled calls,
-   lost responses without replay, notification deduplication and recording eviction. Prove
-   the viewer and recordings require owner access.
+2. **Debug API.** Exercise cookie-only fetch and a provider using a rotating application
+   client with recording disabled. Check cross-origin reads, listener cleanup on Resume,
+   stalled calls, lost responses without replay and notification deduplication. Separately
+   test recording eviction and owner-only viewer and recording access.
 3. **Billing.** Sign in afresh. For each OpenAI account prove the dashboard frontend can
    authorize a cross-origin credit read from a fresh managed tab. For Anthropic prove
    organization discovery and a permitted credit read. Compare each with AIQuota, repeat
