@@ -30,7 +30,8 @@ BILLING_SECRET = "platforms-billing"
 BILLING = ServiceRef(name="billing", pods=SERVICE.pods, port=Port(name="billing", number=8081))
 _NGINX = "mirror.gcr.io/nginxinc/nginx-unprivileged:1.31-alpine@sha256:c3bcf3d1a53a027bfa515b9fe4fbbe7bf6b791476a5af853de439ad494b145bd"
 _CONFIG = Config(
-    profiles={"primary": ProfileConfig(), "alternate": ProfileConfig()},
+    # Keep the existing Chrome directories for Anthropic and alternate OpenAI.
+    profiles={"primary": ProfileConfig(), "openai-main": ProfileConfig(), "alternate": ProfileConfig()},
     providers={
         "openai": ProviderConfig(
             module=Path("/providers/openai.js"),
@@ -46,7 +47,8 @@ _CONFIG = Config(
         ),
     },
     connections={
-        "openai": ConnectionConfig(provider="openai", profile="primary"),
+        # Allow the first interactive sign-in before opening a managed tab.
+        "openai": ConnectionConfig(provider="openai", profile="openai-main", enabled=False),
         "openai-alt": ConnectionConfig(provider="openai", profile="alternate"),
         "anthropic": ConnectionConfig(provider="anthropic", profile="primary"),
     },
@@ -198,7 +200,7 @@ exec /attendant/service_image_bin "$@"
         ports=[k8s.ContainerPort(name=port.name, container_port=port.number)],
         readiness_probe=k8s.Probe(http_get=health),
         startup_probe=k8s.Probe(http_get=health, period_seconds=5, failure_threshold=24),
-        resources=container_resources(cpu="250m", cpu_limit="2", memory="1Gi", memory_limit="3Gi"),
+        resources=container_resources(cpu="250m", cpu_limit="2", memory="2Gi", memory_limit="4Gi"),
         security_context=k8s.SecurityContext(read_only_root_filesystem=True),
         volume_mounts=[
             public_web_pki.VOLUME_MOUNT,
