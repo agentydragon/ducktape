@@ -3,5 +3,3 @@ kind: Kustomization
 resources:
   - langfuse.k8s.yaml
   - langfuse-secrets.sops.yaml
-components:
-  - ./image-pins

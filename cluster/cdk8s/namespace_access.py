@@ -39,6 +39,8 @@ NAMESPACE_DIAGNOSTICS = {
     "haku-gitlab-ci": AgentReadable.LOGS,
     "kyverno": AgentReadable.LOGS,
     "litellm": AgentReadable.LOGS,
+    # Only the Langfuse archiver: its logs name S3 keys and sizes, never trace contents.
+    "llm-archive": AgentReadable.LOGS,
     "loki": AgentReadable.LOGS,
     "monitoring": AgentReadable.LOGS,
     "nix-cache": AgentReadable.LOGS,

@@ -52,7 +52,7 @@ Both target the same redundancy. The stream finds it at any offset; the chunk st
 | Kopia, `DYNAMIC-128K-BUZHASH` (its smallest), `zstd-better-compression` |     85,980,110 |     11.4× |
 | Kopia, `DYNAMIC-4M-BUZHASH` (default), `zstd-better-compression`        |    369,814,293 |      2.6× |
 
-**Production** (repository `langfuse/langfuse-archive`):
+**Production** (repository `llm-archive/langfuse-archive`):
 
 | Archives                                          |      Raw |   Stored | Ratio | Source                                                                                       |
 | ------------------------------------------------- | -------: | -------: | ----: | -------------------------------------------------------------------------------------------- |
@@ -138,7 +138,7 @@ There is no S3 lifecycle rule. Deleting a day older than the live window require
 
 ### Storage: Piraeus PVC, not S3
 
-- **Where:** PVC `langfuse/langfuse-archive`, 400 Gi, `piraeus-hdd-2` (two replicas on HDD nodes). It holds the repository and `BORG_BASE_DIR`.
+- **Where:** PVC `llm-archive/langfuse-archive`, 400 Gi, `piraeus-hdd-2` (two replicas on HDD nodes). It holds the repository and `BORG_BASE_DIR`.
 - **Why not S3:** Borg 1.x writes only to a filesystem or over SSH. Mounting S3 with FUSE suits Borg's segment writes badly.
 - **Why not the archived bucket:** keeping the archive off the bucket it shrinks also keeps it ~10× smaller than the data it replaces.
 - **Later:** atlas, once it joins the cluster.
@@ -152,7 +152,7 @@ There is no S3 lifecycle rule. Deleting a day older than the live window require
 
 ### Operation
 
-- **Rollout:** CronJob `langfuse/langfuse-archive`, suspended. It runs only when triggered by hand until deletion is enabled.
+- **Rollout:** CronJob `llm-archive/langfuse-archive`, suspended. It runs only when triggered by hand until deletion is enabled.
 - **Concurrency:** one run at a time. `concurrencyPolicy: Forbid` covers only scheduled runs.
 - **Locks:**
   - On SIGTERM the archiver stops Borg with SIGTERM, which releases the repository lock (#25089).

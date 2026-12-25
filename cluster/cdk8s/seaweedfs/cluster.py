@@ -114,6 +114,7 @@ TENANTS = {
     "home-assistant",  # home_assistant/backup.py
     "langfuse",  # langfuse.py
     "litellm",  # litellm/database.py
+    "llm-archive",  # langfuse_archive.py
     "loki",  # monitoring/loki.py
     "matrix",  # matrix/matrix.py
     "mcp-oauth-state",  # mcp_oauth_state.py

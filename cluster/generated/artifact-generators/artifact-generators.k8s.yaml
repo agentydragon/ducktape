@@ -701,6 +701,11 @@ spec:
       name: langfuse
       originRevision: "@repo"
     - copy:
+        - from: "@repo/cluster/k8s/llm-archive/**"
+          to: "@artifact/cluster/k8s/llm-archive/"
+      name: llm-archive
+      originRevision: "@repo"
+    - copy:
         - from: "@repo/cluster/k8s/matrix/**"
           to: "@artifact/cluster/k8s/matrix/"
       name: matrix-app

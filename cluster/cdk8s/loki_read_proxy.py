@@ -56,6 +56,7 @@ NAMESPACE_ALLOWLIST = (
     "kube-system",
     "kyverno",
     "litellm",
+    "llm-archive",
     "loki",
     "monitoring",
     "nix-cache",
