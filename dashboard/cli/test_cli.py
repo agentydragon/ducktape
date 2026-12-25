@@ -85,9 +85,9 @@ def test_shared_session(
     run(monkeypatch, "--details")
     assert "No card data" in capsys.readouterr().out
     run(monkeypatch, "login")
-    assert "Signed in. Quotas and spending loaded." in capsys.readouterr().out
+    assert "Signed in. AI quotas and spending loaded." in capsys.readouterr().out
     run(monkeypatch, "refresh")
-    assert "Quotas and spending loaded." in capsys.readouterr().out
+    assert "AI quotas and spending loaded." in capsys.readouterr().out
     run(monkeypatch, "logout")
     assert "Signed out" in capsys.readouterr().out
 
@@ -123,7 +123,7 @@ def test_connected_outage_is_distinct_from_offline(
     assert "source degraded · stale" in output
     assert "source unavailable · cached" in output
     assert "offline" not in output
-    for command, detail in (("quota", "One account failed"), ("spend", "Database unavailable")):
+    for command, detail in (("aiquota", "One account failed"), ("spend", "Database unavailable")):
         run(monkeypatch, command, "--json")
         result = capsys.readouterr()
         assert json.loads(result.out)
@@ -138,7 +138,7 @@ def test_login_waits_for_new_data_even_with_cached_quota(
     desktop[SPEND.path] = ("live", "", json.dumps(_SPENDING))
     run(monkeypatch, "login", code=1)
     result = capsys.readouterr()
-    assert "Quotas: still loading" in result.err
+    assert "AI quotas: still loading" in result.err
     assert "Signed in" not in result.out
     assert "Spending" not in result.err
     run(monkeypatch)
@@ -183,7 +183,7 @@ def test_one_login_prompt(
     assert "Disconnected" not in result.out
     for section in ("AI quotas", "Spending"):
         assert section + (" · cached " if cached else " · no cached data") in result.out
-    for command in ("status", "quota", "spend"):
+    for command in ("status", "aiquota", "spend"):
         run(monkeypatch, command, code=1 if not cached and command != "status" else 0)
         result = capsys.readouterr()
         output = result.out + result.err
@@ -215,7 +215,7 @@ def test_direct_views_and_partial_outage(monkeypatch: pytest.MonkeyPatch, capsys
     with respx.mock(base_url=API_URL) as api:
         quotas = api.get("/api/quota/v1/quotas").respond(200, json=_QUOTAS)
         spend = api.get("/api/spend/v2/view").respond(200, json=_SPENDING)
-        run(monkeypatch, "quota", "--json")
+        run(monkeypatch, "aiquota", "--json")
         assert json.loads(capsys.readouterr().out)["providers"] == []
         run(monkeypatch, "spend", "--json")
         assert json.loads(capsys.readouterr().out) == _SPENDING
@@ -237,18 +237,18 @@ def test_no_desktop_fallback(monkeypatch: pytest.MonkeyPatch, capsys: pytest.Cap
     with respx.mock(base_url=API_URL, assert_all_called=False) as api:
         api.get("/api/quota/v1/quotas").respond(403)
         api.get("/api/spend/v2/view").respond(403)
-        for command in ("quota", "spend"):
+        for command in ("aiquota", "spend"):
             run(monkeypatch, command, "--json", code=1)
             result = capsys.readouterr()
             assert not result.out
-            assert result.err.startswith("Quota unavailable" if command == "quota" else "Spending unavailable")
+            assert result.err.startswith("AI quotas unavailable" if command == "aiquota" else "Spending unavailable")
             assert ("403" if token else "Invalid DASHBOARD_BEARER_TOKEN") in result.err
         run(monkeypatch, "login", code=1)
         run(monkeypatch, "status", code=1)
         assert len(api.calls) == (2 if token else 0)
 
 
-@pytest.mark.parametrize("args", [(), ("quota",), ("spend",)])
+@pytest.mark.parametrize("args", [(), ("aiquota",), ("spend",)])
 def test_dashboard_help(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], args: tuple[str, ...]
 ) -> None:
@@ -261,8 +261,12 @@ def test_dashboard_help(
         assert "--json" in output
         assert "--details" in output
     else:
-        for command in ("quota", "spend", "login", "status"):
+        for command in ("aiquota", "spend", "login", "logout", "status", "refresh"):
             assert command in output
+
+
+def test_generic_quota_command_is_not_registered(monkeypatch: pytest.MonkeyPatch) -> None:
+    run(monkeypatch, "quota", code=2)
 
 
 def test_spend_arguments(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

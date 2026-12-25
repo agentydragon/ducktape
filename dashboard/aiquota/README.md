@@ -58,9 +58,9 @@ covers the shared browser login and desktop client.
 ## Local clients
 
 The [dashboard desktop service](../README.md) handles login and
-streams the quota view over the session bus. Use `dashboard quota` or
-`aiquota` for a summary, `--details` for full errors and pace, `--json`
-for the normalized view, and `tmux` for a status segment. The server handles
+streams the quota view over the session bus. Use `dashboard aiquota` for
+a summary, `--details` for full errors and pace, and `--json` for the normalized
+view. Run `dashboard aiquota tmux` for a status segment. The server handles
 provider configuration and polling. Use `dashboard refresh` to reconnect the desktop.
 
 Remote results use the normal local `~/.cache/aiquota/quotas.json` cache. The
@@ -129,7 +129,7 @@ GNOME places a single ungrouped subscription balance in the provider heading and
 in separate rows. Its popup wraps to a bounded width. Broad API promo scopes are shown in
 details; product or model restrictions remain visible in the default output on all surfaces.
 
-`aiquota --details` expands numeric pace, exact expiry times, all known reset-credit expiries,
+`dashboard aiquota --details` expands numeric pace, exact expiry times, all known reset-credit expiries,
 peak schedules and original error messages. An expanded peak schedule includes the active interval
 and the following windows: its start remains useful context while the compact summary reports when
 the current multiplier ends. The default keeps usage, reset countdowns,

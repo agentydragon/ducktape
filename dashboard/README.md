@@ -44,14 +44,19 @@ dashboard logout         # clear credentials on this desktop and retain the cach
 dashboard                # summarize both, even if one fails
 dashboard --details      # expand both sections
 dashboard --json         # include each section's view and state
-dashboard quota --details
+dashboard aiquota --details
+dashboard aiquota tmux
 dashboard spend --pace-window 30d
-dashboard quota --json
+dashboard aiquota --json
 dashboard spend --json
 ```
 
-`aiquota` and `plaid-spend` invoke those same subcommands. The CLI and GNOME read
-`works.allegedly.Dashboard` on the session bus. The `Session1` interface at
+When updating scripts, replace `aiquota` or `dashboard quota` with
+`dashboard aiquota` and `plaid-spend` with `dashboard spend`. The overview and
+status JSON keep the keys `quota` and `spend`.
+
+The CLI and GNOME read `works.allegedly.Dashboard` on the session bus.
+The `Session1` interface at
 `/works/allegedly/Dashboard` owns `Login`, `Refresh`, `Logout`, `GetStatus`,
 `WaitForLoad` and `GetSnapshot`. A snapshot contains the session status and both
 views from the same turn of the daemon's event loop. The child objects `Quota`
@@ -106,7 +111,7 @@ API reads and its existing ClickHouse history access. The separate, opt-in
 It grants no ledger, portfolio or direct database access. No preset includes it.
 
 Outside a graphical session, supply the appropriate `DASHBOARD_BEARER_TOKEN` to
-`dashboard quota` or `dashboard spend` for a direct API read. `DASHBOARD_API_URL`
+`dashboard aiquota` or `dashboard spend` for a direct API read. `DASHBOARD_API_URL`
 overrides the base URL. Machine reads never fall back to a desktop cache or session.
 Browser and desktop sign-in each provide access to both sections.
 

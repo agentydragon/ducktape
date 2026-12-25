@@ -51,7 +51,7 @@ def _view(*, json_output: bool = False, compact: bool = False) -> AllQuotasView:
     try:
         view, state = asyncio.run(read_snapshot())
     except (*BUS_ERRORS, httpx.HTTPError, ValueError, TypeError, OverflowError) as exc:
-        typer.echo(f"Quota unavailable: {exc}", err=True)
+        typer.echo(f"AI quotas unavailable: {exc}", err=True)
         raise typer.Exit(1) from exc
     if notice := state.notice():
         typer.echo(f"AI quotas · {notice}", err=json_output or compact or view is None)
@@ -61,7 +61,7 @@ def _view(*, json_output: bool = False, compact: bool = False) -> AllQuotasView:
 
 
 @app.callback()
-def main(
+def show(
     ctx: typer.Context,
     details: bool = typer.Option(False, "--details", help="Show full errors, grants, pace and burn schedule."),
     json_output: bool = typer.Option(False, "--json", help="Print the quota view as JSON."),
@@ -82,7 +82,3 @@ def main(
 def tmux() -> None:
     """Render quota status as a tmux status line segment."""
     sys.stdout.write(render_tmux.render_view(_view(compact=True).providers))
-
-
-if __name__ == "__main__":
-    app()
