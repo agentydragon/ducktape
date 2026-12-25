@@ -726,17 +726,29 @@ async def test_dispatcher_queued_while_sandbox_wakes(
     await view.capture()
 
 
+@MOBILE_ONLY
+async def test_thread_waiting(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.THREAD_WINDOW_WAITING)
+    await app.mount_thread(RUNNING_THREAD)
+    waiting = view.page.get_by_role("status", name="Waiting for Thread")
+    # The wait starts on the frozen clock when the thread mounts; aging the outage after that ages the wait.
+    await expect(waiting).to_be_attached()
+    await app.age_outage(6000)
+    await expect(view.page.get_by_text(re.compile(r"^Waiting for Thread · \d+ s$"))).to_be_visible()
+    await view.capture()
+
+
 @DESKTOP_AND_MOBILE
 async def test_history_sync_unavailable(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.THREAD_SYNC_RECONNECTING)
+    await app.age_outage(90000)
     await app.mount_thread(RUNNING_THREAD)
-    status = view.page.get_by_role("status").filter(
-        has_text="History sync failed: thread stream is temporarily unavailable; retrying"
-    )
-    await expect(status).to_be_visible()
+    kept = view.page.locator('.agentplane-last-seen[data-stale="true"]')
+    await expect(kept.get_by_role("region", name="Thread history")).to_be_visible()
+    await expect(kept.get_by_text("Last seen", exact=False).first).to_be_visible()
     await view.capture()
     await app.set_flag(Flag.THREAD_SYNC_RECONNECTING, on=False)
-    await expect(status).to_have_count(0, timeout=15000)
+    await expect(kept).to_have_count(0, timeout=15000)
 
 
 @DESKTOP_AND_MOBILE

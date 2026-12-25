@@ -37,6 +37,7 @@ class Flag(StrEnum):
     THREAD_STREAM_DROPPED = "threadStreamDropped"
     INVENTORY_STREAM_DROPPED = "inventoryStreamDropped"
     THREAD_SYNC_RECONNECTING = "threadSyncReconnecting"
+    THREAD_WINDOW_WAITING = "threadWindowWaiting"
     THREAD_CATCHING_UP = "threadCatchingUp"
     THREAD_SYNC_UNAVAILABLE = "threadSyncUnavailable"
     COMMAND_ADMISSION_TIMED_OUT = "commandAdmissionTimedOut"

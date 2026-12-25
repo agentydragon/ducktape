@@ -13,10 +13,19 @@ import { IconHistory } from "./icons";
 import { useNow } from "./time_ago";
 import "./last_seen.css";
 
-export function LastSeen({ status, children }: { status: StreamStatus; children: ReactNode }): JSX.Element {
+export function LastSeen({
+  status,
+  fill = false,
+  children,
+}: {
+  status: StreamStatus;
+  /** Fill the flex column it sits in, passing the space on to its content, as a scroller needs. */
+  fill?: boolean;
+  children: ReactNode;
+}): JSX.Element {
   const stale = status.standing !== "current";
   return (
-    <Box className="agentplane-last-seen" data-stale={stale}>
+    <Box className="agentplane-last-seen" data-stale={stale} data-fill={fill}>
       {stale && <LastSeenLabel status={status} />}
       <div className="agentplane-last-seen-content">{children}</div>
     </Box>

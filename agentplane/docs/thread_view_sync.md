@@ -161,7 +161,7 @@ against 164 and 196 KB with every body.
 - Past 90% of the storage quota, the least recently used threads go until usage is at 80%.
 - The format changed, so the client deletes the retired `agentplane-history-v1` without awaiting it.
   **Gotcha:** never delete object stores in `upgradeneeded`: on 2026-12-22 that most likely held
-  every thread on "Loading thread…" while a 784 MB cache upgraded.
+  every thread before its first window while a 784 MB cache upgraded.
 
 ## Fold
 

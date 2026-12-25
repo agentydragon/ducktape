@@ -1430,6 +1430,15 @@ it.each<[{ reconnectingFor: number; windowError?: string }, string[]]>([
   expect(shown).toEqual(alerts.map(matching));
 });
 
+it("keeps the thread's history under Last seen while its stream reconnects", async () => {
+  const container = await render(threadState({ reconnectingFor: DEGRADED_AFTER_MS }));
+  const kept = container.querySelector('.agentplane-last-seen[data-stale="true"]');
+  expect(kept).not.toBeNull();
+  expect(kept!.querySelector('[role="region"][aria-label="Thread history"]')).not.toBeNull();
+  expect(kept!.textContent).toContain("Last seen");
+  expect(container.querySelector('[role="status"][aria-label="Waiting for Thread"]')).toBeNull();
+});
+
 function message(commandId: string, text = "Test input " + commandId): Command {
   return create(CommandSchema, {
     commandId,
@@ -1685,7 +1694,7 @@ it("shows Dispatcher delivery before History materializes and keeps one watch wh
       })
     )
   );
-  expect(container.textContent).toContain("Loading thread…");
+  expect(container.querySelector('[role="status"][aria-label="Waiting for Thread"]')).not.toBeNull();
   expect(container.textContent).toContain("Queued in Dispatcher · waiting for runner");
   await rerender(page());
   expect(container.textContent).toContain("Queued in Dispatcher · waiting for runner");

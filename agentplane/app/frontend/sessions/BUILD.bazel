@@ -482,6 +482,8 @@ ts_library(
         "//agentplane/app/frontend/ui:brand_icons",
         "//agentplane/app/frontend/ui:format_time",
         "//agentplane/app/frontend/ui:icons",
+        "//agentplane/app/frontend/ui:last_seen",
+        "//agentplane/app/frontend/ui:placeholder",
         "//agentplane/app/frontend/ui:time_ago",
         "//agentplane/controlplane/environments/v1:environment_service_pb",
         "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",

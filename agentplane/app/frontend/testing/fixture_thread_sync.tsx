@@ -18,7 +18,9 @@ export type FixtureSyncState =
   /** Every row, while the stream that follows them is retried after `lastError`. */
   | "reconnecting"
   /** No window: opening the thread fails with `lastError` and is retried. */
-  | "unavailable";
+  | "unavailable"
+  /** No window yet: the thread's first one has not opened. */
+  | "waiting";
 
 export const FIXTURE_SYNC_ERROR = "thread stream is temporarily unavailable";
 
@@ -53,6 +55,7 @@ export function fixtureThreadSync(threads: FixtureThreads): { sync: ThreadSync; 
   function useThread(): ThreadState {
     const threadId = useThreadId();
     if (shownState === "unavailable") return { window: null, error: FIXTURE_SYNC_ERROR };
+    if (shownState === "waiting") return { window: null, error: null };
     return {
       window: {
         rows: shownState === "catchingUp" ? [] : threads.rows(threadId),
