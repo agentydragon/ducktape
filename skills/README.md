@@ -9,9 +9,9 @@ for example `//skills/<name>:<name>_skill`. CI publishes the `skill-<name>` rele
 under `release/skill-<name>/sha256-<hash>`.
 
 `ducktapePkgs.skills` (`nix/packages/default.nix`) extracts each Nix-enabled, pinned
-`skill-*` archive into `share/claude-hooks/skills/<name>/`. Both deployments use it:
+`skill-*` archive into `share/ducktape/skills/<name>/`. Both deployments use it:
 
-- **Local machines**: `nix/home/skills.nix` links it (`skills-tar`) into each agent
+- **Local machines**: `nix/home/skills.nix` links skills from `skillsDir` into each agent
   home (`~/.claude/skills/`, `~/.gemini/skills/`, `~/.codex/skills/`, …). Its
   `agentScopes` restricts a skill to some agents (e.g. Claude-only orchestration
   skills); unlisted skills go to every agent.

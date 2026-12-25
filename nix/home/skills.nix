@@ -2,28 +2,25 @@
 #
 # Returns a function: { agent, prefix, mode ? "recursive" } -> home.file entries that deploy
 # skills to ~/{prefix}/skills/. `agent` selects which agent-scoped skills (agentScopes) apply.
-# skills-tar is the directory assembled from pinned per-skill release archives.
+# skillsDir is the directory assembled from pinned per-skill release archives.
 # Skill contents are controlled by skill_package(srcs=...) in each skill's BUILD.bazel.
 #
 # Usage:
-#   let mkSkills = import ./skills.nix { inherit lib pkgs siderolabs-docs skills-tar; };
+#   let mkSkills = import ./skills.nix { inherit lib pkgs siderolabs-docs skillsDir; };
 #   in mkSkills { agent = "claude"; prefix = ".claude"; }
 {
   lib,
   pkgs,
   siderolabs-docs,
-  skills-tar,
+  skillsDir,
 }:
 let
-  # The CI-built skills archive, already unpacked into the Nix store (once, shared across prefixes).
-  skillsSrc = skills-tar;
   mkSiderolabsDir = pkgs.runCommand "siderolabs-skill" { } ''
     mkdir -p "$out"
     cp ${siderolabs-docs}/public/skill.md "$out/SKILL.md"
   '';
 
-  # Auto-discover skill directories from the unpacked archive.
-  skillDirs = lib.filterAttrs (_: type: type == "directory") (builtins.readDir skillsSrc);
+  skillDirs = lib.filterAttrs (_: type: type == "directory") (builtins.readDir skillsDir);
 
   agents = [
     "claude"
@@ -53,7 +50,7 @@ let
   repoSkills = lib.mapAttrs' (
     skillName: _:
     lib.nameValuePair "${prefix}/skills/${skillName}" {
-      source = "${skillsSrc}/${skillName}";
+      source = "${skillsDir}/${skillName}";
     }
     // lib.optionalAttrs (!linkDir) { recursive = true; }
   ) forAgent;

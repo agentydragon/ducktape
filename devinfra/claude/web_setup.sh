@@ -305,7 +305,7 @@ if [ "$MODE" = "home-manager" ]; then
 else
   log "Deploying skills to ~/.claude/skills/..."
   mkdir -p ~/.claude/skills
-  for skill in "${NIX_PROFILE}"/share/claude-hooks/skills/*/; do
+  for skill in "${NIX_PROFILE}"/share/ducktape/skills/*/; do
     ln -sfn "$skill" ~/.claude/skills/"$(basename "$skill")"
   done
 fi

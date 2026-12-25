@@ -207,7 +207,7 @@
             siderolabs-docs
             ;
           # Flat `<name>/` dirs assembled from the pinned skill archives.
-          skills-tar = "${ducktapePkgs.skills}/share/claude-hooks/skills";
+          skillsDir = "${ducktapePkgs.skills}/share/ducktape/skills";
         };
       };
 
