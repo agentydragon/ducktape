@@ -144,7 +144,7 @@ def test_compact_summary_preserves_pace_and_actionable_information() -> None:
     view = SpendView(generated_at=NOW, cards=[sample_card()], spending=active_spending(sample_allowance()))
     output = _format_summary(view, "ready", "", "7d", "history")
     assert "Available: $88" in output
-    assert "7d pace: $12/day · 51% of leash · leash ~$23/day" in output
+    assert "7d pace: $12/day · 51% of ~$23/day leash" in output
     assert "Unmatched: 2 ($3)" in output
     assert "Sample card" in output
     assert "history" in output
