@@ -1,0 +1,3 @@
+{"case": "call", "port": null, "start": 1798209756.401, "prompt": 196, "cached": 0, "out": 28, "finish": "tool_calls", "seconds": 29.656, "ttft": 29.638, "tps": 1509.7, "ok": true}
+{"case": "answer", "port": null, "start": 1798209786.057, "prompt": 245, "cached": 223, "out": 15, "finish": "stop", "seconds": 0.052, "ttft": 0.024, "tps": 503.1, "ok": true}
+{"case": "decode1.0", "port": null, "start": 1798209786.732, "prompt": 58, "cached": 0, "out": 512, "finish": "length", "seconds": 1.008, "ttft": 0.056, "tps": 536.8}

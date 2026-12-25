@@ -34,7 +34,7 @@ Speeds come from short coding prompts, separate from retrieval. The
 long-input column shows what passed. Treat these as lower bounds on
 accepted length. Input sizes differ. Every row passed the tool exchange.
 Only the live Qwen baseline was tested through Kubernetes and LiteLLM.
-The alternatives ran in loopback-only Docker containers on Wyrm2. See [method](#method) below.
+The alternatives ran in loopback-only Docker containers on Wyrm2. See [method](#method) below and the [December 25 candidate and runtime review](candidates.md).
 
 ## Follow-up on the deployed router
 
@@ -45,9 +45,34 @@ The [same router config](round2/models.json) ran on loopback in a 52 GiB
 container with 4 concurrent slots and one loaded model. Read-only config
 prevents Basalt from persisting lifetime totals. Live metrics still work.
 
+### Sequential model switches
+
+The [router](round2/router/config) took 52 s from container launch to Qwen
+startup readiness. On each switch, we sent a tool request to the new alias
+and [checked status](round2/router/status.jsonl) after the answer. Only the
+requested checkpoint was loaded. The cold times below include queueing,
+unloading, loading and the first tool call up to the first streamed delta.
+All calls and answers passed. The measured long retrievals and cached replays
+also passed on all three alternatives at the served effort.
+
+| From → to                                        | Cold first output | Retrieval input | Retrieval first output | Cached replay |
+| ------------------------------------------------ | ----------------: | --------------: | ---------------------: | ------------: |
+| [Qwen → Muse](round2/router/1.jsonl)             |            26.6 s |         111,991 |                14.34 s |        107 ms |
+| [Muse → Nano](round2/router/2.jsonl)             |            23.7 s |         112,046 |                10.22 s |        103 ms |
+| [Nano → abliterated Nano](round2/router/3.jsonl) |           516.1 s |          24,046 |                 2.80 s |         82 ms |
+| [Abliterated Nano → Qwen](round2/router/0.jsonl) |            29.6 s |               — |                      — |             — |
+
+[Peak cgroup use](round2/router/memory.csv) was 47.9 GiB. GPU 0 retained at
+least 2,003 MiB for the desktop. Only 656 MiB remained at the tightest
+sample on GPU 1. The abliterated Nano pack is on the cache volume.
+A scratch download and repository checks overlapped its load. This is one
+contended cold start. Allow for minutes on the first request, during which
+the single router is occupied. The other two packs are on faster storage.
+The check used localhost, so it does not test all proxy timeouts.
+
 ### Four Qwen histories and a replacement
 
-[Run log](round2/qwen.jsonl). Four independent reads of 1,000,055–56 tokens
+[Run log](round2/router/qwen.jsonl). Four independent reads of 1,000,055 to 1,000,056 tokens
 passed. First deltas arrived in 22.4, 45.3, 68.3 and 90.7 s. Each of three
 bursts branched off those four histories with new 256-token coding continuations.
 All twelve kept at least 99.98% of the prompt. Total throughput including
