@@ -23,29 +23,6 @@
 }:
 let
   keys = import ../../../ssh-keys.nix;
-
-  # TODO: Remove chromeBeta and its systemPackages entry once rugged's Stable
-  # can use Attendant's WebAuthn viewer policy without enterprise affiliation.
-  # Match //attendant/webauthn:test_forwarding. Reuse rugged's Chrome flags,
-  # but give Beta its own launchers and leave the google-chrome alias to Stable.
-  chromeBeta = (pkgs.google-chrome.override { withSymlink = false; }).overrideAttrs (
-    final: prev: {
-      pname = "google-chrome-beta";
-      version = "161.0.8219.4";
-      src = pkgs.fetchurl {
-        url = "https://dl.google.com/linux/chrome/deb/pool/main/g/google-chrome-beta/google-chrome-beta_${final.version}-1_amd64.deb";
-        hash = "sha256-1AXqNAnE6nBOXUI64y1MW7fV8+VrmkhWD7d+fMZciWQ=";
-      };
-      installPhase =
-        builtins.replaceStrings
-          [ "appname=chrome" "dist=stable" "com.google.Chrome.desktop" ]
-          [ "appname=chrome-beta" "dist=beta" "com.google.Chrome.beta.desktop" ]
-          prev.installPhase;
-      meta = prev.meta // {
-        mainProgram = "google-chrome-beta";
-      };
-    }
-  );
 in
 {
   imports = [
@@ -197,11 +174,39 @@ in
   #   also required. We only tested both together.
   nixpkgs.overlays = [
     (_final: prev: {
-      google-chrome = prev.google-chrome.override {
-        # WebRtcPipeWireCamera: IPU7 camera requires PipeWire portal (can't enumerate /dev/video* directly)
-        # disable-quic: Google Fi carrier blocks UDP, causing QUIC handshake timeouts before TCP fallback
-        commandLineArgs = "--enable-features=WebRtcPipeWireCamera --disable-quic";
-      };
+      google-chrome =
+        (prev.google-chrome.override {
+          # WebRtcPipeWireCamera: IPU7 camera requires PipeWire portal (can't enumerate /dev/video* directly)
+          # disable-quic: Google Fi carrier blocks UDP, causing QUIC handshake timeouts before TCP fallback
+          commandLineArgs = "--enable-features=WebRtcPipeWireCamera --disable-quic";
+        }).overrideAttrs
+          (
+            # TODO: Drop this overrideAttrs once Stable supports Attendant's WebAuthn
+            # viewer policy without enterprise affiliation. Keep the rugged flags above.
+            final: old: {
+              pname = "google-chrome-beta";
+              version = "161.0.8219.4"; # Same viewer as //attendant/webauthn:test_forwarding
+              src = prev.fetchurl {
+                url = "https://dl.google.com/linux/chrome/deb/pool/main/g/google-chrome-beta/google-chrome-beta_${final.version}-1_amd64.deb";
+                hash = "sha256-1AXqNAnE6nBOXUI64y1MW7fV8+VrmkhWD7d+fMZciWQ=";
+              };
+              installPhase =
+                builtins.replaceStrings
+                  [ "appname=chrome" "dist=stable" "com.google.Chrome.desktop" ]
+                  [ "appname=chrome-beta" "dist=beta" "com.google.Chrome.beta.desktop" ]
+                  old.installPhase;
+              # Keep the command and Home Manager's HTML handler without a second
+              # menu entry. Beta uses its own profile so rollback leaves Stable intact.
+              postInstall = ''
+                ln -s google-chrome-beta "$out/bin/google-chrome"
+                cd "$out/share/applications"
+                sed '/^\[Desktop Entry\]$/a NoDisplay=true' google-chrome-beta.desktop > google-chrome.desktop
+              '';
+              meta = old.meta // {
+                mainProgram = "google-chrome-beta";
+              };
+            }
+          );
     })
   ];
 
@@ -209,7 +214,6 @@ in
 
   # System packages
   environment.systemPackages = with pkgs; [
-    chromeBeta
     kdePackages.plasma-keyboard # Plasma virtual keyboard for OSK window-avoidance testing
     maliit-framework # Alternative Wayland input-method stack for comparison
     maliit-keyboard
