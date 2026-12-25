@@ -2,4 +2,4 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/att-gateway-exporter
-    newTag: devel-20261216025616-9e6bab8 # {"$imagepolicy": "flux-system:att-gateway-exporter:tag"}
+    newTag: devel-20261225230811-c549e46 # {"$imagepolicy": "flux-system:att-gateway-exporter:tag"}
