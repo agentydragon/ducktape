@@ -8,6 +8,85 @@ reversible experiment.
 The [mobile network capture script](rugged_mobile_net_diag.sh) writes its
 local captures under `rugged-mobile-net-diag/` beside the script.
 
+## Google Fi initial LTE attachment
+
+The [Rugged NetworkManager profile](../../../nixos/hosts/rugged/foxconn-wwan.nix)
+requests `h2g2` at two stages.
+The [original configuration](https://github.com/agentydragon/ducktape/commit/27545d2c427)
+set only the data APN. With the Fi data-only SIM, the modem reported
+the T-Mobile carrier configuration and a manufacturer-provided
+`fast.t-mobile.com` home attachment context. That combination worked
+in the US in April.
+
+| NetworkManager property      | Purpose                                                |
+| ---------------------------- | ------------------------------------------------------ |
+| `gsm.initial-eps-bearer-apn` | Request `h2g2` for LTE registration at home and abroad |
+| `gsm.apn`                    | Use `h2g2` to establish the data connection            |
+
+[NetworkManager](https://networkmanager.dev/docs/api/latest/settings-gsm.html)
+[uses the APN even when the separate configure flag reads `no`](https://github.com/NetworkManager/NetworkManager/blob/1.58.1/src/core/devices/wwan/nm-modem-broadband.c#L669-L681).
+[Fi's iPad instructions](https://support.google.com/fi/answer/6330195?hl=en)
+also use `h2g2` for both settings. Rugged still needs its own US test.
+
+### Evidence and limits
+
+During the [Germany trials](https://github.com/agentydragon/ducktape/pull/27794),
+selecting an existing `h2g2` attach profile through QMI led to two
+registrations on Telekom.de. In the second successful trial, four attempts
+timed out before the modem registered during a pause. QMI confirmed an
+over-the-air attach on `h2g2`. An IPv4 HTTPS request bound to `wwan0`
+returned 200 with a matching source address. The test restored the
+original selector immediately afterward.
+
+The Nix setting goes through ModemManager's MBIM implementation.
+That path still needs live verification. The successful test used a QMI
+profile number that can vary across devices and boots. An earlier MBIM
+write changing only the non-partner APN failed, and three additional
+profiles appeared afterward. We removed the two unused entries and
+verified the remaining IDs 1 and 4. The Nix configuration uses no IDs.
+
+### Why restrict initial authentication
+
+[NetworkManager 1.58.1](https://github.com/NetworkManager/NetworkManager/blob/1.58.1/src/core/devices/wwan/nm-modem-broadband.c#L696-L720)
+allows six authentication methods by default, including no authentication.
+[ModemManager 1.24.2](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-modem-helpers-mbim.c#L467-L503)
+picks a single MBIM method, preferring CHAP. It then
+[checks the readback](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-iface-modem-3gpp.c#L1255-L1270)
+against the requested set. In an offline check using Rugged's libnm and
+libmm-glib, the APN-only change produced mask 63. None of the four
+possible MBIM methods matched it. Refusing the five credential-based
+methods left only `none` (mask 1), which matched the modem's observed
+authentication setting. These flags apply only to the initial bearer.
+
+NetworkManager [derives the attach IP family](https://github.com/NetworkManager/NetworkManager/blob/1.58.1/src/core/devices/wwan/nm-modem.c#L484-L589)
+from the connection. Expect IPv4 with Rugged's current settings.
+The successful QMI trial used IPv4v6 for attachment and IPv4 for data.
+Check the actual IP family and authentication on the first activation.
+
+### Activation and recovery
+
+1. Keep Wi-Fi connected. Before switching, [read the attachment contexts](#read-the-lte-attachment-settings-locally)
+   and save the QMI profile inventory, default, current and pending attach
+   lists and MBIM provisioned contexts privately. Recheck them after the
+   first activation, including on failure.
+2. Check the loaded connection and the actual attachment separately.
+   The following commands inspect the saved policy and query the modem
+   while attached. The HTTPS probe bypasses proxies and DNS.
+
+   ```bash
+   nmcli -f gsm.apn,gsm.initial-eps-bearer-apn,gsm.initial-eps-bearer-configure connection show 'Google Fi'
+   sudo qmicli -p --device-open-mbim -d /dev/wwan0mbim0 --wds-get-lte-attach-parameters
+   curl -q -4 --noproxy '*' --interface 'if!wwan0' --max-time 10 -fsS -o /dev/null -w '%{http_code}\\n' https://1.1.1.1/cdn-cgi/trace
+   ```
+
+3. Check sustained data, DNS over WWAN and reconnection after resume.
+   Repeat on the US home network before relying on automatic roaming.
+4. If activation regresses service, revert the initial bearer settings
+   and reload the previous connection. A NixOS rollback can leave changes
+   in modem storage. Compare against the saved inventory before any
+   further writes. Verify both the current and pending lists and all
+   three attachment contexts. Avoid a factory reset or blind profile deletion.
+
 ## Google Fi registration failures while roaming in Germany (2026-12-25)
 
 **Open.** Preserve the working US configuration. Do not repeat the MBIM write below.
@@ -27,8 +106,8 @@ the failed registration requests is still unknown.
   code-27 rejection appeared in that second window. At 07:28:48 the
   modem was enabled and idle with no operator and 0% recent signal.
   A timeout alone does not identify an APN problem.
-- The [Fi profile](../../../nixos/hosts/rugged/foxconn-wwan.nix) and loaded
-  NetworkManager connection set the data APN to `h2g2`, allow roaming and leave
+- At the start of the investigation, the loaded NetworkManager connection
+  set the data APN to `h2g2`, allowed roaming and left
   the initial LTE attachment APN to the modem. Provider lookup was off.
   Rugged's provider database (20240407) had no `h2g2` entry.
 - ModemManager 1.24.2 reported carrier configuration `T-mobile` revision
@@ -44,8 +123,8 @@ the failed registration requests is still unknown.
   exposes the **home** entry through `mmcli`. That value cannot tell us what
   the modem requested in Germany. The [setter](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-broadband-modem-mbim.c#L4678-L4695)
   always targets home. The [default update mask](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-broadband-modem-mbim.h#L64-L67)
-  also updates both roaming entries. Avoid a blanket
-  `gsm.initial-eps-bearer-apn` override as a roaming experiment.
+  also updates both roaming entries. The [initial APN setting](#google-fi-initial-lte-attachment)
+  therefore applies to home service as well as roaming.
 
 ### What the modem reports after resume
 
