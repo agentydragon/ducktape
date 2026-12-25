@@ -18,6 +18,20 @@ By default the service listens on loopback port 8080. Use `--host 0.0.0.0` only
 on a trusted network and terminate TLS before forwarding remote requests.
 Keep the browser's own loopback debugging port private.
 
+## Optional Authentik login
+
+Pass `--owner-origin https://attendant.example` to use the owner dashboard
+without sharing the API token with a web browser. Configure the OIDC issuer,
+client ID, client secret, session secret and exact owner subject using
+`ATTENDANT_ISSUER`, `ATTENDANT_CLIENT_ID`, `ATTENDANT_CLIENT_SECRET`,
+`ATTENDANT_SESSION_SECRET` and `ATTENDANT_ALLOWED_SUBJECT`. Register
+`/auth/callback` on that origin. Expose only the dashboard, its assets,
+`/auth` routes and `/owner` routes through the TLS gateway.
+
+Signing out, signing in again or reaching the identity expiry closes the
+dashboard session and any attached viewer. The platform logins remain in
+the persistent browsers. Neither CDP nor evaluation accepts dashboard cookies.
+
 ## Sign in and run a provider
 
 Mount a JSON file and self-contained JavaScript modules read-only, then add
@@ -46,7 +60,8 @@ A later mismatch blocks calls. To deliberately switch accounts, pause requests,
 wait for outstanding work to finish and configure the new ID before restarting.
 A provider without an account ID cannot detect account switches.
 
-Visit `/` in your own browser and enter the owner token. **Sign in** opens a
+Visit `/` and enter the owner token or sign in with Authentik when configured.
+**Sign in** opens a
 separate Chrome window on that profile's desktop. Complete the site's login.
 Use **Retry** if the managed tab needs to reload to see the new session.
 **Focus tab** brings the managed page forward. Exiting the desktop leaves the

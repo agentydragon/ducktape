@@ -6,11 +6,12 @@ import os
 import re
 import secrets
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import ExitStack, asynccontextmanager, suppress
 from pathlib import Path
 
 import uvicorn
+from fastapi import FastAPI
 from playwright.async_api import async_playwright
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field, JsonValue, ValidationError
@@ -18,7 +19,7 @@ from python.runfiles import Runfiles
 from starlette.applications import Starlette
 from starlette.requests import HTTPConnection, Request
 from starlette.responses import JSONResponse, Response
-from starlette.routing import Mount, Route, WebSocketRoute
+from starlette.routing import Mount, Route, Router, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, WebSocketException
@@ -28,6 +29,8 @@ from attendant.config import NAME, ConnectionConfig, load_connections
 from attendant.connection import Connection
 from attendant.desktop import serve_desktop
 from attendant.metrics import Metrics
+from attendant.owner import OwnerPortal, owner_config
+from util.oidc_login import LoginConfig
 from util.vite_bundle_files import ViteBundleFiles
 
 
@@ -76,6 +79,7 @@ def create_app(
     sandbox: bool,
     configs: dict[str, ConnectionConfig] | None = None,
     evaluation_token: str | None = None,
+    oidc: LoginConfig | None = None,
 ) -> Starlette:
     if not re.fullmatch(r"[!-~]{32,}", owner_token):
         raise ValueError("Expected an owner token of at least 32 visible ASCII characters")
@@ -120,9 +124,15 @@ def create_app(
             return 403
         return None
 
+    def bearer(handler: Callable[[Request], Awaitable[Response]]) -> Callable[[Request], Awaitable[Response]]:
+        async def authorized(request: Request) -> Response:
+            if code := denial(request):
+                return Response(status_code=code)
+            return await handler(request)
+
+        return authorized
+
     async def status(request: Request) -> Response:
-        if code := denial(request):
-            return Response(status_code=code)
         return JSONResponse(
             {
                 name: {
@@ -137,13 +147,9 @@ def create_app(
         )
 
     async def connections_status(request: Request) -> Response:
-        if code := denial(request):
-            return Response(status_code=code)
         return JSONResponse({name: c.status() for name, c in connections.items()})
 
     async def profile_action(request: Request) -> Response:
-        if code := denial(request):
-            return Response(status_code=code)
         profile = profiles.get(request.path_params["profile"])
         if profile is None:
             return Response(status_code=404)
@@ -212,16 +218,20 @@ def create_app(
         finally:
             profile.busy = False
 
-    async def connection_action(request: Request) -> Response:
-        action = request.path_params["action"]
-        if code := denial(request, evaluation=action == "evaluate"):
+    async def evaluation(request: Request) -> Response:
+        if code := denial(request, evaluation=True):
             return Response(status_code=code)
         connection = connections.get(request.path_params["name"])
         if connection is None:
             return Response(status_code=404)
+        return await evaluate(request, profiles[connection.config.profile], connection)
+
+    async def connection_action(request: Request) -> Response:
+        action = request.path_params["action"]
+        connection = connections.get(request.path_params["name"])
+        if connection is None:
+            return Response(status_code=404)
         profile = profiles[connection.config.profile]
-        if action == "evaluate":
-            return await evaluate(request, profile, connection)
         if action in ("enable", "disable", "retry"):
             await connection.control_provider(action)
         elif action == "login" and profile.browser:
@@ -274,29 +284,53 @@ def create_app(
                 with suppress(WebSocketDisconnect):
                     await client.close()
 
-    return Starlette(
+    async def session_mode(request: Request) -> Response:
+        return JSONResponse({"oidc": oidc is not None})
+
+    # Only the explicit interactive routes below are shared with the browser.
+    # Evaluation and CDP remain exclusively on the private bearer API.
+    app = FastAPI(
         lifespan=lifespan,
+        openapi_url=None,
+        docs_url=None,
+        redoc_url=None,
         routes=[
             Route("/healthz", health),
-            Route("/profiles", status),
             Route("/metrics", scrape),
-            Route("/connections", connections_status),
-            Route("/connections/{name}/{action}", connection_action, methods=["POST"]),
-            Route("/profiles/{profile}/{action}", profile_action, methods=["POST"]),
+            Route("/profiles", bearer(status)),
+            Route("/connections", bearer(connections_status)),
+            Route("/connections/{name}/evaluate", evaluation, methods=["POST"]),
+            Route("/connections/{name}/{action}", bearer(connection_action), methods=["POST"]),
+            Route("/profiles/{profile}/{action}", bearer(profile_action), methods=["POST"]),
             WebSocketRoute("/profiles/{profile}/desktop", desktop),
             WebSocketRoute("/profiles/{profile}/cdp", tunnel),
-            Mount(
-                "/",
-                ViteBundleFiles(
-                    directory=Path(str(Runfiles.CreateOrRaise().root() / "ducktape/attendant/ui/dist")), html=True
-                ),
-            ),
         ],
     )
+    files = ViteBundleFiles(
+        directory=Path(str(Runfiles.CreateOrRaise().root() / "ducktape/attendant/ui/dist")), html=True
+    )
+    if oidc is None:
+        app.router.routes.append(Route("/owner/session", session_mode))
+        app.mount("/", files)
+    else:
+        dashboard = Router(
+            routes=[
+                Route("/owner/session", session_mode),
+                Route("/owner/profiles", status),
+                Route("/owner/connections", connections_status),
+                Route("/owner/connections/{name}/{action}", connection_action, methods=["POST"]),
+                Route("/owner/profiles/{profile}/{action}", profile_action, methods=["POST"]),
+                WebSocketRoute("/owner/profiles/{profile}/desktop", desktop),
+                Mount("/", files),
+            ]
+        )
+        app.mount("/", OwnerPortal(app, oidc, dashboard))
+    return app
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--owner-origin", help="Enable Authentik for the dashboard at this HTTPS origin")
     parser.add_argument("--connections", type=Path)
     parser.add_argument("--profile", action="append", required=True)
     parser.add_argument("--state-dir", type=Path, required=True)
@@ -311,6 +345,7 @@ def main() -> None:
         args.state_dir,
         os.environ.pop("ATTENDANT_OWNER_TOKEN"),
         sandbox=not args.no_sandbox,
+        oidc=owner_config(args.owner_origin, os.environ) if args.owner_origin else None,
         configs=load_connections(args.connections) if args.connections else None,
         evaluation_token=os.environ.pop("ATTENDANT_EVALUATION_TOKEN", None),
     )
