@@ -15,8 +15,10 @@ local captures under `rugged-mobile-net-diag/` beside the script.
 A repeat timed out. [Manual Telekom selection](#manual-telekom-selection)
 and [Vodafone and O2](#vodafone-and-o2-registration) timed out with
 both profiles. [LTE-only registration](#lte-only-registration) also
-timed out. No test verified cellular internet access. Automatic selection and profile 1 are restored. Keep the US
-configuration available. Do not repeat the rejected MBIM write.
+timed out. No test verified cellular internet access. [Automatic
+retries](#automatic-retries-and-apn-backoff) showed no active per-APN
+throttle in 23 samples. Automatic selection and profile 1 are restored.
+Keep the US configuration available. Do not repeat the rejected MBIM write.
 The modem lists `DUMMY` for both roaming contexts. The actual APN in
 the failed registration requests is still unknown.
 
@@ -302,6 +304,56 @@ confirmed both technologies. Automatic registration timed out, but
 at 10:05:41 the script verified automatic selection, profile 1,
 no pending selector, all four snapshots unchanged, both temporary
 profiles gone and WWAN and device autoconnect enabled.
+
+### Automatic retries and APN backoff
+
+A wider ModemManager journal search found 136 code-27 reports on
+O2 CZ, 20 on Telekom.de, 34 on Vodafone.de and 32 on O2 Germany
+from December 22 through 10:09 PST on December 25. The only observed
+transition to roaming in that interval was the brief profile 4 trial.
+The reports can include duplicates. Even on the home network,
+ModemManager logged code 27 on December 21 at 12:30:42, then home
+registration and packet attachment at 12:30:44 and a connection at
+12:30:47. A rejection alone cannot predict the outcome of a retry.
+
+The [ModemManager 1.24.2 connection path](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-iface-modem-simple.c#L213-L218)
+gives a 3GPP-only modem one 60-second registration attempt.
+[Registration checks](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-iface-modem-3gpp.c#L580-L598)
+can repeat every three seconds. These host timings do not measure
+the interval between requests over the air.
+
+The read-only batch left NetworkManager retrying normally. QMI PDC
+listed 23 software configurations and showed T-mobile active
+(`0xA010503`). None was labeled Google Fi or generic. The WDS
+supported-message inventory failed with `InvalidQmiCommand` (71).
+The separate [Get PDN Throttle Info](https://github.com/linux-mobile-broadband/libqmi/blob/1.38.0/data/qmi-service-wds.json#L2066-L2098)
+request (`0x006c`, network type 3GPP) worked through libqmi over the
+MBIM proxy. It reports IPv4 and IPv6 throttle flags and remaining
+milliseconds per APN. An empty list is distinct from a missing result
+or a failed query.
+
+Between 10:16:29 and 10:20:09 PST, all 23 ten-second samples returned
+empty lists. MBIM showed automatic selection, searching and detached
+throughout. The LTE service readings comprised seven limited on
+Telekom, seven limited on 901-56 and nine with no service. Two
+Telekom samples paired with band 3 read −108 dBm RSRP and −0.4 and
+−0.2 dB SNR. The queries were sequential. Automatic selection,
+4G/5G with 5G preferred and profile 1 with no pending change remained
+in place.
+
+Three registration attempts timed out during observation. The first
+was already in progress. No new rejection arrived. The most recent
+code 27 was on Telekom at 09:49:03, over 27 minutes before sampling.
+There was no evidence of persistent per-APN throttling in these
+responses. A short timer after a rejection or a restriction outside
+WDS could still be missed.
+
+The wider journal shows a separate pause in host requests. After four
+timeouts ending at 10:09:50, registration resumed at 10:14:50, then
+timed out four more times by 10:19:02. Autoconnect remained enabled.
+The profile uses `connection.autoconnect-retries=-1`, consistent with
+[NetworkManager's default of four attempts](https://networkmanager.dev/docs/api/latest/settings-connection.html).
+Allow for these gaps when timing future comparisons.
 
 ### Next checks
 
