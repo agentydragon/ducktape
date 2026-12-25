@@ -28,6 +28,11 @@ at 21.6 s for 985,758 tokens. These times exclude checkpoint loading. Only
 **stock** Qwen4 demonstrated four warm million-token histories. We
 have no comparable concurrency or refusal results for the abliterated pack.
 
+For short lookups in a long log, try **Muse at low effort**. In a
+[250K-token proxy check](../../docs/inference/runs/2026-12-25_wyrm2_models/README.md#live-muse-through-litellm),
+high effort exhausted even a 16,384-token reply budget with no visible answer.
+Low effort returned all three labels correctly in 73 tokens.
+
 For coding capability, compare [Meta's benchmarks](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B#benchmarks)
 and [Mistral's benchmarks](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview#benchmarks).
 Their reference models scored 34.9 (Muse), 32.8 (Nano) and 21.2 (stock Qwen4) on Terminal-Bench 4.1.
