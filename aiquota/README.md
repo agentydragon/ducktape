@@ -285,14 +285,15 @@ credits. The CLI, browser board, and GNOME popup show the available API credit
 balance alongside the OpenAI API heading and summarize grants by remaining
 amount and expiry.
 
-For multiple Platform sessions, configure `[openai_platform.accounts.<instance>]`
+For multiple OpenAI accounts in Attendant, configure `[openai_platform.accounts.<instance>]`
 with a proxy `url` and optional `label` for each account. The instance name is
 the stable AIQuota account ID; it identifies the configured session, not a
 verified OpenAI organization. Keep each session bound to the same organization:
 replacing it with another account would attribute the previous reading to the
 new session. The single `openai_platform.url` setting remains supported.
 
-Anthropic Platform credits use the private platform-session proxy and the
+Both platforms use Attendant's [nginx billing endpoint](../cluster/cdk8s/attendant-nginx.conf.template).
+Anthropic Platform credits use the
 separate `/api/organizations` and per-organization
 `/api/organizations/{uuid}/prepaid/credits` endpoints. AIQuota lists only
 organizations with the `api` capability and reports each organization's

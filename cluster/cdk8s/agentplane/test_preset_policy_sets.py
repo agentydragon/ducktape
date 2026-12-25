@@ -130,17 +130,6 @@ def test_threads_adds_guidance_to_the_full_ducktape_workspace() -> None:
     assert "threads__post_message" in threads.instructions.removeprefix(ducktape.instructions)
 
 
-@pytest.mark.parametrize("policy_set", ["quest-scheduler-read", "thrive-read"])
-def test_read_policy_grants(staging_manifests: list[dict[str, Any]], policy_set: str) -> None:
-    for name in ("haku-agent", "claude-ai"):
-        binding = find_resource(staging_manifests, "PolicyBinding", name)
-        assert policy_set in binding["spec"]["forProvider"]["policySets"]
-    assert staging.ENV.app is not None
-    assert {
-        preset.name for preset in staging.ENV.app.config.sandbox_preset_list if policy_set in preset.policy_sets
-    } == {"haku"}
-
-
 def test_haku_and_claude_account_policy_order(staging_manifests: list[dict[str, Any]]) -> None:
     bindings = {
         doc["metadata"]["name"]: doc["spec"]["forProvider"]["policySets"]

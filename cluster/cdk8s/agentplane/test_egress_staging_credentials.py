@@ -206,56 +206,6 @@ def test_dashboard_spend_grant_uses_a_separate_bearer_with_summary_only(credenti
     assert set(rule["paths"]) == {"/api/spend/v2/view", "/api/spend/v2/events", "/api/spend/v1/pace-history"}
 
 
-def test_thrive_read_has_scoped_bearer_and_get_rules(credentials: list[dict[str, Any]]) -> None:
-    credential = find_resource(credentials, "EgressCredential", "thrive-read")
-    assert credential["spec"]["forProvider"]["source"] == {
-        "secretRef": {"name": "platform-sessions-thrive-read-bearer", "key": "token"}
-    }
-    assert credential["spec"]["forProvider"]["targets"] == [
-        {"header": "Authorization", "method": "schemeToken", "scheme": "Bearer"}
-    ]
-    policy = find_resource(credentials, "PolicySet", "thrive-read")
-    rules = policy["spec"]["forProvider"]["rules"]
-    assert [rule["methods"] for rule in rules] == [["GET"]]
-    assert rules[0]["hosts"] == ["platform-sessions.allegedly.works"]
-    assert set(rules[0]["paths"]) == {
-        "/proxy/thrive/products",
-        "/proxy/thrive/account/orders",
-        "/proxy/thrive/account",
-        "/proxy/thrive/carts",
-        "/proxy/thrive/autoship/items",
-        "/proxy/thrive/autoship/schedule/first",
-    }
-
-
-def test_quest_bearer_has_its_own_secret_and_network_access(credentials: list[dict[str, Any]]) -> None:
-    credential = find_resource(credentials, "EgressCredential", "quest-scheduler-read")
-    assert credential["spec"]["forProvider"]["source"] == {
-        "secretRef": {"name": "platform-sessions-quest-scheduler-bearer", "key": "token"}
-    }
-    assert credential["spec"]["forProvider"]["targets"] == [
-        {"header": "Authorization", "method": "schemeToken", "scheme": "Bearer"}
-    ]
-    policy = find_resource(credentials, "PolicySet", "quest-scheduler-read")
-    rules = policy["spec"]["forProvider"]["rules"]
-    assert [rule["methods"] for rule in rules] == [["GET"], ["POST"]]
-    assert all(rule["hosts"] == ["platform-sessions.allegedly.works"] for rule in rules)
-    assert all(rule["paths"] for rule in rules)
-    assert all(path.startswith("/proxy/quest-scheduler/") for rule in rules for path in rule["paths"])
-    network = find_resource(credentials, "CiliumNetworkPolicy", "egress-staging-credentials")
-    assert {
-        "toEndpoints": [
-            {
-                "matchLabels": {
-                    "app": "platform-sessions-gateway",
-                    "k8s:io.kubernetes.pod.namespace": "platform-sessions",
-                }
-            }
-        ],
-        "toPorts": [{"ports": [{"port": "8080", "protocol": "TCP"}]}],
-    } in network["spec"]["egress"]
-
-
 def test_plaid_postgres_rule_binds_exact_read_only_endpoint(credentials: list[dict[str, Any]]) -> None:
     name = "plaid-postgres-read"
     assert find_resource(credentials, "EgressCredential", name)["spec"]["forProvider"]["targets"] == [

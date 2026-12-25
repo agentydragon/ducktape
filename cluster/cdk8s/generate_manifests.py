@@ -1723,21 +1723,11 @@ def generate_manifests(root: Path) -> None:
         write_directory(root, flux_image_automation_forgejo_artifact, gitlab_image_automation.chart),
         flux_image_automation_ghcr_kustomization,
     )
-    platform_sessions_remote_artifact = artifact(
-        "platform-sessions-remote", platform_sessions_remote.OUTPUT_DIR, platform_sessions_remote.PINS_DIR
-    )
+    platform_sessions_remote_artifact = artifact("platform-sessions-remote", platform_sessions_remote.OUTPUT_DIR)
     platform_sessions_remote.platform_sessions_remote(
         flux_chart,
-        write_directory(
-            root,
-            platform_sessions_remote_artifact,
-            platform_sessions_remote.chart,
-            include_copied_components=True,
-            config_map_generator=[platform_sessions_remote.CONFIG, platform_sessions_remote.CANARY_CONFIG],
-        ),
+        write_directory(root, platform_sessions_remote_artifact, platform_sessions_remote.chart),
         platform_sessions_kustomization,
-        cert_manager_environment_kustomization,
-        forgejo_image_automation_kustomization,
         piraeus_cluster_kustomization,
     )
     session_archive_artifact = artifact(

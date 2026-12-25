@@ -27,16 +27,16 @@ configMapGenerator:
         enabled = true
 
         [openai_platform.accounts.openai]
-        url = "http://platform-sessions.platform-sessions.svc:8080/proxy/openai"
+        url = "http://billing.attendant.svc:8081/proxy/openai"
         label = "Main"
 
         [openai_platform.accounts.openai-alt]
-        url = "http://platform-sessions.platform-sessions.svc:8080/proxy/openai-alt"
+        url = "http://billing.attendant.svc:8081/proxy/openai-alt"
         label = "Alt"
 
         [anthropic_platform]
         enabled = true
-        url = "http://platform-sessions.platform-sessions.svc:8080/proxy/anthropic"
+        url = "http://billing.attendant.svc:8081/proxy/anthropic"
 
         [zai]
         enabled = false

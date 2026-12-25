@@ -14,9 +14,7 @@ rules](AGENTS.md).
 profiles with a desktop, Chrome DevTools Protocol (CDP), metrics and controls.
 It installs configured modules in managed tabs, observes session state and runs
 trusted evaluations. The image test uses the compiled TypeScript example.
-Recording, notifications, live provider validation and billing cutover remain
-future work. The dashboard currently shows current state without history.
-Existing deployments stay on their current images.
+Recording and notifications remain future work. The dashboard currently shows current state without history.
 
 Start with OpenAI Platform credits for two accounts and Anthropic Console credits.
 ChatGPT conversation history follows.
@@ -180,13 +178,15 @@ sensitive responses and send data elsewhere. Keep evaluation on a private listen
 accessible only to trusted operators and development clients. Authenticate outside the
 page. Keep the bearer, browser debugging socket and host APIs out of page JS. The viewer
 requires authenticated owner access. Don't give the evaluation bearer to AIQuota or
-ordinary agents. No per-route grant system in v0.
+ordinary agents.
 
-For AIQuota cutover, add a narrow HTTP entry point with its own credential for the existing
-[billing reads](../cluster/cdk8s/platform_sessions/config.py). Reuse the same in-page fetch
-path. Keep the [two OpenAI account URLs and Anthropic URL](../cluster/cdk8s/aiquota.py)
-independently configurable. Only the billing interface needs to support these clients.
-Defer general agent delegation until a specific consumer needs it.
+AIQuota authenticates to the private [nginx sidecar](../cluster/cdk8s/attendant-nginx.conf.template).
+It accepts only GET on the configured credit and organization paths and replaces
+the dashboard bearer with Attendant's private fetch credential. Cilium limits
+dashboard access to the billing port. Attendant dispatches through the existing
+provider fetch method and returns the status, content type and response bytes.
+AIQuota interprets the billing payload. Its token cannot evaluate JS, control the
+desktop or open a debugger.
 
 ### CDP WebSocket API
 
@@ -344,7 +344,7 @@ for the current API and the [image test](test_image.py) for the synthetic covera
    Exercise timeouts, cancellation of one of two sibling fetches, lost responses
    without replay, owner-only recording access, eviction and alert deduplication.
 4. **OpenAI Platform and Anthropic Console.** Validate the single-document
-   assumption on both sites before switching AIQuota. For each OpenAI account,
+   assumption on both sites as each login becomes available. For each OpenAI account,
    read credits across origins. For Anthropic, discover organizations and read
    prepaid credits. Compare with AIQuota. Repeat after reload and pod restart.
    Leave the managed tab in the background through a real credential renewal,
@@ -353,9 +353,6 @@ for the current API and the [image test](test_image.py) for the synthetic covera
    cannot evaluate JS. Verify all three scheduled reads after cutover.
 5. **ChatGPT.** Exercise conversation pagination and an expired bearer through
    the real frontend. Check account continuity and recovery or a useful alert.
-6. **Retirement.** The previous Ducktape runtime and viewer are removed here.
-   Keep the deployed images and Gaffer-private pin until the private adapters
-   have replacements or are explicitly retired. Inventory remaining callers in
-   both repos before removing services or credentials. Preserve rollback, API
-   research and private data. Defer Thrive, Blue Shield and both Quest applications.
-   SFPL printing remains a standalone tool.
+6. **Retirement.** Preserve the old browser profiles, captures and private
+   research. Incompatible adapters stay under `x/` in Gaffer until ported
+   or retired. SFPL printing remains a standalone tool.

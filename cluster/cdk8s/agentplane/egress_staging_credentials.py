@@ -64,7 +64,6 @@ from cluster.cdk8s.haku import mailbox, mailbox_endpoint
 from cluster.cdk8s.home_assistant.app import AGENTPLANE_READER_TOKEN
 from cluster.cdk8s.monitoring import mimir
 from cluster.cdk8s.plaid_mcp import db as plaid_db
-from cluster.cdk8s.platform_sessions import app as platform_sessions
 from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
 from cluster.cdk8s.providers.agentplane.policy_set import Rule, follow_git_credentials
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, NetworkPolicy
@@ -92,8 +91,6 @@ GOOGLE_READONLY_POLICY = "google-readonly"
 ACTIVITYWATCH_READ_POLICY = "activitywatch-read"
 AIQUOTA_READ_POLICY = "aiquota-read"
 DASHBOARD_SPEND_READ_POLICY = "dashboard-spend-read"
-QUEST_SCHEDULER_READ_POLICY = "quest-scheduler-read"
-THRIVE_READ_POLICY = "thrive-read"
 POSTSCANMAIL_READ_POLICY = "postscanmail-read"
 PLAID_POSTGRES_READ_POLICY = "plaid-postgres-read"
 AGENTPLANE_POSTGRES_READ_POLICY = "agentplane-postgres-read"
@@ -172,8 +169,6 @@ def add_staging_egress_credentials(scope: Construct, *, env: Environment) -> Non
     _activitywatch_read(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _aiquota_read(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _dashboard_spend_read(construct, namespace=namespace)
-    _quest_scheduler_read(construct, namespace=namespace)
-    _thrive_read(construct, namespace=namespace)
     _haku_mailbox(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _buildbuddy(construct, credentials_namespace=credentials_namespace)
     _postgres_read(
@@ -220,7 +215,6 @@ def add_staging_egress_credentials(scope: Construct, *, env: Environment) -> Non
             authentik.SERVER.egress(),  # _grocy_sf_readonly: the public route targets Authentik's outpost.
             activitywatch.READ.egress(),  # _activitywatch_read: bearer read sidecar.
             DASHBOARD.egress(),  # Dashboard public Gateway and internal quota Service routes.
-            platform_sessions.SERVICE.egress(),  # _quest_scheduler_read: public Gateway's read-only API backend.
             clickhouse.HTTP.egress(),  # _aiquota_read: typed history.
             mailbox.HTTP.egress(),  # _haku_mailbox: application policy excludes management APIs.
             plaid_db.POSTGRES.rw.egress(),  # _postgres_read.
@@ -857,104 +851,6 @@ def _dashboard_spend_read(scope: Construct, *, namespace: str) -> None:
                 paths=["/api/spend/v2/view", "/api/spend/v2/events", "/api/spend/v1/pace-history"],
             )
         ],
-    )
-
-
-def _quest_scheduler_read(scope: Construct, *, namespace: str) -> None:
-    # ESO mints this read-only bearer in platform-sessions; Reflector copies it into the
-    # isolated credentials namespace. No Quest account session reaches the sandbox.
-    _credential(
-        scope,
-        QUEST_SCHEDULER_READ_POLICY,
-        namespace=namespace,
-        credential=QUEST_SCHEDULER_READ_POLICY,
-        description=(
-            "Quest scheduling, account, and insurance lookup API. "
-            "The upstream paths are exposed under https://platform-sessions.allegedly.works/proxy/quest-scheduler. "
-            "The bearer is substituted only for the listed lookup paths."
-        ),
-        source=Source.secret_ref(name="platform-sessions-quest-scheduler-bearer", key="token"),
-        targets=[_BEARER],
-    )
-    PolicySet(
-        scope,
-        "egresspolicy-quest-scheduler-read",
-        metadata=ApiObjectMetadata(name=QUEST_SCHEDULER_READ_POLICY, namespace=namespace),
-        spec=PolicySetSpec(
-            for_provider=PolicySetSpecForProvider(
-                rules=[
-                    _rule(
-                        QUEST_SCHEDULER_READ_POLICY,
-                        "platform-sessions.allegedly.works",
-                        method=PolicySetSpecForProviderRulesMethods.GET,
-                        paths=[
-                            "/proxy/quest-scheduler/guest/getReasons/*",
-                            "/proxy/quest-scheduler/guest/getPscDetails/*",
-                            "/proxy/quest-scheduler/api/getInsuranceProfile",
-                            "/proxy/quest-scheduler/guest/getTokenBasicInfoAPI/*",
-                            "/proxy/quest-scheduler/guest/getEncounterInfo/appointment",
-                            "/proxy/quest-scheduler/guest/getEncounterInfo/demographics",
-                            "/proxy/quest-scheduler/guest/getEncounterInfo/insurance",
-                            "/proxy/quest-scheduler/guest/getEncounterInfo/secondaryInsurance",
-                            "/proxy/quest-scheduler/guest/getPayorList/*",
-                            "/proxy/quest-scheduler/guest/getAppointment/*",
-                        ],
-                    ),
-                    # Quest uses POST for these lookups; their inputs and outputs can contain sensitive health data.
-                    _rule(
-                        QUEST_SCHEDULER_READ_POLICY,
-                        "platform-sessions.allegedly.works",
-                        method=PolicySetSpecForProviderRulesMethods.POST,
-                        paths=[
-                            "/proxy/quest-scheduler/guest/getPscsWithAvailability",
-                            "/proxy/quest-scheduler/api/getOpenEorders",
-                            "/proxy/quest-scheduler/api/getUserDemographics",
-                            "/proxy/quest-scheduler/guest/examoneEligibility",
-                            "/proxy/quest-scheduler/guest/verifyInsurance/V2",
-                            "/proxy/quest-scheduler/guest/getPricing",
-                        ],
-                    ),
-                ]
-            ),
-            reference_policies=follow_git_credentials(QUEST_SCHEDULER_READ_POLICY),
-        ),
-    )
-
-
-def _thrive_read(scope: Construct, *, namespace: str) -> None:
-    _credential(
-        scope,
-        THRIVE_READ_POLICY,
-        namespace=namespace,
-        credential=THRIVE_READ_POLICY,
-        description="Read Thrive Market catalog, orders, account, cart, and autoship through Platform Sessions.",
-        source=Source.secret_ref(name="platform-sessions-thrive-read-bearer", key="token"),
-        targets=[_BEARER],
-    )
-    PolicySet(
-        scope,
-        "egresspolicy-thrive-read",
-        metadata=ApiObjectMetadata(name=THRIVE_READ_POLICY, namespace=namespace),
-        spec=PolicySetSpec(
-            for_provider=PolicySetSpecForProvider(
-                rules=[
-                    _rule(
-                        THRIVE_READ_POLICY,
-                        "platform-sessions.allegedly.works",
-                        method=PolicySetSpecForProviderRulesMethods.GET,
-                        paths=[
-                            "/proxy/thrive/products",
-                            "/proxy/thrive/account/orders",
-                            "/proxy/thrive/account",
-                            "/proxy/thrive/carts",
-                            "/proxy/thrive/autoship/items",
-                            "/proxy/thrive/autoship/schedule/first",
-                        ],
-                    )
-                ]
-            ),
-            reference_policies=follow_git_credentials(THRIVE_READ_POLICY),
-        ),
     )
 
 
