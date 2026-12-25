@@ -49,6 +49,14 @@ def _config(directory: Path, port: int) -> str:
     directory.chmod(0o755)
     example = Path(str(Runfiles.CreateOrRaise().root() / "ducktape/attendant/example.js"))
     (directory / "provider.js").write_bytes(example.read_bytes())
+    (directory / "unbound.js").write_text("""
+export default async () => ({
+  async *observeSession() {
+    yield {state: "ready"};
+    await new Promise(() => {});
+  }
+});
+""")
     (directory / "owner.token").write_text(_TOKEN + "\n")
     (directory / "fetch.token").write_text(_FETCH_TOKEN)
     (directory / "attendant.yaml").write_text(f"""\
@@ -61,7 +69,9 @@ providers:
     login_url: {origin}/signin
     api_base: {origin}
     module: provider.js
+  unbound: {{url: {origin}/app, api_base: {origin}, module: unbound.js}}
 connections:
+  unbound: {{profile: alternate, provider: unbound}}
   example: {{profile: primary, provider: site}}
   other: {{profile: alternate, provider: site}}
 """)
@@ -308,6 +318,9 @@ def test_persistent_profiles(tmp_path: Path) -> None:
             assert client.get(_ITEMS).status_code == 401
             assert client.get(_ITEMS, headers=_HEADERS).status_code == 403
             assert client.get(_ITEMS, headers=_FETCH).json() == {"error": "not_ready"}
+            # A ready session may omit accountId and rely on ordinary window.fetch.
+            _state(client, "ready", name="unbound")
+            assert client.get("/proxy/unbound/app", headers=_FETCH).content == _APP
             _sign_in(client, viewer.new_page())
             _exercise_provider(client)
             _sampled(client)
