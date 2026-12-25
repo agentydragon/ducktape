@@ -3,6 +3,7 @@ import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { MessageInitShape } from "@bufbuild/protobuf";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanupMounted, renderWithMantine } from "../../../../../util/frontend/testing/react";
 
 import {
@@ -12,6 +13,7 @@ import {
 import { rpcFetch, rpcRoute, type RpcRoute } from "../../testing/connect_fetch";
 import { rpcWatchRoute } from "../../testing/rpc_watch";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
+import { createAppQueryClient } from "../../transport/query";
 import { PushSettings } from "./settings";
 
 const PUSH_SERVICE = "/upstream/actions/agentplane.action_service.WebPushService/";
@@ -32,7 +34,11 @@ afterEach(async () => {
 });
 
 function mountPushSettings(): Promise<HTMLDivElement> {
-  return renderWithMantine(<PushSettings />);
+  return renderWithMantine(
+    <QueryClientProvider client={createAppQueryClient()}>
+      <PushSettings />
+    </QueryClientProvider>
+  );
 }
 
 function stubRpcFetch(routes: readonly RpcRoute[], fallback?: typeof fetch): void {
@@ -120,6 +126,47 @@ it("lists registered browsers, identifies this browser, and unregisters it local
   expect(unsubscribe).toHaveBeenCalledOnce();
   expect(container.textContent).not.toContain("Test browser");
   expect(deleted).toEqual([endpoint]);
+});
+
+it("holds and reports only the browser being forgotten", async () => {
+  const browsers = ["first", "second"].map((name) => ({
+    endpoint: `https://push.example/${name}`,
+    userAgent: `Test ${name} browser`,
+    createdAt: timestampFromDate(new Date("2026-09-09T00:00:00Z")),
+  }));
+  let refuse!: () => void;
+  const refused = new Promise<never>((_answer, reject) => {
+    refuse = () => reject(new ConnectError("test forget refused", Code.Unavailable));
+  });
+  stubRpcFetch([
+    subscriptions(browsers).route,
+    rpcRoute(WebPushService.method.getPushConfig, () => ({})),
+    rpcRoute(WebPushService.method.listPushSubscriptions, () => ({ pushSubscriptions: browsers })),
+    rpcRoute(WebPushService.method.deletePushSubscription, () => refused),
+  ]);
+  const container = await mountPushSettings();
+  await vi.waitFor(() => expect(container.textContent).toContain("Test second browser"));
+  const row = (name: string): HTMLElement => {
+    const found = [...container.querySelectorAll<HTMLElement>(".mantine-Paper-root")].find((candidate) =>
+      candidate.textContent?.includes(`Test ${name} browser`)
+    );
+    if (!found) throw new Error(`missing the ${name} browser`);
+    return found;
+  };
+  const forget = (name: string): HTMLButtonElement => {
+    const found = row(name).querySelector("button");
+    if (!found) throw new Error(`missing Forget for the ${name} browser`);
+    return found;
+  };
+
+  await act(async () => forget("first").click());
+  await vi.waitFor(() => expect(forget("first").dataset.loading).toBe("true"));
+  expect(forget("second").dataset.loading).toBeUndefined();
+
+  await act(async () => refuse());
+  await vi.waitFor(() => expect(row("first").textContent).toContain("test forget refused"));
+  expect(row("second").textContent).not.toContain("test forget refused");
+  expect(forget("first").dataset.loading).toBeUndefined();
 });
 
 it.each(["Forbidden", ""])("shows which configuration read failed (status text: %s)", async (statusText) => {
