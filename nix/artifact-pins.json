@@ -73,8 +73,8 @@
       "sha256": "zWGZFpT/ZMI520jPdKVtH+6xfS6AYI/vwRQXB9X3xNg="
     },
     "skill-cihealth": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-cihealth%2Fsha256-c7e65150fa17/cihealth.skill",
-      "sha256": "x+ZRUPoXJEKOukNpgmUrDAz96yN+wVNqPxn20zJbSlk="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-cihealth%2Fsha256-a158318b7987/cihealth.skill",
+      "sha256": "oVgxi3mHnVzrHObV94zNRFkPqE+g2xcjqqF9KHEBj8Q="
     },
     "skill-web_selfcheck": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-web_selfcheck%2Fsha256-8fde63376ab6/web_selfcheck.skill",
