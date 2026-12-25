@@ -35,6 +35,7 @@ import { createRoot } from "react-dom/client";
 
 import "./dashboard.css";
 import { SecurityKey } from "./security_key";
+import { CodeBlock } from "../../util/frontend/code_block";
 import { RFB } from "../../util/frontend/rfb";
 
 interface Profile {
@@ -53,6 +54,7 @@ interface Connection {
   enabled: boolean;
   account: string | null;
   expected: string | null;
+  metadata: Record<string, unknown>;
 }
 interface Viewer {
   prefix: string;
@@ -211,8 +213,7 @@ function ProfileControls({ name, profile, connections, desktopOpen, act }: Profi
           </Text>
           {connections.length > 0 && (
             <Text>
-              Attendant will disable <b>{connections.join(", ")}</b> and keep the saved account bindings. Sign in again
-              before enabling these providers.
+              Attendant will disable <b>{connections.join(", ")}</b>. Sign in again before enabling these providers.
             </Text>
           )}
           <Text>{profile.running ? "Chrome will restart with an empty profile." : "Chrome will stay stopped."}</Text>
@@ -228,6 +229,20 @@ function ProfileControls({ name, profile, connections, desktopOpen, act }: Profi
         </Stack>
       </Modal>
     </Group>
+  );
+}
+
+function ProviderDetails({ name, metadata }: { name: string; metadata: Connection["metadata"] }) {
+  const [opened, setOpened] = useState(false);
+  return (
+    <>
+      <Button size="compact-xs" variant="subtle" onClick={() => setOpened(true)}>
+        View metadata
+      </Button>
+      <Modal opened={opened} onClose={() => setOpened(false)} title={`${name} metadata`} size="lg">
+        {opened && <CodeBlock text={JSON.stringify(metadata, null, 2)} language="json" />}
+      </Modal>
+    </>
   );
 }
 
@@ -436,13 +451,14 @@ function App({ initial }: { initial: Dashboard | null }) {
                       <Table.Tr>
                         <Table.Th>Provider</Table.Th>
                         <Table.Th>Status</Table.Th>
-                        <Table.Th>Account</Table.Th>
+                        <Table.Th>Details</Table.Th>
                         <Table.Th>Actions</Table.Th>
                       </Table.Tr>
                     </Table.Thead>
                     <Table.Tbody>
                       {providers.map(([id, c]) => {
                         const path = `/connections/${id}/`;
+                        const hasMetadata = Object.keys(c.metadata).length > 0;
                         return (
                           <Table.Tr key={id}>
                             <Table.Th scope="row">{id}</Table.Th>
@@ -451,11 +467,15 @@ function App({ initial }: { initial: Dashboard | null }) {
                                 {c.state.replaceAll("_", " ")}
                               </Badge>
                             </Table.Td>
-                            <Table.Td className="account">
-                              <Text size="sm">
-                                {c.account ?? "—"}
-                                {c.expected && c.account !== c.expected && ` (expected ${c.expected})`}
-                              </Text>
+                            <Table.Td className="details">
+                              {c.expected && (
+                                <Text size="sm">
+                                  Expected {c.expected}
+                                  {c.state === "account_mismatch" && `, observed ${c.account ?? "no ID"}`}
+                                </Text>
+                              )}
+                              {hasMetadata && <ProviderDetails name={id} metadata={c.metadata} />}
+                              {!hasMetadata && !c.expected && "—"}
                             </Table.Td>
                             <Table.Td>
                               <Group gap={6}>

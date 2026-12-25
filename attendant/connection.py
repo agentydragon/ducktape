@@ -26,16 +26,13 @@ class Connection:
         self.relay = relay
         self.state = "starting"
         self.account: str | None = None
+        self.metadata: dict[str, object] = {}
         self.generation = 0
         self.document: str | None = None
 
     @property
     def enabled(self) -> bool:
         return self.preferences.enabled.get(self.name, self.config.enabled)
-
-    @property
-    def expected(self) -> str | None:
-        return self.config.account_id or self.preferences.accounts.get(self.name)
 
     def is_ready(self) -> float:
         return float(self.enabled and self.state == "ready" and self.relay.connected.is_set())
@@ -46,7 +43,8 @@ class Connection:
             "enabled": self.enabled,
             "state": self.state if self.enabled else "disabled",
             "account": self.account,
-            "expected": self.expected,
+            "expected": self.config.account_id,
+            "metadata": self.metadata,
         }
 
     def configure(self) -> None:
@@ -54,6 +52,7 @@ class Connection:
         self.state = "starting"
         self.document = None
         self.account = None
+        self.metadata = {}
         self.relay.notify(
             "configure",
             name=self.name,
@@ -76,6 +75,7 @@ class Connection:
         document = event.get("document")
         self.document = document if isinstance(document, str) else None
         self.account = None
+        self.metadata = {}
         value = event.get("value")
         if isinstance(value, dict) and value.get("state") == "starting":
             self.state = "starting"
@@ -87,15 +87,14 @@ class Connection:
             observation = Observation.model_validate(value)
         except ValidationError:
             return
+        # Display-only data is independent of readiness and account checks.
+        if isinstance(value, dict) and isinstance(value.get("metadata"), dict):
+            self.metadata = value["metadata"]
         self.account = observation.account_id
-        if observation.state == "ready":
-            if self.expected is not None and self.account != self.expected:
-                self.state = "account_mismatch"
-                return
-            if self.expected is None and self.account:
-                self.preferences.accounts[self.name] = self.account
-                self.preferences.save(self.path)
         self.state = observation.state
+        expected = self.config.account_id
+        if self.state == "ready" and expected is not None and self.account != expected:
+            self.state = "account_mismatch"
 
     async def read(self, path: str) -> dict[str, str]:
         if not self.is_ready() or not self.document:

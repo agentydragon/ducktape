@@ -52,7 +52,7 @@ def _config(directory: Path, port: int) -> str:
     (directory / "unbound.js").write_text("""
 export default async () => ({
   async *observeSession() {
-    yield {state: "ready"};
+    yield {state: "ready", metadata: {game: {level: 7, achievements: ["Orchard"]}}};
     await new Promise(() => {});
   }
 });
@@ -94,6 +94,15 @@ def _sign_in(client: httpx.Client, desktop: Page) -> None:
     Site.logged_in.clear()
     _connect(client, desktop)
     desktop.set_viewport_size({"width": 390, "height": 844})
+    alternate = desktop.get_by_role("table", name="alternate providers")
+    alternate.get_by_role("button", name="View metadata").click()
+    dialog = desktop.get_by_role("dialog", name="unbound metadata")
+    editor = dialog.locator(".cm-content")
+    editor.wait_for()
+    assert editor.get_attribute("contenteditable") == "false"
+    assert json.loads(editor.inner_text()) == {"game": {"level": 7, "achievements": ["Orchard"]}}
+    desktop.keyboard.press("Escape")
+    dialog.wait_for(state="hidden")
     table = desktop.get_by_role("table", name="primary providers")
     table.get_by_role("rowheader", name="example").wait_for()
     assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -133,7 +142,7 @@ def _reset(client: httpx.Client, dashboard: Page) -> None:
     delete = controls.get_by_role("button", name="Delete profile data")
     delete.click()
     dialog = dashboard.get_by_role("dialog", name="Delete profile data for primary?")
-    assert "disable example and keep the saved account bindings" in dialog.inner_text()
+    assert "disable example." in dialog.inner_text()
     dialog.get_by_role("button", name="Cancel").click()
     dialog.wait_for(state="hidden")
     assert client.get("/proxy/example/me", headers=_FETCH).json() == {"id": "alice"}
@@ -145,7 +154,7 @@ def _reset(client: httpx.Client, dashboard: Page) -> None:
     _state(client, "disabled")
     connection = client.get("/connections", headers=_HEADERS).json()["example"]
     assert not connection["enabled"]
-    assert connection["expected"] == "alice"
+    assert connection["expected"] is None
     assert client.post("/connections/example/enable", headers=_HEADERS).is_success
     _state(client, "sign_in_needed")
     assert client.get(_ITEMS, headers=_FETCH).status_code == 409

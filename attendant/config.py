@@ -72,7 +72,6 @@ class Preferences(BaseModel):
     reset_pending: bool = False
     paused: bool = False
     enabled: dict[str, bool] = Field(default_factory=dict)
-    accounts: dict[str, str] = Field(default_factory=dict)
 
     @classmethod
     def load(cls, path: Path) -> Preferences:

@@ -1,4 +1,4 @@
-.providers .account {
+.providers .details {
   overflow-wrap: anywhere;
   max-width: 16rem;
 }
@@ -22,7 +22,7 @@
   .providers tbody :is(th, td) {
     padding: 0;
   }
-  .providers .account,
+  .providers .details,
   .providers td:last-child {
     grid-column: 1 / -1;
     max-width: none;

@@ -18,7 +18,7 @@ async function readSession(client: Client, signal: AbortSignal): Promise<Session
   const profile: unknown = await response.json();
   if (!profile || typeof profile !== "object" || !("id" in profile) || typeof profile.id !== "string" || !profile.id)
     throw new Error("Missing account ID");
-  return { state: "ready", accountId: profile.id };
+  return { state: "ready", accountId: profile.id, metadata: { id: profile.id } };
 }
 
 const install: Install = async ({ signal }) => {
