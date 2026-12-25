@@ -8,7 +8,7 @@ import pytest
 import pytest_bazel
 from syrupy.assertion import SnapshotAssertion
 
-from aiquota.models import ExtraSpend, FetchSuccess, ProviderFetch, ProviderQuota, QuotaWindow
+from dashboard.aiquota.models import ExtraSpend, FetchSuccess, ProviderFetch, ProviderQuota, QuotaWindow
 from devinfra.claude.claude_api.statusline import ContextWindow, Input
 from devinfra.claude.statusline.statusline import (
     QuotaRoute,

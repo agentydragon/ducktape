@@ -6,8 +6,8 @@ py_library(
     deps = [
         ":quota_text_lib",
         ":tmux_lib",
-        "//aiquota/render:view_model_lib",
         "//dashboard:client",
+        "//dashboard/aiquota/render:view_model_lib",
         "//dashboard/cache:quota",
         "//dashboard/dbus:session",
         "@pypi//dbus_fast",
@@ -80,8 +80,8 @@ py_test(
     deps = [
         ":quota",
         "//:conftest",
-        "//aiquota:models",
-        "//aiquota/render:view_model_lib",
+        "//dashboard/aiquota:models",
+        "//dashboard/aiquota/render:view_model_lib",
         "//dashboard/cache:quota",
         "//dashboard/dbus:session",
         "@pypi//pytest",
@@ -113,9 +113,9 @@ py_library(
     name = "quota_text_lib",
     srcs = ["quota_text.py"],
     deps = [
-        "//aiquota:models",
-        "//aiquota/render:format_lib",
-        "//aiquota/render:view_model_lib",
+        "//dashboard/aiquota:models",
+        "//dashboard/aiquota/render:format_lib",
+        "//dashboard/aiquota/render:view_model_lib",
         "@pypi//rich",
     ],
 )
@@ -130,10 +130,10 @@ py_test(
     deps = [
         ":quota_text_lib",
         "//:conftest",
-        "//aiquota:models",
-        "//aiquota/render:format_lib",
-        "//aiquota/render:view_model_lib",
-        "//aiquota/testing:quota_fixtures",
+        "//dashboard/aiquota:models",
+        "//dashboard/aiquota/render:format_lib",
+        "//dashboard/aiquota/render:view_model_lib",
+        "//dashboard/aiquota/testing:quota_fixtures",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//syrupy",
@@ -143,7 +143,7 @@ py_test(
 py_library(
     name = "tmux_lib",
     srcs = ["tmux.py"],
-    deps = ["//aiquota/render:view_model_lib"],
+    deps = ["//dashboard/aiquota/render:view_model_lib"],
 )
 
 py_test(
@@ -152,9 +152,9 @@ py_test(
     deps = [
         ":tmux_lib",
         "//:conftest",
-        "//aiquota:models",
-        "//aiquota/render:view_model_lib",
-        "//aiquota/testing:quota_fixtures",
+        "//dashboard/aiquota:models",
+        "//dashboard/aiquota/render:view_model_lib",
+        "//dashboard/aiquota/testing:quota_fixtures",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],

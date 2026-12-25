@@ -17,8 +17,8 @@ from urllib.parse import urlparse
 from rich.console import Console
 from rich.text import Text
 
-from aiquota.models import ExtraSpend, FetchSuccess, ProviderQuota, QuotaWindow
-from aiquota.render.format import format_window_label
+from dashboard.aiquota.models import ExtraSpend, FetchSuccess, ProviderQuota, QuotaWindow
+from dashboard.aiquota.render.format import format_window_label
 from dashboard.cache.quota import QuotaCache
 from devinfra.claude.claude_api.credentials import read_credentials
 from devinfra.claude.claude_api.statusline import ContextWindow, Input

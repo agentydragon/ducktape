@@ -318,15 +318,27 @@ let
       '';
     };
 
-  # The dashboard and Claude status line consume the same quota models and cache.
-  aiquota = mkWheel {
+  # Shared library for the Dashboard desktop programs and Claude status line.
+  aiquota = python314Packages.buildPythonPackage {
     pname = "aiquota";
-    mainProgram = null;
-    description = "AI subscription quota models and presentation";
-    importsCheck = [
-      "aiquota.models"
-      "aiquota.render.view_model"
+    version = "0.1.0";
+    format = "wheel";
+    src = artifacts.aiquota;
+    pythonImportsCheck = [
+      "dashboard.aiquota.models"
+      "dashboard.aiquota.render.view_model"
     ];
+    # Remove with the old dependencies once sync-pins switches both consumers.
+    postInstall = ''
+      if [ -f "$out/${python314.sitePackages}/aiquota/models.py" ]; then
+        pythonImportsCheck=(aiquota.models aiquota.render.view_model)
+      fi
+    '';
+    meta = {
+      description = "AI subscription quota models and presentation";
+      homepage = "https://github.com/agentydragon/ducktape";
+      license = lib.licenses.agpl3Only;
+    };
     propagatedBuildInputs = [
       ducktape-claude-api
       # Keep dependencies for the pinned wheel until the models-only release lands.

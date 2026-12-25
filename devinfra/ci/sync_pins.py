@@ -178,12 +178,14 @@ def plan_sync(repo: Repository, devel_sha: str, sources: Sources) -> PinUpdate |
         evidence_status = tests.status.value
     print(f"Pin test gate: evidence={evidence_status}, groups_evaluated={groups_evaluated}, groups_held={groups_held}")
 
-    # Older desktop and status line wheels import the cache from aiquota. The new
-    # consumers can run on either library. Only the library must wait for both.
-    # Remove this guard after both consumer pins include dashboard/cache/quota.py.
-    if "aiquota" in candidates and not {"dashboard-desktop", "claude-statusline"} <= candidates.keys():
-        print("aiquota: retaining the library pin until both cache consumers are verified")
-        candidates.pop("aiquota")
+    # The shared wheel moved its modules from aiquota to dashboard.aiquota.
+    # Until all three releases have crossed that boundary, keep both consumers
+    # with the matching library, including the desktop release's extension.
+    quota_pins = {"aiquota", "dashboard-desktop", "dashboard-extension", "claude-statusline"}
+    if quota_pins.intersection(candidates) and not quota_pins <= candidates.keys():
+        print("Retaining quota library and consumer pins until all three releases are verified")
+        for name in quota_pins:
+            candidates.pop(name, None)
 
     # The candidate for either package must work with the candidate or current
     # pin for the other package. Keep both pins if the pair cannot be verified.

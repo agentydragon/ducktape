@@ -3,9 +3,17 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import pytest_bazel
 
-from aiquota.models import AllQuotas, FetchError, FetchSuccess, PaidCredits, ProviderFetch, ProviderQuota, QuotaWindow
-from aiquota.render.view_model import to_view
-from aiquota.testing.quota_fixtures import quota_fixture
+from dashboard.aiquota.models import (
+    AllQuotas,
+    FetchError,
+    FetchSuccess,
+    PaidCredits,
+    ProviderFetch,
+    ProviderQuota,
+    QuotaWindow,
+)
+from dashboard.aiquota.render.view_model import to_view
+from dashboard.aiquota.testing.quota_fixtures import quota_fixture
 from dashboard.cli.tmux import _AI_GLYPH, render_view
 
 if __name__ == "__main__":

@@ -18,8 +18,8 @@ from dbus_fast.constants import PropertyAccess
 from dbus_fast.service import ServiceInterface, dbus_property, method, signal as dbus_signal
 from httpx_sse import aconnect_sse
 
-from aiquota.models import AllQuotas
-from aiquota.render.view_model import AllQuotasView, to_view
+from dashboard.aiquota.models import AllQuotas
+from dashboard.aiquota.render.view_model import AllQuotasView, to_view
 from dashboard.cache import spend as spend_cache
 from dashboard.cache.quota import QuotaCache
 from dashboard.client import API_URL, HISTORY_PATH

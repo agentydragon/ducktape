@@ -40,13 +40,9 @@ python314Packages.buildPythonApplication {
     networkMonitor
     sparklineLibrary
   ];
-  pythonImportsCheck = [
-    "dashboard.cli.spend"
-    "dashboard.cli.main"
-    "dashboard.daemon.main"
-    "dashboard.cli.quota"
-    "util.network_monitor"
-  ];
+  # Exercise the four entry points below. Their module paths depend on the
+  # pinned wheel while the command names stay the same.
+  pythonImportsCheck = [ "util.network_monitor" ];
   doCheck = true;
   installCheckPhase = ''
     for command in dashboard dashboard-daemon aiquota plaid-spend; do

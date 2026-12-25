@@ -14,8 +14,8 @@ import pytest_bazel
 from fastapi import FastAPI
 from pydantic import SecretStr
 
-from aiquota.collector import SnapshotFeed
-from aiquota.models import AllQuotas, QuotaSnapshot
+from dashboard.aiquota.collector import SnapshotFeed
+from dashboard.aiquota.models import AllQuotas, QuotaSnapshot
 from dashboard.health import HealthStatus, SourceHealth
 from dashboard.server.app import create_app, web_login_config
 from dashboard.server.main import frontend_dir

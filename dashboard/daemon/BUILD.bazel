@@ -24,10 +24,10 @@ py_library(
     deps = [
         ":credentials",
         ":oauth",
-        "//aiquota:models",
-        "//aiquota/render:view_model_lib",
         "//dashboard:client",
         "//dashboard:health",
+        "//dashboard/aiquota:models",
+        "//dashboard/aiquota/render:view_model_lib",
         "//dashboard/cache:quota",
         "//dashboard/cache:spend",
         "//dashboard/dbus:session",
@@ -92,7 +92,7 @@ py_test(
     deps = [
         ":main",
         "//:conftest",
-        "//aiquota:models",
+        "//dashboard/aiquota:models",
         "//dashboard/cache:quota",
         "//gnome/testing:view_daemon",
         "@pypi//httpx",

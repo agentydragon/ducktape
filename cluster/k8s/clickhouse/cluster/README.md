@@ -39,8 +39,8 @@ the operator's own `01-clickhouse-0*.xml` set `replace="1"` on `query_log`, `par
 
 The versioned `clickhouse-aiquota-schema-vN` Job (`cluster/cdk8s/clickhouse/schema.py`)
 creates the tenant databases once through the cluster Service with `ON CLUSTER default`.
-Everything inside a database belongs to its app: aiquota applies `aiquota/schema.sql` at
-startup, Langfuse runs its own migrations. ClickHouse startup scripts do not create
+Everything inside a database belongs to its app. Dashboard applies `dashboard/aiquota/schema.sql` at
+startup. Langfuse runs its own migrations. ClickHouse startup scripts do not create
 application tables. A later revision of the Job needs a new immutable name because
 Kubernetes cannot mutate a completed Job template.
 

@@ -66,7 +66,7 @@
       "release": "gterm-theme"
     },
     "aiquota": {
-      "target": "//aiquota:aiquota_wheel",
+      "target": "//dashboard/aiquota:aiquota_wheel",
       "filename": "aiquota-0.1.0-py3-none-any.whl",
       "release": "aiquota"
     },
@@ -169,7 +169,7 @@
       "nixPackage": true
     },
     "aiquota": {
-      "tests": "//aiquota/...",
+      "tests": "//dashboard/aiquota/...",
       "nixPackage": true
     },
     "dashboard-desktop": {

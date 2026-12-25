@@ -4,7 +4,7 @@ from pathlib import Path
 
 from platformdirs import user_cache_dir
 
-from aiquota.models import AllQuotas
+from dashboard.aiquota.models import AllQuotas
 from dashboard.cache.files import write_snapshot
 
 

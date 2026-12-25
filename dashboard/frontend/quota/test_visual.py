@@ -12,7 +12,7 @@ import pytest_bazel
 from playwright.async_api import expect
 from python.runfiles import Runfiles
 
-from aiquota.testing.quota_fixtures import BANKED_RESET_CASES, meter_quota_view
+from dashboard.aiquota.testing.quota_fixtures import BANKED_RESET_CASES, meter_quota_view
 from testing.frontend_visual.capture import VisualHarness, VisualPage
 from testing.frontend_visual.viewports import Viewport
 

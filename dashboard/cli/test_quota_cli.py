@@ -5,8 +5,8 @@ import pytest
 import pytest_bazel
 from typer.testing import CliRunner
 
-from aiquota.models import AllQuotas, FetchSuccess, ProviderFetch, ProviderQuota, QuotaWindow
-from aiquota.render.view_model import AllQuotasView, to_view
+from dashboard.aiquota.models import AllQuotas, FetchSuccess, ProviderFetch, ProviderQuota, QuotaWindow
+from dashboard.aiquota.render.view_model import AllQuotasView, to_view
 from dashboard.cache.quota import QuotaCache
 from dashboard.cli import quota
 from dashboard.dbus.session import StreamState

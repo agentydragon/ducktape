@@ -6,7 +6,7 @@ import pytest
 import pytest_bazel
 import respx
 
-from aiquota.render.view_model import AllQuotasView
+from dashboard.aiquota.render.view_model import AllQuotasView
 from dashboard.client import QUOTAS_PATH, fetch_quotas
 from util.net import listen_tcp
 

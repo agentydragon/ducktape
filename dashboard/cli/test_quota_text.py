@@ -6,8 +6,8 @@ import pytest
 import pytest_bazel
 from syrupy.assertion import SnapshotAssertion
 
-from aiquota.models import AllQuotas, ExtraSpend, FetchSuccess, ProviderFetch, ProviderQuota, QuotaWindow
-from aiquota.render.format import (
+from dashboard.aiquota.models import AllQuotas, ExtraSpend, FetchSuccess, ProviderFetch, ProviderQuota, QuotaWindow
+from dashboard.aiquota.render.format import (
     extra_spend_has_hidden_fraction,
     format_deadline,
     format_extra_spend,
@@ -16,8 +16,8 @@ from aiquota.render.format import (
     format_summary_usd,
     summary_hides_fraction,
 )
-from aiquota.render.view_model import to_view
-from aiquota.testing.quota_fixtures import BANKED_RESET_CASES, fixture_paths, quota_fixture
+from dashboard.aiquota.render.view_model import to_view
+from dashboard.aiquota.testing.quota_fixtures import BANKED_RESET_CASES, fixture_paths, quota_fixture
 from dashboard.cli import quota_text
 
 if __name__ == "__main__":

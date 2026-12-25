@@ -1,0 +1,36 @@
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
+
+py_library(
+    name = "format_lib",
+    srcs = ["format.py"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//dashboard/aiquota:models",
+        "//dashboard/aiquota:pace",
+        "//dashboard/aiquota:peak_windows",
+    ],
+)
+
+py_library(
+    name = "view_model_lib",
+    srcs = ["view_model.py"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":format_lib",
+        "//dashboard/aiquota:models",
+        "//dashboard/aiquota:pace",
+        "//dashboard/aiquota:peak_windows",
+        "@pypi//pydantic",
+    ],
+)
+
+py_test(
+    name = "test_view_model",
+    srcs = ["test_view_model.py"],
+    deps = [
+        ":view_model_lib",
+        "//:conftest",
+        "//dashboard/aiquota:models",
+        "@pypi//pytest_bazel",
+    ],
+)
