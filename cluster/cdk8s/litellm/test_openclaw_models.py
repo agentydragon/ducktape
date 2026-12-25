@@ -34,12 +34,10 @@ def test_public_coder_rejects_unknown_reasoning_capability() -> None:
         )
 
 
-def test_public_coder_memory_model_is_a_served_embedding_route() -> None:
-    model = public_coder_config.config(litellm_url="http://proxy.test")["memory"]["search"]["model"]
-    served = _litellm_models()
-
-    assert model in served
-    assert served[model]["model_info"]["mode"] == "embedding"
+def test_public_coder_memory_search_is_disabled_pending_reindex() -> None:
+    """Switching embedding providers requires an explicit decision about the stored index."""
+    search = public_coder_config.config(litellm_url="http://proxy.test")["memory"]["search"]
+    assert search == {"enabled": False}
 
 
 if __name__ == "__main__":
