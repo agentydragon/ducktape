@@ -68,6 +68,8 @@ class Observation(BaseModel):
 
 
 class Preferences(BaseModel):
+    running: bool = True
+    reset_pending: bool = False
     paused: bool = False
     enabled: dict[str, bool] = Field(default_factory=dict)
     accounts: dict[str, str] = Field(default_factory=dict)

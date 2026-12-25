@@ -111,7 +111,7 @@ def _platforms(chart: Chart, oidc: SecretRef) -> ServiceRef:
         env.append(oidc.key(var).env_var(var))
     token_args: list[str] = []
     tokens: list[k8s.VolumeProjection] = []
-    for role in ("owner", "evaluation", "fetch"):
+    for role in ("owner", "fetch"):
         token = SecretRef(namespace=NAME, name=f"{name}-{role}").key("token")
         mint_bearer_secret(chart, f"{name}-{role}", target=token, immutable=True)
         tokens.append(

@@ -22,10 +22,12 @@ import IconLogin from "@tabler/icons-react/dist/esm/icons/IconLogin.mjs";
 import IconLogout from "@tabler/icons-react/dist/esm/icons/IconLogout.mjs";
 import IconPlayerPause from "@tabler/icons-react/dist/esm/icons/IconPlayerPause.mjs";
 import IconPlayerPlay from "@tabler/icons-react/dist/esm/icons/IconPlayerPlay.mjs";
+import IconPlayerStop from "@tabler/icons-react/dist/esm/icons/IconPlayerStop.mjs";
 import IconPlugConnected from "@tabler/icons-react/dist/esm/icons/IconPlugConnected.mjs";
 import IconPlugOff from "@tabler/icons-react/dist/esm/icons/IconPlugOff.mjs";
 import IconPower from "@tabler/icons-react/dist/esm/icons/IconPower.mjs";
 import IconRefresh from "@tabler/icons-react/dist/esm/icons/IconRefresh.mjs";
+import IconTrash from "@tabler/icons-react/dist/esm/icons/IconTrash.mjs";
 import IconUserCircle from "@tabler/icons-react/dist/esm/icons/IconUserCircle.mjs";
 import IconWindow from "@tabler/icons-react/dist/esm/icons/IconWindow.mjs";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -38,9 +40,9 @@ import { RFB } from "../../util/frontend/rfb";
 interface Profile {
   ready: boolean;
   controllerConnected: boolean;
-  manualLogin: string | null;
-  resumeIn: number | null;
-  attached: boolean;
+  running: boolean;
+  resetting: boolean;
+  resetFailed: boolean;
   busy: boolean;
   paused: boolean;
   viewing: boolean;
@@ -60,14 +62,14 @@ interface Viewer {
 }
 
 interface DesktopProps {
-  manual: boolean;
+  controllerConnected: boolean;
   viewer: Viewer;
   close: () => void;
   providers: [string, Connection][];
   act: (path: string) => Promise<void>;
 }
 
-function Desktop({ viewer, close, providers, act, manual }: DesktopProps) {
+function Desktop({ viewer, close, providers, act, controllerConnected }: DesktopProps) {
   const [selection, setSelection] = useState(viewer.provider ?? "");
   const selected = providers.find(([id]) => id === selection) ?? providers[0];
   const screen = useRef<HTMLDivElement>(null);
@@ -99,50 +101,141 @@ function Desktop({ viewer, close, providers, act, manual }: DesktopProps) {
       {connected && (
         <Group gap="xs" role="group" aria-label="Browser controls">
           <SecurityKey socket={connected} />
-          {!manual && (
+          {selected && (
             <>
-              {selected && (
-                <>
-                  <NativeSelect
-                    aria-label="Provider"
-                    size="xs"
-                    data={providers.map(([id]) => id)}
-                    value={selected[0]}
-                    onChange={(event) => setSelection(event.currentTarget.value)}
-                  />
-                  <Button
-                    leftSection={<IconLogin size={16} aria-hidden="true" />}
-                    size="xs"
-                    onClick={() => void act(`/connections/${selected[0]}/login`)}
-                  >
-                    Open login page
-                  </Button>
-                  <Button
-                    leftSection={<IconFocus2 size={16} aria-hidden="true" />}
-                    size="xs"
-                    variant="default"
-                    disabled={!selected[1].enabled}
-                    onClick={() => void act(`/connections/${selected[0]}/focus`)}
-                  >
-                    Focus tab
-                  </Button>
-                </>
-              )}
+              <NativeSelect
+                aria-label="Provider"
+                size="xs"
+                data={providers.map(([id]) => id)}
+                value={selected[0]}
+                onChange={(event) => setSelection(event.currentTarget.value)}
+              />
               <Button
-                leftSection={<IconWindow size={16} aria-hidden="true" />}
+                leftSection={<IconLogin size={16} aria-hidden="true" />}
+                size="xs"
+                disabled={!controllerConnected}
+                onClick={() => void act(`/connections/${selected[0]}/login`)}
+              >
+                Open login page
+              </Button>
+              <Button
+                leftSection={<IconFocus2 size={16} aria-hidden="true" />}
                 size="xs"
                 variant="default"
-                onClick={() => void act(`/profiles/${viewer.profile}/window`)}
+                disabled={!controllerConnected || !selected[1].enabled}
+                onClick={() => void act(`/connections/${selected[0]}/focus`)}
               >
-                New window
+                Focus tab
               </Button>
             </>
           )}
+          <Button
+            leftSection={<IconWindow size={16} aria-hidden="true" />}
+            size="xs"
+            variant="default"
+            disabled={!controllerConnected}
+            onClick={() => void act(`/profiles/${viewer.profile}/window`)}
+          >
+            New window
+          </Button>
         </Group>
       )}
       <div ref={screen} style={{ width: "100%", height: "min(70vh, 800px)", background: "#151619" }} />
     </Stack>
   );
+}
+
+type ProfileAction = "start" | "stop" | "reset";
+
+interface ProfileControlsProps {
+  name: string;
+  profile: Profile;
+  connections: string[];
+  desktopOpen: boolean;
+  act: (path: string) => Promise<void>;
+}
+
+function ProfileControls({ name, profile, connections, desktopOpen, act }: ProfileControlsProps) {
+  const [confirming, setConfirming] = useState(false);
+  const [pending, setPending] = useState<ProfileAction>();
+  const blocked = !!pending || profile.busy || profile.viewing || desktopOpen || profile.resetting;
+  const toggle = profile.running ? "stop" : "start";
+  async function change(action: ProfileAction) {
+    setConfirming(false);
+    setPending(action);
+    try {
+      await act(`/profiles/${name}/${action}`);
+    } finally {
+      setPending(undefined);
+    }
+  }
+  return (
+    <Group gap="xs" role="group" aria-label={`${name} profile controls`}>
+      <Button
+        size="xs"
+        variant="default"
+        leftSection={
+          profile.running ? (
+            <IconPlayerStop size={16} aria-hidden="true" />
+          ) : (
+            <IconPlayerPlay size={16} aria-hidden="true" />
+          )
+        }
+        loading={pending === toggle}
+        disabled={blocked || profile.resetFailed}
+        onClick={() => void change(toggle)}
+      >
+        {profile.running ? "Stop" : "Start"}
+      </Button>
+      <Button
+        size="xs"
+        variant="subtle"
+        color="red"
+        leftSection={<IconTrash size={16} aria-hidden="true" />}
+        loading={pending === "reset" || profile.resetting}
+        disabled={blocked}
+        onClick={() => setConfirming(true)}
+      >
+        Delete profile data
+      </Button>
+      <Modal
+        opened={confirming}
+        onClose={() => setConfirming(false)}
+        title={`Delete profile data for ${name}?`}
+        centered
+      >
+        <Stack>
+          <Text>
+            This permanently erases all local Chrome data for <b>{name}</b>, including cookies, saved logins and
+            browsing history.
+          </Text>
+          {connections.length > 0 && (
+            <Text>
+              Attendant will disable <b>{connections.join(", ")}</b> and keep the saved account bindings. Sign in again
+              before enabling these providers.
+            </Text>
+          )}
+          <Text>{profile.running ? "Chrome will restart with an empty profile." : "Chrome will stay stopped."}</Text>
+          {blocked && <Text c="orange">Close the desktop and wait for active requests to finish.</Text>}
+          <Group justify="end">
+            <Button variant="default" data-autofocus onClick={() => setConfirming(false)}>
+              Cancel
+            </Button>
+            <Button color="red" disabled={blocked} onClick={() => void change("reset")}>
+              Delete data
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+    </Group>
+  );
+}
+
+function chromeStatus(profile: Profile) {
+  if (profile.resetting) return "Deleting profile data";
+  if (profile.resetFailed) return "Delete failed";
+  if (!profile.running) return profile.ready ? "Stopping Chrome" : "Chrome stopped";
+  return profile.ready ? "Chrome online" : "Starting Chrome";
 }
 
 interface Dashboard {
@@ -159,8 +252,6 @@ function App({ initial }: { initial: Dashboard | null }) {
   const [connections, setConnections] = useState(initial?.connections ?? {});
   const [error, setError] = useState("");
   const [refreshError, setRefreshError] = useState("");
-  const [confirmation, setConfirmation] = useState<{ profile: string; id: string }>();
-  const [opening, setOpening] = useState<string>();
   const [viewer, setViewer] = useState<Viewer>();
   const close = useCallback(() => setViewer(undefined), []);
   const api = useCallback(
@@ -215,19 +306,11 @@ function App({ initial }: { initial: Dashboard | null }) {
         if (path) await api(path, "POST");
         await refresh();
       } catch (e) {
-        setOpening(undefined);
         setError(String(e));
       }
     },
     [api, refresh, viewer?.profile, prefix]
   );
-  useEffect(() => {
-    if (opening && profiles[opening]?.manualLogin && profiles[opening].ready) {
-      setOpening(undefined);
-      void act("", opening);
-    }
-  }, [opening, profiles, act]);
-
   return (
     <Container size="xl" py="lg">
       <Stack>
@@ -283,67 +366,71 @@ function App({ initial }: { initial: Dashboard | null }) {
         {connected &&
           Object.entries(profiles).map(([name, p]) => {
             const providers = Object.entries(connections).filter(([, c]) => c.profile === name);
+            const desktopOpen = viewer?.profile === name;
+            const resetBlocked = p.resetting || p.resetFailed;
+            const online = p.running && p.ready && !resetBlocked;
+            const controlled = online && p.controllerConnected;
             return (
               <Paper key={name} withBorder p="md">
                 <Stack gap="sm">
-                  <Group>
-                    <Title order={2} size="h4">
-                      {name}
-                    </Title>
-                    <Badge color={p.ready ? "teal" : "gray"}>{p.ready ? "Chrome online" : "Starting Chrome"}</Badge>
-                    {p.manualLogin ? (
-                      <Badge color="orange">Manual sign-in · {p.manualLogin}</Badge>
-                    ) : (
-                      <>
-                        <Badge variant="light" color={p.controllerConnected ? "blue" : "gray"}>
-                          {p.controllerConnected ? "Attendant connected" : "Attendant disconnected"}
+                  <Group justify="space-between" gap="xs">
+                    <Group gap="xs">
+                      <Title order={2} size="h4">
+                        {name}
+                      </Title>
+                      <Badge color={online ? "teal" : "gray"}>{chromeStatus(p)}</Badge>
+                      {online && (
+                        <Badge variant="light" color={controlled ? "blue" : "gray"}>
+                          {controlled ? "Attendant connected" : "Attendant disconnected"}
                         </Badge>
-                        <Text size="sm" c={p.attached ? "orange" : "dimmed"}>
-                          {p.attached ? "External debugger attached" : "No external debugger"}
-                        </Text>
-                      </>
-                    )}
-                    {p.busy && <Text size="sm">Request in flight</Text>}
-                    {viewer?.profile !== name && (
+                      )}
+                      {p.busy && <Text size="sm">Request in flight</Text>}
+                      {p.viewing && !desktopOpen && <Text size="sm">Desktop in use</Text>}
+                    </Group>
+                    <ProfileControls
+                      name={name}
+                      profile={p}
+                      connections={providers.map(([id]) => id)}
+                      desktopOpen={desktopOpen}
+                      act={act}
+                    />
+                  </Group>
+                  {p.resetFailed && !p.resetting && (
+                    <Alert color="red">
+                      Profile data could not be fully erased. Choose Delete profile data to retry.
+                    </Alert>
+                  )}
+                  <Group>
+                    {!desktopOpen && (
                       <Button
                         leftSection={<IconDeviceDesktop size={16} aria-hidden="true" />}
                         size="xs"
                         variant="light"
-                        disabled={!p.ready || p.viewing}
+                        disabled={!online || p.viewing}
                         onClick={() => void act("", name)}
                       >
                         Open desktop
                       </Button>
                     )}
-                    {!p.manualLogin && (
-                      <Group gap="xs" wrap="nowrap" role="group" aria-label={`${name} requests`}>
-                        <Text size="sm">{p.paused ? "Requests paused" : "Requests enabled"}</Text>
-                        <Button
-                          leftSection={
-                            p.paused ? (
-                              <IconPlayerPlay size={16} aria-hidden="true" />
-                            ) : (
-                              <IconPlayerPause size={16} aria-hidden="true" />
-                            )
-                          }
-                          size="xs"
-                          variant="default"
-                          onClick={() => void act(`/profiles/${name}/${p.paused ? "resume" : "pause"}`)}
-                        >
-                          {p.paused ? "Resume" : "Pause"} requests
-                        </Button>
-                      </Group>
-                    )}
+                    <Group gap="xs" wrap="nowrap" role="group" aria-label={`${name} requests`}>
+                      <Text size="sm">{p.paused ? "Requests paused" : "Requests enabled"}</Text>
+                      <Button
+                        leftSection={
+                          p.paused ? (
+                            <IconPlayerPlay size={16} aria-hidden="true" />
+                          ) : (
+                            <IconPlayerPause size={16} aria-hidden="true" />
+                          )
+                        }
+                        size="xs"
+                        variant="default"
+                        disabled={resetBlocked}
+                        onClick={() => void act(`/profiles/${name}/${p.paused ? "resume" : "pause"}`)}
+                      >
+                        {p.paused ? "Resume" : "Pause"} requests
+                      </Button>
+                    </Group>
                   </Group>
-                  {p.manualLogin && (
-                    <Text size="sm" role="status">
-                      {p.viewing
-                        ? "Providers and debugging are off for this profile. Chrome restarts automatically after you leave."
-                        : p.resumeIn !== null
-                          ? `Providers resume in ${p.resumeIn}s. Open the desktop to continue signing in.`
-                          : "Restarting Chrome…"}
-                    </Text>
-                  )}
                   <Table className="providers" aria-label={`${name} providers`} verticalSpacing="sm">
                     <Table.Thead>
                       <Table.Tr>
@@ -372,33 +459,22 @@ function App({ initial }: { initial: Dashboard | null }) {
                             </Table.Td>
                             <Table.Td>
                               <Group gap={6}>
-                                {!p.manualLogin && viewer?.profile !== name && (
-                                  <>
-                                    <Button
-                                      leftSection={<IconUserCircle size={16} aria-hidden="true" />}
-                                      size="xs"
-                                      variant="light"
-                                      disabled={!p.controllerConnected || p.viewing}
-                                      onClick={() => void act(path + "login", name, id)}
-                                    >
-                                      Sign in
-                                    </Button>
-                                    <Button
-                                      leftSection={<IconLogin size={16} aria-hidden="true" />}
-                                      size="xs"
-                                      variant="default"
-                                      disabled={!p.ready || p.viewing || p.attached || p.busy || !!opening}
-                                      onClick={() => setConfirmation({ profile: name, id })}
-                                    >
-                                      Manual sign-in
-                                    </Button>
-                                  </>
+                                {!desktopOpen && (
+                                  <Button
+                                    leftSection={<IconUserCircle size={16} aria-hidden="true" />}
+                                    size="xs"
+                                    variant="light"
+                                    disabled={!controlled || p.viewing}
+                                    onClick={() => void act(path + "login", name, id)}
+                                  >
+                                    Sign in
+                                  </Button>
                                 )}
                                 <Button
                                   leftSection={<IconRefresh size={16} aria-hidden="true" />}
                                   size="xs"
                                   variant="default"
-                                  disabled={!c.enabled || !!p.manualLogin}
+                                  disabled={!c.enabled || !controlled}
                                   onClick={() => void act(path + "retry")}
                                 >
                                   Retry
@@ -408,7 +484,7 @@ function App({ initial }: { initial: Dashboard | null }) {
                                   leftSection={<IconPower size={16} aria-hidden="true" />}
                                   size="xs"
                                   variant="subtle"
-                                  disabled={!!p.manualLogin}
+                                  disabled={resetBlocked}
                                   onClick={() => void act(path + (c.enabled ? "disable" : "enable"))}
                                 >
                                   {c.enabled ? "Disable" : "Enable"}
@@ -420,9 +496,9 @@ function App({ initial }: { initial: Dashboard | null }) {
                       })}
                     </Table.Tbody>
                   </Table>
-                  {viewer?.profile === name && (
+                  {desktopOpen && (
                     <Desktop
-                      manual={!!p.manualLogin}
+                      controllerConnected={controlled}
                       key={viewer.ticket}
                       viewer={viewer}
                       close={close}
@@ -436,43 +512,11 @@ function App({ initial }: { initial: Dashboard | null }) {
           })}
         {connected && (
           <Text size="sm" c="dimmed">
-            Windows share a login. Pause requests and wait for active calls to finish before switching accounts.
+            Windows in the same profile share logins. Pause requests and wait for active calls to finish before
+            switching accounts.
           </Text>
         )}
       </Stack>
-      <Modal
-        opened={!!confirmation}
-        onClose={() => setConfirmation(undefined)}
-        title="Restart Chrome for manual sign-in?"
-      >
-        {confirmation && (
-          <Stack>
-            <Text>
-              This closes all windows in <b>{confirmation.profile}</b> and pauses debugging and providers (
-              {Object.entries(connections)
-                .filter(([, c]) => c.profile === confirmation.profile)
-                .map(([id]) => id)
-                .join(", ")}
-              ). You can still use a local security key.
-            </Text>
-            <Text>After you leave the desktop, Chrome restarts automatically and enabled providers resume.</Text>
-            <Group justify="end">
-              <Button variant="default" data-autofocus onClick={() => setConfirmation(undefined)}>
-                Cancel
-              </Button>
-              <Button
-                onClick={() => {
-                  setConfirmation(undefined);
-                  setOpening(confirmation.profile);
-                  void act(`/connections/${confirmation.id}/manual-login`);
-                }}
-              >
-                Restart for sign-in
-              </Button>
-            </Group>
-          </Stack>
-        )}
-      </Modal>
     </Container>
   );
 }

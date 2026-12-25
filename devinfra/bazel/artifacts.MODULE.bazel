@@ -121,6 +121,15 @@ http_archive(
     urls = ["https://snapshot.debian.org/archive/debian/20260301T000000Z/pool/main/c/ca-certificates/ca-certificates_20250419_all.deb"],
 )
 
+# Package the mounted ES modules for Chrome at Attendant startup. Same binary as pnpm-lock.yaml.
+http_archive(
+    name = "attendant_esbuild",
+    build_file_content = 'exports_files(["bin/esbuild"])',
+    integrity = "sha512-4xTZr1FUmSoQW4XIWmit3tzQrUTZM+N3P0XV8xROKYF50XfI7xeO90+1bZvNwxIufQ9hDQVRJH5YhgPVF8A/HQ==",
+    strip_prefix = "package",
+    urls = ["https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.28.2.tgz"],
+)
+
 # Google Chrome Stable for Attendant's private runtime image.
 http_archive(
     name = "attendant_chrome_stable_amd64",

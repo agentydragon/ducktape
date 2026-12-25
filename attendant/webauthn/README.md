@@ -8,7 +8,8 @@ for the exact Attendant HTTPS origin. In `chrome://policy`, look for
 script on that origin** to request authentication on behalf of other sites.
 Keep the viewer isolated from untrusted content.
 
-Open the profile's desktop. Select **Enable local key** before starting the
+Choose **Sign in** beside the provider and follow the **Continue to** link
+in the remote Chrome window. Select **Enable local key** before starting the
 security key step. Once the button reads **Disable local key**, repeat any
 prompt already open in the remote browser. Check both the origin and relying
 party in the local prompt. Choose **Use local key** and follow the local
@@ -21,14 +22,19 @@ the owner session stops forwarding. A later viewer must enable it again.
 
 ## How it works
 
-At startup Attendant packs the bundled extension with a temporary signing key.
+The [browser controller](../PLAN.md#one-installation-per-managed-document)
+and security key forwarding share one Chrome extension. At service startup
+Attendant bundles the mounted providers with esbuild and packs the extension
+with a temporary signing key.
 The image links Chrome's install policy and native host manifest to two files
 in the container's writable temporary directory. Both specify the freshly
 generated extension ID. Chrome installs the CRX from the local filesystem.
-The extension never runs on the workstation.
+The workstation needs only the viewer policy.
 
 Chrome launches the [native messaging host](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)
 for the extension. It connects to a private Unix socket unique to that browser.
+This port also carries tab commands, session observations and proxy reads.
+Those continue when the viewer disconnects.
 The [WebAuthn proxy](https://developer.chrome.com/docs/extensions/reference/api/webAuthenticationProxy)
 attaches only on the viewer's request. Text frames on the existing authenticated
 desktop WebSocket carry requests, cancellations and replies. Binary frames
@@ -42,9 +48,11 @@ receives the resulting signed assertion. No USB device is exposed to the pod.
 Run `bbr test //attendant/webauthn:test_forwarding`. The test runs the real
 Attendant desktop, extension and profile in the image. A second container
 runs a viewer with a machine policy and a virtual USB authenticator. The
-synthetic relying party checks both ordinary and manual sign-in. It verifies the signature, challenge, credential ID,
-origin, RP ID hash and user presence. Physical hardware and third-party
-login pages still need a manual trial.
+test follows the local sign-in link, declines and cancels challenges, then
+verifies the signature, challenge, credential ID, origin, RP ID hash and user
+presence on a successful assertion. It also checks rejection of registration
+and an untrusted viewer origin, and closes the viewer during a pending request.
+Physical hardware and third-party login pages still need a separate trial.
 
 [Chrome 159](https://chromium.googlesource.com/chromium/src/+/refs/tags/159.0.8154.112/chrome/browser/webauthn/chrome_web_authentication_delegate_base.cc)
 reported the viewer policy as valid but rejected the request on an

@@ -13,9 +13,12 @@ py_library(
     srcs = ["extension.py"],
     data = [
         "bridge.js",
+        "controller.js",
         "manifest.json",
+        "page.js",
     ],
     deps = [
+        "//attendant:config",
         "@pypi//cryptography",
         "@rules_python//python/runfiles",
     ],
@@ -29,7 +32,10 @@ py_library(
 
 pkg_tar(
     name = "native_layer",
-    files = {"native.sh": "usr/local/bin/attendant-native"},
+    files = {
+        "native.sh": "usr/local/bin/attendant-native",
+        "@attendant_esbuild//:bin/esbuild": "usr/local/bin/esbuild",
+    },
     mode = "0755",
     symlinks = {
         "etc/opt/chrome/native-messaging-hosts/works.allegedly.attendant.json": "/tmp/attendant-extension/host.json",
