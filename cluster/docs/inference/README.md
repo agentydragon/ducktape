@@ -75,7 +75,9 @@ both [stock](runs/2026-12-25_wyrm2_models/README.md#qwen-placement-and-turnover)
 and [abliterated Qwen4](runs/2026-12-25_wyrm2_models/round4/README.md#four-million-token-histories-on-abliterated-qwen4)
 sustained four cached million-token histories with a 20/20 layer split.
 Replacing one history can force another to reload. See the [updated model
-and runtime survey](runs/2026-12-25_wyrm2_models/round4/survey.md).
+and runtime survey](runs/2026-12-25_wyrm2_models/round4/survey.md),
+[time to first output after appending 2K–16K](runs/2026-12-25_wyrm2_models/round5/README.md)
+and [published agent token counts](runs/2026-12-25_wyrm2_models/round5/survey.md).
 The [earlier pool setup](runs/2026-12-15_basalt_pool/README.md) had higher burst
 throughput but [lost throughput after long sessions](runs/2026-12-15_basalt_long_agents/README.md).
 See the [engine comparison](runs/2026-12-15_qwen4_engines/README.md) for the QEngine streaming issue.

@@ -1,9 +1,37 @@
 # Incremental agent turns on Wyrm2
 
 Follow-up to the [capacity checks](../round4/README.md). All times UTC.
-Keep normal serving on the same three routes after the window.
+Keep **Basalt with the three current routes**. Use Muse for everyday
+coding, abliterated Qwen4 for frequent large reads and Nano when you
+want a second coding model with faster ingestion than Muse. Keep Nano
+on both GPUs with its default draft window. The
+[published agent runs and time estimates](survey.md) explain why
+short decode speed alone can mislead.
 
-## Plan
+| Setup                                                          | Single / four tok/s | 1M read | Add 2K |  Add 8K | Add 16K |
+| -------------------------------------------------------------- | ------------------: | ------: | -----: | ------: | ------: |
+| [Muse, Basalt](#muse-on-one-5090)                              |           317 / 632 |   661 s | 2.80 s | 11.02 s | 22.25 s |
+| [Muse, experimental vLLM](#persistent-caches-for-muse-on-vllm) |           250 / 706 |   340 s | 1.66 s |  5.36 s | 10.66 s |
+| [Nano, Basalt](#nano-on-the-deployed-settings)                 |           398 / 688 |   142 s | 1.65 s |  2.27 s |  4.61 s |
+| [Qwen4 abliterated, Basalt](#abliterated-qwen4)                |         458 / 1,009 |    24 s | 0.28 s |  0.78 s |  1.48 s |
+
+Rates are medians of three short high-effort coding samples. Times are
+single observations to the first nonempty delta on one conversation,
+including any reasoning. Muse used low effort for the long reads. Each
+addition follows the previous column, with the assistant reply retained.
+All four configurations passed the dependent tool chain and all 12 label
+checks. The server was already loaded. See the [method](#reproduce) and
+[OpenCode workaround](#large-pastes-in-opencode).
+
+For a dedicated Muse worker ingesting large histories, vLLM with a
+persistent cache merits a separate deployment trial. The 1M cold read
+saved 322 s and both 512K histories stayed warm. For routine model
+switching, Basalt started in 28 s versus 79 s for a warm vLLM restart
+and generated faster for a single caller. The experiment tested an
+isolated patched vLLM server. It did not validate the cluster router or
+a production upgrade path with that backend.
+
+## Window plan
 
 - Measure appending about 2K, 8K and 16K words of synthetic tool-like
   data in successive turns at roughly 128K, 512K and 1M. Preserve each
@@ -38,8 +66,8 @@ appends to the entire conversation on its left.
 All 12 labels matched, including the last at 1,027,265 input tokens.
 Each follow-up reused all but one token of the previous prompt and
 completion. The two dependent tool calls and final label also passed.
-A single observation per cell can show the cost of repeating a cold
-read. Small differences between history sizes may be noise.
+Each cell is a single observation. Small differences between history
+sizes may be noise.
 
 ## Reproduce
 
@@ -106,8 +134,7 @@ respectively. With GPU 1 alone, host RAM held 34.8 GiB of weights.
 The single GPU spent much longer generating despite the faster read.
 Its three single rates spanned 84–145 tok/s. All three placements
 returned the correct labels. The 2 GiB run overlapped image preparation
-and SSD staging during early measurements. Check the longer history before
-attributing all of the first difference to placement.
+and SSD staging during early measurements. The [1M repeat](#final-placement-and-checkpoint-checks) showed a smaller relative gap.
 
 ## Abliterated Qwen4
 
@@ -115,8 +142,7 @@ The [deployed split](qabl/launch.txt) returned all 12 labels and passed
 the [dependent tool chain](qabl/append.jsonl). It used 458 tok/s single
 and 1,009 combined in the short test. For a 1M-token starting history
 the entire sequence completed in 26.3 s. The final prompt reached
-1,026,873 tokens. The labels in the table use the same conventions as
-the Nano results above.
+1,026,873 tokens. Times use the same conventions as the Nano results above.
 
 | Initial tokens |  Initial read |      Add 2K |      Add 8K |     Add 16K |
 | -------------: | ------------: | ----------: | ----------: | ----------: |
@@ -187,8 +213,7 @@ elapsed time through the final event in parentheses.
 At 1M the four sequential requests took 704.31 s on Basalt and
 360.71 s on vLLM. Basalt preserved all but the last token on each
 follow-up. The smallest vLLM cache hit on those three follow-ups was
-1,000,064 tokens. Partial cache blocks explain the tens of extra tokens
-to read. Both servers kept working beyond one million input tokens.
+1,000,064 tokens. The reported hits are multiples of 64 tokens. Both servers kept working beyond one million input tokens.
 For the final 16K addition the models generated 290 and 219 tokens
 respectively, so part of the full-response difference comes from length.
 The initial 1M read on vLLM reused 128 tokens.
@@ -202,3 +227,96 @@ replay were correct. The bursts measure throughput only. The reported
 cache capacity falls short of two full 1M windows. Use
 `--effort low --timeout 1050 --trial 571 --sessions 2 --session-words 492000 --concurrent 2`
 to repeat this check.
+
+### Same concurrency on Basalt
+
+[One Basalt worker](bpair/pair.jsonl) also retained both 512K prefixes.
+The first deltas arrived at 181 and 363 s cold and 638–785 ms warm. The two
+bursts measured 183 and 155 tok/s combined. The oldest replay took 448 ms
+to start responding. Both loads and that replay returned the right label.
+For this workload vLLM improved first output on both cold and warm requests.
+The burst rates overlap. Neither worker served the simultaneous cold reads
+as quickly as it served a single one.
+
+## Final placement and checkpoint checks
+
+- On [Nano with 8 GiB reserved](n8long/append.jsonl) a 1,000,047-token
+  read took 136.03 s to first output, then 1.65 / 2.21 / 4.51 s on
+  follow-ups. All four labels passed. The default's 142.11 s read was
+  only 6 s slower. Its 398 versus 337 tok/s saves that much time over
+  roughly 13K generated tokens at short-prompt rates. Keep the 2 GiB
+  reserve for general use.
+- [Huihui](huihui/launch.txt) started in 39 s on the same split as
+  deployed Qwen4. It passed a [tool round trip](huihui/tools.jsonl)
+  and [four label checks](huihui/append.jsonl) ending at 1,026,884
+  input tokens. First output took 21.97 s on 1,000,060 tokens and
+  0.27 / 0.72 / 1.35 s for additions. At 483 / 1,141 tok/s it beat
+  the current edit's 458 / 1,009 medians this round. The deployed
+  model [previously reached 540 / 1,138](../README.md), so a durable
+  speed advantage is uncertain. [The paired benchmark](survey.md#what-to-test)
+  is against stock. Keep Huihui as a candidate for an operator trial.
+
+## Storage and restoration
+
+The guarded window ran 18:38:19–19:40:51 UTC. The recovery timer was
+set for 22:08 UTC and disarmed after rollout. Basalt returned to one
+ready replica with its original spec and the Flux annotation removed.
+Flux reported the serving, LiteLLM, key and staging resources ready.
+Both central sampler replicas were ready. The settings and the LiteLLM
+model list under the Wyrm2 key contained the same three Basalt routes.
+
+During the window we staged the Meta NVFP4 target and drafter from
+Tankshare to `/games` and verified 24 files. All trial weights were
+served from NVMe. After shutdown the following directories were left
+on Tankshare only, under `/mnt/tankshare/llm-models/` with adjacent
+SHA-256 manifests. Each new pack was checked against Hugging Face and
+the archived copy before its trial SSD file was removed.
+
+- `wyrm-dec25-muse-nvfp4` (19.30 GB, existing archive)
+- `wyrm-dec25-heretic` (19.31 GB, Muse)
+- `wyrm-dec25-huihui` (34.37 GB, Qwen4)
+
+The new archives were copied from the separate `/games` device while the Basalt
+Muse worker was reading from its own loaded pack on the root device.
+The two 512K Basalt concurrency loads ran after the copies finished.
+The `/games` filesystem returned to 116 GiB free. Normal serving weights
+stayed in place. No further SSD eviction is needed for these routes.
+
+## Large pastes in OpenCode
+
+Keep automatic compaction on for ordinary sessions. For a known-size
+one-shot input that [summarizes before its first turn](../round4/README.md#opencode-on-the-restored-router),
+the following invocation preserves the full prompt. Check the token
+budget first, including history, tools and room for generation. Use it
+only for the bounded exchange. Skipping compaction can turn an overrun
+into a rejected request.
+
+```sh
+OPENCODE_CONFIG_CONTENT='{"compaction":{"auto":false}}' \
+  opencode run --standalone --archived --format json \
+  --model 'atlas-inference/basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m#high' < synthetic-log.txt
+```
+
+Use the same override for a near-limit follow-up with `--session`.
+The override affects this process. No global config or home profile
+changed. The command assumes the new Atlas provider is active. Check
+`opencode models --standalone` first. The test used isolated XDG
+directories with the evaluated Atlas provider restricted to the three
+Basalt routes, all permissions denied and tool use disabled. The
+example above only shows the compaction override. The model saw
+synthetic data through LiteLLM.
+
+OpenCode 2.5.0 sent 990,546 input tokens in one step and returned all
+three labels in order. The follow-up returned the middle label with
+990,616 cached tokens and 27 new input tokens. Neither invoked a
+tool. See [event summaries](opencode.jsonl). The
+[2.6.7 estimator](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/util/token.ts)
+still divides character count by four and the
+[compaction code](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/session/compaction.ts)
+still reserves 15% by default. Only 2.5.0 was run.
+
+The final [Muse tool exchange](restored.jsonl) through LiteLLM passed
+and left Muse loaded. The live [Agentplane suite](../../../../../../agentplane/system_tests/README.md#running-live)
+needs a caller-supplied operator token. No such token or connected
+Agentplane Action was available. The deployed sampler and route checks
+do not establish end-to-end Agentplane thread behavior.

@@ -24,7 +24,10 @@ reasoning. All three packs passed a synthetic tool exchange in isolation.
 
 The compaction thresholds apply to Agentplane. OpenCode has its own
 compaction policy. A [large OpenCode paste](../../docs/inference/runs/2026-12-25_wyrm2_models/round4/README.md#opencode-on-the-restored-router)
-can trigger an early summary. The 1M window is per request. Keep a model loaded
+can trigger an early summary. The [per-command workaround](../../docs/inference/runs/2026-12-25_wyrm2_models/round5/README.md#large-pastes-in-opencode)
+passed at 990K. Use it only for bounded requests. See the [cost of
+appending 2K–16K to an existing 1M history](../../docs/inference/runs/2026-12-25_wyrm2_models/round5/README.md).
+The 1M window is per request. Keep a model loaded
 between turns to reuse the prompt cache. At [one million tokens](https://github.com/agentydragon/ducktape/blob/c6e9c4c34c9/cluster/docs/inference/runs/2026-12-25_wyrm2_models/README.md#one-million-tokens-on-muse-and-nano),
 Muse took 666 s to first output and 621 ms on a cached follow-up.
 Nano took 138 s and 90 ms. For faster cold reads, try [abliterated Qwen4](https://github.com/agentydragon/ducktape/blob/c6e9c4c34c9/cluster/docs/inference/runs/2026-12-25_wyrm2_models/README.md#smaller-abliterated-option)
