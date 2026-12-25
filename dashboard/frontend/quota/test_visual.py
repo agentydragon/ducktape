@@ -73,7 +73,7 @@ async def test_dashboard(
             await view.capture(target=card)
         else:
             await expect(card.first).to_be_attached()
-            await expect(view.page.get_by_role("status")).to_have_text("Live updates connected")
+            await expect(view.page.get_by_role("status")).to_have_text("Quota transport connected · health pending")
             await view.capture(target=view.page.locator("#app"))
 
 
@@ -336,10 +336,10 @@ async def test_live_subscription(visual: VisualHarness) -> None:
             _FIXTURES["hot"],
         )
         await expect(page.locator(".aiquota-card").first).to_be_visible()
-        await expect(page.get_by_role("status")).to_have_text("Live updates connected")
+        await expect(page.get_by_role("status")).to_have_text("Quota transport connected · health pending")
         await page.evaluate("window.dispatchEvent(new Event('quota-fixture-error'))")
         await expect(page.get_by_text("Live updates are interrupted; the browser is retrying.")).to_be_visible()
-        await expect(page.get_by_role("status")).to_have_text("Live updates unavailable")
+        await expect(page.get_by_role("status")).to_have_text("Reconnecting to quota updates")
         await expect(page.locator(".aiquota-card").first).to_be_visible()
         await view.capture("live-reconnecting", target=page.locator("#app"))
         await page.evaluate(
