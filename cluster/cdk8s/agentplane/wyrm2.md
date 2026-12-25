@@ -23,6 +23,9 @@ The last column shows short-prompt decode and aggregate throughput over
 four requests. The Muse figures used a single worker. The
 [Basalt pool](../inference/README.md#basalt) now uses one worker per GPU
 and prefers the same worker on a Session's later turns.
+[Four live Agentplane Sessions](../../docs/inference/runs/2026-12-25_wyrm2_models/README.md#live-agentplane-sessions-on-muse)
+used both GPUs. Follow-ups reused cached prompts, but one Session moved
+to the other GPU when its worker was full and had to reread 120K tokens.
 The Qwen4 figures come from a single run. Output includes
 reasoning. All three packs passed a synthetic tool exchange in isolation.
 
