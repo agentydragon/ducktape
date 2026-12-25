@@ -1,8 +1,8 @@
 # Rugged follow-ups
 
-The [December plan](runs/2026_12_23_coding/PLAN.md) records the original
-candidates and controls. Use the [current profiles](runtimes/llama_cpp.md)
-when repeating a check.
+Use the [current profiles](runtimes/llama_cpp.md) when repeating a check.
+The [December run log](runs/2026_12_23_coding/README.md) keeps the measured
+results and controls.
 
 - Confirm local tool calls and a warm follow-up through the activated router on AC, particularly for the packed Neutrino worker. Check actual occupancy and truncation before increasing prompt depth.
 - Compare Qwen4 with and without three-token MTP under the same bounded reasoning budget. [Faster cached decoding](runs/2026_12_23_coding/README.md#0838--qwen4-with-a-higher-pressure-cutoff) still produced no visible code in 2,048 tokens.
