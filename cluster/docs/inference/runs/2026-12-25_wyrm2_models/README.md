@@ -1,5 +1,7 @@
 # Wyrm2 model trials, 2026-12-25
 
+See [the fourth window](round4/README.md) for follow-up capacity and client checks.
+
 We paused Basalt at 11:58 and restored it at 13:38
 on 0.11.0 with the original flags. After the serving change rolled out, we
 paused it again at 14:28 and restored the four-model router at 16:01:52.
