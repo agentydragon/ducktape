@@ -23,6 +23,9 @@ grant access only to the route it checks.
 
 In a future approved Wyrm2 window, compare vLLM tensor parallelism
 (TP=2, if supported with DFlash2) with one vLLM replica per GPU.
+Basalt's [22/30 layer split](runs/2026-12-25_wyrm2_models/round6/README.md)
+used both cards but took twice as long as replicas to serve four cold
+112K reads. Single-stream decode also fell from 317 to 234 tok/s.
 Use the [single-worker measurements](runs/2026-12-25_wyrm2_models/round5/README.md#muse-on-one-5090)
 and [paired Basalt workers](runs/2026-12-25_wyrm2_models/README.md#muse-with-one-worker-per-gpu)
 as baselines. Optimize for the whole machine. An idle second GPU has no

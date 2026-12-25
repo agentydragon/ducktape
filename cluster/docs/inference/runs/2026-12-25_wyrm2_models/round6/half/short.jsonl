@@ -1,0 +1,8 @@
+{"case": "decode2.0", "port": null, "start": 1798228572.151, "prompt": 187, "cached": 0, "out": 512, "finish": "length", "seconds": 1.951, "ttft": 0.132, "tps": 281.0}
+{"case": "decode2.1", "port": null, "start": 1798228572.152, "prompt": 187, "cached": 0, "out": 512, "finish": "length", "seconds": 2.202, "ttft": 0.069, "tps": 239.6}
+{"case": "burst2", "seconds": 2.203, "aggregate": 464.8}
+{"case": "decode4.0", "port": null, "start": 1798228574.354, "prompt": 187, "cached": 0, "out": 512, "finish": "length", "seconds": 2.795, "ttft": 0.063, "tps": 187.1}
+{"case": "decode4.1", "port": null, "start": 1798228574.355, "prompt": 187, "cached": 0, "out": 512, "finish": "length", "seconds": 2.897, "ttft": 0.171, "tps": 187.5}
+{"case": "decode4.2", "port": null, "start": 1798228574.355, "prompt": 187, "cached": 0, "out": 512, "finish": "length", "seconds": 2.86, "ttft": 0.171, "tps": 190.1}
+{"case": "decode4.3", "port": null, "start": 1798228574.355, "prompt": 187, "cached": 0, "out": 512, "finish": "length", "seconds": 2.841, "ttft": 0.171, "tps": 191.3}
+{"case": "burst4", "seconds": 2.898, "aggregate": 706.7}

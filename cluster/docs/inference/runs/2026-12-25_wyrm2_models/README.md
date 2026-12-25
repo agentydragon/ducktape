@@ -1,5 +1,7 @@
 # Wyrm2 model trials, 2026-12-25
 
+See [the sixth window](round6/README.md) for Muse with explicit 50/50 GPU shares.
+
 See [the fifth window](round5/README.md) for incremental agent turns and runtime tuning.
 
 See [the fourth window](round4/README.md) for follow-up capacity and client checks.
@@ -179,7 +181,9 @@ host limit and two slots. We assigned each conversation to one port for
 the whole run. Both setups used INT8 KV, low effort, a 1,792 MiB VRAM
 reserve and a 1,048,576-token server ceiling. The alias at the time used
 one card and a 131,072-token ceiling. The [current route](#three-model-router)
-uses one card at 1M. See also the [two-worker 1M test](round4/README.md#two-1m-muse-histories-on-separate-workers).
+uses one card at 1M. For a 22/30 layer split with substantial weights
+on each card, see the [equal-share comparison](round6/README.md).
+See also the [two-worker 1M test](round4/README.md#two-1m-muse-histories-on-separate-workers).
 
 | Layout                                  | Histories | Cold first delta | Warm first delta | Warm total tok/s |
 | --------------------------------------- | --------- | ---------------: | ---------------: | ---------------: |
