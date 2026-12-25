@@ -10,7 +10,7 @@ export function useSpendData({
   transactionPeriodId,
   stream,
 }: {
-  activeTab: SpendTab;
+  activeTab: SpendTab | null;
   selectedEstimatePeriodId: EstimatePeriodId | null;
   transactionPeriodId: TransactionPeriodId;
   stream: EventStreamState<SpendView>;

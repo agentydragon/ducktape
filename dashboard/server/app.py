@@ -175,11 +175,16 @@ def create_app(
         )
 
     @app.get("/")
+    @app.get("/aiquota")
     @app.get("/quotas")
     @app.get("/spending")
+    @app.get("/spending/transactions")
+    @app.get("/spending/configuration")
+    @app.get("/spending/sustainability")
+    @app.get("/spending/net-worth")
     async def frontend(request: Request) -> Response:
         if current_session(request, login) is None:
-            if request.url.path in ("/quotas", "/spending"):
+            if request.url.path != "/":
                 return HTMLResponse(_SIGN_IN, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
             return RedirectResponse(url="/auth/login", status_code=status.HTTP_303_SEE_OTHER)
         return FileResponse(frontend_dir / "index.html", headers={"Cache-Control": "no-store"})

@@ -48,7 +48,7 @@ time-derived peak-burn status changes between provider polls.
 
 ## Browser dashboard and OAuth API
 
-The [quota dashboard](https://dashboard.allegedly.works/quotas) renders the same state as
+The [AI quota dashboard](https://dashboard.allegedly.works/aiquota) renders the same state as
 CLI and GNOME. Browser and GNOME meters pair usage fill with a tick for elapsed window
 time. CLI rows show usage and the same reset countdown and forecast, plus banked resets,
 extra spend, and peak-burn hours. The browser types come from the quota route models

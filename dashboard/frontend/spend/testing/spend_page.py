@@ -136,8 +136,13 @@ def dashboard_url(runfiles: Runfiles) -> Iterator[str]:
     app = FastAPI()
 
     @app.get("/")
+    @app.get("/aiquota")
     @app.get("/spending")
     @app.get("/quotas")
+    @app.get("/spending/transactions")
+    @app.get("/spending/configuration")
+    @app.get("/spending/sustainability")
+    @app.get("/spending/net-worth")
     def index() -> FileResponse:
         return FileResponse(ui_dir / "index.html")
 

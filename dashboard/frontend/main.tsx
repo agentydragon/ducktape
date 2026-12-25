@@ -12,8 +12,9 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { BrowserRouter, Link, useLocation, useNavigate } from "react-router";
 
 import { App as QuotaPage } from "./quota/app";
 import { QuotaSummary } from "./quota/summary";
@@ -28,56 +29,23 @@ import {
   useEventStream,
   type EventStreamState,
 } from "./event_stream";
+import { dashboardRouteForPath, dashboardRoutes, spendTabs, type SpendTab } from "./routes";
 import "@mantine/core/styles.css";
 import "./quota/board.css";
 import "./quota/page.css";
 import "./spend/styles.css";
 import "./main.css";
 
-const sections = [
-  { href: "/", label: "Overview" },
-  { href: "/quotas", label: "Quotas" },
-  { href: "/spending", label: "Spending" },
-];
-
-type RoutePath = "/" | "/quotas" | "/spending";
-
-function routePath(pathname: string): RoutePath {
-  if (pathname === "/quotas" || pathname === "/spending") return pathname;
-  return "/";
-}
-
-function internalNavigation(path: RoutePath, onNavigate: (path: RoutePath) => void) {
-  return (event: MouseEvent<HTMLAnchorElement>) => {
-    if (
-      event.defaultPrevented ||
-      event.button !== 0 ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey
-    ) {
-      return;
-    }
-    event.preventDefault();
-    onNavigate(path);
-  };
-}
-
 function SummaryCard<T>({
-  title,
-  path,
+  route,
   stream,
-  onNavigate,
   children,
 }: {
-  title: "Quotas" | "Spending";
-  path: RoutePath;
+  route: typeof dashboardRoutes.aiquota | typeof dashboardRoutes.spending;
   stream: EventStreamState<T>;
-  onNavigate: (path: RoutePath) => void;
   children: ReactNode;
 }) {
-  const labelId = title.toLowerCase() + "-summary";
+  const labelId = route.kind + "-summary";
   const observed = stream.health?.observed_at;
   return (
     <Card
@@ -90,10 +58,10 @@ function SummaryCard<T>({
     >
       <Group justify="space-between" gap="xs">
         <Title id={labelId} order={2} size="h3">
-          {title}
+          {route.label}
         </Title>
         <Badge color={streamIsHealthyCurrent(stream) ? "teal" : "gray"} variant="light" aria-live="polite">
-          {streamStatusLabel(stream, title === "Quotas" ? "Quota" : "Spend")}
+          {streamStatusLabel(stream, route.streamLabel)}
         </Badge>
       </Group>
       <Stack gap="sm" className="dashboard-summary-rows">
@@ -111,13 +79,13 @@ function SummaryCard<T>({
           children
         ) : (
           <Text c="dimmed" size="sm">
-            No {title.toLowerCase()} data received yet.
+            No {route.summaryName} data received yet.
           </Text>
         )}
       </Stack>
       <Group justify="space-between" gap="xs" mt="auto">
-        <Anchor href={path} onClick={internalNavigation(path, onNavigate)}>
-          Open {title.toLowerCase()}
+        <Anchor component={Link} to={route.path}>
+          Open {route.summaryName}
         </Anchor>
         {observed && (
           <Text size="xs" c="dimmed">
@@ -130,7 +98,10 @@ function SummaryCard<T>({
 }
 
 function Dashboard() {
-  const [currentPath, setCurrentPath] = useState<RoutePath>(() => routePath(window.location.pathname));
+  const location = useLocation();
+  const navigate = useNavigate();
+  const currentRoute = dashboardRouteForPath(location.pathname) ?? dashboardRoutes.overview;
+  const currentSpendTab: SpendTab | null = currentRoute.kind === "spending" ? currentRoute.tab : null;
   const [estimatePeriodId, setEstimatePeriodId] = useState<"rolling_7d" | "rolling_30d" | null>(null);
   const quotaStream = useEventStream<AllQuotasView>("/api/quota/v1/events");
   const spendStream = useEventStream<SpendView>(
@@ -138,29 +109,18 @@ function Dashboard() {
   );
 
   useEffect(() => {
-    const updatePath = () => setCurrentPath(routePath(window.location.pathname));
-    window.addEventListener("popstate", updatePath);
-    return () => window.removeEventListener("popstate", updatePath);
-  }, []);
-
-  useEffect(() => {
     void probeDashboardSession();
   }, []);
 
-  const navigate = useCallback((path: RoutePath) => {
-    const hash =
-      path === "/spending"
-        ? window.location.pathname === "/spending" && window.location.hash
-          ? window.location.hash
-          : "#/spending"
-        : "";
-    const next = `${path}${hash}`;
-    if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== next) {
-      window.history.pushState(null, "", next);
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    }
-    setCurrentPath(path);
-  }, []);
+  const navigateToSpendTab = useCallback(
+    (tab: SpendTab) => {
+      const route = spendTabs.find((candidate) => candidate.value === tab);
+      if (route) navigate(route.path);
+    },
+    [navigate]
+  );
+
+  const currentSection = currentRoute.kind === "spending" ? dashboardRoutes.spending.path : currentRoute.path;
 
   return (
     <MantineProvider defaultColorScheme="auto">
@@ -168,27 +128,27 @@ function Dashboard() {
         <Container size="lg" py="sm" px={{ base: "xs", sm: "md" }}>
           <Group justify="space-between" gap="md" wrap="wrap">
             <Group gap="md" align="center">
-              <Anchor className="dashboard-brand" href="/" onClick={internalNavigation("/", navigate)}>
+              <Anchor className="dashboard-brand" component={Link} to={dashboardRoutes.overview.path}>
                 Dashboard
               </Anchor>
               <Group component="nav" aria-label="Dashboard" gap={4} wrap="nowrap">
-                {sections.map(({ href, label }) => {
-                  const path = href as RoutePath;
-                  return (
-                    <Button
-                      key={href}
-                      component="a"
-                      href={href}
-                      onClick={internalNavigation(path, navigate)}
-                      aria-current={href === currentPath ? "page" : undefined}
-                      variant={href === currentPath ? "light" : "subtle"}
-                      size="compact-sm"
-                      px={{ base: 8, sm: 12 }}
-                    >
-                      {label}
-                    </Button>
-                  );
-                })}
+                {[dashboardRoutes.overview, dashboardRoutes.aiquota, dashboardRoutes.spending].map(
+                  ({ path, label }) => {
+                    return (
+                      <Button
+                        key={path}
+                        component={Link}
+                        to={path}
+                        aria-current={path === currentSection ? "page" : undefined}
+                        variant={path === currentSection ? "light" : "subtle"}
+                        size="compact-sm"
+                        px={{ base: 8, sm: 12 }}
+                      >
+                        {label}
+                      </Button>
+                    );
+                  }
+                )}
               </Group>
             </Group>
             <form action="/auth/logout" method="post">
@@ -199,7 +159,7 @@ function Dashboard() {
           </Group>
         </Container>
       </Paper>
-      {currentPath === "/" && (
+      {currentRoute.kind === "overview" && (
         <Container component="main" size="lg" py="xl" className="dashboard-overview">
           <Stack gap="lg">
             <div>
@@ -208,27 +168,33 @@ function Dashboard() {
               </Title>
             </div>
             <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg" className="dashboard-summary-grid">
-              <SummaryCard title="Quotas" path="/quotas" stream={quotaStream} onNavigate={navigate}>
+              <SummaryCard route={dashboardRoutes.aiquota} stream={quotaStream}>
                 {quotaStream.view && <QuotaSummary view={quotaStream.view} />}
               </SummaryCard>
-              <SummaryCard title="Spending" path="/spending" stream={spendStream} onNavigate={navigate}>
+              <SummaryCard route={dashboardRoutes.spending} stream={spendStream}>
                 {spendStream.view && <SpendSummary view={spendStream.view} />}
               </SummaryCard>
             </SimpleGrid>
           </Stack>
         </Container>
       )}
-      {currentPath === "/quotas" && <QuotaPage stream={quotaStream} />}
-      {currentPath === "/spending" && (
+      {currentRoute.kind === "aiquota" && <QuotaPage stream={quotaStream} />}
+      <div hidden={currentRoute.kind !== "spending"}>
         <SpendApp
           stream={spendStream}
+          activeTab={currentSpendTab}
+          onTabNavigate={navigateToSpendTab}
           selectedEstimatePeriodId={estimatePeriodId}
           onEstimatePeriodChange={setEstimatePeriodId}
         />
-      )}
+      </div>
     </MantineProvider>
   );
 }
 
 restoreDashboardLocation();
-createRoot(document.getElementById("root")!).render(<Dashboard />);
+createRoot(document.getElementById("root")!).render(
+  <BrowserRouter>
+    <Dashboard />
+  </BrowserRouter>
+);

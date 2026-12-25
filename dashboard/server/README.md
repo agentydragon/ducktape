@@ -1,7 +1,7 @@
 # Dashboard server
 
 `//dashboard/server:api_image` serves [Dashboard](https://dashboard.allegedly.works),
-including Overview at `/`, AI quota at `/quotas`, and Plaid Spend at `/spending`.
+including Overview at `/`, AI quota at `/aiquota`, and Plaid Spend at `/spending`.
 The browser shell is built by `//dashboard/frontend:bundle`. It holds one subscription
 per section across page navigation. Each stream sends separate `view` and `health`
 events. A source outage can leave the HTTP stream open and the previous view visible.
@@ -11,12 +11,13 @@ and `/auth/callback`. The server issues a host-only, HTTP-only session cookie
 for browser pages, assets, and data requests. Authentik application policies
 control who can sign in. `/auth/logout` accepts a same-origin POST.
 `/api/session` checks the browser cookie alone. Clients use it to distinguish an
-expired session from a failed connection. A signed-out visit to `/quotas` or
-`/spending` serves a static sign-in page without dashboard data or assets. The
-page saves the relative destination in tab-local storage before starting login.
-After login, the app checks the origin and route before restoring the destination,
-including the spending tab in the URL fragment. Browsers without session storage
-open Overview instead.
+expired session from a failed connection. A signed-out visit to a dashboard page
+serves a static sign-in page without dashboard data or assets. The page saves the
+relative destination in tab-local storage before starting login. After login, the
+app checks the origin and route before restoring the destination, including the
+selected spending page and its query string. The former `/quotas` URL and spending
+tab fragments are normalized to current paths after login. Browsers without
+session storage open Overview instead.
 
 The public Authentik `dashboard-desktop` client uses Authorization Code with
 PKCE. The API pins issuer and signing keys and verifies the access token's

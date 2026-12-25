@@ -1,7 +1,7 @@
 # Personal dashboard
 
 [Overview](https://dashboard.allegedly.works/) puts AI subscription quotas and spending
-on one page. Open [Quotas](https://dashboard.allegedly.works/quotas) for account details
+on one page. Open [AI quota](https://dashboard.allegedly.works/aiquota) for account details
 or [Spending](https://dashboard.allegedly.works/spending) for the full finance dashboard.
 
 ## Components

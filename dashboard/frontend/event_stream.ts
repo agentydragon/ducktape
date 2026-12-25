@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 
+import { canonicalDashboardLocation, canonicalDashboardReturnTarget } from "./routes";
+
 export type StreamConnection = "connecting" | "connected" | "reconnecting" | "offline";
 
 export interface StreamHealth {
@@ -61,18 +63,27 @@ export function redirectToDashboardLogin(): void {
 }
 
 export function restoreDashboardLocation(): void {
-  if (window.location.pathname !== "/") return;
-  try {
-    const target = window.sessionStorage.getItem(RETURN_TO_KEY);
-    if (!target) return;
-    window.sessionStorage.removeItem(RETURN_TO_KEY);
-    if (!target.startsWith("/") || target.startsWith("//")) return;
-    const parsed = new URL(target, window.location.origin);
-    if (parsed.origin !== window.location.origin) return;
-    if (!new Set(["/", "/quotas", "/spending"]).has(parsed.pathname)) return;
-    window.history.replaceState(null, "", `${parsed.pathname}${parsed.search}${parsed.hash}`);
-  } catch {
-    // A failed restore leaves the normal overview route available.
+  const pathname = window.location.pathname;
+  const search = window.location.search;
+  const hash = window.location.hash;
+  if (pathname === "/") {
+    try {
+      const target = window.sessionStorage.getItem(RETURN_TO_KEY);
+      if (target) {
+        window.sessionStorage.removeItem(RETURN_TO_KEY);
+        const restored = canonicalDashboardReturnTarget(target, window.location.origin);
+        if (restored) {
+          window.history.replaceState(null, "", restored);
+          return;
+        }
+      }
+    } catch {
+      // A failed restore leaves the normal overview route available.
+    }
+  }
+  const canonical = canonicalDashboardLocation(pathname, search, hash);
+  if (canonical && `${pathname}${search}${hash}` !== canonical) {
+    window.history.replaceState(null, "", canonical);
   }
 }
 

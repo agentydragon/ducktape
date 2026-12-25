@@ -2,9 +2,10 @@
 
 The React/Mantine spending pages are part of `//dashboard/frontend:bundle`. The dashboard
 server serves the app under `/spending` and the authenticated bundle under `/static`.
-Tabs use `/spending#/spending`, `/spending#/transactions`, `/spending#/sustainability`,
-`/spending#/net-worth`, and `/spending#/configuration`. The browser handles tab history.
-Sign-in returns to the Dashboard overview.
+Tabs use `/spending`, `/spending/transactions`, `/spending/configuration`,
+`/spending/sustainability`, and `/spending/net-worth`. The browser handles tab
+history and restores the selected page after sign-in. Existing spending tab
+fragments still open their matching path.
 
 The pages use `/api/spend/v2/view` and `/api/spend/v2/events`. The charts and detail tabs
 use `/api/spend/v1/spending-history`, `/api/spend/v2/transactions`, `/api/spend/v1/configuration`,
