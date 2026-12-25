@@ -19,6 +19,7 @@ from attendant.config import Config, load_config
 from attendant.metrics import Metrics
 from attendant.owner import owner_config
 from attendant.service import create_app
+from attendant.webauthn.relay import KeyRelay
 from testing.browser.launcher import CONTAINER_BASE_BROWSER_ARGS, chromium_executable
 
 _ORIGIN = "https://attendant.example.test"
@@ -58,7 +59,7 @@ def test_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async def no_browsers(app: Starlette) -> AsyncIterator[None]:
         yield
 
-    async def desktop(client: WebSocket, display: str) -> None:
+    async def desktop(client: WebSocket, display: str, keys: KeyRelay) -> None:
         await client.send_bytes(b"RFB 003.008\n")
         await asyncio.Event().wait()
 

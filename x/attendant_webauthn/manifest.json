@@ -1,7 +1,0 @@
-{
-  "manifest_version": 3,
-  "name": "Attendant synthetic WebAuthn trial",
-  "background": { "service_worker": "bridge.js" },
-  "version": "1.0",
-  "permissions": ["webAuthenticationProxy"]
-}

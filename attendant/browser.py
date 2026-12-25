@@ -18,13 +18,18 @@ from attendant.cdp import Browser, CDPError
 from attendant.config import Preferences
 from attendant.connection import Connection
 from attendant.metrics import Metrics, Usage
+from attendant.webauthn.relay import KeyRelay
 
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
-async def _process(*args: str, display: str | None = None) -> AsyncIterator[asyncio.subprocess.Process]:
+async def _process(
+    *args: str, display: str | None = None, key_socket: str | None = None
+) -> AsyncIterator[asyncio.subprocess.Process]:
     env = os.environ.copy()
+    if key_socket:
+        env["ATTENDANT_KEY_SOCKET"] = key_socket
     if display is not None:
         env["DISPLAY"] = display
     process = await asyncio.create_subprocess_exec(
@@ -68,6 +73,7 @@ class Profile:
         self.endpoint: str | None = None
         self.attached = False
         self.viewing = False
+        self.keys = KeyRelay()
         self.ticket: tuple[str, float] | None = None
         self.busy = False
         self.preference_path = directory / ".attendant.json"
@@ -111,19 +117,23 @@ class Profile:
             number = (await asyncio.wait_for(x.stdout.readline(), 10)).strip()
             if not number.isdigit():
                 raise RuntimeError("Xvfb failed to allocate a display")
-            async with _process(
-                "/opt/google/chrome/chrome",
-                f"--user-data-dir={self.directory}",
-                "--remote-debugging-address=127.0.0.1",
-                "--remote-debugging-port=0",
-                "--no-first-run",
-                "--window-size=1260,760",
-                "--no-default-browser-check",
-                "--disable-dev-shm-usage",
-                *([] if sandbox else ["--no-sandbox"]),
-                "about:blank",
-                display=f":{number.decode('ascii')}",
-            ) as chrome:
+            async with (
+                self.keys.listen() as key_socket,
+                _process(
+                    "/opt/google/chrome/chrome",
+                    f"--user-data-dir={self.directory}",
+                    "--remote-debugging-address=127.0.0.1",
+                    "--remote-debugging-port=0",
+                    "--no-first-run",
+                    "--window-size=1260,760",
+                    "--no-default-browser-check",
+                    "--disable-dev-shm-usage",
+                    *([] if sandbox else ["--no-sandbox"]),
+                    "about:blank",
+                    display=f":{number.decode('ascii')}",
+                    key_socket=key_socket,
+                ) as chrome,
+            ):
                 endpoint = await asyncio.wait_for(_endpoint(port_file, chrome), 20)
                 # The desktop and debugger belong to Chrome. Replacing the
                 # CDP client must not close owner windows or drop VNC.

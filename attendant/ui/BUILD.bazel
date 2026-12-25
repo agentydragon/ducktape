@@ -13,6 +13,7 @@ ts_library(
     name = "main",
     srcs = [
         "main.tsx",
+        "security_key.tsx",
         "//util/frontend:tabler_icons",
     ],
     tsconfig = ":tsconfig",

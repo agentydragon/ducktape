@@ -33,6 +33,7 @@ from attendant.connection import Connection
 from attendant.desktop import serve_desktop
 from attendant.metrics import Metrics
 from attendant.owner import OwnerPortal, owner_config
+from attendant.webauthn import extension
 from util.oidc_login import LoginConfig
 from util.vite_bundle_files import ViteBundleFiles
 
@@ -203,8 +204,9 @@ def create_app(
         display = profile.display
         try:
             await client.accept(subprotocol=ticket)
-            await serve_desktop(client, display)
+            await serve_desktop(client, display, profile.keys)
         finally:
+            profile.keys.disconnect()
             profile.viewing = False
             with suppress(WebSocketDisconnect):
                 await client.close()
@@ -422,6 +424,7 @@ def main() -> None:
         evaluation_token=_token(args.evaluation_token_file) if args.evaluation_token_file else None,
         fetch_token=_token(args.fetch_token_file) if args.fetch_token_file else None,
     )
+    asyncio.run(extension.install(sandbox=not args.no_sandbox))
     uvicorn.run(app, host=args.host, port=args.port, access_log=False)
 
 
