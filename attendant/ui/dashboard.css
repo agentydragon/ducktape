@@ -1,6 +1,11 @@
 .providers .details {
   overflow-wrap: anywhere;
-  max-width: 16rem;
+  width: 44%;
+}
+
+.providers .metadata {
+  max-height: 14rem;
+  overflow: auto;
 }
 
 @media (max-width: 52em) {
@@ -14,7 +19,7 @@
   }
   .providers tbody tr {
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: 0.5rem;
     padding-block: 0.75rem;
@@ -25,6 +30,7 @@
   .providers .details,
   .providers td:last-child {
     grid-column: 1 / -1;
-    max-width: none;
+    width: auto;
+    min-width: 0;
   }
 }
