@@ -6,6 +6,12 @@
       through Authentik. Check browser login, token refresh and keyring storage
       on desktops, and how headless clients would authenticate before retiring SSH.
 
+## Remote desktop behind Authentik (low priority)
+
+- [ ] If we revisit [remote desktop](debug/wyrm2/remote_desktop/README.md), consider
+      browser access gated by Authentik SSO. Verify that a signed-in user can reach a
+      graphical session and that bypassing the login is blocked.
+
 ## ActivityWatch desktop capture
 
 - [ ] Consider reserved local storage for each device's ActivityWatch database,

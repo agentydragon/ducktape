@@ -61,6 +61,17 @@ is persisted.
 
 ## Refuse an Action the caller's own permissions already cover
 
+### GitHub
+
+Deny a GitHub Action when the requesting agent can already perform the same operation on
+the same target directly as `agentydragon-agent`. Tell the agent how to make the request
+through its own GitHub API access. Check both the caller's effective egress grant and the
+account's permissions for that operation. A public repository alone proves neither write
+access nor access to CI logs. If direct access is absent or uncertain, keep the normal
+Action policy and approval path.
+
+### Kubernetes
+
 Action Service holds a `kubernetes_admin` call (run with the operator's cluster-admin credential)
 for a human even when the caller's own `kubectl` access could do the same thing. Over
 2026-12-11..16, 8 `pods_log` calls in `agentplane-staging` were approved by hand although the
