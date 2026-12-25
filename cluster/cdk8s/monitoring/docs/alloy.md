@@ -91,3 +91,26 @@ or, for Talos, a quiet interval. Readiness alone does not prove delivery.
 Keep the collectors' page-cache memory headroom: the
 [etcd I/O incident](../../../docs/lessons_learned/2026_06_19_etcd_hdd_io_contention.md)
 documents why low tailer limits can starve etcd.
+
+## ServiceMonitor file access
+
+The central Alloy rejects ServiceMonitors that reference local files, including
+`bearerTokenFile` and TLS `*File` fields. The VolSync source post-renders a
+Secret-backed `authorization.credentials` reference; verify the final monitor
+contains no file references and that Alloy scrapes it. If the chart still emits
+`bearerTokenFile`, remove it with a post-render patch or an upstream values
+setting. `allow_arbitrary_file_access` is another option, with a broader read
+scope inside the Alloy container.
+
+The controller-manager and scheduler endpoints remain loopback-only on Talos.
+Their ServiceMonitors and scrape-health alerts are disabled until
+[issue #8567](https://github.com/agentydragon/ducktape/issues/8567) selects a
+valid topology. Enabling local file access alone cannot restore those scrapes.
+
+The file-access setting would let Alloy read referenced paths from its own
+container. As checked 2026-12-19, only `monitoring-operator`,
+`kubevirt-operator`, and `seaweedfs-operator-manager-role` can write
+ServiceMonitors; central Alloy mounts its ConfigMap and service-account token,
+not application Secrets. Re-evaluate the access boundary if those RBAC grants
+or mounts change. The controller-manager and scheduler monitors need their own
+endpoint solution even while file access stays disabled.

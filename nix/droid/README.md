@@ -9,7 +9,7 @@ desktops: the phone's config is a file in this repo, so a reflash or a new phone
 Currently just `pixel6` (see `nebula-mesh.json` for the device's other identity) with a
 single `hello` package as a smoke test — intentionally the minimum that proves the
 pipeline works. The actual point of this is wiring the phone into ActivityWatch: see
-[cluster/k8s/TODO.md](../../cluster/k8s/TODO.md) for that item and
+[TODO.md](TODO.md) for the phone's remaining work and
 [cluster/docs/activitywatch/README.md](../../cluster/docs/activitywatch/README.md) for
 how it works on desktops today. That isn't here yet — this config will eventually grow a
 `ducktape.activitywatch.sync`-equivalent block the same way `nix/home/hosts/atlas.nix`

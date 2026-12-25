@@ -74,8 +74,19 @@ from that tool policy.
   `gitlab/image_automation.py`). Then delete haku's copy. Gains: one scan instead of two,
   and ducktape's GitLab registry Receiver wakes the scan, so haku sees new tags immediately rather
   than on the next poll. Cost: haku-state depends on that ducktape object's name.
-- **Tighten egress** — narrow the `haku-sandbox` CCNP `toEntities: cluster` to
-  only Haku's named in-cluster sources (the gap `claude-sandbox` also accepts).
+- **Close the egress gaps** documented in
+  <docs/security.md#known-gaps-tracked>: narrow `haku-sandbox`'s
+  `toEntities: cluster` rule to named in-cluster sources; route Haku's
+  cluster-internal requests through Agentplane egress; allowlist sandbox DNS;
+  and verify every force-proxy selector matches its intended Pods.
+- **Verify AnkiWeb sync after the credential mirror is active.** Source declares
+  a `ClusterExternalSecret` in
+  `runtime/x/managed_agent/self_hosted/deploy/ankiweb-credentials-eso.yaml`;
+  confirm the live `haku-sandbox/ankiweb-credentials` Secret and that
+  `/api/sync/status` leaves `disabled`. The first pass after boot may upload
+  the full collection to the dedicated AnkiWeb account; inspect that behavior
+  before restarting the sync worker. Consider dropping `optional: true` once
+  the mirror is verified.
 - **Haku's agentplane principal is named `claude-ai`.** With haku-console being decommissioned,
   Haku runs as a claude.ai/code agent whose agentplane-staging MCP connection authenticates as the
   `claude-ai` ServiceAccount, so Haku's credentials (`haku-gitlab`, `haku-mailbox`) and the reads

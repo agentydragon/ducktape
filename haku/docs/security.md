@@ -286,6 +286,16 @@ bulk channels.
 - **Gateway `allowedRoutes` still `from: All`** — belt-and-suspenders tightening deferred,
   fenced meanwhile by the native `restrict-agent-gateway-routes` policy; see
   `cluster/k8s/TODO.md`.
+- **Egress has known gaps** — see Haku's active tasks in `haku/TODO.md`:
+  - Agentplane egress Pods can reach public ports 80 and 443 directly, so a proxy
+    bug is not backstopped at L3/L4.
+  - `haku-gitlab-ci` puts `*.allegedly.works`, `.svc.cluster.local`, and
+    `10.0.0.0/8` in `NO_PROXY`; those requests bypass Agentplane's host rules.
+  - Sandbox Cilium policies allow kube-dns at L4 without `rules.dns`, so
+    sandbox DNS queries are not allowlisted. Verified in-cluster on 2026-08-04.
+  - The force-proxy policy selectors still need checking against the Pods they
+    are meant to fence; a selector that matches nothing leaves that Pod outside
+    the fence.
 - **Tool inputs/outputs flow to the model provider's control plane** regardless of sandbox
   location — inherent to using hosted models; acknowledged in
   <../runtime/x/managed_agent/anthropic_hosted/README.md>.

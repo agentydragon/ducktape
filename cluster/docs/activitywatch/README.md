@@ -60,7 +60,7 @@ server and folds its buckets into `<device>::<bucket>` on the central one, dedup
 store stays the device's authoritative history, and central downtime only buffers events
 until the next run. Enabled on rugged, wyrm2, iguana, and atlas; a new desktop is a
 `ducktape.activitywatch.sync` block in `nix/home/hosts/<host>.nix`. Phones are not wired
-in (tracked in `cluster/k8s/TODO.md`).
+in (tracked in `nix/droid/TODO.md`).
 
 Local startup waits for the bucket-list API to succeed. The
 `activitywatch-server-health.timer` user unit also checks it every five minutes. Two
