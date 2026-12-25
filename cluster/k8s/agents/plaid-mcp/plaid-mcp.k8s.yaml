@@ -1451,13 +1451,13 @@ spec:
               valueFrom:
                 secretKeyRef:
                   key: token
-                  name: platform-sessions-aiquota-bearer
+                  name: platforms-billing
                   optional: true
             - name: AIQUOTA_ANTHROPIC_PLATFORM_TOKEN
               valueFrom:
                 secretKeyRef:
                   key: token
-                  name: platform-sessions-aiquota-bearer
+                  name: platforms-billing
                   optional: true
             - name: AIQUOTA_CLICKHOUSE_URL
               value: http://clickhouse.clickhouse.svc:8123
@@ -1645,8 +1645,8 @@ spec:
               protocol: TCP
     - toEndpoints:
         - matchLabels:
-            app: platform-sessions-gateway
-            k8s:io.kubernetes.pod.namespace: platform-sessions
+            app.kubernetes.io/name: platforms
+            k8s:io.kubernetes.pod.namespace: attendant
       toPorts:
         - ports:
             - port: "8080"

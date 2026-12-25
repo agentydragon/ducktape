@@ -68,7 +68,7 @@ Browser and desktop sign-in each provide access to both sections.
    `plaid-mcp`, the web login, both pages, `/readyz/quota` and `/readyz/spend`.
    Also check `aiquota_provider_scrape_success` on `/metrics` for each provider.
    A successful collection can contain failed account reads. Verify the
-   `platform-sessions-aiquota-bearer` mirror exists in `plaid-mcp` before startup.
+   `platforms-billing` mirror exists in `plaid-mcp` before startup.
    A `CreatedOnce` ExternalSecret can report ready while its existing Secret's
    Reflector annotations still name the old namespace. If the mirror arrives
    after startup, restart Dashboard to load the credential from the environment.

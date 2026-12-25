@@ -22,7 +22,7 @@ from aiquota.config import (
     ZaiSettings,
 )
 from aiquota.settings import Settings as QuotaSettings
-from cluster.cdk8s import aiquota, cilium, external_creds, namespaces, public_web_pki
+from cluster.cdk8s import aiquota, attendant, cilium, external_creds, namespaces, public_web_pki
 from cluster.cdk8s.agentplane.egress_credentials import STAGING_CREDENTIALS_NAMESPACE
 from cluster.cdk8s.cli_proxy_api import cli_proxy_api
 from cluster.cdk8s.clickhouse import client as clickhouse
@@ -35,7 +35,6 @@ from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.plaid_mcp import db
 from cluster.cdk8s.plaid_mcp.finance_config import FINANCE_CONFIG_READER, POLICY_SOURCE
 from cluster.cdk8s.plaid_mcp.secret_copy import copy_secret
-from cluster.cdk8s.platform_sessions import app as platform_sessions
 from cluster.cdk8s.pod_policy import harden
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRule, NetworkPolicy
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, remote_data
@@ -73,7 +72,7 @@ _QUOTA_API_MANAGEMENT = SecretRef(namespace=NAMESPACE, name=cli_proxy_api.MANAGE
     cli_proxy_api.MANAGEMENT_PASSWORD.key
 )
 _CLICKHOUSE = SecretRef(namespace=NAMESPACE, name=clickhouse.AIQUOTA_INGEST_CREDENTIALS)
-_PLATFORM_SESSIONS_TOKEN = SecretRef(namespace=NAMESPACE, name=platform_sessions.AIQUOTA_BEARER_NAME).key("token")
+_ATTENDANT_READ_TOKEN = SecretRef(namespace=NAMESPACE, name=attendant.BILLING_SECRET).key("token")
 _QUOTA_CONFIG = Config(
     cli_proxy_api=CLIProxyAPISettings(url=f"{cli_proxy_api.SERVICE.url}/v0/management"),
     claude=ClaudeSettings(enabled=True),
@@ -81,13 +80,11 @@ _QUOTA_CONFIG = Config(
     openai_platform=OpenAIPlatformSettings(
         enabled=True,
         accounts={
-            "openai": OpenAIPlatformAccountSettings(url=f"{platform_sessions.SERVICE.url}/proxy/openai", label="Main"),
-            "openai-alt": OpenAIPlatformAccountSettings(
-                url=f"{platform_sessions.SERVICE.url}/proxy/openai-alt", label="Alt"
-            ),
+            "openai": OpenAIPlatformAccountSettings(url=f"{attendant.SERVICE.url}/proxy/openai", label="Main"),
+            "openai-alt": OpenAIPlatformAccountSettings(url=f"{attendant.SERVICE.url}/proxy/openai-alt", label="Alt"),
         },
     ),
-    anthropic_platform=AnthropicPlatformSettings(enabled=True, url=f"{platform_sessions.SERVICE.url}/proxy/anthropic"),
+    anthropic_platform=AnthropicPlatformSettings(enabled=True, url=f"{attendant.SERVICE.url}/proxy/anthropic"),
     zai=ZaiSettings(enabled=False),
 )
 QUOTA_CONFIG = ConfigMapArgs(
@@ -101,8 +98,8 @@ def _quota_env() -> list[k8s.EnvVar]:
     return [
         _QUOTA_BEARER.env_var(env_name(QuotaSettings, "api_bearer_token")),
         _QUOTA_API_MANAGEMENT.env_var(env_name(QuotaSettings, "cli_proxy_api_key")),
-        _PLATFORM_SESSIONS_TOKEN.env_var(env_name(QuotaSettings, "openai_platform_token"), optional=True),
-        _PLATFORM_SESSIONS_TOKEN.env_var(env_name(QuotaSettings, "anthropic_platform_token"), optional=True),
+        _ATTENDANT_READ_TOKEN.env_var(env_name(QuotaSettings, "openai_platform_token"), optional=True),
+        _ATTENDANT_READ_TOKEN.env_var(env_name(QuotaSettings, "anthropic_platform_token"), optional=True),
         k8s.EnvVar(name=env_name(QuotaSettings, "clickhouse_url"), value=clickhouse.HTTP.url),
         k8s.EnvVar(name=env_name(QuotaSettings, "clickhouse_database"), value="aiquota"),
         _CLICKHOUSE.key("username").env_var(env_name(QuotaSettings, "clickhouse_username")),
@@ -319,7 +316,7 @@ def chart(app: App) -> Chart:
             cilium.dns_egress(resolves=["*"]),
             db.POSTGRES.rw.egress(),
             cli_proxy_api.SERVICE.egress(),
-            platform_sessions.SERVICE.egress(),
+            attendant.SERVICE.egress(),
             clickhouse.HTTP.egress(),
             cilium.egress_via_gateway("auth.allegedly.works"),
             EgressRule.to_fqdns("api.coinbase.com"),

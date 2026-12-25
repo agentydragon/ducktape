@@ -9,9 +9,7 @@ the intended API calls still work after a restart or token expiry.
 profiles with a desktop, Chrome DevTools Protocol (CDP), metrics and controls.
 It installs configured modules in managed tabs, observes session state and runs
 trusted evaluations. The image test uses the compiled TypeScript example.
-Recording, notifications, live provider validation and billing cutover remain
-future work. The dashboard currently shows current state without history.
-Existing deployments stay on their current images.
+Recording and notifications remain future work. The dashboard currently shows current state without history.
 
 Start with OpenAI Platform credits for two accounts and Anthropic Console credits.
 ChatGPT conversation history follows.
@@ -177,11 +175,10 @@ page. Keep the bearer, browser debugging socket and host APIs out of page JS. Th
 requires authenticated owner access. Don't give the evaluation bearer to AIQuota or
 ordinary agents. No per-route grant system in v0.
 
-For AIQuota cutover, add a narrow HTTP entry point with its own credential for the existing
-[billing reads](../cluster/cdk8s/platform_sessions/config.py). Reuse the same in-page fetch
-path. Keep the [two OpenAI account URLs and Anthropic URL](../cluster/cdk8s/aiquota.py)
-independently configurable. Only the billing interface needs to support these clients.
-Defer general agent delegation until a specific consumer needs it.
+AIQuota uses a separate read credential for the [three connections](../cluster/cdk8s/plaid_mcp/dashboard.py).
+Only a provider that implements the optional read method accepts those requests.
+The provider owns the permitted paths and the frontend calls. The dashboard
+does not receive a credential for evaluation, desktop control or debugging.
 
 ### CDP WebSocket API
 
@@ -348,9 +345,6 @@ for the current API and the [image test](test_image.py) for the synthetic covera
    cannot evaluate JS. Verify all three scheduled reads after cutover.
 5. **ChatGPT.** Exercise conversation pagination and an expired bearer through
    the real frontend. Check account continuity and recovery or a useful alert.
-6. **Retirement.** The previous Ducktape runtime and viewer are removed here.
-   Keep the deployed images and Gaffer-private pin until the private adapters
-   have replacements or are explicitly retired. Inventory remaining callers in
-   both repos before removing services or credentials. Preserve rollback, API
-   research and private data. Defer Thrive, Blue Shield and both Quest applications.
-   SFPL printing remains a standalone tool.
+6. **Retirement.** Preserve the old browser profiles, captures and private
+   research. Incompatible adapters stay under `x/` in Gaffer until ported
+   or retired. SFPL printing remains a standalone tool.
