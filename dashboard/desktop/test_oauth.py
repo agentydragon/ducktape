@@ -160,7 +160,7 @@ async def test_callback_http_completes_login_with_code() -> None:
     async with _test_client(callback_future) as client:
         response = await client.get(f"/callback?state={STATE}&code=authorization%2Bcode")
         assert response.status == 200
-        assert "Dashboard is connected." in await response.text()
+        assert "Authorization received." in await response.text()
         _assert_response_headers(response)
 
     assert await callback_future == CallbackResult(code="authorization+code")

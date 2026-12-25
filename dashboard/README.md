@@ -26,6 +26,12 @@ dashboard spend --json
 `/works/allegedly/Dashboard/` are `Quota` and `Spend`. Both expose `GetView`,
 `ViewChanged` and `Login`. Spending also exposes `GetPaceHistory`.
 
+`dashboard login` opens the browser and waits for the daemon to receive both
+initial snapshots. The server sends its latest quota reading immediately without
+polling providers again. If a stream fails or is still loading 30 seconds after
+authorization, the command exits with an error identifying that stream.
+The daemon keeps running and the other section stays available.
+
 The desktop uses the public `dashboard-desktop` client with PKCE. Secret Service
 stores only the refresh token. A network failure on one stream leaves the other
 running. The last successful data stays visible with an offline warning. If the

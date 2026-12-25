@@ -122,7 +122,9 @@ def _callback_app(state: str, callback_future: asyncio.Future[CallbackResult]) -
 
         if not callback_future.done():
             callback_future.set_result(CallbackResult(code=code))
-        return _callback_response(HTTPStatus.OK, "Dashboard is connected. You can close this tab.")
+        return _callback_response(
+            HTTPStatus.OK, "Authorization received. You can close this tab while Dashboard finishes signing in."
+        )
 
     app = web.Application()
     app.router.add_route("*", "/{path:.*}", handle_callback)

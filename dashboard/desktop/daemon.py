@@ -247,6 +247,9 @@ class ViewStream(ABC):
         return True
 
     def accept_event(self, raw: str) -> None:
+        # An old stream may still deliver an event while login cancels it.
+        if self.status == "authorizing":
+            return
         self.receive(raw)
         self._retry_delay = 2.0
         self.bus_interface.view_changed(self.view_json)
@@ -441,11 +444,12 @@ class DashboardDaemon:
 
     def start_login(self) -> None:
         if self.login_task is None or self.login_task.done():
+            # Invalidate the previous session's ready states before replying to Login.
+            for stream in self.streams:
+                stream._set_status("authorizing", "")
             self.login_task = asyncio.create_task(self._login())
 
     async def _login(self) -> None:
-        for stream in self.streams:
-            stream._set_status("authorizing", "")
         await asyncio.gather(*(stream.stop_stream() for stream in self.streams))
         try:
             await self.auth.login()

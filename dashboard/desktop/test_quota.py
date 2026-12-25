@@ -120,6 +120,55 @@ def test_malformed_view_event_is_rejected_without_cache_write(quota_daemon: Quot
     assert quota_daemon.view_json == ""
 
 
+async def test_login_replaces_both_ready_views_from_the_new_session(
+    quota_daemon: QuotaStream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    daemon = quota_daemon.dashboard
+    daemon.quota._set_status("connected", "")
+    daemon.spend._set_status("ready", "")
+
+    async def authorize() -> None:
+        daemon.auth.access_token = "new-session"
+        daemon.auth.access_token_expires_at = time.monotonic() + 120
+
+    monkeypatch.setattr(daemon.auth, "login", authorize)
+    spend_loaded = asyncio.Event()
+    send_quota = asyncio.Event()
+    quota_loaded = asyncio.Event()
+    spending: dict[str, object] = {"generated_at": NOW.isoformat(), "cards": [], "spending": {"status": "unconfigured"}}
+
+    async def events(request: httpx.Request) -> httpx.Response:
+        assert request.headers["authorization"] == "Bearer new-session"
+
+        async def chunks() -> AsyncIterator[bytes]:
+            if request.url.path == daemon.spend.endpoint:
+                yield sse_view(spending)
+                spend_loaded.set()
+            else:
+                await send_quota.wait()
+                yield sse_view()
+                quota_loaded.set()
+            await asyncio.Future()
+
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=chunks())
+
+    async with asyncio.timeout(4), respx.mock(base_url=API_URL) as api:
+        api.get(daemon.quota.endpoint).mock(side_effect=events)
+        api.get(daemon.spend.endpoint).mock(side_effect=events)
+        daemon.start_login()
+        daemon.quota.accept_event(json.dumps(view_payload()))
+        assert daemon.quota.cache.read() is None
+        assert daemon.quota.status == daemon.spend.status == "authorizing"
+        await spend_loaded.wait()
+        assert daemon.spend.view == spending
+        assert daemon.spend.status == "ready"
+        assert daemon.quota.status == "connecting"
+        send_quota.set()
+        await quota_loaded.wait()
+        assert daemon.quota.status == "connected"
+        assert daemon.quota.cache.read() is not None
+
+
 async def test_two_streams_one_session_and_independent_recovery(quota_daemon: QuotaStream) -> None:
     daemon = quota_daemon.dashboard
     daemon.auth.access_token = "shared-token"
