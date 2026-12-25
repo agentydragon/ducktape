@@ -35,6 +35,7 @@ import { createRoot } from "react-dom/client";
 
 import "./dashboard.css";
 import { SecurityKey } from "./security_key";
+import { CodeBlock } from "../../util/frontend/code_block";
 import { RFB } from "../../util/frontend/rfb";
 
 interface Profile {
@@ -53,7 +54,7 @@ interface Connection {
   enabled: boolean;
   account: string | null;
   expected: string | null;
-  metadata: Record<string, string>;
+  metadata: Record<string, unknown>;
 }
 interface Viewer {
   prefix: string;
@@ -229,6 +230,20 @@ function ProfileControls({ name, profile, connections, desktopOpen, act }: Profi
         </Stack>
       </Modal>
     </Group>
+  );
+}
+
+function ProviderDetails({ name, metadata }: { name: string; metadata: Connection["metadata"] }) {
+  const [opened, setOpened] = useState(false);
+  return (
+    <>
+      <Button size="compact-xs" variant="subtle" onClick={() => setOpened(true)}>
+        View metadata
+      </Button>
+      <Modal opened={opened} onClose={() => setOpened(false)} title={`${name} metadata`} size="lg">
+        {opened && <CodeBlock text={JSON.stringify(metadata, null, 2)} language="json" />}
+      </Modal>
+    </>
   );
 }
 
@@ -444,7 +459,7 @@ function App({ initial }: { initial: Dashboard | null }) {
                     <Table.Tbody>
                       {providers.map(([id, c]) => {
                         const path = `/connections/${id}/`;
-                        const fields = Object.entries(c.metadata);
+                        const hasMetadata = Object.keys(c.metadata).length > 0;
                         return (
                           <Table.Tr key={id}>
                             <Table.Th scope="row">{id}</Table.Th>
@@ -454,22 +469,14 @@ function App({ initial }: { initial: Dashboard | null }) {
                               </Badge>
                             </Table.Td>
                             <Table.Td className="details">
-                              {fields.map(([label, value]) => (
-                                <Text key={label} size="sm">
-                                  <Text component="span" c="dimmed" mr="xs">
-                                    {label}
-                                  </Text>
-                                  <bdi>{value}</bdi>
-                                </Text>
-                              ))}
-                              {c.account || c.expected ? (
+                              {(c.account || c.expected) && (
                                 <Text size="sm">
                                   {c.account && `Account ${c.account}`}
                                   {c.expected && c.account !== c.expected && ` Expected ${c.expected}`}
                                 </Text>
-                              ) : (
-                                fields.length === 0 && "—"
                               )}
+                              {hasMetadata && <ProviderDetails name={id} metadata={c.metadata} />}
+                              {!hasMetadata && !c.account && !c.expected && "—"}
                             </Table.Td>
                             <Table.Td>
                               <Group gap={6}>

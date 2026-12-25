@@ -1,10 +1,15 @@
-/** One observation in the managed page. */
-export type SessionCheck = {
-  /** Owner-visible labels and values. Never include credentials. These do not affect reads. */
-  metadata?: Readonly<Record<string, string>>;
-} & (
-  { state: "ready"; accountId?: string } | { state: "sign_in_needed" | "challenge_required" | "upstream_unavailable" }
-);
+/** Attendant interprets this closed set to determine readiness. */
+export type SessionState = "ready" | "sign_in_needed" | "challenge_required" | "upstream_unavailable";
+
+export type JsonValue = null | boolean | number | string | readonly JsonValue[] | { readonly [key: string]: JsonValue };
+
+export interface SessionCheck {
+  state: SessionState;
+  /** Optional identity for account-bound reads. */
+  accountId?: string;
+  /** Owner-visible JSON. Never include credentials. Attendant does not interpret these fields. */
+  metadata?: Readonly<Record<string, JsonValue>>;
+}
 
 export interface InstallContext {
   /** Aborted when Attendant retires this installation, including during setup. */

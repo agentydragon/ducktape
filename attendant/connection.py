@@ -26,7 +26,7 @@ class Connection:
         self.relay = relay
         self.state = "starting"
         self.account: str | None = None
-        self.metadata: dict[str, str] = {}
+        self.metadata: dict[str, object] = {}
         self.generation = 0
         self.document: str | None = None
 
@@ -92,12 +92,8 @@ class Connection:
         except ValidationError:
             return
         # Display-only data is independent of readiness and account checks.
-        if isinstance(value, dict) and isinstance(fields := value.get("metadata"), dict):
-            self.metadata = {
-                label: text
-                for label, text in fields.items()
-                if isinstance(label, str) and label and isinstance(text, str) and text
-            }
+        if isinstance(value, dict) and isinstance(value.get("metadata"), dict):
+            self.metadata = value["metadata"]
         self.account = observation.account_id
         if observation.state == "ready":
             if self.expected is not None and self.account != self.expected:

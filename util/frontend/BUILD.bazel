@@ -147,6 +147,7 @@ ts_library(
     visibility = [
         "//agentplane:__subpackages__",
         "//ai_session_archive/frontend:__pkg__",
+        "//attendant/ui:__pkg__",
         "//props/frontend:__subpackages__",
         "//util/frontend/transcript:__pkg__",
     ],

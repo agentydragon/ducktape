@@ -52,7 +52,7 @@ def _config(directory: Path, port: int) -> str:
     (directory / "unbound.js").write_text("""
 export default async () => ({
   async *observeSession() {
-    yield {state: "ready", metadata: {Level: "Orchard 7"}};
+    yield {state: "ready", metadata: {game: {level: 7, achievements: ["Orchard"]}}};
     await new Promise(() => {});
   }
 });
@@ -94,7 +94,15 @@ def _sign_in(client: httpx.Client, desktop: Page) -> None:
     Site.logged_in.clear()
     _connect(client, desktop)
     desktop.set_viewport_size({"width": 390, "height": 844})
-    desktop.get_by_role("table", name="alternate providers").get_by_text("Orchard 7").wait_for()
+    alternate = desktop.get_by_role("table", name="alternate providers")
+    alternate.get_by_role("button", name="View metadata").click()
+    dialog = desktop.get_by_role("dialog", name="unbound metadata")
+    editor = dialog.locator(".cm-content")
+    editor.wait_for()
+    assert editor.get_attribute("contenteditable") == "false"
+    assert json.loads(editor.inner_text()) == {"game": {"level": 7, "achievements": ["Orchard"]}}
+    desktop.keyboard.press("Escape")
+    dialog.wait_for(state="hidden")
     table = desktop.get_by_role("table", name="primary providers")
     table.get_by_role("rowheader", name="example").wait_for()
     assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")

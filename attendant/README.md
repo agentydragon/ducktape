@@ -199,8 +199,9 @@ origin before running the provider in that document's main JavaScript world.
 Owner windows, subframes and cross-origin sign-in pages receive no provider
 code. A new document needs a new installation.
 
-An observation may include `metadata`, a map of labels to strings such as
-`{ Level: "Orchard 7" }`. The owner sees these details until the next observation
+An observation may include `metadata`, a JSON object such as
+`{"game":{"level":7}}`. Choose **View metadata** to inspect the JSON in a
+read-only editor. Details are current until the next observation
 or a tab change. They stay out of profile preferences, metrics and access
 decisions. Never put secrets in display metadata.
 
