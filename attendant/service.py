@@ -135,10 +135,11 @@ def create_app(
 
         return authorized
 
-    def profile_status() -> dict[str, dict[str, bool]]:
+    def profile_status() -> dict[str, dict[str, bool | str | None]]:
         return {
             name: {
-                "ready": p.endpoint is not None,
+                "ready": p.ready,
+                "manualLogin": p.preferences.manual_login,
                 "attached": p.attached,
                 "viewing": p.viewing,
                 "paused": p.preferences.paused,
@@ -164,6 +165,10 @@ def create_app(
         if action in ("pause", "resume"):
             profile.preferences.paused = action == "pause"
             profile.preferences.save(profile.preference_path)
+        elif action == "finish-login":
+            return Response(status_code=202 if profile.switch_login(None) else 409)
+        elif profile.restarting:
+            return Response(status_code=409)
         elif action == "window":
             if not profile.browser:
                 return Response(status_code=503)
@@ -212,6 +217,8 @@ def create_app(
             call = Evaluation.model_validate_json(body)
         except ValidationError:
             return fail("invalid_request", 400)
+        if profile.restarting or profile.preferences.manual_login is not None:
+            return fail("manual_login", 409)
         if profile.preferences.paused:
             return fail("paused", 409)
         if profile.busy:
@@ -241,6 +248,10 @@ def create_app(
         if connection is None:
             return Response(status_code=404)
         profile = profiles[connection.config.profile]
+        if action == "manual-login":
+            return Response(status_code=202 if profile.switch_login(connection.name) else 409)
+        if profile.restarting or profile.preferences.manual_login is not None:
+            return Response(status_code=409)
         if action in ("enable", "disable", "retry"):
             await connection.control_provider(action)
         elif action == "login" and profile.browser:
@@ -254,7 +265,7 @@ def create_app(
         return Response(status_code=204)
 
     async def health(request: Request) -> Response:
-        return Response(status_code=200 if all(p.endpoint for p in profiles.values()) else 503)
+        return Response(status_code=200 if all(p.ready for p in profiles.values()) else 503)
 
     async def scrape(request: Request) -> Response:
         return Response(generate_latest(metrics.registry), headers={"Content-Type": CONTENT_TYPE_LATEST})
@@ -270,7 +281,7 @@ def create_app(
             return await reject(code)
         if profile is None:
             return await reject(404)
-        if profile.attached:
+        if profile.attached or profile.restarting or profile.preferences.manual_login is not None:
             return await reject(409)
         endpoint = profile.endpoint
         if endpoint is None:

@@ -4,6 +4,7 @@ import json
 from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Event
 
 import httpx
 import pytest
@@ -110,7 +111,33 @@ def _exercise_provider(client: httpx.Client, context: BrowserContext, desktop: P
     _state(client, "ready")
 
 
+def _manual_login(client: httpx.Client, desktop: Page, url: str) -> None:
+    Site.logged_in.clear()
+    desktop.goto("http://127.0.0.1:8080/")
+    desktop.locator('input[name="token"]').fill(_TOKEN)
+    desktop.get_by_role("button", name="Connect", exact=True).click()
+    desktop.once("dialog", lambda dialog: dialog.accept())
+    desktop.get_by_role("button", name="Manual sign-in").click()
+    desktop.get_by_text("primary · Desktop connected").wait_for(timeout=15000)
+    assert client.get("/healthz").is_success
+    _state(client, "manual_login")
+    _denied(url, _HEADERS, 409)
+    assert client.post(_EVALUATE, headers=_HEADERS, json=_CALL).json() == {"error": "manual_login"}
+    assert client.post("/profiles/primary/finish-login", headers=_HEADERS).status_code == 409
+    for _ in range(8):
+        desktop.locator("canvas").click()
+        if Site.logged_in.wait(1):
+            break
+    assert Site.logged_in.is_set()
+    desktop.get_by_role("button", name="Exit desktop").click()
+    desktop.get_by_role("button", name="Finish and restart Chrome").click()
+    _state(client, "ready")
+    assert client.post(_EVALUATE, headers=_HEADERS, json=_CALL).json() == {"id": "alice"}
+
+
 class Site(BaseHTTPRequestHandler):
+    logged_in = Event()
+
     def do_GET(self) -> None:
         if self.path == "/me":
             ok = self.headers.get("Cookie") == "session=alice" and self.headers.get("X-Client") == "fixture"
@@ -127,6 +154,7 @@ class Site(BaseHTTPRequestHandler):
                 <button style="position:fixed;inset:0" onclick="location.href='/login'">Sign in</button>""")
             return
         if self.path == "/login":
+            self.logged_in.set()
             self.send_response(200)
             self.send_header("Set-Cookie", "session=alice; HttpOnly; Path=/; Max-Age=3600")
         elif self.path == "/private" and self.headers.get("Cookie") != "session=alice":
@@ -150,10 +178,8 @@ class Site(BaseHTTPRequestHandler):
 def _ready(client: httpx.Client, *, restarts: int = 0) -> None:
     assert client.get("/healthz").status_code == 200
     assert _value(client, "browser_restarts_total") == restarts
-    assert client.get("/profiles", headers=_HEADERS).json() == {
-        "primary": {"ready": True, "attached": False, "viewing": False, "busy": False, "paused": False},
-        "alternate": {"ready": True, "attached": False, "viewing": False, "busy": False, "paused": False},
-    }
+    expected = {"ready": True, "attached": False, "viewing": False, "busy": False, "paused": False, "manualLogin": None}
+    assert client.get("/profiles", headers=_HEADERS).json() == {"primary": expected, "alternate": expected}
 
 
 def _value(client: httpx.Client, name: str, **labels: str) -> float:
@@ -268,6 +294,10 @@ def test_persistent_profiles(tmp_path: Path) -> None:
                     assert page.evaluate("localStorage.getItem('owner')") == "alice"
                     assert page.evaluate("async () => (await fetch('/private')).status") == 200
                     _sampled(restarted)
+                    assert restarted.post("/connections/example/manual-login", headers=_HEADERS).status_code == 409
+                    browser.contexts[0].clear_cookies()
+                with attach(f"ws://{host}/profiles/alternate/cdp", headers=_HEADERS) as viewer:
+                    _manual_login(restarted, viewer.contexts[0].new_page(), f"ws://{host}/profiles/primary/cdp")
 
 
 if __name__ == "__main__":

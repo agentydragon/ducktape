@@ -15,12 +15,15 @@ class Metrics:
         self.calls = Counter(
             "attendant_evaluations", "Evaluation attempts", ["profile", "connection", "outcome"], registry=self.registry
         )
-        self.up = Gauge("attendant_browser_up", "Ready for CDP", ["profile"], registry=self.registry)
+        self.up = Gauge("attendant_browser_up", "Browser and display running", ["profile"], registry=self.registry)
         self.uptime = Gauge("attendant_browser_uptime_seconds", "Time since ready", ["profile"], registry=self.registry)
         self.tabs = Gauge("attendant_tabs", "Open pages in the persistent context", ["profile"], registry=self.registry)
         self.restarts = Counter("attendant_browser_restarts", "Relaunch attempts", ["profile"], registry=self.registry)
         self.startup = Histogram(
-            "attendant_browser_startup_seconds", "Time until CDP ready", ["profile"], registry=self.registry
+            "attendant_browser_startup_seconds",
+            "Time until browser and display are available",
+            ["profile"],
+            registry=self.registry,
         )
         self.memory = Gauge(
             "attendant_browser_rss_bytes",

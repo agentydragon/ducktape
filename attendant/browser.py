@@ -69,6 +69,7 @@ class Profile:
         self.viewing = False
         self.ticket: tuple[str, float] | None = None
         self.busy = False
+        self.restarting = False
         self.preference_path = directory / ".attendant.json"
         self.preferences = Preferences.load(self.preference_path)
         self.connections: dict[str, Connection] = {}
@@ -77,6 +78,24 @@ class Profile:
         metrics.active.labels(name)
         metrics.restarts.labels(name)
         metrics.up.labels(name)
+
+    @property
+    def ready(self) -> bool:
+        return self.display is not None and not self.restarting
+
+    def switch_login(self, connection: str | None) -> bool:
+        # Do not interrupt a desktop, debugger or in-flight request. Block new
+        # work immediately, before the supervisor starts draining the browser.
+        if self.restarting or self.viewing or self.attached or self.busy:
+            return False
+        if (self.preferences.manual_login is None) == (connection is None):
+            return False
+        updated = self.preferences.model_copy(update={"manual_login": connection})
+        updated.save(self.preference_path)
+        self.preferences.manual_login = connection
+        self.ticket = None
+        self.restarting = True
+        return True
 
     async def window(self, url: str) -> None:
         if self.browser is None:
@@ -99,11 +118,19 @@ class Profile:
                 # Playwright exceptions can include the private websocket URL.
                 reason = type(exc).__name__ if isinstance(exc, PlaywrightError) else repr(exc)
                 logger.warning("profile=%s browser failure=%s", self.name, reason)
-            await asyncio.sleep(2)
+            if not self.restarting:
+                await asyncio.sleep(2)
             self.metrics.restarts.labels(self.name).inc()
 
     async def _run(self, playwright: Playwright, *, sandbox: bool) -> None:
+        self.restarting = False
         started = time.monotonic()
+        manual = self.preferences.manual_login
+        url = "about:blank"
+        if manual is not None and manual in self.connections:
+            cfg = self.connections[manual].config
+            url = str(cfg.login_url or cfg.url)
+        debugging = ["--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0"]
         port_file = self.directory / "DevToolsActivePort"
         await asyncio.to_thread(port_file.unlink, missing_ok=True)
         async with _process("Xvfb", "-displayfd", "1", "-nolisten", "tcp", "-screen", "0", "1280x800x24") as x:
@@ -114,17 +141,16 @@ class Profile:
             async with _process(
                 "/opt/google/chrome/chrome",
                 f"--user-data-dir={self.directory}",
-                "--remote-debugging-address=127.0.0.1",
-                "--remote-debugging-port=0",
+                *(debugging if manual is None else []),
                 "--no-first-run",
                 "--window-size=1260,760",
                 "--no-default-browser-check",
                 "--disable-dev-shm-usage",
                 *([] if sandbox else ["--no-sandbox"]),
-                "about:blank",
+                url,
                 display=f":{number.decode('ascii')}",
             ) as chrome:
-                endpoint = await asyncio.wait_for(_endpoint(port_file, chrome), 20)
+                endpoint = await asyncio.wait_for(_endpoint(port_file, chrome), 20) if manual is None else None
                 # The desktop and debugger belong to Chrome. Replacing the
                 # Playwright client must not close owner windows or drop VNC.
                 usage = Usage(chrome.pid)
@@ -133,10 +159,10 @@ class Profile:
                 self.metrics.up.labels(self.name).set(1)
                 self.endpoint = endpoint
                 self.display = f":{number.decode('ascii')}"
-                controller = asyncio.create_task(self._manage(playwright, endpoint))
+                controller = asyncio.create_task(self._manage(playwright, endpoint)) if endpoint else None
                 try:
-                    while chrome.returncode is None and x.returncode is None:
-                        if controller.done():
+                    while not self.restarting and chrome.returncode is None and x.returncode is None:
+                        if controller and controller.done():
                             await controller
                         self.metrics.uptime.labels(self.name).set(time.monotonic() - ready)
                         rss, cpu = await asyncio.to_thread(usage.sample)
@@ -149,12 +175,13 @@ class Profile:
                     self.ticket = None
                     for gauge in (self.metrics.up, self.metrics.uptime, self.metrics.memory):
                         gauge.labels(self.name).set(0)
-                    controller.cancel()
-                    with suppress(asyncio.CancelledError):
-                        await controller
+                    if controller:
+                        controller.cancel()
+                        with suppress(asyncio.CancelledError):
+                            await controller
                     # Close the process only when the whole profile is stopping.
                     # Chrome must flush its writes and release its singleton.
-                    if chrome.returncode is None:
+                    if endpoint and chrome.returncode is None:
                         with suppress(PlaywrightError, TimeoutError, OSError):
                             async with asyncio.timeout(4):
                                 async with await playwright.chromium.connect_over_cdp(endpoint, no_defaults=True) as b:
