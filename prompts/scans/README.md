@@ -1,39 +1,25 @@
-# Code Scan Prompts
+# Code scans
 
-Prompt definitions for targeted code-quality scans: each file defines one scan —
-what to look for, what counts as a finding, and what to leave alone. Run one by
-pointing an agent at the scan file and a target tree. House style for findings
-lives in <../../STYLE.md>; these scans operationalize specific rules from it.
+Give the agent a scan and target tree. [Review workflow](../shared_context.md) · [Writing a scan](../PHILOSOPHY.md)
 
-| Scan                                | Looks for                                          |
-| ----------------------------------- | -------------------------------------------------- |
-| <api_model_design.md>               | API model design antipatterns                      |
-| <asyncio_antipatterns.md>           | Asyncio antipatterns                               |
-| <code_duplication.md>               | Duplicated code patterns                           |
-| <denormalized_computed_fields.md>   | Denormalized and computed fields                   |
-| <error_swallowing.md>               | Error swallowing (let it crash)                    |
-| <fastmcp_documentation_patterns.md> | FastMCP documentation patterns                     |
-| <functional_over_imperative.md>     | Imperative loops that should be functional         |
-| <identifier_naming.md>              | Identifier naming                                  |
-| <legacy_aliases.md>                 | Legacy backward-compatibility aliases              |
-| <library_type_misuse.md>            | Library type misuse                                |
-| <manual_serde_needs_pydantic.md>    | Manual serialization that should use Pydantic      |
-| <methods_vs_freestanding.md>        | Methods vs freestanding functions                  |
-| <missing_dataclass_pydantic.md>     | Classes that should be dataclasses/Pydantic models |
-| <more_itertools.md>                 | Manual loops replaceable by `more_itertools`       |
-| <mypy_appeasing_code.md>            | Mypy-appeasing code antipatterns                   |
-| <overly_loose_typing.md>            | Overly loose input/output typing                   |
-| <pydantic_antipatterns.md>          | Pydantic antipatterns                              |
-| <pygit2_patterns.md>                | Non-idiomatic pygit2 usage                         |
-| <pytest_fixtures_antipatterns.md>   | Pytest antipatterns                                |
-| <stringly_typed.md>                 | Stringly-typed code                                |
-| <suspicious_defaults.md>            | Suspicious default values                          |
-| <suspicious_nullability.md>         | Suspicious nullability                             |
-| <test_assertions.md>                | Test assertion antipatterns                        |
-| <timestamp_naming.md>               | Timestamp field naming                             |
-| <trivial_forwarders.md>             | Functions, methods and properties to inline        |
-| <type_ignore_suppressions.md>       | Type-checker suppression comments                  |
-| <unnecessary_verbosity.md>          | Unnecessary verbosity                              |
-| <useless_comments_and_docs.md>      | Useless comments, docstrings and documentation     |
-| <useless_test_classes.md>           | Useless test classes                               |
-| <walrus_get_pattern.md>             | Walrus operator (`:=`) opportunities               |
+## Data models and boundaries
+
+- [API design](api_model_design.md) · [Derived fields](denormalized_computed_fields.md) · [Timestamp names](timestamp_naming.md)
+- [Class vs dataclass vs model](missing_dataclass_pydantic.md) · [Pydantic pitfalls](pydantic_antipatterns.md) · [Manual serialization](manual_serde_needs_pydantic.md)
+- [String categories](stringly_typed.md) · [Defaults](suspicious_defaults.md) · [Nullability](suspicious_nullability.md)
+
+## Types and libraries
+
+- [Loose types](overly_loose_typing.md) · [Library types](library_type_misuse.md) · [Mypy workarounds](mypy_appeasing_code.md) · [Suppressions](type_ignore_suppressions.md)
+- [FastMCP docs](fastmcp_documentation_patterns.md) · [pygit2](pygit2_patterns.md)
+
+## Control flow and tests
+
+- [Asyncio](asyncio_antipatterns.md) · [Swallowed errors](error_swallowing.md)
+- [Imperative loops](functional_over_imperative.md) · [`more_itertools`](more_itertools.md) · [Assignment expressions](walrus_get_pattern.md)
+- [Fixtures](pytest_fixtures_antipatterns.md) · [Test classes](useless_test_classes.md) · [Assertions](test_assertions.md)
+
+## Structure and readability
+
+- [Duplication](code_duplication.md) · [Forwarders](trivial_forwarders.md) · [Legacy aliases](legacy_aliases.md) · [Method vs function](methods_vs_freestanding.md)
+- [Naming](identifier_naming.md) · [Verbosity](unnecessary_verbosity.md) · [Comments and docs](useless_comments_and_docs.md)
