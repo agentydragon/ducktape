@@ -16,7 +16,7 @@ Landed via #7127; **disabled** (`npu.enable = false` in `nix/nixos/hosts/rugged/
 The September test found two defects, both fixed in the service config but not yet
 re-tested on the GGUF path: missing Level Zero loader search paths (the service now
 declares both `LD_LIBRARY_PATH` directories; the October driver investigation in
-<../../../../cluster/docs/inference/rugged_npu_driver.md> showed the active 1.28.0
+<../../../../local_llm/rugged/runtimes/openvino.md> showed the active 1.28.0
 driver passes 55/55 filtered tests and separate OpenVINO GenAI models generate on
 the NPU) and an unbounded context (the service now sets `--ctx-size 2048 --parallel 1`).
 The September findings below remain historical evidence, not a fresh service validation.

@@ -7,7 +7,6 @@ target-version = "py314"
 
 # Ruff file exclusions. See devinfra/docs/linting.md for other checks' filters.
 exclude = [  # keep-sorted start
-    "cluster/docs/inference/model_comparison",
     "devinfra/lint/x/py_detectors/rules/**/bad/**",
     "devinfra/lint/x/py_detectors/rules/**/ok/**",
     "props/specimens/*/*/code",

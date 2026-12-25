@@ -10,7 +10,7 @@
 Rugged now uses the [llama.cpp router](../../../nixos/hosts/rugged/local_llm_router.nix)
 on Arc. The Ollama results below describe retired services. NPU driver evidence and the
 separate disabled llama.cpp service's acceptance boundary are in
-[the driver investigation](../../../../cluster/docs/inference/rugged_npu_driver.md).
+[the driver investigation](../../../../local_llm/rugged/runtimes/openvino.md).
 
 ## Takeaways
 

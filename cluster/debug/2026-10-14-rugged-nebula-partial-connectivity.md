@@ -4,7 +4,7 @@
 **Status:** connectivity recovered; root cause unresolved. Reliability investigation
 is deferred. Restore inference routes for current use, without treating recovery as
 proof of reliable roaming. Inference configuration and results belong in
-[the inference report](../docs/inference/rugged_local_llm.md).
+[the inference report](../../local_llm/rugged/README.md).
 
 ## Failure and scope
 

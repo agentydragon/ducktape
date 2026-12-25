@@ -511,7 +511,7 @@ BASALT_CHAT = Upstream(Provider.BASALT, "openai", "chat", supports_function_call
 QWEN4_OUTPUT_TOKENS = 32_768
 QWEN4_AUTO_COMPACT_TOKENS = 983_040
 # Wyrm2 client budgets, with output reserved inside the served context.
-# See cluster/docs/inference/runs/2026-12-25_wyrm2_models for the retrieval checks.
+# See local_llm/wyrm2/runs/2026_12_25_models for the retrieval checks.
 BASALT_CONTEXT_TOKENS = 1_048_576
 
 

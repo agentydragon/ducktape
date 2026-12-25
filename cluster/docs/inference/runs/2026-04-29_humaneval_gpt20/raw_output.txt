@@ -1,89 +1,0 @@
-Installed 100 packages in 224ms
-
-=== effort=low ===
-$ /home/agentydragon/.cache/uv/environments-v2/run-humaneval-31d0578e0a6e3590/bin/inspect eval inspect_evals/humaneval --model openai/gpt-oss:20b --limit 164 --reasoning-effort low --sandbox docker --log-dir /home/agentydragon/code/ducktape/cluster/docs/inference/runs/2026-04-29_humaneval_gpt20/eval_logs/low
-Loading dataset openai/openai_humaneval from Hugging Face...
-Generating test split:   0%|          | 0/164 [00:00<?, ? examples/s]Generating test split: 100%|██████████| 164/164 [00:00<00:00, 2836.08 examples/s]
-Saving the dataset (0/1 shards):   0%|          | 0/164 [00:00<?, ? examples/s]Saving the dataset (1/1 shards): 100%|██████████| 164/164 [00:00<00:00, 19091.48 examples/s]Saving the dataset (1/1 shards): 100%|██████████| 164/164 [00:00<00:00, 18267.10 examples/s]
- default Pulling
-[706 lines dropped: Docker layer progress of the `default` image pull (Pulling fs layer, Waiting, Downloading, Extracting, Download complete, Pull complete, Verifying, Already exists)]
- default Pulled
-
-╭──────────────────────────────────────────────────────────────────────────────╮
-│humaneval (164 samples): openai/gpt-oss:20b                                   │
-╰──────────────────────────────────────────────────────────────────────────────╯
-reasoning_effort: low, dataset: openai/openai_humaneval
-
-total time:                0:15:59
-openai/gpt-oss:20b         171,139 tokens [I: 37,307, O: 133,832]
-
-verify
-accuracy  0.957
-stderr    0.016
-
-Log:
-eval_logs/low/2026-04-29T23-58-16-00-00_humaneval_eNXFpuYA5mN37vFJyTGDJf.eval
-
-=== effort=medium ===
-$ /home/agentydragon/.cache/uv/environments-v2/run-humaneval-31d0578e0a6e3590/bin/inspect eval inspect_evals/humaneval --model openai/gpt-oss:20b --limit 164 --reasoning-effort medium --sandbox docker --log-dir /home/agentydragon/code/ducktape/cluster/docs/inference/runs/2026-04-29_humaneval_gpt20/eval_logs/medium
-Loading dataset openai/openai_humaneval from Hugging Face...
-Saving the dataset (0/1 shards):   0%|          | 0/164 [00:00<?, ? examples/s]Saving the dataset (1/1 shards): 100%|██████████| 164/164 [00:00<00:00, 22990.17 examples/s]Saving the dataset (1/1 shards): 100%|██████████| 164/164 [00:00<00:00, 22137.09 examples/s]
- default Pulling
- default Pulled
-
-╭──────────────────────────────────────────────────────────────────────────────╮
-│humaneval (164 samples): openai/gpt-oss:20b                                   │
-╰──────────────────────────────────────────────────────────────────────────────╯
-reasoning_effort: medium, dataset: openai/openai_humaneval
-
-total time:                0:11:34
-openai/gpt-oss:20b         166,465 tokens [I: 37,307, O: 129,158]
-
-verify
-accuracy  0.970
-stderr    0.013
-
-Log:
-eval_logs/medium/2026-04-30T00-14-33-00-00_humaneval_h6eNt4JQXni9vLjrQQTa4j.eval
-
-=== effort=high ===
-$ /home/agentydragon/.cache/uv/environments-v2/run-humaneval-31d0578e0a6e3590/bin/inspect eval inspect_evals/humaneval --model openai/gpt-oss:20b --limit 164 --reasoning-effort high --sandbox docker --log-dir /home/agentydragon/code/ducktape/cluster/docs/inference/runs/2026-04-29_humaneval_gpt20/eval_logs/high
-Loading dataset openai/openai_humaneval from Hugging Face...
-Saving the dataset (0/1 shards):   0%|          | 0/164 [00:00<?, ? examples/s]Saving the dataset (1/1 shards): 100%|██████████| 164/164 [00:00<00:00, 18225.96 examples/s]Saving the dataset (1/1 shards): 100%|██████████| 164/164 [00:00<00:00, 17590.68 examples/s]
- default Pulling
- default Pulled
-
-╭──────────────────────────────────────────────────────────────────────────────╮
-│humaneval (164 samples): openai/gpt-oss:20b                                   │
-╰──────────────────────────────────────────────────────────────────────────────╯
-reasoning_effort: high, dataset: openai/openai_humaneval
-
-total time:                0:11:33
-openai/gpt-oss:20b         160,186 tokens [I: 37,307, O: 122,879]
-
-verify
-accuracy  0.970
-stderr    0.013
-
-Log:
-eval_logs/high/2026-04-30T00-26-25-00-00_humaneval_A7iZWrgwSsaDJnUhFko2Z9.eval
-
-=== ALL DONE ===
-{
-  "config": {
-    "model": "gpt-oss:20b",
-    "limit": 164,
-    "efforts": [
-      "low",
-      "medium",
-      "high"
-    ],
-    "sandbox": "docker",
-    "base_url": "https://ollama.allegedly.works/v1"
-  },
-  "exit_codes": {
-    "low": 0,
-    "medium": 0,
-    "high": 0
-  }
-}

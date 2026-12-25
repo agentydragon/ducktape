@@ -89,11 +89,11 @@ date, and index version. Evaluation fractions use 0–1, except the 0–100 inde
 AA-Omniscience. Numeric zero remains zero. Use the same Flight decoding recipe
 below; select September's 57 slugs plus the 13 linked rows above plus `qwen3-5-9b-non-reasoning` and `qwen3-5-35b-a3b-non-reasoning`, without filtering
 estimated indices. The 11 additional reference slugs are listed in the
-[rugged plot script](../../cluster/docs/inference/rugged_plot/plot.py); they come
+[rugged plot script](../../local_llm/tools/rugged_plot/plot.py); they come
 from the same October 14 retrieval. Only this selected cohort is redistributed.
 
 For actual runtime, retrieval, and quantization observations, see
-[the rugged inference report](../../cluster/docs/inference/rugged_local_llm.md).
+[the rugged inference report](../../local_llm/rugged/README.md).
 Do not infer local serving cost or latency from AA's API price columns.
 
 ## Historical snapshot: 2026-09-24

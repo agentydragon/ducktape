@@ -66,9 +66,7 @@ repos:
         stages: [pre-commit, pre-push, manual]
         minimum_pre_commit_version: 3.2.0
         # .dxf: FreeCAD TechDraw DXF output has trailing whitespace in geometry lines
-        # model_comparison/*.svg: matplotlib emits a trailing space after every path
-        #   coordinate; stripping it just churns against the next deterministic render
-        exclude: "(__snapshots__/.*\\.ambr|\\.patch|\\.dxf|cluster/docs/inference/model_comparison/.*\\.svg)$"
+        exclude: "(__snapshots__/.*\\.ambr|\\.patch|\\.dxf)$"
       - id: end-of-file-fixer
         name: fix end of files
         entry: end-of-file-fixer
