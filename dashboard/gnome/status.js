@@ -1,5 +1,6 @@
 import Gio from "gi://Gio";
 
+import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 
 function formatDuration(seconds) {
@@ -92,7 +93,10 @@ export function hasCurrentData(status, sourceHealth, freshness) {
   return status === "live" && freshness === "current" && (sourceHealth === "healthy" || sourceHealth === "degraded");
 }
 
-export function addDashboardMenuActions(menu, { openPreferences, session, dashboardUrl, loginVisible = false }) {
+export function addDashboardMenuActions(
+  menu,
+  { openPreferences, session, dashboardUrl, dashboardLabel = "Open in Dashboard", loginVisible = false }
+) {
   const login = new PopupMenu.PopupMenuItem("Sign in with Authentik…");
   login.visible = loginVisible;
   login.connect("activate", () => session?.call("Login"));
@@ -102,8 +106,15 @@ export function addDashboardMenuActions(menu, { openPreferences, session, dashbo
   refresh.connect("activate", () => session?.call("Refresh"));
   menu.addMenuItem(refresh);
 
-  const dashboard = new PopupMenu.PopupMenuItem("Open in Dashboard");
-  dashboard.connect("activate", () => Gio.AppInfo.launch_default_for_uri(dashboardUrl, null));
+  const dashboard = new PopupMenu.PopupMenuItem(dashboardLabel);
+  dashboard.connect("activate", () => {
+    try {
+      if (!Gio.AppInfo.launch_default_for_uri(dashboardUrl, null)) throw new Error("No application accepted the URL");
+    } catch (error) {
+      logError(error, `Could not open Dashboard URL ${dashboardUrl}`);
+      Main.notifyError("Could not open Dashboard", error?.message ?? String(error));
+    }
+  });
   menu.addMenuItem(dashboard);
 
   const preferences = new PopupMenu.PopupMenuItem("Preferences…");

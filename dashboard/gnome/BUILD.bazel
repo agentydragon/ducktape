@@ -16,6 +16,7 @@ pkg_files(
     name = "extension_files",
     srcs = [
         "extension.js",
+        "lifecycle.js",
         "metadata.json",
         "prefs.js",
         "session.js",

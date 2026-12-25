@@ -386,6 +386,7 @@ def _allowance_menu_text(session: GnomeSession, view: SpendView) -> str:
     assert view.cards
     assert all(card.label not in menu_text for card in view.cards)
     assert "Check a purchase / dashboard" in menu_text
+    assert menu_text.count("Check a purchase / dashboard") == 1
     return menu_text
 
 

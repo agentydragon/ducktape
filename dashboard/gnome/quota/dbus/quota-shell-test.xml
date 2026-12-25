@@ -14,6 +14,11 @@
       <arg name="status" type="s" direction="in"/>
       <arg name="error" type="s" direction="in"/>
     </method>
+    <method name="SetSourceState">
+      <arg name="sourceHealth" type="s" direction="in"/>
+      <arg name="sourceDetail" type="s" direction="in"/>
+      <arg name="freshness" type="s" direction="in"/>
+    </method>
     <method name="SetSyncState">
       <arg name="lastAttemptAt" type="d" direction="in"/>
       <arg name="nextRetryAt" type="d" direction="in"/>
