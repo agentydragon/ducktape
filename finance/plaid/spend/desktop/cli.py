@@ -158,7 +158,7 @@ def _format_view(view: SpendView, status: str, last_error: str, *, color: bool =
     if not cards:
         lines.append("No card data is available.")
     else:
-        lines.append(f"Plaid Spend · {len(cards)} card{'s' if len(cards) != 1 else ''}")
+        lines.append(f"Cards ({len(cards)})")
         if status == "ready":
             lines.append(f"View updated: {_format_timestamp(view.generated_at)}")
 
@@ -282,18 +282,18 @@ def _nonactive_spending(spending: SpendingView) -> list[str]:
 
 
 def _allowance_summary(allowance: ActiveAllowance, recent: RecentSpending, window: str) -> list[str]:
-    lines = [f"Available: {_format_money(allowance.available_minor_units, allowance.currency)} · advisory allowance"]
+    lines = [
+        "Flexible allowance · advisory",
+        f"Available: {_format_money(allowance.available_minor_units, allowance.currency)}",
+    ]
     report = next((p for p in recent.periods if p.period.id == f"rolling_{window}"), None)
     observed = report.observed_daily_minor_units if report else None
     reference = allowance.daily_reference_minor_units
     pace = f"{_format_money(observed, allowance.currency)}/day" if observed is not None else "unavailable"
-    ratio = (
-        f" · {round(observed * 100 / reference)}% of leash"
-        if observed is not None and reference and reference > 0
-        else ""
-    )
-    lines.append(f"{window} pace: {pace}{ratio} · leash ~{_format_money(reference, allowance.currency)}/day")
-    if observed is not None and reference is not None and reference > 0:
+    leash = f"~{_format_money(reference, allowance.currency)}/day leash"
+    comparison = f"{round(observed * 100 / reference)}% of {leash}" if observed is not None and reference > 0 else leash
+    lines.append(f"{window} pace: {pace} · {comparison}")
+    if observed is not None and reference > 0:
         if observed * 5 > reference * 6:
             lines.append("Pace over 120% of leash")
         elif observed > reference:
@@ -309,7 +309,7 @@ def _allowance_summary(allowance: ActiveAllowance, recent: RecentSpending, windo
 def _format_summary(
     view: SpendView, status: str, last_error: str, window: str, history_line: str | None, *, color: bool = False
 ) -> str:
-    lines = ["Plaid Spend" if status == "ready" else f"Plaid Spend · {_cached_notice(view, status, color)}"]
+    lines = ["Spending" if status == "ready" else f"Spending · {_cached_notice(view, status, color)}"]
     lines.extend(summary_lines(view, window, history_line, live=status == "ready"))
     lines.extend(_connection_details(status, last_error))
     return "\n".join(lines)
@@ -319,12 +319,18 @@ def summary_lines(view: SpendView, window: str, history_line: str | None, *, liv
     lines: list[str] = []
     spending = view.spending
     if spending.status == "complete" and spending.allowance.status == "active":
-        lines.extend(_allowance_summary(spending.allowance, spending.recent, window))
+        allowance = _allowance_summary(spending.allowance, spending.recent, window)
     else:
-        lines.extend(_nonactive_spending(spending))
+        allowance = _nonactive_spending(spending)
+    if allowance:
+        lines.append(allowance[0])
+        lines.extend(f"  {row}" for row in allowance[1:])
     if history_line:
-        lines.append(history_line)
+        lines.extend(f"  {row}" for row in history_line.splitlines())
     for card in view.cards:
+        if lines:
+            lines.append("")
+        lines.append(_card_title(card))
         spend = _format_money(card.spend_minor_units, card.currency)
         if card.statement_period.kind == "statement":
             limit = (
@@ -333,18 +339,20 @@ def summary_lines(view: SpendView, window: str, history_line: str | None, *, liv
                 else "no limit"
             )
             percent = f" · {card.spend_percent:.1f}%" if card.spend_percent is not None else ""
-            lines.append(f"{_card_title(card)}: {spend} / {limit}{percent}")
+            lines.append(f"  Statement spend: {spend} / {limit}{percent}")
         else:
-            lines.append(f"{_card_title(card)}: recorded {spend} · statement cycle unavailable")
+            lines.append(f"  Recorded spend: {spend} · statement cycle unavailable")
         if card.alert_state and card.alert_state not in ("normal", "unavailable"):
             lines.append(f"  Alert: {str(card.alert_state).replace('_', ' ')}")
     if not view.cards:
         lines.append("No card data is available.")
-    if live:
-        lines.append(f"View updated: {_format_timestamp(view.generated_at)}")
     sync_times = [card.last_synced_at for card in view.cards]
     if spending.status in ("complete", "partial"):
         sync_times.append(spending.recent.last_synced_at)
+    if live or sync_times:
+        lines.append("")
+    if live:
+        lines.append(f"View updated: {_format_timestamp(view.generated_at)}")
     if sync_times:
         present_syncs = [value for value in sync_times if value is not None]
         oldest = min(present_syncs) if len(present_syncs) == len(sync_times) else None
