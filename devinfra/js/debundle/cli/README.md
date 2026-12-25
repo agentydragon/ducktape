@@ -1218,6 +1218,28 @@ untouched module's concrete values, for example to run an initializer that
 reads one of its bindings ahead of an effect, can be refused where the
 lowered module would have allowed it.
 
+### Host modules
+
+A graph file can import a module that is not a file of the graph, such as a
+Node builtin. `--host-module SPECIFIER` (repeatable, `host_modules` in
+`lean_debundle`) names each one: `node:path`, `bun:ffi` or a bare specifier
+such as `fs/promises`. Without the flag the import is refused.
+
+**Premise (host modules).** The host resolves the specifier to a module
+outside the graph. Evaluating it runs no file of the graph, and it exports
+every name the graph imports from it.
+
+Nothing else is assumed about it. The checker runs the module as one unknown
+statement at the point where the host evaluates it, so both layouts must reach
+it in the same state. Its exports are cells that any later unknown code can
+write, because Node's `syncBuiltinESMExports` can. Certified startup stops at
+it; use `--equivalence-only` or `--placement-only`.
+
+An import list names a `node:` or `bun:` module by its specifier and a bare one
+as `host:fs/promises`. The emitted files keep the original specifiers. A
+namespace import (`import * as fs from "fs"`) works only for host modules. The
+[host modules test](tests/publication/host_modules_test.mjs) covers these forms.
+
 ### Dynamic imports and `import.meta`
 
 `import("<relative path>")` without options lowers to a request for the

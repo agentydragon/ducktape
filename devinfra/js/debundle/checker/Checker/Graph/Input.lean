@@ -6,6 +6,7 @@ public import Checker.LiteralWriterRoute
 public import EsmSplit.CoreJS.Modules.LinkedInput
 public import EsmSplit.CoreJS.StandIn
 public import EsmSplit.ESTree.StandInSummary
+public import NativeJs.Input
 
 @[expose] public section
 
@@ -53,6 +54,27 @@ def GraphInput.push (input : GraphInput) (file : GraphModule) : Except String Gr
     files := input.files.push (file, original, sites),
     nextUnit := input.nextUnit.advance file.nodes.size }
 
+/-- JavaScript standing for the host module `name`, which has no source here. Its loop is one opaque unit that declares a
+cell for each of the `exports` the graph imports and one for its namespace. The world runs that unit where the module
+would evaluate, and any later unknown code can write the cells, as a host can through `syncBuiltinESMExports`. -/
+def hostModuleSource (specifier : String) (exports : List String) : String :=
+  let quote (s : String) := (Lean.Json.str s).compress
+  let cells := (exports.filter (· != ModuleInput.namespaceExport)).zipIdx
+  s!"do \{ var \{ {String.join (cells.map fun (x, i) => s!"{quote x}: export{i}, ")}namespace } = hostModule({quote specifier}); } while (false);\n" ++
+    s!"export \{ {String.join (cells.map fun (x, i) => s!"export{i} as {quote x}, ")}namespace as {quote ModuleInput.namespaceExport} };\n"
+
+/-- Add a host module after every file that imports from it. -/
+def GraphInput.pushHostModule (input : GraphInput) (name : String) : Except String GraphInput := do
+  let some specifier := ModuleInput.hostSpecifier? name | throw s!"{name} does not name a host module"
+  let requested := input.files.toList.flatMap fun (_, original, _) =>
+    (original.imports.filter (·.source == name)).flatMap (·.names.map Prod.fst)
+  let parsed ← NativeJs.resolveSource (hostModuleSource specifier requested.eraseDups)
+  let next ← input.push (← GraphModule.fromAST name parsed.program (some []))
+  let some (_, original, _) := next.files.back? | throw s!"{name}: missing host module"
+  unless original.body matches [(_, .opaque _ _ [] [] .world)] do
+    throw s!"{name}: a host module must stay unknown code"
+  return next
+
 /-- An untouched module has either a single opaque placeholder or the actual source
 nodes when its imported field helper and captured member lower selectively. -/
 def GraphInput.pushStandIn (input : GraphInput) (name : String) (summary : ESTree.StandInSummary.Summary) :
@@ -61,9 +83,7 @@ def GraphInput.pushStandIn (input : GraphInput) (name : String) (summary : ESTre
   let original ← StandIn.ofSummary name summary input.nextUnit.toNat
   let mut deps := #[]
   for req in original.imports do
-    EsmSplit.validateModulePaths [req.source]
-    unless req.source.endsWith ".mjs" || req.source.endsWith ".js" do
-      throw s!"expected a local .mjs or .js dependency: {req.source}"
+    checkDependency req.source
     deps := deps.push req.source
   let targets ← summary.dynamicImports.mapM fun request =>
     (dynamicResource name request).mapError fun why => s!"dynamic import {request}: {why}"

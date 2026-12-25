@@ -116,6 +116,8 @@ structure OutputPart where
 `programs` entry is the annotated ESTree parsed from `source`, which stands for
 the reread file: the frontend parses equal bytes to equal trees. -/
   verbatim : Bool := false
+  /-- `source` stands for a module the host supplies: it is reread like a verbatim module, but no file is written. -/
+  host : Bool := false
   /-- Import writes from native resolution, reusable after verifying the verbatim bytes. -/
   writtenImports : Option (List String) := none
   /-- A verbatim module the checker modeled as an opaque stand-in from a
@@ -155,7 +157,7 @@ def compareDirectory
     (dir : System.FilePath) (collectConstructorOffsets : Bool := false) : IO Readback := do
   unless (← dir.symlinkMetadata).type == .dir do
     throw (IO.userError s!"expected a module directory at {dir}")
-  let wanted := (parts.flatMap (·.1.programs.keys)).mergeSort (· ≤ ·)
+  let wanted := ((parts.filter (!·.1.host)).flatMap (·.1.programs.keys)).mergeSort (· ≤ ·)
   let actual := (← modulePaths dir "").mergeSort (· ≤ ·)
   unless wanted == actual do
     let missing := wanted.filter fun name => !actual.contains name
@@ -168,7 +170,7 @@ def compareDirectory
     let original ← if part.verbatim then pure none else some <$> IO.ofExcept original.get
     for (name, planned) in part.programs.toList do
       let path := dir / name
-      if part.verbatim then
+      if part.verbatim && !part.host then
         unless (← IO.FS.readBinFile path) == part.source.toUTF8 do
           throw (IO.userError s!"unchanged module {name} differs from its input")
       let (parsed, siteOffsets) : NativeJs.ResolvedProgram × Option (Array Nat) ←
@@ -214,7 +216,7 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
     (check : Readback → IO (Except String α))
     (collectConstructorOffsets := false) :
     IO (Except String α) := do
-  let names := parts.flatMap (·.programs.keys)
+  let names := (parts.filter (!·.host)).flatMap (·.programs.keys)
   IO.ofExcept (EsmSplit.validateModulePaths names)
   unless names.Nodup do
     throw (IO.userError "output module path collision")
@@ -244,6 +246,7 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
   try
     profilePublicationStage "write" do
       for (part, original) in originals do
+        if part.host then continue
         if part.verbatim then
           let [name] := part.programs.keys |
             throw (IO.userError "expected one module for a verbatim source")

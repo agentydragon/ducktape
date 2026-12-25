@@ -71,6 +71,8 @@ def graphOutputParts (state : GraphState)
     let verbatim := match part.modules with
       | [m] => part.renames.isEmpty && m.imports == part.original.imports
       | _ => false
+    let host := hostModuleName file.name
+    if host && !verbatim then throw s!"the host module {file.name} cannot be split or renamed"
     let (programs, placed) ←
       if verbatim then pure ((∅ : ESTree.Files).insert file.name file.ast, {})
       else
@@ -93,6 +95,7 @@ def graphOutputParts (state : GraphState)
         sourceNodes := file.nodes
         constructorOffsets := file.constructorOffsets
         verbatim := verbatim
+        host
         writtenImports := file.writtenImports
         standIn := part.standIn
         renames := part.renames

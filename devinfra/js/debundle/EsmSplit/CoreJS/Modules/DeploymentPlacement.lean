@@ -14,9 +14,9 @@ def Module.unitPlacements (m : Module) : List UnitPlacement :=
   m.body.map fun (id, _) => (id, m.name)
 
 /-- Model-only modules for host capabilities or template objects have reserved
-names outside the space of JavaScript file paths. -/
+names outside the space of JavaScript file paths and host modules. -/
 def Program.fileUnitPlacements (p : Program) : List UnitPlacement :=
-  (p.modules.filter fun m => EsmSplit.safeModulePath m.name).flatMap Module.unitPlacements
+  (p.modules.filter fun m => EsmSplit.graphModuleName m.name).flatMap Module.unitPlacements
 
 /-- Every executable source unit occurs once in the authored assignment, and
 the decoded output has exactly the assigned unit IDs and file paths. Import

@@ -31,6 +31,17 @@ def safeModulePath (path : String) : Bool :=
           return false
     return true
 
+/-- Names of modules that the host supplies instead of a file (`CoreJS.ModuleInput.hostModule?`). -/
+def hostModuleName (name : String) : Bool :=
+  name.startsWith "node:" || name.startsWith "bun:" || name.startsWith "host:"
+
+/-- A module of the input or output graph: a file, or one the host supplies. -/
+def graphModuleName (name : String) : Bool :=
+  safeModulePath name || hostModuleName name
+
+theorem graphModuleName_of_safe {name : String} (safe : safeModulePath name = true) : graphModuleName name = true := by
+  simp [graphModuleName, safe]
+
 /-- Fail before creating output directories if a module path could escape the selected output root. -/
 def validateModulePaths (paths : List String) : Except String Unit := do
   for path in paths do

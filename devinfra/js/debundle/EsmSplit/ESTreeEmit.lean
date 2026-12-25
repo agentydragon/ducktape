@@ -206,10 +206,12 @@ private def coreModule (m : CoreJS.Module) (nodes : Array TopLevel) (origin : Op
     m.imports.mapM fun req => do
         let specs ←
           req.names.mapM fun (published, localName) => do
+              if published == CoreJS.ModuleInput.namespaceExport && hostModuleName req.source then
+                return ImportSpecifier.namespace (← coreIdentifier (display localName))
               let published := if worker req.source then display published else published
               return ImportSpecifier.named (moduleName published) (← coreIdentifier (display localName))
         return ModuleItem.import_
-          { specifiers := specs.toArray, source := literal (relativeUrlSpecifier m.name req.source), attributes := #[] }
+          { specifiers := specs.toArray, source := literal (CoreJS.ModuleInput.requestSpecifier m.name req.source), attributes := #[] }
   let body ← m.body.mapM fun (id, _) => do
     let statement ← sourceStatement nodes origin m.name id
     return { statement with item := displayItem display statement.item }

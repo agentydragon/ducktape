@@ -37,12 +37,16 @@ for (const placement of ["local", "residual", "sibling"]) {
   });
 }
 
-test("node:path is outside the relative module graph", async () => {
-  const { entry, verdict } = runSpec("emission_node_builtin", { chunks: ["node_path=node:path"], expected: 1 });
-  const source = await import(entry);
-  assert.equal(source.readBase(), "example");
-  assert.equal(source.pathBase("/tmp/sample"), "sample");
-  assert.match(verdict.reason, /expected a relative module request/);
+test("a claimed function keeps its import of node:path", async () => {
+  const { entry, importOutput } = runSpec("emission_node_builtin", {
+    equivalence: true,
+    flags: ["--host-module", "node:path"],
+    chunks: ["node_path=node:path"],
+  });
+  for (const api of [await import(entry), await importOutput()]) {
+    assert.equal(api.readBase(), "example");
+    assert.equal(api.pathBase("/tmp/sample"), "sample");
+  }
 });
 
 test("a requested default name is not a legal local binding", async () => {

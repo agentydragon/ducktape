@@ -1330,6 +1330,17 @@ js_test(
 )
 
 js_test(
+    name = "host_modules_test",
+    data = [
+        "check_move.mjs",
+        "//devinfra/js/debundle",
+        "//devinfra/js/debundle:observe_module",
+    ],
+    entry_point = "tests/publication/host_modules_test.mjs",
+    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
+)
+
+js_test(
     name = "retained_declaration_test",
     data = [
         "check_move.mjs",
@@ -1612,7 +1623,10 @@ lean_library(
     testonly = False,
     srcs = ["Cli/Args.lean"],
     module_system = True,
-    deps = ["//devinfra/js/debundle/checker:checker_fresh_global"],
+    deps = [
+        "//devinfra/js/debundle:corejs_module_input",
+        "//devinfra/js/debundle/checker:checker_fresh_global",
+    ],
 )
 
 lean_library(
