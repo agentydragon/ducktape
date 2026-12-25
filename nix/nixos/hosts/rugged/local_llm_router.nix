@@ -70,8 +70,9 @@ let
     )
   );
 
-  # Qwen drops previous turns' empty thinking blocks on the next user
-  # message. Keep the serialized prefix stable so the slot can reuse it.
+  # Qwen drops thinking blocks at the next user message, invalidating
+  # the cached prefix. Keep replayed reasoning when llama.cpp requests
+  # it and preserve the empty blocks used with thinking disabled.
   qwen9bTemplate =
     pkgs.runCommand "rugged-qwen35-9b.jinja"
       {
@@ -83,7 +84,7 @@ let
       ''
         substitute "$src" "$out" --replace-fail \
           '{%- if loop.index0 > ns.last_query_index %}' \
-          '{%- if loop.index0 > ns.last_query_index or (enable_thinking is defined and not enable_thinking) %}'
+          '{%- if loop.index0 > ns.last_query_index or (preserve_thinking and reasoning_content) or (enable_thinking is defined and not enable_thinking) %}'
       '';
 
   modelPreset = pkgs.writeText "rugged-llama-router-models.ini" ''
@@ -120,6 +121,7 @@ let
 
     ${profilePreset qwen9bProfile}
     ctx-size = 139264
+    reasoning = on
     chat-template-file = ${qwen9bTemplate}
     # Read weights into GPU buffers without also populating the file cache.
     load-mode = dio

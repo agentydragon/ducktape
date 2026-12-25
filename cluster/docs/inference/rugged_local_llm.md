@@ -75,7 +75,7 @@ tokens cost 3.48 s to first token and 516 cost 12.49 s. Memory pressure
 stopped both attempts to go deeper. Budget about 11 GiB for GPU buffers
 in shared memory and allow extra room for other applications.
 
-The installed Qwen3.5 9B 128k profile completed the frozen OpenCode
+With thinking off, the Qwen3.5 9B 128k profile completed the frozen OpenCode
 coding task in 92 seconds with direct tools. In a separate session it
 completed the task and a second CLI change in 129 seconds. Both changes
 passed independent verification. At a 16k prompt depth,
@@ -198,7 +198,8 @@ RUGGED_OPENCODE_MODEL=qwen3.5-0.8b-long-256k-experimental rugged-opencode-offlin
 `rugged-opencode-eval` is the separate evaluation launcher: disposable HOME and state, cleared
 environment, writable project bind at its original absolute path, read-only Git metadata. Its
 `local-build` agent allows file/shell tools, denies other tool permissions including delegation
-and MCP, uses 20 steps, temperature 0.2 and top-p 0.95. Only Flint advertises reasoning support. It connects to port `11436` (override for mock servers:
+and MCP, uses 20 steps, temperature 0.2 and top-p 0.95. Qwen3.5 9B and Flint advertise
+reasoning support. The launcher connects to port `11436` (override for mock servers:
 `RUGGED_OPENCODE_BACKEND_PORT`, eval command only; the daily endpoint is owned by Home Manager).
 It keeps host network access; `offline_exec` gives network isolation. Tool discovery needs
 permissions alone (wildcard denial, then explicit grants): combining deprecated `agent.tools` with
@@ -933,8 +934,16 @@ RUGGED_OPENCODE_MODEL=qwen3.5-9b-128k rugged-opencode-offline
 
 The router alias `qwen3.5:9b-q4_K_M-128k` uses the pinned 9B artifact above,
 text-only, 139,264 allocated tokens, q4_0 K/V cache, Flash Attention on, batch and
-microbatch 256, one slot, reasoning/speculation off, and memory fitting off.
-OpenCode advertises the same allocation with at most 4,096 output tokens.
+microbatch 256, one slot, no speculation and no automatic memory fitting.
+
+**Thinking is on by default for Qwen3.5 9B after activation.** In
+[Llama Chat](http://127.0.0.1:11436/), use **Reasoning effort → Default**
+to follow the server or **Off** to skip thinking. API clients can send
+`"chat_template_kwargs": {"enable_thinking": false}` for one request.
+OpenCode shares its 4,096 output tokens between reasoning and the answer.
+The template keeps earlier reasoning when a client replays `reasoning_content`
+so the server can reuse the prompt prefix. This history consumes context.
+
 The 128k label describes the completed input smoke, not full-allocation validation.
 Short tool/edit checks passed; a long-context OpenCode task is unverified.
 Allow roughly an hour for cold 128k prefill under the measured conditions.
