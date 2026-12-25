@@ -16,6 +16,7 @@ import {
   Title,
   Tooltip,
 } from "@mantine/core";
+import { useSearchParams } from "react-router";
 
 import type { SustainabilityDashboard, SustainabilityView } from "./schema";
 import { monthlySpendingMinorUnits, percentagePointDifference } from "./decimal_math";
@@ -621,34 +622,20 @@ function SustainabilitySkeleton() {
   );
 }
 
-function windowDaysFromUrl(): number | null {
-  const query = window.location.hash.split("?")[1] ?? "";
-  const value = new URLSearchParams(query).get("window_days");
+function windowDaysFromSearch(search: URLSearchParams): number | null {
+  const value = search.get("window_days");
   if (value == null || !/^[1-9]\d*$/.test(value)) return null;
   const days = Number(value);
   return Number.isSafeInteger(days) ? days : null;
 }
 
-function windowHash(days: number): string {
-  const query = new URLSearchParams(window.location.hash.split("?")[1] ?? "");
-  query.set("window_days", String(days));
-  return `#/sustainability?${query}`;
-}
-
 export function SustainabilityPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [dashboard, setDashboard] = useState<SustainabilityDashboard | null>(null);
-  const [selectedWindowDays, setSelectedWindowDays] = useState<number | null>(windowDaysFromUrl);
+  const selectedWindowDays = windowDaysFromSearch(searchParams);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
-
-  useEffect(() => {
-    const restoreWindow = () => {
-      setSelectedWindowDays(windowDaysFromUrl());
-    };
-    window.addEventListener("hashchange", restoreWindow);
-    return () => window.removeEventListener("hashchange", restoreWindow);
-  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -696,9 +683,11 @@ export function SustainabilityPage() {
     dashboard?.windows[0];
   useEffect(() => {
     if (view?.window_days != null && selectedWindowDays !== view.window_days) {
-      window.history.replaceState(window.history.state, "", windowHash(view.window_days));
+      const next = new URLSearchParams(searchParams);
+      next.set("window_days", String(view.window_days));
+      setSearchParams(next, { replace: true });
     }
-  }, [selectedWindowDays, view?.window_days]);
+  }, [searchParams, selectedWindowDays, setSearchParams, view?.window_days]);
   const statusLabel =
     view?.status === "provisional"
       ? "Provisional"
@@ -770,8 +759,9 @@ export function SustainabilityPage() {
                     aria-label="Spending details window"
                     value={String(view.window_days)}
                     onChange={(value) => {
-                      setSelectedWindowDays(Number(value));
-                      window.location.hash = windowHash(Number(value));
+                      const next = new URLSearchParams(searchParams);
+                      next.set("window_days", value);
+                      setSearchParams(next);
                     }}
                     data={dashboard.windows.map((window) => ({
                       label: `${window.window_days} days`,

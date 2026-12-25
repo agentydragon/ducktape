@@ -61,7 +61,10 @@ ts_library(
     name = "types",
     srcs = ["types.ts"],
     tsconfig = ":tsconfig",
-    deps = [":schema"],
+    deps = [
+        ":schema",
+        "//dashboard/frontend:routes",
+    ],
 )
 
 ts_library(
@@ -225,6 +228,8 @@ ts_library(
         "//:node_modules/@tabler/icons-react",
         "//:node_modules/@types/react",
         "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//dashboard/frontend:routes",
         "//util/frontend:help_tooltip",
         "//util/frontend:json_view",
     ],
@@ -244,6 +249,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/decimal.js",
         "//:node_modules/react",
+        "//:node_modules/react-router",
         "//dashboard/frontend:event_stream",
         "//util/frontend:help_tooltip",
         "//util/frontend:tooltip_interaction",
@@ -341,6 +347,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//dashboard/frontend:event_stream",
+        "//dashboard/frontend:routes",
     ],
 )
 

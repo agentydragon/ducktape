@@ -207,7 +207,7 @@ async def test_sustainability_graph_visibility_is_independent_of_details(
     page: Page, view: VisualPage, dashboard_url: str, width: int
 ) -> None:
     await page.set_viewport_size({"width": width, "height": 960})
-    await page.goto(f"{dashboard_url}/spending#/sustainability", wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending/sustainability", wait_until="domcontentloaded")
     history = page.get_by_role("region", name="Spending and funding history")
     details = page.get_by_role("region", name="Spending details", exact=True)
     canvas = history.get_by_role("img")
@@ -248,7 +248,7 @@ async def test_sustainability_shorter_curve_survives_missing_yearly_history(
     yearly = sustainability.with_history(sustainability.view(window_days=365), [])
     await serve_windows(page, sustainability.window(30), sustainability.view(), yearly)
     await page.set_viewport_size({"width": width, "height": 960})
-    await page.goto(f"{dashboard_url}/spending#/sustainability?window_days=365", wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending/sustainability?window_days=365", wait_until="domcontentloaded")
     history = page.get_by_role("region", name="Spending and funding history")
     await expect(history.get_by_role("img")).to_be_visible()
     await expect(page.get_by_text("Partial window · 90/365 days", exact=True)).to_be_visible()
@@ -309,7 +309,7 @@ async def test_sustainability_shared_history_tooltip_dates(
 
 async def test_sustainability_history_tooltip_on_touch(touch_page: Page, dashboard_url: str) -> None:
     await serve_windows(touch_page, *sustainability.single_point_windows())
-    await touch_page.goto(f"{dashboard_url}/spending#/sustainability", wait_until="domcontentloaded")
+    await touch_page.goto(f"{dashboard_url}/spending/sustainability", wait_until="domcontentloaded")
     canvas = touch_page.get_by_role("img", name="Annual funding including taxes by day")
     await expect(canvas).to_be_visible()
     bounds = await canvas.bounding_box()
@@ -337,28 +337,28 @@ async def test_sustainability_window_survives_reload_and_history(page: Page, das
         lambda request: requests.append(request.url) if "/api/spend/v1/sustainability" in request.url else None,
     )
     await page.set_viewport_size({"width": width, "height": 960})
-    await page.goto(f"{dashboard_url}/spending#/sustainability?window_days=30", wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending/sustainability?window_days=30", wait_until="domcontentloaded")
     await expect(page.get_by_text("30 of 30 days covered", exact=False)).to_be_visible()
     assert requests
     assert all(url.endswith("/api/spend/v1/sustainability/windows") for url in requests)
     await page.get_by_text("90 days", exact=True).click()
-    await expect(page).to_have_url(f"{dashboard_url}/spending#/sustainability?window_days=90")
+    await expect(page).to_have_url(f"{dashboard_url}/spending/sustainability?window_days=90")
     await expect(page.get_by_text("90 of 90 days covered", exact=False)).to_be_visible()
     await page.reload(wait_until="domcontentloaded")
     await expect(page.get_by_text("90 of 90 days covered", exact=False)).to_be_visible()
     await page.go_back()
     await expect(page.get_by_text("30 of 30 days covered", exact=False)).to_be_visible()
-    await expect(page).to_have_url(f"{dashboard_url}/spending#/sustainability?window_days=30")
+    await expect(page).to_have_url(f"{dashboard_url}/spending/sustainability?window_days=30")
     await page.go_forward()
     await expect(page.get_by_text("90 of 90 days covered", exact=False)).to_be_visible()
-    await expect(page).to_have_url(f"{dashboard_url}/spending#/sustainability?window_days=90")
+    await expect(page).to_have_url(f"{dashboard_url}/spending/sustainability?window_days=90")
 
 
 @pytest.mark.parametrize("value", ["", "garbage", "-30", "1.5", "7", "9007199254740992"])
 async def test_sustainability_invalid_url_window_uses_default(page: Page, dashboard_url: str, value: str) -> None:
-    await page.goto(f"{dashboard_url}/spending#/sustainability?window_days={value}", wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending/sustainability?window_days={value}", wait_until="domcontentloaded")
     await expect(page.get_by_text("90 of 90 days covered", exact=False)).to_be_visible()
-    await expect(page).to_have_url(f"{dashboard_url}/spending#/sustainability?window_days=90")
+    await expect(page).to_have_url(f"{dashboard_url}/spending/sustainability?window_days=90")
 
 
 @pytest.mark.parametrize("width", [1280, 390])

@@ -17,6 +17,7 @@ import {
   Text,
   Title,
 } from "@mantine/core";
+import { Link } from "react-router";
 import IconChevronDown from "@tabler/icons-react/dist/esm/icons/IconChevronDown.mjs";
 import IconChevronRight from "@tabler/icons-react/dist/esm/icons/IconChevronRight.mjs";
 import IconCopy from "@tabler/icons-react/dist/esm/icons/IconCopy.mjs";
@@ -24,6 +25,7 @@ import IconCopy from "@tabler/icons-react/dist/esm/icons/IconCopy.mjs";
 import type { ActiveAllowance, SpendTransactionRow, SpendTransactionsView } from "./schema";
 import { HelpTooltip } from "../../../util/frontend/help_tooltip";
 import { JsonView } from "../../../util/frontend/json_view";
+import { dashboardRoutes } from "../routes";
 import { coverageIssueText, linkedSyncDescription, Metric, Money, money, periodLabels, time } from "./spend_display";
 import { ruleConditionText, ruleKindDisplay } from "./rule_display";
 import type { AllowancePeriodId, RuleKind, TransactionPeriodId } from "./types";
@@ -287,7 +289,14 @@ function TransactionDetails({ row, currency }: { row: SpendTransactionRow; curre
               {row.allowance.category.id !== "unclassified" && ` (${row.allowance.category.id})`}
             </Text>
           )}
-          <Button component="a" href="#/configuration" variant="subtle" size="xs" w="fit-content" px={0}>
+          <Button
+            component={Link}
+            to={dashboardRoutes.configuration.path}
+            variant="subtle"
+            size="xs"
+            w="fit-content"
+            px={0}
+          >
             View all rules
           </Button>
         </Stack>

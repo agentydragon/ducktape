@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Badge, Burger, Container, Group, Menu, Paper, Tabs, VisuallyHidden } from "@mantine/core";
 
 import { ConfigurationPage } from "./configuration";
@@ -8,54 +8,28 @@ import { SustainabilityPage } from "./sustainability";
 import { TransactionsPage } from "./transactions";
 import { useSpendData } from "./use_spend_data";
 import { streamIsHealthyCurrent, type EventStreamState } from "../event_stream";
+import { spendTabs } from "../routes";
 import type { SpendView } from "./schema";
 import type { EstimatePeriodId, SpendTab, TransactionPeriodId } from "./types";
 
 export type { SpendView } from "./schema";
 
-const spendTabs: { value: SpendTab; label: string }[] = [
-  { value: "spending", label: "Spending" },
-  { value: "transactions", label: "Transactions" },
-  { value: "configuration", label: "Configuration" },
-  { value: "sustainability", label: "Sustainability" },
-  { value: "net-worth", label: "Net Worth" },
-];
-
-function tabForHash(hash: string): SpendTab {
-  const path = hash.split("?")[0];
-  if (path === "#/transactions") return "transactions";
-  if (path === "#/configuration") return "configuration";
-  if (path === "#/sustainability") return "sustainability";
-  if (path === "#/net-worth") return "net-worth";
-  return "spending";
-}
-
 export function SpendApp({
   stream,
+  activeTab,
+  onTabNavigate,
   selectedEstimatePeriodId,
   onEstimatePeriodChange,
 }: {
   stream: EventStreamState<SpendView>;
+  activeTab: SpendTab | null;
+  onTabNavigate: (tab: SpendTab) => void;
   selectedEstimatePeriodId: EstimatePeriodId | null;
   onEstimatePeriodChange: (periodId: EstimatePeriodId | null) => void;
 }) {
-  const [activeTab, setActiveTab] = useState<SpendTab>(() => tabForHash(window.location.hash));
   const [navigationMenuOpened, setNavigationMenuOpened] = useState(false);
   const [purchase, setPurchase] = useState<number | string>("");
   const [transactionPeriodId, setTransactionPeriodId] = useState<TransactionPeriodId>("rolling_30d");
-
-  useEffect(() => {
-    if (window.location.pathname === "/spending" && !window.location.hash) {
-      window.history.replaceState(null, "", "/spending#/spending");
-    }
-    const updateTab = () => setActiveTab(tabForHash(window.location.hash));
-    window.addEventListener("hashchange", updateTab);
-    window.addEventListener("popstate", updateTab);
-    return () => {
-      window.removeEventListener("hashchange", updateTab);
-      window.removeEventListener("popstate", updateTab);
-    };
-  }, []);
 
   const spendData = useSpendData({ activeTab, selectedEstimatePeriodId, transactionPeriodId, stream });
 
@@ -63,7 +37,7 @@ export function SpendApp({
     <Tabs
       value={activeTab}
       onChange={(tab) => {
-        if (tab) window.location.hash = `/${tab}`;
+        if (tab) onTabNavigate(tab as SpendTab);
       }}
       keepMounted={false}
       variant="pills"
@@ -99,7 +73,7 @@ export function SpendApp({
                     key={tab.value}
                     aria-current={activeTab === tab.value ? "page" : undefined}
                     onClick={() => {
-                      window.location.hash = `/${tab.value}`;
+                      onTabNavigate(tab.value);
                     }}
                   >
                     {tab.label}

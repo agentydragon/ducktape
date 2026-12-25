@@ -193,7 +193,17 @@ async def test_session_probe_checks_only_browser_cookie_and_never_caches(app: Fa
 
 async def test_dashboard_pages_require_shared_browser_session(app: FastAPI, cookie: dict[str, str]) -> None:
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://app.test") as client:
-        for path in ("/", "/quotas", "/spending"):
+        page_paths = (
+            "/",
+            "/aiquota",
+            "/quotas",
+            "/spending",
+            "/spending/transactions",
+            "/spending/configuration",
+            "/spending/sustainability?window_days=365",
+            "/spending/net-worth",
+        )
+        for path in page_paths:
             logged_out = await client.get(path, headers={"Authorization": "Bearer example-quota-token"})
             if path == "/":
                 assert logged_out.status_code == 303

@@ -2,10 +2,39 @@ load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:vite_bundle.bzl", "vite_bundle")
+load("//devinfra/js:vitest.bzl", "vitest_config", "vitest_test_for")
 
 ts_config(
     name = "tsconfig",
     src = "tsconfig.json",
+)
+
+vitest_config(
+    name = "vitest_config",
+    data = ["//:node_modules/happy-dom"],
+    environment = "node",
+)
+
+ts_library(
+    name = "routes",
+    srcs = ["routes.ts"],
+    tsconfig = ":tsconfig",
+    visibility = ["//dashboard/frontend/spend:__pkg__"],
+)
+
+dashboard_vitest_test = vitest_test_for(
+    config = ":vitest_config",
+    tsconfig = ":tsconfig",
+)
+
+dashboard_vitest_test(
+    name = "routes_test",
+    srcs = ["routes.test.ts"],
+    isolated_typecheck = True,
+    deps = [
+        ":routes",
+        "//:node_modules/vitest",
+    ],
 )
 
 ts_library(
@@ -15,11 +44,13 @@ ts_library(
     deps = [
         ":event_stream",
         ":main_css",
+        ":routes",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/@types/react-dom",
         "//:node_modules/react",
         "//:node_modules/react-dom",
+        "//:node_modules/react-router",
         "//dashboard/frontend/quota:app",
         "//dashboard/frontend/quota:board_css",
         "//dashboard/frontend/quota:page_css",
@@ -57,6 +88,7 @@ ts_library(
         "//dashboard/frontend/spend:__pkg__",
     ],
     deps = [
+        ":routes",
         "//:node_modules/@types/react",
         "//:node_modules/react",
     ],

@@ -677,7 +677,7 @@ export const QuotaIndicator = GObject.registerClass(
       this._actions = addDashboardMenuActions(this.menu, {
         openPreferences: this._openPreferences,
         session: this._session,
-        dashboardUrl: "https://dashboard.allegedly.works/quotas",
+        dashboardUrl: "https://dashboard.allegedly.works/aiquota",
       });
       this._signInItem = this._actions.login;
     }
