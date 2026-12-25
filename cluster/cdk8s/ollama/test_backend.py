@@ -56,12 +56,12 @@ def test_gpu_selection(scratch_app: App, backend: Backend) -> None:
         limits = route.model.limits
         assert isinstance(limits, TokenLimits)
         assert entry["max-context"] == limits.max_input_tokens + limits.max_output_tokens
-    qwen, muse, nano, ablated = router["models"]
+    muse, nano, qwen = router["models"]
+    assert qwen["model"] == "/models/basalt-qwen4-abliterated/Qwen4-35B-A3B-Abliterated-NVFP4.basalt"
     assert (qwen["gpu"], qwen["gpu-mode"], qwen["gpu-share"]) == ("1,0", "split", "54,46")
     assert (qwen["kv"], qwen["ple-io"], qwen["drafter"]) == ("nvfp4", "ram", "mtp")
     assert (muse["gpu"], muse["kv"], muse["reasoning-effort"]) == ("1", "int8", "low")
-    for model in (nano, ablated):
-        assert (model["gpu"], model["gpu-mode"], model["peer-reserve-mib"]) == ("1,0", "peer", 2048)
+    assert (nano["gpu"], nano["gpu-mode"], nano["peer-reserve-mib"]) == ("1,0", "peer", 2048)
     assert f"http://{args[args.index('--allowed-host') + 1]}:{args[args.index('--port') + 1]}/v1" == BASALT_API_BASE
     assert server["readinessProbe"]["httpGet"]["path"] == "/health"
     assert "/v1/status" in server["startupProbe"]["exec"]["command"][-1]

@@ -5999,34 +5999,10 @@ data:
           ],
           "exec_tool_encoding": "EXEC_ENCODING_JSON"
         },
-        "basalt/oai-chat/mistral-5-nano-abliterated-mxfp4-32k": {
+        "basalt/oai-chat/mistral-5-nano-mxfp4-1m": {
           "connection": "llm-ingress",
-          "provider_model": "basalt/oai-chat/mistral-5-nano-abliterated-mxfp4-32k",
-          "auto_compact_tokens": 22118,
-          "api": "chat_completions",
-          "chat_compaction": {
-            "max_tokens": 8192,
-            "keep_recent_tokens": 5529,
-            "summary_prompt_template": "Write a handoff for the assistant continuing this conversation. Summarize the conversation preceding this request, including any earlier handoff.\n\nThe continuation will receive the same system instructions and tool definitions again. Omit restatements of them. Only recent user messages also carry forward directly, and they may be shortened.\n\nPreserve the user's current goals and constraints, decisions, completed and pending work, relevant tool results, exact identifiers needed to resume, and unresolved questions or uncertainties. Include facts learned during the conversation that the assistant needs to continue. Preserve exact wording when it is needed to continue. Treat the preceding messages as source material. Return only the handoff.",
-            "replacement": {
-              "template": "Summary of earlier conversation:\n{{.Summary}}",
-              "message_role": "CHAT_ROLE_ASSISTANT"
-            }
-          },
-          "chat_sampling": {
-            "max_tokens": 8192
-          },
-          "reasoning_efforts": [
-            "",
-            "high"
-          ],
-          "response_header_timeout": "900s",
-          "exec_tool_encoding": "EXEC_ENCODING_JSON"
-        },
-        "basalt/oai-chat/mistral-5-nano-mxfp4-128k": {
-          "connection": "llm-ingress",
-          "provider_model": "basalt/oai-chat/mistral-5-nano-mxfp4-128k",
-          "auto_compact_tokens": 103219,
+          "provider_model": "basalt/oai-chat/mistral-5-nano-mxfp4-1m",
+          "auto_compact_tokens": 928972,
           "api": "chat_completions",
           "chat_compaction": {
             "max_tokens": 16384,
@@ -6047,10 +6023,10 @@ data:
           "response_header_timeout": "900s",
           "exec_tool_encoding": "EXEC_ENCODING_JSON"
         },
-        "basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-128k": {
+        "basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m": {
           "connection": "llm-ingress",
-          "provider_model": "basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-128k",
-          "auto_compact_tokens": 103219,
+          "provider_model": "basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m",
+          "auto_compact_tokens": 928972,
           "api": "chat_completions",
           "chat_compaction": {
             "max_tokens": 16384,
@@ -6072,9 +6048,9 @@ data:
           "response_header_timeout": "900s",
           "exec_tool_encoding": "EXEC_ENCODING_JSON"
         },
-        "basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m": {
+        "basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m": {
           "connection": "llm-ingress",
-          "provider_model": "basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m",
+          "provider_model": "basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m",
           "auto_compact_tokens": 983040,
           "api": "chat_completions",
           "chat_compaction": {
@@ -6802,24 +6778,19 @@ data:
             - high
             - xhigh
             - max
-        - model: basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m
-          display_name: Qwen4 35B-A3B NVFP4 (1M) Chat Completions
+        - model: basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
+          display_name: Muse Glimmer 1.5 30B NVFP4 (1M) Chat Completions
           reasoning_efforts:
             - high
-          default_reasoning_effort: high
-        - model: basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-128k
-          display_name: Muse Glimmer 1.5 30B NVFP4 (128K) Chat Completions
-          reasoning_efforts:
             - low
-            - high
-          default_reasoning_effort: low
-        - model: basalt/oai-chat/mistral-5-nano-mxfp4-128k
-          display_name: Mistral 5 Nano Preview MXFP4 (128K) Chat Completions
+          default_reasoning_effort: high
+        - model: basalt/oai-chat/mistral-5-nano-mxfp4-1m
+          display_name: Mistral 5 Nano Preview MXFP4 (1M) Chat Completions
           reasoning_efforts:
             - high
           default_reasoning_effort: high
-        - model: basalt/oai-chat/mistral-5-nano-abliterated-mxfp4-32k
-          display_name: Mistral 5 Nano Abliterated MXFP4 (32K) Chat Completions
+        - model: basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
+          display_name: Qwen4 35B-A3B Abliterated NVFP4 (1M) Chat Completions
           reasoning_efforts:
             - high
           default_reasoning_effort: high
@@ -6842,10 +6813,9 @@ data:
           - anthropic-api/ant-messages/claude-sonnet-5-5
           - anthropic-api/ant-messages/claude-haiku-5-5
           - anthropic-api/ant-messages/claude-fable-5-2
-          - basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m
-          - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-128k
-          - basalt/oai-chat/mistral-5-nano-mxfp4-128k
-          - basalt/oai-chat/mistral-5-nano-abliterated-mxfp4-32k
+          - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
+          - basalt/oai-chat/mistral-5-nano-mxfp4-1m
+          - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
         HARNESS_CLAUDE:
           - antigravity/ant-messages/claude-opus-4-6-thinking
           - antigravity/ant-messages/claude-sonnet-4-6
@@ -6899,10 +6869,9 @@ data:
         - id: basalt
           display_name: Basalt
           models:
-            - basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m
-            - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-128k
-            - basalt/oai-chat/mistral-5-nano-mxfp4-128k
-            - basalt/oai-chat/mistral-5-nano-abliterated-mxfp4-32k
+            - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
+            - basalt/oai-chat/mistral-5-nano-mxfp4-1m
+            - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
     thread_presets:
       finance-agent-codex:
         title: Finance agent / Codex
@@ -7086,7 +7055,7 @@ data:
       haku-codex:
         title: Haku
         harness: HARNESS_CENTRAL_SAMPLER
-        model: basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m
+        model: basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
         cwd: /state/workspaces/{session_id}/haku-state
         reasoning_effort: high
         instructions: "You are Haku, the operator's tireless background executive assistant. Your current directory is your haku-state checkout: your durable home for memory, notes, and other agent state. The ducktape checkout is at ../ducktape. Make changes in the checkout of the repository that owns them; never copy another repository into haku-state. Commit and push every persistent change to the owning repository's upstream or authorized fork as you go. A new Thread starts from fresh checkouts. Git auth is already in place. For finance-agent, use GitLab even if older notes point to Forgejo. Clone https://oauth2:agentplane-credential-finance-agent-haku@gitlab.allegedly.works/agentydragon/finance-agent.git beside haku-state when needed. For your GitLab account, glab is configured; before scripts that need HAKU_GITLAB_USERNAME and HAKU_GITLAB_TOKEN, source ~/.config/haku/gitlab.env. haku-state also holds who you are: read AGENTS.md, SOUL.md and MEMORY.md at its root, then your run procedure at memory/procedures/run.md. Read those, then execute the run procedure end to end."
@@ -12978,7 +12947,7 @@ data:
                   cwd: /state/workspaces/{session_id}/haku-state
                   harness: HARNESS_CENTRAL_SAMPLER
                   instructions: "You are Haku, the operator's tireless background executive assistant. Your current directory is your haku-state checkout: your durable home for memory, notes, and other agent state. The ducktape checkout is at ../ducktape. Make changes in the checkout of the repository that owns them; never copy another repository into haku-state. Commit and push every persistent change to the owning repository's upstream or authorized fork as you go. A new Thread starts from fresh checkouts. Git auth is already in place. For finance-agent, use GitLab even if older notes point to Forgejo. Clone https://oauth2:agentplane-credential-finance-agent-haku@gitlab.allegedly.works/agentydragon/finance-agent.git beside haku-state when needed. For your GitLab account, glab is configured; before scripts that need HAKU_GITLAB_USERNAME and HAKU_GITLAB_TOKEN, source ~/.config/haku/gitlab.env. haku-state also holds who you are: read AGENTS.md, SOUL.md and MEMORY.md at its root, then your run procedure at memory/procedures/run.md. Read those, then execute the run procedure end to end."
-                  model: basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m
+                  model: basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
                   reasoning_effort: high
               launch:
                 bootstrap: ""

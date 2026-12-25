@@ -1,38 +1,40 @@
-# Local models in Agentplane staging
+# Wyrm2 models in Agentplane staging and OpenCode
 
-Choose **Central sampler → Basalt** for Wyrm2. New Haku threads start on Qwen4
-at high effort. Select a different model when starting a new session. The four
-routes have separate histories and no shared context compatibility group.
+Choose **Central sampler → Basalt** for Wyrm2. New Haku threads start on
+**Muse Glimmer at high effort**. Choose a different model when starting a
+session. The three routes have separate histories and no shared context
+compatibility group. OpenCode offers the same models under
+[Atlas inference](../../../nix/home/modules/atlas-inference.nix). Start a new
+thread or reselect a model if your session still references a 128K or
+32K alias or stock Basalt Qwen4. No session silently changes checkpoints.
 
-[Measurements and raw probes](../../docs/inference/runs/2026-12-25_wyrm2_models/README.md)
-from Dec 25 on Wyrm2's two RTX 5090s. Rates are median short-prompt decode
-and total throughput across four short requests. Each configuration passed a
-synthetic tool exchange. The budgets below include reasoning in output.
+| Model                 |     Input + output | Compact at | Effort                         | Single / four tok/s |
+| --------------------- | -----------------: | ---------: | ------------------------------ | ------------------: |
+| Muse Glimmer 1.5      | 1,032,192 + 16,384 |    928,972 | high by default, low available |           307 / 692 |
+| Mistral 5 Nano        | 1,032,192 + 16,384 |    928,972 | high                           |           379 / 732 |
+| Qwen4 35B abliterated | 1,015,808 + 32,768 |    983,040 | high                           |         540 / 1,138 |
 
-| Model            |     Input + output | Compact at | Effort                         | Single / four tok/s |
-| ---------------- | -----------------: | ---------: | ------------------------------ | ------------------: |
-| Qwen4 35B        | 1,015,808 + 32,768 |    983,040 | high                           |         486 / 1,142 |
-| Muse Glimmer 1.5 |   114,688 + 16,384 |    103,219 | low by default, high available |           307 / 692 |
-| Mistral 5 Nano   |   114,688 + 16,384 |    103,219 | high                           |           379 / 732 |
-| Nano abliterated |     24,576 + 8,192 |     22,118 | high                           |           350 / 735 |
+[December 25 measurements](https://github.com/agentydragon/ducktape/blob/c6e9c4c34c9/cluster/docs/inference/runs/2026-12-25_wyrm2_models/README.md) on Wyrm2's two RTX 5090s.
+The last column shows short-prompt decode and aggregate throughput over
+four requests. The Qwen4 figures come from a single run. Output includes
+reasoning. All three packs passed a synthetic tool exchange in isolation.
 
-- **Qwen4** kept four 1M histories on GPU with 84–88 ms cached appends.
-  Three [concurrent bursts](../../docs/inference/runs/2026-12-25_wyrm2_models/README.md#four-qwen-histories-and-a-replacement)
-  delivered 734, 470 and 476 tok/s across four warm histories. All four cold
-  reads took 91 s together. A new 1M read can evict a returning agent's prefix.
-- **Muse** passed 112K retrieval and replay on the served single card at low effort.
-  At 128K, high effort exhausted the 1,024-token reply budget on both placements.
-- **Nano** retrieved at 123K in peer mode. The serving config increases the display
-  reserve from 600 to 2,048 MiB. The **abliterated** pack passed at 31K with that reserve.
-  Its coding quality and refusal behavior remain unmeasured.
+The compaction thresholds apply to Agentplane. OpenCode has its own
+compaction policy. The 1M window is per request. Keep a model loaded
+between turns to reuse the prompt cache. At [one million tokens](https://github.com/agentydragon/ducktape/blob/c6e9c4c34c9/cluster/docs/inference/runs/2026-12-25_wyrm2_models/README.md#one-million-tokens-on-muse-and-nano),
+Muse took 666 s to first output and 621 ms on a cached follow-up.
+Nano took 138 s and 90 ms. For faster cold reads, try [abliterated Qwen4](https://github.com/agentydragon/ducktape/blob/c6e9c4c34c9/cluster/docs/inference/runs/2026-12-25_wyrm2_models/README.md#smaller-abliterated-option)
+at 21.6 s for 985,758 tokens. These times exclude checkpoint loading. Only
+**stock** Qwen4 demonstrated four warm million-token histories. We
+have no comparable concurrency or refusal results for the abliterated pack.
 
 For coding capability, compare [Meta's benchmarks](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B#benchmarks)
 and [Mistral's benchmarks](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview#benchmarks).
-Their reference models scored 34.9 (Muse), 32.8 (Nano) and 21.2 (Qwen4) on Terminal-Bench 4.1.
+Their reference models scored 34.9 (Muse), 32.8 (Nano) and 21.2 (stock Qwen4) on Terminal-Bench 4.1.
 Local quantization, effort and agent harness can change results.
 
 [Selections](model_selections.py) feed the picker and [sampler](staging.py).
-All four use Chat Completions through LiteLLM. Only Qwen uses its top-p and top-k overrides.
+All three use Chat Completions through LiteLLM. Only Qwen uses its top-p and top-k overrides.
 [Basalt](../ollama/README.md#basalt) loads one model at a time and drains active
 requests before switching. A different model can cost minutes to load and evicts
 the previous prefix cache. Group work by model. See the [inference notes](../../docs/inference/README.md#current-state)

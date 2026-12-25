@@ -18,65 +18,54 @@ from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.ollama import gpu
 from cluster.cdk8s.ollama.backend import BASALT_PORT, NAMESPACE, Backend
 from cluster.cdk8s.service_ref import Port, ServiceRef
-from model_catalog.catalog import (
-    BASALT_ABLITERATED_CONTEXT,
-    BASALT_MUSE,
-    BASALT_NANO,
-    BASALT_NANO_ABLITERATED,
-    BASALT_QWEN4,
-    BASALT_SHORT_CONTEXT,
-    QWEN4_CONTEXT_TOKENS,
-)
+from model_catalog.catalog import BASALT_CONTEXT_TOKENS, BASALT_MUSE, BASALT_NANO, BASALT_QWEN4_ABLITERATED
 
 SERVICE = ServiceRef.for_app(namespace=NAMESPACE, name=Backend.BASALT.value, port=Port(name="http", number=BASALT_PORT))
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/basalt:unset"
 _QWEN = "basalt-qwen4-nvfp4"
 _MUSE = "basalt-muse"
 _NANO = "basalt-nano"
-_ABLITERATED = "basalt-nano-abliterated"
+_NANO_ABLITERATED = "basalt-nano-abliterated"
+_QWEN_ABLITERATED = "basalt-qwen4-abliterated"
 
 
 def _router_config() -> str:
     # Basalt preloads the first entry and waits for active turns before swapping.
-    peer = {"gpu": "1,0", "gpu-mode": "peer", "peer-reserve-mib": 2048, "kv": "fp8"}
     return json.dumps(
         {
             "version": 2,
             "server": {"max-loaded-models": 1},
             "models": [
                 {
-                    "alias": BASALT_QWEN4.model.id,
-                    "model": f"/models/{_QWEN}/Qwen4-35B-A3B-NVFP4.basalt",
-                    # Planner shares include fixed overhead. This gives a 20/20 cut, with GPU 0 driving the desktop.
-                    "gpu": "1,0",
-                    "gpu-mode": "split",
-                    "gpu-share": "54,46",
-                    "max-context": QWEN4_CONTEXT_TOKENS,
-                    "kv": "nvfp4",
-                    "ple-io": "ram",
-                    "drafter": "mtp",
-                },
-                {
                     "alias": BASALT_MUSE.model.id,
                     "model": f"/models/{_MUSE}/Muse-Glimmer-1.5-30B-NVFP4.basalt",
                     "gpu": "1",
-                    "max-context": BASALT_SHORT_CONTEXT,
+                    "max-context": BASALT_CONTEXT_TOKENS,
                     "kv": "int8",
-                    "reasoning-effort": BASALT_MUSE.default_reasoning_effort,
+                    # Keep the low-effort fallback for clients that omit effort. Agentplane requests high.
+                    "reasoning-effort": "low",
                 },
                 {
-                    **peer,
+                    "gpu": "1,0",
+                    "gpu-mode": "peer",
+                    "peer-reserve-mib": 2048,
+                    "kv": "fp8",
                     "alias": BASALT_NANO.model.id,
                     "model": f"/models/{_NANO}/Mistral-5-Nano-Preview-MXFP4.basalt",
-                    "max-context": BASALT_SHORT_CONTEXT,
+                    "max-context": BASALT_CONTEXT_TOKENS,
                     "reasoning-effort": BASALT_NANO.default_reasoning_effort,
                 },
                 {
-                    **peer,
-                    "alias": BASALT_NANO_ABLITERATED.model.id,
-                    "model": f"/models/{_ABLITERATED}/NemoChonk-Nano-95B-A7B-Uncensored-MXFP4-MTP.basalt",
-                    "max-context": BASALT_ABLITERATED_CONTEXT,
-                    "reasoning-effort": BASALT_NANO_ABLITERATED.default_reasoning_effort,
+                    "alias": BASALT_QWEN4_ABLITERATED.model.id,
+                    "model": f"/models/{_QWEN_ABLITERATED}/Qwen4-35B-A3B-Abliterated-NVFP4.basalt",
+                    # The planner counts fixed overhead. These shares give 20 layers on each GPU.
+                    "gpu": "1,0",
+                    "gpu-mode": "split",
+                    "gpu-share": "54,46",
+                    "max-context": BASALT_CONTEXT_TOKENS,
+                    "kv": "nvfp4",
+                    "ple-io": "ram",
+                    "drafter": "mtp",
                 },
             ],
         },
@@ -88,8 +77,10 @@ def add_basalt(scope: Construct, *, enabled: bool) -> None:
     gpu.local_claim(scope, f"{gpu.MODELS_ROOT}/{_QWEN}", _QWEN, "33Gi")
     gpu.local_claim(scope, f"/var/lib/llm-models-ssd/{_MUSE}", _MUSE, "18Gi")
     gpu.local_claim(scope, f"{gpu.MODELS_ROOT}/{_NANO}", _NANO, "56Gi")
-    gpu.local_claim(scope, f"/var/cache/agentydragon/llm-models/{_ABLITERATED}", _ABLITERATED, "56Gi")
-    claims = (_QWEN, _MUSE, _NANO, _ABLITERATED)
+    gpu.local_claim(scope, f"/var/cache/agentydragon/llm-models/{_NANO_ABLITERATED}", _NANO_ABLITERATED, "56Gi")
+    gpu.local_claim(scope, f"/var/lib/llm-models-ssd/{_QWEN_ABLITERATED}", _QWEN_ABLITERATED, "33Gi")
+    # Keep the two inactive local claims for rollback. Only mount the selected packs.
+    claims = (_MUSE, _NANO, _QWEN_ABLITERATED)
     config = _router_config()
     settings = ConfigMap(
         scope,
@@ -98,7 +89,7 @@ def add_basalt(scope: Construct, *, enabled: bool) -> None:
         data={"models.json": config},
     )
     labels = SERVICE.pods.selector
-    # Fail startup if any configured pack failed validation or Qwen could not preload.
+    # Fail startup if any configured pack failed validation or Muse could not preload.
     loaded = k8s.ExecAction(
         command=[
             "python3",

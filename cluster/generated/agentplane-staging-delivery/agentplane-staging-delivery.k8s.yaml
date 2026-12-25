@@ -546,24 +546,19 @@ data:
                 - high
                 - xhigh
                 - max
-            - model: basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m
-              display_name: Qwen4 35B-A3B NVFP4 (1M) Chat Completions
+            - model: basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
+              display_name: Muse Glimmer 1.5 30B NVFP4 (1M) Chat Completions
               reasoning_efforts:
                 - high
-              default_reasoning_effort: high
-            - model: basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-128k
-              display_name: Muse Glimmer 1.5 30B NVFP4 (128K) Chat Completions
-              reasoning_efforts:
                 - low
-                - high
-              default_reasoning_effort: low
-            - model: basalt/oai-chat/mistral-5-nano-mxfp4-128k
-              display_name: Mistral 5 Nano Preview MXFP4 (128K) Chat Completions
+              default_reasoning_effort: high
+            - model: basalt/oai-chat/mistral-5-nano-mxfp4-1m
+              display_name: Mistral 5 Nano Preview MXFP4 (1M) Chat Completions
               reasoning_efforts:
                 - high
               default_reasoning_effort: high
-            - model: basalt/oai-chat/mistral-5-nano-abliterated-mxfp4-32k
-              display_name: Mistral 5 Nano Abliterated MXFP4 (32K) Chat Completions
+            - model: basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
+              display_name: Qwen4 35B-A3B Abliterated NVFP4 (1M) Chat Completions
               reasoning_efforts:
                 - high
               default_reasoning_effort: high
@@ -586,10 +581,9 @@ data:
               - anthropic-api/ant-messages/claude-sonnet-5-5
               - anthropic-api/ant-messages/claude-haiku-5-5
               - anthropic-api/ant-messages/claude-fable-5-2
-              - basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m
-              - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-128k
-              - basalt/oai-chat/mistral-5-nano-mxfp4-128k
-              - basalt/oai-chat/mistral-5-nano-abliterated-mxfp4-32k
+              - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
+              - basalt/oai-chat/mistral-5-nano-mxfp4-1m
+              - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
             HARNESS_CLAUDE:
               - antigravity/ant-messages/claude-opus-4-6-thinking
               - antigravity/ant-messages/claude-sonnet-4-6
@@ -643,10 +637,9 @@ data:
             - id: basalt
               display_name: Basalt
               models:
-                - basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m
-                - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-128k
-                - basalt/oai-chat/mistral-5-nano-mxfp4-128k
-                - basalt/oai-chat/mistral-5-nano-abliterated-mxfp4-32k
+                - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
+                - basalt/oai-chat/mistral-5-nano-mxfp4-1m
+                - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
         templates:
           environment-firecracker:
             workspace_root: /state/workspaces
