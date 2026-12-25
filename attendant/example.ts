@@ -44,10 +44,6 @@ const install: Install = async ({ signal }) => {
         }
       }
     },
-    async read(request) {
-      if (new URL(request.url).pathname !== "/items") return new Response(null, { status: 403 });
-      return client.fetch(request);
-    },
     fetch(request) {
       return client.fetch(request);
     },

@@ -16,7 +16,7 @@ import uvicorn
 from fastapi import FastAPI
 from playwright.async_api import async_playwright
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
-from pydantic import BaseModel, Field, JsonValue, ValidationError
+from pydantic import Base64Bytes, BaseModel, Field, JsonValue, TypeAdapter, ValidationError
 from python.runfiles import Runfiles
 from starlette.applications import Starlette
 from starlette.middleware.gzip import GZipMiddleware
@@ -76,7 +76,8 @@ class Evaluation(BaseModel):
 
 class ReadResult(BaseModel):
     status: int = Field(strict=True, ge=200, le=599)
-    body: str | None = None
+    content_type: str | None = Field(pattern=r"^[\x20-\x7e]+$")
+    body: Base64Bytes
 
 
 def create_app(
@@ -88,6 +89,7 @@ def create_app(
     configs: dict[str, ConnectionConfig] | None = None,
     evaluation_token: str | None = None,
     read_token: str | None = None,
+    read_paths: dict[str, list[str]] | None = None,
     oidc: LoginConfig | None = None,
 ) -> Starlette:
     if not re.fullmatch(r"[!-~]{32,}", owner_token):
@@ -105,6 +107,7 @@ def create_app(
         read_token in (owner_token, evaluation_token) or not re.fullmatch(r"[!-~]{32,}", read_token)
     ):
         raise ValueError("Expected a distinct read token of at least 32 visible ASCII characters")
+    allowed = {name: [re.compile(pattern) for pattern in paths] for name, paths in (read_paths or {}).items()}
     # Queue concurrent reads per profile, keeping arbitrary evaluations non-queueing.
     read_locks = {name: asyncio.Lock() for name in profiles}
     connections = {}
@@ -245,19 +248,20 @@ def create_app(
             if "error" in result:
                 error = result["error"]
                 return fail(error, 409 if error in ("session_changed", "not_ready") else 502)
-            content = result["json"]
+            headers = {"Cache-Control": "no-store"}
             if read_path is not None:
                 try:
-                    upstream = ReadResult.model_validate_json(content)
+                    upstream = ReadResult.model_validate_json(result["json"])
                 except ValidationError:
                     return fail("invalid_result", 502)
-                if upstream.status >= 400:
-                    return fail("upstream_error", upstream.status)
-                if upstream.status != 200 or upstream.body is None:
-                    return fail("invalid_result", 502)
-                content = upstream.body
-            metrics.calls.labels(profile.name, connection.name, "ok").inc()
-            return Response(content, media_type="application/json", headers={"Cache-Control": "no-store"})
+                if upstream.content_type:
+                    headers["Content-Type"] = upstream.content_type
+                response = Response(upstream.body, status_code=upstream.status, headers=headers)
+            else:
+                response = Response(result["json"], media_type="application/json", headers=headers)
+            outcome = "upstream_error" if response.status_code >= 400 else "ok"
+            metrics.calls.labels(profile.name, connection.name, outcome).inc()
+            return response
         finally:
             profile.busy = False
 
@@ -281,11 +285,14 @@ def create_app(
         if request.method != "GET" or request.scope["query_string"]:
             return Response(status_code=403)
         # Only simple path segments. Reject URL syntax and normalization before
-        # asking the provider whether it authorizes this read.
+        # comparing with the configured patterns for this connection.
         if not all(re.fullmatch(r"[a-zA-Z0-9_.~-]+", part) and part not in (".", "..") for part in path.split("/")):
             return Response(status_code=403)
+        target = "/" + path
+        if not any(pattern.fullmatch(target) for pattern in allowed.get(name, [])):
+            return Response(status_code=403)
         async with read_locks[connection.config.profile]:
-            return await evaluate(request, connection, read_path="/" + path)
+            return await evaluate(request, connection, read_path=target)
 
     async def connection_action(request: Request) -> Response:
         action = request.path_params["action"]
@@ -421,6 +428,7 @@ def main() -> None:
         configs=load_connections(args.connections) if args.connections else None,
         evaluation_token=os.environ.pop("ATTENDANT_EVALUATION_TOKEN", None),
         read_token=os.environ.pop("ATTENDANT_READ_TOKEN", None),
+        read_paths=TypeAdapter(dict[str, list[str]]).validate_json(os.environ.pop("ATTENDANT_READ_PATHS", "{}")),
     )
     uvicorn.run(app, host=args.host, port=args.port, access_log=False)
 
