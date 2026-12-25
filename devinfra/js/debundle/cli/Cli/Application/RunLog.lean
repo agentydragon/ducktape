@@ -70,18 +70,17 @@ def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String) (input
 /-- `record` receives the refused operations once all are checked, before
 anything is published. Without `keepGoing`, `refusal` receives the refusal. -/
 def runSource (promises : List CoreJS.HostPromise) (hostModules : List String) (baseUrl : Option String)
-    (emptyMap staticResolve : Bool) (path out work : System.FilePath)
+    (emptyMap staticResolve : Bool) (source : EntryFile) (out work : System.FilePath)
     (requests : List Operation) (standIns keepGoing : Bool) (maxImportDepth : Option Nat)
     (refusal : IO.Ref (Option LogRefusal)) (guarantees : ReportSink)
     (record : List LogRefusal → IO Unit) : IO (Completion guarantees.toCheckContext true) := do
-  let parsed ← timedStage "parse" fun _ => loadModule path (baseUrl := baseUrl)
+  let parsed ← timedStage "parse" fun _ => loadModule source.path (name := source.name) (baseUrl := baseUrl)
     (collectConstructorOffsets := guarantees.frameMap.isSome) (identifierSpans := staticResolve)
     (staticResolve := staticResolve)
-  let some name := path.fileName | throw (IO.userError "expected an input filename")
+  let { name, root, .. } := source
   let entry ← IO.ofExcept
     (GraphModule.fromAST name parsed.program parsed.writtenImports parsed.constructorOffsets)
   let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
-  let root := path.parent.getD "."
   let existing ← (requests.flatMap (·.targets)).filterM fun (target : String) => (root / target).pathExists
   let absentKeys := CoreJS.HostPromise.importMetaAbsentKeys promises
   let profile := guarantees.deployment.profile

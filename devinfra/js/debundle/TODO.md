@@ -55,6 +55,31 @@ shows where each check lives.
    State which [loader assumptions](docs/import_guarantees.md#deployment-realization)
    remain outside the proof.
 
+### One description of the module host
+
+Undecided, and to settle before adding another flag of this kind: how should a
+caller describe the host that loads the modules? Today each bundle that needed
+something new got its own option:
+
+- where files are: `--graph-root`, `--base-url`;
+- which modules the host supplies: `--host-module`;
+- how requests resolve: `--browser-empty-import-map`, `--static-import-meta-resolve`;
+- what `import.meta` holds: `--host-promise import-meta-absent-env`.
+
+They were added case by case. Nothing states which combinations make sense, and
+their premises are spread over the [CLI guide](cli/README.md). Consider:
+
+1. Start from what ECMA-262 leaves to the host: `HostLoadImportedModule`,
+   `HostGetImportMetaProperties` and `HostFinalizeImportMeta`. Can one host model
+   answer them, with each current option as a statement about that model?
+2. Should it be one versioned input, such as a `modules` section of the
+   `--deployment` file, with named hosts (Bun executable, browser, Node) that
+   bundle related facts? `--equivalence-only` refuses `--deployment` today.
+3. Which facts can the checker derive or check on the bundle instead of asking?
+   For example, the graph root could follow from the requests it must resolve.
+4. Which options disappear? The result should replace the list above, not add
+   to it, and must not weaken `all-outcomes`.
+
 ### Selector outcome diagnostics
 
 Resolver outcomes for one exact source/spec pair (<SPEC.md> § Input and spec

@@ -142,6 +142,25 @@ def test_chunk_imports_without_selectors(
     assert "./dep.js" in (out / "main.js").read_text()
 
 
+def test_entry_below_the_graph_root(
+    authored_materialization: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    main_js, out, report = authored_materialization
+    root = main_js.parent
+    (root / "workers").mkdir()
+    entry = root / "workers" / "main.js"
+    entry.write_text('import { offset } from "../offset.js"; const answer = 42; export { answer, offset };')
+    (root / "offset.js").write_text("export const offset = 1;")
+    config = root / "config.yaml"
+    config.write_text(config.read_text().replace("[{module: answer}]", "[{chunk: offset}, {module: answer}]"))
+    argv = [{str(main_js): str(entry), "main.js": "workers/main.js"}.get(arg, arg) for arg in sys.argv]
+    monkeypatch.setattr(sys, "argv", [*argv, "--chunk", "offset", "offset.js", "--graph-root", str(root)])
+    main()
+    assert json.loads(report.read_bytes())["entry"] == "workers/main.js"
+    assert (out / "workers" / "main" / "answer.mjs").is_file()
+    assert (out / "offset.js").is_file()
+
+
 def test_failed_retry_invalidates_previous_verdict(authored_materialization: tuple[Path, Path, Path]) -> None:
     entry, out, report = authored_materialization
     entry.write_text("const answer = 42; export { answer };")

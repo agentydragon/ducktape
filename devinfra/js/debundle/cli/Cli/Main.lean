@@ -199,7 +199,7 @@ private def runOne (flagged : Flags) (args : List String)
       let renameMembers := flagged.renames.getD false
       let done ← IO.FS.withTempDir fun work => do
         let tree ← AuthoredSpec.loadTree options.config options.modulesRoot options.modulesManifest
-        runAuthored promises hostModules baseUrl emptyMap staticResolve entry (outDir.getD work) work tree chunkModules standIns
+        runAuthored promises hostModules baseUrl emptyMap staticResolve (← EntryFile.locate entry flagged.graphRoot) (outDir.getD work) work tree chunkModules standIns
           flagged.maxImportDepth renameMembers kept refusal selectorFailure selectorSelection guarantees trial selectorsOnly
       match done with
       | some result => return ← finish result []
@@ -229,6 +229,7 @@ private def runOne (flagged : Flags) (args : List String)
       | none => do
         if flagged.frameMap then throw (IO.userError "--frame-map needs an output directory")
         if keepGoing then throw (IO.userError "--keep-going needs an output directory")
+        if flagged.graphRoot.isSome then throw (IO.userError "--graph-root needs a JavaScript entry")
         let ast ← readProgram sourcePath
         let some module := requests.head?.bind (·.modules.head?) |
           throw (IO.userError "expected at least one operation")
@@ -244,7 +245,7 @@ private def runOne (flagged : Flags) (args : List String)
           ⟨guarantees.toCheckContext.normalStartup, .ast graph (graph.property strict)⟩⟩
       | some path => do
         let out ← IO.ofExcept (outputDirectory path)
-        runSource promises hostModules baseUrl emptyMap staticResolve sourcePath out work requests standIns keepGoing
+        runSource promises hostModules baseUrl emptyMap staticResolve (← EntryFile.locate sourcePath flagged.graphRoot) out work requests standIns keepGoing
           flagged.maxImportDepth refusal guarantees record
     let single := match requests with
       | [.move request] => [("source", Json.str request.source), ("target", Json.str request.target)]
@@ -309,9 +310,7 @@ private def runRepl (flagged : Flags) (entry : String) : IO UInt32 := do
     throw (IO.userError "--static-import-meta-resolve is unavailable with --repl")
   unless replSettingsAllowed flagged do
     throw (IO.userError "--repl requires equivalence trials without deployment, reference or publication flags")
-  let path : System.FilePath := entry
-  let some name := path.fileName | throw (IO.userError "expected an input filename")
-  let load ← prepareAuthoredInput path name flagged.host.given .openWorldReferences
+  let load ← prepareAuthoredInput (← EntryFile.locate entry flagged.graphRoot) flagged.host.given .openWorldReferences
     (renameMembers := flagged.renames.getD false) (hostModules := flagged.hostModules) (baseUrl := flagged.baseUrl)
   let cache ← IO.mkRef (some (← load []))
   let nonce ← IO.monoNanosNow

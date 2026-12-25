@@ -1220,6 +1220,9 @@ lowered module would have allowed it.
 
 ### Host modules
 
+The options in this section and the next two were added case by case. How to
+describe the module host as a whole is [undecided](../TODO.md#one-description-of-the-module-host).
+
 A graph file can import a module that is not a file of the graph, such as a
 Node builtin. `--host-module SPECIFIER` (repeatable, `host_modules` in
 `lean_debundle`) names each one: `node:path`, `bun:ffi` or a bare specifier
@@ -1244,7 +1247,7 @@ namespace import (`import * as fs from "fs"`) works only for host modules. The
 
 Some bundlers write imports of the bundle's own files as absolute paths, such as
 Bun's `/$bunfs/root/chunk.js`. `--base-url /$bunfs/root/` (`base_url` in
-`lean_debundle`) says which URL path the entry's directory has, and the checker
+`lean_debundle`) says which URL path the [graph root](#entry-in-a-subdirectory) has, and the checker
 reads such an import as a request for that file.
 
 **Premise (base URL).** The host serves the input's and the output's directory
@@ -1255,6 +1258,15 @@ A changed file imports by relative path; an unchanged file keeps its bytes. An
 absolute import outside the base path is refused. A literal absolute `import()`
 keeps its text, and no new module can take the path it names. The
 [base URL test](tests/publication/base_url_test.mjs) covers these forms.
+
+### Entry in a subdirectory
+
+Module names, in operations, `--chunk` bindings and the output, are paths
+relative to the graph root. By default this is the entry's directory, and an
+import of a file above it is refused. `--graph-root DIR` (`graph_root` in
+`lean_debundle`) names a directory above the entry instead. The entry then keeps
+its path below the root, such as `workers/entry.mjs`, in the output too. The
+[graph root test](tests/publication/graph_root_test.mjs) covers this.
 
 ### Dynamic imports and `import.meta`
 
@@ -1435,7 +1447,7 @@ debundle --spec-config spec/config.yaml --modules-root spec/modules \
 ```
 
 The config provides `module_roots` and per-chunk `import_order`; `--chunk`
-binds those chunk IDs to files relative to the entry. The Lean spec reader
+binds those chunk IDs to files relative to the graph root. The Lean spec reader
 accepts the YAML forms used by the current specs and rejects unsupported forms.
 Selectors that cannot be resolved refuse the run before any output is
 published. Authored selectors reject `--exclude`, `--sequential`, and
