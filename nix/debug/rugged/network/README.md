@@ -115,7 +115,8 @@ reported all four enabled, with PDP type `ipv4-or-ipv6` and roaming
 allowed. Treat the new profiles as a possible partial effect of the
 rejected request. The observations do not establish which operation
 created each profile. None of the three were selected in the sampled
-QMI attach list. They were left in place.
+QMI attach list at the time. [Later cleanup](#profile-cleanup)
+removed profiles 2 and 3.
 
 At 08:25:29, MBIM reported registration denied and packet service
 detached on O2 (262-03) with `missing-or-unknown-apn`. ModemManager
@@ -390,6 +391,27 @@ the trial. The request used a numeric address and tested IPv4 only.
 It leaves DNS, IPv6 and connection stability open. The observations
 cannot isolate the effect of the attach selector from changes in
 radio conditions or network selection.
+
+### Profile cleanup
+
+At 10:50 PST, after the fourth registration timeout on profile 1,
+NetworkManager reported WWAN disconnected. The modem was detached.
+No bearer referenced profiles 2 or 3. Both had first appeared after
+the rejected MBIM write. The [original April configuration](https://github.com/agentydragon/ducktape/commit/27545d2c427)
+set the NetworkManager data APN to `h2g2`. It did not create these
+numbered profiles.
+
+After saving the settings, we deleted QMI 3GPP profile 3 at 10:50:24
+and profile 2 at 10:50:26 by ID. QMI, MBIM and ModemManager agreed on
+IDs 1, 2 and 4 after the first deletion and **1 and 4** after the second.
+At 10:50:29 the remaining QMI settings and all three MBIM attachment
+contexts still matched the original readings. The QMI default and
+current attach selector were both 1 with no pending change. WWAN
+autoconnect remained enabled.
+
+Use this two-profile inventory for subsequent checks on this boot.
+Recheck IDs, APNs and types before any new trial. Persistence across
+a cold boot remains untested.
 
 ### Next checks
 
