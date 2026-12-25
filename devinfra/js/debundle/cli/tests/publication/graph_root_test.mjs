@@ -14,7 +14,10 @@ function stage(source, units, imports, target = "lib/moved.mjs", importOrder = [
   writeFileSync(path.join(tree, name), source);
   writeFileSync(path.join(tree, "shared.mjs"), "const shared = [7]; export { shared };\n");
   const operation = path.join(root, "move.json");
-  writeFileSync(operation, JSON.stringify([{ source: name, target, units, importOrder, imports: { [name]: imports } }]));
+  writeFileSync(
+    operation,
+    JSON.stringify([{ source: name, target, units, importOrder, imports: { [name]: imports } }])
+  );
   return { tree, entry: path.join(tree, name), operation, out: path.join(root, "out") };
 }
 
