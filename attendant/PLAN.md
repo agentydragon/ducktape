@@ -1,6 +1,6 @@
 # Attendant v0 — delegate requests through a signed-in web application
 
-**Proposal.** Sign in once through a remote desktop. Attendant runs the real frontend in a
+**Proposal.** Sign in once through a remote browser. Attendant runs the real frontend in a
 dedicated tab and lets trusted callers use its authenticated API. Notify the owner when the
 site needs attention. Measure success by how often the owner has to intervene and whether
 the intended API calls still work after a restart or token expiry.
@@ -12,10 +12,9 @@ Console credits. ChatGPT conversation history follows.
 ## Who owns the browser?
 
 One service in one pod. Give each active **profile** its own Chromium process, private
-persistent user data directory, virtual display and exclusive writer. A **connection** names
+persistent user data directory and exclusive writer. A **connection** names
 a platform in a profile. A profile can host several connections. A connection owns one
-application tab while active. Launch headed Chromium on the virtual display even when
-unattended. This lets us hand over a running login session without switching browser modes.
+application page while active. Give headed sessions a virtual display.
 
 | Connection        | Profile     | First useful request                         |
 | ----------------- | ----------- | -------------------------------------------- |
@@ -24,54 +23,78 @@ unattended. This lets us hand over a running login session without switching bro
 | `anthropic`       | `primary`   | List organizations and read prepaid credits  |
 | `chatgpt` (later) | `primary`   | List conversations and page through messages |
 
-### Two workspaces, one display
+## How should interactive sign-in coexist with managed pages?
 
-Use a normal remote desktop with a window manager. Prototype this layout on RBE before
-committing to a particular window manager. Chromium only needs one display per process.
+**Open decision.** Prefer headless managed pages when the login flow and ongoing access
+work equally well. Prefer keeping the proxy available while the owner uses the browser.
+A temporary lock on the active profile is acceptable. Keep other profiles available.
+Opening an owner session should preserve healthy application tabs where feasible.
 
-```text
-primary profile, one running Chromium on one virtual display
-  managed workspace    [OpenAI dashboard] [Anthropic Console]
-  owner workspace      [sign-in window] → [identity provider popup] → [callback]
-```
+### What Chrome constrains
 
-The desktop switches to the owner workspace for sign-in. Preserve the actual site flow,
-including same-tab redirects, new tabs, new windows, native dialogs and popup callbacks to
-their opener. Keep child windows with their parent. Test focus stealing and background
-throttling. Avoid implementing a page viewer that has to reconstruct the browser's UI.
+- **No per-window `$DISPLAY` on X11.** [Chromium's Linux notes](https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md)
+  rule out splitting one instance across X displays. Concurrent instances also need
+  distinct user data directories. Two windows on one display can use different window-manager
+  workspaces. Chromium warns about D-Bus interference across display sessions for one
+  Linux user. Test simultaneous profiles or give each its own OS session.
+- [Chrome Headless](https://developer.chrome.com/docs/automation-and-testing/headless)
+  is a launch mode. Its windows have no visible UI. Plan for a browser restart to switch
+  modes. A hidden page inside a headed browser is a separate option.
+- **Separate pages still share account state.** Cookies, origin storage,
+  service workers and logout effects can cross windows. A fresh top-level page has its
+  own [session storage](https://developer.mozilla.org/en-US/docs/Web/API/Window/sessionStorage),
+  potentially initialized from its opener. Create the owner window independently, then
+  preserve opener relationships within the site's own sign-in flow. A token held only in
+  one page's memory may never reach a sibling. Prove access from the managed page.
+- [Chrome can freeze or discard background pages](https://developer.chrome.com/docs/web-platform/page-lifecycle-api).
+  Check renewal and fetch completion under real background conditions. Keeping a tab
+  open alone cannot guarantee its timers run.
 
-**Workspaces keep the two sets of windows apart.** The trusted owner has the whole desktop
-and can switch workspaces. The two sides have separate pages, JS heaps and back stacks.
-Cookies, origin storage, service workers, SSO and logout effects still cross windows.
-Use different profiles for independent identities or availability. Never run two browsers
-against the same directory.
+### Options to compare
 
-### Sign in without losing the running application
+| Approach                                  | Interactive sign-in                                                                                                            | Cost and uncertainty                                                                                                                       |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Headless throughout                       | Stream the owner page and route input to it. Follow newly opened login targets and return focus to the opener.                 | Preserves managed pages. The viewer has to handle multi-window flows. Test native prompts, MFA and popup closure.                          |
+| Headless normally, headed during takeover | Drain work, shut down cleanly, open the same directory in headed Chrome on a virtual desktop. Reverse this on Resume.          | Full browser UI and simple viewer. Requires a profile lock and loses in-memory state twice. Test whether the login survives both switches. |
+| Headed with hidden managed pages          | Give the owner a normal Chrome desktop. Create managed pages outside the tab strip through the Chrome DevTools Protocol (CDP). | Keeps native UI and potentially live managed pages without workspace routing. Experimental, requires a persistent controller.              |
+| Headed with separate windows              | One virtual display, ordinary Chrome windows for owner and automation. Optionally put them on separate workspaces.             | Simple baseline. A desktop owner can switch windows. Check focus stealing, popup placement and accidental interference.                    |
 
-1. **Open sign-in.** Stop admitting work for that profile. Drain in-flight calls and pause
-   adapter timers before admitting the viewer. Persist the pause across restarts. Leave
-   managed tabs alive. Open a separate owner window without a managed opener. Never inject
-   integration code into that window or its descendants. Other profiles keep serving.
-2. **Interact.** The owner navigates freely. The site's own JS still runs in background
-   tabs and can observe login changes. Treat cached authentication as stale across the
-   profile. A dropped viewer revokes input and leaves the profile paused. Reconnect to the
-   same windows while Chromium lives. Show a Resume control outside the desktop.
-3. **Resume.** Disconnect the viewer, close the temporary owner windows and return to the
-   managed workspace. Clear the persisted pause after owner interaction ends. Recheck each
-   managed tab independently using fresh evidence of the current account. Reuse a healthy
-   tab in place. If it missed the login, reload that tab and check again. An old in-memory
-   bearer alone cannot prove the current account. Block mismatches or ambiguous identity.
-   A failed Anthropic check needn't block OpenAI.
-4. **Recover.** Track the exact page handles Attendant created. Never adopt a tab by URL
-   or focus. If a managed tab closes, crashes or strays off origin, stop dispatch and
-   rebuild that connection from its configured URL when automation resumes. After process
-   restart discard restored pages and rebuild once per connection. Respect a saved pause
-   even if the interrupted login must start over. Verify before serving requests.
+For the third option, [CDP's `Target.createTarget`](https://chromedevtools.github.io/devtools-protocol/tot/Target/#method-createTarget)
+supports experimental `hidden: true` with `background: true`. The target lives only as long
+as the creating protocol session. [Chromium checks remote debugging and browser context](https://github.com/chromium/chromium/blob/main/content/browser/devtools/protocol/target_handler.cc#L1472-L1515).
+Keep the controller independent of the viewer connection. Test the shipped browser and
+driver for persistent-profile access, network observation, script injection and recovery
+after controller loss. This option still runs a headed browser.
 
-A login held only in a tab's memory may never reach its sibling. Prove the transfer with a
-real API read. If it fails, report which application needs an adapter. Never silently take
-over an owner page or copy the live profile. If workspace placement proves unreliable,
-keep separate windows on one desktop and surface any interference in the prototype review.
+Compare the options on the same cross-origin redirect, popup callback and reconnect
+fixture, then on actual OpenAI and Anthropic sign-ins. Include a Google-style new-window
+flow, browser dialogs, a slow viewer link, application renewal and a billing read after
+Resume. Record which steps required owner intervention. Use the simplest option that
+supports the real sign-ins and dependable unattended calls. No layout is selected yet.
+
+### Can requests continue during sign-in?
+
+Window placement and request admission are separate decisions. A hidden managed page can
+still send a request with cookies the owner just changed.
+
+- **Concurrent use preferred.** Keep serving independent profiles. Within a shared profile,
+  test whether the adapter can bind a request to the intended account even if the owner
+  switches accounts between verification and dispatch. A previous identity check or
+  separate window cannot establish this. Consider independent connections first. Shared
+  SSO may link two sites. Arbitrary JS can span multiple requests and change shared state.
+- **Exclusive takeover is acceptable.** For unconstrained JS or uncertain account binding,
+  stop admitting work for the affected profile, drain active calls and pause maintenance
+  before giving the owner input. Report busy before dispatch. The frontend itself can still
+  run. A lock does not require closing healthy tabs. Persist the pause for reconnect.
+- **Resume.** Revoke viewer input, retire temporary login pages and invalidate observed
+  authentication headers. Recheck each affected managed page against the current account.
+  An old bearer may still work after switching accounts. Reuse a healthy page, reload a
+  stale one and block ambiguous or changed identities. A dropped viewer can reconnect to
+  a surviving login flow. Never resume a locked profile just because the socket closed.
+
+Track managed pages by handles Attendant created. Never adopt a page by URL or focus.
+Keep hooks off owner pages and login popups. Rebuild missing pages from configuration
+after a crash or restart, respecting any persisted pause. Verify before resuming service.
 
 ## What a caller gets
 
@@ -99,8 +122,8 @@ wedged tab before accepting more work and recheck the connection.
 **Treat the bearer as control of every signed-in account.** Code can change data, read
 sensitive responses and send data elsewhere. Keep evaluation on a private listener,
 accessible only to trusted operators and development clients. Authenticate outside the
-page. Keep the bearer, browser debugging socket and host APIs out of page JS. The owner
-desktop uses authenticated owner access. Don't give the evaluation bearer to AIQuota or
+page. Keep the bearer, browser debugging socket and host APIs out of page JS. The viewer
+requires authenticated owner access. Don't give the evaluation bearer to AIQuota or
 ordinary agents. No per-route grant system in v0.
 
 For AIQuota cutover, add a narrow HTTP entry point with its own credential for the existing
@@ -153,14 +176,13 @@ contain reusable credentials. Show capture state and provide a delete control.
 ## Delivery and acceptance
 
 1. **Browser and handoff.** On RBE exercise a synthetic cross-origin login with redirects,
-   a popup returning to its opener, owner navigation,
-   dropped viewer, resume, account switch and process restart in both modes. Prove a healthy
-   managed tab keeps its JS state over a viewer session, navigation in an owner tab cannot
-   retarget automation, and an account change invalidates stale headers. Check focus,
-   background renewal, second-profile availability and tab counts after repeated handoffs.
+   a popup returning to its opener, owner navigation, dropped viewer, resume, account
+   switch and process restart. Verify the state that survives each option. Race account
+   changes against a proxy call. Require the original account or a refusal before dispatch.
+   Check that repeated handoffs do not accumulate tabs or interrupt a second profile.
 2. **Debug API.** Test real page JS, cross-origin API calls, header rotation, stalled calls,
    lost responses without replay, notification deduplication and recording eviction. Prove
-   the desktop and recordings require owner access.
+   the viewer and recordings require owner access.
 3. **Billing.** Sign in afresh. For each OpenAI account prove the dashboard frontend can
    authorize a cross-origin credit read from a fresh managed tab. For Anthropic prove
    organization discovery and a permitted credit read. Compare each with AIQuota, repeat
