@@ -5,8 +5,11 @@ resource "routeros_tool_netwatch" "lan" {
   host        = each.value
   src_address = var.switch_address
   type        = "icmp"
-  disabled    = false
   comment     = "Switch-originated LAN probe; managed by tf/gitops/home-switch."
+
+  # Netwatch reports malformed echo requests as loss. Keep the probes managed
+  # but idle until receiver captures pass (cluster/debug/home_netwatch_checksums.md).
+  disabled = true
 
   # Keep a different sampling cadence from the host probes' 200ms.
   interval        = "1m"

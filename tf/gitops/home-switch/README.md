@@ -25,16 +25,16 @@ When comparing the replacement cable at the original speed, explicitly set
 Removing the attribute does not reset the switch: the provider preserves
 unconfigured Ethernet properties.
 
-`netwatch.tf` configures switch-originated ICMP probes to the AT&T gateway and
-OptiPlex's fixed LAN address. Each runs a full 200-packet batch at 150 ms intervals
-once per minute, independently of the Kubernetes smokeping probes. No scripts or
-network configuration changes run on probe failure. mktxp scrapes Netwatch every
-30 seconds; the Home network overview dashboard shows the latest batch's loss and
-RTT, plus failed batches per hour. A failed batch is a threshold failure, not a
-distinct outage episode: it uses a 5% loss threshold and one-second RTT thresholds.
-Scrapes sample the latest reported batch; collection outages can leave gaps and
-cannot reconstruct every batch's loss or RTT. The cumulative failed-test count
-preserves the failure total across missed scrapes unless the probe resets.
+[`netwatch.tf`](netwatch.tf) keeps the AT&T gateway and OptiPlex ICMP probes
+disabled. On RouterOS 7.24.5, [receiver captures](../../../cluster/debug/home_netwatch_checksums.md)
+matched every missed OptiPlex reply to a malformed request. Use the independent
+OptiPlex and wyrm2 pings on **Home network overview** for loss and latency.
+Before re-enabling Netwatch, verify the checksums at the receiver with one
+probe running and with both running.
+
+For the [plan to disable Netwatch](#approving-a-plan), expect only two in-place
+updates to `routeros_tool_netwatch.lan` (`att-gateway` and `optiplex-lan`),
+each setting `disabled` to `true`. Review any unrelated drift separately.
 
 tofu-controller plans it every 15 minutes, from a runner pod on either `optiplex` or `wyrm2`
 (`topology.kubernetes.io/zone: home-lan` or `atlas`), but unlike the other `tf/gitops` modules applies only a

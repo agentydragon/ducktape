@@ -141,13 +141,6 @@ def _smokeping_target_names() -> list[dashboard.DashboardFieldConfigSourceOverri
     return [field_override("gateway", {"displayName": _GATEWAY_NAME})]
 
 
-def _netwatch_target_names() -> list[dashboard.DashboardFieldConfigSourceOverrides]:
-    return [
-        field_override("att-gateway", {"displayName": _GATEWAY_NAME}),
-        field_override("optiplex-lan", {"displayName": _OPTIPLEX_NAME}),
-    ]
-
-
 def _probe_samples(metric: str, operation: str, window: str | None = None) -> str:
     interval = "" if window is None else f"[{window}]"
     current = f'{operation}({metric}{{{_SMOKEPING_SELECTOR},source_node=~"optiplex|wyrm2"}}{interval})'
@@ -407,48 +400,12 @@ def build_dashboard() -> dashboard.Dashboard:
                 ),
             ),
             _metric_panel(
-                id_val=47,
-                expr=f'max by (name) (mktxp_netwatch_icmp_loss_percent{{{_SWITCH},name=~"att-gateway|optiplex-lan",type="icmp"}}) / 100',
-                legend="{{name}}",
-                title="UNRELIABLE: Ping batch loss from MikroTik",
-                description="UNRELIABLE: captures at OptiPlex found invalid ICMP checksums in Netwatch requests; reported loss matched the malformed requests, and enabling a concurrent probe changed the pattern. These measurements cannot establish network delivery or outage frequency. Use the independent OptiPlex and wyrm2 host probes for reliability. Latest reported Netwatch batch, sent by the CRS310 itself: 200 pings at 150 ms intervals once per minute, with a 1 s reply timeout and no early termination. Unlike host smokeping, this is batch loss, not a rolling 5-minute ratio. Scraped every 30 seconds; gaps cannot reconstruct missed batches.",
-                grid_pos=dashboard.GridPos(h=8, y=38),
-                field_config=dashboard.FieldConfigSource(
-                    defaults=dashboard.FieldConfig(unit="percentunit", min_val=0, custom=line_style()),
-                    overrides=_netwatch_target_names(),
-                ),
-            ),
-            _metric_panel(
-                id_val=48,
-                expr=f'max by (name) (mktxp_netwatch_icmp_rtt_avg_ms{{{_SWITCH},name=~"att-gateway|optiplex-lan",type="icmp"}}) / 1000',
-                legend="{{name}}",
-                title="UNRELIABLE: Ping batch RTT from MikroTik",
-                description="UNRELIABLE: captures at OptiPlex found invalid ICMP checksums in Netwatch requests; reported loss matched the malformed requests, and enabling a concurrent probe changed the pattern. These measurements cannot establish network delivery or outage frequency. Use the independent OptiPlex and wyrm2 host probes for reliability. Mean RTT of answered pings in the latest reported switch-originated Netwatch batch. 200 pings at 150 ms intervals, once per minute; scraped every 30 seconds. A zero RTT during 100% loss does not mean a fast response.",
-                grid_pos=dashboard.GridPos(h=8, x=12, y=38),
-                field_config=dashboard.FieldConfigSource(
-                    defaults=dashboard.FieldConfig(unit="s", min_val=0, custom=line_style()),
-                    overrides=_netwatch_target_names(),
-                ),
-            ),
-            _metric_panel(
-                id_val=49,
-                expr=f'max by (name) (increase(mktxp_netwatch_failed_tests{{{_SWITCH},name=~"att-gateway|optiplex-lan",type="icmp"}}[1h]))',
-                legend="{{name}}",
-                title="UNRELIABLE: Failed probe batches per hour from MikroTik",
-                description="UNRELIABLE: captures at OptiPlex found invalid ICMP checksums in Netwatch requests; reported loss matched the malformed requests, and enabling a concurrent probe changed the pattern. These measurements cannot establish network delivery or outage frequency. Use the independent OptiPlex and wyrm2 host probes for reliability. Estimated failed batches in the trailing hour, from reset-aware increase of RouterOS cumulative failed-tests (exported as a gauge by mktxp). Each batch tests 200 pings once per minute; a 5% loss threshold and 1 s RTT thresholds determine failure. This measures failed batches, not distinct outage episodes. Counts can survive missed scrapes unless a probe resets; increase may produce fractional estimates.",
-                grid_pos=dashboard.GridPos(h=8, w=24, y=46),
-                field_config=dashboard.FieldConfigSource(
-                    defaults=dashboard.FieldConfig(unit="short", decimals=1, min_val=0, custom=line_style()),
-                    overrides=_netwatch_target_names(),
-                ),
-            ),
-            _metric_panel(
                 id_val=51,
                 expr=_probe_minutes(affected=True),
                 legend="{{source_node}} → {{target}}",
                 title="Affected probe minutes per trailing hour",
                 description="Number of one-minute classifications with at least 1% unanswered host ICMP pings. This is measured affected time, up to 60 minutes per hour, per source and target. A minute is classified only with fresh, reset-free request and reply counters and roughly 5 requests/s. Missing observations are excluded; compare the coverage panel. Computed from raw probe samples when queried, so buffered samples can fill historical gaps after delivery. Legacy unlabelled smokeping Pod samples are attributed to optiplex. A two-minute window spanning more than one Pod stays unclassified during a rollout.",
-                grid_pos=dashboard.GridPos(h=8, y=54),
+                grid_pos=dashboard.GridPos(h=8, y=38),
                 field_config=_observed_minute_fields(),
             ),
             _metric_panel(
@@ -457,7 +414,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 legend="{{source_node}} → {{target}}",
                 title="Observed episode starts per trailing hour",
                 description="An episode starts when an observed healthy minute (under 1% loss) is followed immediately by an affected minute (at least 1% loss). A return from a telemetry gap is left-censored and does not start a new counted episode. Zero requires at least one observed minute. Computed from raw probe samples when queried, so buffered samples can fill historical gaps after delivery. Legacy unlabelled smokeping Pod samples are attributed to optiplex. A two-minute window spanning more than one Pod stays unclassified during a rollout.",
-                grid_pos=dashboard.GridPos(h=8, x=12, y=54),
+                grid_pos=dashboard.GridPos(h=8, x=12, y=38),
                 field_config=dashboard.FieldConfigSource(
                     defaults=dashboard.FieldConfig(
                         unit="none",
@@ -479,10 +436,10 @@ def build_dashboard() -> dashboard.Dashboard:
                 legend="{{source_node}} → {{target}}",
                 title="Observed probe minutes per trailing hour",
                 description="Coverage for affected-time and episode counts. Each source/target can contribute at most 60 classified minutes per trailing hour. Missing scrapes, stopped probes, and counter resets reduce coverage; low coverage prevents a claim of reliable delivery. Computed from raw probe samples when queried, so buffered samples can fill historical gaps after delivery. Legacy unlabelled smokeping Pod samples are attributed to optiplex. A two-minute window spanning more than one Pod stays unclassified during a rollout.",
-                grid_pos=dashboard.GridPos(h=8, w=24, y=62),
+                grid_pos=dashboard.GridPos(h=8, w=24, y=46),
                 field_config=_observed_minute_fields(),
             ),
-            dashboard.RowPanel(title="Gateway", grid_pos=dashboard.GridPos(h=1, w=24, y=70), id_val=12),
+            dashboard.RowPanel(title="Gateway", grid_pos=dashboard.GridPos(h=1, w=24, y=54), id_val=12),
             dashboard.Panel(
                 type_val="timeseries",
                 id_val=13,
@@ -490,7 +447,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 title="Fiber Rx power",
                 description="Optical power the gateway receives from the fiber, against the gateway's own warning and alarm bounds. A slow drift toward the low bound points at the fiber or a connector.",
                 datasource=mimir(),
-                grid_pos=dashboard.GridPos(h=8, w=8, y=71),
+                grid_pos=dashboard.GridPos(h=8, w=8, y=55),
                 field_config=_optics_fields(),
             ),
             dashboard.Panel(
@@ -500,7 +457,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 title="Fiber Tx power",
                 description="Optical power the gateway transmits, against its warning and alarm bounds.",
                 datasource=mimir(),
-                grid_pos=dashboard.GridPos(h=8, w=8, x=8, y=71),
+                grid_pos=dashboard.GridPos(h=8, w=8, x=8, y=55),
                 field_config=_optics_fields(),
             ),
             dashboard.Panel(
@@ -510,7 +467,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 title="Optics temperature",
                 description="Temperature of the gateway's optical module, against its warning and alarm bounds.",
                 datasource=mimir(),
-                grid_pos=dashboard.GridPos(h=8, w=8, x=16, y=71),
+                grid_pos=dashboard.GridPos(h=8, w=8, x=16, y=55),
                 field_config=_optics_fields("celsius"),
             ),
             dashboard.Panel(
@@ -520,7 +477,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 title="Gateway WAN errors and drops",
                 description="Errors and drops on the gateway's WAN interface, per 5 minutes.",
                 datasource=mimir(),
-                grid_pos=dashboard.GridPos(h=8, w=6, y=79),
+                grid_pos=dashboard.GridPos(h=8, w=6, y=63),
                 field_config=_line_fields(),
             ),
             dashboard.Panel(
@@ -530,7 +487,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 title="Gateway LAN port errors and drops",
                 description="Errors and drops on each gateway LAN port, per 5 minutes. Port 1 is the uplink to the home switch.",
                 datasource=mimir(),
-                grid_pos=dashboard.GridPos(h=8, w=6, x=6, y=79),
+                grid_pos=dashboard.GridPos(h=8, w=6, x=6, y=63),
                 field_config=_line_fields(),
             ),
             link_timeline(
@@ -538,7 +495,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 "Gateway LAN ports",
                 [("att_gateway_lan_port_up", "Port {{port}}")],
                 description="Link state of each gateway LAN port. Port 1 is the uplink to the home switch.",
-                grid_pos=dashboard.GridPos(h=8, w=6, x=12, y=79),
+                grid_pos=dashboard.GridPos(h=8, w=6, x=12, y=63),
             ),
             dashboard.Panel(
                 type_val="timeseries",
@@ -550,7 +507,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 title="Gateway DHCP leases",
                 description="Leases the gateway has handed out, and how many it has left.",
                 datasource=mimir(),
-                grid_pos=dashboard.GridPos(h=8, w=6, x=18, y=79),
+                grid_pos=dashboard.GridPos(h=8, w=6, x=18, y=63),
                 field_config=_line_fields(),
             ),
             dashboard.Panel(
@@ -563,7 +520,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 title="Gateway NAT sessions",
                 description="Entries in the gateway's NAT session table against its capacity. A full table drops new connections.",
                 datasource=mimir(),
-                grid_pos=dashboard.GridPos(h=6, y=87),
+                grid_pos=dashboard.GridPos(h=6, y=71),
                 field_config=_line_fields(),
             ),
             stat_panel(
@@ -571,7 +528,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 "Speed test throughput",
                 mimir_query("att_gateway_speedtest_throughput_bps", legend="{{direction}}"),
                 description="Result of the gateway's latest successful speed test to AT&T, protocol overhead included.",
-                grid_pos=dashboard.GridPos(h=6, w=4, x=12, y=87),
+                grid_pos=dashboard.GridPos(h=6, w=4, x=12, y=71),
                 color_mode=common.BigValueColorMode.NONE,
                 field_config=dashboard.FieldConfigSource(defaults=dashboard.FieldConfig(unit="bps")),
             ),
@@ -580,7 +537,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 "Speed test latency",
                 mimir_query("att_gateway_speedtest_latency_seconds", legend="{{direction}}"),
                 description="Average round-trip latency during the latest successful speed test.",
-                grid_pos=dashboard.GridPos(h=6, w=4, x=16, y=87),
+                grid_pos=dashboard.GridPos(h=6, w=4, x=16, y=71),
                 color_mode=common.BigValueColorMode.NONE,
                 field_config=dashboard.FieldConfigSource(defaults=dashboard.FieldConfig(unit="s")),
             ),
@@ -589,17 +546,17 @@ def build_dashboard() -> dashboard.Dashboard:
                 "Speed test ran",
                 mimir_query("att_gateway_speedtest_completed_timestamp_seconds * 1000", legend="{{direction}}"),
                 description="When the latest successful speed test in each direction completed.",
-                grid_pos=dashboard.GridPos(h=6, w=4, x=20, y=87),
+                grid_pos=dashboard.GridPos(h=6, w=4, x=20, y=71),
                 color_mode=common.BigValueColorMode.NONE,
                 field_config=dashboard.FieldConfigSource(defaults=dashboard.FieldConfig(unit="dateTimeFromNow")),
             ),
-            dashboard.RowPanel(title="Switch (CRS310)", grid_pos=dashboard.GridPos(h=1, w=24, y=93), id_val=24),
+            dashboard.RowPanel(title="Switch (CRS310)", grid_pos=dashboard.GridPos(h=1, w=24, y=77), id_val=24),
             stat_panel(
                 25,
                 "Switch reachable",
                 mimir_query(f"(max(mktxp_system_uptime{{{_SWITCH}}}) > bool 0) or on () vector(0)", legend=""),
                 description="The switch answers the exporter's API queries. mktxp keeps serving its own metrics while the switch is unreachable, so this checks for switch data rather than the scrape.",
-                grid_pos=dashboard.GridPos(h=4, w=6, y=94),
+                grid_pos=dashboard.GridPos(h=4, w=6, y=78),
                 field_config=up_down_fields(),
             ),
             stat_panel(
@@ -607,7 +564,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 "Switch uptime",
                 mimir_query(f"max(mktxp_system_uptime{{{_SWITCH}}})", legend=""),
                 description="Time since the switch last booted.",
-                grid_pos=dashboard.GridPos(h=4, w=6, x=6, y=94),
+                grid_pos=dashboard.GridPos(h=4, w=6, x=6, y=78),
                 field_config=uptime_fields(),
             ),
             stat_panel(
@@ -615,7 +572,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 "Switch CPU load",
                 mimir_query(f"max(mktxp_system_cpu_load{{{_SWITCH}}})", legend=""),
                 description="",
-                grid_pos=dashboard.GridPos(h=4, w=6, x=12, y=94),
+                grid_pos=dashboard.GridPos(h=4, w=6, x=12, y=78),
                 field_config=_warning_fields(80, unit="percent"),
             ),
             stat_panel(
@@ -623,7 +580,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 "Switch CPU temperature",
                 mimir_query(f"max(mktxp_system_cpu_temperature{{{_SWITCH}}})", legend=""),
                 description="",
-                grid_pos=dashboard.GridPos(h=4, w=6, x=18, y=94),
+                grid_pos=dashboard.GridPos(h=4, w=6, x=18, y=78),
                 field_config=_warning_fields(70, unit="celsius"),
             ),
             dashboard.Panel(
@@ -643,7 +600,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 title="Switch port traffic",
                 description="Traffic on each switch port, as the switch counts it. Traffic scale selects linear or base-10 symlog; the log view remains linear below 1 bit/s so zero stays visible.",
                 datasource=mimir(),
-                grid_pos=dashboard.GridPos(h=8, y=98),
+                grid_pos=dashboard.GridPos(h=8, y=82),
                 field_config=_traffic_fields(),
             ),
             _metric_panel(
@@ -652,7 +609,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 legend="{{name}}",
                 title="Switch port errors and drops",
                 description="Receive and transmit errors plus drops on each switch port, per 5 minutes.",
-                grid_pos=dashboard.GridPos(h=8, w=6, x=12, y=98),
+                grid_pos=dashboard.GridPos(h=8, w=6, x=12, y=82),
                 field_config=_line_fields(),
             ),
             _metric_panel(
@@ -661,7 +618,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 legend="{{name}}",
                 title="Switch port link flaps",
                 description="Times each switch port's link went down, per hour.",
-                grid_pos=dashboard.GridPos(h=8, w=6, x=18, y=98),
+                grid_pos=dashboard.GridPos(h=8, w=6, x=18, y=82),
                 field_config=_line_fields(),
             ),
             link_timeline(
@@ -669,7 +626,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 "Switch port links",
                 [(f'max by (name) (mktxp_interface_running{{{_SWITCH},name=~"ether.*|sfp.*"}})', "{{name}}")],
                 description="Link state of each switch port.",
-                grid_pos=dashboard.GridPos(h=8, y=106),
+                grid_pos=dashboard.GridPos(h=8, y=90),
             ),
             dashboard.Panel(
                 type_val="timeseries",
@@ -687,7 +644,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 title="Switch temperatures",
                 description="Temperatures the switch reports.",
                 datasource=mimir(),
-                grid_pos=dashboard.GridPos(h=8, x=12, y=106),
+                grid_pos=dashboard.GridPos(h=8, x=12, y=90),
                 field_config=_line_fields(unit="celsius", min_val=None),
             ),
             dashboard.Panel(
@@ -705,10 +662,10 @@ def build_dashboard() -> dashboard.Dashboard:
                 title="Switch log",
                 description="The switch's own log, sent by syslog.",
                 datasource=loki_datasource(),
-                grid_pos=dashboard.GridPos(h=10, w=24, y=114),
+                grid_pos=dashboard.GridPos(h=10, w=24, y=98),
                 options=logs.Options(show_time=True, wrap_log_message=True, enable_log_details=True),
             ),
-            dashboard.RowPanel(title="Home nodes", grid_pos=dashboard.GridPos(h=1, w=24, y=124), id_val=35),
+            dashboard.RowPanel(title="Home nodes", grid_pos=dashboard.GridPos(h=1, w=24, y=108), id_val=35),
             dashboard.Panel(
                 type_val="timeseries",
                 id_val=36,
@@ -726,7 +683,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 title="Home node LAN throughput",
                 description="Traffic on each home node's physical NIC. Traffic scale selects linear or base-10 symlog; the log view remains linear below 1 bit/s so zero stays visible.",
                 datasource=mimir(),
-                grid_pos=dashboard.GridPos(h=8, y=125),
+                grid_pos=dashboard.GridPos(h=8, y=109),
                 field_config=_traffic_fields(),
             ),
             _metric_panel(
@@ -735,7 +692,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 legend="{{nodename}} {{device}}",
                 title="Home node NIC errors and drops",
                 description="Receive and transmit errors plus drops on each home node's physical NIC, per 5 minutes.",
-                grid_pos=dashboard.GridPos(h=8, w=6, x=12, y=125),
+                grid_pos=dashboard.GridPos(h=8, w=6, x=12, y=109),
                 field_config=_line_fields(),
             ),
             _metric_panel(
@@ -744,11 +701,11 @@ def build_dashboard() -> dashboard.Dashboard:
                 legend="{{nodename}} {{device}}",
                 title="Home node NIC link flaps",
                 description="Carrier changes (cable or switch port going down and up) on each home node's physical NIC, per hour.",
-                grid_pos=dashboard.GridPos(h=8, w=6, x=18, y=125),
+                grid_pos=dashboard.GridPos(h=8, w=6, x=18, y=109),
                 field_config=_line_fields(),
             ),
             dashboard.RowPanel(
-                title="Outage buffering (home Alloy)", grid_pos=dashboard.GridPos(h=1, w=24, y=133), id_val=39
+                title="Outage buffering (home Alloy)", grid_pos=dashboard.GridPos(h=1, w=24, y=117), id_val=39
             ),
             _metric_panel(
                 id_val=40,
@@ -756,7 +713,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 legend="{{node}}",
                 title="Remote-write delay per home node",
                 description="How far each home Alloy's delivered data trails what it has collected. It is reported by the Alloy itself, so an outage shows up here only once its backlog is replayed.",
-                grid_pos=dashboard.GridPos(h=8, w=8, y=134),
+                grid_pos=dashboard.GridPos(h=8, w=8, y=118),
                 field_config=_line_fields(unit="s"),
             ),
             _metric_panel(
@@ -765,7 +722,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 legend="{{node}}",
                 title="Samples waiting to send",
                 description="Samples each home Alloy holds in its send queue.",
-                grid_pos=dashboard.GridPos(h=8, w=8, x=8, y=134),
+                grid_pos=dashboard.GridPos(h=8, w=8, x=8, y=118),
                 field_config=_line_fields(),
             ),
             _metric_panel(
@@ -774,11 +731,11 @@ def build_dashboard() -> dashboard.Dashboard:
                 legend="{{node}}",
                 title="Series in WAL",
                 description="Active series in each home Alloy's write-ahead log.",
-                grid_pos=dashboard.GridPos(h=8, w=8, x=16, y=134),
+                grid_pos=dashboard.GridPos(h=8, w=8, x=16, y=118),
                 field_config=_line_fields(),
             ),
             dashboard.RowPanel(
-                title="Outbound application probes", grid_pos=dashboard.GridPos(h=1, w=24, y=142), id_val=54
+                title="Outbound application probes", grid_pos=dashboard.GridPos(h=1, w=24, y=126), id_val=54
             ),
             _metric_panel(
                 id_val=55,
@@ -786,7 +743,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 legend="{{source_node}} → {{target}}",
                 title="Observed probe failures",
                 description="Failure percentage among probe samples recorded in the preceding 5 minutes, split by source_node and target. 0% means all recorded probes passed. No data means no probe samples were available and is not treated as success.",
-                grid_pos=dashboard.GridPos(h=8, w=8, y=143),
+                grid_pos=dashboard.GridPos(h=8, w=8, y=127),
                 field_config=_line_fields(unit="percent", max_val=100),
             ),
             _metric_panel(
@@ -795,7 +752,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 legend="{{source_node}} → {{target}}",
                 title="Probe duration",
                 description="Blackbox exporter probe duration in seconds for each source_node and target. HTTPS duration includes DNS, TCP connection, TLS verification, and the HTTP request.",
-                grid_pos=dashboard.GridPos(h=8, w=8, x=8, y=143),
+                grid_pos=dashboard.GridPos(h=8, w=8, x=8, y=127),
                 field_config=_line_fields(unit="s"),
             ),
             _metric_panel(
@@ -804,7 +761,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 legend="{{source_node}} → {{target}}",
                 title="Probe sample coverage",
                 description="Observed probe samples as a percentage of the 30 expected samples in each 5-minute window (10-second scrape interval). Missing series remain No data; reduced values show missing observations.",
-                grid_pos=dashboard.GridPos(h=8, w=8, x=16, y=143),
+                grid_pos=dashboard.GridPos(h=8, w=8, x=16, y=127),
                 field_config=_line_fields(unit="percent", max_val=100),
             ),
         ],
