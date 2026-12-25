@@ -1,34 +1,14 @@
-# Test the Rugged-only experimental Ollama long-context profile.
+# Test the Rugged llama.cpp router and its model presets.
 #
-# Run: nix eval --impure --file nix/nixos/tests/rugged-ollama-long-context-profile.nix \
+# Run: nix eval --impure --file nix/nixos/tests/rugged-llama-router.nix \
 #   --apply 'tests: builtins.all (t: t.expr == t.expected) (builtins.attrValues tests)'
 
 let
   flake = builtins.getFlake "path:${toString ../../..}";
   ruggedSystem = flake.nixosConfigurations.rugged;
   nixosLib = ruggedSystem.pkgs.lib;
-  rugged =
-    (ruggedSystem.extendModules {
-      modules = [
-        {
-          ducktape.localLlm.ollamaUpstream.enable = nixosLib.mkForce true;
-          ducktape.localLlm.llamaRouter.enable = nixosLib.mkForce false;
-        }
-      ];
-    }).config;
-  service = rugged.systemd.services.ollama-model-prefetch;
-  alias = "gemma4:e2b-it-qat-long-128k-b128";
-  modelfile = rugged.environment.etc."ollama/modelfiles/gemma4-e2b-it-qat-long-128k-b128".source;
-  ruggedWithRouter =
-    (ruggedSystem.extendModules {
-      modules = [
-        {
-          ducktape.localLlm.ollamaUpstream.enable = nixosLib.mkForce false;
-          ducktape.localLlm.llamaRouter.enable = nixosLib.mkForce true;
-        }
-      ];
-    }).config;
-  routerPreset = builtins.readFile ruggedWithRouter.environment.etc."llama-router/models.ini".source;
+  rugged = ruggedSystem.config;
+  routerPreset = builtins.readFile rugged.environment.etc."llama-router/models.ini".source;
   pinnedManifest = builtins.fromJSON (builtins.readFile ../hosts/rugged/llama_router_artifacts.json);
   routerPresetLines = nixosLib.splitString "\n" routerPreset;
   findLineIndex =
@@ -66,56 +46,15 @@ let
     pinnedManifest.artifacts.${pinnedManifest.profiles.rugged-gemma4-e2b-it-qat-long-128k-b128.model_artifact}.sha256;
   qwenLongModelSha =
     pinnedManifest.artifacts.${(builtins.getAttr "rugged-qwen35-0.8b-256k" pinnedManifest.profiles).model_artifact}.sha256;
-  routerService = ruggedWithRouter.systemd.services.llama-cpp;
-  provisionService = ruggedWithRouter.systemd.services.rugged-llama-model-provision;
+  routerService = rugged.systemd.services.llama-cpp;
+  provisionService = rugged.systemd.services.rugged-llama-model-provision;
 in
 {
-  test_flash_attention_and_kv_cache_match_qualification = {
+  test_router_is_the_only_local_inference_service = {
     expr = {
-      inherit (rugged.systemd.services.ollama.environment) OLLAMA_FLASH_ATTENTION OLLAMA_KV_CACHE_TYPE;
-    };
-    expected = {
-      OLLAMA_FLASH_ATTENTION = "0";
-      OLLAMA_KV_CACHE_TYPE = "f16";
-    };
-  };
-
-  test_server_default_remains_at_qualified_32k = {
-    expr = rugged.systemd.services.ollama.environment.OLLAMA_CONTEXT_LENGTH;
-    expected = "32768";
-  };
-
-  test_alias_modelfile_bakes_context_and_batch = {
-    expr = builtins.readFile modelfile;
-    expected = ''
-      FROM gemma4:e2b-it-qat
-      PARAMETER num_ctx 131072
-      PARAMETER num_batch 128
-    '';
-  };
-
-  test_prefetch_creates_alias_after_declared_base_fetch = {
-    expr = {
-      base_in_script = builtins.match ".*gemma4:e2b-it-qat.*" service.script != null;
-      alias_in_script = builtins.match ".*ollama create ${alias} -f.*" service.script != null;
-      modelfile_store_path_in_script =
-        builtins.replaceStrings [ (toString modelfile) ] [ "" ] service.script != service.script;
-      restart_if_changed = service.restartIfChanged;
-      remain_after_exit = service.serviceConfig.RemainAfterExit;
-    };
-    expected = {
-      base_in_script = true;
-      alias_in_script = true;
-      modelfile_store_path_in_script = true;
-      restart_if_changed = true;
-      remain_after_exit = true;
-    };
-  };
-
-  test_router_switch_keeps_only_one_backend_on_the_shared_port = {
-    expr = {
-      router_enabled = ruggedWithRouter.ducktape.localLlm.llamaRouter.enable;
-      ollama_disabled = !ruggedWithRouter.services.ollama.enable;
+      router_enabled = rugged.ducktape.localLlm.llamaRouter.enable;
+      ollama_disabled =
+        !rugged.services.ollama.enable && !(rugged.systemd.services ? ollama-model-prefetch);
       router_service_installed = builtins.elem "multi-user.target" routerService.wantedBy;
       router_requires_cached_model_mount =
         routerService.unitConfig.RequiresMountsFor == "/var/lib/rugged-llm/models";
@@ -129,12 +68,10 @@ in
         && routerService.serviceConfig.PrivateUsers == false
         && routerService.serviceConfig.MemoryDenyWriteExecute == false
         && routerService.serviceConfig.UMask == "0077"
-        && ruggedWithRouter.users.users.ollama.isSystemUser
-        && ruggedWithRouter.users.users.ollama.group == "ollama"
-        && ruggedWithRouter.users.users.ollama.uid == rugged.users.users.ollama.uid
-        && ruggedWithRouter.users.groups.ollama.gid == rugged.users.groups.ollama.gid
-        && ruggedWithRouter.users.users.ollama.home == "/var/lib/local-llm/ollama-upstream"
-        && builtins.elem "render" ruggedWithRouter.users.users.ollama.extraGroups;
+        && rugged.users.users.ollama.isSystemUser
+        && rugged.users.users.ollama.group == "ollama"
+        && rugged.users.users.ollama.home == "/var/lib/local-llm/ollama-upstream"
+        && builtins.elem "render" rugged.users.users.ollama.extraGroups;
       router_preserves_state_and_cache_paths =
         nixosLib.hasInfix "rugged-llm/models" routerService.serviceConfig.StateDirectory
         && nixosLib.hasInfix "llama-cpp" routerService.serviceConfig.StateDirectory
@@ -144,7 +81,7 @@ in
       router_keeps_model_cache_read_only = builtins.elem "/var/lib/rugged-llm/models" routerService.serviceConfig.ReadOnlyPaths;
       router_uses_versioned_preset_and_limits_residency =
         nixosLib.hasInfix "version = 1\n\n[*]" routerPreset
-        && nixosLib.hasPrefix "${ruggedWithRouter.services.llama-cpp.package}/bin/llama-server " routerService.serviceConfig.ExecStart
+        && nixosLib.hasPrefix "${rugged.services.llama-cpp.package}/bin/llama-server " routerService.serviceConfig.ExecStart
         && builtins.all (arg: nixosLib.hasInfix " ${arg} " " ${routerService.serviceConfig.ExecStart} ") [
           "--host 127.0.0.1"
           "--port 11436"
@@ -321,7 +258,7 @@ in
   test_router_qwen35_9b_opencode_replays_reasoning = {
     expr =
       let
-        models = ruggedWithRouter.home-manager.users.agentydragon.ducktape.opencode.providers.rugged.models;
+        models = rugged.home-manager.users.agentydragon.ducktape.opencode.providers.rugged.models;
         model = models."qwen3.5:9b-q4_K_M-128k";
       in
       model.capabilities.reasoning.supported && model.compatibility.reasoningField == "reasoning_content";

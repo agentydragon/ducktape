@@ -2,8 +2,7 @@
 # Five base profiles preserve the existing 32k OpenCode/LiteLLM client IDs;
 # longer-context aliases below remain experimental pending further qualification.
 # Qwen3.5's 262,144-token profile is experimental pending long-context verification.
-# No draft model is materialized, so standalone llama-server uses its
-# `spec-type=none` default rather than Ollama's MTP draft path.
+# No draft model is provisioned. The presets disable speculation.
 # Model artifacts are pinned by digest in llama_router_artifacts.json and are
 # provisioned into /var/lib/rugged-llm/models independently of router startup.
 {
@@ -164,20 +163,8 @@ in
     lib.mkEnableOption "experimental standalone llama.cpp router on rugged's Arc iGPU";
 
   config = lib.mkIf cfg.enable {
-    assertions = [
-      {
-        assertion = !config.ducktape.localLlm.ollamaUpstream.enable;
-        message = "ducktape.localLlm.llamaRouter and ducktape.localLlm.ollamaUpstream are mutually exclusive because both serve port 11436";
-      }
-      {
-        assertion = !config.services.ollama.enable;
-        message = "ducktape.localLlm.llamaRouter cannot run while services.ollama is enabled";
-      }
-    ];
-
-    # Ollama creates its model blobs with a restrictive UMask, so the router
-    # must use the same persistent owner instead of relying on group reads.
-    # The backend assertion above guarantees these services never run together.
+    # Preserve the owner of both private model caches. The provisioner can
+    # import old blobs without downloading them again.
     users.groups.ollama = { };
     users.users.ollama = {
       isSystemUser = true;

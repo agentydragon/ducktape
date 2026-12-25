@@ -61,5 +61,5 @@
 
 - <../../../../nix/nixos/hosts/rugged/default.nix> — NixOS system configuration
 - <../../../../nix/nixos/hosts/rugged/ipu7-camera.nix> — IPU7 webcam NixOS module
-- <../../../../nix/nixos/hosts/rugged/local_llm_arc.nix> — Arc GPU LLM inference (upstream Ollama/Vulkan)
+- <../../../../nix/nixos/hosts/rugged/local_llm_router.nix> — Arc GPU inference with llama.cpp and Vulkan
 - <../../../../nix/nixos/hosts/rugged/local_llm_npu.nix> — NPU LLM inference (OpenVINO)

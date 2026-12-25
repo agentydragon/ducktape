@@ -162,18 +162,15 @@ and latency, see [Completed coding cohorts](#completed-coding-cohorts).
 
 ## Running the models
 
-### Ollama (previous backend)
+### Local llama.cpp router
 
-Ollama is now disabled in favor of the llama.cpp router. Its NixOS module
-(`local_llm_arc.nix`) is retained for fallback. A historical live check on
-October 14 at 19:48 UTC found `OLLAMA_IGPU_ENABLE=1`, `OLLAMA_NO_CLOUD=1`, and
-`OLLAMA_CONTEXT_LENGTH=32768`; the experimental Flash-Attention-off settings were
-not yet active in that service.
+Rugged serves the OpenAI-compatible API on loopback. The Ollama results
+above describe the retired backend.
 
 ```bash
 curl -s http://127.0.0.1:11436/v1/chat/completions -H 'Content-Type: application/json' \
   -d '{"model":"gemma4:e2b-it-qat","messages":[{"role":"user","content":"hi"}]}'
-journalctl -u ollama | grep -E 'prompt eval time|eval time'   # server-side tok/s
+journalctl -u llama-cpp | grep -E 'prompt eval time|eval time'   # server-side tok/s
 ```
 
 ### LiteRT-LM
@@ -239,21 +236,21 @@ permissions let a trailing wildcard denial suppress all tools.
 
 ### OpenCode model choices after activation
 
-The [Nix picker](../../../nix/home/hosts/rugged-opencode.nix) has four
-Ollama choices. The llama.cpp router adds four more. The limits below
-include output. OpenCode also reserves room for compaction. A large
+The [Nix picker](../../../nix/home/hosts/rugged-opencode.nix) exposes
+eight llama.cpp presets. The limits below include output.
+OpenCode also reserves room for compaction. A large
 allocation cannot guarantee accurate recall or a usable coding agent.
 
-| `RUGGED_OPENCODE_MODEL`               | Backend |   Total | Max output | When to use                                                                                               |
-| ------------------------------------- | ------- | ------: | ---------: | --------------------------------------------------------------------------------------------------------- |
-| `qwen3-4b`                            | Either  |  32,768 |      4,096 | Default for short tasks                                                                                   |
-| `gemma4-e2b`                          | Either  |  32,768 |      8,192 | Short tasks with a larger output budget                                                                   |
-| `gemma4-e2b-long-128k-experimental`   | Either  | 131,072 |      4,096 | Same E2B weights, smaller batches, weak recall in the 124k check                                          |
-| `gemma4-e4b`                          | Either  |  32,768 |      4,096 | Short tasks, [older coding cohort](#completed-coding-cohorts)                                             |
-| `qwen3.5-0.8b-long-256k-experimental` | Router  | 262,144 |      4,096 | Capacity tests. The 134,993-token success used Ollama with different settings                             |
-| `qwen3.5-9b-128k`                     | Router  | 139,264 |      4,096 | [128k smoke](#qwen35-9b-in-the-local-opencode-picker) and lower memory cost than the larger sparse models |
-| `minicpm5-15b-160k`                   | Router  | 163,840 |      8,192 | Fast generation, about 11 GiB active GPU memory                                                           |
-| `flint11-40b-160k`                    | Router  | 163,840 |     32,768 | Reasoning and tool use, allow 16–17 GiB active GPU memory                                                 |
+| `RUGGED_OPENCODE_MODEL`               |   Total | Max output | When to use                                                                                               |
+| ------------------------------------- | ------: | ---------: | --------------------------------------------------------------------------------------------------------- |
+| `qwen3-4b`                            |  32,768 |      4,096 | Default for short tasks                                                                                   |
+| `gemma4-e2b`                          |  32,768 |      8,192 | Short tasks with a larger output budget                                                                   |
+| `gemma4-e2b-long-128k-experimental`   | 131,072 |      4,096 | Same E2B weights, smaller batches, weak recall in the 124k check                                          |
+| `gemma4-e4b`                          |  32,768 |      4,096 | Short tasks, [older coding cohort](#completed-coding-cohorts)                                             |
+| `qwen3.5-0.8b-long-256k-experimental` | 262,144 |      4,096 | Capacity tests. The 134,993-token success used Ollama with different settings                             |
+| `qwen3.5-9b-128k`                     | 139,264 |      4,096 | [128k smoke](#qwen35-9b-in-the-local-opencode-picker) and lower memory cost than the larger sparse models |
+| `minicpm5-15b-160k`                   | 163,840 |      8,192 | Fast generation, about 11 GiB active GPU memory                                                           |
+| `flint11-40b-160k`                    | 163,840 |     32,768 | Reasoning and tool use, allow 16–17 GiB active GPU memory                                                 |
 
 [PR #27691](https://github.com/agentydragon/ducktape/pull/27691)
 removed Qwen2.5-Coder 7B and Qwen3 8B from the OpenCode picker and both
@@ -272,9 +269,9 @@ which does not show ducktape's Bazel workflow works offline.
 
 #### Router and model provisioning
 
-`ducktape.localLlm.llamaRouter.enable` defaults off; `rugged` opts in and disables Ollama on the
-shared port. `llama-cpp.service` (standard `services.llama-cpp`) serves; host overrides keep render
-group access and Vulkan JIT. A separate `rugged-llama-model-provision` service reads the versioned
+Rugged enables `ducktape.localLlm.llamaRouter.enable`. The standard NixOS
+`llama-cpp.service` serves requests. Host overrides keep render group
+access and Vulkan JIT. A separate `rugged-llama-model-provision` service reads the versioned
 Nix-store manifest and verifies twelve pinned artifacts (nine weights, three projectors, 53.63 GB)
 under `/var/lib/rugged-llm/models/blobs`, each pinned by SHA-256 and size. A matching blob in the
 old Ollama cache is verified and hard-linked or copied; otherwise the pinned `llama download`
@@ -308,7 +305,6 @@ and Hugging Face files by repository revision. Weights and projectors stay outsi
   host available 9.45 GiB, peak router GTT 6.18 GiB, max full PSI avg10 18.05%. Router checks cover
   Qwen3 4B, Gemma 128k, E4B 32k, Qwen3.5 256k; other picker profiles and long inputs are
   unqualified. GPU memory sampling returned zero in one run: not zero usage.
-- The Ollama base-tag prefetch is fallback-cache preparation only; it qualifies no context size.
 
 #### Archived isolated task run
 

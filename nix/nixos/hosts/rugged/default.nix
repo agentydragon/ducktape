@@ -31,7 +31,6 @@ in
     ./ipu7-camera.nix
     ./foxconn-wwan.nix
     ./nebula-underlay-refresh.nix
-    ./local_llm_arc.nix
     ./local_llm_router.nix
     ./local_llm_bearer_proxy.nix
     ./local_llm_npu.nix
@@ -67,30 +66,12 @@ in
   # at the Debian /usr paths the app probes).
   ducktape.cowork.enable = true;
 
-  # Local LLM inference (Arc GPU + NPU)
-  # The router verifies/downloads its pinned model blobs into persistent local
-  # storage before starting; existing Ollama blobs are an optional import source.
-  ducktape.localLlm.ollamaUpstream.enable = false;
-  # Keep these model declarations ready for an explicit Ollama fallback; the
-  # active llama.cpp router uses its separate digest-pinned artifact manifest.
-  ducktape.localLlm.ollamaUpstream.models = [
-    "qwen3:4b-instruct-2507-q4_K_M"
-    "gemma4:e2b-it-qat"
-    "gemma4:e4b"
-    "qwen2.5-coder:7b"
-    "qwen3:8b"
-    "qwen3.5:0.8b"
-  ];
-  ducktape.localLlm.ollamaUpstream.aliases."gemma4:e2b-it-qat-long-128k-b128" = {
-    from = "gemma4:e2b-it-qat";
-    numCtx = 131072;
-    numBatch = 128;
-  };
+  # The Arc router and its model provisioner start independently.
   ducktape.localLlm.llamaRouter.enable = true;
   # Allow LiteLLM cluster access through the bearer proxy. OpenCode uses the loopback router directly.
   ducktape.localLlm.bearerProxy.enable = true;
 
-  # Keep the llama.cpp service disabled until its own GGUF models and bounded
+  # Keep the NPU service disabled until its own GGUF models and bounded
   # context are verified. The stock driver does execute NPU work with the
   # correct Level Zero library paths; see the investigation linked below.
   ducktape.localLlm.npu.enable = false;

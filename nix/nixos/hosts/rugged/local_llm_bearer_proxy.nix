@@ -13,15 +13,14 @@ let
 in
 {
   options.ducktape.localLlm.bearerProxy = {
-    enable = lib.mkEnableOption "bearer-authenticated access to rugged's local Ollama";
+    enable = lib.mkEnableOption "bearer-authenticated access to rugged's llama.cpp router";
   };
 
   config = lib.mkIf cfg.enable {
     assertions = [
       {
-        assertion =
-          config.ducktape.localLlm.ollamaUpstream.enable || config.ducktape.localLlm.llamaRouter.enable;
-        message = "ducktape.localLlm.bearerProxy requires an enabled local inference backend";
+        assertion = config.ducktape.localLlm.llamaRouter.enable;
+        message = "ducktape.localLlm.bearerProxy requires the llama.cpp router";
       }
     ];
 
