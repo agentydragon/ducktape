@@ -115,6 +115,48 @@ not an OOM. No claim that a second full slot works. The short lookup
 passed on GPU 1. A single 512-token decode measured 177 tok/s. At 1M,
 the two retrieval replies decoded at 68–70 tok/s including reasoning.
 
+### Why the smaller checkpoint still hits pressure
+
+- Each Fermion process loads the 4.80 GB checkpoint and allocates its
+  own runtime. In [0.3.34](https://pypi.org/project/fermion-research/0.3.34/),
+  `fermion/_neutrino2/platform_check.py` estimates the compact full-attention
+  cache at 8 passes × 8 heads × 132 bytes = **8,448 bytes/token**. That is
+  8.25 GiB per 1,048,576 tokens plus 160 MiB of sliding cache. The automatic
+  slot picker targets at least 15% free on these cards. Forcing a slot
+  count bypasses that margin.
+- [One slot](fer1m/memory.csv) used 18,604 MiB after short requests,
+  peaked at 23,924 MiB during prefill and returned to 18,624 MiB.
+  The peak matters when loading another conversation. [Two slots](fer1m2/memory.csv)
+  on the display GPU reached 31,384 MiB during the first read alone.
+- Basalt splits one Qwen4 model across both cards and locks the 10.73 GiB
+  n-gram table in host RAM. Its NVFP4 KV pool grows on demand.
+  The second and third million-token conversations each added
+  2,746 + 4,066 MiB on the two boards, about **7,143 bytes/token**
+  including allocation overhead. The unequal increases also explain why
+  free space on GPU 0 is of limited help once GPU 1 fills.
+
+The memory CSVs sample board use once a second. Files named `memory.csv`
+retain changes of at least 512 MiB from the last recorded sample, the
+peak and endpoints. Timestamps in the CSVs are PST (UTC−8).
+
+## Muse Glimmer 1.5
+
+[One card](muse1/config) with INT8 KV handled the lookup and ran at
+306.8 tok/s median, [691.5 aggregate at four](muse1/probes.jsonl).
+Adding a warmed second replica raised throughput to 818.7 at four,
+628.8 at two. The intervening 376.8 burst was a warmup on the new server.
+The [default split](muse2/config) with FP16 KV placed 15.0 and 1.3 GiB
+of weights on the two cards. It managed [269.3 and 601.9](muse2/probes.jsonl)
+and passed the tool check. Both placement and KV precision changed.
+
+Both configurations spent the 1,024-token response budget without a
+visible answer at 128,451 tokens on high effort. The split passed at
+low effort on the same input (17.835 s to first delta, 107 ms for the
+cached follow-up). On one card the longer prompt was rejected at
+1,056,438 tokens, then ran at 898,103 and also exhausted the output
+budget after a 527 s prefill. A 1M configuration alone says little
+about interactive use.
+
 ## Placement estimates before maintenance
 
 Basalt 0.11.0 with `--gpu-plan` and the live Qwen process's expected
@@ -164,5 +206,5 @@ Run against an already loaded server with model alias `trial` on localhost port 
 - Wyrm2 has two 32 GiB RTX 5090s. CUDA peer reads are unavailable.
 - 94 GiB host RAM, about 43 GiB available with the production pod running.
   The model SSD has 72 GiB free. Scratch has 759 GiB free on HDD.
-- Production runs Basalt 0.8.0 with Qwen4 NVFP4 across both cards, four
+- Production started on Basalt 0.8.0 with Qwen4 NVFP4 across both cards, four
   slots and a 1,048,576-token context. The candidate engine is 0.11.0.
