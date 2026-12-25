@@ -12,10 +12,8 @@ import {
   formatExtraSpend,
   formatExtraSpendExact,
   extraSpendHasHiddenFraction,
-  refreshWindowTiming,
   showResetCredits,
   quotaActivity,
-  staleObservationAt,
   formatClock,
   formatDeadline,
   formatDuration,
@@ -27,6 +25,7 @@ import {
   type Tint,
 } from "../../shared/presentation.js";
 import { effectiveQuota, type EffectiveQuota } from "./quotas";
+import { balanceStaleSince, presentWindow, providerStaleSince } from "./timing";
 
 const API_PROVIDERS = new Set(["openai_platform", "anthropic_platform"]);
 const PROVIDER_LABELS: Record<string, string> = {
@@ -238,12 +237,7 @@ function Readings({
 }
 
 function BalanceRow({ balance, now }: { balance: BalanceView; now: number }): JSX.Element {
-  const staleSince = staleObservationAt(
-    balance.observed_at ? Date.parse(balance.observed_at) : null,
-    balance.stale_since ? Date.parse(balance.stale_since) : null,
-    balance.stale_at ? Date.parse(balance.stale_at) : null,
-    now
-  );
+  const staleSince = balanceStaleSince(balance, now);
   return (
     <div className="aiquota-reading-row">
       <dt aria-label={balance.label || "Paid credits"}>{balance.label}</dt>
@@ -330,41 +324,6 @@ function ErrorDetails({ summary, detail }: { summary: string; detail: string | n
       <summary>{summary}</summary>
       {detail && <pre>{detail}</pre>}
     </details>
-  );
-}
-
-function presentWindow(window: WindowView, now: number, stale = false): { window: WindowView; resetPending: boolean } {
-  const timing = refreshWindowTiming(
-    {
-      resetAtMs: window.reset_at ? Date.parse(window.reset_at) : null,
-      resetSeconds: window.reset_seconds,
-      resetPending: window.reset_pending ?? false,
-      reset: window.reset,
-      pace: window.pace,
-      forecast: window.forecast,
-    },
-    now,
-    stale
-  );
-  return {
-    window: {
-      ...window,
-      reset: timing.reset,
-      pace: timing.pace,
-      forecast: timing.forecast,
-      tint: timing.resetPending || stale ? "stale" : window.tint,
-    },
-    resetPending: timing.resetPending,
-  };
-}
-
-function providerStaleSince(provider: ProviderView, now: number): number | null {
-  const since = provider.stale_since;
-  return staleObservationAt(
-    provider.display.observed_at ? Date.parse(provider.display.observed_at) : null,
-    since ? Date.parse(since) : null,
-    provider.stale_at ? Date.parse(provider.stale_at) : null,
-    now
   );
 }
 

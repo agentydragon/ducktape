@@ -69,9 +69,21 @@ ts_library(
     deps = [
         ":quotas",
         ":schema",
+        ":timing",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
+        "//dashboard/shared:presentation",
+    ],
+)
+
+ts_library(
+    name = "timing",
+    srcs = ["timing.ts"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":schema",
         "//dashboard/shared:presentation",
     ],
 )
@@ -102,6 +114,38 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//dashboard/frontend:event_stream",
+        "//dashboard/frontend:live_time",
+    ],
+)
+
+ts_library(
+    name = "summary",
+    srcs = ["summary.tsx"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":schema",
+        ":timing",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//dashboard/frontend:live_time",
+        "//dashboard/shared:presentation",
+    ],
+)
+
+aiquota_vitest_test(
+    name = "summary_test",
+    srcs = ["summary.test.tsx"],
+    isolated_typecheck = True,
+    deps = [
+        ":schema",
+        ":summary",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//dashboard/frontend:live_time",
+        "//util/frontend:react_test_utils",
     ],
 )
 

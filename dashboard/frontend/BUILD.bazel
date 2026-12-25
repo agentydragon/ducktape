@@ -24,9 +24,21 @@ ts_library(
         "//dashboard/frontend/quota:board_css",
         "//dashboard/frontend/quota:page_css",
         "//dashboard/frontend/quota:schema",
+        "//dashboard/frontend/quota:summary",
         "//dashboard/frontend/spend:app",
         "//dashboard/frontend/spend:styles",
         "//dashboard/frontend/spend:summary",
+    ],
+)
+
+ts_library(
+    name = "live_time",
+    srcs = ["live_time.ts"],
+    tsconfig = ":tsconfig",
+    visibility = ["//dashboard/frontend/quota:__pkg__"],
+    deps = [
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
     ],
 )
 
