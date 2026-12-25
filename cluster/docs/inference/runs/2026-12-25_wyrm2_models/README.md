@@ -93,6 +93,26 @@ Reproduce with `--sessions 4` on the probe. A single cold batch followed
 by short individual appends checks prefix residency. This does not measure
 four streams continuously decoding at 1M.
 
+### Qwen4 with an equal layer split
+
+**Use `--gpu 1,0 --gpu-mode split --gpu-share 54,46` for four 1M histories.**
+The first GPU in this list has no desktop. Basalt's planner assigns
+18 and 22 layers with equal shares. With the new shares the
+[engine confirmed a 20/20 cut](qbalance/placement.txt).
+Keep [the other settings](qbalance/config), including four slots, NVFP4 KV,
+MTP, elastic cache and the n-gram table in RAM. This was an isolated
+Docker experiment with a 52 GiB host limit. Production retains its old split.
+
+[All four cold requests](qbalance/probes.jsonl) and four appends passed.
+Cold first deltas arrived at 23.3, 46.5, 70.5 and 93.8 s. Each follow-up
+started in **84–88 ms** and reused all but 22 tokens. [Board peaks](qbalance/memory.csv)
+were 29,879 and 29,136 MiB (GPU 0 and 1). The container peaked at 35.7 GiB
+including file cache. All 97 one-second samples showed 10,240 expert
+slots and no parked conversation. See [changes in active slots and queue depth](qbalance/residency.jsonl)
+and [final counters](qbalance/pool.jsonl). The short tool exchange passed.
+Median decode was 486.4 tok/s and the four-way burst reached 1,142.4 tok/s.
+The useful improvement here is avoiding the slow restore on the oldest history.
+
 ### Neutrino-2
 
 **Budget one 1M conversation per 5090.** The [published context](https://huggingface.co/FermionResearch/Neutrino-2)

@@ -1,0 +1,2 @@
+12-25 12:55:59 basalt: gpus: split; RTX 5090 (nvidia-smi 1) main, share 0.54; RTX 5090 (nvidia-smi 0) split, share 0.46 (gpu-share)
+12-25 12:55:59 basalt generate: layer split: K=20 by the shares; dense weights and sessions 1.0 GiB, 0.9 GiB, the rest expert cache
