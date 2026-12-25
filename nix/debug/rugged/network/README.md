@@ -30,7 +30,12 @@ also use `h2g2` for both settings. Rugged still needs its own US test.
 
 ### Evidence and limits
 
-During the [Germany trials](https://github.com/agentydragon/ducktape/pull/27794),
+**Rugged registered automatically on Telekom.de after the NixOS switch.**
+[The live check](#first-activation-after-the-nixos-switch) confirmed IPv4
+attachment on `h2g2`, cellular HTTPS and direct queries to both Fi DNS
+servers. The modem reused profile ID 2 for the active configuration.
+
+During the earlier [Germany trials](https://github.com/agentydragon/ducktape/pull/27794),
 selecting an existing `h2g2` attach profile through QMI led to two
 registrations on Telekom.de. In the second successful trial, four attempts
 timed out before the modem registered during a pause. QMI confirmed an
@@ -39,11 +44,10 @@ returned 200 with a matching source address. The test restored the
 original selector immediately afterward.
 
 The Nix setting goes through ModemManager's MBIM implementation.
-That path still needs live verification. The successful test used a QMI
-profile number that can vary across devices and boots. An earlier MBIM
-write changing only the non-partner APN failed, and three additional
-profiles appeared afterward. We removed the two unused entries and
-verified the remaining IDs 1 and 4. The Nix configuration uses no IDs.
+An earlier manual MBIM write changing only the non-partner APN failed,
+and three additional profiles appeared afterward. We removed the two
+unused entries and verified the remaining IDs 1 and 4 before switching.
+The Nix configuration uses no IDs.
 
 ### Why restrict initial authentication
 
@@ -59,9 +63,8 @@ methods left only `none` (mask 1), which matched the modem's observed
 authentication setting. These flags apply only to the initial bearer.
 
 NetworkManager [derives the attach IP family](https://github.com/NetworkManager/NetworkManager/blob/1.58.1/src/core/devices/wwan/nm-modem.c#L484-L589)
-from the connection. Expect IPv4 with Rugged's current settings.
-The successful QMI trial used IPv4v6 for attachment and IPv4 for data.
-Check the actual IP family and authentication on the first activation.
+from the connection. Rugged attached over IPv4 after the switch.
+The earlier QMI trial used IPv4v6 for attachment and IPv4 for data.
 
 ### Activation and recovery
 
@@ -99,9 +102,9 @@ An [earlier trial](#temporary-qmi-attach-selector) also registered on
 Telekom.de with profile 4. A repeat timed out. [Manual Telekom
 selection](#manual-telekom-selection) and [Vodafone and O2](#vodafone-and-o2-registration)
 timed out with both profiles. [LTE-only registration](#lte-only-registration)
-also timed out. The modem lists `DUMMY` for both roaming contexts.
-The APN sent during failed requests remains unknown. Preserve the
-US settings and avoid repeating the rejected MBIM write.
+also timed out. Before the switch both roaming contexts read `DUMMY`.
+The APN sent during failed requests remains unknown. Avoid repeating
+the rejected manual MBIM write.
 
 ### Evidence from Rugged
 
@@ -488,17 +491,38 @@ contexts still matched the original readings. The QMI default and
 current attach selector were both 1 with no pending change. WWAN
 autoconnect remained enabled.
 
-Use this two-profile inventory for subsequent checks on this boot.
-Recheck IDs, APNs and types before any new trial. Persistence across
-a cold boot remains untested.
+### First activation after the NixOS switch
+
+After [the Fi configuration change](https://github.com/agentydragon/ducktape/pull/27836),
+NetworkManager loaded both APNs as `h2g2`. ModemManager completed the
+initial bearer update and readback at 12:08:58 PST. The first registration
+attempt timed out after 60 seconds. During the automatic retry, Telekom.de
+reported code 27 twice at 12:10:02. Five seconds later Rugged registered
+for roaming and connected on the same operator (262-01).
+
+At 12:10:08 MBIM reported automatic selection and all three attachment
+contexts (home, partner and non-partner) set to `h2g2`, IPv4, source
+`user`, no authentication. QMI confirmed an over-the-air IPv4 attachment
+on `h2g2`. Its current attach list was `2, 2, 2` with nothing pending.
+
+**Do not repeat the earlier cleanup.** ID 2 now identifies the active
+IPv4 `h2g2` initial attach profile. IDs 1 (`fast.t-mobile.com` default)
+and 4 (`h2g2` initial attach) were still present, both IPv4v6. Always
+check the live inventory and selectors before interpreting profile IDs.
+
+Wi-Fi remained preferred (metric 600, WWAN 1050). Four HTTPS requests
+to the numeric address in [the verification steps](#activation-and-recovery)
+returned 200 over about 73 seconds. Each used the IPv4 address
+of `wwan0`. UDP sockets bound to that device queried both Fi DNS servers
+for `example.com` A records. Each returned two answers. With Wi-Fi up,
+`resolvectl status wwan0` showed no active DNS scope. Direct queries
+do not establish whether the system resolver will work on Fi alone.
 
 ### Next checks
 
-Keep the original settings between tests. In a longer supervised
-trial, compare automatic selection on profiles 1 and 4 under similar
-radio conditions. Allow time for registration between activations.
-After a successful request, check sustained IPv4 service and DNS
-over WWAN before restoring the original settings.
+Check sustained service, system DNS when Wi-Fi is unavailable, reconnection
+after resume and a cold boot, and US home registration. If service fails
+again, collect the following evidence before changing the working profile.
 
 1. Check [Fi's international service settings](https://support.google.com/fi/answer/6202294?hl=en)
    for **Service outside the US** and the homepage for suspension
@@ -507,7 +531,7 @@ over WWAN before restoring the original settings.
    and regions. A [data speed limit](https://support.google.com/fi/answer/15938262)
    can affect an established connection. It does not explain a registration
    timeout by itself. Google's iPad instructions specify `h2g2` for both Cellular
-   Data and LTE Setup. Their applicability to Rugged is unconfirmed.
+   Data and LTE Setup.
 2. [Read the three settings and current status](#read-the-lte-attachment-settings-locally)
    during a retry. `--ms-query-lte-attach-info` (older alias
    `--ms-query-lte-attach-status`) can return an empty APN after
@@ -524,7 +548,6 @@ over WWAN before restoring the original settings.
    The [MBIM specification](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/mb-lte-attach-operations)
    requires all three entries together. `restore-factory` loads SIM
    defaults and cannot guarantee recovery of the previous runtime state.
-   The German trial leaves US service with profile 4 unverified.
 
 ### Read the LTE attachment settings locally
 
