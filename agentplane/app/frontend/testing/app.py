@@ -71,6 +71,8 @@ class Flag(StrEnum):
     THREADS_WAITING = "threadsWaiting"
     # The Sandboxes inventory watch opens and sends nothing.
     INVENTORY_WAITING = "inventoryWaiting"
+    # The pending Action watch opens and sends nothing.
+    ACTIONS_WAITING = "actionsWaiting"
 
 
 class Scene(StrEnum):

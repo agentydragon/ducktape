@@ -13,7 +13,9 @@ import {
   useState,
 } from "react";
 
-import { useOptionalStreamStatus } from "../transport/stream_status";
+import { type StreamStatus, useOptionalStreamStatus } from "../transport/stream_status";
+import { LastSeen } from "../ui/last_seen";
+import { Placeholder } from "../ui/placeholder";
 import {
   useWatchCollection,
   type CollectionConfig,
@@ -145,6 +147,8 @@ function newestFirst(left: ActionRequest, right: ActionRequest): number {
 export function useActionRequests(enabled = true): {
   requests: ActionRequest[];
   loading: boolean;
+  /** The pending watch's status; null while `enabled` is false. */
+  stream: StreamStatus | null;
   /** Show a decision's answer before the watch delivers it. */
   applyDecision: (updated: ActionRequest) => void;
 } {
@@ -175,7 +179,7 @@ export function useActionRequests(enabled = true): {
     [rememberRequests]
   );
   const watch = useWatchCollection(PENDING, enabled ? follow : null);
-  useOptionalStreamStatus("Actions", enabled ? watch.connection : null);
+  const stream = useOptionalStreamStatus("Actions", enabled ? watch.connection : null);
   const requests = useMemo(() => [...(watch.items ?? [])].sort(newestFirst), [watch.items]);
 
   // A pending request missing from a new snapshot was decided elsewhere: refetch its cached detail.
@@ -205,7 +209,7 @@ export function useActionRequests(enabled = true): {
     [replace, rememberRequests]
   );
 
-  return { requests, loading: watch.items === null, applyDecision };
+  return { requests, loading: watch.items === null, stream, applyDecision };
 }
 
 export const ActionRequestsContext: ReturnType<typeof createContext<ReturnType<typeof useActionRequests> | null>> =
@@ -299,18 +303,26 @@ export function ActionRequests(): JSX.Element {
   const shared = useContext(ActionRequestsContext);
   const local = useActionRequests(shared === null);
   const actions = shared ?? local;
-  const { requests, loading } = actions;
+  const { requests, loading, stream } = actions;
   const pending = requests.filter((request) => request.state === ActionState.DECISION_PENDING);
 
   return (
     <ActionRequestsContext.Provider value={actions}>
       <Stack>
-        {loading && <Text role="status">Loading actions…</Text>}
         <Title order={3}>{loading ? "Pending" : `Pending (${pending.length})`}</Title>
-        {!loading && pending.length === 0 && <Text c="dimmed">No requests are waiting for a decision.</Text>}
-        {pending.map((request) => (
-          <PendingActionCard key={request.id} request={request} />
-        ))}
+        {stream &&
+          (loading ? (
+            <Placeholder waitingFor={stream.name} since={stream.connection.since} shape="rows" count={2} />
+          ) : (
+            <LastSeen status={stream}>
+              <Stack>
+                {pending.length === 0 && <Text c="dimmed">No requests are waiting for a decision.</Text>}
+                {pending.map((request) => (
+                  <PendingActionCard key={request.id} request={request} />
+                ))}
+              </Stack>
+            </LastSeen>
+          ))}
       </Stack>
     </ActionRequestsContext.Provider>
   );

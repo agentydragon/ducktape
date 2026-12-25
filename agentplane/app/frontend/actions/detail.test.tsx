@@ -7,7 +7,7 @@ import { clone, create, fromJson } from "@bufbuild/protobuf";
 import { ValueSchema } from "@bufbuild/protobuf/wkt";
 import { ConnectError, Code } from "@connectrpc/connect";
 import { rpcRoute } from "../testing/connect_fetch";
-import { useQueryClient } from "@tanstack/react-query";
+import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { deferred } from "../../../../util/frontend/testing/deferred";
 
 import { ActionRequestDetail } from "./detail";
@@ -25,7 +25,7 @@ import { OperatorActionService } from "../../../action_service/api/contracts/ope
 import { ExecutorKind } from "../../../action_service/api/contracts/executor_kind_pb";
 import { ExecutionProfileMode } from "../../../action_service/api/contracts/execution_profile_mode_pb";
 import { ActionsSidebarSection } from "./sidebar";
-import { ActionRequestsProvider } from "./requests";
+import { ActionRequestsProvider, actionRequestQuery } from "./requests";
 import { IdentitySchema } from "../../../proto/identity_pb";
 import {
   button,
@@ -332,6 +332,46 @@ it("loads uncached deep links and falls back to the Actions page on Back", async
   await act(async () => back.click());
   expect(container.querySelector('[data-testid="current-path"]')?.textContent).toBe("/actions");
   expect(container.textContent).toContain("All actions");
+});
+
+it("keeps a decided receipt on screen while it is read again", async () => {
+  const allowed = decided(ActionState.ALLOWED);
+  const held: Array<() => void> = [];
+  installActionRpc([
+    rpcRoute(ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
+    rpcRoute(ActionService.method.getActionRequest, () =>
+      held.length === 0
+        ? (held.push(() => undefined), { actionRequest: allowed })
+        : new Promise((resolve) => held.push(() => resolve({ actionRequest: allowed })))
+    ),
+    rpcRoute(OperatorActionService.method.getShellCommandPreview, () => ({})),
+  ]);
+  const { queryKey } = actionRequestQuery(ROW.id);
+  function ReadAgain(): JSX.Element {
+    const client = useQueryClient();
+    const reading = useIsFetching({ queryKey });
+    return (
+      <button data-reading={reading} onClick={() => void client.invalidateQueries({ queryKey })}>
+        Test read again
+      </button>
+    );
+  }
+  const container = await mount(
+    <>
+      <App initialPath={`/actions/${ROW.id}`} />
+      <ReadAgain />
+    </>
+  );
+  await sendActionRequests([]);
+  await vi.waitFor(() => expect(container.textContent).toContain("exact-command"));
+
+  const again = [...container.querySelectorAll("button")].find((node) => node.textContent === "Test read again")!;
+  await act(async () => again.click());
+  await vi.waitFor(() => expect(again.dataset.reading).toBe("1"));
+  expect(held).toHaveLength(2);
+  expect(container.textContent).toContain("exact-command");
+  expect(container.querySelector('[role="status"][aria-label="Waiting for Action Service"]')).toBeNull();
+  await act(async () => held[1]!());
 });
 
 it("refreshes the durable receipt when a watch snapshot removes an action that was pending", async () => {

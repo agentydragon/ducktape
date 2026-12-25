@@ -138,6 +138,8 @@ ts_library(
         "//agentplane/app/frontend/transport:watch_collection",
         "//agentplane/app/frontend/ui:change_failure",
         "//agentplane/app/frontend/ui:icons",
+        "//agentplane/app/frontend/ui:last_seen",
+        "//agentplane/app/frontend/ui:placeholder",
     ],
 )
 
@@ -158,6 +160,8 @@ ts_library(
         "//agentplane/action_service/api/contracts:action_service_pb",
         "//agentplane/app/frontend/actions/rendering:dispatch",
         "//agentplane/app/frontend/ui:icons",
+        "//agentplane/app/frontend/ui:last_seen",
+        "//agentplane/app/frontend/ui:placeholder",
         "//agentplane/app/frontend/ui:text_block",
         "//util/frontend:resize_handle",
     ],
@@ -222,7 +226,9 @@ ts_library(
         "//agentplane/action_service/api/contracts:action_service_pb",
         "//agentplane/action_service/api/contracts:executor_kind_pb",
         "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/app/frontend/ui:icons",
+        "//agentplane/app/frontend/ui:placeholder",
     ],
 )
 
@@ -276,6 +282,7 @@ ts_library(
         "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/app/frontend/ui:format_time",
         "//agentplane/app/frontend/ui:icons",
+        "//agentplane/app/frontend/ui:placeholder",
         "//agentplane/app/frontend/ui:raw_switch",
         "//agentplane/app/frontend/ui:text_block",
         "//agentplane/app/frontend/ui:time_ago",

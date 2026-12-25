@@ -55,6 +55,7 @@ Object.assign(window, {
       const actions = {
         requests: [SSH_PENDING_ACTION],
         loading: false,
+        stream: null,
         applyDecision: () => {
           throw new Error("Action presentation fixtures do not execute decisions.");
         },

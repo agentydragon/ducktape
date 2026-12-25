@@ -26,7 +26,7 @@ export function ActionPresentationsVisual({
   const applyDecision = () => {
     throw new Error("Action presentation fixtures do not execute decisions.");
   };
-  const actions = { requests: [pending], loading: false, applyDecision };
+  const actions = { requests: [pending], loading: false, stream: null, applyDecision };
   const frame = { p: 6, maw: "100%" } as const;
   return (
     <MemoryRouter>

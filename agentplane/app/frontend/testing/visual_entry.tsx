@@ -325,7 +325,8 @@ type Flag =
   | "volumeStreamDropped"
   | "healthChecksWaiting"
   | "threadsWaiting"
-  | "inventoryWaiting";
+  | "inventoryWaiting"
+  | "actionsWaiting";
 const retainedVolumes = [
   {
     request: {
@@ -655,6 +656,7 @@ registerRoutes(
     newSandboxDefaults: { wakeOnSend: false },
   })),
   rpcRoute(ActionService.method.watchActionRequests, (_input, signal) => {
+    if (flags.has("actionsWaiting")) return rpcWatch([], signal);
     return liveRpcWatch(
       ActionService.method.watchActionRequests,
       [

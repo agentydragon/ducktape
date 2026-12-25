@@ -6,6 +6,8 @@ import { useLocation, useNavigate } from "react-router";
 
 import { actionGroupsQuery, actionRequestQuery, PendingActionCard } from "./requests";
 import { displayableError } from "../transport/client";
+import { streamRegistry } from "../transport/stream_status";
+import { Placeholder } from "../ui/placeholder";
 import { ActionHistoryCard } from "./history";
 import { ActionState } from "../../../action_service/api/contracts/action_service_pb";
 import { ExecutorKind } from "../../../action_service/api/contracts/executor_kind_pb";
@@ -49,7 +51,11 @@ export function ActionRequestDetail({ requestId }: { requestId: string }): JSX.E
   });
   const executorKind = groups.data?.find((group) => group.key === detailActionGroup)?.executorKind;
   const stalePendingRequest = request?.state === ActionState.DECISION_PENDING && detail.isStale;
-  const loading = detail.isFetching;
+  // A refetch keeps a decided request on screen; only a first read, or a pending request whose decision buttons
+  // could be stale, waits for it.
+  const loading = detail.isFetching && (request === undefined || stalePendingRequest);
+  const [waiting, setWaiting] = useState(() => ({ requestId, since: streamRegistry.now() }));
+  if (waiting.requestId !== requestId) setWaiting({ requestId, since: streamRegistry.now() });
   const error = detail.error === null ? null : displayableError(detail.error);
 
   useEffect(() => {
@@ -88,7 +94,7 @@ export function ActionRequestDetail({ requestId }: { requestId: string }): JSX.E
           {error}
         </Alert>
       )}
-      {loading && <Text role="status">Loading action details…</Text>}
+      {loading && <Placeholder waitingFor="Action Service" since={waiting.since} shape="lines" count={4} />}
       {!loading && !stalePendingRequest && error === null && request === undefined && (
         <Text c="dimmed">This action is no longer available.</Text>
       )}
