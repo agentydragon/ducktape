@@ -1,15 +1,11 @@
 # Thread prior art
 
-How other agent systems let an agent talk to people through explicit messages, gathered for the
-[Thread spike](thread_spike.md). Two sources, both from 2026-11-17: a research lane's survey, and this
-project's own coordinator agent describing the chat it works in. Each claim keeps its source's
-label for how it was checked.
+Sources for the [Thread trial](../../plans/thread_spike.md), November 17, 2026.
 
 ## Agent messaging elsewhere
 
-Surveyed by a research lane, 2026-11-17. Labels: **read** means it read the page itself; **excerpt**
-means the claim comes from a search excerpt of the docs; **leaked prompt** means an unofficial
-prompt copy; **recalled** means its own knowledge of the spec, not a reading.
+Evidence labels from the survey — **read** (full page), **excerpt** (search result),
+**leaked prompt** (unofficial copy), **recalled** (spec from memory).
 
 The pattern has no settled name: "send_message tool" or "message tools" (MemGPT, Manus, Devin), a
 "message_tool" reply mode (OpenClaw), "channels" (Claude Code). Research files it under multi-party
@@ -81,8 +77,7 @@ conversation, or "when to speak".
 6. **Later, with more participants** (excerpt): mention gating, with unaddressed messages kept as
    context (OpenClaw groups, [Claude Tag](https://claude.com/docs/claude-tag/users/when-claude-responds)).
 
-The lane's three suggestions for the spike are in
-[its proposals](thread_spike.md#proposals-from-prior-art).
+[Proposed comparisons](../../plans/thread_spike.md#proposals-from-prior-art)
 
 ## This project's coordinator chat
 
@@ -145,8 +140,9 @@ observe; not a copy of its instructions or exact schemas.
 - Presence-aware delivery: results are held and batched while several threads run or the person is
   away; things that block work go out at once. Interrupting the phone is opt-in per post.
 - Decisions are structured objects with a default, answerable wherever the person is.
-- The coordinator sees only messages, not workers' contexts, so it stays cheap while tracking many
-  threads ([observation](thread_spike.md#observation-coordinating-across-threads)).
+- The coordinator sees messages across Threads without taking on each worker's context.
+  The operator estimated the exchanges needing coordination at under 5% of typical context.
+  This observation suggested cross-Thread notification, without prescribing a coordinator role.
 - Threads have titles and states the person can scan; posts link a thread rather than replaying it.
 
 ### Failure modes it hit on 2026-11-17
