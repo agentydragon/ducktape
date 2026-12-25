@@ -36,8 +36,6 @@ def chart(app: App) -> Chart:
                 ("authentik-bootstrap",),
                 (
                     # keep-sorted start
-                    # Retain delete access until OpenTofu applies the AIQuota OAuth retirement.
-                    "aiquota-oidc",
                     "grocy-mcp-oidc-sf",
                     "grocy-mcp-oidc-vallejo",
                     "haku-console-oidc",

@@ -145,8 +145,6 @@ See the [Dashboard TODO](TODO.md) for planned stream changes.
 4. Run `dashboard login` once per desktop. Check `dashboard status` and both
    panel menus. Verify that going offline retains the figures and reconnecting
    clears the warning. The old native refresh token belongs to a different client.
-5. After both OpenTofu workspaces have applied the retirement, remove the obsolete
-   Secret deletion grants for `aiquota-oidc` and `plaid-spend-web-oidc-config`.
 
 Rollback requires reverting the server, identity and route changes together,
 restoring the previous release pins, then selecting the previous desktop

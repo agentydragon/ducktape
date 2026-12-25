@@ -219,17 +219,6 @@ rules:
   - apiGroups:
       - ""
     resourceNames:
-      - plaid-spend-web-oidc-config
-    resources:
-      - secrets
-    verbs:
-      - get
-      - update
-      - patch
-      - delete
-  - apiGroups:
-      - ""
-    resourceNames:
       - props-oidc-config
     resources:
       - secrets
