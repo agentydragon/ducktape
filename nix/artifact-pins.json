@@ -13,8 +13,8 @@
       "sha256": "2Sd9GaZauwAg8WJKKRlTtDR8bAnLJU3noytISN8ETDI="
     },
     "claude-statusline": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fclaude-statusline%2Fsha256-8ce87b0132eb/claude_statusline-0.1.0-py3-none-any.whl",
-      "sha256": "jOh7ATLr2TI/JdJNpzbrDjdZmydT7w3UJBZYCQDobyc="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fclaude-statusline%2Fsha256-81db0f0c7ebe/claude_statusline-0.1.0-py3-none-any.whl",
+      "sha256": "gdsPDH6+4ZFNaRCnS5MgDJDgi8yN6Yp0RKgxhY2JJro="
     },
     "ducktape-git-hooks": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fducktape-git-hooks%2Fsha256-69f3140ce69f/ducktape_git_hooks-0.1.0-py3-none-any.whl",
@@ -241,11 +241,11 @@
       "sha256": "4YgyqUO81eHHF4BnVBUhbfFM2y33uvKTL7XZ3H1UfUg="
     },
     "dashboard-desktop": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdashboard-desktop%2Fsha256-84129c5a2466/dashboard_desktop-0.1.0-py3-none-any.whl",
-      "sha256": "0LMolYSSn7VuwowAjJAMM4VNxZMyXiiVtz2wm5YZlRk="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdashboard-desktop%2Fsha256-f82c1a68b9be/dashboard_desktop-0.1.0-py3-none-any.whl",
+      "sha256": "oNlhsuI4sA6VMogr+mKCR5IaI+CDrxbJ2Y3TsMGXdo0="
     },
     "dashboard-extension": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdashboard-desktop%2Fsha256-84129c5a2466/dashboard.zip",
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdashboard-desktop%2Fsha256-f82c1a68b9be/dashboard.zip",
       "sha256": "X8pL+P9pdbcWe2inntvLPTVlB66/DvR1WYjCeuRrkYE="
     }
   }
