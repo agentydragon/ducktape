@@ -386,3 +386,22 @@ it("folds saved Events at once, then follows on from where they end", () => {
   expect(shown(view)).toEqual(["item/test-answer", "viewState/current"]);
   expect(history.stream.request().start).toEqual({ case: "afterCursor", value: 2n });
 });
+
+// Rows read before a window catches up are not current, whatever its stream: the wait runs from when it opened or resumed.
+it("stands as connecting until it catches up, from when it opened or last resumed", () => {
+  vi.useFakeTimers({ now: 1_000 });
+  try {
+    const { history, view } = open();
+    expect(view.getState().connection).toEqual({ phase: "connecting", since: 1_000 });
+    history.caughtUp(0);
+    expect(view.getState().connection).toEqual({ phase: "live", since: 0 });
+    view.suspend();
+    vi.setSystemTime(5_000);
+    view.resume();
+    expect(view.getState().connection).toEqual({ phase: "connecting", since: 5_000 });
+    history.caughtUp(0);
+    expect(view.getState().connection.phase).toBe("live");
+  } finally {
+    vi.useRealTimers();
+  }
+});

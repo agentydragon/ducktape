@@ -1443,18 +1443,17 @@ it("keeps the thread's history under Last seen while its stream reconnects", asy
   expect(container.querySelector('[role="status"][aria-label="Waiting for Thread"]')).toBeNull();
 });
 
-// A follow that is open but not yet caught up is not current: its saved rows read as last seen past the grace.
 it.each([
-  [{ caughtUp: false, liveFor: DEGRADED_AFTER_MS }, true],
-  [{ caughtUp: false, liveFor: 0 }, false],
-  [{ caughtUp: true, liveFor: DEGRADED_AFTER_MS }, false],
-])("keeps saved rows of a window catching up under Last seen past the grace: %o", async (state, stale) => {
-  const container = await render(threadState(state));
-  expect(container.querySelector('.agentplane-last-seen[data-stale="true"]') !== null).toBe(stale);
+  [{ catchingUpFor: DEGRADED_AFTER_MS }, true],
+  [{ catchingUpFor: 0 }, false],
+])("keeps saved rows of a window catching up under an undated Last seen past the grace: %o", async (state, stale) => {
+  const container = await render(threadState({ ...state, caughtUp: false }));
+  const label = container.querySelector('.agentplane-last-seen[data-stale="true"] .agentplane-last-seen-label');
+  expect(label?.textContent ?? null).toBe(stale ? "Last seen" : null);
 });
 
 it("waits for a window catching up with no rows under its skeleton, with nothing marked last seen", async () => {
-  const container = await render(threadState({ rows: [], caughtUp: false, liveFor: DEGRADED_AFTER_MS }));
+  const container = await render(threadState({ rows: [], caughtUp: false, catchingUpFor: DEGRADED_AFTER_MS }));
   expect(container.querySelector('[role="status"][aria-label="Waiting for Thread"]')).not.toBeNull();
   expect(container.querySelector(".agentplane-last-seen")).toBeNull();
 });

@@ -72,15 +72,12 @@ it("shows current content as is, and marks it Last seen with its age once the st
   expect(view.container.textContent).not.toContain("Last seen");
 });
 
-it.each<[string, StreamStatus]>([
-  ["connected but stalled", { ...LIVE, stalled: "test watch unhealthy", standing: "stale" }],
-  [
-    "still connecting, under content from a cache",
-    { ...LIVE, connection: { phase: "connecting", since: Date.now() }, standing: "degraded" },
-  ],
-])("says Last seen without a time for a stream %s", async (_case, status) => {
+it.each<[string, StreamStatus, boolean]>([
+  ["a stream that is connected but stalled", { ...LIVE, stalled: "test watch unhealthy", standing: "stale" }, false],
+  ["content the stream has not confirmed", off("degraded", Date.now() - 10_000), true],
+])("says Last seen without a time for %s", async (_case, status, undated) => {
   const view = await mountWithMantine(
-    <LastSeen status={status}>
+    <LastSeen status={status} undated={undated}>
       <p>Kept</p>
     </LastSeen>
   );

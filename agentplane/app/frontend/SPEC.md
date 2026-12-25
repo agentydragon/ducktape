@@ -133,8 +133,8 @@ Until a watch sends its first value, a skeleton shaped like the content stands i
 cards or lines that replace it; a table keeps its header and search. The skeleton shows nothing for the first 200 ms,
 keeping its space, names the watch on hover or tap, and from 5 s adds a caption naming the watch and how
 long it has waited. Content from a watch that has been off for 5 s stays on screen, dimmed with its animations
-stopped, under a "Last seen" label saying when the watch was last current (just "Last seen" when that is not known, as for
-saved content shown before its watch first connects); tapping or hovering the label gives the
+stopped, under a "Last seen" label saying when the watch was last current (just "Last seen" when that is not known, as for a
+thread's saved messages until its window catches up); tapping or hovering the label gives the
 watch's state, attempt and last error. The watch's next complete value restores it: for a collection, its next
 opening once caught up. Both waits are measured on the clock of the topbar's connection spinner, so they agree with
 its tooltip. Controls that change what such content shows wait until its watch is current again. The System page,
@@ -513,7 +513,7 @@ browser on desktop and phone.
   reveals earlier messages without stopping at an empty edge.
 - **Returning to a retained thread** shows its saved messages immediately. Until the window catches
   up they are last seen: past the topbar's grace they dim under “Last seen”, as content from any
-  stream still connecting does.
+  stream still connecting does, with no time on the label, since the window has not confirmed them.
 - **Reloading or opening a second tab in the same login** resumes a saved window once History has
   listed the thread's newest turns. The browser stores a window's History Events, the cuts its
   budgets made in their bodies, where it starts and the cursor it reaches in one IndexedDB record,

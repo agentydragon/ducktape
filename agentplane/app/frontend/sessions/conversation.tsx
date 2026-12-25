@@ -23,7 +23,7 @@ import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
 import { Harness, SetupState } from "../../../proto/session_pb";
 import { GrafanaIcon, LangfuseIcon } from "../ui/brand_icons";
 import { IconChevronDown, IconDotsVertical, IconHistory, SessionBox } from "../ui/icons";
-import { type JSX, useCallback, useEffect, useMemo, useState } from "react";
+import { type JSX, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 
 import { displayableError } from "../transport/client";
@@ -38,7 +38,6 @@ import { historyRows } from "./history_rows";
 import { useRequiredThreadsLive } from "./live";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
 import { streamRegistry, type StreamStatus, useOptionalStreamStatus } from "../transport/stream_status";
-import type { StreamConnection } from "../transport/stream_reader";
 import { RetainedDisclosureProvider } from "../../../../util/frontend/transcript/retained_disclosures";
 import { pendingSentMessage } from "./thread_cards";
 import {
@@ -563,7 +562,8 @@ function ConversationBody({
         {stream === null || entities.length === 0 ? (
           historyView
         ) : (
-          <LastSeen status={stream} fill>
+          // Rows shown before the window caught up were read from the cache or before it was suspended.
+          <LastSeen status={stream} fill undated={!history.caughtUp}>
             {historyView}
           </LastSeen>
         )}
@@ -759,17 +759,8 @@ function ConversationBody({
 export function ThreadConversation(props: ThreadConversationProps): JSX.Element {
   const { drafts, delivery, onOpenDeliveryHistory } = props;
   const { window: shown, error } = useThreadSync().useThread();
-  // A stopped window is not following the thread at all, and its alert says so. One still catching up is not current
-  // either: it stands as connecting from when its follow went live, so past the topbar's grace its rows read as last
-  // seen, as any stream's do while it connects.
-  const following = shown !== null && shown.error === null ? shown.connection : null;
-  const caughtUp = shown?.caughtUp ?? false;
-  const reported = useMemo(
-    (): StreamConnection | null =>
-      following?.phase === "live" && !caughtUp ? { phase: "connecting", since: following.since } : following,
-    [following, caughtUp]
-  );
-  const stream = useOptionalStreamStatus("Thread", reported);
+  // A stopped window is not following the thread at all, and its alert says so.
+  const stream = useOptionalStreamStatus("Thread", shown !== null && shown.error === null ? shown.connection : null);
   const [waiting, setWaiting] = useState(() => ({ threadId: props.threadId, since: streamRegistry.now() }));
   if (waiting.threadId !== props.threadId) setWaiting({ threadId: props.threadId, since: streamRegistry.now() });
   if (!shown) {

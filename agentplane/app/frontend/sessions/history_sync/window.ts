@@ -123,6 +123,7 @@ export interface WindowState {
   caughtUp: boolean;
   olderAvailable: boolean;
   loadingOlder: boolean;
+  /** Live only once caught up: before that the window stands as connecting, from when it opened or resumed. */
   connection: StreamConnection;
   error: string | null;
 }
@@ -158,6 +159,9 @@ export class HistoryWindow extends Listeners {
   #error: string | null = null;
   #failed: (() => void) | null = null;
   #connection: StreamConnection = { phase: "connecting", since: Date.now() };
+  // What a live stream stands as until it catches up: rows read before then (saved, or held while the window was
+  // suspended) are not current.
+  #catchingUp: StreamConnection = this.#connection;
   // A stream replaced on purpose keeps the old one's connection until the new one has its own.
   #replacing = false;
   #stopStream: (() => void) | null = null;
@@ -302,6 +306,7 @@ export class HistoryWindow extends Listeners {
     if (!this.#suspended || this.#closed) return;
     this.#suspended = false;
     this.#caughtUp = false;
+    this.#catchingUp = { phase: "connecting", since: Date.now() };
     this.#follow();
     this.#publish();
   }
@@ -581,7 +586,7 @@ export class HistoryWindow extends Listeners {
       caughtUp: this.#caughtUp,
       olderAvailable: this.#olderAvailable,
       loadingOlder: this.#loadingOlder,
-      connection: this.#connection,
+      connection: this.#connection.phase === "live" && !this.#caughtUp ? this.#catchingUp : this.#connection,
       error: this.#error,
     };
     this.notify();

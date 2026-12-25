@@ -99,7 +99,9 @@ export function fixtureThreadSync(threads: FixtureThreads): { sync: ThreadSync; 
 }
 
 function connectionFor(state: FixtureSyncState, since: number): StreamConnection {
-  return state === "reconnecting"
-    ? { phase: "reconnecting", since, attempt: 1, lastError: FIXTURE_SYNC_ERROR }
+  if (state === "reconnecting") return { phase: "reconnecting", since, attempt: 1, lastError: FIXTURE_SYNC_ERROR };
+  // A window stands as connecting until it catches up.
+  return state === "catchingUp" || state === "savedCatchingUp"
+    ? { phase: "connecting", since }
     : { phase: "live", since };
 }
