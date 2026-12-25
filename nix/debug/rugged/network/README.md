@@ -10,7 +10,10 @@ local captures under `rugged-mobile-net-diag/` beside the script.
 
 ## Google Fi registration failures while roaming in Germany (2026-12-25)
 
-**Open.** Preserve the working US configuration. Do not repeat the MBIM write below.
+**Partial recovery.** Selecting QMI attach profile 4 temporarily got
+[roaming registration on Telekom.de](#temporary-qmi-attach-selector).
+A repeat timed out. Neither trial verified internet access.
+Profile 1 is restored. Keep the US configuration available. Do not repeat the rejected MBIM write.
 The modem lists `DUMMY` for both roaming contexts. The actual APN in
 the failed registration requests is still unknown.
 
@@ -112,8 +115,83 @@ detached on O2 (262-03) with `missing-or-unknown-apn`. ModemManager
 logged 11 code-27 reports on that network during the 08:24:58–08:28:22
 capture. Five-second samples showed registration returning to searching
 by 08:25:56. QMI reported only profile 1 in the current list and no
-pending list at roughly 30-second intervals. We still cannot tell
-whether the network would accept `h2g2` for initial attachment.
+pending list at roughly 30-second intervals. This capture did not test `h2g2` for initial attachment.
+
+### Missing modem after a NixOS switch
+
+At 08:36:03 PST, `switch-to-configuration switch` listed
+`polkit.service` among the units to stop and start. ModemManager
+was absent from both lists. Its live unit had `Requires=polkit.service`
+and `Restart=on-abort`. At 08:36:04 ModemManager shut down cleanly
+as polkit stopped. The switch succeeded and polkit came back.
+ModemManager stayed inactive, with no failed unit. NetworkManager
+reported missing WWAN hardware even though the MBIM device still existed.
+
+Only `foxflss-watchdog.service` appeared in the live `WantedBy` field of
+ModemManager. The [watchdog unit](../../../nixos/hosts/rugged/foxconn-wwan.nix)
+pulls ModemManager in at startup. The [watchdog loop](../../../nixos/hosts/rugged/foxflss_watchdog.py)
+restarts it for a stuck modem in low power. With no modem object the
+loop just restarted `mmcli -w`, backing off to once per minute.
+
+Check `systemctl status ModemManager polkit` and `journalctl -u
+nixos-rebuild-switch-to-configuration.service -u ModemManager` before
+diagnosing a missing WWAN device as a hardware failure. After the switch
+finishes, if the daemon should be running, start it with
+`sudo systemctl start ModemManager.service`. Check `mmcli -L` for the new
+index and reread the profile inventory. This outage occurred after
+the registration rejections and cannot explain the earlier code 27.
+
+### Temporary QMI attach selector
+
+Starting ModemManager brought the modem back as index 0. The 08:45:59
+read still showed all four profiles and only profile 1 in the current
+attach list. No change to the NetworkManager connection was necessary.
+
+The trial selected the existing profile 4 (`h2g2`) with the QMI WDS
+LTE attach PDN list operation through the MBIM proxy. The test only
+writes the selector. It checks for the same device, SIM, original
+profiles, active Wi-Fi route and AC power. A separate five-minute
+systemd timer can reselect profile 1 if the main process exits before
+cleanup. It compares both MBIM tables, the QMI profile inventory and
+the QMI default profile separately from current and pending selectors.
+
+- 08:46:11 PST. QMI reported current 4, nothing pending. Only the MBIM
+  attachment table differed from its initial snapshot.
+- 08:46:46. MBIM reported attached on `h2g2`. ModemManager reached
+  connected at 08:46:48. At 08:46:53 both interfaces reported roaming
+  on Telekom.de (262-01).
+- 08:46:54. All four snapshots differed with the bearer active. The
+  inventory check stopped the test before the HTTPS probe. The bearer
+  logged zero bytes transferred. Registration alone cannot establish
+  usable internet access.
+- 08:46:57. After reselecting 1, current was 1 with no pending list and
+  all four snapshots matched the baseline. The cellular connection
+  dropped. A registration attempt timed out at 08:47:54.
+
+At 08:48:24 a repeat confirmed that selecting 4 changed the MBIM **home**
+entry to `h2g2` with `ipv4v6`. Both roaming entries remained `DUMMY`.
+While searching, the QMI default profile stayed at 1. This distinguishes
+the attach selector from the default data profile and rules out treating
+the change as specific to roaming.
+
+Registration timed out at 08:49:07 and again at 08:51:12, after
+requesting activation of the existing Google Fi connection. MBIM
+reported searching and detached through 08:51:29. There was no
+opportunity to send the interface-bound HTTPS request.
+
+At 08:51:30 the modem accepted a request to restore profile 1. It
+still reported **current 4, pending 1** at 08:52:17. The MBIM
+attachment table still differed. With Wi-Fi connected, we turned
+only WWAN off for six seconds and back on at 08:53:12. At 08:53:24
+the independent timer verified **current 1, nothing pending** and
+all four snapshots matched the originals. We did not edit the
+NetworkManager profile or Nix configuration.
+
+A successful selector write can leave the old profile active.
+Read back both lists and verify the tables after recovery. The
+single registration makes profile 4 worth investigating, but the
+timeouts leave network selection and radio conditions unresolved.
+Do not persist this selector or assume it works in the US.
 
 ### Next checks
 
