@@ -1,35 +1,37 @@
 import { type JSX } from "react";
 import type { ThreadMetadata } from "../../app_service_pb";
 import { Group } from "@mantine/core";
+import { useMutation } from "@tanstack/react-query";
 
-import { displayableError } from "../transport/client";
+import { itemMutation, useMutationProgress } from "../transport/query";
+import { ChangeFailure } from "../ui/change_failure";
 import { type ThreadView, renameThread } from "./client";
 import { InlineName } from "../ui/inline_name";
 import "./thread_title.css";
 
-/** The thread's name. The placeholder is the thread ID; a blank name clears it back to that. */
+function renameChange(threadId: string): ReturnType<typeof itemMutation> {
+  return itemMutation("thread", threadId, "rename");
+}
+
+/** The thread's name. The placeholder is the thread ID; a blank name clears it back to that. A refused rename shows
+ * wherever the view puts `ThreadRenameFailure`. */
 export function ThreadTitle({
   threadId,
   thread,
   className,
   onRenamed,
-  onError,
 }: {
   threadId: string;
   thread: ThreadView | null;
   /** The root element's, for the caller to place the title. */
   className?: string;
   onRenamed: (metadata: ThreadMetadata) => void;
-  onError: (message: string) => void;
 }): JSX.Element {
-  async function rename(name: string | null): Promise<void> {
-    if (thread === null) return;
-    try {
-      onRenamed(await renameThread(thread.metadata.threadId, name));
-    } catch (reason: unknown) {
-      onError(displayableError(reason));
-    }
-  }
+  const { mutate: rename } = useMutation({
+    ...renameChange(threadId),
+    mutationFn: (name: string | null) => renameThread(threadId, name),
+    onSuccess: (metadata) => onRenamed(metadata),
+  });
 
   return (
     <Group className={className} gap="xs" wrap="nowrap">
@@ -40,8 +42,13 @@ export function ThreadTitle({
         placeholder={threadId}
         maxLength={200}
         disabled={thread === null || thread.historical === true}
-        onCommit={(name) => void rename(name)}
+        onCommit={rename}
       />
     </Group>
   );
+}
+
+/** Why this Thread's latest rename failed, until its next one. */
+export function ThreadRenameFailure({ threadId }: { threadId: string }): JSX.Element | null {
+  return <ChangeFailure error={useMutationProgress(renameChange(threadId).mutationKey).error} />;
 }

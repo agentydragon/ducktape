@@ -132,11 +132,11 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/action_service/api/contracts:action_service_pb",
-        "//agentplane/app/frontend/transport:client",
         "//agentplane/app/frontend/transport:query",
         "//agentplane/app/frontend/transport:response_fields",
         "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/app/frontend/transport:watch_collection",
+        "//agentplane/app/frontend/ui:change_failure",
         "//agentplane/app/frontend/ui:icons",
     ],
 )

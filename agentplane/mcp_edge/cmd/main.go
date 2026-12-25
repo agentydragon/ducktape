@@ -24,7 +24,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/actionclient"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/admission"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/authserver"
-	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/connectionhttp"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/connections"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/mcpserver"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/migrations"
@@ -65,7 +64,7 @@ func run(ctx context.Context, c config) error {
 	return serve(ctx, c, rpcTLSListener, httpListener)
 }
 
-// serve answers mTLS gRPC on rpcTLSListener and HTTP (the facade, /mcp, OAuth, health and metrics) on httpListener
+// serve answers mTLS gRPC on rpcTLSListener and HTTP (/mcp, OAuth, health and metrics) on httpListener
 // until ctx ends or a listener fails.
 func serve(ctx context.Context, c config, rpcTLSListener, httpListener net.Listener) error {
 	db, err := openDatabase(ctx, c.databaseURL)
@@ -87,7 +86,6 @@ func serve(ctx context.Context, c config, rpcTLSListener, httpListener net.Liste
 	if err != nil {
 		return err
 	}
-	gate := admission.NewGate(operators)
 	claimer, stopClaims, err := startClaims(c)
 	if err != nil {
 		return err
@@ -110,23 +108,15 @@ func serve(ctx context.Context, c config, rpcTLSListener, httpListener net.Liste
 	}
 	// A replica whose Identity view has not listed refuses every caller as UNAVAILABLE, so it is not ready.
 	health := probes.New(db, hub, probes.Dependency{Name: "identity view", Ready: identities.ready})
-	tlsGate := admission.NewGateWithOperatorServices(operators, c.settings.GetOperatorServices())
+	gate := admission.NewGate(operators, c.settings.GetOperatorServices())
 	credentials, err := listener.ServerCredentialsWithServices(c.settings.GetRpc(), peertls.MCPEdgeURI)
 	if err != nil {
 		return fmt.Errorf("configure TLS gRPC listener: %w", err)
 	}
-	tlsServer := newGRPCServer(tlsGate, grpc.Creds(credentials))
+	tlsServer := newGRPCServer(gate, grpc.Creds(credentials))
 	healthpb.RegisterHealthServer(tlsServer, health)
-	connection_servicepb.RegisterConnectionServiceServer(tlsServer, connections.NewService(connectionStore, tlsGate, hub))
-	facadeContext, stopFacade := context.WithCancel(context.WithoutCancel(ctx))
-	defer stopFacade()
-	connectionService := connections.NewService(connectionStore, gate, hub)
-	httpFacade, err := connectionhttp.NewHandler(facadeContext, connectionService, gate)
-	if err != nil {
-		return err
-	}
+	connection_servicepb.RegisterConnectionServiceServer(tlsServer, connections.NewService(connectionStore, gate, hub))
 	routes := http.NewServeMux()
-	routes.Handle("/v1/", httpFacade)
 	routes.Handle("GET /healthz", healthHTTPHandler(health, probes.LivenessService))
 	routes.Handle("GET /readyz", healthHTTPHandler(health, ""))
 	routes.Handle("/metrics", promhttp.Handler())
@@ -155,7 +145,6 @@ func serve(ctx context.Context, c config, rpcTLSListener, httpListener net.Liste
 	result := graceful.Wait(ctx, failed)
 	health.Drain()
 	gate.Drain()
-	tlsGate.Drain()
 	stopped, cancel := graceful.DrainContext(ctx)
 	defer cancel()
 	_ = graceful.StopAfterHTTP(stopped, server, tlsServer)

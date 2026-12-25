@@ -14,9 +14,9 @@ export interface ThreadComposerProps {
   canSend: boolean;
   running: boolean;
   activeTurn: string | null;
-  canResumeSandbox: boolean;
+  /** Offered in place of Send while commands wait for the Sandbox to be resumed by hand. */
+  resumeControl: JSX.Element | null;
   composerPlaceholder: string;
-  onResumeSandbox: () => void;
   onSubmit: (text: string, commandId?: string) => boolean | Promise<boolean>;
   onInterrupt: (turnId: string) => void;
   children?: ReactNode;
@@ -29,9 +29,8 @@ export function ThreadComposer({
   canSend,
   running,
   activeTurn,
-  canResumeSandbox,
+  resumeControl,
   composerPlaceholder,
-  onResumeSandbox,
   onSubmit,
   onInterrupt,
   children,
@@ -92,11 +91,7 @@ export function ThreadComposer({
         {showInput && <DraftPicker drafts={drafts} />}
         {activity}
         <Group className="agentplane-composer-send" gap="xs" wrap="nowrap">
-          {canResumeSandbox ? (
-            <Button size="xs" variant="light" onClick={onResumeSandbox}>
-              Resume Sandbox
-            </Button>
-          ) : (
+          {resumeControl ?? (
             <ComposerActions
               activeTurn={running ? activeTurn : null}
               onInterrupt={onInterrupt}
@@ -182,7 +177,7 @@ export function DraftPicker({ drafts }: { drafts: ComposerDraftState }): JSX.Ele
                     },
                   }}
                 >
-                  <IconPencil className="agentplane-drafts-icon" size={18} />
+                  <IconPencil className="agentplane-drafts-icon" />
                 </Indicator>
               </Indicator>
             </span>
@@ -241,9 +236,8 @@ export function DraftOnlyComposer({ drafts }: Pick<ThreadComposerProps, "drafts"
       canSend={false}
       running={false}
       activeTurn={null}
-      canResumeSandbox={false}
+      resumeControl={null}
       composerPlaceholder={DEFAULT_COMPOSER_PLACEHOLDER}
-      onResumeSandbox={() => {}}
       onSubmit={() => false}
       onInterrupt={() => {}}
     />
@@ -278,11 +272,11 @@ export function ComposerActions({
         disabled={!activeTurn}
         onClick={() => activeTurn && onInterrupt(activeTurn)}
       >
-        <IconPlayerStop size={16} />
+        <IconPlayerStop />
       </ActionIcon>
       {showSend && (
         <ActionIcon size="lg" aria-label={label} title={label} loading={sending} disabled={!canSend} onClick={onSend}>
-          <IconSend size={16} />
+          <IconSend />
         </ActionIcon>
       )}
     </>

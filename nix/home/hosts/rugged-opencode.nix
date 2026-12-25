@@ -46,6 +46,7 @@ let
       context = 139264;
       output = 4096;
       toolCall = true;
+      reasoningField = "reasoning_content";
     };
     minicpm5_15b_160k = {
       id = "minicpm5:15b-a2.5b-q4_K_M-160k";

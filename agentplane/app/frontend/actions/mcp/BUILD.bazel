@@ -49,6 +49,7 @@ ts_library(
         ":mcp_linkage_client",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/action_service/api/contracts:action_service_pb",
@@ -56,8 +57,9 @@ ts_library(
         "//agentplane/action_service/api/contracts:operator_action_service_pb",
         "//agentplane/app/frontend/actions:action_client",
         "//agentplane/app/frontend/actions:presentation",
-        "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:query",
         "//agentplane/app/frontend/transport:watch_collection",
+        "//agentplane/app/frontend/ui:change_failure",
         "//agentplane/app/frontend/ui:time_ago",
     ],
 )

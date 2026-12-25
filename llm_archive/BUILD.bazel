@@ -16,8 +16,9 @@ py_library(
     name = "object_store",
     srcs = ["object_store.py"],
     deps = [
-        "@pypi//botocore",  # keep: mypy needs it to resolve the s3transfer stubs' botocore imports
+        "@pypi//botocore",
         "@pypi//s3transfer",
+        "@pypi//tenacity",
         "@pypi//types_boto3_s3",
     ],
 )
@@ -89,6 +90,7 @@ py_test(
         ":object_store",
         "//:conftest",
         "@pypi//boto3",
+        "@pypi//botocore",
         "@pypi//moto",
         "@pypi//pytest",
         "@pypi//pytest_bazel",

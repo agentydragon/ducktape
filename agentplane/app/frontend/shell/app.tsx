@@ -1,5 +1,6 @@
 import { ActionRenderingChunk, ActionRenderingContext } from "../actions/rendering/dispatch";
 import { ActionIcon, Stack, Text, Title } from "@mantine/core";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { IconMenu2 } from "../ui/icons";
 import { type JSX, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { HashRouter, Route, Routes, useLocation, useMatch, useNavigate, useParams } from "react-router";
@@ -14,6 +15,7 @@ import { Sidebar } from "./sidebar";
 import { ConnectionIndicator } from "../transport/stream_status";
 import { DraftPresenceProvider } from "../sessions/draft_presence";
 import { ThreadSyncContext, type ThreadSync } from "../sessions/thread_sync";
+import { createAppQueryClient } from "../transport/query";
 import { TopbarContext, TopbarTitle, type TopbarSlots } from "./topbar";
 import { NewVersionNotice } from "./new_version";
 import { appDocumentTitle } from "./tab_metadata";
@@ -185,7 +187,7 @@ function AppRoutes(): JSX.Element {
                 aria-label="Toggle navigation"
                 onClick={() => setSidebarOpen((open) => !open)}
               >
-                <IconMenu2 size={18} />
+                <IconMenu2 />
               </ActionIcon>
               <div className="agentplane-topbar-title" ref={titleRef} />
               <div className="agentplane-topbar-trailing">
@@ -221,19 +223,23 @@ function AppRoutes(): JSX.Element {
 
 /** The app, keeping threads in sync with `threadSync`. */
 export default function App({ threadSync }: { threadSync: ThreadSync }): JSX.Element {
+  // The app's one QueryClient: its mutation cache holds every change in flight, whichever screen started it.
+  const [queryClient] = useState(createAppQueryClient);
   return (
-    <ActionRenderingContext.Provider value={APP_ACTION_RENDERING}>
-      <ThreadSyncContext.Provider value={threadSync}>
-        <HashRouter>
-          <RoutedThreadsLiveProvider>
-            <SandboxesLiveProvider>
-              <DraftPresenceProvider>
-                <AppRoutes />
-              </DraftPresenceProvider>
-            </SandboxesLiveProvider>
-          </RoutedThreadsLiveProvider>
-        </HashRouter>
-      </ThreadSyncContext.Provider>
-    </ActionRenderingContext.Provider>
+    <QueryClientProvider client={queryClient}>
+      <ActionRenderingContext.Provider value={APP_ACTION_RENDERING}>
+        <ThreadSyncContext.Provider value={threadSync}>
+          <HashRouter>
+            <RoutedThreadsLiveProvider>
+              <SandboxesLiveProvider>
+                <DraftPresenceProvider>
+                  <AppRoutes />
+                </DraftPresenceProvider>
+              </SandboxesLiveProvider>
+            </RoutedThreadsLiveProvider>
+          </HashRouter>
+        </ThreadSyncContext.Provider>
+      </ActionRenderingContext.Provider>
+    </QueryClientProvider>
   );
 }

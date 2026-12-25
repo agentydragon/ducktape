@@ -13,7 +13,7 @@ export interface RfbConnection {
   disconnect(): void;
 }
 
-type RfbConstructor = new (target: HTMLElement, url: string) => RfbConnection;
+type RfbConstructor = new (target: HTMLElement, url: string, options?: { wsProtocols: string[] }) => RfbConnection;
 
 // noVNC's JavaScript constructor implements the browser API used by our viewers.
 export const RFB: RfbConstructor = NoVncRfb as RfbConstructor;

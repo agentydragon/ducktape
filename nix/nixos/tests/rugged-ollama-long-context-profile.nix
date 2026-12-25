@@ -302,6 +302,7 @@ in
         "alias = qwen3.5:9b-q4_K_M-128k"
         "model = /var/lib/rugged-llm/models/blobs/sha256-${model.sha256}"
         "ctx-size = 139264"
+        "reasoning = on"
         "load-mode = dio"
         "batch-size = 256"
         "ubatch-size = 256"
@@ -314,6 +315,16 @@ in
         line:
         nixosLib.hasPrefix "chat-template-file = " line && nixosLib.hasSuffix "-rugged-qwen35-9b.jinja" line
       ) (sectionLines section);
+    expected = true;
+  };
+
+  test_router_qwen35_9b_opencode_replays_reasoning = {
+    expr =
+      let
+        models = ruggedWithRouter.home-manager.users.agentydragon.ducktape.opencode.providers.rugged.models;
+        model = models."qwen3.5:9b-q4_K_M-128k";
+      in
+      model.capabilities.reasoning.supported && model.compatibility.reasoningField == "reasoning_content";
     expected = true;
   };
 

@@ -7,6 +7,10 @@
   padding: 0 2px;
 }
 
+.quota-provider-accounts {
+  spacing: 8px;
+}
+
 .quota-icon {
   icon-size: 16px;
   color: #bebebe;

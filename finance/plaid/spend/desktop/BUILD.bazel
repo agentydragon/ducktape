@@ -35,16 +35,27 @@ py_test(
 )
 
 py_library(
+    name = "cache",
+    srcs = ["cache.py"],
+    deps = [
+        "//finance/plaid/spend:models",
+        "//finance/plaid/spend:pace_history_models",
+        "@pypi//platformdirs",
+    ],
+)
+
+py_library(
     name = "daemon",
     srcs = ["daemon.py"],
     deps = [
+        ":cache",
         ":credentials",
         ":oauth",
+        "//finance/plaid/spend:pace_history_models",
         "//util:network_monitor",
         "@pypi//dbus_fast",
         "@pypi//httpx",
         "@pypi//httpx_sse",
-        "@pypi//platformdirs",
     ],
 )
 
@@ -52,6 +63,7 @@ py_library(
     name = "cli",
     srcs = ["cli.py"],
     deps = [
+        ":cache",
         "//finance/plaid/spend:allowance",
         "//finance/plaid/spend:models",
         "//finance/plaid/spend:pace_history_models",
@@ -67,6 +79,7 @@ py_test(
     data = ["__snapshots__/test_cli.ambr"],
     uses_syrupy = True,
     deps = [
+        ":cache",
         ":cli",
         "//:conftest",
         "//finance/plaid/spend:allowance",
@@ -88,6 +101,7 @@ py_test(
         ":daemon",
         ":oauth",
         "//:conftest",
+        "//finance/plaid/spend/testing:dashboard",
         "//gnome/testing:view_daemon",
         "@pypi//dbus_fast",
         "@pypi//httpx",

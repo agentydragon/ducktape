@@ -5,6 +5,7 @@ public import Cli.Args
 public import Cli.Reporting.Guarantee
 public import Checker.Deployment.Basic
 public import Checker.Deployment.Request
+public import Checker.Graph.PromiseLapse
 public import Checker.Graph.Trace
 public import Checker.Deployment.Startup
 public import Checker.Graph
@@ -105,11 +106,23 @@ structure ReportSink extends CheckContext where
   budgetMs : UInt32
   report : IO.Ref (Option Report)
   frameMap : Option (IO.Ref (Option Json)) := none
+  warnings : IO.Ref (List Json)
   /-- Machine-readable findings stream independently of the final stdout verdict. -/
   finding : String → Json → IO Unit := fun _ _ => pure ()
 
 def ReportSink.emitFinding (sink : ReportSink) (kind : String) (claims : Json) : IO Unit :=
   sink.finding kind claims
+
+/-- Say at which statement the comparison drops the host promises. -/
+def ReportSink.warnLapse (sink : ReportSink) (initial : GraphState) : IO Unit := do
+  if let some lapse := initial.promiseLapse? then
+    let place := match initial.locate lapse.unit.toNat with
+      | some { module, ordinal, range } => [("module", Json.str module), ("unit", Lean.toJson ordinal)] ++
+          range.toList.map fun range => ("range", Lean.toJson range)
+      | none => []
+    let warning := Json.mkObj ([("kind", Json.str "host-promises-dropped"), ("reason", .str lapse.reason)] ++ place)
+    sink.warnings.modify (· ++ [warning])
+    sink.emitFinding "warning" warning
 
 private def CheckContext.worldName (context : CheckContext) : String :=
   if context.deployment.json?.isSome then "deployment" else "reference"

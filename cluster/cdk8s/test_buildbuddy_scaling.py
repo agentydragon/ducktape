@@ -3,15 +3,14 @@
 from typing import Any, cast
 
 import pytest_bazel
-import yaml
-from python.runfiles import Runfiles
+from cdk8s import App
 
+from cluster.cdk8s import buildbuddy_kvm_worker
 from cluster.cdk8s.testing.manifests import find_resource
 from cluster.cdk8s.testing.promtool import PromtoolRules
 
 pytest_plugins = ("cluster.cdk8s.testing.promtool",)
 
-_WORKER_MANIFEST = "ducktape/cluster/k8s/buildbuddy-kvm-worker/buildbuddy-kvm-worker.k8s.yaml"
 _SHADOW_TARGET = "buildbuddy_kvm:shadow_target_workers"
 _HEALTH_CHECKS = ("registered_to_scheduler", "grpc_app_connection", "grpc_cache_connection", "executor_disk_usage")
 _NAMESPACE = 'namespace="buildbuddy-executor"'
@@ -19,16 +18,13 @@ _POOL = "buildbuddy-kvm-worker"
 _WORK_DISK_THRESHOLD = 30 * 1024**3
 
 
-def _worker_rules(runfiles: Runfiles) -> dict[str, Any]:
-    manifest = (runfiles.root() / _WORKER_MANIFEST).read_text()
-    rule = find_resource(yaml.safe_load_all(manifest), "PrometheusRule", _POOL)
+def _worker_rules(app: App) -> dict[str, Any]:
+    rule = find_resource(buildbuddy_kvm_worker.chart(app).to_json(), "PrometheusRule", _POOL)
     return cast(dict[str, Any], rule["spec"])
 
 
-def test_demand_query(runfiles: Runfiles, promtool: PromtoolRules) -> None:
-    cluster = runfiles.root() / "ducktape/cluster"
-    autoscaler = cluster / "generated/buildbuddy-kvm-worker-autoscaler/buildbuddy-kvm-worker-autoscaler.k8s.yaml"
-    scaled_object = find_resource(yaml.safe_load_all(autoscaler.read_text()), "ScaledObject", _POOL)
+def test_demand_query(scratch_app: App, promtool: PromtoolRules) -> None:
+    scaled_object = find_resource(buildbuddy_kvm_worker.autoscaler_chart(scratch_app).to_json(), "ScaledObject", _POOL)
     query = scaled_object["spec"]["triggers"][0]["metadata"]["query"]
     promtool(
         "ducktape/cluster/cdk8s/testdata/buildbuddy_scaling_rules.yaml",
@@ -36,7 +32,7 @@ def test_demand_query(runfiles: Runfiles, promtool: PromtoolRules) -> None:
             "buildbuddy.yaml": {
                 "groups": [
                     {"name": "demand", "rules": [{"record": "buildbuddy_kvm:demand", "expr": query}]},
-                    *_worker_rules(runfiles)["groups"],
+                    *_worker_rules(scratch_app)["groups"],
                 ]
             }
         },
@@ -103,7 +99,7 @@ def _shadow_case(
     }
 
 
-def test_shadow_target(runfiles: Runfiles, promtool: PromtoolRules) -> None:
+def test_shadow_target(scratch_app: App, promtool: PromtoolRules) -> None:
     idle = [_worker(i) for i in range(3)]
     tests = [
         _shadow_case("no desired state produces no target", *idle, desired=None, expected=None),
@@ -193,7 +189,7 @@ def test_shadow_target(runfiles: Runfiles, promtool: PromtoolRules) -> None:
     )
     promtool(
         {"rule_files": ["worker.yaml"], "evaluation_interval": "1m", "tests": tests},
-        {"worker.yaml": _worker_rules(runfiles)},
+        {"worker.yaml": _worker_rules(scratch_app)},
     )
 
 

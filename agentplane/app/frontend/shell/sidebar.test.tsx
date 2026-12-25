@@ -12,10 +12,12 @@ import {
 } from "../../../controlplane/environments/v1/environment_service_pb";
 
 import { changedSandbox, readySandbox, type SandboxChanges } from "../testing/sandbox";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { type JSX, act } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
+import { createAppQueryClient } from "../transport/query";
 
 import { rpcRoute, rpcFetch } from "../testing/connect_fetch";
 import { AppService } from "../../app_service_pb";
@@ -231,24 +233,26 @@ async function render(
   const onOpenSettings = vi.fn();
   const onClose = vi.fn();
   container = await renderWithMantine(
-    <ActionRenderingContext.Provider value={appActionRendering}>
-      <MemoryRouter initialEntries={[options.initialPath ?? "/"]}>
-        <RoutedThreadsLiveProvider>
-          <SandboxesLiveProvider>
-            <ConnectionIndicator />
-            <Sidebar
-              settingsOpen={options.settingsOpen ?? false}
-              onOpenSettings={onOpenSettings}
-              open={options.open ?? false}
-              onClose={onClose}
-            />
-            <Routes>
-              <Route path="*" element={<LocationProbe />} />
-            </Routes>
-          </SandboxesLiveProvider>
-        </RoutedThreadsLiveProvider>
-      </MemoryRouter>
-    </ActionRenderingContext.Provider>
+    <QueryClientProvider client={createAppQueryClient()}>
+      <ActionRenderingContext.Provider value={appActionRendering}>
+        <MemoryRouter initialEntries={[options.initialPath ?? "/"]}>
+          <RoutedThreadsLiveProvider>
+            <SandboxesLiveProvider>
+              <ConnectionIndicator />
+              <Sidebar
+                settingsOpen={options.settingsOpen ?? false}
+                onOpenSettings={onOpenSettings}
+                open={options.open ?? false}
+                onClose={onClose}
+              />
+              <Routes>
+                <Route path="*" element={<LocationProbe />} />
+              </Routes>
+            </SandboxesLiveProvider>
+          </RoutedThreadsLiveProvider>
+        </MemoryRouter>
+      </ActionRenderingContext.Provider>
+    </QueryClientProvider>
   );
   return {
     onOpenSettings,
@@ -813,6 +817,31 @@ it("keeps the last snapshot when archiving fails and reports the error", async (
   await act(async () => archiveButton.click());
   expect(row("Keep this thread")).toBeDefined();
   expect(container.textContent).toContain("Archive unavailable");
+});
+
+it("holds and reports only the Thread whose archive is being sent", async () => {
+  await render(
+    [sandboxThread("t-1", "First archived thread", "demo"), sandboxThread("t-2", "Second archived thread", "demo")],
+    { demo: sandbox("demo") }
+  );
+  let refuse!: (reason: ConnectError) => void;
+  archiveSession.mockImplementationOnce(() => new Promise<never>((_, reject) => (refuse = reject)));
+  const archiveButton = (name: string) => {
+    const found = container.querySelector(`button[aria-label="Archive ${name}"]`);
+    if (!(found instanceof HTMLButtonElement)) throw new Error(`missing archive button for ${name}`);
+    return found;
+  };
+  const failure = (name: string) => row(name).querySelector('[role="alert"]')?.textContent;
+
+  await act(async () => archiveButton("First archived thread").click());
+  await vi.waitFor(() => expect(archiveButton("First archived thread").dataset.loading).toBe("true"));
+  expect(archiveButton("Second archived thread").disabled).toBe(false);
+  await act(async () => archiveButton("Second archived thread").click());
+  await act(async () => refuse(new ConnectError("Test archive refused", Code.FailedPrecondition)));
+
+  await vi.waitFor(() => expect(failure("First archived thread")).toContain("Test archive refused"));
+  expect(failure("Second archived thread")).toBeUndefined();
+  expect(archiveSession.mock.calls.map(([request]) => request.sessionId)).toEqual(["t-1", "t-2"]);
 });
 
 function footerButton(label: string): HTMLButtonElement {

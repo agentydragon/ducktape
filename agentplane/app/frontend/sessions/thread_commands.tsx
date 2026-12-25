@@ -10,7 +10,7 @@ import type { LocalCommands, LocalCommand, PendingCommand } from "./local_comman
 import { useThreadSync } from "./thread_sync";
 import { normalizeDeliveryState } from "./client";
 import { deliveryOperationLabel } from "./delivery_labels";
-import { DispatchReceiptProgress, useDispatchOriginals } from "./delivery_notice";
+import { DismissNotice, DispatchReceiptProgress, useDispatchOriginals } from "./delivery_notice";
 import {
   executionNotice,
   isDeliveryIssue,
@@ -110,8 +110,7 @@ export function executionFailureProgress(
   if (!isCommandEntity(row)) return;
   const notice = executionNotice(row);
   if (!notice) return;
-  const { acknowledged, saving } = attention.state(notice);
-  if (acknowledged) return;
+  if (attention.acknowledged(notice)) return;
   return (
     <>
       <CommandProgress
@@ -119,16 +118,11 @@ export function executionFailureProgress(
         subject={subject(row.entity.value.operation)}
         reason={row.entity.value.outcomeReason}
       />
-      <Button
-        size="compact-xs"
-        variant="subtle"
-        loading={saving}
-        disabled={attention.pending !== null && !saving}
-        onClick={() => attention.acknowledge(notice)}
-        aria-label={`Dismiss execution failure for command ${row.entityId}`}
-      >
-        Dismiss
-      </Button>
+      <DismissNotice
+        notice={notice}
+        acknowledge={attention.acknowledge}
+        label={`Dismiss execution failure for command ${row.entityId}`}
+      />
     </>
   );
 }

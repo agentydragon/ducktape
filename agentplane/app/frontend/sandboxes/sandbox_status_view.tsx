@@ -249,11 +249,9 @@ function Detail({ label, help, children }: { label: string; help?: string; child
 function SandboxDetails({
   sandbox,
   headlamp,
-  onError,
 }: {
   sandbox: EnvironmentDescriptor;
   headlamp: Headlamp | null;
-  onError: (message: string | null) => void;
 }): JSX.Element {
   const pod = sandbox.kubernetesDiagnostics?.pod;
   const headlampTargets = headlamp ? headlampUrls(headlamp, sandbox) : null;
@@ -266,10 +264,10 @@ function SandboxDetails({
         <Detail label="Created">{createdAt ? <TimeAgo value={timestampDate(createdAt)} /> : "—"}</Detail>
         {sandbox.configuration?.preset && <Detail label="Launch preset">{sandbox.configuration?.preset}</Detail>}
         <Detail label="Wake on message" help="A message to one of its Sessions resumes it while suspended.">
-          <WakeOnSendCheckbox sandbox={sandbox} disabled={deleting(sandbox)} onError={onError} />
+          <WakeOnSendCheckbox sandbox={sandbox} disabled={deleting(sandbox)} />
         </Detail>
         <Detail label="Suspend when idle (min)">
-          <IdleSuspendInput sandbox={sandbox} disabled={deleting(sandbox)} onError={onError} />
+          <IdleSuspendInput sandbox={sandbox} disabled={deleting(sandbox)} />
           <Text size="xs" c="dimmed">
             Empty means never.
           </Text>
@@ -604,12 +602,10 @@ export function StatusView({
   sandbox,
   headlamp,
   active,
-  onError,
 }: {
   sandbox: EnvironmentDescriptor;
   headlamp: Headlamp | null;
   active: boolean;
-  onError: (message: string | null) => void;
 }): JSX.Element {
   const [raw, setRaw] = useState(false);
   return (
@@ -622,7 +618,7 @@ export function StatusView({
       ) : (
         <>
           {active && <SandboxResources target={sandbox} active={active} />}
-          <SandboxDetails sandbox={sandbox} headlamp={headlamp} onError={onError} />
+          <SandboxDetails sandbox={sandbox} headlamp={headlamp} />
           <KubernetesStatus sandbox={sandbox} />
         </>
       )}

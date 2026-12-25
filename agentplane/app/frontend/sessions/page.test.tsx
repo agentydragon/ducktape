@@ -25,11 +25,13 @@ import { create, fromJson, type MessageInitShape, type MessageShape } from "@buf
 import { AppService } from "../../app_service_pb";
 import { FrontendConfigSchema, TraceSearchSchema, type LangfuseSearch, type TraceSearch } from "../../public_config_pb";
 import { TEST_REASONING_EFFORTS, testModelCatalog } from "./testing/model_catalog";
-import { act, type JSX } from "react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, type JSX, useState } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanupMounted, mountReact, renderWithMantine } from "../../../../util/frontend/testing/react";
 import { mountWithTopbar } from "../testing/topbar";
+import { createAppQueryClient } from "../transport/query";
 
 import { CommandSchema, Operation, type Command } from "../../../proto/command_pb";
 
@@ -430,14 +432,17 @@ it("hides only the Langfuse link when Langfuse search is unconfigured", async ()
 });
 
 function TestLiveProviders({ threadId, children }: { threadId: string; children: JSX.Element }): JSX.Element {
+  const [queryClient] = useState(createAppQueryClient);
   return (
-    <MemoryRouter>
-      <ThreadsLiveProvider openThreadId={threadId}>
-        <SandboxesLiveProvider>
-          <WaitForInventory>{children}</WaitForInventory>
-        </SandboxesLiveProvider>
-      </ThreadsLiveProvider>
-    </MemoryRouter>
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <ThreadsLiveProvider openThreadId={threadId}>
+          <SandboxesLiveProvider>
+            <WaitForInventory>{children}</WaitForInventory>
+          </SandboxesLiveProvider>
+        </ThreadsLiveProvider>
+      </MemoryRouter>
+    </QueryClientProvider>
   );
 }
 
@@ -1140,12 +1145,26 @@ it.each([
   expect(buttonIn(await render(), "Resume Sandbox")).toBeUndefined();
 });
 
-it("shows why a refused resume of a suspended Sandbox failed", async () => {
-  vi.mocked(resumeSandbox).mockRejectedValue(new Error("the Sandbox is being deleted"));
+it("holds Resume Sandbox while its resume is sent, then shows why it was refused", async () => {
+  let refuse: (reason: Error) => void = () => undefined;
+  vi.mocked(resumeSandbox).mockImplementation(
+    () =>
+      new Promise<void>((_, reject) => {
+        refuse = reject;
+      })
+  );
   sandboxes = [inventorySandbox("suspended")];
   const container = await render();
   await act(async () => buttonIn(container, "Resume Sandbox")?.click());
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain("the Sandbox is being deleted");
+
+  await vi.waitFor(() => expect(buttonIn(container, "Resume Sandbox")?.dataset.loading).toBe("true"));
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+
+  await act(async () => refuse(new Error("the Sandbox is being deleted")));
+  await vi.waitFor(() =>
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("the Sandbox is being deleted")
+  );
+  expect(buttonIn(container, "Resume Sandbox")?.dataset.loading).toBeUndefined();
 });
 
 // A send to a suspended Sandbox wakes it: it is Running again with no Pod and no Ready condition until
@@ -2045,6 +2064,30 @@ it("bounds exact lookup and shared acknowledgement batches when a browser has ov
   expect(appBatchSizes).toEqual([100, 5]);
   expect(container.querySelector('[data-command-id="saved-issue-105"]')).toBeNull();
   expect((await restoredStore(THREAD.metadata.threadId)).getSnapshot().commands).toHaveLength(105);
+});
+
+it("dismisses one delivery issue while another's dismissal is saving, and reports a failure at its own issue", async () => {
+  let refuse!: () => void;
+  const refused = new Promise<never>((_answer, reject) => {
+    refuse = () => reject(new ConnectError("test dismissal refused", Code.Unavailable));
+  });
+  acknowledgeNotice = ({ notice }) =>
+    notice?.commandId === "test-held-issue" ? refused : create(AppService.method.acknowledgeCommandNotice.output);
+  const container = await render();
+  const watch = await selectedWorksetWatch();
+  await showIssues(watch, issueReceipt("test-held-issue", 41n), issueReceipt("test-other-issue", 42n));
+  const held = pendingRow(container, "test-held-issue");
+
+  await act(async () => buttonIn(held, "Dismiss")!.click());
+  await vi.waitFor(() => expect(buttonIn(held, "Dismiss")?.dataset.loading).toBe("true"));
+  expect(buttonIn(pendingRow(container, "test-other-issue"), "Dismiss")?.disabled).toBe(false);
+  await act(async () => buttonIn(pendingRow(container, "test-other-issue"), "Dismiss")!.click());
+  await vi.waitFor(() => expect(container.querySelector('[data-command-id="test-other-issue"]')).toBeNull());
+  expect(buttonIn(held, "Dismiss")?.dataset.loading).toBe("true");
+
+  await act(async () => refuse());
+  await vi.waitFor(() => expect(held.textContent).toContain("test dismissal refused"));
+  expect(held.textContent).toContain("Delivery failed");
 });
 
 it("keeps unseen delivery issues visible when acknowledgement reads or writes fail", async () => {

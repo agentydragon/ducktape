@@ -1,0 +1,34 @@
+/* Every icon's size, so no call site passes one. Icons are sized in `em`, so each follows the text it sits with: a
+   `Button` or `Menu.Item` section takes the control's font size, a line of `Text` its own. Library icons carry
+   `tabler-icon`, our own SVGs `agentplane-icon`, brand marks (images) `agentplane-brand-icon`. These rules beat the
+   `width`/`height` attributes the icon components still write. */
+:root {
+  /* With the theme's 80% font scale: 15px beside sm text, 13px beside xs text. */
+  --agentplane-icon-size: 1.35em;
+}
+
+.tabler-icon,
+.agentplane-icon,
+.agentplane-brand-icon {
+  width: var(--agentplane-icon-size);
+  height: var(--agentplane-icon-size);
+  vertical-align: middle;
+}
+
+/* A brand mark keeps its aspect ratio inside the same square. */
+.agentplane-brand-icon {
+  object-fit: contain;
+}
+
+/* An icon alone in an `ActionIcon` has no text to follow, so it follows the button's size, as Mantine's ActionIcon
+   docs size it. */
+.mantine-ActionIcon-root > :is(.tabler-icon, .agentplane-icon) {
+  width: 70%;
+  height: 70%;
+}
+
+/* An input's section sits outside the `<input>`, which alone carries the input's font size. Give the section the same
+   size, so a section icon follows the input text. */
+.mantine-Input-section {
+  font-size: var(--input-fz, var(--mantine-font-size-sm));
+}

@@ -1,74 +1,237 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("//devinfra/python:defs.bzl", "py_library", "py_test")
+# gazelle:resolve py attendant.image_layout //attendant:image_layout
 
-package(default_visibility = ["//visibility:public"])
+load("@aspect_rules_py//py:defs.bzl", "py_image_layer", aspect_py_binary = "py_binary")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
+load("@rules_distroless//distroless:defs.bzl", "flatten")
+load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
+load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_config", "vitest_test")
+load("//devinfra/oci:defs.bzl", "oci_layout_py")
+load("//devinfra/oci:py_image.bzl", "py_image_entrypoint", "py_image_env")
+load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
-js_library(
-    name = "fetch_js",
-    srcs = ["fetch.js"],
+ts_config(
+    name = "tsconfig",
+    src = "tsconfig.json",
+)
+
+ts_library(
+    name = "provider",
+    srcs = ["provider.ts"],
+    tsconfig = ":tsconfig",
+    visibility = ["//visibility:public"],
+)
+
+ts_library(
+    name = "example",
+    testonly = True,
+    srcs = ["example.ts"],
+    tsconfig = ":tsconfig",
+    deps = [":provider"],
 )
 
 py_library(
-    name = "runtime",
-    srcs = ["runtime.py"],
-    data = [":fetch_js"],
-    deps = ["@pypi//playwright"],
-)
-
-py_library(
-    name = "host",
-    srcs = ["host.py"],
+    name = "browser",
+    srcs = ["browser.py"],
     deps = [
-        ":runtime",
-        "//platform_sessions/provider:interactive_browser",
-        "//util:async_cleanup",
+        ":config",
+        ":connection",
+        ":metrics",
+        "@pypi//filelock",
         "@pypi//playwright",
-        "@pypi//starlette",
+        "@pypi//psutil",
     ],
 )
 
 py_library(
-    name = "server",
-    srcs = ["server.py"],
-    data = ["//attendant/viewer:bundle"],
+    name = "metrics",
+    srcs = ["metrics.py"],
     deps = [
-        ":host",
-        ":runtime",
-        "//util:oidc_login",
-        "@pypi//fastapi",
+        "@pypi//prometheus_client",
+        "@pypi//psutil",
+    ],
+)
+
+py_library(
+    name = "service",
+    srcs = ["service.py"],
+    data = ["//attendant/ui:bundle"],
+    deps = [
+        ":browser",
+        ":config",
+        ":connection",
+        ":desktop",
+        ":metrics",
+        "//util:vite_bundle_files",
+        "@pypi//playwright",
+        "@pypi//prometheus_client",
         "@pypi//pydantic",
         "@pypi//starlette",
+        "@pypi//uvicorn",
+        "@pypi//websockets",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_binary(
+    name = "service_bin",
+    main_module = "attendant.service",
+    deps = [":service"],
+)
+
+aspect_py_binary(
+    name = "service_image_bin",
+    main = "service.py",
+    deps = [":service"],
+)
+
+py_image_layer(
+    name = "layers",
+    binary = ":service_image_bin",
+    group = "1000",
+    owner = "1000",
+)
+
+# Use one layer per package. Their directory entries overlap and Docker
+# rejects duplicate paths within a single layer.
+flatten(
+    name = "x11vnc_layer",
+    tars = ["@attendant_x11vnc_noble_amd64//:data.tar.zst"],
+)
+
+flatten(
+    name = "libvncserver_layer",
+    tars = ["@attendant_libvncserver_noble_amd64//:data.tar.zst"],
+)
+
+flatten(
+    name = "libvncclient_layer",
+    tars = ["@attendant_libvncclient_noble_amd64//:data.tar.zst"],
+)
+
+oci_image(
+    name = "image",
+    base = "@attendant_playwright_linux_amd64",
+    entrypoint = py_image_entrypoint("service_image_bin"),
+    env = py_image_env(
+        binary_name = "service_image_bin",
+        extra_env = {"HOME": "/tmp"},
+    ),
+    labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"},
+    tars = [
+        ":x11vnc_layer",
+        ":libvncserver_layer",
+        ":libvncclient_layer",
+        ":layers",
+    ],
+    user = "1000:1000",
+    visibility = ["//visibility:public"],
+)
+
+oci_load(
+    name = "load",
+    image = ":image",
+    repo_tags = ["attendant:local"],
+)
+
+oci_layout_py(
+    name = "image_layout",
+    testonly = True,
+    image = ":image",
+)
+
+py_test(
+    name = "test_image",
+    size = "medium",
+    srcs = ["test_image.py"],
+    data = [":example"],
+    requires_docker = True,
+    deps = [
+        "//:conftest",
+        "//attendant:image_layout",
+        "//devinfra/oci",
+        "//testing:container_logs",
+        "//testing:ryuk",
+        "//testing:threaded_http",
+        "@pypi//httpx",
+        "@pypi//playwright",
+        "@pypi//prometheus_client",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//tenacity",
+        "@pypi//websockets",
         "@rules_python//python/runfiles",
     ],
 )
 
 py_test(
-    name = "test_browser",
-    srcs = ["test_browser.py"],
+    name = "test_service",
+    srcs = ["test_service.py"],
     deps = [
-        ":host",
-        ":runtime",
+        ":config",
+        ":service",
         "//:conftest",
-        "//testing:threaded_http",
-        "//testing/browser:launcher",
-        "@pypi//playwright",
+        "@pypi//httpx",
         "@pypi//pytest",
+        "@pypi//pytest_asyncio",  # keep: pytest async plugin
         "@pypi//pytest_bazel",
     ],
 )
 
-py_test(
-    name = "test_server",
-    srcs = ["test_server.py"],
+vitest_config(
+    name = "vitest_config",
+    environment = "node",
+)
+
+vitest_test(
+    name = "example_test",
+    size = "small",
+    srcs = ["example.test.ts"],
+    config = ":vitest_config",
+    tsconfig = ":tsconfig",
     deps = [
-        ":host",
-        ":runtime",
-        ":server",
+        ":example",
+        "//:node_modules/vitest",
+    ],
+)
+
+check_vitest_specs()
+
+py_library(
+    name = "config",
+    srcs = ["config.py"],
+    deps = ["@pypi//pydantic"],
+)
+
+py_library(
+    name = "connection",
+    srcs = ["connection.py"],
+    data = ["page.js"],
+    deps = [
+        ":config",
+        "@pypi//playwright",
+        "@pypi//pydantic",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
+    name = "desktop",
+    srcs = ["desktop.py"],
+    deps = ["@pypi//starlette"],
+)
+
+py_test(
+    name = "test_connection",
+    srcs = ["test_connection.py"],
+    deps = [
+        ":config",
+        ":connection",
         "//:conftest",
-        "@pypi//fastapi",
-        "@pypi//httpx",  # keep: Starlette TestClient requires httpx
-        "@pypi//pytest",
+        "//testing/browser:launcher",
+        "@pypi//playwright",
+        "@pypi//pytest_asyncio",  # keep: pytest async plugin
         "@pypi//pytest_bazel",
-        "@pypi//starlette",
+        "@pypi//tenacity",
     ],
 )

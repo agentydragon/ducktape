@@ -2,15 +2,15 @@
 
 The standalone `mcp-edge` binary is the external MCP endpoint and Connection/OAuth authority. It
 owns its PostgreSQL schema, serves the operator [`ConnectionService`](api/connection/connection_service.proto)
-over gRPC and HTTP/JSON, and, when OAuth is configured, serves `/mcp` and the OAuth protocol routes.
+over gRPC, and, when OAuth is configured, serves `/mcp` and the OAuth protocol routes.
 It calls the Action Service over gRPC with its own service SVID and a method-scoped, Connection-backed
 Identity delegation.
 The Action Service keeps upstream MCP linkage and CIMD, but does not serve external `/mcp`, OAuth,
 or ConnectionService endpoints.
 
-The HTTP listener serves the `/v1/` ConnectionService facade, `/mcp` and OAuth routes, plus
-`GET /healthz` and `GET /readyz`. The generated facade registers against the in-process
-ConnectionService; its wrapper runs the same admission interceptors without a loopback RPC call.
+The HTTP listener serves `/mcp` and OAuth routes, plus `GET /healthz` and `GET /readyz`.
+ConnectionService has no HTTP/JSON routes: the browser reaches it through the App's Connect facade,
+which calls the TLS gRPC listener.
 
 For a failed Action or an unknown execution outcome, `get_action_result` and direct Action tools
 return `isError: true` and structured content containing `request_id`, `state`, and the retained
@@ -63,7 +63,7 @@ instructions point to the guide reader, while detailed workflows stay out of sta
 ## Authority
 
 The MCP edge's admission gate protects the nine `ConnectionService` methods with the configured
-operator OIDC issuer. Native gRPC and the HTTP facade both require one valid operator bearer.
+operator OIDC issuer. Every call requires one valid operator bearer.
 When `operator_services` is configured, the listener admits only those
 service SVIDs, verified against `rpc.spiffe.ca_file`, as an additional peer check. Calls still require a valid operator bearer, which supplies
 the operator authority. Certificate-only calls, other service SVIDs and all delegation metadata are
@@ -108,7 +108,7 @@ are absent, the Connection API remains available and external protocol routes ar
 provider settings' `upstream_client_secret_file` names the separately mounted OAuth client Secret
 file. `rpc` (a shared `listener.Listener`: `listen_address`, `tls`, `spiffe`) configures the gRPC
 listener. Staging serves it on `0.0.0.0:8443`. The HTTP listener
-(`http_port`: the facade, `/mcp`, OAuth, health and metrics) defaults to `0.0.0.0:8081`. `operator_services` SVIDs
+(`http_port`: `/mcp`, OAuth, health and metrics) defaults to `0.0.0.0:8081`. `operator_services` SVIDs
 are checked in addition to the operator OIDC bearer; callers without a certificate still reach the bearer check. The HTTP health routes map `GET /readyz` to the empty gRPC health service and
 `GET /healthz` to `livez`; gRPC health is also available on the TLS listener. Readiness requires PostgreSQL,
 its notification listener and a synchronized live Identity view.

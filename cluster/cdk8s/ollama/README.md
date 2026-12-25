@@ -10,7 +10,7 @@ zero independently.
 1. Let active generations finish. Check that the target image has a real
    `devel-…` tag in the [Flux pins](../../k8s/ollama/image-pins/kustomization.yaml)
    and its checkpoint is on the SSD.
-2. Set `WYRM2_BACKEND = Backend.BASALT` for Qwen4 NVFP4 or
+2. Set `WYRM2_BACKEND = Backend.BASALT` for the four Basalt models or
    `WYRM2_BACKEND = Backend.TABBYAPI` to restore all four EXL3 routes.
    Run `bb run //cluster/cdk8s:generate_manifests` and include the generated
    changes in the same PR.
@@ -29,28 +29,26 @@ threads use Basalt Qwen4 at high effort or Tabby stock Flash-Next at medium.
 
 ## Basalt
 
-`basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m` is available to Agentplane staging's
-central sampler via Chat Completions. On wyrm2, rugged, iguana and atlas,
-Home Manager exposes it to OpenCode under `atlas-inference`.
-The 1,048,576-token window includes up to 32,768 output tokens. Agentplane
-compacts at 983,040 and sends `top_p=0.95` and `top_k=20` per request.
-The picker offers high effort. Basalt uses its own tool handling.
+[Agentplane models and budgets](../agentplane/wyrm2.md) · [Wyrm2 measurements](https://github.com/agentydragon/ducktape/blob/50d2d7440b04c83cf36853d5b9dda3bdd482b7cb/cluster/docs/inference/runs/2026-12-25_wyrm2_models/README.md) · [Inference history](../../docs/inference/README.md#current-state)
 
-The [server](basalt.py) runs one engine with its layers
-[split](https://github.com/jesdga95/basalt/blob/e55eb3f277e801e3e42dd6457a643450e9f1055e/docs/configuration/gpus.md)
-across both 5090s: layers 0–17 on GPU 0, 18–39 on GPU 1. Both cards work on
-every token. Every routed expert has a VRAM slot, and four request slots share
-the KV pool on what is left, about 13 GiB. Two agents at 900K tokens each still
-left 7.5/5.6 GiB free and never evicted an expert.
-[Run report](../../docs/inference/runs/2026-12-15_basalt_long_agents/README.md).
+The [server](basalt.py) loads Qwen4 first and serves one checkpoint at a time.
+Select a model in Agentplane's central sampler or OpenCode's `atlas-inference`
+provider on Wyrm2, rugged, iguana or atlas. LiteLLM route IDs start with
+`basalt/oai-chat/`. The remainder is the Basalt alias in the generated
+`basalt-config` ConfigMap. No Flux change is needed between requests.
 
-Pool mode (one engine per card) lost this test. Its elastic KV took expert
-slots from the busy engine and refilled them only from RAM, so after the long
-conversations ended decode stayed at about 140 tok/s instead of about 560.
+- Qwen4 uses NVFP4 weights and KV, MTP, a 10.7 GiB host n-gram table and
+  four shared slots. GPU order `1,0` and shares `54,46` gave 20 layers per GPU.
+- Muse runs on GPU 1 with INT8 KV. The pod reserves both GPUs across switches.
+- Both Nano packs use FP8 KV on GPU 1 with GPU 0 as peer. Leave 2 GiB for the display.
 
-The engine uses NVFP4 weights and KV, the MTP drafter (a layer split does not
-run DFlash 2) and `--answer-room 0` to preserve high effort under small output
-caps. `--ple-io ram` keeps the 10.7 GiB n-gram table in RAM.
+[Basalt's router](https://github.com/jesdga95/basalt/blob/v0.11.0/docs/configuration/models.md)
+queues a switch until active requests finish. Startup checks every model and
+waits for Qwen4 to load. Readiness uses `/health` during swaps so queued clients
+retain a Service endpoint. Inspect `/v1/models` for each alias's status and
+`/v1/status` for registration errors or a swap in progress. If the pod fails
+startup, check the pack paths and server logs before retrying. Revert the
+serving change to restore Qwen-only Basalt.
 
 [Basalt inference](https://grafana.allegedly.works/d/basalt-inference/basalt-inference)
 shows the two GPUs, container working set, queue, throughput, first-token latency,
@@ -62,7 +60,22 @@ have gaps when there are no observations.
 See the [engine comparison](../../docs/inference/runs/2026-12-15_qwen4_engines/README.md)
 for tool and context checks.
 
-The pod mounts a retained local volume read-only. To stage a missing pack on
+### Checkpoint storage
+
+The pod mounts each retained local volume read-only. Stage all four before rollout.
+The three new packs total about 128 GiB and span three filesystems. Muse's
+directory is on the root filesystem despite its historical name. Keep these
+paths out of cache cleanup. To restore a pack, fetch the filename in
+[basalt.py](basalt.py) from the pinned revision below, verify the SHA-256,
+and give UID 65532 read access to the file and traversal of its mounted directory.
+
+| Host directory                                               | Pinned pack                                                                                                                                         | SHA-256                                                            |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `/var/lib/llm-models-ssd/basalt-muse`                        | [Muse](https://huggingface.co/jesdga/Muse-Glimmer-1.5-Basalt/tree/cc9927ff66a17699b784c3840ca2537e61a841d3)                                         | `81e22de281e86879333edc91f5a0b1c9e0bbd98c58f9a6da013921260cab385e` |
+| `/games/llm-models/basalt-nano`                              | [Nano](https://huggingface.co/jesdga/Mistral-5-Nano-Basalt/tree/3a5683425369909fd2b9cb48fb8793567c6e156b)                                           | `a4112e8130f4ac34979a4e3b41ef93327786e5cb85a8ccc64d8a25a653fcc200` |
+| `/var/cache/agentydragon/llm-models/basalt-nano-abliterated` | [Nano abliterated](https://huggingface.co/samurai-hps/NemoChonk-Nano-95B-A7B-Uncensored-MXFP4-Basalt/tree/69b312ca995061614b5727211a4f8d3ac8fb228c) | `730ca09746d05c22affc0877a7946bef930c34238cb66d5352a9773f0ddea1ed` |
+
+To stage Qwen4 on
 Wyrm2, run the following from a Ducktape checkout. It fetches only the NVFP4
 pack, license and model card from the
 [pinned release](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt/tree/fde27ca96fb02865c677d689a453ae23e826ddfb).

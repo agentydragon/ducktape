@@ -121,6 +121,31 @@ http_archive(
     urls = ["https://snapshot.debian.org/archive/debian/20260301T000000Z/pool/main/c/ca-certificates/ca-certificates_20250419_all.deb"],
 )
 
+# x11vnc and its two additional shared libraries for the headed Playwright Noble image.
+http_archive(
+    name = "attendant_x11vnc_noble_amd64",
+    build_file_content = 'exports_files(["data.tar.zst"])',
+    sha256 = "d06a915a3cf2cb590c7b8dbc331a1c061d2bbd33d01923c3db3f5cda29a08e81",
+    type = "deb",
+    urls = ["https://archive.ubuntu.com/ubuntu/pool/universe/x/x11vnc/x11vnc_0.9.16-10_amd64.deb"],
+)
+
+http_archive(
+    name = "attendant_libvncserver_noble_amd64",
+    build_file_content = 'exports_files(["data.tar.zst"])',
+    sha256 = "33706df1bd90624069ab187a0979fca7151beb623f2cd5911f2645b0305c08a0",
+    type = "deb",
+    urls = ["https://security.ubuntu.com/ubuntu/pool/main/libv/libvncserver/libvncserver1_0.9.14+dfsg-1ubuntu0.2_amd64.deb"],
+)
+
+http_archive(
+    name = "attendant_libvncclient_noble_amd64",
+    build_file_content = 'exports_files(["data.tar.zst"])',
+    sha256 = "87a569c0c4764edd7571eaf4bdb4977dd2b88a1d99ef1cd22625ee6db6dee3ad",
+    type = "deb",
+    urls = ["https://security.ubuntu.com/ubuntu/pool/main/libv/libvncserver/libvncclient1_0.9.14+dfsg-1ubuntu0.2_amd64.deb"],
+)
+
 # PGDG's pg_squeeze for PostgreSQL 18 on trixie, packaged by //third_party/pg_squeeze as a CNPG
 # extension image. The package requires a postgresql-18 newer than 18.7, so the Cluster that
 # mounts it must run an 18.7 or newer operand. apt-archive keeps the file after the pool drops it.
@@ -680,8 +705,8 @@ http_file(
 artifact_pins.file(
     name = "kyverno_install",
     downloaded_file_path = "install.yaml",
-    sha256 = "d3322cb346d3d42dd0f41e230b0d1d7bc5619960e1c36fdac4d9151d724b88e6",
-    urls = ["https://github.com/kyverno/kyverno/releases/download/v1.19.1/install.yaml"],
+    sha256 = "a93cbe980ce77142f6a5b2c0fdee72a2aaa7b1d0434116d2adbed1909dc9483e",
+    urls = ["https://github.com/kyverno/kyverno/releases/download/v1.20.0/install.yaml"],
 )
 
 # Match the volsync chart 0.17.0 in cluster/cdk8s/volsync.py; the chart templates these CRDs verbatim.

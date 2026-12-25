@@ -12,7 +12,6 @@ proto_library(
         "//agentplane/action_service/api/contracts:action_service_proto",
         "//agentplane/proto:browser_access_proto",
         "//agentplane/proto:identity_proto",
-        "@googleapis//google/api:annotations_proto",
         "@protobuf//:empty_proto",
         "@protobuf//:timestamp_proto",
     ],
@@ -32,7 +31,6 @@ ts_proto_library(
         "//agentplane/action_service/api/contracts:action_service_pb",
         "//agentplane/proto:browser_access_pb",
         "//agentplane/proto:identity_pb",
-        "//google/api:annotations_pb",
     ],
 )
 
@@ -41,7 +39,6 @@ go_proto_library(
     compilers = [
         "@io_bazel_rules_go//proto:go_proto",
         "@io_bazel_rules_go//proto:go_grpc_v2",
-        "//devinfra/go:grpc_gateway",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb",
     proto = ":connection_service_proto",
@@ -49,6 +46,5 @@ go_proto_library(
         "//agentplane/action_service/api/contracts:action_service_go_proto",
         "//agentplane/proto:browser_access_go_proto",
         "//agentplane/proto:identity_go_proto",
-        "@org_golang_google_genproto_googleapis_api//annotations",
     ],
 )

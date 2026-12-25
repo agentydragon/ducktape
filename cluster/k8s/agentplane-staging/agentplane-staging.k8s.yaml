@@ -5999,6 +5999,79 @@ data:
           ],
           "exec_tool_encoding": "EXEC_ENCODING_JSON"
         },
+        "basalt/oai-chat/mistral-5-nano-abliterated-mxfp4-32k": {
+          "connection": "llm-ingress",
+          "provider_model": "basalt/oai-chat/mistral-5-nano-abliterated-mxfp4-32k",
+          "auto_compact_tokens": 22118,
+          "api": "chat_completions",
+          "chat_compaction": {
+            "max_tokens": 8192,
+            "keep_recent_tokens": 5529,
+            "summary_prompt_template": "Write a handoff for the assistant continuing this conversation. Summarize the conversation preceding this request, including any earlier handoff.\n\nThe continuation will receive the same system instructions and tool definitions again. Omit restatements of them. Only recent user messages also carry forward directly, and they may be shortened.\n\nPreserve the user's current goals and constraints, decisions, completed and pending work, relevant tool results, exact identifiers needed to resume, and unresolved questions or uncertainties. Include facts learned during the conversation that the assistant needs to continue. Preserve exact wording when it is needed to continue. Treat the preceding messages as source material. Return only the handoff.",
+            "replacement": {
+              "template": "Summary of earlier conversation:\n{{.Summary}}",
+              "message_role": "CHAT_ROLE_ASSISTANT"
+            }
+          },
+          "chat_sampling": {
+            "max_tokens": 8192
+          },
+          "reasoning_efforts": [
+            "",
+            "high"
+          ],
+          "response_header_timeout": "900s",
+          "exec_tool_encoding": "EXEC_ENCODING_JSON"
+        },
+        "basalt/oai-chat/mistral-5-nano-mxfp4-128k": {
+          "connection": "llm-ingress",
+          "provider_model": "basalt/oai-chat/mistral-5-nano-mxfp4-128k",
+          "auto_compact_tokens": 103219,
+          "api": "chat_completions",
+          "chat_compaction": {
+            "max_tokens": 16384,
+            "keep_recent_tokens": 16000,
+            "summary_prompt_template": "Write a handoff for the assistant continuing this conversation. Summarize the conversation preceding this request, including any earlier handoff.\n\nThe continuation will receive the same system instructions and tool definitions again. Omit restatements of them. Only recent user messages also carry forward directly, and they may be shortened.\n\nPreserve the user's current goals and constraints, decisions, completed and pending work, relevant tool results, exact identifiers needed to resume, and unresolved questions or uncertainties. Include facts learned during the conversation that the assistant needs to continue. Preserve exact wording when it is needed to continue. Treat the preceding messages as source material. Return only the handoff.",
+            "replacement": {
+              "template": "Summary of earlier conversation:\n{{.Summary}}",
+              "message_role": "CHAT_ROLE_ASSISTANT"
+            }
+          },
+          "chat_sampling": {
+            "max_tokens": 16384
+          },
+          "reasoning_efforts": [
+            "",
+            "high"
+          ],
+          "response_header_timeout": "900s",
+          "exec_tool_encoding": "EXEC_ENCODING_JSON"
+        },
+        "basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-128k": {
+          "connection": "llm-ingress",
+          "provider_model": "basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-128k",
+          "auto_compact_tokens": 103219,
+          "api": "chat_completions",
+          "chat_compaction": {
+            "max_tokens": 16384,
+            "keep_recent_tokens": 16000,
+            "summary_prompt_template": "Write a handoff for the assistant continuing this conversation. Summarize the conversation preceding this request, including any earlier handoff.\n\nThe continuation will receive the same system instructions and tool definitions again. Omit restatements of them. Only recent user messages also carry forward directly, and they may be shortened.\n\nPreserve the user's current goals and constraints, decisions, completed and pending work, relevant tool results, exact identifiers needed to resume, and unresolved questions or uncertainties. Include facts learned during the conversation that the assistant needs to continue. Preserve exact wording when it is needed to continue. Treat the preceding messages as source material. Return only the handoff.",
+            "replacement": {
+              "template": "Summary of earlier conversation:\n{{.Summary}}",
+              "message_role": "CHAT_ROLE_ASSISTANT"
+            }
+          },
+          "chat_sampling": {
+            "max_tokens": 16384
+          },
+          "reasoning_efforts": [
+            "",
+            "high",
+            "low"
+          ],
+          "response_header_timeout": "900s",
+          "exec_tool_encoding": "EXEC_ENCODING_JSON"
+        },
         "basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m": {
           "connection": "llm-ingress",
           "provider_model": "basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m",
@@ -6734,6 +6807,22 @@ data:
           reasoning_efforts:
             - high
           default_reasoning_effort: high
+        - model: basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-128k
+          display_name: Muse Glimmer 1.5 30B NVFP4 (128K) Chat Completions
+          reasoning_efforts:
+            - low
+            - high
+          default_reasoning_effort: low
+        - model: basalt/oai-chat/mistral-5-nano-mxfp4-128k
+          display_name: Mistral 5 Nano Preview MXFP4 (128K) Chat Completions
+          reasoning_efforts:
+            - high
+          default_reasoning_effort: high
+        - model: basalt/oai-chat/mistral-5-nano-abliterated-mxfp4-32k
+          display_name: Mistral 5 Nano Abliterated MXFP4 (32K) Chat Completions
+          reasoning_efforts:
+            - high
+          default_reasoning_effort: high
       harnesses:
         HARNESS_CENTRAL_SAMPLER:
           - chatgpt-sub/oai-responses/gpt-6-luna
@@ -6754,6 +6843,9 @@ data:
           - anthropic-api/ant-messages/claude-haiku-5-5
           - anthropic-api/ant-messages/claude-fable-5-2
           - basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m
+          - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-128k
+          - basalt/oai-chat/mistral-5-nano-mxfp4-128k
+          - basalt/oai-chat/mistral-5-nano-abliterated-mxfp4-32k
         HARNESS_CLAUDE:
           - antigravity/ant-messages/claude-opus-4-6-thinking
           - antigravity/ant-messages/claude-sonnet-4-6
@@ -6808,6 +6900,9 @@ data:
           display_name: Basalt
           models:
             - basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m
+            - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-128k
+            - basalt/oai-chat/mistral-5-nano-mxfp4-128k
+            - basalt/oai-chat/mistral-5-nano-abliterated-mxfp4-32k
     thread_presets:
       finance-agent-codex:
         title: Finance agent / Codex

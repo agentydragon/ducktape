@@ -16,7 +16,7 @@ import { gmailPresentationGroup } from "../rendering/gmail";
 import { kubernetesAdminPresentationGroup } from "../rendering/kubernetes_admin/index";
 import { sandboxPresentationGroup } from "../rendering/sandbox";
 import { sshPresentationGroup } from "../rendering/ssh/index";
-import { PendingActionCard } from "../requests";
+import { ActionRequestsContext, PendingActionCard } from "../requests";
 import {
   actionIntegrationSummaryRoutes,
   actionReceipt,
@@ -52,15 +52,18 @@ function mountCard(width: number, card: ReactNode): void {
 Object.assign(window, {
   agentplaneVisual: {
     mountSshApproval(width: number): void {
+      const actions = {
+        requests: [SSH_PENDING_ACTION],
+        loading: false,
+        applyDecision: () => {
+          throw new Error("Action presentation fixtures do not execute decisions.");
+        },
+      };
       mountCard(
         width,
-        <PendingActionCard
-          request={SSH_PENDING_ACTION}
-          deciding={false}
-          onDecide={() => {
-            throw new Error("Action presentation fixtures do not execute decisions.");
-          }}
-        />
+        <ActionRequestsContext.Provider value={actions}>
+          <PendingActionCard request={SSH_PENDING_ACTION} />
+        </ActionRequestsContext.Provider>
       );
     },
     mountReceipt(width: number, action: ActionKey, args: ActionArguments, result: JsonValue, compact: boolean): void {

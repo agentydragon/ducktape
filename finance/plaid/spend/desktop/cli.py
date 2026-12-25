@@ -15,10 +15,11 @@ from babel.numbers import format_currency, get_currency_precision
 from dbus_fast import Message
 from dbus_fast.aio import MessageBus
 from dbus_fast.constants import MessageType
-from dbus_fast.errors import DBusError
+from dbus_fast.errors import DBusError, InvalidAddressError
 from sparklines import sparklines
 
 from finance.plaid.spend.allowance import ActiveAllowance
+from finance.plaid.spend.desktop import cache
 from finance.plaid.spend.models import CardView, RecentSpending, SpendingView, SpendView
 from finance.plaid.spend.pace_history_models import PaceHistory
 
@@ -47,7 +48,9 @@ def _parser() -> argparse.ArgumentParser:
         "--scale", choices=("zero", "auto"), default="zero", help="sparkline lower bound (default: zero)"
     )
     parser.add_argument("--no-sparkline", action="store_true", help="omit the pace history")
-    parser.add_argument("--color", choices=("auto", "always", "never"), default="auto", help="sparkline color")
+    parser.add_argument(
+        "--color", choices=("auto", "always", "never"), default="auto", help="status and sparkline colors"
+    )
     return parser
 
 
@@ -173,8 +176,28 @@ def _format_allowance(allowance: ActiveAllowance, recent: RecentSpending) -> str
     return "\n".join(lines)
 
 
-def _format_view(view: SpendView, status: str, last_error: str) -> str:
-    lines: list[str] = []
+def _cached_notice(view: SpendView, status: str, color: bool) -> str:
+    label = "Offline" if status in ("offline", "error", "connecting", "starting") else "Disconnected"
+    if color:
+        label = f"\x1b[90m● {label}\x1b[0m"
+    return f"{label} · cached view from {_format_timestamp(view.generated_at)}"
+
+
+def _connection_details(status: str, last_error: str) -> list[str]:
+    if status == "ready":
+        return []
+    details = []
+    if status == "authentication-required":
+        details.append("Sign in with `plaid-spend login`.")
+    elif status in ("authorizing", "connecting", "starting"):
+        details.append(f"Desktop client: {status}.")
+    if last_error:
+        details.append(last_error)
+    return details
+
+
+def _format_view(view: SpendView, status: str, last_error: str, *, color: bool = False) -> str:
+    lines = [] if status == "ready" else [_cached_notice(view, status, color)]
     cards = view.cards
     spending = view.spending
     if spending.status == "complete" and spending.allowance.status == "active":
@@ -185,18 +208,10 @@ def _format_view(view: SpendView, status: str, last_error: str) -> str:
         lines.append(f"  Check a purchase / dashboard: {view.dashboard_url}")
     if not cards:
         lines.append("No card data is available.")
-        if status == "authentication-required":
-            lines.append("Sign in with `plaid-spend login` to load your view.")
-        elif status != "ready":
-            lines.append(f"Desktop client: {status}.")
-        if last_error:
-            lines.append(last_error)
-        return "\n".join(lines)
-
-    lines.append(f"Plaid Spend · {len(cards)} card{'s' if len(cards) != 1 else ''}")
-    lines.append(f"View updated: {_format_timestamp(view.generated_at)}")
-    if status != "ready":
-        lines.append("Showing cached view; it may be stale.")
+    else:
+        lines.append(f"Plaid Spend · {len(cards)} card{'s' if len(cards) != 1 else ''}")
+        if status == "ready":
+            lines.append(f"View updated: {_format_timestamp(view.generated_at)}")
 
     for card in cards:
         currency = card.currency
@@ -234,10 +249,7 @@ def _format_view(view: SpendView, status: str, last_error: str) -> str:
         lines.append(f"  Alert: {alert}")
         lines.append(f"  Last synced: {_format_timestamp(card.last_synced_at)}")
 
-    if status != "ready":
-        lines.extend(["", f"Desktop client: {status}."])
-        if last_error:
-            lines.append(last_error)
+    lines.extend(_connection_details(status, last_error))
     return "\n".join(lines)
 
 
@@ -345,8 +357,10 @@ def _allowance_summary(allowance: ActiveAllowance, recent: RecentSpending, windo
     return lines
 
 
-def _format_summary(view: SpendView, status: str, last_error: str, window: str, history_line: str | None) -> str:
-    lines = ["Plaid Spend"]
+def _format_summary(
+    view: SpendView, status: str, last_error: str, window: str, history_line: str | None, *, color: bool = False
+) -> str:
+    lines = ["Plaid Spend" if status == "ready" else f"Plaid Spend · {_cached_notice(view, status, color)}"]
     spending = view.spending
     if spending.status == "complete" and spending.allowance.status == "active":
         lines.extend(_allowance_summary(spending.allowance, spending.recent, window))
@@ -370,9 +384,8 @@ def _format_summary(view: SpendView, status: str, last_error: str, window: str, 
             lines.append(f"  Alert: {str(card.alert_state).replace('_', ' ')}")
     if not view.cards:
         lines.append("No card data is available.")
-    lines.append(f"View updated: {_format_timestamp(view.generated_at)}")
-    if status != "ready":
-        lines.append("Showing cached view; it may be stale.")
+    if status == "ready":
+        lines.append(f"View updated: {_format_timestamp(view.generated_at)}")
     sync_times = [card.last_synced_at for card in view.cards]
     if spending.status in ("complete", "partial"):
         sync_times.append(spending.recent.last_synced_at)
@@ -380,23 +393,29 @@ def _format_summary(view: SpendView, status: str, last_error: str, window: str, 
         present_syncs = [value for value in sync_times if value is not None]
         oldest = min(present_syncs) if len(present_syncs) == len(sync_times) else None
         lines.append(f"Oldest linked sync: {_format_timestamp(oldest)} (local; bank refresh unknown)")
-    if status != "ready":
-        lines.append(f"Desktop client: {status}.")
-        if status == "authentication-required":
-            lines.append("Sign in with `plaid-spend login`.")
-        if last_error:
-            lines.append(last_error)
+    lines.extend(_connection_details(status, last_error))
     return "\n".join(lines)
 
 
-async def _history_line(bus: MessageBus, window: str, days: int, scale: str, color: bool) -> str:
+async def _history_line(
+    bus: MessageBus | None, window: str, days: int, scale: str, color: bool, snapshot: dict[str, Any] | None = None
+) -> str:
     try:
-        result = await _call(bus, "GetPaceHistory")
-        if not result or not isinstance(result[0], str):
-            raise ValueError("invalid history reply")
-        history = PaceHistory.model_validate_json(result[0])
-        return _sparkline(history, window, days, scale, color)
-    except RuntimeError, ValueError, DBusError:
+        if bus is None:
+            history = cache.cached_history(snapshot or {})
+            if history is None:
+                return "Pace history unavailable"
+            cached = True
+        else:
+            result = await _call(bus, "GetPaceHistory")
+            if not result or not isinstance(result[0], str):
+                raise ValueError("invalid history reply")
+            payload = json.loads(result[0])
+            history = PaceHistory.model_validate(payload)
+            cached = payload.get("cached", False)
+        line = _sparkline(history, window, days, scale, color)
+        return f"{line}\nPace history cached from {_format_timestamp(history.generated_at)}" if cached else line
+    except RuntimeError, ValueError, DBusError, OSError:
         return "Pace history unavailable"
 
 
@@ -411,28 +430,45 @@ async def _run(
     show_sparkline: bool = True,
     color: bool = False,
 ) -> None:
-    bus = await MessageBus().connect()
+    bus = None
+    snapshot = None
     try:
-        if command == "login":
-            await _call(bus, "Login")
-            print("Sign-in started in your browser. Finish the Authentik flow, then run `plaid-spend`.")
-            return
+        try:
+            bus = await MessageBus().connect()
+            if command == "login":
+                await _call(bus, "Login")
+                print("Sign-in started in your browser. Finish the Authentik flow, then run `plaid-spend`.")
+                return
 
-        status = await _property(bus, "Status")
-        last_error = await _property(bus, "LastError")
-        if command == "status":
-            print(f"Status: {status}")
-            if last_error:
-                print(f"Last error: {last_error}")
-            return
+            status = await _property(bus, "Status")
+            last_error = await _property(bus, "LastError")
+            if command == "status":
+                print(f"Status: {status}")
+                if last_error:
+                    print(f"Last error: {last_error}")
+                return
 
-        result = await _call(bus, "GetView")
-        if not result or not isinstance(result[0], str):
-            raise RuntimeError("Plaid Spend returned an invalid view")
-        view = json.loads(result[0])
+            result = await _call(bus, "GetView")
+            if not result or not isinstance(result[0], str):
+                raise RuntimeError("Plaid Spend returned an invalid view")
+            view = json.loads(result[0])
+        except (DBusError, InvalidAddressError, OSError, RuntimeError, EOFError) as exc:
+            if command != "show":
+                raise
+            view, snapshot = cache.read_cached_snapshot(cache.view_cache_path())
+            if view is None:
+                raise
+            status, last_error = "offline", f"Desktop service unavailable: {exc}"
+
         if not isinstance(view, dict) or not isinstance(view.get("cards"), list):
             raise RuntimeError("Plaid Spend returned an invalid view; expected an object with a cards array")
         if json_output:
+            if status != "ready":
+                print(
+                    f"plaid-spend: {status} · "
+                    + (f"cached view from {view['generated_at']}" if view.get("generated_at") else "no cached view"),
+                    file=sys.stderr,
+                )
             print(json.dumps(view, indent=2, ensure_ascii=False))
             return
         if view.get("generated_at") is None:
@@ -443,15 +479,17 @@ async def _run(
             return
         parsed = SpendView.model_validate(view)
         if details:
-            print(_format_view(parsed, status, last_error))
+            print(_format_view(parsed, status, last_error, color=color))
             return
         history_line = None
-        spending = parsed.spending
-        if show_sparkline and status == "ready" and spending.status != "unconfigured":
-            history_line = await _history_line(bus, window, history_days, scale, color)
-        print(_format_summary(parsed, status, last_error, window, history_line))
+        if show_sparkline and parsed.spending.status != "unconfigured":
+            history_line = await _history_line(
+                bus if snapshot is None else None, window, history_days, scale, color, snapshot
+            )
+        print(_format_summary(parsed, status, last_error, window, history_line, color=color))
     finally:
-        bus.disconnect()
+        if bus is not None:
+            bus.disconnect()
 
 
 def main() -> None:
@@ -472,7 +510,7 @@ def main() -> None:
                 color=color,
             )
         )
-    except (DBusError, OSError, RuntimeError, ValueError) as exc:
+    except (DBusError, OSError, RuntimeError, ValueError, EOFError) as exc:
         print(f"plaid-spend: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 

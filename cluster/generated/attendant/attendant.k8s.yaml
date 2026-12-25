@@ -394,3 +394,212 @@ spec:
         - path:
             type: PathPrefix
             value: /owner
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+  name: platforms
+  namespace: attendant
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 4Gi
+  storageClassName: piraeus-ssd-2-autodiskful
+  volumeMode: Filesystem
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: platforms-owner
+  namespace: attendant
+spec:
+  allowRepeat: true
+  digits: 12
+  length: 48
+  noUpper: false
+  symbols: 0
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: platforms-owner
+  namespace: attendant
+spec:
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: platforms-owner
+  refreshPolicy: CreatedOnce
+  target:
+    immutable: true
+    name: platforms-owner
+    template:
+      data:
+        token: "{{ .password }}"
+      type: Opaque
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: platforms-evaluation
+  namespace: attendant
+spec:
+  allowRepeat: true
+  digits: 12
+  length: 48
+  noUpper: false
+  symbols: 0
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: platforms-evaluation
+  namespace: attendant
+spec:
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: platforms-evaluation
+  refreshPolicy: CreatedOnce
+  target:
+    immutable: true
+    name: platforms-evaluation
+    template:
+      data:
+        token: "{{ .password }}"
+      type: Opaque
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: platforms
+  namespace: attendant
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: platforms
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: platforms
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - --no-sandbox
+            - --state-dir
+            - /data/profiles
+            - --host
+            - 0.0.0.0
+            - --profile
+            - primary
+            - --profile
+            - alternate
+            - --connections
+            - /providers/connections.json
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -eu
+              shopt -s dotglob
+              RUNFILES_DIR=$(mktemp -d)
+              export RUNFILES_DIR
+              ln -s /attendant/service_image_bin.runfiles/* "$RUNFILES_DIR/"
+              exec /attendant/service_image_bin "$@"
+            - attendant
+          env:
+            - name: ATTENDANT_OWNER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  key: token
+                  name: platforms-owner
+            - name: ATTENDANT_EVALUATION_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  key: token
+                  name: platforms-evaluation
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/attendant-runtime:unset
+          name: platforms
+          ports:
+            - containerPort: 8080
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          resources:
+            limits:
+              cpu: "2"
+              memory: 3Gi
+            requests:
+              cpu: 250m
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          startupProbe:
+            failureThreshold: 24
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+          volumeMounts:
+            - mountPath: /data
+              name: profiles
+            - mountPath: /providers
+              name: providers
+              readOnly: true
+            - mountPath: /tmp
+              name: tmp
+      hostUsers: false
+      imagePullSecrets:
+        - name: ducktape-images-gitlab
+      nodeSelector:
+        topology.kubernetes.io/zone: hil-ovh
+      securityContext:
+        fsGroup: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      shareProcessNamespace: true
+      volumes:
+        - name: profiles
+          persistentVolumeClaim:
+            claimName: platforms
+        - image:
+            pullPolicy: IfNotPresent
+            reference: registry-gitlab.allegedly.works/agentydragon/ducktape/attendant-providers:unset
+          name: providers
+        - emptyDir: {}
+          name: tmp
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: platforms
+  namespace: attendant
+spec:
+  ports:
+    - name: http
+      port: 8080
+      protocol: TCP
+      targetPort: 8080
+  selector:
+    app.kubernetes.io/name: platforms

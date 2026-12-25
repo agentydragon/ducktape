@@ -6,7 +6,11 @@ unsuccessful attempts, in the [running log](README.md). The
 A candidate is experimental until its Nix configuration and live behavior
 have both been checked.
 
-## December 24 progress
+## Status on December 25 at 04:16 PST
+
+The [fresh Qwen4 code run](README.md#04020416--fresh-128k-code-after-clearing-the-slot)
+completed with both cached follow-ups. The benchmark server stopped
+and Rugged returned to balanced. No inference is queued.
 
 [Qwen4 with reasoning](README.md#0404-onward--qwen4-with-reasoning-at-depth)
 passed the tool check. [Matched requests at 96k](README.md#04360440--matched-qwen4-layer-placement)
@@ -16,23 +20,50 @@ layer placements on some extensions. Flint and the two OpenCode
 selector removals merged in #27688 and #27691. The MiniCPM5 and Flint
 blobs are cached. Activation is separate.
 
-1. Check uninterrupted Qwen4 prefill on actual source code and two
-   short additions at 128k. Distinguish cold prompt cost from the
-   cost of updating an existing prefix.
-2. Check AC, profile, available RAM and the merged picker settings.
-   Run the same short b13676 requests on AC across the original
-   nine presets. Keep the one battery result separate. The two
-   retired profiles still have router aliases.
-3. Flint reached 82,725 input tokens. Resume the 82,820-token slot.
-   MiniCPM5 can resume from 122,978 cached tokens. Keep the pressure
-   guards. Check follow-up cost through 128k if possible.
-4. Verify [Muse Glimmer 1.5](README.md#0140--muse-glimmer-15).
-   Compare Meta's INT4 model with and without its DFlash-2 drafter.
-   Include load time, prefill, proposal acceptance and pressure.
-5. Compare the finalists with the published evidence and direct server
-   timings. MiMo passed the direct tool check at low memory cost.
-   Defer deeper trials given the 4k latency and published results.
-   Keep local agent trials closed.
+## December 25 priorities
+
+Keep transfers paused on limited bandwidth. After resuming, check AC,
+profile and available RAM. Keep the pressure guards and use the direct
+server for timings. Rank coding ability by [external evaluations](README.md#independent-coding-evaluations).
+
+1. **Use Qwen4 as the baseline.** The 131,115-token prefill took
+   774.82 s to first reasoning. The two cached additions reached
+   visible text in 5.57 and 7.16 s at 18.17 and 18.65 tokens/s.
+2. **Finish [Muse Glimmer 1.5 INT4](README.md#0140--muse-glimmer-15) first
+   on a good connection.** It leads on both coding benchmarks. About
+   4.74 GB remain if all cached chunks verify. Check fit and prefill
+   before fetching its 1.88 GB DFlash-2 drafter.
+3. **Test [Neutrino-2](README.md#december-25) for speed and memory headroom.**
+   Build the pinned Vulkan port and check the packed kernels on Intel
+   before spending 4.93 GB on weights and draft. Keep experts resident.
+   Verify tool parsing and cache reuse on a short request. Compare
+   speculation off, `draft-dspark` alone and the port's default with
+   `ngram-mod`. Record accepted tokens and actual drafting above 32k.
+   Fermion's own [draft head](https://huggingface.co/FermionResearch/Neutrino-2-Draft) steps aside
+   there. The port may behave differently.
+4. **Try [Qwen4 REAP192 IQ3_XXS](README.md#smaller-qwen4-candidate)
+   for RAM headroom.** On a good connection, fetch and verify only
+   shard 1 (12.02 GB). Link the identical local shard 2 under the
+   matching REAP192 filename. Repeat the [16k code test](README.md#03410402-pst--qwen4-startup-pressure-and-fresh-16k-code)
+   with all layers on Arc, lazy CPU embeddings, Q4_0 KV, 139,264
+   positions and drafting off. Keep the same startup cache advice
+   and pressure limits. Check tool parsing, peak GPU memory, minimum
+   available RAM and latency. If it frees useful memory, repeat the
+   fresh 128k and cached requests and test MTP separately. Check for
+   published coding evidence before recommending a switch.
+5. Compare fresh code prompts at 65,536 and up to 114,688 input tokens
+   including template overhead. Neutrino's 131,072 total leaves 16,384
+   for generation at the latter depth. Measure cached +128 and +512
+   turns, time to first reasoning and visible tokens, prefill, sustained
+   decode and memory pressure. Check actual token counts and truncation.
+   Track the [Wyrm2 comparison](../../TODO.md#how-does-neutrino-2-compare-to-qwen4-on-one-rtx-5090)
+   separately.
+
+After the finalists, verify the merged picker and repeat
+short b13676 requests on AC across the original nine presets. Continue
+Flint from the 82,820-token slot and MiniCPM5 from 122,978 cached tokens
+if needed. Defer MiMo given its 4k latency and published results.
+Keep local agent trials closed.
 
 ## What to optimize
 

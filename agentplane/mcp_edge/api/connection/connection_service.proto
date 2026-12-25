@@ -5,7 +5,6 @@ syntax = "proto3";
 package agentplane.mcp_edge;
 
 import "agentplane/action_service/api/contracts/action_service.proto";
-import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 import "agentplane/proto/identity.proto";
@@ -36,25 +35,21 @@ import "agentplane/proto/browser_access.proto";
 service ConnectionService {
   // The live Identities in the policy namespace that an operator may choose for a Connection.
   rpc ListConnectionIdentities(ListConnectionIdentitiesRequest) returns (ListConnectionIdentitiesResponse) {
-    option (google.api.http) = {get: "/v1/operator/connection-identities"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Every external Connection, oldest first, with all its grants.
   rpc ListConnections(ListConnectionsRequest) returns (ListConnectionsResponse) {
-    option (google.api.http) = {get: "/v1/operator/connections"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   rpc GetConnection(GetConnectionRequest) returns (GetConnectionResponse) {
-    option (google.api.http) = {get: "/v1/operator/connections/{connection_id}"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Renames a Connection. A name is presentation only: it need not be unique and the Connection's `id` does not
   // change. `expected_version` must be the `version` read, else `ABORTED`.
   rpc UpdateConnection(UpdateConnectionRequest) returns (UpdateConnectionResponse) {
-    option (google.api.http) = {patch: "/v1/operator/connections/{connection_id}" body: "*"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
@@ -62,7 +57,6 @@ service ConnectionService {
   // they were, and requests already made keep the caller they were made as. Needs an active grant and a bound
   // caller, else `FAILED_PRECONDITION`, as does an Identity that is missing or has been replaced.
   rpc RebindConnection(RebindConnectionRequest) returns (RebindConnectionResponse) {
-    option (google.api.http) = {post: "/v1/operator/connections/{connection_id}/rebind" body: "*"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
@@ -70,13 +64,11 @@ service ConnectionService {
   // Connection already made are not withdrawn: they are decided and dispatched as usual. A Connection with every
   // grant already revoked answers unchanged whatever `expected_version` says.
   rpc UnbindConnection(UnbindConnectionRequest) returns (UnbindConnectionResponse) {
-    option (google.api.http) = {post: "/v1/operator/connections/{connection_id}/unbind" body: "*"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // The Connections, then each one again whenever it changes.
   rpc WatchConnections(WatchConnectionsRequest) returns (stream WatchConnectionsResponse) {
-    option (google.api.http) = {get: "/v1/operator/connections:watch"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
@@ -84,7 +76,6 @@ service ConnectionService {
   // first preview records the operator, and any other operator then fails `PERMISSION_DENIED`. An enrollment that
   // does not exist fails `NOT_FOUND`, an expired one `FAILED_PRECONDITION`.
   rpc PreviewConnectionEnrollment(PreviewConnectionEnrollmentRequest) returns (PreviewConnectionEnrollmentResponse) {
-    option (google.api.http) = {post: "/v1/operator/connection-enrollments/{handle}/preview" body: "*"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
@@ -94,7 +85,6 @@ service ConnectionService {
   // allow names a live Identity and either a new Connection or an existing one the operator confirmed. Consent alone
   // grants nothing: the OAuth token exchange that follows does.
   rpc DecideConnectionEnrollment(DecideConnectionEnrollmentRequest) returns (DecideConnectionEnrollmentResponse) {
-    option (google.api.http) = {post: "/v1/operator/connection-enrollments/{handle}/decision" body: "*"};
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 }

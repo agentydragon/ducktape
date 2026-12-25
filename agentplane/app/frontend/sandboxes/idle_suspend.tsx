@@ -1,9 +1,10 @@
 import type { EnvironmentDescriptor } from "../../../controlplane/environments/v1/environment_service_pb";
 import { NumberInput } from "@mantine/core";
+import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useState } from "react";
 
 import { sandboxIdleSuspendAfterSeconds } from "./sandbox_status";
-import { displayableError } from "../transport/client";
+import { itemMutation, useMutationProgress } from "../transport/query";
 import { setEnvironmentIdleSuspend } from "./client";
 
 const SECONDS_PER_MINUTE = 60;
@@ -39,32 +40,28 @@ export function IdleSuspendField({
   );
 }
 
-/** A row's idle suspension time, saved on blur or Enter to the incarnation shown; the live list brings the stored value back. */
+/** A row's idle suspension time, saved on blur or Enter to the incarnation shown; the live list brings the stored value
+ * back, and a refused edit puts it back and shows its failure here. */
 export function IdleSuspendInput({
   sandbox,
   disabled,
-  onError,
 }: {
   sandbox: EnvironmentDescriptor;
   disabled: boolean;
-  onError: (message: string | null) => void;
 }): JSX.Element {
   const stored = sandboxIdleSuspendAfterSeconds(sandbox);
   const [draft, setDraft] = useState<number | string>(idleMinutes(stored));
-  const [saving, setSaving] = useState(false);
   useEffect(() => setDraft(idleMinutes(stored)), [stored]);
+  const change = itemMutation("sandbox", sandbox.uid, "idle-suspend");
+  const { mutate } = useMutation({
+    ...change,
+    mutationFn: (seconds: number | null) => setEnvironmentIdleSuspend(sandbox, seconds),
+    onError: () => setDraft(idleMinutes(stored)),
+  });
+  const { pending, error } = useMutationProgress(change.mutationKey);
 
-  async function save(): Promise<void> {
-    if (draft === idleMinutes(stored)) return;
-    setSaving(true);
-    const idleSuspendAfterSeconds = idleSeconds(draft);
-    const failure = await setEnvironmentIdleSuspend(sandbox, idleSuspendAfterSeconds).then(
-      () => null,
-      (reason: unknown) => reason
-    );
-    setSaving(false);
-    if (failure) setDraft(idleMinutes(stored));
-    onError(failure ? displayableError(failure) : null);
+  function save(): void {
+    if (draft !== idleMinutes(stored)) mutate(idleSeconds(draft));
   }
 
   return (
@@ -74,13 +71,15 @@ export function IdleSuspendInput({
       min={1}
       allowNegative={false}
       hideControls
-      w="6rem"
+      // The input keeps its width; a failure below it may be wider.
+      styles={{ wrapper: { width: "6rem" } }}
       value={draft}
-      disabled={disabled || saving}
+      disabled={disabled || pending}
+      error={error}
       onChange={setDraft}
-      onBlur={() => void save()}
+      onBlur={save}
       onKeyDown={(event) => {
-        if (event.key === "Enter") void save();
+        if (event.key === "Enter") save();
       }}
     />
   );

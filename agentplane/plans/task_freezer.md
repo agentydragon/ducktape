@@ -605,10 +605,3 @@ and after reloading History.
 manual cancellation guards, a `setInterval` poll and a hand-built Action request cache could become
 TanStack Query. Action request details and thread evidence readers already use it; the System page's
 `setInterval` poll and other effect fetches remain.
-
-### `FRONTEND_CONNECT_ES` — typed streaming clients
-
-**Frozen; operator, 2026-10-30: think about it later.** Backend watches use a shared handwritten
-stream reader for grpc-gateway NDJSON; consumers such as Policy and Egress decode messages with
-their generated protobuf schemas. Connect-ES streaming clients could replace the framing and request
-plumbing, at the cost of revisiting the app's deliberate gateway choice (`app/README.md`).

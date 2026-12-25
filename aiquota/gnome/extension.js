@@ -302,6 +302,8 @@ const QuotaIndicator = GObject.registerClass(
       // _providers: array of enabled provider descriptors with their runtime state and UI refs.
       this._providers = PROVIDER_DEFS.filter(({ id }) => shows[id]).map((def) => ({
         ...def,
+        providerId: def.id,
+        accountId: null,
         state: emptyProviderState(),
         icon: null,
         paceLabel: null,
@@ -383,6 +385,15 @@ const QuotaIndicator = GObject.registerClass(
             ?.resetDetailsItem?._detailRows.map((row) => row.label.get_text())
             .join("\n") ?? "",
         GetPanelText: (provider) => this._providers.find(({ id }) => id === provider)?.paceLabel?.get_text() ?? "",
+        GetPanelTint: (provider) => {
+          const paceLabel = this._providers.find(({ id }) => id === provider)?.paceLabel;
+          return TINT_CLASSES.find((tint) => paceLabel?.has_style_class_name(tint)) ?? "";
+        },
+        GetPanelIconTint: (provider) => {
+          const account = this._providers.find(({ id }) => id === provider);
+          const icon = this._providers.find(({ providerId, icon }) => providerId === account?.providerId && icon)?.icon;
+          return TINT_CLASSES.find((tint) => icon?.has_style_class_name(tint)) ?? "";
+        },
         GetPanelProviders: () =>
           JSON.stringify(this._providers.filter((provider) => provider.icon).map(({ id }) => id)),
         SetDetailsOpen: (provider, open) => {
@@ -569,13 +580,30 @@ const QuotaIndicator = GObject.registerClass(
         y_align: Clutter.ActorAlign.CENTER,
       });
       for (const p of this._providers) {
-        if (isApiProvider(p.id)) continue;
-        p.icon = this._makeIcon(p.iconFile);
-        p.paceLabel = new St.Label({ style_class: "quota-pace", y_align: Clutter.ActorAlign.CENTER });
-        const provBox = new St.BoxLayout({ style_class: "quota-provider", y_align: Clutter.ActorAlign.CENTER });
-        provBox.add_child(p.icon);
-        provBox.add_child(p.paceLabel);
-        box.add_child(provBox);
+        p.icon = null;
+        p.paceLabel = null;
+      }
+      for (const def of PROVIDER_DEFS) {
+        const accounts = this._providers.filter(
+          (provider) => provider.providerId === def.id && !isApiProvider(provider.id)
+        );
+        if (!accounts.length) continue;
+
+        const providerBox = new St.BoxLayout({ style_class: "quota-provider", y_align: Clutter.ActorAlign.CENTER });
+        const accountsBox = new St.BoxLayout({
+          style_class: "quota-provider-accounts",
+          y_align: Clutter.ActorAlign.CENTER,
+        });
+        const icon = this._makeIcon(def.iconFile);
+        providerBox.add_child(icon);
+        providerBox.add_child(accountsBox);
+        box.add_child(providerBox);
+
+        accounts.forEach((p, index) => {
+          p.icon = index === 0 ? icon : null;
+          p.paceLabel = new St.Label({ style_class: "quota-pace", y_align: Clutter.ActorAlign.CENTER });
+          accountsBox.add_child(p.paceLabel);
+        });
       }
       this._panelBox = box;
       this._emptyLabel = new St.Label({
@@ -949,22 +977,27 @@ const QuotaIndicator = GObject.registerClass(
     }
 
     _setTint(icon, paceLabel, tint) {
-      for (const cls of TINT_CLASSES) {
-        icon.remove_style_class_name(cls);
-        paceLabel.remove_style_class_name(cls);
+      if (icon) {
+        for (const cls of TINT_CLASSES) icon.remove_style_class_name(cls);
+        icon.add_style_class_name(`quota-${tint}`);
       }
-      icon.add_style_class_name(`quota-${tint}`);
+      for (const cls of TINT_CLASSES) paceLabel.remove_style_class_name(cls);
       paceLabel.add_style_class_name(`quota-${tint}`);
     }
 
     _renderPanel() {
       const subscriptions = this._providers.filter(({ id }) => !isApiProvider(id));
       this._emptyLabel.visible = subscriptions.length === 0;
-      for (const p of subscriptions) this._renderProvider(p.state, p.icon, p.paceLabel);
+      for (const def of PROVIDER_DEFS) {
+        const accounts = subscriptions.filter((provider) => provider.providerId === def.id);
+        for (const p of accounts) {
+          this._renderProvider(p.state, accounts.length === 1 ? p.icon : null, p.paceLabel);
+        }
+      }
     }
 
     _renderProvider(state, icon, paceLabel) {
-      if (!icon || !paceLabel) return;
+      if (!paceLabel) return;
       const { windows, staleAge } = effectiveState(state);
       if (state.errorSummary && windows.length === 0) {
         this._setTint(icon, paceLabel, "error");

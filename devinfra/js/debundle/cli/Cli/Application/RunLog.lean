@@ -46,6 +46,7 @@ def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String) (input
     match GraphState.init promises entry input with
     | .error why => .error why
     | .ok init => .ok ⟨init, rfl⟩)
+  guarantees.warnLapse start.val
   let accepted (refused : List LogRefusal) := (requests.zipIdx 1).filterMap fun (request, n) =>
     if refused.any (·.operation == n) then none else some (n, request)
   if partialLog : keepGoing then

@@ -8,7 +8,7 @@ import { ResizeHandle, usePaneSize } from "../../../../util/frontend/resize_hand
 import { MissingActionRendering, useActionRendering } from "./rendering/dispatch";
 import { ActionState, type ActionRequest } from "../../../action_service/api/contracts/action_service_pb";
 import { actionArguments, actionIdentity, executionPrincipal } from "./presentation";
-import { ActionDecisionButtons, ActionRequestsContext } from "./requests";
+import { ActionRequestsContext, RequestDecisionButtons } from "./requests";
 import "./sidebar.css";
 
 const MANUAL_CLOSE_KEY = "agentplane-actions-sidebar-manually-closed";
@@ -97,14 +97,7 @@ function PendingActionRows({ pending, onNavigate }: PendingActionListProps): JSX
         const collapsedPreview = rendering.renderPaneCollapsed(action, args, request.id);
         const openedPreview = rendering.renderPaneOpened(action, args, request.id);
         const showRequestTitle = rendering.shouldRenderRequestTitle(action, args, request.title, actionLabel);
-        const buttons = (
-          <ActionDecisionButtons
-            size="xs"
-            deciding={actions.deciding === request.id}
-            title={request.title}
-            onDecide={(verdict) => actions.decide(request, verdict)}
-          />
-        );
+        const buttons = <RequestDecisionButtons request={request} size="xs" title={request.title} />;
         const decision = canDecide ? buttons : null;
         const detailsPath = `/actions/${encodeURIComponent(request.id)}`;
         const navigationState = {
@@ -152,7 +145,7 @@ function PendingActionRows({ pending, onNavigate }: PendingActionListProps): JSX
                     aria-expanded={expanded}
                     onClick={() => setExpandedId(expanded ? null : request.id)}
                   >
-                    {expanded ? <IconChevronDown size={12} /> : <IconChevronRight size={12} />}
+                    {expanded ? <IconChevronDown /> : <IconChevronRight />}
                   </UnstyledButton>
                 )}
                 {summary}
@@ -165,7 +158,7 @@ function PendingActionRows({ pending, onNavigate }: PendingActionListProps): JSX
                   onClick={onNavigate}
                   aria-label={`View details for ${request.title}`}
                 >
-                  <IconArrowRight size={15} aria-hidden="true" />
+                  <IconArrowRight aria-hidden="true" />
                 </Link>
               </Tooltip>
             </div>
@@ -231,7 +224,7 @@ function PendingActionRows({ pending, onNavigate }: PendingActionListProps): JSX
                       state={navigationState}
                       onClick={onNavigate}
                     >
-                      Details <IconArrowRight size={13} aria-hidden="true" />
+                      Details <IconArrowRight aria-hidden="true" />
                     </Link>
                   </Tooltip>
                 </Group>
@@ -253,7 +246,6 @@ export function ActionsSidebarSection({ onNavigate }: { onNavigate?: () => void 
   const pending = usePendingRequests();
   const pendingIds = useMemo(() => pending.map((request) => request.id), [pending]);
   const actionLoading = actions?.loading ?? true;
-  const actionError = actions?.error ?? null;
   const pane = usePaneSize(
     "agentplane-actions-sidebar-height",
     336,
@@ -262,7 +254,7 @@ export function ActionsSidebarSection({ onNavigate }: { onNavigate?: () => void 
   );
 
   useEffect(() => {
-    if (actionLoading || actionError !== null) return;
+    if (actionLoading) return;
     const currentIds = new Set(pendingIds);
     if (currentIds.size === 0) {
       // A new queue is a fresh reason to expand the panel. Clearing the queue also clears a prior
@@ -291,7 +283,7 @@ export function ActionsSidebarSection({ onNavigate }: { onNavigate?: () => void 
     const hasNewRequest = [...currentIds].some((id) => !previousIds.current.has(id));
     if (hasNewRequest && autoOpenAllowed) setOpen(true);
     previousIds.current = currentIds;
-  }, [actionLoading, actionError, pendingIds]);
+  }, [actionLoading, pendingIds]);
 
   if (actions === null) return null;
 
@@ -331,7 +323,7 @@ export function ActionsSidebarSection({ onNavigate }: { onNavigate?: () => void 
         aria-controls={open ? "agentplane-actions-sidebar-content" : undefined}
       >
         <Group gap="xs" wrap="nowrap">
-          {open ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
+          {open ? <IconChevronDown /> : <IconChevronRight />}
           <Text size="xs" fw={700} tt="uppercase">
             Actions
           </Text>
@@ -344,17 +336,12 @@ export function ActionsSidebarSection({ onNavigate }: { onNavigate?: () => void 
       </UnstyledButton>
       {open && (
         <div id="agentplane-actions-sidebar-content" className="agentplane-actions-sidebar-content">
-          {actions.error !== null && (
-            <Text size="xs" c="red" role="alert">
-              {actions.error}
-            </Text>
-          )}
           {actions.loading && (
             <Text size="xs" c="dimmed" role="status">
               Loading pending actions…
             </Text>
           )}
-          {!actions.loading && actions.error === null && pending.length === 0 && (
+          {!actions.loading && pending.length === 0 && (
             <Text size="xs" c="dimmed">
               No pending actions.
             </Text>
@@ -388,11 +375,6 @@ export function ActionsAttentionBar({ visible }: { visible: boolean }): JSX.Elem
   return (
     <section className="agentplane-actions-attention" aria-label="Actions awaiting review">
       <div id="agentplane-actions-attention-content" className="agentplane-actions-attention-content">
-        {actions.error !== null && (
-          <Text size="xs" c="red" role="alert">
-            {actions.error}
-          </Text>
-        )}
         <div className="agentplane-actions-attention-cards">
           <PendingActionList pending={showAll ? pending : pending.slice(0, ATTENTION_STRIP_REQUESTS)} />
         </div>
@@ -404,7 +386,7 @@ export function ActionsAttentionBar({ visible }: { visible: boolean }): JSX.Elem
             onClick={() => setShowAll((wasShown) => !wasShown)}
             aria-expanded={showAll}
             aria-controls="agentplane-actions-attention-content"
-            leftSection={showAll ? <IconChevronDown size={12} /> : <IconChevronRight size={12} />}
+            leftSection={showAll ? <IconChevronDown /> : <IconChevronRight />}
           >
             {showAll ? "Show fewer" : `Show ${hidden} more`}
           </Button>

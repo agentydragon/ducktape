@@ -4,21 +4,21 @@ import { SessionStatus_Materialization } from "../../../controlplane/session_dis
 
 import { NotificationStatus } from "../notifications/notification_status";
 import { ActionIcon, Alert, Anchor, Button, Group, Menu, Stack, Switch, Tabs, Text, Title } from "@mantine/core";
-import { IconDotsVertical, IconPlus, IconTrash, MENU_ITEM_ICON_SIZE } from "../ui/icons";
+import { IconDotsVertical, IconPlus, IconTrash } from "../ui/icons";
 import { GrafanaIcon, HeadlampIcon, LangfuseIcon } from "../ui/brand_icons";
 import { type JSX, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { displayableError } from "../transport/client";
-import { archiveThread, findThread, getThread, type ThreadView } from "../sessions/client";
+import { findThread, getThread, type ThreadView } from "../sessions/client";
 import { createSession, getSession, sessionCreateRejected, sessionNotVisible } from "../sessions/session_client";
-import { type EnvironmentRef, resumeSandbox, suspendEnvironment } from "./client";
+import { type EnvironmentRef } from "./client";
 import { headlampLinks } from "./headlamp_links";
 import { ActionPolicyWatch } from "../actions/policy";
 import { EgressLog } from "../egress/egress";
 import { EnvironmentIdentity } from "./identity";
 import { useEnvironmentWatch, sandboxInventoryFresh, useRequiredSandboxesLive } from "./live";
-import { ConfirmDelete, deletable, DELETE_NEEDS_SUSPENDED, SuspendResume } from "./lifecycle";
+import { ConfirmDelete, deletable, DELETE_NEEDS_SUSPENDED, LifecycleFailure, SuspendResume } from "./lifecycle";
 import { identityBindingsPath } from "../policy/effective_sets";
 import { useIdentities, usePolicyResources } from "../policy/watch";
 import { BindingsTable } from "../policy/table";
@@ -232,27 +232,6 @@ export function SandboxPage({
     if (projectedPendingThread) openProjectedPending(pendingThreadId);
   }, [pendingThreadId, projectedPendingThread]);
 
-  // No re-read after an action: the change reaches the API server, and the watch behind the
-  // stream brings the sandbox's new state back on its own.
-  async function act(action: "suspend" | "resume"): Promise<void> {
-    if (!sandbox) return;
-    const failure = await (action === "resume" ? resumeSandbox(sandbox) : suspendEnvironment(sandbox)).then(
-      () => null,
-      (reason: unknown) => reason
-    );
-    setError(failure ? displayableError(failure) : null);
-  }
-
-  // No refresh after an action: the live stream carries the thread's new archived state back.
-  async function threadAct(threadId: string, action: "archive" | "unarchive"): Promise<void> {
-    try {
-      await archiveThread(threadId, action === "archive");
-      setError(null);
-    } catch (failure: unknown) {
-      setError(displayableError(failure));
-    }
-  }
-
   async function createThread(spec: SessionSpec, setupScript: string, authored: boolean): Promise<void> {
     if (!sandbox || creatingThread || pendingCreate) return;
     if (!identityUid) {
@@ -404,11 +383,11 @@ export function SandboxPage({
             opened={notificationsOpen}
             onClose={() => setNotificationsOpen(false)}
           />
-          <SuspendResume sandbox={sandbox} onAct={(action) => void act(action)} />
+          <SuspendResume sandbox={sandbox} />
           <Menu position="bottom-end">
             <Menu.Target>
               <ActionIcon size="sm" variant="subtle" color="gray" aria-label="More Sandbox actions">
-                <IconDotsVertical size={16} />
+                <IconDotsVertical />
               </ActionIcon>
             </Menu.Target>
             <Menu.Dropdown>
@@ -421,7 +400,7 @@ export function SandboxPage({
                   href={traceSearchUrl(traceSearch, { kind: "sandbox", id: name })}
                   target="_blank"
                   rel="noreferrer"
-                  leftSection={<GrafanaIcon size={MENU_ITEM_ICON_SIZE} />}
+                  leftSection={<GrafanaIcon />}
                 >
                   Sandbox traces Grafana
                 </Menu.Item>
@@ -432,7 +411,7 @@ export function SandboxPage({
                   href={langfuseSandboxUrl}
                   target="_blank"
                   rel="noreferrer"
-                  leftSection={<LangfuseIcon size={MENU_ITEM_ICON_SIZE} />}
+                  leftSection={<LangfuseIcon />}
                 >
                   Identity LLM traces Langfuse
                 </Menu.Item>
@@ -445,14 +424,14 @@ export function SandboxPage({
                     href={link.url}
                     target="_blank"
                     rel="noreferrer"
-                    leftSection={<HeadlampIcon size={MENU_ITEM_ICON_SIZE} />}
+                    leftSection={<HeadlampIcon />}
                   >
                     {link.label} Headlamp
                   </Menu.Item>
                 ))}
               <Menu.Item
                 color="red"
-                leftSection={<IconTrash size={MENU_ITEM_ICON_SIZE} />}
+                leftSection={<IconTrash />}
                 disabled={!deletable(sandbox)}
                 onClick={() =>
                   setConfirmingDelete({
@@ -485,6 +464,8 @@ export function SandboxPage({
           }}
         />
       )}
+      {/* The suspend and resume in the topbar report here. */}
+      {sandbox && <LifecycleFailure sandbox={sandbox} />}
       {error && (
         <Alert color="red" role="alert">
           {error}
@@ -605,7 +586,7 @@ export function SandboxPage({
           {sandbox && tab === "status" && (
             <Stack>
               <EnvironmentIdentity sandbox={sandbox} />
-              <StatusView sandbox={sandbox} headlamp={headlamp} active={tab === "status"} onError={setError} />
+              <StatusView sandbox={sandbox} headlamp={headlamp} active={tab === "status"} />
             </Stack>
           )}
         </Tabs.Panel>
@@ -623,7 +604,7 @@ export function SandboxPage({
             )}
             <Group justify="space-between">
               <Button
-                leftSection={<IconPlus size={16} />}
+                leftSection={<IconPlus />}
                 variant={launching ? "light" : "filled"}
                 aria-expanded={launching}
                 onClick={() => setLaunching((open) => !open)}
@@ -661,7 +642,6 @@ export function SandboxPage({
                 traceSearch={traceSearch}
                 fresh={sessionActivityFresh(threadLive)}
                 onOpen={(threadId) => void openThread(threadId)}
-                onArchive={(threadId, action) => void threadAct(threadId, action)}
               />
             )}
             {currentThreads?.more && (

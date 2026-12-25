@@ -1878,6 +1878,15 @@ assert_no_deps(
 )
 
 lean_library(
+    name = "checker_graph_promise_lapse",
+    testonly = False,
+    srcs = ["Checker/Graph/PromiseLapse.lean"],
+    module_system = True,
+    private_deps = [":checker_machine_footprint_known"],
+    deps = [":checker_graph"],
+)
+
+lean_library(
     name = "checker_graph_trace",
     testonly = False,
     srcs = ["Checker/Graph/Trace.lean"],

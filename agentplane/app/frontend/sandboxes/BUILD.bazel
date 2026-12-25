@@ -12,7 +12,7 @@ typed_lint_sources(
 
 TSCONFIG = "//agentplane/app/frontend:tsconfig"
 
-# The lifecycle controls both sandbox views share: suspend/resume, and delete with its confirmation.
+# The lifecycle controls the Sandbox views and the thread view share: suspend/resume, and delete with its confirmation.
 ts_library(
     name = "lifecycle",
     srcs = ["lifecycle.tsx"],
@@ -21,6 +21,7 @@ ts_library(
         ":client",
         ":live",
         "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/app/frontend/identities:client",
@@ -31,6 +32,8 @@ ts_library(
         "//agentplane/app/frontend/sessions:client",
         "//agentplane/app/frontend/sessions:session_client",
         "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:query",
+        "//agentplane/app/frontend/ui:change_failure",
         "//agentplane/app/frontend/ui:icons",
         "//agentplane/controlplane/environments/v1:environment_service_pb",
         "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
@@ -80,10 +83,11 @@ ts_library(
     deps = [
         ":client",
         "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/app/frontend/sandboxes:sandbox_status",
-        "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:query",
         "//agentplane/controlplane/environments/v1:environment_service_pb",
     ],
 )
@@ -95,10 +99,11 @@ ts_library(
     deps = [
         ":client",
         "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/app/frontend/sandboxes:sandbox_status",
-        "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:query",
         "//agentplane/controlplane/environments/v1:environment_service_pb",
     ],
 )
@@ -152,6 +157,7 @@ ts_library(
         ":wake_on_send",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/react-router",
@@ -164,6 +170,8 @@ ts_library(
         "//agentplane/app/frontend/sessions:live",
         "//agentplane/app/frontend/shell:topbar",
         "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:query",
+        "//agentplane/app/frontend/ui:change_failure",
         "//agentplane/app/frontend/ui:icons",
         "//agentplane/app/frontend/ui:mark_glyph",
         "//agentplane/app/frontend/ui:status_mark",
@@ -324,6 +332,7 @@ agentplane_vitest_test(
         ":sandbox_page",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@connectrpc/connect",
+        "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/react-router",
@@ -342,6 +351,7 @@ agentplane_vitest_test(
         "//agentplane/app/frontend/testing:sandbox",
         "//agentplane/app/frontend/testing:topbar",
         "//agentplane/app/frontend/transport:live",
+        "//agentplane/app/frontend/transport:query",
         "//agentplane/controlplane/environments/v1:environment_service_pb",
         "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
         "//agentplane/egress/api/admin:egress_admin_pb",
@@ -363,6 +373,7 @@ agentplane_vitest_test(
         ":live",
         ":resources",
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/react-router",
@@ -374,6 +385,7 @@ agentplane_vitest_test(
         "//agentplane/app/frontend/testing:connect_fetch",
         "//agentplane/app/frontend/testing:rpc_watch",
         "//agentplane/app/frontend/testing:sandbox",
+        "//agentplane/app/frontend/transport:query",
         "//agentplane/controlplane/environments/v1:environment_service_pb",
         "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
         "//agentplane/policy/v1:policy_service_pb",

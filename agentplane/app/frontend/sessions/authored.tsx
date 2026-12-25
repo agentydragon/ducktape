@@ -406,7 +406,7 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
                           disabled={!!body || sending || !!readError}
                           onClick={() => updateEdit(m.body, m)}
                         >
-                          <IconPencil size={15} />
+                          <IconPencil />
                         </ActionIcon>
                       }
                     >

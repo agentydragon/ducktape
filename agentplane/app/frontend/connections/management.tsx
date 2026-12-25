@@ -4,6 +4,7 @@ import "./management.css";
 import { Fragment, type JSX, useCallback, useEffect, useState } from "react";
 
 import { Code as ConnectCode, ConnectError } from "@connectrpc/connect";
+import { useMutation } from "@tanstack/react-query";
 import { displayableError } from "../transport/client";
 import {
   connectionIdentities,
@@ -23,9 +24,11 @@ import {
 
 import { CallerGrants } from "./caller_grants";
 import { InlineName } from "../ui/inline_name";
+import { ChangeFailure } from "../ui/change_failure";
 import { GrantStatus, type Connection } from "../../../mcp_edge/api/connection/connection_service_pb";
 import type { Identity } from "../../../proto/identity_pb";
 import { followConnect } from "../transport/connect";
+import { itemMutation, useMutationProgress } from "../transport/query";
 
 type Grant = Connection["grants"][number];
 
@@ -50,16 +53,281 @@ function followConnections(handlers: CollectionWatchHandlers<CollectionFrame<Con
   });
 }
 
+type Rebinding = { row: Connection; target: string; confirm: boolean };
+
+/** One Connection's row. Its renames, rebinds and unlinks hold and report this row alone. */
+function ConnectionRow({
+  row,
+  identities,
+  refreshing,
+  rebinding,
+  onRebinding,
+  unlinking,
+  onUnlinking,
+  grantsExpanded,
+  onToggleGrants,
+  answered,
+  reload,
+}: {
+  row: Connection;
+  identities: readonly Identity[];
+  /** The page is reading Connections and Identities again. */
+  refreshing: boolean;
+  /** This row's Identity change in progress, if any. */
+  rebinding: Rebinding | null;
+  onRebinding: (rebinding: Rebinding | null) => void;
+  /** This row's unlink awaiting confirmation, as read when it was asked for. */
+  unlinking: Connection | null;
+  onUnlinking: (connection: Connection | null) => void;
+  grantsExpanded: boolean;
+  onToggleGrants: () => void;
+  answered: (updated: Connection) => void;
+  reload: () => Promise<void>;
+}): JSX.Element {
+  const changes = useMutationProgress(["connection", row.id]);
+  const busy = refreshing || changes.pending;
+
+  /** `change`, turning a version conflict into a reload and a message: nothing is retried. */
+  async function unlessChanged(
+    change: () => Promise<Connection>,
+    conflictAdvice: string,
+    dismissConfirmation?: () => void
+  ): Promise<Connection> {
+    try {
+      return await change();
+    } catch (failure) {
+      if (!(failure instanceof ConnectError && failure.code === ConnectCode.Aborted)) throw failure;
+      dismissConfirmation?.();
+      try {
+        await reload();
+      } catch (refreshFailure) {
+        throw new Error(
+          `Connection changed elsewhere. Refresh failed: ${displayableError(refreshFailure)}. Nothing was retried.`,
+          { cause: failure }
+        );
+      }
+      throw new Error(`Connection changed elsewhere. ${conflictAdvice} Nothing was retried.`, { cause: failure });
+    }
+  }
+
+  const rename = useMutation({
+    ...itemMutation("connection", row.id, "rename"),
+    mutationFn: (name: string) =>
+      unlessChanged(() => renameConnection(row, name), "Latest state loaded; review it before renaming again."),
+    onSuccess: answered,
+  });
+  const rebindChange = itemMutation("connection", row.id, "rebind");
+  const rebind = useMutation({
+    ...rebindChange,
+    mutationFn: (requested: Rebinding) => {
+      const target = identities.find((identity) => identityKey(identity) === requested.target);
+      if (!target) throw new Error("Selected Identity is no longer live. Refresh before retrying.");
+      return unlessChanged(
+        () => rebindConnection(requested.row, target),
+        "Review its new binding before trying again.",
+        () => onRebinding(null)
+      );
+    },
+    onSuccess: (updated) => {
+      answered(updated);
+      onRebinding(null);
+    },
+  });
+  const rebindProgress = useMutationProgress(rebindChange.mutationKey);
+  const unbindChange = itemMutation("connection", row.id, "unbind");
+  const unbind = useMutation({
+    ...unbindChange,
+    mutationFn: (connection: Connection) =>
+      unlessChanged(
+        () => unbindConnection(connection),
+        "Latest state loaded; review it before trying again.",
+        () => onUnlinking(null)
+      ),
+    onSuccess: (updated) => {
+      answered(updated);
+      onUnlinking(null);
+    },
+  });
+  const unbindProgress = useMutationProgress(unbindChange.mutationKey);
+
+  const grant = currentGrant(row);
+  const currentKey = row.boundIdentity ? identityKey(row.boundIdentity) : null;
+  const selected = rebinding !== null ? rebinding.target : currentKey;
+  const currentIdentityIsLive =
+    row.boundIdentity !== undefined &&
+    identities.some((identity) => identity.name === row.boundIdentity?.name && identity.uid === row.boundIdentity?.uid);
+  return (
+    <Fragment>
+      <Table.Tr data-connection-id={row.id}>
+        <Table.Td>
+          <InlineName
+            label="Client name"
+            name={row.displayName}
+            maxLength={200}
+            disabled={busy}
+            className="agentplane-connection-name"
+            onCommit={(name) => {
+              // A Connection always has a name: a blank one leaves the stored name standing.
+              if (name !== null) rename.mutate(name);
+            }}
+          />
+          <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+            Client ID · {grant?.clientId ?? "—"}
+          </Text>
+          <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+            Connection ID · {row.id}
+          </Text>
+        </Table.Td>
+        <Table.Td>
+          {row.boundIdentity ? (
+            <Stack gap={2}>
+              <Text className="agentplane-connection-mobile-label" size="xs" fw={600}>
+                Identity
+              </Text>
+              <Select
+                aria-label={`Identity for ${row.displayName}`}
+                value={selected}
+                onChange={(value) => {
+                  if (value) onRebinding({ row, target: value, confirm: false });
+                }}
+                data={[
+                  ...identities.map((identity) => ({
+                    value: identityKey(identity),
+                    label: `${identity.name} · UID ${identity.uid}`,
+                  })),
+                  ...(row.boundIdentity && !currentIdentityIsLive
+                    ? [
+                        {
+                          value: currentKey!,
+                          label: `${row.boundIdentity.name} · UID ${row.boundIdentity.uid} (not live)`,
+                          disabled: true,
+                        },
+                      ]
+                    : []),
+                ]}
+                disabled={busy}
+                size="xs"
+                className="agentplane-connection-identity-select"
+              />
+              {row.boundIdentity && !currentIdentityIsLive && (
+                <Text size="xs" c="orange">
+                  Bound Identity is missing, deleting, or has been replaced
+                </Text>
+              )}
+              {currentIdentityIsLive && (
+                <Button
+                  size="xs"
+                  variant="subtle"
+                  aria-expanded={grantsExpanded}
+                  aria-controls={`caller-grants-${row.id}`}
+                  onClick={onToggleGrants}
+                >
+                  {grantsExpanded ? "Hide grants" : "View grants"}
+                </Button>
+              )}
+              {rebinding !== null && rebinding.target !== currentKey && !rebinding.confirm && (
+                <Group gap="xs">
+                  <Button size="xs" variant="subtle" onClick={() => onRebinding(null)}>
+                    Cancel
+                  </Button>
+                  <Button size="xs" disabled={busy} onClick={() => onRebinding({ ...rebinding, confirm: true })}>
+                    Apply
+                  </Button>
+                </Group>
+              )}
+              {rebinding?.confirm && (
+                <Alert color="orange" title={`Change ${row.displayName}'s Identity?`}>
+                  <Text size="sm">
+                    Existing client tokens will act as Identity {rebinding.target} on future requests. Historical grant
+                    and consent records stay unchanged. Pending Actions are not rewritten; already claimed executions
+                    continue.
+                  </Text>
+                  <Group mt="xs">
+                    <Button size="xs" variant="subtle" disabled={busy} onClick={() => onRebinding(null)}>
+                      Cancel
+                    </Button>
+                    <Button
+                      size="xs"
+                      loading={rebindProgress.pending}
+                      disabled={refreshing}
+                      onClick={() => rebind.mutate(rebinding)}
+                    >
+                      Confirm change
+                    </Button>
+                  </Group>
+                </Alert>
+              )}
+            </Stack>
+          ) : (
+            <Text c="dimmed">Unbound</Text>
+          )}
+        </Table.Td>
+        <Table.Td>
+          {unlinking !== null ? (
+            <Alert color="orange" title={`Unlink ${row.displayName}?`}>
+              <Text size="sm">
+                Revokes access until the client is authorized again. Work already claimed will continue.
+              </Text>
+              <Group mt="xs" justify="flex-end">
+                <Button variant="subtle" size="xs" disabled={busy} onClick={() => onUnlinking(null)}>
+                  Cancel
+                </Button>
+                <Button
+                  color="red"
+                  size="xs"
+                  loading={unbindProgress.pending}
+                  disabled={refreshing}
+                  onClick={() => unbind.mutate(unlinking)}
+                >
+                  Confirm unlink
+                </Button>
+              </Group>
+            </Alert>
+          ) : (
+            <Group justify="flex-end">
+              <Button
+                color="red"
+                variant="light"
+                size="xs"
+                disabled={busy || row.grants.every((candidate) => candidate.status === GrantStatus.REVOKED)}
+                onClick={() => onUnlinking(row)}
+              >
+                Unlink
+              </Button>
+            </Group>
+          )}
+        </Table.Td>
+      </Table.Tr>
+      {changes.error !== null && (
+        <Table.Tr>
+          <Table.Td colSpan={3}>
+            <ChangeFailure error={changes.error} />
+          </Table.Td>
+        </Table.Tr>
+      )}
+      {grantsExpanded && row.boundIdentity && currentIdentityIsLive && (
+        <Table.Tr>
+          <Table.Td colSpan={3}>
+            <div id={`caller-grants-${row.id}`}>
+              <CallerGrants key={`${row.boundIdentity.name}/${row.boundIdentity.uid}`} identity={row.boundIdentity} />
+            </div>
+          </Table.Td>
+        </Table.Tr>
+      )}
+    </Fragment>
+  );
+}
+
 export function Connections(): JSX.Element {
   const { items, connection, replace, reset } = useWatchCollection(CONNECTIONS, followConnections);
   const rows = items ?? [];
   const loaded = items !== null;
   const [identities, setIdentities] = useState<Identity[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [unlinking, setUnlinking] = useState<Connection | null>(null);
   const [expandedGrants, setExpandedGrants] = useState<string | null>(null);
-  const [rebinding, setRebinding] = useState<{ row: Connection; target: string; confirm: boolean } | null>(null);
+  const [rebinding, setRebinding] = useState<Rebinding | null>(null);
 
   const load = useCallback(async (): Promise<void> => {
     const [connections, liveIdentities] = await Promise.all([listConnections(), connectionIdentities()]);
@@ -68,16 +336,16 @@ export function Connections(): JSX.Element {
   }, [reset]);
 
   const refresh = useCallback(async (): Promise<void> => {
-    setBusy(true);
+    setRefreshing(true);
     setUnlinking(null);
     setRebinding(null);
     try {
       await load();
-      setError(null);
+      setLoadError(null);
     } catch (failure) {
-      setError(displayableError(failure));
+      setLoadError(displayableError(failure));
     } finally {
-      setBusy(false);
+      setRefreshing(false);
     }
   }, [load]);
 
@@ -85,80 +353,17 @@ export function Connections(): JSX.Element {
     void refresh();
   }, [refresh]);
 
-  async function reloadAfterConflict(advice: string): Promise<void> {
-    try {
-      await load();
-      setError(`Connection changed elsewhere. ${advice} Nothing was retried.`);
-    } catch (refreshFailure) {
-      setError(
-        `Connection changed elsewhere. Refresh failed: ${displayableError(refreshFailure)}. Nothing was retried.`
-      );
-    }
-  }
-
-  async function mutateConnection(
-    mutate: () => Promise<Connection>,
-    conflictAdvice: string,
-    dismissConfirmation?: () => void
-  ): Promise<void> {
-    setBusy(true);
-    try {
-      const updated = await mutate();
-      replace(updated);
-      dismissConfirmation?.();
-      setError(null);
-    } catch (failure) {
-      if (failure instanceof ConnectError && failure.code === ConnectCode.Aborted) {
-        dismissConfirmation?.();
-        await reloadAfterConflict(conflictAdvice);
-      } else {
-        setError(displayableError(failure));
-      }
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function rename(row: Connection, name: string | null): Promise<void> {
-    // A Connection always has a name: a blank one leaves the stored name standing.
-    if (name === null) return;
-    await mutateConnection(() => renameConnection(row, name), "Latest state loaded; review it before renaming again.");
-  }
-
-  async function confirmRebind(): Promise<void> {
-    if (rebinding === null) return;
-    const target = identities.find((identity) => identityKey(identity) === rebinding.target);
-    if (!target) {
-      setError("Selected Identity is no longer live. Refresh before retrying.");
-      return;
-    }
-    await mutateConnection(
-      () => rebindConnection(rebinding.row, target),
-      "Review its new binding before trying again.",
-      () => setRebinding(null)
-    );
-  }
-
-  async function confirmUnlink(): Promise<void> {
-    if (unlinking === null) return;
-    await mutateConnection(
-      () => unbindConnection(unlinking),
-      "Latest state loaded; review it before trying again.",
-      () => setUnlinking(null)
-    );
-  }
-
   return (
     <Stack>
       {connection.phase === "reconnecting" && (
         <Text role="status">Connection lost; showing last OAuth clients. Reconnecting…</Text>
       )}
-      {error && (
+      {loadError && (
         <Alert color="red" role="alert">
-          {error}
+          {loadError}
         </Alert>
       )}
-      {!loaded && !error && <Text>Loading OAuth clients…</Text>}
+      {!loaded && !loadError && <Text>Loading OAuth clients…</Text>}
       {loaded && rows.length === 0 && <Text c="dimmed">No OAuth clients yet. Authorize a client to create one.</Text>}
       {loaded && rows.length > 0 && (
         <Table className="agentplane-connections">
@@ -170,162 +375,22 @@ export function Connections(): JSX.Element {
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {rows.map((row) => {
-              const grant = currentGrant(row);
-              const currentKey = row.boundIdentity ? identityKey(row.boundIdentity) : null;
-              const selected = rebinding?.row.id === row.id ? rebinding.target : currentKey;
-              const currentIdentityIsLive =
-                row.boundIdentity !== undefined &&
-                identities.some(
-                  (identity) => identity.name === row.boundIdentity?.name && identity.uid === row.boundIdentity?.uid
-                );
-              return (
-                <Fragment key={row.id}>
-                  <Table.Tr data-connection-id={row.id}>
-                    <Table.Td>
-                      <InlineName
-                        label="Client name"
-                        name={row.displayName}
-                        maxLength={200}
-                        disabled={busy}
-                        className="agentplane-connection-name"
-                        onCommit={(name) => void rename(row, name)}
-                      />
-                      <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
-                        Client ID · {grant?.clientId ?? "—"}
-                      </Text>
-                      <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
-                        Connection ID · {row.id}
-                      </Text>
-                    </Table.Td>
-                    <Table.Td>
-                      {row.boundIdentity ? (
-                        <Stack gap={2}>
-                          <Text className="agentplane-connection-mobile-label" size="xs" fw={600}>
-                            Identity
-                          </Text>
-                          <Select
-                            aria-label={`Identity for ${row.displayName}`}
-                            value={selected}
-                            onChange={(value) => {
-                              if (value) setRebinding({ row, target: value, confirm: false });
-                            }}
-                            data={[
-                              ...identities.map((identity) => ({
-                                value: identityKey(identity),
-                                label: `${identity.name} · UID ${identity.uid}`,
-                              })),
-                              ...(row.boundIdentity && !currentIdentityIsLive
-                                ? [
-                                    {
-                                      value: currentKey!,
-                                      label: `${row.boundIdentity.name} · UID ${row.boundIdentity.uid} (not live)`,
-                                      disabled: true,
-                                    },
-                                  ]
-                                : []),
-                            ]}
-                            disabled={busy}
-                            size="xs"
-                            className="agentplane-connection-identity-select"
-                          />
-                          {row.boundIdentity && !currentIdentityIsLive && (
-                            <Text size="xs" c="orange">
-                              Bound Identity is missing, deleting, or has been replaced
-                            </Text>
-                          )}
-                          {currentIdentityIsLive && (
-                            <Button
-                              size="xs"
-                              variant="subtle"
-                              aria-expanded={expandedGrants === row.id}
-                              aria-controls={`caller-grants-${row.id}`}
-                              onClick={() => setExpandedGrants(expandedGrants === row.id ? null : row.id)}
-                            >
-                              {expandedGrants === row.id ? "Hide grants" : "View grants"}
-                            </Button>
-                          )}
-                          {rebinding?.row.id === row.id && rebinding.target !== currentKey && !rebinding.confirm && (
-                            <Group gap="xs">
-                              <Button size="xs" variant="subtle" onClick={() => setRebinding(null)}>
-                                Cancel
-                              </Button>
-                              <Button
-                                size="xs"
-                                disabled={busy}
-                                onClick={() => setRebinding({ ...rebinding, confirm: true })}
-                              >
-                                Apply
-                              </Button>
-                            </Group>
-                          )}
-                          {rebinding?.confirm && rebinding.row.id === row.id && (
-                            <Alert color="orange" title={`Change ${row.displayName}'s Identity?`}>
-                              <Text size="sm">
-                                Existing client tokens will act as Identity {rebinding.target} on future requests.
-                                Historical grant and consent records stay unchanged. Pending Actions are not rewritten;
-                                already claimed executions continue.
-                              </Text>
-                              <Group mt="xs">
-                                <Button size="xs" variant="subtle" disabled={busy} onClick={() => setRebinding(null)}>
-                                  Cancel
-                                </Button>
-                                <Button size="xs" loading={busy} onClick={() => void confirmRebind()}>
-                                  Confirm change
-                                </Button>
-                              </Group>
-                            </Alert>
-                          )}
-                        </Stack>
-                      ) : (
-                        <Text c="dimmed">Unbound</Text>
-                      )}
-                    </Table.Td>
-                    <Table.Td>
-                      {unlinking?.id === row.id ? (
-                        <Alert color="orange" title={`Unlink ${row.displayName}?`}>
-                          <Text size="sm">
-                            Revokes access until the client is authorized again. Work already claimed will continue.
-                          </Text>
-                          <Group mt="xs" justify="flex-end">
-                            <Button variant="subtle" size="xs" disabled={busy} onClick={() => setUnlinking(null)}>
-                              Cancel
-                            </Button>
-                            <Button color="red" size="xs" loading={busy} onClick={() => void confirmUnlink()}>
-                              Confirm unlink
-                            </Button>
-                          </Group>
-                        </Alert>
-                      ) : (
-                        <Group justify="flex-end">
-                          <Button
-                            color="red"
-                            variant="light"
-                            size="xs"
-                            disabled={busy || row.grants.every((candidate) => candidate.status === GrantStatus.REVOKED)}
-                            onClick={() => setUnlinking(row)}
-                          >
-                            Unlink
-                          </Button>
-                        </Group>
-                      )}
-                    </Table.Td>
-                  </Table.Tr>
-                  {expandedGrants === row.id && row.boundIdentity && currentIdentityIsLive && (
-                    <Table.Tr>
-                      <Table.Td colSpan={3}>
-                        <div id={`caller-grants-${row.id}`}>
-                          <CallerGrants
-                            key={`${row.boundIdentity.name}/${row.boundIdentity.uid}`}
-                            identity={row.boundIdentity}
-                          />
-                        </div>
-                      </Table.Td>
-                    </Table.Tr>
-                  )}
-                </Fragment>
-              );
-            })}
+            {rows.map((row) => (
+              <ConnectionRow
+                key={row.id}
+                row={row}
+                identities={identities}
+                refreshing={refreshing}
+                rebinding={rebinding?.row.id === row.id ? rebinding : null}
+                onRebinding={setRebinding}
+                unlinking={unlinking?.id === row.id ? unlinking : null}
+                onUnlinking={setUnlinking}
+                grantsExpanded={expandedGrants === row.id}
+                onToggleGrants={() => setExpandedGrants(expandedGrants === row.id ? null : row.id)}
+                answered={replace}
+                reload={load}
+              />
+            ))}
           </Table.Tbody>
         </Table>
       )}
