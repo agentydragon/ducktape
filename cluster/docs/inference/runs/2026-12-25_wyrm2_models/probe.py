@@ -219,6 +219,45 @@ def retrieve(args: argparse.Namespace, target: int) -> None:
         break
 
 
+def sessions(args: argparse.Namespace) -> None:
+    """Submit independent contexts together, then check each prefix from newest to oldest."""
+    histories: list[list[Record]] = []
+    labels = []
+    for i in range(args.sessions):
+        rng = random.Random(81 + args.trial + i)
+        words = rng.choices(WORDS, k=args.session_words)
+        label = f"Amber-{rng.randrange(100, 999)}"
+        words[len(words) // 2] = f"\nRECORD K = {label}\n"
+        text = (
+            f"Independent job {i}. Read the label in this text.\n"
+            + " ".join(words)
+            + "\nReply with just the label of RECORD K."
+        )
+        histories.append([user(text)])
+        labels.append(label)
+
+    def load(i: int) -> tuple[int, Record]:
+        row, answer = request(args, f"load{i}", histories[i], 384)
+        row["ok"] = answer["content"].strip() == labels[i]
+        emit(row)
+        if row["finish"] == "stop":
+            histories[i].extend([answer, user("Again, which value was at K? Label only.")])
+        return i, row
+
+    with ThreadPoolExecutor(args.sessions) as pool:
+        rows = list(pool.map(load, range(args.sessions)))
+    time.sleep(2)
+    for i, row in sorted(rows, key=lambda entry: -entry[1]["seconds"]):
+        if len(histories[i]) == 1:
+            continue
+        reply, msg = request(args, f"resume{i}", histories[i], 256)
+        reply["ok"] = msg["content"].strip() == labels[i]
+        emit(reply)
+        # One miss can evict the next prefix. Stop before triggering a chain of full reads.
+        if (reply.get("cached") or 0) < (row.get("prompt") or 0) * 0.99:
+            break
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--url", default="http://127.0.0.1:18080")
@@ -232,6 +271,8 @@ def main() -> None:
     p.add_argument("--tools", action="store_true")
     p.add_argument("--speed", type=int, nargs="+", default=[])
     p.add_argument("--read", type=int, nargs="+", default=[])
+    p.add_argument("--sessions", type=int, default=0, help="Concurrent independent contexts, followed by cache checks")
+    p.add_argument("--session-words", type=int, default=1_000_000)
     args = p.parse_args()
     if args.key_file and (args.ports or not args.url.startswith("https://")):
         p.error("Send credentials only to a single HTTPS endpoint")
@@ -239,6 +280,8 @@ def main() -> None:
         lookup(args)
     for parallel in args.speed:
         speed(args, parallel)
+    if args.sessions:
+        sessions(args)
     for depth in args.read:
         retrieve(args, depth)
 

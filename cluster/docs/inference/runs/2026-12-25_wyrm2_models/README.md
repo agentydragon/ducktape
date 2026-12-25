@@ -63,6 +63,36 @@ finish cleanly? Skip expensive benchmark suites. No private inputs.
   32,170 MiB. Trial servers run in unprivileged Docker containers on
   Wyrm2 with read-only weights and loopback listeners.
 
+- 12:06. [Neutrino-2](fer131/probes.jsonl) at 131K BF16 KV, draft head,
+  one slot, measured 190.9 tok/s median. Four simultaneous requests
+  totalled 190.2 on one GPU and 364.9 across two warmed replicas.
+  The first dual request included 8.46 s warming the second replica.
+  Tool passed. 133,245 tokens rejected, 113,316 passed in 13.531 s
+  to first delta, then 270 ms with a cached prefix.
+- 12:07. Parent Flux reconciliation restored Basalt during the next
+  Fermion run. Discarded those measurements. The launcher detected
+  the deployment and skipped the next starts.
+- 12:10. Measured Qwen residency on that restored production pod.
+- 12:11. Paused reconciliation only on the Basalt Deployment and
+  scaled it back down. Kept the original restore deadline and updated
+  the timer's script to remove the per-resource annotation on restore.
+
+## How many million-token sessions fit?
+
+Qwen4 on the live Basalt 0.11 deployment held **three in VRAM**.
+[Four independent requests](qpressure/probes.jsonl) arrived together,
+1,000,055–1,000,056 tokens each. They all answered correctly. Cold reads
+queued, with first deltas after 23.9, 47.9, 73.7 and 97.8 seconds.
+[GPU use](qpressure/gpu.csv) rose to 24,018 and 28,118 MiB at three.
+On the fourth, Basalt [parked 7,757,115,236 bytes](qpressure/pool.jsonl)
+in RAM. All four follow-ups reused over 99.99% of their input.
+Three started in 87–107 ms, the oldest took 1.034 s (595 ms restoring).
+Zero preemptions. The final expert count was 9,843 of 10,240.
+
+Reproduce with `--sessions 4` on the probe. A single cold batch followed
+by short individual appends checks prefix residency. This does not measure
+four streams continuously decoding at 1M.
+
 ## Placement estimates before maintenance
 
 Basalt 0.11.0 with `--gpu-plan` and the live Qwen process's expected
