@@ -65,7 +65,10 @@ ts_library(
     name = "query",
     srcs = ["query.ts"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
-    deps = ["//:node_modules/@tanstack/react-query"],
+    deps = [
+        ":client",
+        "//:node_modules/@tanstack/react-query",
+    ],
 )
 
 ts_library(

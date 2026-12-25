@@ -55,7 +55,7 @@ function linkage(
 }
 
 it.each(["Reconnect", "Disconnect"] as const)(
-  "spins only the clicked %s button until the operation fails",
+  "spins only the clicked %s button and holds only its server until the operation fails there",
   async (label) => {
     const rows = [linkage("github"), linkage("second-server")];
     let fail!: () => void;
@@ -75,19 +75,26 @@ it.each(["Reconnect", "Disconnect"] as const)(
           }),
     ]);
     const container = await render(rows);
-    const buttons = [...container.querySelectorAll("button")];
-    const clicked = buttons.find((button) => button.textContent === label);
+    const server = (id: string): HTMLElement => {
+      const found = container.querySelector<HTMLElement>(`[data-mcp-server="linkage:${id}"]`);
+      if (!found) throw new Error(`Missing server ${id}`);
+      return found;
+    };
+    const buttons = (id: string): HTMLButtonElement[] => [...server(id).querySelectorAll("button")];
+    const clicked = buttons("github").find((button) => button.textContent === label);
     if (!clicked) throw new Error(`Missing ${label}`);
     await act(async () => clicked.click());
+    await vi.waitFor(() => expect(clicked.hasAttribute("data-loading")).toBe(true));
     expect(container.querySelectorAll("button[data-loading]")).toHaveLength(1);
-    expect(clicked.hasAttribute("data-loading")).toBe(true);
-    expect(buttons.every((button) => button.disabled)).toBe(true);
+    expect(buttons("github").every((button) => button.disabled)).toBe(true);
+    expect(buttons("second-server").some((button) => button.disabled)).toBe(false);
     await vi.waitFor(() => expect(requests).toEqual([expect.objectContaining({ serverId: "github" })]));
 
     await act(async () => fail());
-    await vi.waitFor(() => expect(container.textContent).toContain("Operation failed"));
+    await vi.waitFor(() => expect(server("github").textContent).toContain("Operation failed"));
+    expect(server("second-server").textContent).not.toContain("Operation failed");
     expect(container.querySelectorAll("button[data-loading]")).toHaveLength(0);
-    expect(buttons.every((button) => !button.disabled)).toBe(true);
+    expect([...buttons("github"), ...buttons("second-server")].every((button) => !button.disabled)).toBe(true);
   }
 );
 

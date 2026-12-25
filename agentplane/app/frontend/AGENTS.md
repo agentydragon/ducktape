@@ -60,12 +60,13 @@ async def test_recovery(view: VisualPage, app: AgentplaneFixture) -> None:
 Follow react-query's mutation model and the records the services already watch; never hand-roll a tracker.
 
 - A change the user starts is a `useMutation` on the app's one `QueryClient` (`shell/app.tsx`; tests and visual
-  harnesses supply their own). Key it `[<resource>, <item id>, <operation>]` and scope it
-  `{ id: "<resource>/<item id>" }`: changes to one item run in order, changes to different items run at once.
-- Read progress and failure per item with `useIsMutating` and `useMutationState` filtered by that key, and show them at
-  the item's own control (`loading` on its Button or ActionIcon, the error beside it), on every view of the item. No
-  component-level busy flags (`useState<string | null>` of the id in flight) or page-wide error slots: they track one
-  change at a time and lose the others. Example: `useActionDecision` in `actions/requests.tsx`.
+  harnesses supply their own). Spread `itemMutation(<resource>, <item id>, <operation>)` (`transport/query.ts`) into
+  it for its key and scope: changes to one item run in order, changes to different items run at once.
+- Read progress and failure with `useMutationProgress` (by that key, or `[<resource>, <item id>]` for every change to
+  the item) and show them at the item's own control (`loading` on its Button or ActionIcon, the error beside it), on
+  every view of the item. No component-level busy flags (`useState<string | null>` of the id in flight) or page-wide
+  error slots: they track one change at a time and lose the others. Example: `useActionDecision` in
+  `actions/requests.tsx`.
 - Work that outlives its RPC (a Sandbox starting or suspending, a Session closing) shows the item's watched status from
   its record or operation record, not the request's pending state. Where the backend has no status to watch, add one to
   the owning service instead of tracking the work in the browser.
