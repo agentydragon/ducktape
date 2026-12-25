@@ -2,7 +2,7 @@ import { ActionIcon, Button, Group, Menu, Stack, Table, Text } from "@mantine/co
 import type { TraceSearch } from "../../public_config_pb";
 import type { ThreadView } from "./client";
 import { GrafanaIcon } from "../ui/brand_icons";
-import { IconDotsVertical } from "../ui/icons";
+import { IconDotsVertical, MENU_ITEM_ICON_SIZE } from "../ui/icons";
 import type { JSX } from "react";
 
 import { harnessLabel } from "./model_catalog";
@@ -102,7 +102,7 @@ export function SandboxThreadsTable({
                           href={traceSearchUrl(traceSearch, { kind: "session", id: threadId })}
                           target="_blank"
                           rel="noreferrer"
-                          leftSection={<GrafanaIcon size={15} />}
+                          leftSection={<GrafanaIcon size={MENU_ITEM_ICON_SIZE} />}
                         >
                           Thread traces Grafana
                         </Menu.Item>

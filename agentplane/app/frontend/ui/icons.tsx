@@ -35,6 +35,9 @@ import IconTrash from "@tabler/icons-react/dist/esm/icons/IconTrash.mjs";
 import IconX from "@tabler/icons-react/dist/esm/icons/IconX.mjs";
 import type { JSX, SVGProps } from "react";
 
+// Pixel width of every `Menu.Item` `leftSection` icon, brand marks included, so all menu labels start at the same x.
+export const MENU_ITEM_ICON_SIZE = 15;
+
 // Matching closed and open boxes for Session admission, distinct from the archive tray.
 export function SessionBox({
   open = false,

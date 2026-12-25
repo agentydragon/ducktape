@@ -39,7 +39,7 @@ export function GrafanaIcon({ size }: { size: number }): JSX.Element {
   return <img src={GRAFANA_ICON_DATA_URI} alt="" width={size} style={{ height: "auto" }} />;
 }
 
-/** Langfuse's mark, cropped to its bounds (~1.6x wider than tall), `size` pixels wide like the Grafana icon so labels line up. */
+/** Langfuse's mark, cropped to its bounds (~1.6x wider than tall), `size` pixels wide. */
 export function LangfuseIcon({ size }: { size: number }): JSX.Element {
   return <img src={LANGFUSE_ICON_DATA_URI} alt="" width={size} style={{ height: "auto" }} />;
 }
