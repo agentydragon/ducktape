@@ -33,6 +33,13 @@ oci_layout_py(
 )
 
 oci_layout_py(
+    name = "grafana_image_renderer_spike",
+    testonly = True,
+    image = "@grafana_image_renderer_spike_linux_amd64",
+    visibility = ["//visibility:public"],
+)
+
+oci_layout_py(
     name = "prometheus_visual",
     testonly = True,
     image = "@prometheus_visual_linux_amd64",
