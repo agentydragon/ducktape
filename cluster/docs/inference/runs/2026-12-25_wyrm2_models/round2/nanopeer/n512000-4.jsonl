@@ -1,0 +1,14 @@
+{"case": "load3", "port": null, "start": 1798212576.255, "prompt": 512046, "cached": 0, "out": 50, "finish": "stop", "seconds": 60.821, "ttft": 58.762, "tps": 23.8, "ok": true}
+{"case": "load0", "port": null, "start": 1798212576.234, "prompt": 512046, "cached": 0, "out": 58, "finish": "stop", "seconds": 115.282, "ttft": 113.281, "tps": 28.5, "ok": true}
+{"case": "load1", "port": null, "start": 1798212576.24, "prompt": 512046, "cached": 0, "out": 115, "finish": "stop", "seconds": 168.258, "ttft": 166.103, "tps": 52.9, "ok": true}
+{"case": "load2", "port": null, "start": 1798212576.248, "prompt": 512047, "cached": 0, "out": 75, "finish": "stop", "seconds": 218.148, "ttft": 217.931, "tps": 340.2, "ok": true}
+{"case": "batch0.0", "port": null, "start": 1798212796.398, "prompt": 512143, "cached": 512103, "out": 256, "finish": "length", "seconds": 5.352, "ttft": 3.537, "tps": 140.5}
+{"case": "batch0.1", "port": null, "start": 1798212796.402, "prompt": 512200, "cached": 512160, "out": 256, "finish": "length", "seconds": 4.676, "ttft": 3.533, "tps": 223.0}
+{"case": "batch0.2", "port": null, "start": 1798212796.406, "prompt": 512161, "cached": 512121, "out": 256, "finish": "length", "seconds": 7.133, "ttft": 5.938, "tps": 213.4}
+{"case": "batch0.3", "port": null, "start": 1798212796.412, "prompt": 512135, "cached": 512095, "out": 256, "finish": "length", "seconds": 6.918, "ttft": 5.329, "tps": 160.5}
+{"case": "batch0.", "seconds": 7.142, "aggregate": 143.4}
+{"case": "batch1.0", "port": null, "start": 1798212803.54, "prompt": 512143, "cached": 512045, "out": 256, "finish": "length", "seconds": 3.563, "ttft": 0.973, "tps": 98.5}
+{"case": "batch1.1", "port": null, "start": 1798212803.55, "prompt": 512200, "cached": 512045, "out": 256, "finish": "length", "seconds": 9.161, "ttft": 4.591, "tps": 55.8}
+{"case": "batch1.2", "port": null, "start": 1798212803.555, "prompt": 512161, "cached": 512046, "out": 256, "finish": "length", "seconds": 2.092, "ttft": 0.967, "tps": 226.7}
+{"case": "batch1.3", "port": null, "start": 1798212803.561, "prompt": 512135, "cached": 0, "out": 256, "finish": "length", "seconds": 58.24, "ttft": 57.41, "tps": 307.1}
+{"case": "batch1.", "seconds": 58.262, "aggregate": 17.6}

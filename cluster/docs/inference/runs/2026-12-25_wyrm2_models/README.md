@@ -189,6 +189,42 @@ reads, two independent workers with fixed routing cut the longest cold
 wait at 112K in half. A 256K option looks useful for agents reusing a
 prefix. Allow over six minutes for four cold loads around 512K.
 
+### Nano with a larger context
+
+[Peer configuration](round2/nanopeer/config), FP8 KV, high effort,
+2,048 MiB display reserve and a 1,048,576-token server ceiling. The
+[tool exchange](round2/nanopeer/tools.jsonl) passed. The deployed route
+still caps each conversation at 131,072. Each row below passed retrieval,
+two 256-token bursts with at least 99% prefix reuse, and the oldest replay.
+
+| Layout                                  | Histories | Cold first delta | Warm first delta | Warm total tok/s |
+| --------------------------------------- | --------- | ---------------: | ---------------: | ---------------: |
+| [Peer](round2/nanopeer/n112000-1.jsonl) | 1 × 112K  |           10.8 s |        52–112 ms |        321 / 307 |
+| [Peer](round2/nanopeer/n112000-2.jsonl) | 2 × 112K  |      10.4–21.8 s |        60–218 ms |        419 / 392 |
+| [Peer](round2/nanopeer/n112000-4.jsonl) | 4 × 112K  |      12.6–50.1 s |       166–418 ms |        573 / 511 |
+| [Peer](round2/nanopeer/n256000-1.jsonl) | 1 × 256K  |           26.8 s |        76–149 ms |        289 / 270 |
+| [Peer](round2/nanopeer/n256000-2.jsonl) | 2 × 256K  |      35.6–67.4 s |       233–491 ms |        310 / 271 |
+| [Peer](round2/nanopeer/n256000-4.jsonl) | 4 × 256K  |     30.9–125.5 s |       471–801 ms |        418 / 366 |
+| [Peer](round2/nanopeer/n512000-1.jsonl) | 1 × 512K  |           57.4 s |        81–356 ms |        249 / 218 |
+| [Peer](round2/nanopeer/n512000-2.jsonl) | 2 × 512K  |     63.2–123.1 s |       315–462 ms |        319 / 292 |
+
+**Two 512K histories or four 256K histories** are the largest stable
+batches we saw on Nano. At [four 512K](round2/nanopeer/n512000-4.jsonl)
+the four initial answers were correct. First deltas took 59–218 s.
+The first burst retained all prefixes but fell to 143 tok/s combined.
+In the second burst one history got zero cached tokens and had to wait
+57.4 s. Throughput fell to 17.6 tok/s. The harness stops on that miss.
+The [conversation cache](round2/nanopeer/observed18080.jsonl) reported
+up to 12.9 GiB, even with the optional host tier set to zero. Basalt also
+parks idle slots to free GPU space. [Peak host use](round2/nanopeer/memory.csv)
+was 42.1 GiB in the cgroup. The display card kept at least 2,048 MiB
+free. GPU 1 reached 600 MiB free.
+
+For a single 512K read, Nano reached first output in a third of the
+time Muse needed. At four concurrent 512K histories, the Muse replicas
+took longer to load but stayed warm and delivered 272 tok/s twice.
+Qwen4 on the deployed split still supports the longest histories.
+
 ## Next four hours on Wyrm2
 
 **Started at 14:28 UTC.** Validate the [serving PR](https://github.com/agentydragon/ducktape/pull/27758)

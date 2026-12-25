@@ -22,8 +22,9 @@ synthetic tool exchange. The budgets below include reasoning in output.
   reads took 91 s together. A new 1M read can evict a returning agent's prefix.
 - **Muse** passed 112K retrieval and replay on the served single card at low effort.
   At 128K, high effort exhausted the 1,024-token reply budget on both placements.
-- **Nano** retrieved at 123K in peer mode. The serving config increases the display
-  reserve from 600 to 2,048 MiB. The **abliterated** pack passed at 31K with that reserve.
+- **Nano** passed [four warm 112K histories](../../docs/inference/runs/2026-12-25_wyrm2_models/README.md#nano-with-a-larger-context)
+  with a 2,048 MiB display reserve. The larger context tests used a raised server limit.
+  The **abliterated** pack passed at 31K with that reserve. Allow minutes for the first load.
   Its coding quality and refusal behavior remain unmeasured.
 
 For coding capability, compare [Meta's benchmarks](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B#benchmarks)
