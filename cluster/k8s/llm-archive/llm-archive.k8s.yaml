@@ -94,7 +94,7 @@ spec:
                 - name: LLM_ARCHIVE_DELETE_SOURCE
                   value: "true"
                 - name: LLM_ARCHIVE_MAX_READ_BYTES_PER_SECOND
-                  value: "4000000"
+                  value: "8000000"
                 - name: BORG_BASE_DIR
                   value: /var/lib/llm-archive/borg-home
                 - name: USER
