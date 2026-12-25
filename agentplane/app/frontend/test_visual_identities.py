@@ -5,7 +5,7 @@ import pytest_bazel
 from playwright.async_api import Locator, expect
 
 from agentplane.app.frontend.testing.app import AgentplaneFixture, Flag
-from agentplane.app.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, routed_content_width
+from agentplane.app.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, MOBILE_ONLY, routed_content_width
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.viewports import Viewport
 
@@ -58,6 +58,19 @@ async def test_identities_list(view: VisualPage, app: AgentplaneFixture) -> None
     # a phone shows the copy folded under the name, a desktop the one in its own column.
     await expect(table.get_by_text("agentplane-visual/kube-reader").filter(visible=True)).to_be_visible()
     await view.check(context="identities, bindings and credentials loaded")
+    await view.capture(target=view.page.locator("#app"))
+
+
+@MOBILE_ONLY
+async def test_identities_list_last_seen(view: VisualPage, app: AgentplaneFixture) -> None:
+    """The list stays through an identity watch outage, dimmed under Last seen, with every delete held."""
+    await app.set_flag(Flag.IDENTITY_STREAM_DROPPED)
+    await app.age_outage(10000)
+    await app.mount_app("/identities")
+    table = view.page.get_by_role("table", name="Identities")
+    await expect(table.get_by_role("button", name="referenced-identity", exact=True)).to_be_visible()
+    await expect(view.page.get_by_text("Last seen 10 s ago")).to_be_visible()
+    await expect(table.get_by_role("button", name="Delete referenced-identity")).to_be_disabled()
     await view.capture(target=view.page.locator("#app"))
 
 
@@ -179,25 +192,27 @@ async def test_session_form_reports_a_missing_environment_identity(
 
 
 @DESKTOP_AND_MOBILE
-async def test_session_form_reports_an_identity_watch_error(
+async def test_session_form_waits_for_a_failing_identity_watch(
     view: VisualPage, app: AgentplaneFixture, viewport: Viewport
 ) -> None:
     await app.set_flag(Flag.IDENTITY_WATCH_UNAVAILABLE)
+    await app.age_outage(10000)
     identity = await _mount_identity(app, viewport, "sandbox-policy-identity")
-    await expect(identity.get_by_role("alert", name="Could not load the environment identity")).to_contain_text(
-        "identity watch is unavailable"
+    await expect(identity.get_by_role("status", name="Waiting for Identities")).to_contain_text(
+        "Waiting for Identities · 10 s"
     )
     await view.capture(target=identity)
 
 
 @DESKTOP_AND_MOBILE
-async def test_session_form_reports_an_identity_bindings_error(
+async def test_session_form_waits_for_a_failing_bindings_watch(
     view: VisualPage, app: AgentplaneFixture, viewport: Viewport
 ) -> None:
     await app.set_flag(Flag.IDENTITY_BINDINGS_UNAVAILABLE)
+    await app.age_outage(10000)
     identity = await _mount_identity(app, viewport, "sandbox-policy-identity")
-    await expect(identity.get_by_role("alert", name="Could not load identity bindings")).to_contain_text(
-        "identity bindings watch is unavailable"
+    await expect(identity.get_by_role("status", name="Waiting for Policy bindings")).to_contain_text(
+        "Waiting for Policy bindings · 10 s"
     )
     await view.capture(target=identity)
 

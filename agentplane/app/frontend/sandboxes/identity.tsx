@@ -51,7 +51,7 @@ export function EnvironmentIdentity({ sandbox }: { sandbox: EnvironmentDescripto
   }, [boundUid, uid]);
 
   async function save(): Promise<void> {
-    if (!target || !stopped || saving || !changed || unavailable || identities.error) return;
+    if (!target || !stopped || saving || !changed || unavailable || !identities.current) return;
     setSaving(true);
     setSaveError(null);
     try {
@@ -108,11 +108,6 @@ export function EnvironmentIdentity({ sandbox }: { sandbox: EnvironmentDescripto
             searchable
             disabled={!identities.identities || saving}
           />
-          {identities.error && (
-            <Alert color="red" role="alert">
-              Could not load identities: {identities.error}
-            </Alert>
-          )}
           {changed && unavailable && <Text role="status">Choose the current Identity again.</Text>}
           {changed && !unavailable && (
             <Alert color="yellow" role="status">
@@ -123,7 +118,7 @@ export function EnvironmentIdentity({ sandbox }: { sandbox: EnvironmentDescripto
           <Button
             size="sm"
             style={{ alignSelf: "flex-start" }}
-            disabled={!target || !identities.identities || !!identities.error || !changed || unavailable}
+            disabled={!target || !identities.current || !changed || unavailable}
             loading={saving}
             onClick={() => void save()}
           >

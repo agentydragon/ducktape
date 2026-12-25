@@ -5,7 +5,9 @@ import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
-import { IdentitySchema, PolicyBindingSchema } from "../../../policy/v1/policy_service_pb";
+import { IdentitySchema, PolicyBindingSchema, type Identity } from "../../../policy/v1/policy_service_pb";
+import type { StreamStatus } from "../transport/stream_status";
+import { liveStream, streamOutage } from "../testing/stream_status";
 import { IdentityList } from "./list";
 
 const mocks = vi.hoisted(() => ({ identities: vi.fn(), resources: vi.fn(), remove: vi.fn(), check: vi.fn() }));
@@ -30,9 +32,16 @@ const standingGrant = create(PolicyBindingSchema, {
   },
 });
 
-async function render(route: string): Promise<void> {
-  mocks.identities.mockReturnValue({ identities, error: null });
-  mocks.resources.mockReturnValue({ resources: { bindings: [standingGrant], sets: [] }, error: null });
+type IdentityWatch = { identities: Identity[] | null; current: boolean; status: StreamStatus };
+const CURRENT_IDENTITIES: IdentityWatch = { identities, current: true, status: liveStream("Identities") };
+
+async function render(route: string, identityWatch = CURRENT_IDENTITIES): Promise<void> {
+  mocks.identities.mockReturnValue(identityWatch);
+  mocks.resources.mockReturnValue({
+    resources: { bindings: [standingGrant], sets: [] },
+    current: true,
+    status: liveStream("Policy bindings"),
+  });
   container = await renderWithMantine(
     <MemoryRouter initialEntries={[route]}>
       <IdentityList onOpen={() => {}} />
@@ -89,4 +98,19 @@ it("keeps every row's trash enabled and withholds the confirm when the dry run r
   await act(async () => trash("referenced-identity").click());
   expect(confirmButton().disabled).toBe(true);
   expect(mocks.remove).not.toHaveBeenCalled();
+});
+
+it("waits for the identities, named for their watch", async () => {
+  await render("/identities", { identities: null, current: false, status: streamOutage("Identities", "degraded") });
+  expect(container.querySelector('[role="status"][aria-busy="true"]')?.getAttribute("aria-label")).toBe(
+    "Waiting for Identities"
+  );
+  expect(container.querySelector("table")).toBeNull();
+});
+
+it("keeps the rows through an outage, marked Last seen, and holds every delete until they are current", async () => {
+  await render("/identities", { identities, current: false, status: streamOutage("Identities", "degraded") });
+  expect(listed()).toEqual(["referenced-identity", "unreferenced-identity"]);
+  expect(container.querySelector(".agentplane-last-seen")?.getAttribute("data-stale")).toBe("true");
+  expect(trash("unreferenced-identity").disabled).toBe(true);
 });

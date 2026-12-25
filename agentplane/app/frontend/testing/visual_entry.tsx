@@ -76,7 +76,6 @@ import { OperatorActionService } from "../../../action_service/api/contracts/ope
 import {
   PolicyService,
   PolicyBindingSchema,
-  WatchIdentitiesResponseSchema,
   WatchPolicyBindingsResponseSchema,
   WatchPolicySetsResponseSchema,
 } from "../../../policy/v1/policy_service_pb";
@@ -322,6 +321,7 @@ type Flag =
   | "mcpHealthChanged"
   | "identityWatchUnavailable"
   | "identityBindingsUnavailable"
+  | "identityStreamDropped"
   | "healthChecksWaiting";
 const retainedVolumes = [
   {
@@ -999,12 +999,15 @@ registerRoutes(
     if (flags.has("identityWatchUnavailable")) {
       return fail(Code.Unavailable, "the Policy Service identity watch is unavailable");
     }
-    return rpcWatch(
+    return liveRpcWatch(
+      PolicyService.method.watchIdentities,
       [
-        ...identities.map((value) => create(WatchIdentitiesResponseSchema, { frame: { case: "upsert", value } })),
-        create(WatchIdentitiesResponseSchema, { frame: { case: "caughtUp", value: {} } }),
+        ...identities.map((value) => ({ frame: { case: "upsert" as const, value } })),
+        { frame: { case: "caughtUp" as const, value: {} } },
       ],
-      signal
+      () => [],
+      signal,
+      flags.has("identityStreamDropped")
     );
   }),
   rpcRoute(PolicyService.method.deleteIdentity, (input) => deleteIdentity(input.uid, input.validateOnly)),

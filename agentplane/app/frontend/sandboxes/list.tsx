@@ -93,7 +93,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   // failed reads.
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<NewSandboxForm>(EMPTY_FORM);
-  const { identities, error: identityError } = useIdentities();
+  const { identities, current: identitiesCurrent } = useIdentities();
   const [identityOverride, setIdentityOverride] = useState<{ name: string; uid?: string } | null>(null);
   const [defaults, setDefaults] = useState<DefaultFields>({
     wake_on_send: false,
@@ -349,7 +349,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
             placeholder={suggestedIdentity}
             onChange={pickIdentity}
             onOptionSubmit={pickIdentity}
-            error={identityError ?? (identityChanged ? "Choose the current Identity again." : undefined)}
+            error={identityChanged ? "Choose the current Identity again." : undefined}
             description={
               identities === null
                 ? "Checking identities…"
@@ -379,8 +379,8 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
             !launching.pending &&
             (nameError !== null ||
               !form.template ||
-              identities === null ||
-              identityError !== null ||
+              // A new sandbox names an Identity, so the list it was checked against must be current.
+              !identitiesCurrent ||
               identityChanged ||
               choices.selectionError !== null ||
               (!form.name && live.snapshot === null))

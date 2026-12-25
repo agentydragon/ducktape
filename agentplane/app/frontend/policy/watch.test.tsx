@@ -25,19 +25,16 @@ function Selected({ selector, fence }: { selector: BindingSelector; fence: strin
   const result = usePolicyResources(selector, fence);
   return (
     <output>
-      {result.error ??
-        (result.resources
-          ? `${result.resources.bindings.map((binding) => binding.identity?.uid).join(",")}/${result.resources.sets.length}`
-          : "loading")}
+      {result.resources
+        ? `${result.resources.bindings.map((binding) => binding.identity?.uid).join(",")}/${result.resources.sets.length}`
+        : "loading"}
     </output>
   );
 }
 function Identities() {
   const result = useIdentities();
   return (
-    <output>
-      {result.error ?? (result.identities ? result.identities.map((item) => item.identity?.uid).join(",") : "loading")}
-    </output>
+    <output>{result.identities ? result.identities.map((item) => item.identity?.uid).join(",") : "loading"}</output>
   );
 }
 async function mount(node: JSX.Element) {

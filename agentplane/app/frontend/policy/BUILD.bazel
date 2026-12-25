@@ -26,6 +26,7 @@ ts_library(
         "//:node_modules/react",
         "//agentplane/app/frontend/transport:connect",
         "//agentplane/app/frontend/transport:policy_client",
+        "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/app/frontend/transport:watch_collection",
         "//agentplane/policy/v1:policy_service_pb",
     ],

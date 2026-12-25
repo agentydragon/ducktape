@@ -163,17 +163,13 @@ export function useWatchCollection<T, R = never>(
   const [checkpoint, setCheckpoint] = useState(false);
   const collection = useRef<WatchCollection<T, R> | null>(null);
   useEffect(() => {
+    // A new watch or selection never shows the previous one's items.
     setCheckpoint(false);
-    if (follow === null) {
-      setItems(null);
-      return;
-    }
+    setItems(null);
+    setConnection({ phase: "connecting", since: Date.now() });
+    if (follow === null) return;
     const watched = new WatchCollection(config);
     collection.current = watched;
-    if (clearOnReconnect) {
-      setItems(null);
-      setConnection({ phase: "connecting", since: Date.now() });
-    }
     const stop = follow({
       onOpen: () => {
         watched.beginSnapshot();

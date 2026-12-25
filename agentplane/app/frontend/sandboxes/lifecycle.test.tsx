@@ -27,8 +27,8 @@ vi.mock("./live", () => ({
     live.stream.standing === "current" && live.health.healthy,
 }));
 vi.mock("../policy/watch", () => ({
-  useIdentities: () => ({ identities: mocks.identities, error: null }),
-  usePolicyResources: () => ({ resources: mocks.policy, error: null }),
+  useIdentities: () => ({ identities: mocks.identities, current: true }),
+  usePolicyResources: () => ({ resources: mocks.policy, current: true }),
 }));
 vi.mock("../identities/client", () => ({
   deleteIdentity: mocks.deleteIdentity,

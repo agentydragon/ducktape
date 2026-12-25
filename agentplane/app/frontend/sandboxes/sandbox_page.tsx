@@ -6,6 +6,8 @@ import { NotificationStatus } from "../notifications/notification_status";
 import { ActionIcon, Alert, Anchor, Button, Group, Menu, Stack, Switch, Tabs, Text, Title } from "@mantine/core";
 import { IconDotsVertical, IconPlus, IconTrash } from "../ui/icons";
 import { GrafanaIcon, HeadlampIcon, LangfuseIcon } from "../ui/brand_icons";
+import { LastSeen } from "../ui/last_seen";
+import { Placeholder } from "../ui/placeholder";
 import { type JSX, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
@@ -552,30 +554,36 @@ export function SandboxPage({
                 </Anchor>
               </Text>
             )}
-            {target && policySelector && policy.resources && (
-              <BindingsTable bindings={policy.resources.bindings} policySets={policy.resources.sets} onRevoke={null} />
+            {target && policy.resources && policy.status && (
+              <LastSeen status={policy.status}>
+                <BindingsTable
+                  bindings={policy.resources.bindings}
+                  policySets={policy.resources.sets}
+                  onRevoke={null}
+                />
+              </LastSeen>
             )}
-            {target && identityName && !identity && identities.error && (
-              <Alert color="red" role="alert">
-                Identity details unavailable: {identities.error}. Policy bindings are not shown.
-              </Alert>
+            {target && identityName && !identity && identities.identities === null && (
+              <Placeholder
+                waitingFor={identities.status.name}
+                since={identities.status.connection.since}
+                shape="rows"
+                count={2}
+              />
             )}
-            {target && identityName && !identity && !identities.error && identities.identities === null && (
-              <Text role="status">Waiting for Identity details…</Text>
-            )}
-            {target && identityName && !identity && !identities.error && identities.identities !== null && (
+            {target && identityName && !identity && identities.identities !== null && (
               <Text role="status">Identity {identityName} is unavailable; policy bindings are not shown.</Text>
             )}
             {target && sandbox && !identityName && (
               <Text role="status">This Sandbox has no Identity for policy bindings.</Text>
             )}
-            {policy.error && (
-              <Alert color="red" role="alert">
-                Policy resources unavailable: {policy.error}
-              </Alert>
-            )}
-            {target && policySelector && !policy.resources && !policy.error && (
-              <Text role="status">Waiting for policy resources…</Text>
+            {target && !policy.resources && policy.status && (
+              <Placeholder
+                waitingFor={policy.status.name}
+                since={policy.status.connection.since}
+                shape="rows"
+                count={2}
+              />
             )}
             {tab === "identity" && target && verifiedUid && (
               <ActionPolicyWatch subject={{ name: identityName, uid: verifiedUid }} fence={target.uid} />

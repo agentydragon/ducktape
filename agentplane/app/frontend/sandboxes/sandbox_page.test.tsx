@@ -78,7 +78,6 @@ const policyWatch = vi.hoisted(() => ({
   selector: undefined as unknown,
   fence: undefined as string | undefined,
   identities: [] as unknown[] | null,
-  identityError: null as string | null,
   bindings: [] as PolicyBinding[],
   sets: [] as PolicySet[],
 }));
@@ -116,9 +115,20 @@ vi.mock("../policy/watch", () => ({
   usePolicyResources: (selector: unknown, fence?: string) => {
     policyWatch.selector = selector;
     policyWatch.fence = fence;
-    return { resources: { bindings: policyWatch.bindings, sets: policyWatch.sets }, error: null };
+    return {
+      resources: { bindings: policyWatch.bindings, sets: policyWatch.sets },
+      current: true,
+      status:
+        selector === undefined
+          ? null
+          : { name: "Policy bindings", connection: { phase: "live", since: 0 }, stalled: null, standing: "current" },
+    };
   },
-  useIdentities: () => ({ identities: policyWatch.identities, error: policyWatch.identityError }),
+  useIdentities: () => ({
+    identities: policyWatch.identities,
+    current: true,
+    status: { name: "Identities", connection: { phase: "live", since: 0 }, stalled: null, standing: "current" },
+  }),
 }));
 
 vi.mock("../sessions/live", () => ({
@@ -248,7 +258,6 @@ afterEach(async () => {
   policyWatch.selector = undefined;
   policyWatch.fence = undefined;
   policyWatch.identities = [policyIdentity];
-  policyWatch.identityError = null;
   policyWatch.bindings = [];
   policyWatch.sets = [];
 });
