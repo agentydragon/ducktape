@@ -94,8 +94,8 @@ class Config(BaseModel):
         url = "http://cli-proxy-api:8317/v0/management"
 
         [remote_api]
-        url = "https://aiquota.allegedly.works"
-        bearer_token = "<materialized by Home Manager>"
+        url = "https://dashboard.allegedly.works"
+        bearer_token = "<quota read credential for standalone use>"
 
         [claude]
         credentials_path = "/some/path/.credentials.json"

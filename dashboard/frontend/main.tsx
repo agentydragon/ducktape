@@ -1,4 +1,4 @@
-import { Anchor, Button, Container, Group, MantineProvider, Paper, Stack, Title } from "@mantine/core";
+import { Anchor, Button, Card, Container, Group, MantineProvider, Paper, Stack, Title } from "@mantine/core";
 import { createRoot } from "react-dom/client";
 
 import { App as QuotaPage } from "../../aiquota/frontend/app";
@@ -54,10 +54,12 @@ function Dashboard() {
           <Stack gap="xl">
             <Title order={1}>Overview</Title>
             <SpendSummary />
-            <section aria-label="Quota overview">
-              <QuotaPage embedded />
-              <Anchor href="/quotas">Open quotas</Anchor>
-            </section>
+            <Card component="section" withBorder radius="md" aria-label="Quota overview">
+              <Stack gap="sm">
+                <QuotaPage embedded />
+                <Anchor href="/quotas">Open quotas</Anchor>
+              </Stack>
+            </Card>
           </Stack>
         </Container>
       )}

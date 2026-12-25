@@ -23,6 +23,11 @@ export function SpendSummary() {
           </Badge>
         </Group>
         {error && <Text role="status">{error}</Text>}
+        {allowance?.status === "active" && allowance.note && (
+          <Text c="yellow" fw={600} size="sm">
+            Allowance needs review. These figures are provisional.
+          </Text>
+        )}
         {allowance?.status === "active" ? (
           <Group gap="xl">
             <div>
