@@ -1,0 +1,17 @@
+.agentplane-last-seen-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: var(--mantine-spacing-xs);
+}
+
+.agentplane-last-seen[data-stale="true"] > .agentplane-last-seen-content {
+  opacity: 0.6;
+}
+
+/* Kept content is not moving, so nothing in it should look like it is. */
+.agentplane-last-seen[data-stale="true"] > .agentplane-last-seen-content *,
+.agentplane-last-seen[data-stale="true"] > .agentplane-last-seen-content *::before,
+.agentplane-last-seen[data-stale="true"] > .agentplane-last-seen-content *::after {
+  animation-play-state: paused;
+}

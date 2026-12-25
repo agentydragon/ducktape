@@ -6,8 +6,9 @@
  * stream counts as degraded only once it has been off for `DEGRADED_AFTER_MS` without a break, and
  * the topbar shows a spinner for it; at `STALE_AFTER_MS` the spinner turns amber. A stream that is
  * connected but whose server-side source reports its watch unhealthy is stale at once, with the reason in
- * `stalled`. The spinner is the only place any of this shows; the details are in its tooltip. It is out of
- * the topbar's flow, so showing or hiding it never moves anything.
+ * `stalled`. The spinner shows every such stream, with the details in its tooltip; content kept from one is
+ * marked `LastSeen` (`ui/last_seen.tsx`) where it is shown. The spinner is out of the topbar's flow, so showing or
+ * hiding it never moves anything.
  */
 import { Box, Loader, Tooltip } from "@mantine/core";
 import { type JSX, useEffect, useState, useSyncExternalStore } from "react";
@@ -39,8 +40,8 @@ function standingAt(connection: StreamConnection, stalled: string | null, now: n
 }
 
 export class StreamRegistry extends Listeners {
-  /** The clock the thresholds are measured on. The visual harness sets it ahead of the frozen `Date`
-   * its captures run under, since a scene cannot wait out real seconds. */
+  /** The clock the thresholds are measured on, here and in `Placeholder` and `LastSeen`. The visual harness
+   * sets it ahead of the frozen `Date` its captures run under, since a scene cannot wait out real seconds. */
   now: () => number = () => Date.now();
   readonly #streams = new Map<symbol, { name: string; connection: StreamConnection; stalled: string | null }>();
   #statuses: ReadonlyMap<symbol, StreamStatus> = new Map();
@@ -134,8 +135,10 @@ export function useOptionalStreamStatus(name: string, connection: StreamConnecti
   return connection === null ? null : statusOf(reported, name, connection, null);
 }
 
-function describe({ name, connection, stalled }: StreamStatus): string {
-  const parts = [`${name}: ${connection.phase} since ${timeAgo(connection.since)} (${isoTime(connection.since)})`];
+/** One line saying how a stream stands: its phase and since when, and why it is not current. */
+export function streamDetail({ name, connection, stalled }: StreamStatus): string {
+  const since = connection.since;
+  const parts = [`${name}: ${connection.phase} since ${timeAgo(since, streamRegistry.now())} (${isoTime(since)})`];
   if (connection.phase === "reconnecting") {
     parts.push(`attempt ${connection.attempt}`);
     if (connection.lastError !== null) parts.push(connection.lastError);
@@ -151,7 +154,7 @@ export function ConnectionIndicator(): JSX.Element | null {
   const affected = [...statuses.values()].filter((status) => status.standing !== "current");
   if (affected.length === 0) return null;
   const standing = affected.some((status) => status.standing === "stale") ? "stale" : "degraded";
-  const lines = affected.map(describe);
+  const lines = affected.map(streamDetail);
   return (
     <Tooltip
       label={lines.map((line) => (

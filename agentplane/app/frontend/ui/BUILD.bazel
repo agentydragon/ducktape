@@ -1,4 +1,5 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//agentplane/app/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//devinfra/js:data_uri.bzl", "data_uri_module")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
@@ -249,6 +250,66 @@ ts_library(
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
+    ],
+)
+
+ts_library(
+    name = "last_seen",
+    srcs = ["last_seen.tsx"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":format_time",
+        ":icons",
+        ":last_seen_css",
+        ":time_ago",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/app/frontend/transport:stream_status",
+    ],
+)
+
+js_library(
+    name = "last_seen_css",
+    srcs = ["last_seen.css"],
+)
+
+agentplane_vitest_test(
+    name = "last_seen_test",
+    srcs = ["last_seen.test.tsx"],
+    deps = [
+        ":last_seen",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//agentplane/app/frontend/transport:stream_status",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+ts_library(
+    name = "placeholder",
+    srcs = ["placeholder.tsx"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":format_time",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/app/frontend/transport:stream_status",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "placeholder_test",
+    srcs = ["placeholder.test.tsx"],
+    deps = [
+        ":placeholder",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//agentplane/app/frontend/transport:stream_status",
+        "//util/frontend:react_test_utils",
     ],
 )
 
