@@ -12,7 +12,7 @@ MODELS_ROOT = "/games/llm-models"
 HOSTNAME_LABEL = "kubernetes.io/hostname"
 
 
-def local_claim(scope: Construct, path: str, claim: str, capacity: str, namespace: str = NAMESPACE) -> None:
+def local_claim(scope: Construct, path: str, claim: str, capacity: str) -> None:
     size = k8s.Quantity.from_string(capacity)
     volume = f"{NODE}-{claim}"
     k8s.KubePersistentVolume(
@@ -22,7 +22,7 @@ def local_claim(scope: Construct, path: str, claim: str, capacity: str, namespac
         spec=k8s.PersistentVolumeSpec(
             access_modes=["ReadWriteOnce"],
             capacity={"storage": size},
-            claim_ref=k8s.ObjectReference(name=claim, namespace=namespace),
+            claim_ref=k8s.ObjectReference(name=claim, namespace=NAMESPACE),
             local=k8s.LocalVolumeSource(path=path),
             node_affinity=k8s.VolumeNodeAffinity(
                 required=k8s.NodeSelector(
@@ -42,7 +42,7 @@ def local_claim(scope: Construct, path: str, claim: str, capacity: str, namespac
     k8s.KubePersistentVolumeClaim(
         scope,
         f"{claim}-pvc",
-        metadata=k8s.ObjectMeta(name=claim, namespace=namespace),
+        metadata=k8s.ObjectMeta(name=claim, namespace=NAMESPACE),
         spec=k8s.PersistentVolumeClaimSpec(
             access_modes=["ReadWriteOnce"],
             storage_class_name="",

@@ -34,7 +34,7 @@ Default to [level 7](STYLE.md#level-7-for-human-facing-material) when discussing
 ### Wyrm2 inference experiments
 
 - When the user approves an experiment window with normal Ducktape inference serving paused, that approval includes moving **unused model weights** between SSD and HDD to make room. No separate confirmation is needed for those moves. This standing permission does not itself authorize a serving pause.
-- If inference reads weights or other model data from disk during generation or prefill, stage that data on SSD before testing. Check the backing storage against the [VM disk map](cluster/terraform/main/proxmox-vms.tf). The guest rotational flag is unreliable. Root and `/games` use NVMe. Park inactive checkpoints under `/mnt/tankshare/llm-models/` on HDD after confirming the `tankshare` mount. See [TabbyAPI restoration](cluster/cdk8s/ollama/README.md#tabbyapi-checkpoint-staging). `/tmp` and `/var/cache/agentydragon` also use HDD.
+- If inference reads weights or other model data from disk during generation or prefill, stage that data on SSD before testing. Check the backing storage against the [VM disk map](cluster/terraform/main/proxmox-vms.tf). The guest rotational flag is unreliable. Root and `/games` use NVMe. Park inactive checkpoints under `/mnt/tankshare/llm-models/` on HDD after confirming the `tankshare` mount. See [Basalt checkpoint storage](cluster/cdk8s/ollama/README.md#checkpoint-storage). `/tmp` and `/var/cache/agentydragon` also use HDD.
 - Check for active consumers, verify the destination copy before removing the source, and restore any paths needed by normal serving before bringing it back. Report what moved and suggest ways to free SSD space if useful.
 
 ## SOPS

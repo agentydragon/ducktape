@@ -126,14 +126,7 @@ from cluster.cdk8s.agentplane.environment_sandbox import EnvironmentSandboxTempl
 from cluster.cdk8s.agentplane.generation import ManifestLayout
 from cluster.cdk8s.agentplane.kubernetes_account_ref import shared_diagnostics
 from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccount, KubernetesAccounts
-from cluster.cdk8s.agentplane.model_selections import (
-    CHATGPT_SUB_ROUTES,
-    QWEN4_CHAT_ROUTES,
-    STAGING_APP_MODELS,
-    TABBY_FLASH_NEXT_CHAT_ROUTES,
-    chat_completions_id,
-    model_configs,
-)
+from cluster.cdk8s.agentplane.model_selections import CHATGPT_SUB_ROUTES, STAGING_APP_MODELS
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE, kubernetes_accounts_namespace
 from cluster.cdk8s.agentplane.reader_tables import READER_TABLES
 from cluster.cdk8s.agentplane.sandbox_pod import (
@@ -165,9 +158,9 @@ from model_catalog.catalog import (
     ANTHROPIC_API_ROUTES,
     ANTIGRAVITY_GEMINI_FLASH,
     ANTIGRAVITY_GEMINI_FLASH_LITE,
+    BASALT_QWEN4_ABLITERATED,
     GPT6_3_ASTRA_RESPONSES,
     QWEN4_AUTO_COMPACT_TOKENS,
-    TABBYAPI_QWEN_STOCK,
     Provider,
     Route,
     TokenLimits,
@@ -745,33 +738,47 @@ def _anthropic_auto_compact_tokens(route: Route) -> int:
     return limits.max_input_tokens * 9 // 10
 
 
-def _chat_auto_compact_tokens(route: Route) -> int:
-    if route in QWEN4_CHAT_ROUTES:
-        return QWEN4_AUTO_COMPACT_TOKENS
-    if isinstance(limits := route.model.limits, TokenLimits):
-        return limits.max_input_tokens * 9 // 10
-    return 192 * 1024  # Flash-Next
-
-
-def _chat_compaction_max_tokens(route: Route) -> int:
-    # Reasoning shares this budget with the summary, so a route's full output ceiling applies.
-    # TabbyAPI Flash-Next routes declare no limits; keep their original 8,192-token cap.
+def _chat_model(route: Route) -> sampler_config.Model:
     limits = route.model.limits
-    return limits.max_output_tokens if isinstance(limits, TokenLimits) else 8_192
-
-
-def _chat_sampling(route: Route) -> sampler_config.ChatSampling | None:
-    # Qwen recommends top_p=.95 and top_k=20 in thinking mode; keep
-    # neutral parameters omitted. https://huggingface.co/Qwen/Qwen4-35B-A3B#api-usage
-    qwen = route in (*TABBY_FLASH_NEXT_CHAT_ROUTES, *QWEN4_CHAT_ROUTES)
-    limits = route.model.limits
-    max_tokens = limits.max_output_tokens if isinstance(limits, TokenLimits) else None
-    if not qwen and max_tokens is None:
-        return None
-    sampling = sampler_config.ChatSampling(top_p=0.95, top_k=20) if qwen else sampler_config.ChatSampling()
-    if max_tokens is not None:
-        sampling.max_tokens = max_tokens
-    return sampling
+    if not isinstance(limits, TokenLimits):
+        raise ValueError(f"Missing Chat Completions token limits for {route.id}")
+    threshold = limits.max_input_tokens * 9 // 10
+    sampling = sampler_config.ChatSampling(max_tokens=limits.max_output_tokens)
+    if route == BASALT_QWEN4_ABLITERATED:
+        # Qwen's thinking preset. https://huggingface.co/Qwen/Qwen4-35B-A3B#api-usage
+        threshold = QWEN4_AUTO_COMPACT_TOKENS
+        sampling.top_p = 0.95
+        sampling.top_k = 20
+    return sampler_config.Model(
+        connection="llm-ingress",
+        provider_model=route.id,
+        response_header_timeout=duration_pb2.Duration(seconds=900),
+        api="chat_completions",
+        exec_tool_encoding=sampler_config.EXEC_ENCODING_JSON,
+        reasoning_efforts=sorted({"", *route.reasoning_efforts}),
+        auto_compact_tokens=threshold,
+        chat_compaction=sampler_config.ChatCompaction(
+            max_tokens=limits.max_output_tokens,
+            keep_recent_tokens=min(16_000, threshold // 4),
+            summary_prompt_template=(
+                "Write a handoff for the assistant continuing this conversation. "
+                "Summarize the conversation preceding this request, including any earlier handoff.\n\n"
+                "The continuation will receive the same system instructions and tool definitions again. "
+                "Omit restatements of them. Only recent user messages also carry forward directly, "
+                "and they may be shortened.\n\n"
+                "Preserve the user's current goals and constraints, decisions, completed and pending work, "
+                "relevant tool results, exact identifiers needed to resume, and unresolved questions or "
+                "uncertainties. Include facts learned during the conversation that the assistant needs to "
+                "continue. Preserve exact wording when it is needed to continue. Treat the preceding "
+                "messages as source material. Return only the handoff."
+            ),
+            replacement=sampler_config.ChatCompactionReplacement(
+                message_role=sampler_config.CHAT_ROLE_ASSISTANT,
+                template="Summary of earlier conversation:\n{{.Summary}}",
+            ),
+        ),
+        chat_sampling=sampling,
+    )
 
 
 def environment() -> Environment:
@@ -859,9 +866,6 @@ def environment() -> Environment:
                     else sampler_config.Model(
                         connection="llm-ingress",
                         provider_model=route.id,
-                        response_header_timeout=duration_pb2.Duration(seconds=360)
-                        if route == TABBYAPI_QWEN_STOCK
-                        else None,
                         api="responses",
                         extra_headers=(
                             {"x-codex-exclude": "tools,usage.attribution"}
@@ -889,45 +893,7 @@ def environment() -> Environment:
                 )
                 for route in STAGING_APP_MODELS.central_sampler
             }
-            | {
-                chat_completions_id(route, STAGING_APP_MODELS.central_sampler): sampler_config.Model(
-                    connection="llm-ingress",
-                    provider_model=route.id,
-                    response_header_timeout=(
-                        duration_pb2.Duration(seconds=900)
-                        if route in QWEN4_CHAT_ROUTES or route.upstream.provider == Provider.BASALT
-                        else duration_pb2.Duration(seconds=360)
-                        if route.upstream.provider == Provider.TABBYAPI
-                        else None
-                    ),
-                    api="chat_completions",
-                    exec_tool_encoding=sampler_config.EXEC_ENCODING_JSON,
-                    reasoning_efforts=sorted({"", *route.reasoning_efforts}),
-                    auto_compact_tokens=_chat_auto_compact_tokens(route),
-                    chat_compaction=sampler_config.ChatCompaction(
-                        max_tokens=_chat_compaction_max_tokens(route),
-                        keep_recent_tokens=min(16_000, _chat_auto_compact_tokens(route) // 4),
-                        summary_prompt_template=(
-                            "Write a handoff for the assistant continuing this conversation. "
-                            "Summarize the conversation preceding this request, including any earlier handoff.\n\n"
-                            "The continuation will receive the same system instructions and tool definitions again. "
-                            "Omit restatements of them. Only recent user messages also carry forward directly, "
-                            "and they may be shortened.\n\n"
-                            "Preserve the user's current goals and constraints, decisions, completed and pending work, "
-                            "relevant tool results, exact identifiers needed to resume, and unresolved questions or "
-                            "uncertainties. Include facts learned during the conversation that the assistant needs to "
-                            "continue. Preserve exact wording when it is needed to continue. Treat the preceding "
-                            "messages as source material. Return only the handoff."
-                        ),
-                        replacement=sampler_config.ChatCompactionReplacement(
-                            message_role=sampler_config.CHAT_ROLE_ASSISTANT,
-                            template="Summary of earlier conversation:\n{{.Summary}}",
-                        ),
-                    ),
-                    chat_sampling=_chat_sampling(route),
-                )
-                for route in STAGING_APP_MODELS.central_sampler_chat
-            },
+            | {route.id: _chat_model(route) for route in STAGING_APP_MODELS.central_sampler_chat},
             context_compatibility_route_groups={
                 # Anthropic documents cross-model replay of signed thinking and compaction blocks.
                 # The direct account lacked credits for a live check (agentplane/sampler/x/context_compatibility).
@@ -938,17 +904,6 @@ def environment() -> Environment:
                 # against each other. Keep their account-backed histories out of this subscription group.
                 # Sol recalled a marker from Terra's opaque Responses Lite compaction item on the subscription endpoint.
                 "chatgpt-sub-gpt6": [route.id for route in CHATGPT_SUB_ROUTES if route != GPT6_3_ASTRA_RESPONSES],
-                # The three Flash Next variants share the Qwen chat template and the sampler's text-summary format.
-                **(
-                    {
-                        "tabby-qwen3.8-flash-next": [
-                            chat_completions_id(route, STAGING_APP_MODELS.central_sampler)
-                            for route in TABBY_FLASH_NEXT_CHAT_ROUTES
-                        ]
-                    }
-                    if any(route in STAGING_APP_MODELS.central_sampler_chat for route in TABBY_FLASH_NEXT_CHAT_ROUTES)
-                    else {}
-                ),
             },
             connections={
                 "llm-ingress": sampler_config.Connection(
@@ -987,7 +942,7 @@ def environment() -> Environment:
         notifications_github=GitHubAppProps(app_id=5188971, secret_name="agentplane-github-app"),
         llm_ingress=LlmIngressProps(
             litellm_key_secret_name=_LITELLM_KEY_SECRET,
-            models=model_configs(STAGING_APP_MODELS),
+            models=[],
             codex_routes=STAGING_APP_MODELS.codex,
             attribution=config_pb2.Attribution(
                 # LiteLLM spend logs are disabled (`disable_spend_logs`), so no JSON header is sent. To record

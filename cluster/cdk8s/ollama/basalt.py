@@ -16,11 +16,11 @@ from prometheus_operator_podmonitor_crds.com.coreos.monitoring import (
 from cluster.cdk8s.container_resources import quantities
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.ollama import gpu
-from cluster.cdk8s.ollama.backend import BASALT_PORT, NAMESPACE, Backend
+from cluster.cdk8s.ollama.backend import BASALT_NAME, BASALT_PORT, NAMESPACE
 from cluster.cdk8s.service_ref import Port, ServiceRef
 from model_catalog.catalog import BASALT_CONTEXT_TOKENS, BASALT_MUSE, BASALT_NANO, BASALT_QWEN4_ABLITERATED
 
-SERVICE = ServiceRef.for_app(namespace=NAMESPACE, name=Backend.BASALT.value, port=Port(name="http", number=BASALT_PORT))
+SERVICE = ServiceRef.for_app(namespace=NAMESPACE, name=BASALT_NAME, port=Port(name="http", number=BASALT_PORT))
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/basalt:unset"
 _QWEN = "basalt-qwen4-nvfp4"
 _MUSE = "basalt-muse"
@@ -73,7 +73,7 @@ def _router_config() -> str:
     )
 
 
-def add_basalt(scope: Construct, *, enabled: bool) -> None:
+def add_basalt(scope: Construct) -> None:
     gpu.local_claim(scope, f"{gpu.MODELS_ROOT}/{_QWEN}", _QWEN, "33Gi")
     gpu.local_claim(scope, f"/var/lib/llm-models-ssd/{_MUSE}", _MUSE, "18Gi")
     gpu.local_claim(scope, f"{gpu.MODELS_ROOT}/{_NANO}", _NANO, "56Gi")
@@ -150,7 +150,7 @@ def add_basalt(scope: Construct, *, enabled: bool) -> None:
         "basalt-deployment",
         metadata=k8s.ObjectMeta(name=SERVICE.name, namespace=NAMESPACE, labels=labels),
         spec=k8s.DeploymentSpec(
-            replicas=int(enabled),
+            replicas=1,
             strategy=k8s.DeploymentStrategy(type="Recreate"),
             selector=k8s.LabelSelector(match_labels=labels),
             template=k8s.PodTemplateSpec(

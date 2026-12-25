@@ -37,20 +37,14 @@ from cluster.cdk8s.agentplane import (
     workload_tls,
 )
 from cluster.cdk8s.agentplane.codex_models import codex_auto_compact_tokens
-from cluster.cdk8s.agentplane.model_selections import (
-    QWEN4_CHAT_ROUTES,
-    STAGING_APP_MODELS,
-    TABBY_FLASH_NEXT_CHAT_ROUTES,
-    chat_completions_id,
-)
-from cluster.cdk8s.ollama.backend import WYRM2_BACKEND, Backend
+from cluster.cdk8s.agentplane.model_selections import STAGING_APP_MODELS
 from cluster.cdk8s.testing.manifests import find_resource
 from model_catalog.catalog import (
+    BASALT_CONTEXT_TOKENS,
     BASALT_MUSE,
+    BASALT_QWEN4_ABLITERATED,
     OPENAI_API_ROUTES,
-    QWEN4_35B_A3B,
     QWEN4_OUTPUT_TOKENS,
-    TABBYAPI_QWEN_STOCK,
     Provider,
     TokenLimits,
 )
@@ -146,19 +140,11 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     chat_models = [model for model in config["models"].values() if model["api"] == "chat_completions"]
     assert chat_models
     assert all("chat_compaction" in model for model in chat_models)
-    qwen_chat_ids = {
-        chat_completions_id(route, STAGING_APP_MODELS.central_sampler)
-        for route in STAGING_APP_MODELS.central_sampler_chat
-        if route in (*TABBY_FLASH_NEXT_CHAT_ROUTES, *QWEN4_CHAT_ROUTES)
-    }
     assert {model_id for model_id, model in config["models"].items() if "chat_sampling" in model} == {
-        chat_completions_id(route, STAGING_APP_MODELS.central_sampler)
-        for route in STAGING_APP_MODELS.central_sampler_chat
+        route.id for route in STAGING_APP_MODELS.central_sampler_chat
     }
-    assert all(
-        config["models"][model_id]["chat_sampling"].items() >= {"top_p": 0.95, "top_k": 20}.items()
-        for model_id in qwen_chat_ids
-    )
+    qwen = config["models"][BASALT_QWEN4_ABLITERATED.id]
+    assert qwen["chat_sampling"].items() >= {"top_p": 0.95, "top_k": 20}.items()
     expected_context_groups = {
         "anthropic-api-claude5": [
             "anthropic-api/ant-messages/claude-opus-5-5",
@@ -176,10 +162,6 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
             "chatgpt-sub/oai-responses/gpt-6.1-terra",
         ],
     }
-    if WYRM2_BACKEND is Backend.TABBYAPI:
-        expected_context_groups["tabby-qwen3.8-flash-next"] = [
-            chat_completions_id(route, STAGING_APP_MODELS.central_sampler) for route in TABBY_FLASH_NEXT_CHAT_ROUTES
-        ]
     assert config["context_compatibility_route_groups"] == {
         group: {"routes": routes} for group, routes in expected_context_groups.items()
     }
@@ -339,7 +321,7 @@ def test_qwen4_chat_picker_and_context() -> None:
     assert staging.ENV.app is not None
     assert staging.ENV.central_sampler is not None
     catalog = staging.ENV.app.config.models
-    [route] = [route for route in QWEN4_CHAT_ROUTES if route in STAGING_APP_MODELS.central_sampler_chat]
+    route = BASALT_QWEN4_ABLITERATED
     name = route.id
     assert {harness for harness, choices in catalog.harnesses.items() if name in choices} == {"HARNESS_CENTRAL_SAMPLER"}
     [option] = [entry for entry in catalog.models if entry.model == name]
@@ -349,14 +331,15 @@ def test_qwen4_chat_picker_and_context() -> None:
     assert model.response_header_timeout.seconds == 900
     assert model.auto_compact_tokens == 1_048_576 - 65_536
     assert model.chat_sampling == config_pb2.ChatSampling(top_p=0.95, top_k=20, max_tokens=QWEN4_OUTPUT_TOKENS)
-    assert route.model.limits == QWEN4_35B_A3B.model.limits
+    assert route.model.limits == TokenLimits(
+        max_input_tokens=BASALT_CONTEXT_TOKENS - QWEN4_OUTPUT_TOKENS, max_output_tokens=QWEN4_OUTPUT_TOKENS
+    )
     assert (route.timeout, route.stream_timeout) == (900, 900)
     assert model.HasField("chat_compaction")
     assert (model.chat_compaction.max_tokens, model.chat_compaction.keep_recent_tokens) == (QWEN4_OUTPUT_TOKENS, 16_000)
     assert "medium" not in model.reasoning_efforts
     haku = next(preset for preset in staging.ENV.app.config.thread_presets.values() if preset.title == "Haku")
-    expected = (BASALT_MUSE.id, "high") if WYRM2_BACKEND is Backend.BASALT else (TABBYAPI_QWEN_STOCK.id, "medium")
-    assert (haku.model, haku.reasoning_effort) == expected
+    assert (haku.model, haku.reasoning_effort) == (BASALT_MUSE.id, "high")
 
 
 def test_staging_sampler_routes_use_the_provider_protocol() -> None:
@@ -367,9 +350,9 @@ def test_staging_sampler_routes_use_the_provider_protocol() -> None:
     ]
     compact_thresholds = codex_auto_compact_tokens(compact_routes)
     for route in STAGING_APP_MODELS.central_sampler_chat:
-        model = models[chat_completions_id(route, STAGING_APP_MODELS.central_sampler)]
+        model = models[route.id]
         assert (model.api, model.provider_model, model.connection) == ("chat_completions", route.id, "llm-ingress")
-        if route in (*TABBY_FLASH_NEXT_CHAT_ROUTES, *QWEN4_CHAT_ROUTES):
+        if route == BASALT_QWEN4_ABLITERATED:
             assert (model.chat_sampling.top_p, model.chat_sampling.top_k) == (0.95, 20)
         else:
             assert route.upstream.provider == Provider.BASALT

@@ -62,9 +62,6 @@ wrote no Langfuse trace:
 - The bridge returns before the native Responses logging update.
 - The inner chat call consumes the OTel emit-once guard.
 
-The TabbyAPI routes use the bridge (`config.py` sets `use_chat_completions_api` for them).
-Retest with a unique marker in the request before relying on their Responses traces.
-
 ## Content capture and its storage cost
 
 `span_only` exists so the `/v1/responses` root observation has input and output

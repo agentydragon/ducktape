@@ -61,7 +61,6 @@ class Provider(StrEnum):
     GOOGLE = "google"
     MISTRAL = "mistral"
     OLLAMA = "ollama"
-    TABBYAPI = "tabbyapi"
     RUGGED_LOCAL = "rugged-local"
     GROQ = "groq"
 
@@ -539,55 +538,14 @@ def _ollama_routes(variant: ollama.ChatVariant, *, openai_reasoning_efforts: tup
     )
 
 
-# TabbyAPI accepts these efforts; its template maps high to Qwen's xhigh.
-_QWEN_EFFORTS = ("low", "medium", "high")
-
-TABBYAPI_CHAT = Upstream(Provider.TABBYAPI, "openai", "chat", supports_function_calling=True)
 BASALT_CHAT = Upstream(Provider.BASALT, "openai", "chat", supports_function_calling=True)
-TABBYAPI_QWEN_STOCK = Route(
-    Model("qwen3.8-flash-next-exl3-256k", display_name="Qwen3.8 Flash-Next EXL3 2.68 bpw (256K)", reasoning=True),
-    TABBYAPI_CHAT,
-    upstream_model="qwen38-exl3-268",
-    reasoning_efforts=_QWEN_EFFORTS,
-)
-TABBYAPI_QWEN_318 = Route(
-    Model("qwen3.8-flash-next-exl3-3.18bpw", display_name="Qwen3.8 Flash-Next EXL3 3.18 bpw (256K)", reasoning=True),
-    TABBYAPI_CHAT,
-    upstream_model="qwen38-exl3-318",
-    reasoning_efforts=_QWEN_EFFORTS,
-)
-TABBYAPI_QWEN_ABLITERATED = Route(
-    Model(
-        "qwen3.8-flash-next-abliterated", display_name="Qwen3.8 Flash-Next Abliterated (EXL3 2.50 bpw)", reasoning=True
-    ),
-    TABBYAPI_CHAT,
-    upstream_model="qwen38-exl3-250-abliterated",
-    reasoning_efforts=_QWEN_EFFORTS,
-)
 
 # Qwen's official model card declares a native 1,048,576-token context:
 # https://huggingface.co/Qwen/Qwen4-35B-A3B#model-overview
-QWEN4_CONTEXT_TOKENS = 1_048_576
 # Reserve 32,768 tokens for generation so input and output budgets sum to the model's
-# context size while still admitting the measured 1,004,870-token input.
+# context size while keeping the output reserve explicit.
 QWEN4_OUTPUT_TOKENS = 32_768
-QWEN4_INPUT_TOKENS = QWEN4_CONTEXT_TOKENS - QWEN4_OUTPUT_TOKENS
 QWEN4_AUTO_COMPACT_TOKENS = 983_040
-QWEN4_35B_A3B = Route(
-    Model(
-        "qwen4-35b-a3b-exl3-5.13bpw-1m",
-        display_name="Qwen4 35B-A3B EXL3 5.13 bpw (1M)",
-        limits=TokenLimits(max_input_tokens=QWEN4_INPUT_TOKENS, max_output_tokens=QWEN4_OUTPUT_TOKENS),
-        reasoning=True,
-    ),
-    TABBYAPI_CHAT,
-    upstream_model="qwen4-exl3-513",
-    reasoning_efforts=("low", "high", "xhigh"),
-    default_reasoning_effort="high",
-    publish_limits=True,
-    timeout=900,
-    stream_timeout=900,
-)
 # Wyrm2 client budgets, with output reserved inside the served context.
 # See cluster/docs/inference/runs/2026-12-25_wyrm2_models for the retrieval checks.
 BASALT_CONTEXT_TOKENS = 1_048_576
@@ -870,10 +828,6 @@ MISTRAL_ROUTES = tuple(Route(model, MISTRAL_CHAT, publish_limits=True) for model
 # Rugged's local routes are served through LiteLLM alongside the other providers.
 SERVED_ROUTES: tuple[Route | RouteAlias, ...] = (
     *_OLLAMA_PROXY_ROUTES,
-    TABBYAPI_QWEN_STOCK,
-    TABBYAPI_QWEN_318,
-    TABBYAPI_QWEN_ABLITERATED,
-    QWEN4_35B_A3B,
     *BASALT_ROUTES,
     *RUGGED_LOCAL_CANDIDATE_ROUTES,
     *RUGGED_LOCAL_EXPERIMENTAL_ROUTES,

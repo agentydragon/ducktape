@@ -1,20 +1,18 @@
-"""A manual Wyrm2 switch must leave no second GPU consumer or ambiguous Service."""
+"""Basalt owns both Wyrm2 GPUs and serves the configured routes."""
 
 import json
 from pathlib import PurePosixPath
 
-import pytest
 import pytest_bazel
 from cdk8s import App
 
 from cluster.cdk8s.ollama import app
-from cluster.cdk8s.ollama.backend import BASALT_API_BASE, Backend
+from cluster.cdk8s.ollama.backend import BASALT_API_BASE
 from model_catalog.catalog import BASALT_ROUTES, TokenLimits
 
 
-@pytest.mark.parametrize("backend", list(Backend))
-def test_gpu_selection(scratch_app: App, backend: Backend) -> None:
-    objects = app.chart(scratch_app, backend=backend).to_json()
+def test_basalt(scratch_app: App) -> None:
+    objects = app.chart(scratch_app).to_json()
     resources = {
         (o["kind"], o["metadata"]["name"]): o["spec"] for o in objects if o["kind"] in {"Deployment", "Service"}
     }
@@ -25,16 +23,13 @@ def test_gpu_selection(scratch_app: App, backend: Backend) -> None:
         for container in deploy["template"]["spec"]["containers"]
         if (count := container.get("resources", {}).get("limits", {}).get("nvidia.com/gpu"))
     ]
-    assert live == [(backend.value, 1, 2)]
-
-    for name in ("tabbyapi", "tabbyapi-model-switching", "basalt"):
-        selector = resources["Service", name]["selector"]
-        matches = {
-            engine.value
-            for engine in Backend
-            if selector.items() <= resources["Deployment", engine.value]["template"]["metadata"]["labels"].items()
-        }
-        assert matches == {"basalt" if name == "basalt" else "tabbyapi"}
+    assert live == [("basalt", 1, 2)]
+    selector = resources["Service", "basalt"]["selector"]
+    assert {
+        name
+        for (kind, name), spec in resources.items()
+        if kind == "Deployment" and selector.items() <= spec["template"]["metadata"]["labels"].items()
+    } == {"basalt"}
 
     [server] = resources["Deployment", "basalt"]["template"]["spec"]["containers"]
     args = server["args"]

@@ -27,8 +27,7 @@ from cluster.cdk8s.litellm import endpoint as litellm
 from cluster.cdk8s.matrix import matrix
 from cluster.cdk8s.monitoring import grafana_instance, loki_endpoints, mimir
 from cluster.cdk8s.nix_cache import attic
-from cluster.cdk8s.ollama import basalt, tabby
-from cluster.cdk8s.ollama.backend import WYRM2_BACKEND, Backend
+from cluster.cdk8s.ollama import basalt
 from cluster.cdk8s.service_ref import ServiceRef
 from model_catalog.catalog import OLLAMA_GPT_OSS_20B_128K
 
@@ -110,13 +109,9 @@ def _endpoints() -> list[Endpoint]:
             conditions=[_STATUS_OK, "[BODY].flows[0].type == m.login.sso"],
         ),
         Endpoint(
-            name="Basalt" if WYRM2_BACKEND == Backend.BASALT else "TabbyAPI",
+            name="Basalt",
             group=Group.AI,
-            url=(
-                f"{_in_cluster(basalt.SERVICE)}/v1/models"
-                if WYRM2_BACKEND == Backend.BASALT
-                else f"{_in_cluster(tabby.SERVICE)}{tabby.MODELS_PATH}"
-            ),
+            url=f"{_in_cluster(basalt.SERVICE)}/v1/models",
             interval="60s",
             conditions=[_STATUS_OK],
         ),

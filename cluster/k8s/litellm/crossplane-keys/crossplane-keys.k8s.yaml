@@ -167,10 +167,6 @@ spec:
       - ollama/olm-chat/gpt-oss-120b-128k
       - ollama/oai-chat/gemma4-31b-it-q8_0-128k
       - ollama/olm-chat/gemma4-31b-it-q8_0-128k
-      - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k
-      - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw
-      - tabbyapi/oai-chat/qwen3.8-flash-next-abliterated
-      - tabbyapi/oai-chat/qwen4-35b-a3b-exl3-5.13bpw-1m
       - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
       - basalt/oai-chat/mistral-5-nano-mxfp4-1m
       - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
@@ -380,7 +376,6 @@ spec:
       - ollama/olm-chat/gpt-oss-120b-128k
       - ollama/oai-chat/gemma4-31b-it-q8_0-128k
       - ollama/olm-chat/gemma4-31b-it-q8_0-128k
-      - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k
       - rugged-local/oai-chat/qwen3-4b-instruct-2507-q4-k-m
       - rugged-local/oai-chat/gemma4-e4b
       - rugged-local/oai-chat/gemma4-e2b-it-qat-long-128k-experimental
@@ -528,7 +523,6 @@ spec:
       - ollama/olm-chat/gpt-oss-120b-128k
       - ollama/oai-chat/gemma4-31b-it-q8_0-128k
       - ollama/olm-chat/gemma4-31b-it-q8_0-128k
-      - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k
       - rugged-local/oai-chat/qwen3-4b-instruct-2507-q4-k-m
       - rugged-local/oai-chat/gemma4-e4b
       - rugged-local/oai-chat/gemma4-e2b-it-qat-long-128k-experimental
@@ -664,10 +658,6 @@ spec:
       - ollama/olm-chat/gpt-oss-120b-128k
       - ollama/oai-chat/gemma4-31b-it-q8_0-128k
       - ollama/olm-chat/gemma4-31b-it-q8_0-128k
-      - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k
-      - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw
-      - tabbyapi/oai-chat/qwen3.8-flash-next-abliterated
-      - tabbyapi/oai-chat/qwen4-35b-a3b-exl3-5.13bpw-1m
       - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
       - basalt/oai-chat/mistral-5-nano-mxfp4-1m
       - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
@@ -1147,10 +1137,6 @@ spec:
     metadataSecretRef:
       name: litellm-key-metadata-atlas-inference-wyrm2
     models:
-      - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k
-      - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw
-      - tabbyapi/oai-chat/qwen3.8-flash-next-abliterated
-      - tabbyapi/oai-chat/qwen4-35b-a3b-exl3-5.13bpw-1m
       - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
       - basalt/oai-chat/mistral-5-nano-mxfp4-1m
       - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
@@ -1182,9 +1168,6 @@ spec:
     metadataSecretRef:
       name: litellm-key-metadata-atlas-inference-rugged
     models:
-      - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k
-      - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw
-      - tabbyapi/oai-chat/qwen3.8-flash-next-abliterated
       - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
       - basalt/oai-chat/mistral-5-nano-mxfp4-1m
       - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
@@ -1216,9 +1199,6 @@ spec:
     metadataSecretRef:
       name: litellm-key-metadata-atlas-inference-iguana
     models:
-      - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k
-      - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw
-      - tabbyapi/oai-chat/qwen3.8-flash-next-abliterated
       - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
       - basalt/oai-chat/mistral-5-nano-mxfp4-1m
       - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
@@ -1250,9 +1230,6 @@ spec:
     metadataSecretRef:
       name: litellm-key-metadata-atlas-inference-atlas
     models:
-      - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k
-      - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw
-      - tabbyapi/oai-chat/qwen3.8-flash-next-abliterated
       - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
       - basalt/oai-chat/mistral-5-nano-mxfp4-1m
       - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m

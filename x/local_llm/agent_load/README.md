@@ -20,12 +20,10 @@ Set `BASALT_IMAGE` to the full GitLab image reference from the
 Basalt `name` and `newTag` in the [Flux pins](../../../cluster/k8s/ollama/image-pins/kustomization.yaml)
 with a colon. Verify the image is available on Wyrm2 before interrupting service.
 
-Both [production backends](../../../cluster/cdk8s/ollama/README.md#switching-between-basalt-and-tabbyapi)
-reserve both GPUs. Let active generations finish, suspend the `ollama` Flux
-Kustomization and scale the active Deployment to zero. Wait for the GPUs to
+[Basalt](../../../cluster/cdk8s/ollama/README.md#basalt) reserves both GPUs. Let active generations finish, suspend the `ollama` Flux
+Kustomization and scale the Basalt Deployment to zero. Wait for the GPUs to
 be free. The script removes its container on a normal exit. Check that it is gone
-even if the run failed, resume reconciliation and verify that the selected
-backend can complete a tool turn.
+even if the run failed, resume reconciliation and verify that Basalt can complete a tool turn.
 
 ```sh
 DRAFTER=mtp ./run.sh split4 "${BASALT_IMAGE:?set the full image reference}" --gpu 0,1 --gpu-mode split --max-running 4 --ple-io ram

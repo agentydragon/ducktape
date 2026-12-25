@@ -510,11 +510,9 @@ py_library(
     name = "codex_models",
     srcs = ["codex_models.py"],
     data = [
-        "codex_base_instructions.txt",
         ":codex_deployment_models",
     ],
     deps = [
-        "//cluster/cdk8s/agentplane:model_selections",
         "//model_catalog:catalog",
         "@rules_python//python/runfiles",
     ],
@@ -529,7 +527,6 @@ py_test(
         ":codex_models",
         "//:conftest",
         "//cluster/cdk8s/agentplane:model_selections",
-        "//cluster/cdk8s/ollama:backend",
         "//model_catalog:catalog",
         "@pypi//pytest_bazel",
         "@rules_python//python/runfiles",
@@ -913,7 +910,6 @@ py_library(
         ":egress_staging_credentials",
         ":gaffer_archive",
         ":kubernetes_account_ref",
-        ":model_selections",
         "//agentplane/app:config_pb2",
         "//agentplane/app:public_config_pb2",
         "//agentplane/controlplane/environments/runtimeconfig:catalog_pb2",
@@ -1351,7 +1347,6 @@ py_test(
         "//agentplane/net/peertls:config",
         "//agentplane/proto:session_pb2",
         "//agentplane/sampler:config_pb2",
-        "//cluster/cdk8s/ollama:backend",
         "//cluster/cdk8s/testing:manifests",
         "//model_catalog:catalog",
         "@pypi//cdk8s",
@@ -1894,12 +1889,7 @@ py_library(
         "//agentplane/system_tests/deployment:__pkg__",
         "//cluster/cdk8s:__pkg__",
     ],
-    deps = [
-        "//agentplane/llm_ingress:config_pb2",
-        "//cluster/cdk8s/ollama:backend",
-        "//model_catalog:catalog",
-        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
-    ],
+    deps = ["//model_catalog:catalog"],
 )
 
 py_test(
@@ -1912,10 +1902,8 @@ py_test(
         ":model_selections",
         "//:conftest",
         "//agentplane/proto:session_pb2",
-        "//cluster/cdk8s/ollama:backend",
         "//model_catalog:catalog",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
-        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )

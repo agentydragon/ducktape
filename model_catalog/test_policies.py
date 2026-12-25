@@ -12,15 +12,8 @@ from model_catalog.catalog import (
     BASALT_ROUTES,
     GPT6_2_ASTRA_MESSAGES,
     GPT6_LUNA_MESSAGES,
-    QWEN4_35B_A3B,
 )
 from model_catalog.policies import AGENTPLANE_STAGING_MODEL_LANES, KEY_MODEL_LANES, ModelLaneRoutes
-
-
-def test_qwen4_access_is_independent_of_flash_next_and_experiment_keys() -> None:
-    lanes = {name for name, lane in KEY_MODEL_LANES.items() if QWEN4_35B_A3B in lane.allowed}
-    assert lanes == {"tabbyapi_qwen4_client_models"}
-    assert lanes <= set(AGENTPLANE_STAGING_MODEL_LANES)
 
 
 def test_basalt_access_by_client() -> None:

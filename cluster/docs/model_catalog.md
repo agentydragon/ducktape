@@ -19,15 +19,15 @@ provider metadata does not select client budgets.
 
 ## Projections
 
-| Consumer                     | Input                                                               | Output                                                         |
-| ---------------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------- |
-| LiteLLM                      | `SERVED_ROUTES`, `HIDDEN_ALIASES`, deployment bindings              | Proxy config and alias settings                                |
-| Crossplane virtual keys      | `KEY_MODEL_LANES`                                                   | `Key.forProvider.models` and `Team.forProvider.routerSettings` |
-| Agentplane app               | `HarnessRoutes`                                                     | App-owned `ModelCatalog` records and harness ID lists          |
-| Paused Public Coder renderer | Explicit selections and budgets in `public_coder/app.py`            | OpenClaw IDs, names, limits, and reasoning flags               |
-| Parked Haku OpenClaw         | Selected subscription routes and command aliases                    | Native Claude Code model slugs                                 |
-| Gatus                        | Selected Ollama route                                               | Probe request model ID                                         |
-| LLM ingress                  | Environment-selected routes and explicit `RUNNER_CONTEXT_OVERRIDES` | Ingress-owned model configuration and authenticated response   |
+| Consumer                     | Input                                                    | Output                                                         |
+| ---------------------------- | -------------------------------------------------------- | -------------------------------------------------------------- |
+| LiteLLM                      | `SERVED_ROUTES`, `HIDDEN_ALIASES`, deployment bindings   | Proxy config and alias settings                                |
+| Crossplane virtual keys      | `KEY_MODEL_LANES`                                        | `Key.forProvider.models` and `Team.forProvider.routerSettings` |
+| Agentplane app               | `HarnessRoutes`                                          | App-owned `ModelCatalog` records and harness ID lists          |
+| Paused Public Coder renderer | Explicit selections and budgets in `public_coder/app.py` | OpenClaw IDs, names, limits, and reasoning flags               |
+| Parked Haku OpenClaw         | Selected subscription routes and command aliases         | Native Claude Code model slugs                                 |
+| Gatus                        | Selected Ollama route                                    | Probe request model ID                                         |
+| LLM ingress                  | Environment-selected Codex routes and client budgets     | Ingress-owned model configuration and authenticated response   |
 
 The app projects named routes into IDs, display names and reasoning choices;
 keys serialize route IDs. Offering a route does not grant access to it. Keep
@@ -48,10 +48,10 @@ records to Crossplane keys/teams; keys may combine several lanes. Regenerate the
 manifests with `bb run //cluster/cdk8s:generate_manifests`. For remote execution, use the
 [remote generation and patch retrieval recipe](../../devinfra/buildbuddy/docs/remote.md#run-repository-writers-remotely-and-retrieve-a-patch).
 
-Each environment projects selected routes and explicit `RUNNER_CONTEXT_OVERRIDES`
-into `LlmIngressProps.models`. The runner consumes the shared `ModelConfig` contract
-through authenticated ingress lookup, not a separate environment/guest-config budget
-map. See the [ingress contract](../../agentplane/llm_ingress/README.md#per-model-client-configuration)
+Staging and the system-test fixture supply Codex routes for the pinned catalog.
+Neither configures per-model runner context overrides. The runner queries
+ingress for the shared `ModelConfig` through authenticated gRPC.
+See the [ingress contract](../../agentplane/llm_ingress/README.md#per-model-client-configuration)
 for `total_context_budget_tokens`, lookup failures and the model-ID translation TODO;
 [client budgets](../../model_catalog/client_budgets.md#codex-and-agentplane) describes
 native harness application and session/model-switch behavior.
@@ -72,7 +72,6 @@ assignments.
 ## Wyrm2 in Agentplane
 
 [Staging model selection](../cdk8s/agentplane/model_selections.py) offers Basalt
-via the central sampler while [the Wyrm2 backend](../cdk8s/ollama/backend.py)
-is Basalt. New Haku threads default to Muse at high effort. Agentplane and
+via the central sampler. New Haku threads default to Muse at high effort. Agentplane and
 OpenCode share the same three Basalt routes and context budgets. See the [picker, client budgets
 and measurements](../cdk8s/agentplane/wyrm2.md) and [server rollout instructions](../cdk8s/ollama/README.md#basalt).

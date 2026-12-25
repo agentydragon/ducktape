@@ -1,6 +1,5 @@
 # gazelle:ignore
 
-load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 py_library(
@@ -12,11 +11,6 @@ py_binary(
     name = "derive_qwen38_template",
     main_module = "cluster.cdk8s.ollama.patch_qwen38_template",
     deps = [":patch_qwen38_template"],
-)
-
-sh_binary(
-    name = "stage_tabbyapi_checkpoint",
-    srcs = ["stage_tabbyapi_checkpoint.sh"],
 )
 
 py_test(
@@ -49,7 +43,7 @@ py_library(
     deps = [
         ":backend",
         ":basalt",
-        ":tabby",
+        ":gpu",
         "//cluster/cdk8s:container_resources",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:gateway",
@@ -70,39 +64,6 @@ py_library(
         "@pypi//jinja2",
         "@rules_python//python/runfiles",
     ],
-)
-
-py_library(
-    name = "tabby",
-    srcs = ["tabby.py"],
-    data = [
-        "stage_tabbyapi_checkpoint.sh",
-        "tabbyapi-chat-template.jinja",
-        "tabbyapi-config.yml",
-    ],
-    visibility = ["//cluster/cdk8s:__subpackages__"],
-    deps = [
-        ":backend",
-        ":gpu",
-        ":tabby_endpoint",
-        "//cluster/cdk8s:container_resources",
-        "//cluster/cdk8s:namespaces",
-        "//cluster/cdk8s:service_ref",
-        "//cluster/cdk8s/gitlab:image_automation",
-        "//cluster/cdk8s/providers/prometheus_operator:podmonitor",
-        "//model_catalog:catalog",
-        "@pypi//cdk8s",
-        "@pypi//cdk8s_plus_34",
-        "@pypi//constructs",
-        "@rules_python//python/runfiles",
-    ],
-)
-
-py_library(
-    name = "tabby_endpoint",
-    srcs = ["tabby_endpoint.py"],
-    visibility = ["//cluster/cdk8s/litellm:__pkg__"],
-    deps = [":backend"],
 )
 
 py_library(
@@ -153,7 +114,6 @@ py_test(
         "//cluster/cdk8s:conftest",
         "//model_catalog:catalog",
         "@pypi//cdk8s",
-        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )

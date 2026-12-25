@@ -7,7 +7,6 @@ from typing import Any
 
 from python.runfiles import Runfiles
 
-from cluster.cdk8s.agentplane.model_selections import RUNNER_CONTEXT_OVERRIDES
 from model_catalog.catalog import Provider, Route
 
 _UPSTREAM_MODELS = "ducktape/cluster/cdk8s/agentplane/codex_deployment_models.json"
@@ -21,9 +20,6 @@ _UPSTREAM_MODELS = "ducktape/cluster/cdk8s/agentplane/codex_deployment_models.js
 OPENAI_API_CONTEXT_WINDOW = 1_050_000
 OPENAI_API_MAX_OUTPUT_TOKENS = 128_000
 OPENAI_API_AUTO_COMPACT_TOKENS = (OPENAI_API_CONTEXT_WINDOW - OPENAI_API_MAX_OUTPUT_TOKENS) * 9 // 10
-# Codex's default prompt (`models-manager/prompt.md`, identical in 0.157.0 and 0.163.0). Codex refuses a
-# catalog entry that carries no instructions, and uses this text for a model it has no entry for.
-_BASE_INSTRUCTIONS = "ducktape/cluster/cdk8s/agentplane/codex_base_instructions.txt"
 
 
 def _upstream_models(root: Path) -> dict[str, dict[str, Any]]:
@@ -54,9 +50,8 @@ def codex_catalog(routes: Sequence[Route]) -> str | None:
     """Entries for the routes that need one, or None when none does.
 
     ChatGPT-subscription and direct OpenAI API routes use the separately pinned
-    upstream model catalog, with their Agentplane route identity as the slug. Any
-    other route gets an entry only where `RUNNER_CONTEXT_OVERRIDES` sets its window.
-    A route without an entry keeps the metadata Codex falls back to for an unknown slug.
+    upstream model catalog, with their Agentplane route identity as the slug. A route
+    without an entry keeps the metadata Codex falls back to for an unknown slug.
     """
     root = Runfiles.CreateOrRaise().root()
     upstream = _upstream_models(root)
@@ -72,27 +67,4 @@ def codex_catalog(routes: Sequence[Route]) -> str | None:
                     serving_entry["max_context_window"] = OPENAI_API_CONTEXT_WINDOW
                 serving_entry["auto_compact_token_limit"] = OPENAI_API_AUTO_COMPACT_TOKENS
             entries.append(serving_entry)
-        elif (window := RUNNER_CONTEXT_OVERRIDES.get(route)) is not None:
-            instructions = (root / _BASE_INSTRUCTIONS).read_text()
-            entries.append(_context_window_entry(route, window, instructions))
     return json.dumps({"models": entries}, indent=2, sort_keys=True) if entries else None
-
-
-def _context_window_entry(route: Route, window: int, instructions: str) -> dict[str, Any]:
-    """What Codex uses for a slug it has no entry for (`model_info_from_slug`), with `window`."""
-    return {
-        "slug": route.id,
-        "display_name": route.id,
-        "model_messages": {"instructions_template": instructions},
-        "supported_reasoning_levels": [],
-        "shell_type": "unified_exec",
-        "visibility": "none",
-        "supported_in_api": True,
-        "priority": 99,
-        "include_apps_usage_instructions": False,
-        "support_verbosity": False,
-        "truncation_policy": {"mode": "bytes", "limit": 10_000},
-        "context_window": window,
-        "max_context_window": window,
-        "experimental_supported_tools": [],
-    }

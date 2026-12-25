@@ -10,15 +10,8 @@ import pytest_bazel
 from python.runfiles import Runfiles
 
 from cluster.cdk8s.agentplane.codex_models import codex_catalog
-from cluster.cdk8s.agentplane.model_selections import RUNNER_CONTEXT_OVERRIDES, STAGING_APP_MODELS
-from cluster.cdk8s.ollama.backend import WYRM2_BACKEND, Backend
-from model_catalog.catalog import (
-    OPENAI_API_ROUTES,
-    TABBYAPI_QWEN_318,
-    TABBYAPI_QWEN_ABLITERATED,
-    TABBYAPI_QWEN_STOCK,
-    Provider,
-)
+from cluster.cdk8s.agentplane.model_selections import STAGING_APP_MODELS
+from model_catalog.catalog import OPENAI_API_ROUTES, Provider
 
 
 def _codex_reads(catalog: str, directory: Path) -> dict[str, Any]:
@@ -60,14 +53,6 @@ def test_pinned_codex_reads_the_catalog(tmp_path: Path) -> None:
         assert model["auto_compact_token_limit"] == 829_800
         if "max_context_window" in model:
             assert model["max_context_window"] == 1_050_000
-    windows = {route.id: RUNNER_CONTEXT_OVERRIDES[route] for route in routes if route in RUNNER_CONTEXT_OVERRIDES}
-    if WYRM2_BACKEND is Backend.BASALT:
-        assert not windows
-        tabby_ids = {TABBYAPI_QWEN_STOCK.id, TABBYAPI_QWEN_318.id, TABBYAPI_QWEN_ABLITERATED.id}
-        assert tabby_ids.isdisjoint({entry["slug"] for entry in json.loads(catalog)["models"]})
-    else:
-        assert windows
-    assert windows.items() <= {slug: model["context_window"] for slug, model in models.items()}.items()
 
 
 if __name__ == "__main__":
