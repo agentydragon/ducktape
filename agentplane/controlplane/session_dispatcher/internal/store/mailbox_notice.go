@@ -94,7 +94,7 @@ func (s *Store) prepareMailboxNotice(ctx context.Context, sessionID string, call
 	}
 	sandboxName, sandboxUID := address.SandboxName, address.SandboxUID
 	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
-		if err := lockLiveSandbox(ctx, q, sandboxUID, s.SharedEnvironments); err != nil {
+		if err := s.lockLiveSandbox(ctx, q, sandboxUID); err != nil {
 			return err
 		}
 		if err := sessionLock(ctx, q, sessionID); err != nil {

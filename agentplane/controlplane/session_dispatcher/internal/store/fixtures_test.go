@@ -27,7 +27,7 @@ func testStoreWithURL(t *testing.T, cap int) (*Store, string) {
 	t.Helper()
 	databaseURL := integrationDatabase.Clone(t)
 	db := postgres.Open(t, databaseURL)
-	return NewStore(db, cap), databaseURL
+	return NewIsolatedStoreForTest(db, cap), databaseURL
 }
 
 // connectStore opens a Store with queue capacity 3, the main store's in every test that calls it, on
@@ -36,7 +36,7 @@ func connectStore(t *testing.T, ctx context.Context, databaseURL string) (*Store
 	t.Helper()
 	db := postgres.Open(t, databaseURL)
 	db.SetMaxOpenConns(1)
-	return NewStore(db, 3), postgres.BackendPID(t, ctx, db)
+	return NewIsolatedStoreForTest(db, 3), postgres.BackendPID(t, ctx, db)
 }
 
 func claimSessionOwner(t *testing.T, store *Store, sessionID string) SessionOwner {

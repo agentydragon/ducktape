@@ -50,14 +50,20 @@ var (
 )
 
 type Store struct {
-	DB                 *sql.DB
-	QueueCap           int
-	SharedEnvironments bool
-	q                  *sqlcdb.Queries
+	DB              *sql.DB
+	QueueCap        int
+	isolatedForTest bool
+	q               *sqlcdb.Queries
 }
 
 func NewStore(db *sql.DB, queueCap int) *Store {
 	return &Store{DB: db, QueueCap: queueCap, q: sqlcdb.New(db)}
+}
+
+// NewIsolatedStoreForTest skips the Environment record check, for Dispatcher-only fixtures
+// whose database holds no Environment records. It still honors the Dispatcher's own tombstones.
+func NewIsolatedStoreForTest(db *sql.DB, queueCap int) *Store {
+	return &Store{DB: db, QueueCap: queueCap, isolatedForTest: true, q: sqlcdb.New(db)}
 }
 
 // transaction runs f with the queries bound to one read-write transaction.
@@ -78,10 +84,11 @@ func sessionLock(ctx context.Context, q *sqlcdb.Queries, sessionID string) error
 	return q.AdvisoryXactLock(ctx, "session:"+sessionID)
 }
 
-// lockLiveSandbox holds admission open until commit. EndSandbox takes the exclusive
-// lock before recording a durable tombstone, so stale inventory cannot resurrect work.
-// Acquire this before Session, command and ownership locks.
-func lockLiveSandbox(ctx context.Context, q *sqlcdb.Queries, sandboxUID string, shared bool) error {
+// lockUnendedSandbox holds the Sandbox open until commit and refuses one the Dispatcher
+// has ended. EndSandbox takes the exclusive lock before recording a durable tombstone,
+// so stale inventory cannot resurrect work. Acquire this before Session, command and
+// ownership locks.
+func lockUnendedSandbox(ctx context.Context, q *sqlcdb.Queries, sandboxUID string) error {
 	if err := q.AdvisoryXactLockShared(ctx, "sandbox:"+sandboxUID); err != nil {
 		return err
 	}
@@ -92,7 +99,16 @@ func lockLiveSandbox(ctx context.Context, q *sqlcdb.Queries, sandboxUID string, 
 	if deleted {
 		return ErrSandboxDeleted
 	}
-	if !shared {
+	return nil
+}
+
+// lockLiveSandbox admits new work. Beyond lockUnendedSandbox, it refuses a Sandbox whose
+// Environment record is gone or marked for deletion, so admission stops when teardown starts.
+func (s *Store) lockLiveSandbox(ctx context.Context, q *sqlcdb.Queries, sandboxUID string) error {
+	if err := lockUnendedSandbox(ctx, q, sandboxUID); err != nil {
+		return err
+	}
+	if s.isolatedForTest {
 		return nil
 	}
 	// FOR SHARE also conflicts with non-key updates to the deletion timestamp.
@@ -106,7 +122,7 @@ func lockLiveSandbox(ctx context.Context, q *sqlcdb.Queries, sandboxUID string, 
 	// READ COMMITTED snapshot after any wait: a join in the locking query
 	// could still see the old spec. Missing projections are storage errors,
 	// not proof of deletion (which would permanently cancel work).
-	deleted, err = q.EnvironmentDeleteRequested(ctx, sandboxUID)
+	deleted, err := q.EnvironmentDeleteRequested(ctx, sandboxUID)
 	if err != nil {
 		return fmt.Errorf("read Environment deletion state: %w", err)
 	}

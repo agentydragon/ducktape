@@ -29,7 +29,7 @@ func Start(t *testing.T, databaseURL string, identities auth.IdentityUIDReader, 
 	if err := migrate.Run(t.Context(), databaseURL, migrations.Up); err != nil {
 		t.Fatal(err)
 	}
-	handler := dispatcher.NewService(postgres.Open(t, databaseURL), 10)
+	handler := dispatcher.NewIsolatedServiceForTest(postgres.Open(t, databaseURL), 10)
 	handler.DispatcherServices = sets.New(peertls.AppURI)
 	handler.Sandboxes = sandboxes
 	rule, err := auth.Services([]string{peertls.AppURI})
