@@ -232,20 +232,6 @@ function ProfileControls({ name, profile, connections, desktopOpen, act }: Profi
   );
 }
 
-function ProviderDetails({ name, metadata }: { name: string; metadata: Connection["metadata"] }) {
-  const [opened, setOpened] = useState(false);
-  return (
-    <>
-      <Button size="compact-xs" variant="subtle" onClick={() => setOpened(true)}>
-        View metadata
-      </Button>
-      <Modal opened={opened} onClose={() => setOpened(false)} title={`${name} metadata`} size="lg">
-        {opened && <CodeBlock text={JSON.stringify(metadata, null, 2)} language="json" />}
-      </Modal>
-    </>
-  );
-}
-
 function chromeStatus(profile: Profile) {
   if (profile.resetting) return "Deleting profile data";
   if (profile.resetFailed) return "Delete failed";
@@ -474,7 +460,15 @@ function App({ initial }: { initial: Dashboard | null }) {
                                   {c.state === "account_mismatch" && `, observed ${c.account ?? "no ID"}`}
                                 </Text>
                               )}
-                              {hasMetadata && <ProviderDetails name={id} metadata={c.metadata} />}
+                              {hasMetadata && (
+                                <div className="metadata">
+                                  <CodeBlock
+                                    text={JSON.stringify(c.metadata, null, 2)}
+                                    language="json"
+                                    surface="plain"
+                                  />
+                                </div>
+                              )}
                               {!hasMetadata && !c.expected && "—"}
                             </Table.Td>
                             <Table.Td>

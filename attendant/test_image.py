@@ -52,7 +52,7 @@ def _config(directory: Path, port: int) -> str:
     (directory / "unbound.js").write_text("""
 export default async () => ({
   async *observeSession() {
-    yield {state: "ready", metadata: {game: {level: 7, achievements: ["Orchard"]}}};
+    yield {state: "ready", metadata: {game: {level: 7, achievements: ["Orchard".repeat(12)]}}};
     await new Promise(() => {});
   }
 });
@@ -93,16 +93,15 @@ def _sign_in(client: httpx.Client, desktop: Page) -> None:
     Site.sign_in.clear()
     Site.logged_in.clear()
     _connect(client, desktop)
-    desktop.set_viewport_size({"width": 390, "height": 844})
     alternate = desktop.get_by_role("table", name="alternate providers")
-    alternate.get_by_role("button", name="View metadata").click()
-    dialog = desktop.get_by_role("dialog", name="unbound metadata")
-    editor = dialog.locator(".cm-content")
+    row = alternate.get_by_role("row").filter(has=desktop.get_by_role("rowheader", name="unbound"))
+    editor = row.locator(".cm-content")
     editor.wait_for()
     assert editor.get_attribute("contenteditable") == "false"
-    assert json.loads(editor.inner_text()) == {"game": {"level": 7, "achievements": ["Orchard"]}}
-    desktop.keyboard.press("Escape")
-    dialog.wait_for(state="hidden")
+    assert json.loads(editor.inner_text()) == {"game": {"level": 7, "achievements": ["Orchard" * 12]}}
+    assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    desktop.set_viewport_size({"width": 390, "height": 844})
+    assert editor.is_visible()
     table = desktop.get_by_role("table", name="primary providers")
     table.get_by_role("rowheader", name="example").wait_for()
     assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")

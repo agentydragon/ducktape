@@ -23,8 +23,8 @@ See [rollout checks and open work](PLAN.md) and [provider boundaries](AGENTS.md)
    to visit the site. Complete its sign-in flow, including any popups. If the
    site needs a security key, see [desktop security keys](webauthn/README.md).
 3. Choose **Enable** if the provider is disabled. If its tab still shows the
-   previous session, choose **Retry**. Look for **ready** and use **View metadata**
-   to check the identity if the provider reports one.
+   previous session, choose **Retry**. Look for **ready** and check the identity
+   in the **Details** column if the provider reports one.
 4. Choose **Exit desktop** or close the viewer tab. Only the [x11vnc bridge](desktop.py)
    and any security key forwarding stop. Chrome and enabled providers keep running.
 
@@ -220,7 +220,7 @@ world so a provider can use the site's client. Treat page results as untrusted d
 ### Session observations
 
 An observation may include `metadata`, a JSON object such as
-`{"game":{"level":7}}`. Choose **View metadata** to inspect the JSON in a
+`{"game":{"level":7}}`. The **Details** column shows this JSON inline in a
 read-only editor. Details are current until the next observation
 or a tab change. They stay out of profile preferences, metrics and access
 decisions. Never put secrets in display metadata.
