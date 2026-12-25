@@ -16,11 +16,16 @@ The tool call completed 2.12 seconds after dispatch, while compaction was still 
 
 ## Reproduce
 
-Choose one command from this directory. Each run uses up to five subscription requests with no retries. The script runs inside the LiteLLM pod using its existing binding. It never executes model-generated code.
+Use [the gateway helper](README.md#run-one-probe) with [`luna_responses.py`](luna_responses.py).
+Choose one mode. At most five subscription requests, no retries or execution of model-generated code.
 
-```sh
-kubectl -n litellm exec -i deploy/litellm -c litellm -- python - --mode tool-only < luna_responses.py
-kubectl -n litellm exec -i deploy/litellm -c litellm -- python - --mode reasoning-suffix < luna_responses.py
+```bash
+replay_probe luna_responses.py --mode tool-only
+replay_probe luna_responses.py --mode reasoning-suffix
 ```
 
-Use `tool-only` to repeat the observed experiment. The untried `reasoning-suffix` mode adds a reasoning task and stops before either replay if the tool turn lacks encrypted reasoning. It reports recall separately from transformations. A reported reasoning removal fails the check even with perfect recall. Missing or null transformation data leaves the result inconclusive. An empty list means the provider reported no removals. It cannot prove the model used that reasoning.
+`tool-only` repeats the observed experiment. The untried `reasoning-suffix` mode requires
+encrypted reasoning before replay. Reported reasoning removal (including a prefix mismatch)
+fails even with exact recall. Missing, null or invalid transformations also fail the check
+and leave retention inconclusive. An empty list
+means no reported removals. It cannot establish use of the reasoning.

@@ -49,8 +49,10 @@ records history generation and length. Under the session lock,
 checks generation, owner and environment references, then copies the live suffix.
 The [Astra scenarios](https://github.com/openai/codex/blob/dcfcefa444c1da386e6ee367998d8abe710750b3/codex-rs/core/tests/suite/scenarios.rs#L4881-L5164)
 cover new user input, tools alone, retained output and an oversized suffix. These are scripted
-tests. Our [previous live probe](../../../docs/codex_subscription_openai_api_transfer.md)
-tested recall from the summary alone. Neither establishes retained reasoning on our route.
+tests. The [paid API and subscription probe](../x/context_compatibility/luna_transfer_2026_12_08.md)
+isolated recall from a summary. [Luna tool replay](../x/context_compatibility/luna_responses_2026_12_12.md)
+kept a later tool result with no encrypted reasoning in that turn. Verify a reasoning-bearing
+suffix separately on the target route.
 
 Keep standard Responses disabled as [specified](../SPEC.md). OpenAI explicitly supports
 [keeping later reasoning](https://developers.openai.com/api/docs/guides/keep-prefix-unchanged)

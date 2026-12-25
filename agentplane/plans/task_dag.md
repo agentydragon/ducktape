@@ -1605,24 +1605,18 @@ termination grace; it cannot guarantee every response completes.
 
 ### `SAMPLER_OPENAI_INCREMENTAL_INPUT` — send only new items on Responses routes
 
-**In progress (operator request 2026-12-18).** [Plan](../sampler/plans/incremental_input.md#responses):
-[History and Langfuse](../sampler/plans/incremental_input.md#subscription-continuation-on-staging)
-verified incremental input on subscription Astra 6.3. The operator accepted this check for
-the shared subscription path (2026-12-19). Direct API checks remain under `SAMPLER_CHAINING_LIVE_CHECKS`.
+**In progress (operator request 2026-12-18).** Finish [route checks](../sampler/plans/incremental_input.md#responses).
+[Astra evidence](../sampler/docs/provider_continuation.md#subscription-continuation-on-staging)
+covers the shared subscription path. Direct API checks remain under `SAMPLER_CHAINING_LIVE_CHECKS`.
 
-**Exit.** Report the upstream request bytes for a tool round trip or the hop blocking
-inspection. Verify authorization, header forwarding (including CLIProxyAPI's handling of
-`client_metadata`) and usage per path. Show how to resume from local context after
-connection loss without repeating a tool call.
+**Exit.** Report tool round-trip bytes or the hop blocking measurement. Verify authorization,
+header forwarding, usage and recovery from local context without repeating a tool call.
 
 ### `SAMPLER_RESPONSES_WS_LANES` — evaluate WebSocket lanes and forks
 
-**Unscheduled (operator interest 2026-12-18).** OpenAI's WebSocket mode runs up to 16 responses at
-once on one connection, on named `stream_id` lanes, and forks a lane from a completed response
-([plan](../sampler/plans/incremental_input.md#lanes-and-forks)). Decide where lanes fit: forks
-within one Session (background compaction, parallel side calls) or one socket shared by several
-Sessions, which LiteLLM's socket-owned `session_id` and the ingress's handshake delegation do not
-allow today. Exit: a chosen use with a fake-upstream test, or a recorded reason to drop it.
+**Unscheduled (operator interest 2026-12-18).** Evaluate [forks within one Session](../sampler/plans/incremental_input.md#lanes-and-forks).
+Sharing across Sessions would require independent attribution and delegation per lane.
+Exit with a fake-upstream test of the chosen use or a reason to drop it.
 
 ### `SESSION_FORK` — branch a Session into a new Session
 
@@ -1647,11 +1641,8 @@ on hosted harnesses, and implementation nodes for both.
 
 ### `SAMPLER_ANTHROPIC_INCREMENTAL_INPUT` — send only new messages on Anthropic routes
 
-**In progress (operator request 2026-12-18).** [Plan](../sampler/plans/incremental_input.md#anthropic-message-threads):
-`anthropic.message_threads` is implemented, sharing the Responses continuation rule, and on for the
-direct Messages routes on staging; next, check the first staging Sessions' requests. Decided
-(operator, 2026-12-18): keep on-demand compaction; a Session stops threading after its first
-compaction.
+**In progress (operator request 2026-12-18).** Check [thread continuation](../sampler/plans/incremental_input.md#anthropic-message-threads)
+with effort controls and diagnostics. Keep on-demand compaction, ending threading at first compaction.
 
 **Exit.** Compare the request bytes for a streamed tool exchange with full history and with only the
 new messages. Check signed thinking, tool pairing and a full resend when the provider loses the
@@ -1683,26 +1674,19 @@ moves it, else record the result here and choose between option 2 and closing.
 
 ### `SAMPLER_LANGFUSE_COVERAGE_DESIGN` — trace the Sampler calls LiteLLM does not
 
-**Decision, unscheduled (operator, 2026-12-19).** Direct Anthropic Messages calls bypass LLM ingress
-and LiteLLM, so they leave no Langfuse generation. A Responses WebSocket turn's generation carries
-its Session but not its step or attempt: LiteLLM copies each turn's metadata from the handshake
-([plan](../sampler/plans/incremental_input.md#websocket-path)). Alternatives: route the
-Anthropic routes through LLM ingress and LiteLLM; add Sampler-side Langfuse export, possibly optional
-per route ([sketch](../sampler/plans/anthropic.md#optional-langfuse-export)); or both. No
-recommendation yet. Question for review: which calls must reach Langfuse, with which attribution?
+**Decision, unscheduled (operator, 2026-12-19).** Which [coverage gaps](../sampler/docs/provider_continuation.md#websocket-path)
+must close? Direct Anthropic calls lack generations. WebSocket turns lack step and attempt IDs.
+Consider routing Anthropic through LLM ingress and LiteLLM, [Sampler export](../sampler/plans/anthropic.md#optional-langfuse-export)
+(possibly per route), or both. No recommendation yet.
 
 **Exit.** A chosen approach and what each route's generations carry, or a recorded reason to leave
 the gaps.
 
 ### `LITELLM_WS_FRAME_METADATA` — upstream per-frame metadata for LiteLLM WebSocket turns
 
-**Unscheduled, maybe later (operator, 2026-12-19).** LiteLLM logs each Responses WebSocket turn with a
-copy of the connection's logging object (`litellm_core_utils/litellm_logging.py` `copy_for_new_call`),
-so a `response.create` frame's `metadata` never reaches the turn's exported attributes and a WebSocket
-generation carries its Session but not its step or attempt
-([plan](../sampler/plans/incremental_input.md#websocket-path)). Propose upstream, as a LiteLLM issue or
-PR, that a frame's `metadata` merges into its turn's logging metadata; then the Sampler sends the step
-and attempt in each frame. The upstream post leaves the project, so it waits for the operator's go.
+**Unscheduled (operator, 2026-12-19).** With operator approval, propose merging each
+`response.create` frame's `metadata` into [turn logging](../sampler/docs/provider_continuation.md#websocket-path)
+via a LiteLLM issue or PR. Once supported, send step and attempt IDs per frame.
 
 **Exit.** A LiteLLM release we run merges frame metadata into turn logging and a WebSocket generation in
 Langfuse names its step and attempt, or upstream declined and the reason is recorded under
@@ -1710,16 +1694,13 @@ Langfuse names its step and attempt, or upstream declined and the reason is reco
 
 ### `SAMPLER_CHAINING_LIVE_CHECKS` — live sanity checks of continued API calls
 
-**Tests written, operator run pending (operator request 2026-12-19).** The manual
-`//agentplane/sampler:test_live_provider.live` (`stored` case: an OpenAI API route, `OPENAI_API_MODEL` or
-`openai/oai-responses/gpt-6-luna`, with `store` and `RESPONSES_CONTINUATION_PREVIOUS_RESPONSE`) and
-`:test_live_anthropic_provider.live` (`test_live_anthropic_thread_sends_only_new_messages`:
-`message_threads`, prompt cache, per-message effort) run two turns with a tool round trip and an
-effort change. They check that every sampling request after the first continues the response before
-it in one provider call, that the answer recalls the tool output, and, for Anthropic, that the
-effort control goes among a continued request's new messages.
+**Operator run pending (requested 2026-12-19).** Run the manual targets in `//agentplane/sampler`:
 
-**Exit.** Both manual targets pass against the real APIs.
+- `:test_live_provider.live` — [stored HTTP case](../sampler/plans/incremental_input.md#routes).
+- `:test_live_anthropic_provider.live` — [message thread with effort change](../sampler/plans/incremental_input.md#anthropic-message-threads).
+
+**Exit.** Both pass against the real APIs. Each sampling request after the first continues
+its predecessor in one provider call and the second turn recalls the tool output.
 
 ### `CENTRAL_SAMPLER_PROMPT_COMPACTION` — extend sampler-managed compaction
 

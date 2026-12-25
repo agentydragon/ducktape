@@ -3,6 +3,7 @@
 Generators for the LiteLLM proxy in the `litellm` namespace: the proxy config and its
 route roster, the Deployment, database, secrets and key provisioning.
 
+- [Provider replay probes](../../../agentplane/sampler/x/context_compatibility/README.md) — tested paths, cache controls and recall after compaction.
 - [Langfuse tracing](docs/langfuse_tracing.md): how requests are traced into Langfuse, and what that costs in storage.
 - [TODO](TODO.md): open LiteLLM provisioning and rotation work.
 
