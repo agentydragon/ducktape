@@ -1,0 +1,2 @@
+{"case": "long", "steps": 1, "tools": 0, "ok": true, "tokens": {"input": 990546, "output": 17, "reasoning": 54, "cache": {"read": 0, "write": 0}}}
+{"case": "follow", "steps": 1, "tools": 0, "ok": true, "tokens": {"input": 27, "output": 7, "reasoning": 36, "cache": {"read": 990616, "write": 0}}}

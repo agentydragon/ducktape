@@ -1,5 +1,11 @@
 # Wyrm2 model trials, 2026-12-25
 
+See [the sixth window](round6/README.md) for Muse with explicit 50/50 GPU shares.
+
+See [the fifth window](round5/README.md) for incremental agent turns and runtime tuning.
+
+See [the fourth window](round4/README.md) for follow-up capacity and client checks.
+
 We paused Basalt at 11:58 and restored it at 13:38
 on 0.11.0 with the original flags. After the serving change rolled out, we
 paused it again at 14:28 and restored the four-model router at 16:01:52.
@@ -9,16 +15,17 @@ Times are UTC.
 
 ## Recommendation
 
-For four private coding agents with long histories, the proven option is
-**stock Qwen4 on Basalt 0.11.0**. Use MTP with the [20/20 layer split](#qwen4-with-an-equal-layer-split).
+For four private coding agents with long histories, choose the deployed
+[abliterated Qwen4](round4/README.md#four-million-token-histories-on-abliterated-qwen4).
+Both it and stock Qwen4 sustained four concurrent 1M histories. Replacing
+a history can trigger expensive cache misses on either pack. Use MTP with the [20/20 layer split](#qwen4-with-an-equal-layer-split).
 Basalt’s automatic split incurred a host restore at four million-token histories.
 The new placement kept all four on GPU and cut the slowest cached first
 delta from 1.034 s to 88 ms. The configuration shipped in
 [the serving PR](https://github.com/agentydragon/ducktape/pull/27758).
 
-For shorter jobs, **Muse Glimmer on one GPU** is the first alternative
-I would try given its published coding results. Leave the other GPU free
-or run a second replica. Use low effort for short retrieval answers.
+For shorter coding jobs, use **Muse Glimmer** with
+[one worker per GPU](#muse-with-one-worker-per-gpu). Use low effort for short retrieval answers.
 **Mistral 5 Nano in peer mode** took 138 seconds to ingest a million
 tokens, compared with 666 seconds for Muse. Both passed the follow-up
 from cache.
@@ -31,7 +38,7 @@ when a new agent joins. Keep MTP for that use. For 112K sessions,
 [split DFlash2](#qwen-session-ids-and-drafters) improved both warm
 bursts. Pooling was faster with stable IDs but stalled at 1M.
 [Abliterated Qwen4](#smaller-abliterated-option) passed a 986K read
-and is the smaller modified checkpoint in [the proposed roster](https://github.com/agentydragon/ducktape/pull/27781).
+and is the smaller modified checkpoint in [the deployed roster](https://github.com/agentydragon/ducktape/pull/27781).
 
 ### First run
 
@@ -171,9 +178,12 @@ The [default split](round2/musesplit/config) placed 16.1 GiB on GPU 0 and
 0.3 GiB on GPU 1. [Two workers](round2/musepair/config) each had a 26 GiB
 host limit and two slots. We assigned each conversation to one port for
 the whole run. Both setups used INT8 KV, low effort, a 1,792 MiB VRAM
-reserve and a 1,048,576-token server ceiling. The deployed alias uses
-one card and a 131,072-token ceiling. The probes here use longer server
-limits to explore capacity.
+reserve and a 1,048,576-token server ceiling. The alias at the time used
+one card and a 131,072-token ceiling. The [three-model router](#three-model-router)
+initially used one card at 1M. The [production pool](https://github.com/agentydragon/ducktape/pull/27871)
+now has two slots per card. For a 22/30 layer split with substantial weights
+on each card, see the [equal-share comparison](round6/README.md).
+See also the [two-worker 1M test](round4/README.md#two-1m-muse-histories-on-separate-workers).
 
 | Layout                                  | Histories | Cold first delta | Warm first delta | Warm total tok/s |
 | --------------------------------------- | --------- | ---------------: | ---------------: | ---------------: |
@@ -200,7 +210,7 @@ hits establish reuse. The live gauge only reported one sequence's worth
 of KV per worker during much of the last test, so these measurements
 cannot establish where Basalt stored every byte.
 
-Keep a single worker for one interactive conversation. For parallel Muse
+For parallel Muse
 reads, two independent workers with fixed routing cut the longest cold
 wait at 112K in half. A 256K option looks useful for agents reusing a
 prefix. Allow over six minutes for four cold loads around 512K.
@@ -209,8 +219,9 @@ prefix. Allow over six minutes for four cold loads around 512K.
 
 [Peer configuration](round2/nanopeer/config), FP8 KV, high effort,
 2,048 MiB display reserve and a 1,048,576-token server ceiling. The
-[tool exchange](round2/nanopeer/tools.jsonl) passed. The deployed route
-still caps each conversation at 131,072. Each row below passed retrieval,
+[tool exchange](round2/nanopeer/tools.jsonl) passed. The route at the time
+capped each conversation at 131,072. The [current route](#three-model-router)
+uses 1M. Each row below passed retrieval,
 two 256-token bursts with at least 99% prefix reuse, and the oldest replay.
 
 | Layout                                  | Histories | Cold first delta | Warm first delta | Warm total tok/s |

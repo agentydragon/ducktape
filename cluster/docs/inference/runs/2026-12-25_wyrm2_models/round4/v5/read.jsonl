@@ -1,0 +1,2 @@
+{"case": "read107500", "port": null, "start": 1798221871.912, "prompt": 105278, "cached": 128, "out": 92, "finish": "stop", "seconds": 12.016, "ttft": 11.664, "tps": 258.1, "ok": true}
+{"case": "append107500", "port": null, "start": 1798221883.928, "prompt": 105389, "cached": 105216, "out": 38, "finish": "stop", "seconds": 0.16, "ttft": 0.085, "tps": 490.7, "ok": true}

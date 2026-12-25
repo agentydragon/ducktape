@@ -319,6 +319,69 @@ def sessions(args: argparse.Namespace) -> None:
             break
 
 
+def turns(args: argparse.Namespace, n: int) -> None:
+    """Append three logs to the same conversation, retaining the server replies."""
+    rng = random.Random(n)
+    history: list[Record] = []
+    count = round(n / 1.04) if args.muse_words else n
+    for i, size in enumerate([count, 2048, 8192, 16384]):
+        filler = rng.choices(WORDS, k=size)
+        label = f"Violet-{rng.randrange(100, 1000)}"
+        filler[size // 2] = f"\nFINAL LABEL = {label}\n"
+        history.append(
+            user(
+                f"Log {n}-{i}.\n"
+                + " ".join(filler)
+                + "\nReturn just the FINAL LABEL value in this latest log. No other text."
+            )
+        )
+        row, msg = request(args, f"{n}.{i}", history, 2048)
+        row["words"] = size
+        row["ok"] = msg["content"].strip() == label and row.get("finish") == "stop"
+        emit(row)
+        if row.get("error") or row["finish"] != "stop" or (i and (row["cached"] or 0) < n * 0.95):
+            return
+        history.append(msg)
+
+
+def chain(args: argparse.Namespace) -> None:
+    """Require a second lookup whose argument comes from the first tool result."""
+    history = [
+        user(
+            "Call lookup with id 827. Use its next field as the id for a second lookup. Reply only with the second label."
+        )
+    ]
+    for idx, expected in enumerate([827, 316, None]):
+        row, msg = request(args, f"chain{idx}", history, 2048, tools=True)
+        calls = msg.get("tool_calls", [])
+        if expected is None:
+            row["ok"] = msg["content"].strip() == "Olive-833" and row["finish"] == "stop"
+        else:
+            try:
+                row["ok"] = (
+                    row["finish"] == "tool_calls"
+                    and len(calls) == 1
+                    and bool(calls[0]["id"])
+                    and calls[0]["function"]["name"] == "lookup"
+                    and json.loads(calls[0]["function"]["arguments"]) == {"id": expected}
+                )
+            except ValueError, KeyError, TypeError:
+                row["ok"] = False
+        emit(row)
+        if not row["ok"] or expected is None:
+            break
+        history.extend(
+            [
+                msg,
+                {
+                    "role": "tool",
+                    "tool_call_id": calls[0]["id"],
+                    "content": json.dumps({"label": "Blue-243", "next": 316} if not idx else {"label": "Olive-833"}),
+                },
+            ]
+        )
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--url", default="http://127.0.0.1:18080")
@@ -339,9 +402,16 @@ def main() -> None:
     p.add_argument("--session-ids", action="store_true", help="Send a distinct, stable X-Session-Id per history")
     p.add_argument("--mixed", action="store_true", help="Follow bursts with one cold prefill and N-1 warm requests")
     p.add_argument("--session-words", type=int, default=1_000_000)
+    p.add_argument("--chain", action="store_true", help="Check a dependent pair of tool calls")
+    p.add_argument("--turns", type=int, nargs="+", default=[], help="Initial log sizes before 2K, 8K and 16K additions")
+    p.add_argument("--muse-words", action="store_true", help="Scale the initial word count for Muse tokenization")
     args = p.parse_args()
     if args.key_file and (args.ports or not args.url.startswith("https://")):
         p.error("Send credentials only to a single HTTPS endpoint")
+    if args.chain:
+        chain(args)
+    for size in args.turns:
+        turns(args, size)
     if args.tools:
         lookup(args)
     for parallel in args.speed:

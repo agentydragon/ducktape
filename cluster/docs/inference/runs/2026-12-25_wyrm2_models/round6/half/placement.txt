@@ -1,0 +1,8 @@
+12-25 19:56:05 basalt: gpus: split; RTX 5090 (nvidia-smi 0) main, share 0.50; RTX 5090 (nvidia-smi 1) split, share 0.50 (gpu-share)
+12-25 19:56:05 basalt museglimmer: drafter: DFlash 2, 5 layers, blocks of 16, 1.74 GiB on the card as the release stores it
+12-25 19:56:05 basalt museglimmer: weights: 16.33 GiB of NVFP4 as the release stores them over 2 cards; context 1048576 x 4 sessions
+12-25 19:56:08 basalt museglimmer: KV pool: 38.95 GiB over the cards for the running slots' logits (106 MiB each at least), rings and cells, 5289923 positions in all (6.9 KiB each)
+12-25 19:56:08 basalt: gpus: RTX 5090 layers 0-21, embedding, head; RTX 5090 layers 22-51
+[server] placed   cuda0 8.7GiB 0.8s
+[server] placed   cuda1 7.6GiB 1.4s
+[server] loaded   16.3GiB 2.7s  cuda0=8.7GiB cuda1=7.6GiB
