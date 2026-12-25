@@ -21,6 +21,7 @@ from httpx_sse import aconnect_sse
 from dashboard.aiquota.models import AllQuotas
 from dashboard.aiquota.render.view_model import AllQuotasView, to_view
 from dashboard.cache import spend as spend_cache
+from dashboard.cache.files import timestamp
 from dashboard.cache.quota import QuotaCache
 from dashboard.client import API_URL, HISTORY_PATH
 from dashboard.daemon.credentials import EphemeralTokenStore, SecretServiceTokenStore
@@ -37,6 +38,7 @@ from dashboard.dbus.session import (
     StreamState,
 )
 from dashboard.health import Freshness, SourceHealth
+from finance.plaid.spend.models import SpendView
 from finance.plaid.spend.pace_history_models import PaceHistory
 from util.network_monitor import NetworkMonitor
 
@@ -168,6 +170,9 @@ class ViewStream(ABC):
         self.status: Connection = "starting"
         self.health: SourceHealth | None = None
         self.observed_at = 0.0
+        self.generated_at = 0.0
+        self.received_at = 0.0
+        self._has_session_view = False
         self._published: dict[str, Any] = {
             "Status": "starting",
             "LastError": "",
@@ -212,13 +217,18 @@ class ViewStream(ABC):
         self._network_wake.set()
 
     def state(self) -> StreamState:
+        # Views and health arrive as separate events. A first view establishes
+        # connectivity but cannot settle Login or Refresh until health arrives.
+        waiting = self.health.waiting if self.health else self.status == "live"
         return StreamState(
             status=self.status,
             error=self.error,
             last_attempt_at=self.last_attempt_at,
             next_retry_at=self.next_retry_at,
             observed_at=self.observed_at,
-            source_health=("waiting" if self.health.waiting else self.health.status) if self.health else "unknown",
+            generated_at=self.generated_at,
+            received_at=self.received_at,
+            source_health="waiting" if waiting else self.health.status if self.health else "unknown",
             source_detail=self.health.detail if self.health else "",
             freshness=self.freshness,
         )
@@ -226,7 +236,7 @@ class ViewStream(ABC):
     @property
     def freshness(self) -> Freshness | Literal["cached"]:
         if self.status != "live" or (self.health and self.health.status == "unavailable"):
-            return "cached" if self.observed_at else Freshness.UNKNOWN
+            return "cached" if self.generated_at else Freshness.UNKNOWN
         return self.health.freshness if self.health else Freshness.UNKNOWN
 
     def _publish(self) -> None:
@@ -249,6 +259,7 @@ class ViewStream(ABC):
         self.status, self.error = status, error
         if status != "live":
             self.health = None
+            self._has_session_view = False
         if status in ("offline", "authentication-required") and error:
             self._last_error_at = time.time()
             self._persist_cache()
@@ -262,11 +273,9 @@ class ViewStream(ABC):
         health = SourceHealth.model_validate_json(raw)
         if health.source != self.source:
             raise RuntimeError("Dashboard sent health for the wrong source")
-        if health.status != "unavailable" and self.status != "live":
+        if health.status != "unavailable" and not self._has_session_view:
             raise RuntimeError("Dashboard sent health before the first view")
         self.health = health
-        if health.observed_at is not None and health.status != "unavailable":
-            self.observed_at = health.observed_at.timestamp()
         self._set_status("live", "")
 
     def _set_last_attempt_at(self, timestamp: float) -> None:
@@ -358,6 +367,7 @@ class ViewStream(ABC):
         if self.status in ("authorizing", "authentication-required"):
             return
         self.receive(raw)
+        self._has_session_view = True
         self._retry_delay = 2.0
         self.bus_interface.view_changed(self.view_json)
         self._set_status("live", "")
@@ -408,9 +418,12 @@ class QuotaStream(ViewStream):
         self._view_json = ""
         try:
             if cached := self.cache.read():
-                self._view_json = to_view(cached).model_dump_json()
-                self._cached = cached
-                self.observed_at = cached.fetched_at.timestamp()
+                view = to_view(cached.quotas)
+                self._view_json = view.model_dump_json()
+                self._cached = cached.quotas
+                self.observed_at = view.observed_at.timestamp() if view.observed_at else 0
+                self.generated_at = view.fetched_at.timestamp()
+                self.received_at = cached.received_at
                 self.status = "offline"
         except ValueError, TypeError, OverflowError, OSError:
             logger.warning("Ignoring unreadable quota cache")
@@ -426,12 +439,22 @@ class QuotaStream(ViewStream):
             quotas = AllQuotas.model_validate(view, from_attributes=True)
         except ValueError as exc:
             raise RuntimeError("Dashboard sent an invalid quota event") from exc
-        # Per-second presentation updates are forwarded, but don't churn the raw cache.
-        if quotas != self._cached:
-            self.cache.write(quotas)
-            self._cached = quotas
-        if self.health is None or self.health.observed_at is None:
-            self.observed_at = view.fetched_at.timestamp()
+        # The collector holds last successes in memory. On a cold start it
+        # may have errors for accounts we still have on disk.
+        if quotas == self._cached:
+            self._view_json = raw
+            return
+        retained = quotas.retain_readings(self._cached)
+        if retained != quotas:
+            view = view.with_retained_readings(retained)
+            raw = view.model_dump_json()
+        # A presentation tick is not a newly received snapshot.
+        if retained != self._cached:
+            self.received_at = time.time()
+            self.cache.write(retained, received_at=self.received_at)
+            self._cached = retained
+            self.observed_at = view.observed_at.timestamp() if view.observed_at else 0
+            self.generated_at = view.fetched_at.timestamp()
         self._view_json = raw
 
 
@@ -450,11 +473,11 @@ class SpendStream(ViewStream):
             "spending": {"status": "unconfigured"},
         }
         self._history = spend_cache.cached_history(metadata)
-        self.last_attempt_at = spend_cache.timestamp(metadata.get("last_attempt_at"))
-        self._last_error_at = spend_cache.timestamp(metadata.get("last_error_at"))
-        self._last_success_at = spend_cache.timestamp(metadata.get("last_success_at"))
+        self.last_attempt_at = timestamp(metadata.get("last_attempt_at"))
+        self._last_error_at = timestamp(metadata.get("last_error_at"))
+        self.received_at = timestamp(metadata.get("last_success_at"))
         if cached_view:
-            self.observed_at = spend_cache.observed_at(cached_view)
+            self._set_times(SpendView.model_validate(cached_view))
             self.status = "offline"
         cached_error = metadata.get("last_error")
         self.error = cached_error if isinstance(cached_error, str) else ""
@@ -462,22 +485,25 @@ class SpendStream(ViewStream):
 
     def receive(self, raw: str) -> None:
         view = json.loads(raw)
-        if not spend_cache.valid_view(view):
-            raise RuntimeError("Dashboard sent an invalid view event")
-        self._set_view(view)
+        try:
+            self._set_view(view)
+        except ValueError as exc:
+            raise RuntimeError("Dashboard sent an invalid view event") from exc
 
     @property
     def view_json(self) -> str:
         return json.dumps(self.view, separators=(",", ":"))
 
+    def _set_times(self, view: SpendView) -> None:
+        self.generated_at = view.generated_at.timestamp()
+        self.observed_at = view.observed_at.timestamp() if view.observed_at else 0
+
     def _set_view(self, view: dict[str, Any]) -> None:
-        # A regenerated view may still reflect the same bank observation.
-        if self.health is None or self.health.observed_at is None:
-            self.observed_at = spend_cache.observed_at(view)
+        self._set_times(SpendView.model_validate(view))
         self.view = view
         if view["spending"]["status"] == "unconfigured":
             self._history = None
-        self._last_success_at = time.time()
+        self.received_at = time.time()
         self._last_error_at = 0.0
         self._persist_cache()
 
@@ -491,7 +517,7 @@ class SpendStream(ViewStream):
             last_attempt_at=self.last_attempt_at,
             last_error=self.error if self.status in ("offline", "authentication-required") else "",
             last_error_at=self._last_error_at,
-            last_success_at=self._last_success_at,
+            last_success_at=self.received_at,
         )
 
     async def get_pace_history(self) -> str:

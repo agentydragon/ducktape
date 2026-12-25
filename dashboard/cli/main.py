@@ -56,8 +56,12 @@ async def _session(command: str, json_output: bool) -> None:
         ]
         if problems:
             if session.authentication in ("authorizing", "authentication-required"):
-                raise RuntimeError(notice or "Sign-in required")
-            raise RuntimeError(". ".join([*problems, "Check `dashboard status`."]))
+                typer.echo(notice or "Sign-in required", err=True)
+            else:
+                if command == "Login" and session.authentication == "signed-in":
+                    typer.echo("Signed in. Some data is unavailable.", err=True)
+                typer.echo("\n".join([*problems, "Check `dashboard status`."]), err=True)
+            raise typer.Exit(1)
         prefix = "Signed in. " if command == "Login" else ""
         print(prefix + "AI quotas and spending loaded.")
         for label, state in (("AI quotas", session.quota), ("Spending", session.spend)):

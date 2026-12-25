@@ -53,7 +53,7 @@ def test_cli_shows_reason_for_failed_cached_request(tmp_path: Path, monkeypatch:
     cache = QuotaCache(path=tmp_path / "quotas.json")
     cache.write(
         AllQuotas(
-            fetched_at=now - timedelta(minutes=3),
+            fetched_at=now - timedelta(seconds=15),
             providers=[
                 ProviderQuota(
                     provider="codex",
@@ -77,7 +77,7 @@ def test_cli_shows_reason_for_failed_cached_request(tmp_path: Path, monkeypatch:
     monkeypatch.setattr(quota, "MessageBus", Offline)
     result = CliRunner().invoke(main.app, ["aiquota"])
     assert result.exit_code == 0, result.output
-    assert "offline · cached 3m ago" in result.output
+    assert "offline · cached data · oldest reading 3m ago" in result.output
     assert "No session bus" in result.output
     assert "60%" in result.output
 

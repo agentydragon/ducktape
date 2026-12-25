@@ -156,7 +156,11 @@ def test_login_reports_sign_in_and_stream_failures(
     desktop[QUOTA.path] = ("live", "", json.dumps(_QUOTAS))
     desktop[SPEND.path] = ("offline", "Service unavailable", "")
     run(monkeypatch, "login", code=1)
-    assert "Spending: Service unavailable" in capsys.readouterr().err
+    result = capsys.readouterr()
+    assert "Signed in. Some data is unavailable." in result.err
+    assert "Spending: Service unavailable" in result.err
+    assert "session unavailable" not in result.err
+    assert "AI quotas and spending loaded" not in result.out
 
 
 @pytest.mark.parametrize("cached", [False, True])

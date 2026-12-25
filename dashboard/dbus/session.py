@@ -25,7 +25,10 @@ class StreamState(BaseModel):
     source_health: HealthStatus | Literal["unknown", "waiting"] = "unknown"
     source_detail: str = ""
     freshness: Freshness | Literal["cached"] = Freshness.UNKNOWN
+    # Unix seconds. Zero means the corresponding clock is unknown.
     observed_at: float = 0
+    generated_at: float = 0
+    received_at: float = 0
     last_attempt_at: float = 0
     next_retry_at: float = 0
 
@@ -61,11 +64,16 @@ class StreamState(BaseModel):
             parts.append(f"source {self.source_health}")
         if self.freshness == "stale":
             parts.append("stale")
+        if not self.loaded:
+            if self.observed_at or self.generated_at:
+                parts.append("cached data")
+            else:
+                parts.append("no cached data")
         if self.observed_at and (not self.loaded or self.freshness == "stale"):
             age = format_age(max(0, time.time() - self.observed_at))
-            parts.append(f"{'observed' if self.loaded else 'cached'} {age} ago")
-        elif not self.observed_at and not self.loaded:
-            parts.append("no cached data")
+            parts.append(f"oldest reading {age} ago")
+        elif not self.loaded and self.generated_at:
+            parts.append("observation time unknown")
         if self.detail and self.detail != shared:
             parts.append(self.detail)
         return " · ".join(parts)

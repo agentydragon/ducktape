@@ -38,6 +38,7 @@ py_library(
     visibility = [
         "//dashboard/cache:__pkg__",
         "//dashboard/cli:__pkg__",
+        "//dashboard/daemon:__pkg__",
         "//dashboard/frontend/spend:__subpackages__",
         "//dashboard/gnome/spend:__pkg__",
         "//dashboard/server:__pkg__",

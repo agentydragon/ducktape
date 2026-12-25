@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import sys
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, tzinfo
 from decimal import ROUND_HALF_UP, Decimal
@@ -19,6 +20,7 @@ from dbus_fast.errors import DBusError
 from sparklines import sparklines
 
 from dashboard.cache import spend as spend_cache
+from dashboard.cache.files import timestamp
 from dashboard.client import HISTORY_PATH, SPENDING_PATH, get_snapshot, machine_client, machine_token
 from dashboard.dbus.session import BUS_ERRORS, SPEND, Snapshot, StreamState
 from finance.plaid.spend.allowance import ActiveAllowance
@@ -367,7 +369,14 @@ async def _direct(token: str, window: str, days: int, scale: str, sparkline: boo
             except ValueError, httpx.HTTPError:
                 line = "Pace history unavailable"
         return SpendingSnapshot(
-            response.json(), StreamState(status="live", observed_at=view.generated_at.timestamp()), line
+            response.json(),
+            StreamState(
+                status="live",
+                observed_at=view.observed_at.timestamp() if view.observed_at else 0,
+                generated_at=view.generated_at.timestamp(),
+                received_at=time.time(),
+            ),
+            line,
         )
 
 
@@ -377,12 +386,17 @@ def parse(snapshot: Snapshot) -> SpendingSnapshot:
 
 def offline(error: str) -> tuple[SpendingSnapshot, dict[str, Any]]:
     view, snapshot = spend_cache.read_cached_snapshot(spend_cache.view_cache_path())
-    observed = spend_cache.observed_at(view) if view else 0
-    state = (
-        StreamState(status="offline", error=error, observed_at=observed, freshness="cached")
-        if view
-        else StreamState(status="offline", error=error)
-    )
+    state = StreamState(status="offline", error=error)
+    if view:
+        parsed = SpendView.model_validate(view)
+        state = StreamState(
+            status="offline",
+            error=error,
+            freshness="cached",
+            observed_at=parsed.observed_at.timestamp() if parsed.observed_at else 0,
+            generated_at=parsed.generated_at.timestamp(),
+            received_at=timestamp(snapshot.get("last_success_at")),
+        )
     return SpendingSnapshot(view or {}, state), snapshot
 
 

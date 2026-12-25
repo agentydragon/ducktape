@@ -2,6 +2,7 @@
 
 import asyncio
 import sys
+import time
 
 import httpx
 import typer
@@ -27,8 +28,14 @@ def parse(snapshot: Snapshot) -> tuple[AllQuotasView | None, StreamState]:
 
 def offline(error: str) -> tuple[AllQuotasView | None, StreamState]:
     if cached := QuotaCache().read():
-        return to_view(cached), StreamState(
-            status="offline", error=error, freshness="cached", observed_at=cached.fetched_at.timestamp()
+        view = to_view(cached.quotas)
+        return view, StreamState(
+            status="offline",
+            error=error,
+            freshness="cached",
+            observed_at=view.observed_at.timestamp() if view.observed_at else 0,
+            generated_at=view.fetched_at.timestamp(),
+            received_at=cached.received_at,
         )
     return None, StreamState(status="offline", error=error)
 
@@ -36,7 +43,12 @@ def offline(error: str) -> tuple[AllQuotasView | None, StreamState]:
 async def read_snapshot() -> tuple[AllQuotasView | None, StreamState]:
     if token := machine_token():
         view = await fetch_quotas(token)
-        return view, StreamState(status="live", observed_at=view.fetched_at.timestamp())
+        return view, StreamState(
+            status="live",
+            observed_at=view.observed_at.timestamp() if view.observed_at else 0,
+            generated_at=view.fetched_at.timestamp(),
+            received_at=time.time(),
+        )
     try:
         bus = await MessageBus().connect()
         try:

@@ -33,7 +33,7 @@ def test_cache_retains_banked_resets_without_windows(tmp_path: Path, lookup_fail
 
     restored = cache.read()
     assert restored is not None
-    (provider,) = restored.providers
+    (provider,) = restored.quotas.providers
     assert provider.last_output == output
     assert provider.last_success == SuccessfulProviderFetch(fetched_at=now, result=result)
 
@@ -62,7 +62,7 @@ def test_cache_reads_reset_credit_snapshot_without_new_failure_flag(tmp_path: Pa
     restored = QuotaCache(path=path).read()
 
     assert restored is not None
-    provider = restored.providers[0]
+    provider = restored.quotas.providers[0]
     assert isinstance(provider.last_output.result, FetchSuccess)
     assert provider.last_output.result.available_reset_credits == 2
     assert provider.last_output.result.reset_credit_expiry_lookup_failed is False
@@ -103,7 +103,7 @@ def test_cached_view_recomputes_deadlines_without_rewriting_observations(tmp_pat
 
     cached = cache.read()
     assert cached is not None
-    refreshed = to_view(cached, now)
+    refreshed = to_view(cached.quotas, now)
     assert refreshed.providers[0].display_windows[0].reset_pending
     assert refreshed.providers[0].display.result == view.providers[0].display.result
     assert cache.path.read_text() == original
@@ -119,5 +119,7 @@ def test_failed_replace_keeps_previous_snapshot(tmp_path: Path, monkeypatch: pyt
 
     monkeypatch.setattr(Path, "replace", fail_replace)
     cache.write(AllQuotas(providers=[], fetched_at=original.fetched_at + timedelta(minutes=1)))
-    assert cache.read() == original
+    cached = cache.read()
+    assert cached is not None
+    assert cached.quotas == original
     assert list(tmp_path.iterdir()) == [cache.path]

@@ -178,8 +178,10 @@ async def test_view_survives_daemon_restart_and_is_marked_cached(tmp_path: Path)
 async def test_pace_history_survives_refresh_failure_and_restart_until_replaced(
     daemon: SpendStream, api: respx.Router
 ) -> None:
-    daemon._set_view(dashboard.spend_view().model_dump(mode="json"))
-    daemon._set_status("live", "")
+    daemon.accept_event(dashboard.spend_view().model_dump_json())
+    daemon.accept_health(
+        json.dumps({"source": "spend", "status": "healthy", "observed_at": None, "freshness": "current", "detail": ""})
+    )
     payload: dict[str, object] = {
         "generated_at": "2026-10-18T12:01:00Z",
         "time_zone": "UTC",
@@ -221,7 +223,12 @@ async def test_pace_history_survives_refresh_failure_and_restart_until_replaced(
         assert history.call_count == 3
         restarted.auth.access_token = "test-token"
         restarted.auth.access_token_expires_at = time.monotonic() + 3600
-        restarted._set_status("live", "")
+        restarted.accept_event(json.dumps(daemon.view))
+        restarted.accept_health(
+            json.dumps(
+                {"source": "spend", "status": "healthy", "observed_at": None, "freshness": "current", "detail": ""}
+            )
+        )
         history.respond(json={**payload, "daily_reference_minor_units": 2000})
         assert json.loads(await restarted.get_pace_history()) == {**payload, "daily_reference_minor_units": 2000}
         restarted._set_view({**daemon.view, "spending": {"status": "unconfigured"}})
@@ -472,6 +479,15 @@ async def test_source_outage_and_recovery_on_open_connection(daemon: SpendStream
     observed = daemon.state().observed_at
     daemon.accept_event(json.dumps({**view, "generated_at": "2030-01-01T10:04:00Z"}))
     assert daemon.state().observed_at == observed
+    assert daemon.state().generated_at != observed
+    restarted = DashboardDaemon(view_cache_path=daemon.view_cache_path, ephemeral_credentials=True)
+    try:
+        cached = restarted.spend.state()
+        assert cached.observed_at == observed
+        assert cached.generated_at == daemon.state().generated_at
+        assert cached.received_at == daemon.state().received_at > 0
+    finally:
+        await restarted.close()
     daemon._set_status("offline", "connection lost")
     assert daemon.state().source_health == "unknown"
     assert daemon.state().freshness == "cached"

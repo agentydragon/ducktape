@@ -22,6 +22,7 @@ py_library(
     srcs = ["spend.py"],
     deps = [
         "//dashboard:client",
+        "//dashboard/cache:files",
         "//dashboard/cache:spend",
         "//dashboard/dbus:session",
         "//finance/plaid/spend:allowance",
