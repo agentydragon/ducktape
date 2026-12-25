@@ -128,6 +128,7 @@ ts_library(
         "//agentplane/app/frontend/transport:connections_client",
         "//agentplane/app/frontend/transport:query",
         "//agentplane/app/frontend/transport:watch_collection",
+        "//agentplane/app/frontend/ui:change_failure",
         "//agentplane/app/frontend/ui:inline_name",
         "//agentplane/mcp_edge/api/connection:connection_service_pb",
         "//agentplane/proto:identity_pb",

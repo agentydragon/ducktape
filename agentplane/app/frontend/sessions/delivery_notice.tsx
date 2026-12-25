@@ -15,6 +15,7 @@ import { readFullDispatchReason, type ReadDispatchReceipts, type ReasonLookup } 
 import type { ThreadDeliveryState } from "./thread_delivery";
 import { MAX_DISPATCH_BATCH } from "./client";
 import { itemMutation, useMutationProgress } from "../transport/query";
+import { ChangeFailure } from "../ui/change_failure";
 
 /** Dismiss for one notice. It holds and reports only that notice's acknowledgement; others can be dismissed meanwhile. */
 export function DismissNotice<N extends Parameters<typeof noticeKey>[0]>({
@@ -34,11 +35,7 @@ export function DismissNotice<N extends Parameters<typeof noticeKey>[0]>({
       <Button size="compact-xs" variant="subtle" loading={pending} onClick={() => mutate()} aria-label={label}>
         Dismiss
       </Button>
-      {error !== null && (
-        <Text size="xs" c="red" role="alert" style={{ overflowWrap: "anywhere" }}>
-          {error}
-        </Text>
-      )}
+      <ChangeFailure error={error} size="xs" />
     </>
   );
 }

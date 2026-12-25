@@ -12,6 +12,7 @@ import {
 } from "../../transport/watch_collection";
 import { binaryClient, followConnect } from "../../transport/connect";
 import { itemMutation, useMutationProgress } from "../../transport/query";
+import { ChangeFailure } from "../../ui/change_failure";
 
 import { notificationPreviewsEnabled, setNotificationPreviewsEnabled } from "./preview_preference";
 
@@ -48,15 +49,6 @@ function followDevices(handlers: CollectionWatchHandlers<CollectionFrame<PushSub
 }
 
 /** A change's failure, beside the control that started it. */
-function ChangeFailure({ error }: { error: string | null }): JSX.Element | null {
-  if (error === null) return null;
-  return (
-    <Text size="sm" c="red" role="alert" style={{ overflowWrap: "anywhere" }}>
-      {error}
-    </Text>
-  );
-}
-
 /** Forget for one registered browser, holding and reporting only that browser's change. */
 function ForgetButton({
   endpoint,
