@@ -13,7 +13,7 @@ comparisons.
 
 The rolling burn-rate and sparkline ideas remain deferred in [TODO.md](TODO.md);
 current pace is cumulative from the start of each quota window. Runtime
-rendering lives in [quota.js](quota.js) and the [shared view model](../render/view_model.py),
+rendering lives in [quota.js](quota.js) and the [shared view model](../../aiquota/render/view_model.py),
 with the appearance covered by [GNOME render tests](test_render.py).
 
 Provider SVG marks in `icons/` are third-party assets and are not covered by the

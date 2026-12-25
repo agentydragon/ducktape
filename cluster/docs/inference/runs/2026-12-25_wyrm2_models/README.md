@@ -291,7 +291,7 @@ for this pack. The deployed abliterated alias still serves Nano.
 can route conversations by session ID. We repeated the built-in pool
 test with `--session-ids` to send a stable `X-Session-Id` per synthetic
 history. A replacement history gets a new ID. These calls went directly
-to the trial server. [Agentplane's plan](../../../../../agentplane/plans/task_dag.md#basalt_session_affinity--route-basalt-requests-by-session)
+to the trial server. [Agentplane's plan](../../../../../agentplane/plans/task_dag.md#basalt_session_affinity--verify-claude-code-pool-routing-by-session)
 tracks forwarding verified IDs to Basalt through LiteLLM.
 
 [At 112K](round2/qsticky/med.jsonl) all eight continuations reused

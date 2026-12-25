@@ -1,8 +1,8 @@
 # Inference engine comparison
 
 This survey records the Ollama-era comparison and the proposed vLLM
-migration. See [current serving and measured results](README.md#current-state)
-for the November TabbyAPI deployment.
+migration. Ollama and TabbyAPI are earlier deployments; see
+[current serving and measured results](README.md#current-state) for Basalt.
 
 ## Ollama baseline
 
@@ -12,9 +12,11 @@ PVC (100 GiB, `piraeus-ssd-local`) at `/ssd-models`. The nginx sidecar provides
 bearer-token access to the public endpoint. The deployment sets q8_0 KV cache,
 flash attention and a 131072-token default context via `OLLAMA_CONTEXT_LENGTH`.
 
-The configured route roster is in <../../../model_catalog/ollama.py>; it does
-not establish which weights are currently registered or loaded. Inspect the
-running service for live state. See <../../cdk8s/inference/app.py> for the deployment.
+The configured route roster was in `model_catalog/ollama.py`, deleted with
+the [retirement of the Wyrm2 Ollama routes on 2026-12-25](../../../model_catalog/migration_inventory.md#cluster-ollama-routes-retired).
+That roster did not establish which weights were registered or loaded; inspect
+the running service for live state. The current deployment is Basalt, in
+<../../cdk8s/inference/app.py>.
 
 The MXFP4 weights inside the gpt-oss GGUFs are _not_ exercised as native
 Blackwell FP4 — Ollama/llama.cpp dequantize them into compute kernels that

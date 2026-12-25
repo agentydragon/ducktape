@@ -25,7 +25,7 @@ here (on Anthropic infra) and drives the cluster over `kubectl`; the
 - **Allowed domains:** the [default allowed domains](https://code.claude.com/docs/en/claude-code-on-the-web#default-allowed-domains)
   plus:
   - `*.anthropic.com`
-  - `*.allegedly.works` — the cluster (kube API, Forgejo, LiteLLM, haku-console, …)
+  - `*.allegedly.works` — the cluster (kube API, GitLab, LiteLLM, haku-console, …)
   - `*.buildbuddy.io` — RBE/remote cache (only if Haku runs `bbr`)
   - `nixos.org`, `cache.nixos.org` — Nix channels + binary cache, so the
     `.#agent-haku` install (and any Nix/pre-commit work) pulls from the cache
