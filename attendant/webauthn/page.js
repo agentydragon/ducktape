@@ -28,7 +28,7 @@ window[slot] = {
     latest = value;
     return { state: value.state, accountId: value.accountId ?? null };
   },
-  async read({ account, path, timeout, apiBase }) {
+  async read({ account = null, path, timeout, apiBase }) {
     if (signal.aborted || latest?.state !== "ready" || (latest.accountId ?? null) !== account)
       return { error: "session_changed" };
     const call = AbortSignal.any([signal, AbortSignal.timeout(timeout)]);
