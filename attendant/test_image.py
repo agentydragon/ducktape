@@ -186,6 +186,42 @@ def _sign_in(client: httpx.Client, desktop: Page) -> None:
     assert client.post(_EVALUATE, headers=_EVALUATOR, json=_CALL).json() == {"id": "alice"}
 
 
+def _manual_login(client: httpx.Client, desktop: Page, url: str) -> None:
+    Site.logged_in.clear()
+    desktop.goto("http://127.0.0.1:8080/")
+    desktop.locator('input[name="token"]').fill(_TOKEN)
+    desktop.get_by_role("button", name="Connect", exact=True).click()
+    table = desktop.get_by_role("table", name="primary providers")
+    table.get_by_role("button", name="Manual sign-in").click()
+    desktop.get_by_role("button", name="Restart for sign-in").click()
+    desktop.get_by_text("primary · Desktop connected").wait_for(timeout=15000)
+    desktop.get_by_role("button", name="Enable local key").click()
+    desktop.get_by_role("button", name="Disable local key").wait_for(timeout=10000)
+    assert desktop.get_by_role("button", name="Open login page").count() == 0
+    profiles = client.get("/profiles", headers=_HEADERS).json()
+    assert not profiles["primary"]["controllerConnected"]
+    assert profiles["alternate"]["controllerConnected"]
+    assert client.get(_ITEMS, headers=_FETCH).json() == {"error": "manual_login"}
+    assert client.get("/healthz").is_success
+    _state(client, "manual_login")
+    _denied(url, _HEADERS, 409)
+    assert client.post(_EVALUATE, headers=_EVALUATOR, json=_CALL).json() == {"error": "manual_login"}
+    for _ in range(8):
+        desktop.locator("canvas").click()
+        if Site.logged_in.wait(1):
+            break
+    assert Site.logged_in.is_set()
+    desktop.get_by_role("button", name="Exit desktop").click()
+    desktop.get_by_text("Providers resume in", exact=False).wait_for()
+    desktop.get_by_role("button", name="Open desktop").first.click()
+    desktop.get_by_text("primary · Desktop connected").wait_for()
+    assert client.get("/profiles", headers=_HEADERS).json()["primary"]["resumeIn"] is None
+    # Close the whole tab. No client remains to tell the server to resume.
+    desktop.close()
+    _state.retry_with(stop=stop_after_delay(40))(client, "ready")
+    assert client.post(_EVALUATE, headers=_EVALUATOR, json=_CALL).json() == {"id": "alice"}
+
+
 class Site(BaseHTTPRequestHandler):
     logged_in = Event()
 
@@ -259,6 +295,8 @@ def _ready(client: httpx.Client, *, restarts: int = 0) -> None:
         "busy": False,
         "paused": False,
         "controllerConnected": True,
+        "manualLogin": None,
+        "resumeIn": None,
     }
     assert client.get("/profiles", headers=_HEADERS).json() == {"primary": expected, "alternate": expected}
 
@@ -376,9 +414,13 @@ def test_persistent_profiles(tmp_path: Path) -> None:
                     assert page.evaluate("localStorage.getItem('owner')") == "alice"
                     assert page.evaluate("async () => (await fetch('/private')).status") == 200
                     _sampled(restarted)
+                    assert restarted.post("/connections/example/manual-login", headers=_HEADERS).status_code == 409
                     browser.contexts[0].clear_cookies()
                 with attach(f"ws://{host}/profiles/alternate/cdp", headers=_HEADERS) as viewer:
                     _sign_in(restarted, viewer.contexts[0].new_page())
+                    with attach(f"ws://{host}/profiles/primary/cdp", headers=_HEADERS) as primary:
+                        primary.contexts[0].clear_cookies()
+                    _manual_login(restarted, viewer.contexts[0].new_page(), f"ws://{host}/profiles/primary/cdp")
 
 
 if __name__ == "__main__":

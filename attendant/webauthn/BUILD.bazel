@@ -71,6 +71,7 @@ py_test(
         "//devinfra/oci",
         "//testing:container_logs",
         "//testing:ryuk",
+        "//testing:threaded_http",
         "@pypi//cryptography",
         "@pypi//httpx",
         "@pypi//playwright",

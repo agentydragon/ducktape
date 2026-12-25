@@ -6,13 +6,16 @@ import json
 import secrets
 from collections.abc import Iterator
 from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from queue import Queue
+from typing import ClassVar
 
 import httpx
 import pytest_bazel
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from playwright.sync_api import BrowserContext, Playwright, sync_playwright
+from playwright.sync_api import BrowserContext, Page, Playwright, sync_playwright
 from python.runfiles import Runfiles
 from tenacity import retry, retry_if_exception_type, stop_after_delay, wait_fixed
 
@@ -20,6 +23,7 @@ from attendant.webauthn import image_layout
 from devinfra.oci.oci import load_oci_image
 from testing.container_logs import LoggedContainer
 from testing.ryuk import load_ryuk_image
+from testing.threaded_http import serve_http_in_thread
 
 _ROOT = Runfiles.CreateOrRaise().root() / "ducktape/attendant/webauthn"
 _VIEWER_CHROME = "/opt/google/chrome-beta/chrome"
@@ -72,7 +76,50 @@ def _decode(value: str) -> bytes:
     return base64.urlsafe_b64decode(value + "==")
 
 
-def _exercise(remote: BrowserContext, local: BrowserContext) -> None:
+class ManualShop(BaseHTTPRequestHandler):
+    # Real HTTP across the desktop. The manual browser has no debugging endpoint.
+    options: ClassVar[dict[str, str]] = {}
+    assertions: Queue[bytes] = Queue()
+
+    def do_GET(self) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.end_headers()
+        script = (_ROOT / "fixture.js").read_text()
+        self.wfile.write(
+            f"""<!doctype html>
+            <button style="position:fixed;inset:0">Sign in</button>
+            <script>{script}
+            document.querySelector("button").onclick = async () => {{
+                fixture.start({json.dumps(self.options)});
+                await fetch("/", {{method:"POST", body:JSON.stringify(await fixture.result)}});
+            }};
+            </script>""".encode()
+        )
+
+    def do_POST(self) -> None:
+        self.assertions.put(self.rfile.read(int(self.headers["Content-Length"])))
+        self.send_response(204)
+        self.end_headers()
+
+
+def _manual(viewer: Page, origin: str, credential: str, public_key: str) -> None:
+    challenge = secrets.token_urlsafe(32)
+    ManualShop.options.update(challenge=challenge, id=credential)
+    viewer.get_by_role("button", name="Manual sign-in").click()
+    viewer.get_by_role("button", name="Restart for sign-in").click()
+    viewer.get_by_role("button", name="Enable local key").click()
+    viewer.get_by_role("button", name="Disable local key").wait_for(timeout=10000)
+    viewer.locator("canvas").click()
+    viewer.get_by_role("dialog").get_by_text(origin, exact=True).wait_for(timeout=5000)
+    viewer.get_by_role("button", name="Use local key").click()
+    result = json.loads(ManualShop.assertions.get(timeout=10))
+    assert result["id"] == credential
+    _verify(result["response"], public_key, challenge, origin)
+    viewer.get_by_role("button", name="Exit desktop").click()
+
+
+def _exercise(remote: BrowserContext, local: BrowserContext, origin: str) -> None:
     viewer = local.new_page()
     page = "<title>Fixture</title><script>" + (_ROOT / "fixture.js").read_text() + "</script>"
     for context in (local, remote):
@@ -100,6 +147,7 @@ def _exercise(remote: BrowserContext, local: BrowserContext) -> None:
     viewer.goto(_VIEWER)
     viewer.locator('input[name="token"]').fill(_TOKEN)
     viewer.get_by_role("button", name="Connect", exact=True).click()
+    _manual(viewer, origin, registration["id"], registration["response"]["publicKey"])
     viewer.get_by_role("button", name="Open desktop").first.click()
     viewer.get_by_role("button", name="Enable local key").click()
     viewer.get_by_role("button", name="Disable local key").wait_for(timeout=6000)
@@ -135,10 +183,10 @@ def _exercise(remote: BrowserContext, local: BrowserContext) -> None:
     assert shop.evaluate("fixture.result") in {"NotAllowedError", "AbortError"}
 
 
-def _verify(assertion: dict[str, str], public_key: str, challenge: str) -> None:
+def _verify(assertion: dict[str, str], public_key: str, challenge: str, origin: str = _SHOP) -> None:
     client_data = _decode(assertion["clientDataJSON"])
     client = json.loads(client_data)
-    assert client["origin"] == _SHOP
+    assert client["origin"] == origin
     assert client["type"] == "webauthn.get"
     assert client["challenge"] == challenge
     data = _decode(assertion["authenticatorData"])
@@ -164,8 +212,18 @@ def test_forwarding(tmp_path: Path) -> None:
     image = load_oci_image(image_layout.LAYOUT_RLOCATION)
     tmp_path.chmod(0o755)
     (tmp_path / "owner").write_text(_TOKEN)
-    (tmp_path / "attendant.yaml").write_text("profiles: {primary: {}, alternate: {}}\nproviders: {}\nconnections: {}\n")
+    server = ThreadingHTTPServer(("127.0.0.1", 0), ManualShop)
+    origin = f"http://localhost:{server.server_port}"
+    (tmp_path / "shop.js").write_text("export default async () => ({})")
+    (tmp_path / "attendant.yaml").write_text(f"""\
+profiles: {{primary: {{}}, alternate: {{}}}}
+providers:
+  shop: {{url: {origin}, api_base: {origin}, module: shop.js}}
+connections:
+  shop: {{profile: alternate, provider: shop, enabled: false}}
+""")
     with (
+        serve_http_in_thread(server),
         LoggedContainer(
             image,
             test_name="attendant",
@@ -190,7 +248,7 @@ def test_forwarding(tmp_path: Path) -> None:
                 "ws://127.0.0.1:8080/profiles/primary/cdp", headers={"Authorization": f"Bearer {_TOKEN}"}
             ) as remote,
         ):
-            _exercise(remote.contexts[0], local)
+            _exercise(remote.contexts[0], local, origin)
 
 
 if __name__ == "__main__":

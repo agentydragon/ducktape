@@ -42,7 +42,7 @@ receives the resulting signed assertion. No USB device is exposed to the pod.
 Run `bbr test //attendant/webauthn:test_forwarding`. The test runs the real
 Attendant desktop, extension and profile in the image. A second container
 runs a viewer with a machine policy and a virtual USB authenticator. The
-synthetic relying party checks the signature, challenge, credential ID,
+synthetic relying party checks both ordinary and manual sign-in. It verifies the signature, challenge, credential ID,
 origin, RP ID hash and user presence. Physical hardware and third-party
 login pages still need a manual trial.
 

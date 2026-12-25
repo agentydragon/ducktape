@@ -113,6 +113,7 @@ def test_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         ):
             pytest.fail("Unexpected cross-origin connection")
         with client.websocket_connect(url, subprotocols=[ticket], headers=_HEADERS) as viewer:
+            assert client.post("/owner/connections/shop/manual-login", headers=_HEADERS).status_code == 409
             assert viewer.receive_bytes() == b"RFB 003.008\n"
             assert client.post("/auth/logout", headers=_HEADERS).headers["location"] == "/auth/signed-out"
             assert viewer.receive()["type"] == "websocket.close"

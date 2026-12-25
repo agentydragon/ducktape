@@ -6,6 +6,7 @@ import {
   Container,
   Group,
   MantineProvider,
+  Modal,
   NativeSelect,
   Paper,
   PasswordInput,
@@ -37,6 +38,8 @@ import { RFB } from "../../util/frontend/rfb";
 interface Profile {
   ready: boolean;
   controllerConnected: boolean;
+  manualLogin: string | null;
+  resumeIn: number | null;
   attached: boolean;
   busy: boolean;
   paused: boolean;
@@ -57,13 +60,14 @@ interface Viewer {
 }
 
 interface DesktopProps {
+  manual: boolean;
   viewer: Viewer;
   close: () => void;
   providers: [string, Connection][];
   act: (path: string) => Promise<void>;
 }
 
-function Desktop({ viewer, close, providers, act }: DesktopProps) {
+function Desktop({ viewer, close, providers, act, manual }: DesktopProps) {
   const [selection, setSelection] = useState(viewer.provider ?? "");
   const selected = providers.find(([id]) => id === selection) ?? providers[0];
   const screen = useRef<HTMLDivElement>(null);
@@ -95,41 +99,45 @@ function Desktop({ viewer, close, providers, act }: DesktopProps) {
       {connected && (
         <Group gap="xs" role="group" aria-label="Browser controls">
           <SecurityKey socket={connected} />
-          {selected && (
+          {!manual && (
             <>
-              <NativeSelect
-                aria-label="Provider"
-                size="xs"
-                data={providers.map(([id]) => id)}
-                value={selected[0]}
-                onChange={(event) => setSelection(event.currentTarget.value)}
-              />
+              {selected && (
+                <>
+                  <NativeSelect
+                    aria-label="Provider"
+                    size="xs"
+                    data={providers.map(([id]) => id)}
+                    value={selected[0]}
+                    onChange={(event) => setSelection(event.currentTarget.value)}
+                  />
+                  <Button
+                    leftSection={<IconLogin size={16} aria-hidden="true" />}
+                    size="xs"
+                    onClick={() => void act(`/connections/${selected[0]}/login`)}
+                  >
+                    Open login page
+                  </Button>
+                  <Button
+                    leftSection={<IconFocus2 size={16} aria-hidden="true" />}
+                    size="xs"
+                    variant="default"
+                    disabled={!selected[1].enabled}
+                    onClick={() => void act(`/connections/${selected[0]}/focus`)}
+                  >
+                    Focus tab
+                  </Button>
+                </>
+              )}
               <Button
-                leftSection={<IconLogin size={16} aria-hidden="true" />}
-                size="xs"
-                onClick={() => void act(`/connections/${selected[0]}/login`)}
-              >
-                Open login page
-              </Button>
-              <Button
-                leftSection={<IconFocus2 size={16} aria-hidden="true" />}
+                leftSection={<IconWindow size={16} aria-hidden="true" />}
                 size="xs"
                 variant="default"
-                disabled={!selected[1].enabled}
-                onClick={() => void act(`/connections/${selected[0]}/focus`)}
+                onClick={() => void act(`/profiles/${viewer.profile}/window`)}
               >
-                Focus tab
+                New window
               </Button>
             </>
           )}
-          <Button
-            leftSection={<IconWindow size={16} aria-hidden="true" />}
-            size="xs"
-            variant="default"
-            onClick={() => void act(`/profiles/${viewer.profile}/window`)}
-          >
-            New window
-          </Button>
         </Group>
       )}
       <div ref={screen} style={{ width: "100%", height: "min(70vh, 800px)", background: "#151619" }} />
@@ -151,6 +159,8 @@ function App({ initial }: { initial: Dashboard | null }) {
   const [connections, setConnections] = useState(initial?.connections ?? {});
   const [error, setError] = useState("");
   const [refreshError, setRefreshError] = useState("");
+  const [confirmation, setConfirmation] = useState<{ profile: string; id: string }>();
+  const [opening, setOpening] = useState<string>();
   const [viewer, setViewer] = useState<Viewer>();
   const close = useCallback(() => setViewer(undefined), []);
   const api = useCallback(
@@ -205,11 +215,19 @@ function App({ initial }: { initial: Dashboard | null }) {
         if (path) await api(path, "POST");
         await refresh();
       } catch (e) {
+        setOpening(undefined);
         setError(String(e));
       }
     },
     [api, refresh, viewer?.profile, prefix]
   );
+  useEffect(() => {
+    if (opening && profiles[opening]?.manualLogin && profiles[opening].ready) {
+      setOpening(undefined);
+      void act("", opening);
+    }
+  }, [opening, profiles, act]);
+
   return (
     <Container size="xl" py="lg">
       <Stack>
@@ -273,12 +291,18 @@ function App({ initial }: { initial: Dashboard | null }) {
                       {name}
                     </Title>
                     <Badge color={p.ready ? "teal" : "gray"}>{p.ready ? "Chrome online" : "Starting Chrome"}</Badge>
-                    <Badge variant="light" color={p.controllerConnected ? "blue" : "gray"}>
-                      {p.controllerConnected ? "Attendant connected" : "Attendant disconnected"}
-                    </Badge>
-                    <Text size="sm" c={p.attached ? "orange" : "dimmed"}>
-                      {p.attached ? "External debugger attached" : "No external debugger"}
-                    </Text>
+                    {p.manualLogin ? (
+                      <Badge color="orange">Manual sign-in · {p.manualLogin}</Badge>
+                    ) : (
+                      <>
+                        <Badge variant="light" color={p.controllerConnected ? "blue" : "gray"}>
+                          {p.controllerConnected ? "Attendant connected" : "Attendant disconnected"}
+                        </Badge>
+                        <Text size="sm" c={p.attached ? "orange" : "dimmed"}>
+                          {p.attached ? "External debugger attached" : "No external debugger"}
+                        </Text>
+                      </>
+                    )}
                     {p.busy && <Text size="sm">Request in flight</Text>}
                     {viewer?.profile !== name && (
                       <Button
@@ -291,24 +315,35 @@ function App({ initial }: { initial: Dashboard | null }) {
                         Open desktop
                       </Button>
                     )}
-                    <Group gap="xs" wrap="nowrap" role="group" aria-label={`${name} requests`}>
-                      <Text size="sm">{p.paused ? "Requests paused" : "Requests enabled"}</Text>
-                      <Button
-                        leftSection={
-                          p.paused ? (
-                            <IconPlayerPlay size={16} aria-hidden="true" />
-                          ) : (
-                            <IconPlayerPause size={16} aria-hidden="true" />
-                          )
-                        }
-                        size="xs"
-                        variant="default"
-                        onClick={() => void act(`/profiles/${name}/${p.paused ? "resume" : "pause"}`)}
-                      >
-                        {p.paused ? "Resume" : "Pause"} requests
-                      </Button>
-                    </Group>
+                    {!p.manualLogin && (
+                      <Group gap="xs" wrap="nowrap" role="group" aria-label={`${name} requests`}>
+                        <Text size="sm">{p.paused ? "Requests paused" : "Requests enabled"}</Text>
+                        <Button
+                          leftSection={
+                            p.paused ? (
+                              <IconPlayerPlay size={16} aria-hidden="true" />
+                            ) : (
+                              <IconPlayerPause size={16} aria-hidden="true" />
+                            )
+                          }
+                          size="xs"
+                          variant="default"
+                          onClick={() => void act(`/profiles/${name}/${p.paused ? "resume" : "pause"}`)}
+                        >
+                          {p.paused ? "Resume" : "Pause"} requests
+                        </Button>
+                      </Group>
+                    )}
                   </Group>
+                  {p.manualLogin && (
+                    <Text size="sm" role="status">
+                      {p.viewing
+                        ? "Providers and debugging are off for this profile. Chrome restarts automatically after you leave."
+                        : p.resumeIn !== null
+                          ? `Providers resume in ${p.resumeIn}s. Open the desktop to continue signing in.`
+                          : "Restarting Chrome…"}
+                    </Text>
+                  )}
                   <Table className="providers" aria-label={`${name} providers`} verticalSpacing="sm">
                     <Table.Thead>
                       <Table.Tr>
@@ -337,22 +372,33 @@ function App({ initial }: { initial: Dashboard | null }) {
                             </Table.Td>
                             <Table.Td>
                               <Group gap={6}>
-                                {viewer?.profile !== name && (
-                                  <Button
-                                    leftSection={<IconUserCircle size={16} aria-hidden="true" />}
-                                    size="xs"
-                                    variant="light"
-                                    disabled={!p.controllerConnected || p.viewing}
-                                    onClick={() => void act(path + "login", name, id)}
-                                  >
-                                    Sign in
-                                  </Button>
+                                {!p.manualLogin && viewer?.profile !== name && (
+                                  <>
+                                    <Button
+                                      leftSection={<IconUserCircle size={16} aria-hidden="true" />}
+                                      size="xs"
+                                      variant="light"
+                                      disabled={!p.controllerConnected || p.viewing}
+                                      onClick={() => void act(path + "login", name, id)}
+                                    >
+                                      Sign in
+                                    </Button>
+                                    <Button
+                                      leftSection={<IconLogin size={16} aria-hidden="true" />}
+                                      size="xs"
+                                      variant="default"
+                                      disabled={!p.ready || p.viewing || p.attached || p.busy || !!opening}
+                                      onClick={() => setConfirmation({ profile: name, id })}
+                                    >
+                                      Manual sign-in
+                                    </Button>
+                                  </>
                                 )}
                                 <Button
                                   leftSection={<IconRefresh size={16} aria-hidden="true" />}
                                   size="xs"
                                   variant="default"
-                                  disabled={!c.enabled}
+                                  disabled={!c.enabled || !!p.manualLogin}
                                   onClick={() => void act(path + "retry")}
                                 >
                                   Retry
@@ -362,6 +408,7 @@ function App({ initial }: { initial: Dashboard | null }) {
                                   leftSection={<IconPower size={16} aria-hidden="true" />}
                                   size="xs"
                                   variant="subtle"
+                                  disabled={!!p.manualLogin}
                                   onClick={() => void act(path + (c.enabled ? "disable" : "enable"))}
                                 >
                                   {c.enabled ? "Disable" : "Enable"}
@@ -374,7 +421,14 @@ function App({ initial }: { initial: Dashboard | null }) {
                     </Table.Tbody>
                   </Table>
                   {viewer?.profile === name && (
-                    <Desktop key={viewer.ticket} viewer={viewer} close={close} providers={providers} act={act} />
+                    <Desktop
+                      manual={!!p.manualLogin}
+                      key={viewer.ticket}
+                      viewer={viewer}
+                      close={close}
+                      providers={providers}
+                      act={act}
+                    />
                   )}
                 </Stack>
               </Paper>
@@ -386,6 +440,39 @@ function App({ initial }: { initial: Dashboard | null }) {
           </Text>
         )}
       </Stack>
+      <Modal
+        opened={!!confirmation}
+        onClose={() => setConfirmation(undefined)}
+        title="Restart Chrome for manual sign-in?"
+      >
+        {confirmation && (
+          <Stack>
+            <Text>
+              This closes all windows in <b>{confirmation.profile}</b> and pauses debugging and providers (
+              {Object.entries(connections)
+                .filter(([, c]) => c.profile === confirmation.profile)
+                .map(([id]) => id)
+                .join(", ")}
+              ). You can still use a local security key.
+            </Text>
+            <Text>After you leave the desktop, Chrome restarts automatically and enabled providers resume.</Text>
+            <Group justify="end">
+              <Button variant="default" data-autofocus onClick={() => setConfirmation(undefined)}>
+                Cancel
+              </Button>
+              <Button
+                onClick={() => {
+                  setConfirmation(undefined);
+                  setOpening(confirmation.profile);
+                  void act(`/connections/${confirmation.id}/manual-login`);
+                }}
+              >
+                Restart for sign-in
+              </Button>
+            </Group>
+          </Stack>
+        )}
+      </Modal>
     </Container>
   );
 }

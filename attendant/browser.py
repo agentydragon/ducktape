@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import math
 import os
 import re
 import signal
@@ -73,6 +74,10 @@ class Profile:
         self.endpoint: str | None = None
         self.attached = False
         self.viewing = False
+        # A sign-in is scoped to a live desktop. Never persist it as an owner preference.
+        self.manual_login: str | None = None
+        self._resume_at: float | None = None
+        self.restarting = False
         self.keys = KeyRelay()
         self.ticket: tuple[str, float] | None = None
         self.busy = False
@@ -87,7 +92,32 @@ class Profile:
 
     @property
     def ready(self) -> bool:
-        return self.display is not None
+        return self.display is not None and not self.restarting
+
+    @property
+    def exclusive(self) -> bool:
+        return self.manual_login is not None or self.restarting
+
+    @property
+    def resume_in(self) -> int | None:
+        if self._resume_at is None:
+            return None
+        return max(0, math.ceil(self._resume_at - time.monotonic()))
+
+    def set_viewing(self, active: bool) -> None:
+        self.viewing = active
+        if self.manual_login is not None:
+            # Give a disconnected viewer time to reconnect without losing a popup.
+            self._resume_at = None if active else time.monotonic() + 15
+
+    def start_login(self, name: str) -> bool:
+        # Reserve the profile before yielding to the supervisor or a new caller.
+        if not self.ready or self.exclusive or self.viewing or self.attached or self.busy:
+            return False
+        self.ticket = None
+        self.manual_login = name
+        self.restarting = True
+        return True
 
     async def window(self, url: str) -> None:
         if self.browser is None:
@@ -105,10 +135,19 @@ class Profile:
                 await self._run(sandbox=sandbox)
             except (OSError, RuntimeError, psutil.Error) as exc:
                 logger.warning("profile=%s browser failure=%s", self.name, type(exc).__name__)
-            await asyncio.sleep(2)
+            if not self.restarting:
+                await asyncio.sleep(2)
             self.metrics.restarts.labels(self.name).inc()
 
     async def _run(self, *, sandbox: bool) -> None:
+        self.restarting = False
+        manual = self.manual_login
+        url = "about:blank"
+        debugging = ["--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0"]
+        if manual is not None:
+            provider = self.connections[manual].provider
+            url = str(provider.login_url or provider.url)
+            debugging = []
         started = time.monotonic()
         port_file = self.directory / "DevToolsActivePort"
         await asyncio.to_thread(port_file.unlink, missing_ok=True)
@@ -122,19 +161,18 @@ class Profile:
                 _process(
                     "/opt/google/chrome/chrome",
                     f"--user-data-dir={self.directory}",
-                    "--remote-debugging-address=127.0.0.1",
-                    "--remote-debugging-port=0",
+                    *debugging,
                     "--no-first-run",
                     "--window-size=1260,760",
                     "--no-default-browser-check",
                     "--disable-dev-shm-usage",
                     *([] if sandbox else ["--no-sandbox"]),
-                    "about:blank",
+                    url,
                     display=f":{number.decode('ascii')}",
                     key_socket=key_socket,
                 ) as chrome,
             ):
-                endpoint = await asyncio.wait_for(_endpoint(port_file, chrome), 20)
+                endpoint = await asyncio.wait_for(_endpoint(port_file, chrome), 20) if debugging else None
                 # The desktop and debugger belong to Chrome. Replacing the
                 # CDP client must not close owner windows or drop VNC.
                 usage = Usage(chrome.pid)
@@ -143,10 +181,19 @@ class Profile:
                 self.metrics.up.labels(self.name).set(1)
                 self.endpoint = endpoint
                 self.display = f":{number.decode('ascii')}"
-                controller = asyncio.create_task(self._manage(endpoint))
+                controller = asyncio.create_task(self._manage(endpoint)) if endpoint else None
+                if manual is not None and self._resume_at is None:
+                    # Recover if the viewer never connects.
+                    self._resume_at = time.monotonic() + 120
                 try:
-                    while chrome.returncode is None and x.returncode is None:
-                        if controller.done():
+                    while not self.restarting and chrome.returncode is None and x.returncode is None:
+                        if self.resume_in == 0:
+                            self.ticket = None
+                            self.manual_login = None
+                            self._resume_at = None
+                            self.restarting = True
+                            break
+                        if controller and controller.done():
                             await controller
                         self.metrics.uptime.labels(self.name).set(time.monotonic() - ready)
                         rss, cpu = await asyncio.to_thread(usage.sample)
@@ -159,10 +206,11 @@ class Profile:
                     self.ticket = None
                     for gauge in (self.metrics.up, self.metrics.uptime, self.metrics.memory):
                         gauge.labels(self.name).set(0)
-                    controller.cancel()
-                    with suppress(asyncio.CancelledError):
-                        await controller
-                    if chrome.returncode is None:
+                    if controller:
+                        controller.cancel()
+                        with suppress(asyncio.CancelledError):
+                            await controller
+                    if endpoint and chrome.returncode is None:
                         with suppress(CDPError, WebSocketException, OSError):
                             async with asyncio.timeout(4), Browser.connect(endpoint) as browser:
                                 await browser.send("Browser.close")
