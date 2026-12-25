@@ -1,7 +1,7 @@
 # Wyrm2 model trials, 2026-12-25
 
-**Staging.** Qwen4 is serving. The four-hour outage budget starts when the
-production deployment scales down. All times are UTC.
+**In progress.** Production paused at 11:58 UTC with a restore timer at
+15:18 and a 15:58 deadline. All times are UTC.
 
 ## Decision
 
@@ -51,6 +51,17 @@ finish cleanly? Skip expensive benchmark suites. No private inputs.
   Waiting for the automated image pin. Built Fermion 0.3.34. The first
   TernaryNet build failed linking libcuda. Retrying with the toolkit stub
   in the linker's search path.
+
+- 11:57. [Image pin](https://github.com/agentydragon/ducktape/commit/c8ee6ce3eb4c155d39708d912e98851cae1418a9)
+  rolled out. [Qwen4 on 0.11.0](qwen011/probes.jsonl) passed directly
+  and [through the proxy](qwen011/litellm.jsonl). Median 490.3 tok/s,
+  1,096.1 at four. Cold retrieval 2.721 s at 123,301 input tokens,
+  24.129 s at 1,015,295. Both exact, follow-ups 37 and 105 ms.
+- 11:58. Armed a user systemd timer to stop the trial containers,
+  restore the replica and resume Flux. Waited for idle, suspended the
+  ollama Kustomization and scaled down Basalt. Free VRAM 30,841 and
+  32,170 MiB. Trial servers run in unprivileged Docker containers on
+  Wyrm2 with read-only weights and loopback listeners.
 
 ## Placement estimates before maintenance
 
