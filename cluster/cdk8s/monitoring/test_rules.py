@@ -1,22 +1,27 @@
-"""Exercise the deployed platform monitoring rules with upstream promtool."""
+"""Exercise the platform monitoring rules with upstream promtool."""
 
 from typing import Any
 
 import pytest
 import pytest_bazel
-import yaml
-from python.runfiles import Runfiles
+from cdk8s import App
 
+from cluster.cdk8s.monitoring import network_alerts, rules
+from cluster.cdk8s.seaweedfs import monitoring as seaweedfs_monitoring
 from cluster.cdk8s.testing.promtool import PromtoolRules
 
 
-@pytest.fixture(scope="module")
-def rule_files(runfiles: Runfiles) -> dict[str, dict[str, Any]]:
-    path = runfiles.root() / "ducktape/cluster/generated/platform-monitoring/platform-monitoring.k8s.yaml"
+@pytest.fixture
+def rule_files(scratch_app: App) -> dict[str, dict[str, Any]]:
     return {
-        f"{doc['metadata']['name']}.yaml": doc["spec"]
-        for doc in yaml.safe_load_all(path.read_text())
-        if doc["kind"] == "PrometheusRule"
+        f"{manifest['metadata']['name']}.yaml": manifest["spec"]
+        for chart in (
+            rules.chart(scratch_app),
+            network_alerts.chart(scratch_app),
+            seaweedfs_monitoring.chart(scratch_app),
+        )
+        for manifest in chart.to_json()
+        if manifest["kind"] == "PrometheusRule"
     }
 
 

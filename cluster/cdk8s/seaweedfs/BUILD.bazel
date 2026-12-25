@@ -88,7 +88,10 @@ py_library(
         "s3-request-errors-high.promql",
         "sparse-replicas.promql",
     ],
-    visibility = ["//cluster/cdk8s:__pkg__"],
+    visibility = [
+        "//cluster/cdk8s:__pkg__",
+        "//cluster/cdk8s/monitoring:__pkg__",
+    ],
     deps = [
         ":endpoints",
         ":health_promql",
