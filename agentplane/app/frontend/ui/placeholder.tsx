@@ -13,8 +13,9 @@ import { timeAgo } from "./format_time";
 
 export const SHOW_AFTER_MS = 200;
 
-/** `lines`: lines of text; `rows`: table rows or list items. */
-export type PlaceholderShape = "lines" | "rows";
+/** `lines`: lines of text; `rows`: table rows or list items, `count` of them. `dot`: a status mark, the size of an
+ * icon beside its text; too small for a caption, so only its tooltip names the source. */
+type PlaceholderShape = { shape: "lines" | "rows"; count: number } | { shape: "dot" };
 
 /** The time now, re-rendering when the wait that began at `since` reaches `SHOW_AFTER_MS`, then every second. */
 function useWaitClock(since: number): number {
@@ -33,22 +34,28 @@ function useWaitClock(since: number): number {
 }
 
 /** Stands in for content from `waitingFor` (as the topbar names it), awaited since `since` (epoch milliseconds). */
-export function Placeholder({
-  waitingFor,
-  since,
-  shape,
-  count,
-}: {
-  waitingFor: string;
-  since: number;
-  shape: PlaceholderShape;
-  count: number;
-}): JSX.Element {
+export function Placeholder(
+  props: {
+    waitingFor: string;
+    since: number;
+  } & PlaceholderShape
+): JSX.Element {
+  const { waitingFor, since } = props;
   const now = useWaitClock(since);
   const shown = now - since >= SHOW_AFTER_MS;
   const name = `Waiting for ${waitingFor}`;
   const detail = now - since >= 1_000 ? `${name} · ${timeAgo(since, now, { showDirection: false })}` : name;
   // The accessible name leaves out the age: a live region re-announces what changes in it, every second here.
+  if (props.shape === "dot") {
+    return (
+      <Tooltip label={detail} events={{ hover: true, focus: true, touch: true }} disabled={!shown}>
+        <Box component="span" role="status" aria-busy="true" aria-label={name} tabIndex={0} display="inline-flex">
+          <Skeleton visible={shown} circle height="var(--agentplane-icon-size)" />
+        </Box>
+      </Tooltip>
+    );
+  }
+  const { shape, count } = props;
   return (
     <Tooltip label={detail} events={{ hover: true, focus: false, touch: true }} disabled={!shown}>
       <Box role="status" aria-busy="true" aria-label={name}>

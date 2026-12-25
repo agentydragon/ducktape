@@ -323,7 +323,9 @@ type Flag =
   | "identityBindingsUnavailable"
   | "identityStreamDropped"
   | "volumeStreamDropped"
-  | "healthChecksWaiting";
+  | "healthChecksWaiting"
+  | "threadsWaiting"
+  | "inventoryWaiting";
 const retainedVolumes = [
   {
     request: {
@@ -945,6 +947,7 @@ registerRoutes(
     );
   }),
   rpcRoute(EnvironmentService.method.watchEnvironments, (_input, signal) => {
+    if (flags.has("inventoryWaiting")) return rpcWatch([], signal);
     const dropped = flags.has("inventoryStreamDropped") ? "inventoryStreamDropped" : "watchStale";
     if (droppedBefore(dropped, EnvironmentService.method.watchEnvironments))
       fail(Code.Unavailable, "the harness dropped this stream");
@@ -1057,6 +1060,7 @@ registerRoutes(
     )
   ),
   rpcRoute(AppService.method.watchThreadMetadata, (_input, signal) => {
+    if (flags.has("threadsWaiting")) return rpcWatch([], signal);
     // Each publish resends every Thread, which is a valid batch of changes.
     const frames = () => {
       const updatesConnected = !flags.has("threadDatabaseDisconnected");

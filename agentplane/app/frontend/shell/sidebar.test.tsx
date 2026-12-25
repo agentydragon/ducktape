@@ -354,6 +354,26 @@ it("labels the last complete Sandbox inventory through partial and rejected repl
   expect(container.textContent).not.toContain("original");
 });
 
+it("marks a group whose Sandbox the inventory has not shown with a dot named for its watch, until it answers", async () => {
+  vi.useFakeTimers();
+  const { sandboxStream: served } = await render(
+    [sandboxThread("t-1", "Test unlisted thread", "test-unlisted-sandbox")],
+    {}
+  );
+  const group = () => container.querySelector(".agentplane-thread-list-group-label")!;
+  const waiting = () => group().querySelector('[role="status"][aria-label="Waiting for Sandboxes"]');
+  expect(group().querySelector('[data-status="gone"]')).not.toBeNull();
+  expect(waiting()).toBeNull();
+
+  await act(async () => served.at(-1)!.drop());
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  expect(waiting()).not.toBeNull();
+  expect(group().querySelector('[data-status="gone"]')).toBeNull();
+  expect(container.textContent).toContain("Test unlisted thread");
+});
+
 it("shows chevrons in the shared status indicator when a fresh sidebar thread has an active turn", async () => {
   const active = thread({
     metadata: {

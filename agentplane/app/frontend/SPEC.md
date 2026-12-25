@@ -130,7 +130,9 @@ opening once caught up. Both waits are measured on the clock of the topbar's con
 its tooltip. Controls that change what such content shows wait until its watch is current again. The System page,
 the Identities list and page, every view of an Identity's bindings, the Sandboxes list, a Sandbox's Status tab with
 its Runtime diagnostics and retained identity record, the Volumes page and launch pickers, and the Runtime
-assignments table work this way.
+assignments table work this way. The thread list waits the same way for its first Threads; a Sandbox group in it
+whose Sandbox the inventory has not yet shown marks it with a skeleton dot, named for the Sandboxes watch on hover,
+tap or focus.
 
 ## Sandbox status
 

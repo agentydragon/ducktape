@@ -12,7 +12,9 @@ import { Link, useLocation, useMatch, useNavigate } from "react-router";
 
 import { type ThreadView, archiveThread } from "./client";
 import { attachedID, attachments, currentAttachment, pendingThread, threadPath } from "./authored_client";
+import { type Live } from "../transport/live";
 import { useMutationProgress } from "../transport/query";
+import { Placeholder } from "../ui/placeholder";
 import { ChangeFailure } from "../ui/change_failure";
 import { harnessLabel } from "./model_catalog";
 import { attachedHarness } from "./harness_behavior";
@@ -37,14 +39,15 @@ import {
 import { timestampLabel } from "./thread_presentation";
 
 function GroupStateIcon({
-  inventoryFresh,
+  inventory,
   sandbox,
   historical,
 }: {
-  inventoryFresh: boolean;
+  inventory: Live<EnvironmentDescriptor[]>;
   sandbox: EnvironmentDescriptor | null;
   historical: boolean;
 }): JSX.Element {
+  const inventoryFresh = sandboxInventoryFresh(inventory);
   if (historical) {
     return (
       <Tooltip label="Retained history; no live Session" withArrow>
@@ -57,7 +60,8 @@ function GroupStateIcon({
       </Tooltip>
     );
   }
-  if (sandbox === null && !inventoryFresh) return <span aria-label="Waiting for Sandbox inventory">·</span>;
+  if (sandbox === null && !inventoryFresh)
+    return <Placeholder waitingFor={inventory.stream.name} since={inventory.stream.connection.since} shape="dot" />;
   if (sandbox === null) {
     return (
       <Tooltip label="Sandbox deleted" withArrow>
@@ -179,7 +183,7 @@ function ThreadRow({
 }
 
 function ThreadGroupSection({
-  inventoryFresh,
+  inventory,
   group,
   fresh,
   current,
@@ -190,7 +194,7 @@ function ThreadGroupSection({
   onOpen,
   setArchived,
 }: {
-  inventoryFresh: boolean;
+  inventory: Live<EnvironmentDescriptor[]>;
   group: ThreadGroup;
   fresh: boolean;
   current: string | null;
@@ -201,7 +205,7 @@ function ThreadGroupSection({
   onOpen: (thread: ThreadView) => void;
   setArchived: (thread: ThreadView, archived: boolean) => Promise<void>;
 }): JSX.Element {
-  const deleted = inventoryFresh && !group.historical && group.sandbox === null;
+  const deleted = sandboxInventoryFresh(inventory) && !group.historical && group.sandbox === null;
   const suspended = group.sandbox !== null && sandboxSummary(group.sandbox).kind === "suspended";
   const groupNameStyle = deleted
     ? { textDecoration: "line-through", textDecorationColor: "var(--mantine-color-dimmed)" }
@@ -217,7 +221,7 @@ function ThreadGroupSection({
     <div>
       <div className="agentplane-thread-group-links">
         <div className={`agentplane-thread-list-group-label${currentSandbox ? " current" : ""}`}>
-          <GroupStateIcon inventoryFresh={inventoryFresh} sandbox={group.sandbox} historical={group.historical} />
+          <GroupStateIcon inventory={inventory} sandbox={group.sandbox} historical={group.historical} />
           {group.sandbox === null ? (
             groupLabel
           ) : (
@@ -385,9 +389,7 @@ export function ThreadList({
       </div>
       <div className="agentplane-thread-list-results">
         {data === null && (
-          <Text c="dimmed" size="xs" px={4}>
-            Loading threads…
-          </Text>
+          <Placeholder waitingFor={live.stream.name} since={live.stream.connection.since} shape="rows" count={4} />
         )}
         {data !== null && groups.length === 0 && (
           <Text c="dimmed" size="xs" px={4}>
@@ -396,7 +398,7 @@ export function ThreadList({
         )}
         {groups.map((group) => (
           <ThreadGroupSection
-            inventoryFresh={sandboxInventoryFresh(sandboxesLive)}
+            inventory={sandboxesLive}
             key={group.identity}
             group={group}
             fresh={fresh}

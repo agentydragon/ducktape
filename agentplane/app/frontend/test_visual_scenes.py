@@ -196,6 +196,25 @@ async def test_threads_watch_stale(view: VisualPage, app: AgentplaneFixture) -> 
     await view.capture(target=view.page.locator("#app"))
 
 
+async def test_thread_list_waiting(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.THREADS_WAITING)
+    await app.age_outage(6000)
+    await app.mount_app("/")
+    thread_list = view.page.get_by_role("region", name="Sandboxes and threads")
+    await expect(thread_list.get_by_text(re.compile(r"^Waiting for Threads · \d+ s$"))).to_be_visible()
+    await view.capture(target=thread_list)
+
+
+async def test_thread_list_waits_for_sandboxes(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.INVENTORY_WAITING)
+    await app.age_outage(6000)
+    await app.mount_app("/")
+    thread_list = view.page.get_by_role("region", name="Sandboxes and threads")
+    await expect(thread_list.get_by_role("status", name="Waiting for Sandboxes").first).to_be_visible()
+    await expect(thread_list.get_by_text("Idle thread", exact=True)).to_be_visible()
+    await view.capture(target=thread_list)
+
+
 @DESKTOP_AND_MOBILE
 async def test_sandboxes(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.ADD_SUSPENDED_SANDBOXES)
