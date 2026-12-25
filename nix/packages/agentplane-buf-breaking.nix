@@ -1,4 +1,4 @@
-# `buf breaking` hook for Agentplane settings protos (devinfra/precommit/buf_breaking.sh).
+# `buf breaking` hook for Agentplane protos (devinfra/precommit/buf_breaking.sh).
 # Imported protos come from the archives Bazel uses, so the hook needs no buf.build access.
 {
   buf,
