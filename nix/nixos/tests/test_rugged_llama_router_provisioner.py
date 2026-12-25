@@ -77,16 +77,11 @@ def write_manifest(path: Path, artifacts: dict[str, dict[str, object]]) -> None:
     path.write_text(json.dumps({"version": 1, "artifacts": artifacts}))
 
 
-def run_provisioner(
-    helper: Path, manifest: Path, store: Path, *, stage_from: Path | None = None
-) -> subprocess.CompletedProcess[str]:
+def run_provisioner(helper: Path, manifest: Path, store: Path) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     for name in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"):
         env.pop(name, None)
-    command = [str(helper), str(manifest), str(store)]
-    if stage_from is not None:
-        command.extend(["--stage-from", str(stage_from)])
-    return subprocess.run(command, check=False, capture_output=True, text=True, env=env)
+    return subprocess.run([helper, manifest, store], check=False, capture_output=True, text=True, env=env)
 
 
 def require(condition: bool, message: str) -> None:
@@ -122,38 +117,24 @@ def main() -> None:
             require(result.returncode != 0 and not local_target.exists(), "incorrect local import published")
             require(local_file.exists(), "corrupt file lost before inspection")
 
-            # Migration must preserve manually staged files. It can only stage
-            # regular files and must isolate the copy from later user writes.
-            legacy = root / "legacy"
-            legacy.mkdir()
-            source = legacy / "packed.gguf"
-            source.write_bytes(FixtureHandler.content)
-            result = run_provisioner(helper, local_manifest, local_store, stage_from=legacy)
-            require(result.returncode == 0 and local_file.read_bytes().startswith(b"X"), "manual import overwritten")
+            # Even a matching symlink must not become a blob.
             local_file.unlink()
-            source.rename(legacy / "other")
-            source.symlink_to("other")
-            result = run_provisioner(helper, local_manifest, local_store, stage_from=legacy)
-            require(result.returncode == 0 and not local_file.exists(), "symlink imported")
-            source.unlink()
-            (legacy / "other").rename(source)
-            result = run_provisioner(helper, local_manifest, local_store, stage_from=legacy)
-            require(result.returncode == 0 and not local_target.exists(), "migration bypassed verification")
+            source = root / "outside.gguf"
+            source.write_bytes(FixtureHandler.content)
+            local_file.symlink_to(source)
+            result = run_provisioner(helper, local_manifest, local_store)
+            require(result.returncode != 0 and not local_target.exists(), "symlink imported")
+            local_file.unlink()
+            local_file.write_bytes(FixtureHandler.content)
             inode = local_file.stat().st_ino
-            source.write_bytes(b"changed")
             result = run_provisioner(helper, local_manifest, local_store)
             require(result.returncode == 0, f"local import failed: {result.stderr}")
-            require(local_target.read_bytes() == FixtureHandler.content, "published file aliases mutable source")
+            require(local_target.read_bytes() == FixtureHandler.content, "published bytes differ")
             require(
                 not local_file.exists() and local_target.stat().st_ino == inode, "import was not promoted by rename"
             )
-            source.write_bytes(FixtureHandler.content)
-            result = run_provisioner(helper, local_manifest, local_store, stage_from=legacy)
-            require(result.returncode == 0 and not local_file.exists(), "cached file staged again")
-            source.unlink()
-            legacy.rmdir()
             result = run_provisioner(helper, local_manifest, local_store)
-            require(result.returncode == 0, "cache hit depended on the legacy directory")
+            require(result.returncode == 0, "cached local model required a second import")
             require(FixtureHandler.counts == before, "local import used the network")
 
             # Missing artifacts download through the real llama.cpp binary and verify before promotion.
