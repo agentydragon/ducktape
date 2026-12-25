@@ -58,39 +58,6 @@ spec:
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
 metadata:
-  name: platforms-evaluation
-  namespace: attendant
-spec:
-  allowRepeat: true
-  digits: 12
-  length: 48
-  noUpper: false
-  symbols: 0
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: platforms-evaluation
-  namespace: attendant
-spec:
-  dataFrom:
-    - sourceRef:
-        generatorRef:
-          apiVersion: generators.external-secrets.io/v1alpha1
-          kind: Password
-          name: platforms-evaluation
-  refreshPolicy: CreatedOnce
-  target:
-    immutable: true
-    name: platforms-evaluation
-    template:
-      data:
-        token: "{{ .password }}"
-      type: Opaque
----
-apiVersion: generators.external-secrets.io/v1alpha1
-kind: Password
-metadata:
   name: platforms-fetch
   namespace: attendant
 spec:
@@ -296,8 +263,6 @@ spec:
             - /config/attendant.yaml
             - --owner-token-file
             - /tokens/owner
-            - --evaluation-token-file
-            - /tokens/evaluation
             - --fetch-token-file
             - /tokens/fetch
           command:
@@ -453,11 +418,6 @@ spec:
                     - key: token
                       path: owner
                   name: platforms-owner
-              - secret:
-                  items:
-                    - key: token
-                      path: evaluation
-                  name: platforms-evaluation
               - secret:
                   items:
                     - key: token

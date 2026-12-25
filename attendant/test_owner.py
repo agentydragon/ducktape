@@ -69,7 +69,7 @@ def test_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (state / "main").mkdir(parents=True)
     profile = Profile("main", state / "main", Metrics())
     profile.display = ":1"
-    profile.browser = Mock()
+    profile.keys.connected.set()
     monkeypatch.setattr("attendant.service.Profile", Mock(return_value=profile))
     app = create_app(_shop_config(tmp_path), state, "o" * 32, sandbox=True, oidc=config)
     app.router.lifespan_context = no_browsers
@@ -113,7 +113,7 @@ def test_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         ):
             pytest.fail("Unexpected cross-origin connection")
         with client.websocket_connect(url, subprotocols=[ticket], headers=_HEADERS) as viewer:
-            assert client.post("/owner/connections/shop/manual-login", headers=_HEADERS).status_code == 409
+            assert client.post("/owner/profiles/main/reset", headers=_HEADERS).status_code == 409
             assert viewer.receive_bytes() == b"RFB 003.008\n"
             assert client.post("/auth/logout", headers=_HEADERS).headers["location"] == "/auth/signed-out"
             assert viewer.receive()["type"] == "websocket.close"
@@ -167,8 +167,7 @@ def test_owner_ui(tmp_path: Path) -> None:
         page.get_by_text("shop", exact=True).wait_for()
         page.get_by_role("button", name="Open desktop").wait_for()
         page.get_by_role("button", name="Sign in", exact=True).wait_for()
-        page.get_by_text("Attendant disconnected", exact=True).wait_for()
-        page.get_by_text("No external debugger", exact=True).wait_for()
+        page.get_by_text("Starting Chrome", exact=True).wait_for()
         for label in ("New window", "Open login page", "Focus tab"):
             assert page.get_by_role("button", name=label).count() == 0
         assert compressed

@@ -2,14 +2,17 @@ import asyncio
 import base64
 import json
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
 import pytest_bazel
 from ruamel.yaml.error import YAMLError
 
-from attendant.config import Config, load_config
+from attendant.browser import Profile
+from attendant.config import Config, Preferences, load_config
 from attendant.connection import Connection
+from attendant.metrics import Metrics
 from attendant.service import create_app
 
 _CONFIG = """\
@@ -82,21 +85,21 @@ def test_reject_invalid_token(tmp_path: Path, config: Config, token: str) -> Non
         create_app(config, tmp_path, token, sandbox=True)
 
 
-async def test_separate_evaluation_authority_and_saved_controls(tmp_path: Path, config: Config) -> None:
+async def test_owner_authority_and_saved_controls(tmp_path: Path, config: Config) -> None:
     owner = {"Authorization": "Bearer " + "o" * 32}
     caller = {"Authorization": "Bearer " + "e" * 32}
     state = tmp_path / "profiles"
     (state / "main").mkdir(parents=True)
 
     def client() -> httpx.AsyncClient:
-        app = create_app(config, state, "o" * 32, sandbox=True, evaluation_token="e" * 32)
+        app = create_app(config, state, "o" * 32, sandbox=True, fetch_token="e" * 32)
         return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
 
-    path = "/connections/shop/evaluate"
+    path = "/proxy/shop/items"
     async with client() as api:
-        assert (await api.post(path, headers=owner)).status_code == 403
-        assert (await api.post(path, headers=caller, json={})).status_code == 400
-        assert (await api.post(path, headers=caller, content=b"x" * (1024 * 1024 + 1))).status_code == 413
+        assert (await api.post("/connections/shop/evaluate", headers=owner)).status_code == 404
+        for action in ("stop", "start", "reset"):
+            assert (await api.post(f"/profiles/main/{action}", headers=caller)).status_code == 403
         assert (await api.get("/connections", headers=caller)).status_code == 403
         assert (await api.post("/profiles/main/desktop", headers=caller)).status_code == 403
         assert (await api.post("/connections/shop/disable", headers=caller)).status_code == 403
@@ -106,21 +109,22 @@ async def test_separate_evaluation_authority_and_saved_controls(tmp_path: Path, 
         states = (await api.get("/connections", headers=owner)).json()
         assert states["shop"]["state"] == "disabled"
         assert states["store"]["state"] != "disabled"
-        assert (await api.post(path, headers=caller, json={"function": "() => 1"})).json() == {"error": "paused"}
+        assert (await api.get(path, headers=caller)).json() == {"error": "paused"}
         assert (await api.post("/profiles/main/resume", headers=owner)).status_code == 204
-        assert (await api.post(path, headers=caller, json={"function": "() => 1"})).json() == {"error": "not_ready"}
+        assert (await api.get(path, headers=caller)).json() == {"error": "not_ready"}
 
-        start = "/connections/shop/manual-login"
-        assert (await api.post(start, headers=caller)).status_code == 403
-        assert (await api.post(start, headers=owner)).status_code == 409  # No browser yet.
+        assert (await api.post("/profiles/main/stop", headers=owner)).status_code == 202
+    async with client() as api:
+        assert not (await api.get("/profiles", headers=owner)).json()["main"]["running"]
+        assert (await api.get("/connections", headers=owner)).json()["store"]["state"] == "stopped"
+        assert (await api.post("/profiles/main/start", headers=owner)).status_code == 202
 
     # A profile saved during an old manual login must not get stuck or lose owner preferences.
     saved = state / "main" / ".attendant.json"
     saved.write_text('{"manual_login":"shop","enabled":{"shop":false},"accounts":{"shop":"alice"}}')
     async with client() as api:
         profile = (await api.get("/profiles", headers=owner)).json()["main"]
-        assert profile["manualLogin"] is None
-        assert profile["resumeIn"] is None
+        assert profile["running"]
         shop = (await api.get("/connections", headers=owner)).json()["shop"]
         assert shop["state"] == "disabled"
         assert shop["expected"] == "alice"
@@ -128,17 +132,17 @@ async def test_separate_evaluation_authority_and_saved_controls(tmp_path: Path, 
         assert "manual_login" not in saved.read_text()
 
 
-@pytest.mark.parametrize("token", ["", "short", "o" * 32, "e" * 32])
+@pytest.mark.parametrize("token", ["", "short", "o" * 32])
 def test_reject_invalid_or_shared_fetch_token(tmp_path: Path, config: Config, token: str) -> None:
     with pytest.raises(ValueError, match="fetch token"):
-        create_app(config, tmp_path, "o" * 32, sandbox=True, evaluation_token="e" * 32, fetch_token=token)
+        create_app(config, tmp_path, "o" * 32, sandbox=True, fetch_token=token)
 
 
 async def test_provider_reads(tmp_path: Path, config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / "main").mkdir()
 
     def client(token: str | None) -> httpx.AsyncClient:
-        app = create_app(config, tmp_path, "o" * 32, sandbox=True, evaluation_token="e" * 32, fetch_token=token)
+        app = create_app(config, tmp_path, "o" * 32, sandbox=True, fetch_token=token)
         return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
 
     headers = {"Authorization": "Bearer " + "b" * 32}
@@ -181,6 +185,91 @@ async def test_provider_reads(tmp_path: Path, config: Config, monkeypatch: pytes
         assert [response.json() for response in responses] == [list(pair) for pair in reads]
         assert (await api.post("/profiles/main/pause", headers={"Authorization": "Bearer " + "o" * 32})).is_success
         assert (await api.get(path, headers=headers)).json() == {"error": "paused"}
+
+
+async def test_stale_document_and_account_binding(tmp_path: Path, config: Config) -> None:
+    profile = Profile("main", tmp_path, Metrics())
+    connection = Connection(
+        "shop",
+        config.connections["shop"],
+        config.providers["site"],
+        profile.preferences,
+        profile.preference_path,
+        profile.keys,
+    )
+    profile.keys.connected.set()
+    connection.configure()
+    event: dict[str, object] = {
+        "generation": connection.generation,
+        "document": "a",
+        "value": {"state": "ready", "accountId": "alice"},
+    }
+    connection.observe(event)
+    assert connection.is_ready()
+    assert Preferences.load(profile.preference_path).accounts == {"shop": "alice"}
+    with patch.object(profile.keys, "request", new_callable=AsyncMock) as request:
+
+        async def navigate(*args: object, **kwargs: object) -> dict[str, str]:
+            connection.observe({**event, "document": "b"})
+            return {"json": "{}"}
+
+        request.side_effect = navigate
+        assert await connection.read("/items") == {"error": "session_changed"}
+        request.assert_awaited_once()
+        request.side_effect = None
+        request.return_value = {"error": "session_changed"}
+        assert await connection.read("/items") == {"error": "session_changed"}
+        request.return_value = {"error": "untrusted"}
+        assert await connection.read("/items") == {"error": "invalid_result"}
+    connection.configure()
+    connection.observe(event)
+    assert not connection.is_ready()
+    connection.observe({**event, "generation": connection.generation, "value": {"state": "ready", "accountId": "bob"}})
+    assert connection.state == "account_mismatch"
+    assert await connection.read("/items") == {"error": "not_ready"}
+
+
+async def test_interrupted_reset(tmp_path: Path) -> None:
+    directory = tmp_path / "profile"
+    directory.mkdir()
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "cookie").write_text("unchanged")
+    (directory / "link").symlink_to(other)
+    (directory / "Default").mkdir()
+    (directory / "Default" / "cookie").write_text("erase")
+    profile = Profile("main", directory, Metrics())
+    profile.preferences.accounts["shop"] = "alice"
+    profile.busy = True
+    assert not profile.change("reset")
+    profile.busy = False
+    assert profile.change("stop")
+    assert profile.change("reset")
+    assert not profile.change("start")
+    # Service restart between persisting the request and clearing Chrome data.
+    recovered = Profile("main", directory, Metrics())
+    stopped = asyncio.Event()
+
+    async def wait_stopped() -> bool:
+        stopped.set()
+        return await asyncio.Event().wait()
+
+    with recovered.claim(), patch.object(recovered.changed, "wait", wait_stopped):
+        task = asyncio.create_task(recovered.supervise(sandbox=True))
+        try:
+            async with asyncio.timeout(5):
+                await stopped.wait()
+            assert not (directory / "Default").exists()
+            assert not (directory / "link").exists()
+            assert (other / "cookie").read_text() == "unchanged"
+            assert (directory / ".attendant.lock").exists()
+            saved = Preferences.load(recovered.preference_path)
+            assert saved.accounts == {"shop": "alice"}
+            assert not saved.running
+            assert not saved.reset_pending
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
 
 if __name__ == "__main__":

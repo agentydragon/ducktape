@@ -9,13 +9,13 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from queue import Queue
-from typing import ClassVar
+from threading import Event
 
 import httpx
 import pytest_bazel
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from playwright.sync_api import BrowserContext, Page, Playwright, sync_playwright
+from playwright.sync_api import BrowserContext, Playwright, sync_playwright
 from python.runfiles import Runfiles
 from tenacity import retry, retry_if_exception_type, stop_after_delay, wait_fixed
 
@@ -76,12 +76,34 @@ def _decode(value: str) -> bytes:
     return base64.urlsafe_b64decode(value + "==")
 
 
-class ManualShop(BaseHTTPRequestHandler):
-    # Real HTTP across the desktop. The manual browser has no debugging endpoint.
-    options: ClassVar[dict[str, str]] = {}
-    assertions: Queue[bytes] = Queue()
+class Shop(BaseHTTPRequestHandler):
+    """The hosted Chrome gets its challenges and returns its assertions over ordinary HTTP."""
+
+    ready = Event()
+    clicked = Event()
+    abort = Event()
+    challenges: Queue[dict[str, str]] = Queue()
+    results: Queue[bytes] = Queue()
 
     def do_GET(self) -> None:
+        if self.path == "/ready":
+            self.ready.set()
+            self.send_response(204)
+            self.end_headers()
+            return
+        if self.path == "/abort":
+            self.abort.wait(10)
+            self.send_response(204)
+            self.end_headers()
+            return
+        if self.path == "/challenge":
+            self.clicked.set()
+            options = self.challenges.get(timeout=5)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(options).encode())
+            return
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.end_headers()
@@ -91,39 +113,31 @@ class ManualShop(BaseHTTPRequestHandler):
             <button style="position:fixed;inset:0">Sign in</button>
             <script>{script}
             document.querySelector("button").onclick = async () => {{
-                fixture.start({json.dumps(self.options)});
-                await fetch("/", {{method:"POST", body:JSON.stringify(await fixture.result)}});
+                const options = await (await fetch("/challenge", {{cache: "no-store"}})).json();
+                let result;
+                if (options.action === "register") {{
+                    result = await fixture.register().catch(error => error.name);
+                }} else {{
+                    fixture.start(options);
+                    if (options.action === "cancel") fetch("/abort").then(() => fixture.controller.abort());
+                    result = await fixture.result;
+                }}
+                await fetch("/", {{method:"POST", body:JSON.stringify(result)}});
             }};
+            requestAnimationFrame(() => requestAnimationFrame(() => fetch("/ready")));
             </script>""".encode()
         )
 
     def do_POST(self) -> None:
-        self.assertions.put(self.rfile.read(int(self.headers["Content-Length"])))
+        self.results.put(self.rfile.read(int(self.headers["Content-Length"])))
         self.send_response(204)
         self.end_headers()
 
 
-def _manual(viewer: Page, origin: str, credential: str, public_key: str) -> None:
-    challenge = secrets.token_urlsafe(32)
-    ManualShop.options.update(challenge=challenge, id=credential)
-    viewer.get_by_role("button", name="Manual sign-in").click()
-    viewer.get_by_role("button", name="Restart for sign-in").click()
-    viewer.get_by_role("button", name="Enable local key").click()
-    viewer.get_by_role("button", name="Disable local key").wait_for(timeout=10000)
-    viewer.locator("canvas").click()
-    viewer.get_by_role("dialog").get_by_text(origin, exact=True).wait_for(timeout=5000)
-    viewer.get_by_role("button", name="Use local key").click()
-    result = json.loads(ManualShop.assertions.get(timeout=10))
-    assert result["id"] == credential
-    _verify(result["response"], public_key, challenge, origin)
-    viewer.get_by_role("button", name="Exit desktop").click()
-
-
-def _exercise(remote: BrowserContext, local: BrowserContext, origin: str) -> None:
+def _exercise(local: BrowserContext, origin: str) -> None:
     viewer = local.new_page()
     page = "<title>Fixture</title><script>" + (_ROOT / "fixture.js").read_text() + "</script>"
-    for context in (local, remote):
-        context.route("http://localhost/**", lambda route: route.fulfill(content_type="text/html", body=page))
+    local.route("http://localhost/**", lambda route: route.fulfill(content_type="text/html", body=page))
     cdp = local.new_cdp_session(viewer)
     cdp.send("WebAuthn.enable")
     cdp.send(
@@ -147,43 +161,57 @@ def _exercise(remote: BrowserContext, local: BrowserContext, origin: str) -> Non
     viewer.goto(_VIEWER)
     viewer.locator('input[name="token"]').fill(_TOKEN)
     viewer.get_by_role("button", name="Connect", exact=True).click()
-    _manual(viewer, origin, registration["id"], registration["response"]["publicKey"])
-    viewer.get_by_role("button", name="Open desktop").first.click()
+    viewer.get_by_role("button", name="Sign in", exact=True).click()
+    viewer.get_by_text("primary · Desktop connected").wait_for()
     viewer.get_by_role("button", name="Enable local key").click()
-    viewer.get_by_role("button", name="Disable local key").wait_for(timeout=6000)
-    shop = remote.new_page()
-    shop.goto(_SHOP)
-    assert shop.evaluate("fixture.register().catch(error=>error.name)") == "NotAllowedError"
+    viewer.get_by_role("button", name="Disable local key").wait_for(timeout=10000)
+    # Click the local landing page in hosted Chrome. All subsequent clicks hit the shop.
+    canvas = viewer.locator("canvas")
+    for _ in range(8):
+        canvas.click()
+        if Shop.ready.wait(1):
+            break
+    assert Shop.ready.is_set()
+    Shop.challenges.put({"action": "register"})
+    # The desktop can still be displaying the previous page when /ready arrives.
+    for _ in range(8):
+        canvas.click()
+        if Shop.clicked.wait(1):
+            break
+    assert Shop.clicked.is_set()
+    assert json.loads(Shop.results.get(timeout=10)) == "NotAllowedError"
 
-    def start() -> str:
+    dialog = viewer.get_by_role("dialog")
+
+    def start(action: str = "get") -> str:
         challenge = secrets.token_urlsafe(32)
-        shop.evaluate("args => fixture.start(args)", {"challenge": challenge, "id": registration["id"]})
-        viewer.get_by_role("dialog").get_by_text("http://localhost", exact=True).wait_for(timeout=5000)
+        Shop.challenges.put({"action": action, "challenge": challenge, "id": registration["id"]})
+        canvas.click()
+        dialog.get_by_text(origin, exact=True).wait_for(timeout=5000)
         return challenge
 
     start()
     viewer.get_by_role("button", name="Decline").click()
-    assert shop.evaluate("fixture.result") == "NotAllowedError"
-    start()
-    shop.evaluate("fixture.controller.abort()")
-    assert shop.evaluate("fixture.result") == "AbortError"
-    viewer.get_by_role("dialog").wait_for(state="hidden")
-
+    assert json.loads(Shop.results.get(timeout=10)) == "NotAllowedError"
+    start("cancel")
+    Shop.abort.set()
+    assert json.loads(Shop.results.get(timeout=10)) == "AbortError"
+    dialog.wait_for(state="hidden")
     challenge = start()
     viewer.get_by_role("button", name="Use local key").click()
-    result = shop.evaluate("fixture.result")
+    result = json.loads(Shop.results.get(timeout=10))
     assert isinstance(result, dict), (result, viewer.get_by_role("alert").all_text_contents())
     assert result["id"] == registration["id"]
-    _verify(result["response"], registration["response"]["publicKey"], challenge)
+    _verify(result["response"], registration["response"]["publicKey"], challenge, origin)
     viewer.get_by_role("button", name="Disable local key").click()
     viewer.get_by_role("button", name="Enable local key").click()
     viewer.get_by_role("button", name="Disable local key").wait_for()
     start()
     viewer.close()
-    assert shop.evaluate("fixture.result") in {"NotAllowedError", "AbortError"}
+    assert json.loads(Shop.results.get(timeout=10)) in {"NotAllowedError", "AbortError"}
 
 
-def _verify(assertion: dict[str, str], public_key: str, challenge: str, origin: str = _SHOP) -> None:
+def _verify(assertion: dict[str, str], public_key: str, challenge: str, origin: str) -> None:
     client_data = _decode(assertion["clientDataJSON"])
     client = json.loads(client_data)
     assert client["origin"] == origin
@@ -212,15 +240,15 @@ def test_forwarding(tmp_path: Path) -> None:
     image = load_oci_image(image_layout.LAYOUT_RLOCATION)
     tmp_path.chmod(0o755)
     (tmp_path / "owner").write_text(_TOKEN)
-    server = ThreadingHTTPServer(("127.0.0.1", 0), ManualShop)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Shop)
     origin = f"http://localhost:{server.server_port}"
     (tmp_path / "shop.js").write_text("export default async () => ({})")
     (tmp_path / "attendant.yaml").write_text(f"""\
-profiles: {{primary: {{}}, alternate: {{}}}}
+profiles: {{primary: {{}}}}
 providers:
   shop: {{url: {origin}, api_base: {origin}, module: shop.js}}
 connections:
-  shop: {{profile: alternate, provider: shop, enabled: false}}
+  shop: {{profile: primary, provider: shop, enabled: false}}
 """)
     with (
         serve_http_in_thread(server),
@@ -242,13 +270,8 @@ connections:
         sync_playwright() as playwright,
     ):
         _ready()
-        with (
-            _chrome(image, playwright, tmp_path / "viewer") as local,
-            playwright.chromium.connect_over_cdp(
-                "ws://127.0.0.1:8080/profiles/primary/cdp", headers={"Authorization": f"Bearer {_TOKEN}"}
-            ) as remote,
-        ):
-            _exercise(remote.contexts[0], local, origin)
+        with _chrome(image, playwright, tmp_path / "viewer") as local:
+            _exercise(local, origin)
 
 
 if __name__ == "__main__":

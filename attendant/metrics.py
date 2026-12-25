@@ -13,7 +13,7 @@ class Metrics:
             "attendant_connection_ready", "Verified connection", ["profile", "connection"], registry=self.registry
         )
         self.calls = Counter(
-            "attendant_evaluations", "Evaluation attempts", ["profile", "connection", "outcome"], registry=self.registry
+            "attendant_reads", "Proxy reads", ["profile", "connection", "outcome"], registry=self.registry
         )
         self.up = Gauge("attendant_browser_up", "Browser and display running", ["profile"], registry=self.registry)
         self.uptime = Gauge("attendant_browser_uptime_seconds", "Time since ready", ["profile"], registry=self.registry)
@@ -37,12 +37,9 @@ class Metrics:
             ["profile"],
             registry=self.registry,
         )
-        self.active = Gauge("attendant_cdp_connections", "Active tunnels", ["profile"], registry=self.registry)
-        self.attempts = Counter(
-            "attendant_cdp_attempts", "CDP upgrade requests", ["profile", "outcome"], registry=self.registry
-        )
-        self.traffic = Counter(
-            "attendant_cdp_bytes", "Relayed CDP payload bytes", ["profile", "direction"], registry=self.registry
+        self.running = Gauge("attendant_browser_enabled", "Desired browser state", ["profile"], registry=self.registry)
+        self.controller = Gauge(
+            "attendant_extension_connected", "Native port connected", ["profile"], registry=self.registry
         )
 
 

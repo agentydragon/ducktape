@@ -1,5 +1,6 @@
 // Chrome authenticates the extension to the per-profile native host. A live
 // native port also keeps this Manifest V3 service worker awake between requests.
+importScripts("controller.js");
 const proxy = chrome.webAuthenticationProxy;
 const denied = { name: "NotAllowedError", message: "Local key request declined" };
 let host;
@@ -43,6 +44,7 @@ function connect() {
   if (host) return;
   host = chrome.runtime.connectNative("works.allegedly.attendant");
   host.onMessage.addListener((message) => {
+    if (message.type === "command") return dispatch(host, message);
     commands = commands
       .then(() => receive(message))
       .catch(async () => {
@@ -53,6 +55,7 @@ function connect() {
   host.onDisconnect.addListener(() => {
     host = undefined;
     commands = commands.finally(detach);
+    setTimeout(connect, 1000);
   });
 }
 chrome.runtime.onInstalled.addListener(connect);
@@ -77,3 +80,5 @@ proxy.onGetRequest.addListener(({ requestId, requestDetailsJson }) => {
   options.extensions = { remoteDesktopClientOverride: caller };
   send({ type: "get", requestId, options });
 });
+
+connect();
