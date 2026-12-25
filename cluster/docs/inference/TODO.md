@@ -19,6 +19,21 @@ Detect stalled or failing requests without evicting the resident model.
 Account for intentional serving pauses. If a probe needs credentials,
 grant access only to the route it checks.
 
+### Can Muse use both RTX 5090s to speed up a single agent?
+
+In a future approved Wyrm2 window, compare vLLM tensor parallelism
+(TP=2, if supported with DFlash2) with one vLLM replica per GPU.
+Use the [single-worker measurements](runs/2026-12-25_wyrm2_models/round5/README.md#muse-on-one-5090)
+and [paired Basalt workers](runs/2026-12-25_wyrm2_models/README.md#muse-with-one-worker-per-gpu)
+as baselines. Optimize for the whole machine. An idle second GPU has no
+value for this comparison.
+
+Measure one agent's time to first token and decode speed separately from
+aggregate throughput for two and four agents. Match prompts and effort.
+Check that session affinity preserves cached prefixes through the router
+on follow-up turns, including two independent 1M histories if they fit.
+Record per-GPU headroom and peak host RAM.
+
 ### Does Qwen4 NVFP4 stay on track on the original Agentplane failure?
 
 Replay [prefix B](runs/2026-12-14_qwen_sampling/README.md#live-qwen4-exl3-replay)

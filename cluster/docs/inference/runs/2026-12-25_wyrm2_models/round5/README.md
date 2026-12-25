@@ -29,7 +29,8 @@ saved 322 s and both 512K histories stayed warm. For routine model
 switching, Basalt started in 28 s versus 79 s for a warm vLLM restart
 and generated faster for a single caller. The experiment tested an
 isolated patched vLLM server. It did not validate the cluster router or
-a production upgrade path with that backend.
+a production upgrade path with that backend. See the
+[two-GPU Muse follow-up](../../../TODO.md#can-muse-use-both-rtx-5090s-to-speed-up-a-single-agent).
 
 ## Window plan
 
