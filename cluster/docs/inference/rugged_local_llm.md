@@ -20,6 +20,14 @@ on a different benchmark suite. These scores do not establish quality
 with the local weight and KV quantizations. Treat the local
 OpenCode examples as individual integration checks.
 
+[Muse Glimmer 1.5 INT4](runs/2026-12-23_rugged_coding/README.md#0830--muse-glimmer-15-on-arc)
+fit on Arc at a 32k allocation and passed the direct tool check.
+Without drafting, three code requests at 4.3–5.2k input ran at
+4.76–6.37 tokens/s. Both additions reused the preceding history
+except for one token. Each 160-token budget ended during reasoning.
+Keep Qwen4 as the speed baseline. [Neutrino-2](runs/2026-12-23_rugged_coding/README.md#08160823--neutrino-2-on-intel-arc)
+passed all 338 selected kernel checks on Arc. Its inference speed is unknown.
+
 [Qwen4 35B-A3B UD-IQ3_XXS](runs/2026-12-23_rugged_coding/README.md#01230125--qwen4-resident-experts-and-lazy-embeddings)
 reached 21.8 tokens/s on 507 input tokens with the experts on Arc
 and the 11.52 GB embedding table read on demand. A 5 GiB expert
@@ -52,6 +60,19 @@ The GPU used up to 18.28 GiB including the desktop. The same Qwen4
 base model [runs on Wyrm2](runs/2026-12-23_rugged_coding/README.md#qwen4-compared-with-wyrm2)
 with different quantization and drafting.
 
+Qwen4’s [three-token drafts](runs/2026-12-23_rugged_coding/README.md#05250534--qwen4-drafting-at-16k)
+with Q4_0 draft K/V reached **30–31 tokens/s on cached 16k turns**.
+Fresh 16k requests finished faster with drafting off (73 s versus
+86 s for 96 output tokens). Keep drafting off as the reference for
+long sessions. [Memory pressure stopped the first 64k MTP run](runs/2026-12-23_rugged_coding/README.md#06280634--qwen4-64k-attempt-and-pause).
+[At 98,304 positions](runs/2026-12-23_rugged_coding/README.md#0656-pst--qwen4-drafting-at-64k-with-a-smaller-allocation),
+both 64k runs finished. Drafting cut three cached turns from 40.33 to
+30.96 s but added 54 s to the fresh request. It reached 29.73 versus
+20.60 tokens/s on the last turn. Both runs spent all 512 tokens on
+reasoning. A [repeat with drafting off](runs/2026-12-23_rugged_coding/README.md#07160718--qwen4-reverse-order-first-attempt)
+hit the pressure limit during prefill. On [retry](runs/2026-12-23_rugged_coding/README.md#07190732--qwen4-reverse-order-and-ac-loss)
+it spent 99.44 s generating 2,048 reasoning tokens without showing code.
+
 [Flint 1.1 UD-IQ3_XXS](runs/2026-12-23_rugged_coding/README.md#22352239--flint-11-on-arc-and-ssd)
 fits on Arc with 64k allocated. It generated 29–30 reasoning tokens/s on
 short prompts and used about 15 GiB of shared memory for the GPU. A
@@ -71,6 +92,10 @@ used a separate process.
 MiniCPM5 15B-A2.5B Q4_K_M is the fastest challenger tested so far.
 With all layers on Arc it generated 42.8 tokens/s after a 4k prompt.
 At 64k, cached follow-ups ran at 12–20 tokens/s across two runs.
+On [restored histories](runs/2026-12-23_rugged_coding/README.md#07110715--sustained-decode-after-restoring-64k),
+MiniCPM5 and Flint both reached about 19–20 tokens/s. MiniCPM5 showed
+text on all three 512-token turns with reasoning off. Flint used all
+three turns for reasoning and missed the reuse target on the last.
 [PR #27609](https://github.com/agentydragon/ducktape/pull/27609)
 adds the experimental selector
 `RUGGED_OPENCODE_MODEL=minicpm5-15b-160k rugged-opencode-offline`.

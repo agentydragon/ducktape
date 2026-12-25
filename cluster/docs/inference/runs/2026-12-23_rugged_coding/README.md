@@ -1,6 +1,6 @@
-# Rugged coding experiments, December 23–24, 2026
+# Rugged coding experiments, December 23–25, 2026
 
-See the [December 24 results](#december-24),
+See the [December 25 results](#december-25), [December 24 results](#december-24),
 [published coding evidence](#2046--published-coding-evidence) and
 [experiment plan](PLAN.md).
 
@@ -1860,3 +1860,335 @@ the unpruned Unsloth file, so a comparison measures the complete packs.
 Shard 1 is 5.19 GB smaller than the unpruned first shard. Shard 2
 matches the verified local embedding file by size and SHA-256. Only
 metadata was fetched. See the [experiment plan](PLAN.md#december-25-priorities).
+
+### 04:52–05:01 PST · Qwen4 single-token MTP
+
+The local Qwen4 GGUF includes a multi-token prediction head. Nix
+b13676 used it with `--spec-type draft-mtp`, `--spec-draft-n-max 1`,
+`--spec-draft-n-min 1` and `--spec-draft-p-min 0`. Keep the main model on
+Arc, 512/512 batches, Q4_0 K/V, lazy CPU embeddings, direct loading,
+startup cache advice and the same memory stops as the
+[fresh 128k run](#04020416--fresh-128k-code-after-clearing-the-slot).
+For this first screen allocate 32,768 positions. All samples were
+on AC, performance, 27 W MMIO PL1. Run one-token MTP first, then
+`--spec-type none`, then three-token MTP.
+
+Use direct streaming requests with thinking enabled, temperature zero
+and seed 753. Each server passed the file-read tool check. A 506-token
+prompt generated 128 tokens at 29.60, 23.68 and 28.02 tokens/s in
+run order. The three-token trial accepted 79 of 143 draft tokens
+on this prompt, then stopped at 24.94% full host memory PSI during
+the next prefill. The one-token trial accepted 57 of 69.
+
+For the next three requests, take 4,096 tokens of `llama-model.cpp`,
+then append 96 and 480 tokens of the OpenCode Nix module. Ask for
+binary search in Python with type annotations and tests on each turn.
+Replay the preceding assistant output, including reasoning. Each sample
+used all 160 tokens for reasoning. Report the first reasoning token
+and total wall time separately. Load time is excluded.
+
+| New tokens | First token, off / MTP | Total, off / MTP | Decode tok/s, off / MTP | Accepted / drafted |
+| ---------: | ---------------------: | ---------------: | ----------------------: | -----------------: |
+|      4,123 |        15.37 / 19.60 s |  24.51 / 25.14 s |           17.39 / 28.70 |            71 / 88 |
+|  127 / 126 |          1.05 / 1.59 s |    8.10 / 7.26 s |           22.52 / 28.06 |            68 / 90 |
+|  510 / 511 |          2.59 / 2.56 s |    9.60 / 7.81 s |           22.66 / 30.30 |            75 / 84 |
+
+The first code request reused 13 tokens in both runs. The two
+follow-ups kept at least 4,295 tokens. One-token MTP improved cached
+decode by 25% and 34%. Slower prefill erased the gain on the first
+code request. Sampled GPU active memory including the desktop peaked
+at 17.74 GiB with MTP and 16.83 GiB without. These are single runs
+under varying host pressure. The short output caps leave time to a
+complete code answer unmeasured.
+
+At 139,264 positions with one-token MTP, the draft KV and indexer
+buffers were 272 and 68 MiB. The last reported progress was 10,253
+of 16,427 input tokens before the host guard stopped the run at 25.17%
+full PSI and 5.33 GiB available. Sampled peak GPU active was 18.93 GiB.
+
+### 05:01–05:20 · Neutrino-2 build preparation
+
+Verified the port's flake and 12 patch blobs against the
+[pinned Git tree](https://github.com/danslo/neutrino2-vulkan/tree/b2f73316b31148bb974b6c102c0ff1600ea58b9e).
+Applied the shader changes in flake order. All 13 compute shaders
+compiled with `glslc --target-env=vulkan1.3 -O` and passed
+`spirv-val --target-env vulkan1.3`. This checks the shader binaries.
+Device execution and comparison against the CPU reference are separate.
+
+The local Nix store has the 1.1.1 binary and build dependencies.
+The isolated headless build needs the 26.5 MiB source archive.
+The first Nix fetch timed out. A resumable transfer made progress.
+Two short tests against the Muse GGUF reached redirects without
+returning model bytes. A separate 16-second Cloudflare check
+received 54,800 bytes. Defer multi-gigabyte transfers.
+
+### 05:25–05:34 · Qwen4 drafting at 16k
+
+Repeat the [16k code workload](#03410402-pst--qwen4-startup-pressure-and-fresh-16k-code)
+with 139,264 positions and the [MTP settings](#04520501-pst--qwen4-single-token-mtp)
+above. Set `--spec-draft-type-k q4_0` and `--spec-draft-type-v q4_0`.
+The two draft buffers shrank from 272 + 68 to 76.50 + 19.12 MiB.
+Run one-token drafts, three-token drafts and drafting off in that
+order. Use the same user inputs and replay each run's own replies.
+All three runs completed on AC at performance, 27 W MMIO PL1.
+Each request generated 96 tokens. First measures time to first
+reasoning token. A dash under Visible means reasoning used the
+whole budget.
+
+| MTP limit |  Input | Cached |    New | First (s) | Visible (s) | Total (s) | Prefill tok/s | Decode tok/s | Accepted / drafted |
+| --------- | -----: | -----: | -----: | --------: | ----------: | --------: | ------------: | -----------: | -----------------: |
+| Off       | 16,427 |      0 | 16,427 |     68.84 |           — |     73.36 |        238.67 |        21.01 |                  — |
+| Off       | 16,652 | 16,522 |    130 |      1.15 |           — |      9.44 |        113.41 |        11.46 |                  — |
+| Off       | 17,261 | 16,747 |    514 |      2.92 |        6.68 |      7.39 |        176.66 |        21.22 |                  — |
+| 1         | 16,427 |      0 | 16,427 |     75.37 |           — |     78.99 |        217.99 |        26.20 |            44 / 51 |
+| 1         | 16,652 | 16,522 |    130 |      1.21 |           — |      4.74 |        107.53 |        26.96 |            44 / 50 |
+| 1         | 17,261 | 16,747 |    514 |      2.87 |        6.17 |      6.35 |        179.19 |        27.31 |            41 / 53 |
+| 3         | 16,427 |      0 | 16,427 |     79.63 |           — |     86.32 |        206.33 |        14.20 |            61 / 99 |
+| 3         | 16,652 | 16,522 |    130 |      1.21 |        3.43 |      4.37 |        107.99 |        30.11 |            64 / 90 |
+| 3         | 17,260 | 16,747 |    513 |      2.90 |           — |      5.97 |        177.19 |        30.99 |            63 / 95 |
+
+Three-token drafts gave the fastest cached decode. Compared with
+the [earlier control](#03410402-pst--qwen4-startup-pressure-and-fresh-16k-code)
+at 22.27 and 21.94 tokens/s, that is a 35% and 41% gain.
+The first short addition in the new control ran unusually slowly.
+Fresh requests favored drafting off. Peak GPU active memory including
+the desktop was 18.54 GiB with one-token drafts, 18.55 GiB with three
+and 17.89 GiB with drafting off. The different reasoning lengths
+and variable host load limit comparisons of visible latency.
+
+### 06:28–06:34 · Qwen4 64k attempt and pause
+
+With three-token drafts and the same allocation, a fresh request
+using 65,493 source tokens plus instructions and template reached
+50,701 tokens in the last progress report. The host guard stopped
+prefill at 26.84% full memory PSI with 5.53 GiB available. Peak GPU
+active memory was 18.75 GiB. No decode result or matched control
+at this depth. Retry with a smaller allocation before committing
+to a long-context MTP preset.
+
+The Neutrino-2 build source transfer stopped at 18,742,576 of
+27,819,849 compressed bytes. Resume from the Nix cache and verify
+the source against the pinned llama.cpp 1.1.1 hash before building.
+No new model weights were downloaded in this wave.
+
+### 06:56 PST · Qwen4 drafting at 64k with a smaller allocation
+
+Repeat the [64k attempt](#06280634--qwen4-64k-attempt-and-pause)
+with a 98,304-position slot. The request uses 65,493 source tokens
+and 43 tokens of instructions and template. Keep b13676, all layers
+on Arc, lazy CPU embeddings, 512/512 batches, Q4_0 K/V and reasoning.
+Use the [same cache advice](#03410402-pst--qwen4-startup-pressure-and-fresh-16k-code)
+during startup. The server group has a 19 GiB limit and no swap.
+The fast guard checks every 250 ms. It stops on AC loss, less than
+2.8 GiB available, at least 24% full memory PSI over 10 s, more than
+1.5 GiB of swap growth or more than 128 MiB of disk swap growth.
+
+Run three-token MTP with Q4_0 draft K/V first. The comparison starts
+a separate server with drafting off. Each run replays its own assistant
+messages including reasoning. Request 96 tokens of debugging tips
+after the initial prompt and each of two additions from the same Nix
+file. Then ask for Python binary search with annotations and tests,
+allowing up to 512 tokens. This measures generation speed, with no
+scoring of the generated code.
+
+First and Visible are seconds to first streamed output and to visible
+text. A dash under Visible means the entire budget went to reasoning.
+Total is wall time for the request. It excludes server load.
+
+| MTP limit |  Input | Cached |    New | Output | First (s) | Visible (s) | Total (s) | Prefill tok/s | Decode tok/s | Accepted / drafted |
+| --------- | -----: | -----: | -----: | -----: | --------: | ----------: | --------: | ------------: | -----------: | -----------------: |
+| 3         | 65,536 |      0 | 65,536 |     96 |    370.66 |           — |    375.72 |        176.83 |        18.75 |           58 / 110 |
+| 3         | 65,761 | 65,631 |    130 |     96 |      1.55 |        2.50 |      5.75 |         85.30 |        22.58 |           58 / 108 |
+| 3         | 66,369 | 65,856 |    513 |     96 |      3.73 |           — |      6.65 |        138.31 |        32.49 |            66 / 87 |
+| 3         | 66,591 | 66,464 |    127 |    512 |      1.37 |           — |     18.55 |         94.06 |        29.73 |          340 / 510 |
+| Off       | 65,536 |      0 | 65,536 |     96 |    316.78 |      320.42 |    321.71 |        206.90 |        19.29 |                  — |
+| Off       | 65,760 | 65,631 |    129 |     96 |      1.64 |           — |      6.31 |         79.21 |        20.34 |                  — |
+| Off       | 66,369 | 65,855 |    514 |     96 |      3.24 |        6.36 |      7.88 |        159.54 |        20.47 |                  — |
+| Off       | 66,590 | 66,464 |    126 |    512 |      1.32 |           — |     26.13 |         96.47 |        20.60 |                  — |
+
+**Drafting saved 9.37 s on the three cached turns but cost 54.01 s on
+the first request.** Summing unrounded request times gives 406.68 s
+with drafting versus 362.04 s without for the same 800 output tokens.
+The cached turns took 30.96 s versus 40.33 s. The final decode was
+44% faster with drafting. Both final requests spent all 512 tokens on
+reasoning. Neither produced visible code.
+
+Both runs held AC, performance and 27 W MMIO PL1. Main KV buffers
+used 540 + 135 MiB. Drafting added 54 + 13.5 MiB of KV buffers.
+The server reported 17,056 versus 16,585 MiB total Vulkan memory.
+The following host measurements include the desktop.
+
+| MTP limit |    Load | Wait for pressure to settle | Peak GPU active | Minimum available RAM | Peak full PSI |
+| --------- | ------: | --------------------------: | --------------: | --------------------: | ------------: |
+| 3         | 15.07 s |                     12.03 s |       18.38 GiB |              5.25 GiB |        21.70% |
+| Off       | 17.58 s |                     18.03 s |       17.57 GiB |              6.60 GiB |        15.94% |
+
+This pair alone cannot establish how much the smaller allocation helped.
+Memory pressure varied between runs.
+
+### 07:11–07:15 · Sustained decode after restoring 64k
+
+Use the existing [MiniCPM5](#22032216--minicpm5-through-120k) and
+[Flint](#0137-onward--flint-with-a-growing-prompt) slots saved at the
+65,536-token milestone. Replay the first 24 messages of each original
+conversation. The histories contain synthetic text and each model's
+own responses. They differ from Qwen4's fresh code prompts.
+
+Keep b13676, 163,840 positions, Q4_0 K/V, batches of 512, resident
+experts and no drafting. Keep reasoning off for MiniCPM5 and on for
+Flint as in the saved sessions. Append the same three user turns to
+both histories. Each adds 96 filler words and asks for a numbered list
+of Python debugging tips. Force 512 generated tokens per turn, including
+reasoning, and replay each response. Check for reuse within 16 tokens
+of the prior history and fewer than 250 new input tokens per turn.
+
+| Model    | Turn |  Input | Cached | New | First (s) | Total (s) | Decode tok/s |
+| -------- | ---: | -----: | -----: | --: | --------: | --------: | -----------: |
+| MiniCPM5 |    1 | 66,609 | 66,472 | 137 |      3.83 |     30.72 |        19.00 |
+| MiniCPM5 |    2 | 67,257 | 67,120 | 137 |      2.21 |     27.77 |        19.99 |
+| MiniCPM5 |    3 | 67,905 | 67,768 | 137 |      2.22 |     27.80 |        19.97 |
+| Flint    |    1 | 66,561 | 66,436 | 125 |      2.29 |     28.80 |        19.15 |
+| Flint    |    2 | 67,197 | 67,072 | 125 |      1.62 |     28.32 |        19.10 |
+
+**Flint's third turn failed the reuse check.** The 67,832-token prompt
+reused 67,576 tokens, 133 short of the previous prompt plus output.
+The server confirmed 256 prompt tokens evaluated in 3.11 s. It streamed
+all 512 tokens at 19.02 tokens/s before the harness rejected the row.
+The logs do not establish why the prefix differed.
+
+MiniCPM5 showed text on every turn. Flint spent all three budgets on
+reasoning. The servers loaded in 7.29 and 13.31 s and restored their
+slots in 197 and 246 ms respectively. On AC at performance and 27 W
+MMIO PL1, peak GPU active memory including the desktop was 11.11 and
+16.26 GiB. Minimum available RAM was 9.56 and 8.60 GiB. These are
+throughput measurements with different templates and reasoning modes.
+
+### 07:16–07:18 · Qwen4 reverse order, first attempt
+
+Start with drafting off at the [same allocation](#0656-pst--qwen4-drafting-at-64k-with-a-smaller-allocation).
+Raise the cap on the final coding turn to 2,048 tokens. During the
+first prefill, the last progress report showed 16,397 of 65,536
+tokens. The guard stopped the run at 26.29% full memory PSI with
+6.60 GiB available. The MTP half did not start. A smaller allocation
+alone cannot guarantee that a run will finish.
+
+### 07:19–07:32 · Qwen4 reverse order and AC loss
+
+Retry [the reverse pair](#07160718--qwen4-reverse-order-first-attempt)
+after full memory PSI returned to zero. Keep the same pressure limits.
+Drafting off completed on AC in performance mode. MMIO PL1 ranged
+from 22.38 to 27 W. Peak GPU active memory was 17.68 GiB including
+the desktop. Available RAM stayed above 6.3 GiB and full memory PSI
+peaked at 14.80%. Startup took 19.09 s plus 22.02 s for pressure to
+settle. Request times exclude both.
+
+|  Input | Cached |    New | Output | First (s) | Visible (s) | Total (s) | Prefill tok/s | Decode tok/s |
+| -----: | -----: | -----: | -----: | --------: | ----------: | --------: | ------------: | -----------: |
+| 65,536 |      0 | 65,536 |     96 |    318.16 |      321.92 |    323.19 |        206.00 |        18.91 |
+| 65,760 | 65,631 |    129 |     96 |      2.02 |           — |      6.65 |         64.52 |        20.54 |
+| 66,369 | 65,855 |    514 |     96 |      3.21 |        6.33 |      7.83 |        160.86 |        20.57 |
+| 66,590 | 66,464 |    126 |  2,048 |      1.37 |           — |     99.44 |         93.07 |        20.87 |
+
+The coding request used all 2,048 tokens for reasoning. It produced
+no visible text in 99.44 s. The server reported no input truncation.
+Three-token MTP started next. Its last progress report showed 42,509
+of 65,536 input tokens before the AC guard stopped it at 07:31:59.
+There is no matched 2,048-token result. The benchmark server exited
+and the installed router remained idle.
+
+### Neutrino-2 headless build
+
+Use the [same 12 patches](#05010520--neutrino-2-build-preparation)
+in flake order on top of `llama-cpp-vulkan` 1.1.1 from Ducktape's
+[nixpkgs-unstable pin](https://github.com/NixOS/nixpkgs/tree/a349d4b3ce421fa2a68b233bf13609665ebf0884).
+Disable `LLAMA_BUILD_UI` and `LLAMA_USE_PREBUILT_UI`, unset `npmDeps`,
+remove `npmConfigHook` and `nodejs_latest` from native build inputs
+and clear the UI preparation in `preConfigure`. Keep the package's
+test suite enabled.
+
+On Wyrm2 the first build passed all 59 enabled tests but failed Nix's
+RPATH check. Copying `bin/test-backend-ops` directly left references
+to the temporary build directory. Append
+`install(TARGETS test-backend-ops RUNTIME)` to `tests/CMakeLists.txt`
+in `postPatch` so CMake installs the binary with the package library
+paths.
+
+The corrected package built on Wyrm2 with all 59 enabled tests passing.
+Rugged independently verified the complete 27,819,849-byte Nix source
+archive and the uncompressed NAR against their pinned hashes at 07:27.
+The offline dry run on Rugged selected the same package derivation as
+Wyrm2. AC loss prevented the first queued build from starting.
+
+### 08:15 · Qwen4 after reconnecting AC
+
+The same 98,304-position MTP configuration from the [reverse pair](#07190732--qwen4-reverse-order-and-ac-loss)
+loaded in 11.55 s. The last progress report showed 21,005 of 65,536
+input tokens. At 08:15:28 the fast guard stopped the server with full
+memory PSI at 26.28%, 6.2 GiB available and 17.97 GiB of active GPU
+memory. The build and model transfer below started after this stop.
+
+### 08:16–08:23 · Neutrino-2 on Intel Arc
+
+Rugged built the [headless package](#neutrino-2-headless-build)
+offline with five cores. All 59 enabled CTest cases passed. Select
+Intel Mesa explicitly and run only the port's custom operations
+against the CPU reference from the same package.
+
+```bash
+VK_DRIVER_FILES=/run/opengl-driver/share/vulkan/icd.d/intel_icd.x86_64.json \
+  test-backend-ops test -b Vulkan0 -j 1 -o 'INKLING2_.*,MUL_MAT_ID_TB'
+```
+
+Vulkan0 identified itself as Intel(R) Graphics (LNL). All **338/338**
+comparisons passed on Rugged at 08:23:24, including 306 `INKLING2_*`
+cases and 32 `MUL_MAT_ID_TB` cases. The backend filter skipped running
+CPU as a second device under test. These checks exercise the kernels
+without weights. Model fit, generation speed and tool parsing remain
+unmeasured.
+
+### 08:30 · Muse Glimmer 1.5 on Arc
+
+On AC and hotel Wi-Fi, the pinned [INT4 model](#0140--muse-glimmer-15)
+returned the last 4 MiB in 0.56 s. Reuse the partial file and cached
+chunks, bind the remaining requests to Wi-Fi, check each byte range
+and cap the transfer at 6 MiB/s. The resumed download ran from 08:16:53
+to 08:30:05. The 96 ranges delivered 4,732,488,706 bytes in 792 s
+(5.98 MB/s including disk writes). At 08:30:17 all 15,686,273,440 bytes matched
+the pinned SHA-256. The DFlash-2 drafter was left out.
+
+On Rugged, run b13676 with 32,768 positions, Q4_0 K/V, flash attention,
+batch and microbatch 512, one slot, direct I/O, no warmup,
+`--reasoning auto` and `--spec-type none`. Keep the same AC, router,
+memory pressure, 19 GiB cgroup and zero cgroup swap guards. All 53
+layers offloaded to Vulkan. The model buffers used 14,225.66 MiB
+on Vulkan0 and 721.43 MiB on Vulkan_Host. The two Vulkan0 KV buffers
+totaled 144.42 MiB. Startup took 24.12 s, plus 28.03 s for pressure
+to settle. Neither delay is included in request times.
+
+The direct tool test passed. The model requested the expected path
+and reported the marker from the simulated file. The tool result
+reused 681 of the preceding 789 input and output tokens. The short
+synthetic request used all 128 tokens without visible text. The
+remaining requests used a C++ prefix and two Nix fragments. Preserve
+reasoning across turns and ignore EOS for the fixed-length speed tests.
+
+| Request         | Input | Cached |   New | Output | First (s) | Visible (s) | Total (s) | Prefill tok/s | Decode tok/s |
+| --------------- | ----: | -----: | ----: | -----: | --------: | ----------: | --------: | ------------: | -----------: |
+| Tool call       |   686 |      0 |   686 |    103 |      5.23 |       10.91 |     20.58 |        145.46 |         6.43 |
+| Tool result     |   818 |    681 |   137 |     40 |      1.82 |        6.07 |      7.46 |        101.81 |         6.39 |
+| Short           |   631 |      0 |   631 |    128 |      4.56 |           — |     23.67 |        154.04 |         6.49 |
+| C++             | 4,266 |    145 | 4,121 |    160 |     22.68 |           — |     51.28 |        185.62 |         5.47 |
+| First addition  | 4,547 |  4,425 |   122 |    160 |      2.05 |           — |     26.53 |         77.87 |         6.37 |
+| Second addition | 5,212 |  4,706 |   506 |    160 |      3.65 |           — |     36.56 |        160.48 |         4.76 |
+
+The C++ request reused 145 tokens. Both additions reused all but one
+token of the previous input plus output. All three code requests spent
+the 160-token limit on reasoning with no visible code. No input was
+truncated. The 32k allocation and 5,212-token maximum input here
+do not establish speed at 32k occupancy.
+
+All 107 samples were on AC in performance mode with MMIO PL1 at 27 W.
+GPU active memory peaked at 15.98 GiB including the desktop. Available
+RAM fell to 7.82 GiB and full memory PSI reached 21.62% against the
+24% stop threshold. The run finished at 08:34:15. Only the installed
+router remained, with no loaded model.
