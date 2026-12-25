@@ -2,6 +2,7 @@ import type { Install, SessionCheck } from "./provider";
 
 // This fictional site emits "sessionchange" on account and verification dialog changes.
 interface Client extends EventTarget {
+  apiBase: string;
   verificationRequired: boolean;
   fetch(request: Request): Promise<Response>;
 }
@@ -10,7 +11,7 @@ declare const application: { getClient(signal: AbortSignal): Promise<Client> };
 
 async function readSession(client: Client, signal: AbortSignal): Promise<SessionCheck> {
   if (client.verificationRequired) return { state: "challenge_required" };
-  const response = await client.fetch(new Request("https://api.example.test/me", { signal }));
+  const response = await client.fetch(new Request(new URL("/me", client.apiBase), { signal, credentials: "include" }));
   if (response.status === 401) return { state: "sign_in_needed" };
   if (response.status >= 500) return { state: "upstream_unavailable" };
   if (!response.ok) throw new Error("Unexpected profile response");

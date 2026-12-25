@@ -4,6 +4,7 @@ import install from "./example";
 
 function site() {
   const client = Object.assign(new EventTarget(), {
+    apiBase: "https://api.example.test/",
     verificationRequired: false,
     fetch: vi.fn(async (_request: Request) => Response.json({ id: "alice" })),
   });

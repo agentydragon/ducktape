@@ -5,6 +5,7 @@ import asyncio
 import os
 import re
 import secrets
+import time
 from collections.abc import AsyncIterator
 from contextlib import ExitStack, asynccontextmanager, suppress
 from pathlib import Path
@@ -12,16 +13,22 @@ from pathlib import Path
 import uvicorn
 from playwright.async_api import async_playwright
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+from pydantic import BaseModel, Field, JsonValue, ValidationError
+from python.runfiles import Runfiles
 from starlette.applications import Starlette
 from starlette.requests import HTTPConnection, Request
 from starlette.responses import JSONResponse, Response
-from starlette.routing import Route, WebSocketRoute
+from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, WebSocketException
 
 from attendant.browser import Profile
+from attendant.config import NAME, ConnectionConfig, load_connections
+from attendant.connection import Connection
+from attendant.desktop import serve_desktop
 from attendant.metrics import Metrics
+from util.vite_bundle_files import ViteBundleFiles
 
 
 async def _relay(client: WebSocket, chrome: ClientConnection, profile: Profile) -> None:
@@ -56,13 +63,39 @@ async def _relay(client: WebSocket, chrome: ClientConnection, profile: Profile) 
         pass
 
 
-def create_app(names: list[str], state_dir: Path, owner_token: str, *, sandbox: bool) -> Starlette:
+class Evaluation(BaseModel):
+    function: str = Field(min_length=1)
+    args: JsonValue = None
+
+
+def create_app(
+    names: list[str],
+    state_dir: Path,
+    owner_token: str,
+    *,
+    sandbox: bool,
+    configs: dict[str, ConnectionConfig] | None = None,
+    evaluation_token: str | None = None,
+) -> Starlette:
     if not re.fullmatch(r"[!-~]{32,}", owner_token):
         raise ValueError("Expected an owner token of at least 32 visible ASCII characters")
-    if not names or len(names) != len(set(names)) or any(not re.fullmatch("[a-z][a-z0-9-]{0,62}", n) for n in names):
+    if not names or len(names) != len(set(names)) or any(not NAME.fullmatch(n) for n in names):
         raise ValueError("Expected unique profile names matching [a-z][a-z0-9-]{0,62}")
     metrics = Metrics()
     profiles = {name: Profile(name, state_dir / name, metrics) for name in names}
+
+    if evaluation_token is not None and (
+        evaluation_token == owner_token or not re.fullmatch(r"[!-~]{32,}", evaluation_token)
+    ):
+        raise ValueError("Expected a distinct evaluation token of at least 32 visible ASCII characters")
+    connections = {}
+    for name, cfg in (configs or {}).items():
+        if not NAME.fullmatch(name) or cfg.profile not in profiles:
+            raise ValueError(f"Invalid connection or profile for {name}")
+        profile = profiles[cfg.profile]
+        connection = Connection(name, cfg, profile.preferences, profile.preference_path)
+        profile.connections[name] = connections[name] = connection
+        metrics.ready.labels(profile.name, name).set_function(connection.is_ready)
 
     @asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncIterator[None]:
@@ -78,11 +111,12 @@ def create_app(names: list[str], state_dir: Path, owner_token: str, *, sandbox: 
                     for worker in workers:
                         worker.cancel()
 
-    def denial(connection: HTTPConnection) -> int | None:
+    def denial(connection: HTTPConnection, *, evaluation: bool = False) -> int | None:
         headers = connection.headers.getlist("authorization")
         if not headers:
             return 401
-        if len(headers) != 1 or not secrets.compare_digest(headers[0].encode(), f"Bearer {owner_token}".encode()):
+        token = evaluation_token if evaluation and evaluation_token else owner_token
+        if len(headers) != 1 or not secrets.compare_digest(headers[0].encode(), f"Bearer {token}".encode()):
             return 403
         return None
 
@@ -90,8 +124,115 @@ def create_app(names: list[str], state_dir: Path, owner_token: str, *, sandbox: 
         if code := denial(request):
             return Response(status_code=code)
         return JSONResponse(
-            {name: {"ready": p.endpoint is not None, "attached": p.attached} for name, p in profiles.items()}
+            {
+                name: {
+                    "ready": p.endpoint is not None,
+                    "attached": p.attached,
+                    "viewing": p.viewing,
+                    "paused": p.preferences.paused,
+                    "busy": p.busy,
+                }
+                for name, p in profiles.items()
+            }
         )
+
+    async def connections_status(request: Request) -> Response:
+        if code := denial(request):
+            return Response(status_code=code)
+        return JSONResponse({name: c.status() for name, c in connections.items()})
+
+    async def profile_action(request: Request) -> Response:
+        if code := denial(request):
+            return Response(status_code=code)
+        profile = profiles.get(request.path_params["profile"])
+        if profile is None:
+            return Response(status_code=404)
+        action = request.path_params["action"]
+        if action in ("pause", "resume"):
+            profile.preferences.paused = action == "pause"
+            profile.preferences.save(profile.preference_path)
+        elif not profile.browser:
+            return Response(status_code=503)
+        elif action == "window":
+            await profile.window("about:blank")
+        elif action == "desktop":
+            if profile.viewing:
+                return Response(status_code=409)
+            ticket = secrets.token_urlsafe(32)
+            profile.ticket = ticket, time.monotonic() + 20
+            return JSONResponse({"ticket": ticket}, headers={"Cache-Control": "no-store"})
+        else:
+            return Response(status_code=404)
+        return Response(status_code=204)
+
+    async def desktop(client: WebSocket) -> None:
+        profile = profiles.get(client.path_params["profile"])
+        if not profile or not profile.ticket or not profile.display or profile.viewing:
+            return await client.close()
+        ticket, expiry = profile.ticket
+        if time.monotonic() >= expiry or ticket not in client.scope["subprotocols"]:
+            return await client.close()
+        profile.ticket = None
+        profile.viewing = True
+        display = profile.display
+        try:
+            await client.accept(subprotocol=ticket)
+            await serve_desktop(client, display)
+        finally:
+            profile.viewing = False
+            with suppress(WebSocketDisconnect):
+                await client.close()
+
+    async def evaluate(request: Request, profile: Profile, connection: Connection) -> Response:
+        def fail(error: str, status: int) -> Response:
+            metrics.calls.labels(profile.name, connection.name, error).inc()
+            return JSONResponse({"error": error}, status_code=status)
+
+        try:
+            body = bytearray()
+            async for chunk in request.stream():
+                if len(body) + len(chunk) > 1024 * 1024:
+                    return fail("request_too_large", 413)
+                body.extend(chunk)
+            call = Evaluation.model_validate_json(body)
+        except ValidationError:
+            return fail("invalid_request", 400)
+        if profile.preferences.paused:
+            return fail("paused", 409)
+        if profile.busy:
+            return fail("busy", 409)
+        profile.busy = True
+        try:
+            result = await connection.evaluate(call.function, call.args)
+            if "error" in result:
+                error = result["error"]
+                return fail(error, 409 if error in ("session_changed", "not_ready") else 502)
+            metrics.calls.labels(profile.name, connection.name, "ok").inc()
+            return Response(result["json"], media_type="application/json")
+        finally:
+            profile.busy = False
+
+    async def connection_action(request: Request) -> Response:
+        action = request.path_params["action"]
+        if code := denial(request, evaluation=action == "evaluate"):
+            return Response(status_code=code)
+        connection = connections.get(request.path_params["name"])
+        if connection is None:
+            return Response(status_code=404)
+        profile = profiles[connection.config.profile]
+        if action == "evaluate":
+            return await evaluate(request, profile, connection)
+        if action in ("enable", "disable", "retry"):
+            await connection.control_provider(action)
+        elif action == "login" and profile.browser:
+            await profile.window(str(connection.config.login_url or connection.config.url))
+        elif action == "focus" and connection.page:
+            await connection.page.bring_to_front()
+        elif action in ("login", "focus"):
+            return Response(status_code=503)
+        else:
+            return Response(status_code=404)
+        return Response(status_code=204)
 
     async def health(request: Request) -> Response:
         return Response(status_code=200 if all(p.endpoint for p in profiles.values()) else 503)
@@ -139,13 +280,24 @@ def create_app(names: list[str], state_dir: Path, owner_token: str, *, sandbox: 
             Route("/healthz", health),
             Route("/profiles", status),
             Route("/metrics", scrape),
+            Route("/connections", connections_status),
+            Route("/connections/{name}/{action}", connection_action, methods=["POST"]),
+            Route("/profiles/{profile}/{action}", profile_action, methods=["POST"]),
+            WebSocketRoute("/profiles/{profile}/desktop", desktop),
             WebSocketRoute("/profiles/{profile}/cdp", tunnel),
+            Mount(
+                "/",
+                ViteBundleFiles(
+                    directory=Path(str(Runfiles.CreateOrRaise().root() / "ducktape/attendant/ui/dist")), html=True
+                ),
+            ),
         ],
     )
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--connections", type=Path)
     parser.add_argument("--profile", action="append", required=True)
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--host", default="127.0.0.1")
@@ -154,7 +306,14 @@ def main() -> None:
         "--no-sandbox", action="store_true", help="Only for isolated environments without user namespaces"
     )
     args = parser.parse_args()
-    app = create_app(args.profile, args.state_dir, os.environ.pop("ATTENDANT_OWNER_TOKEN"), sandbox=not args.no_sandbox)
+    app = create_app(
+        args.profile,
+        args.state_dir,
+        os.environ.pop("ATTENDANT_OWNER_TOKEN"),
+        sandbox=not args.no_sandbox,
+        configs=load_connections(args.connections) if args.connections else None,
+        evaluation_token=os.environ.pop("ATTENDANT_EVALUATION_TOKEN", None),
+    )
     uvicorn.run(app, host=args.host, port=args.port, access_log=False)
 
 

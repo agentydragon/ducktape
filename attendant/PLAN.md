@@ -6,9 +6,11 @@ site needs attention. Measure success by how often the owner has to intervene an
 the intended API calls still work after a restart or token expiry.
 
 **Implemented in this PR.** The [browser service](README.md) runs persistent
-profiles and exposes browser status, metrics and an owner endpoint for the Chrome
-DevTools Protocol (CDP). The PR includes the TypeScript contract and example.
-The desktop UI, provider host, proxy and recording below are planned work.
+profiles with a desktop, Chrome DevTools Protocol (CDP), metrics and controls.
+It installs configured modules in managed tabs, observes session state and runs
+trusted evaluations. The image test uses the compiled TypeScript example.
+Recording, notifications, live provider validation and billing cutover remain
+future work. The dashboard currently shows current state without history.
 Existing deployments stay on their current images.
 
 Start with OpenAI Platform credits for two accounts and Anthropic Console credits.
@@ -303,6 +305,9 @@ ordinary recordings can contain reusable credentials. Show capture state and
 provide a delete control.
 
 ## Delivery and acceptance
+
+These are acceptance goals for the full rollout. See the [operator notes](README.md)
+for the current API and the [image test](test_image.py) for the synthetic coverage.
 
 1. **Desktop.** Exercise an owner window on the existing headed profile. Use a
    synthetic cross-origin sign-in with redirects, an opener and a popup on RBE.

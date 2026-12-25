@@ -12,8 +12,10 @@ from pathlib import Path
 
 import psutil
 from filelock import FileLock
-from playwright.async_api import Error as PlaywrightError, Playwright
+from playwright.async_api import Browser, Error as PlaywrightError, Playwright
 
+from attendant.config import Preferences
+from attendant.connection import Connection
 from attendant.metrics import Metrics, Usage
 
 logger = logging.getLogger(__name__)
@@ -64,9 +66,26 @@ class Profile:
         self.metrics = metrics
         self.endpoint: str | None = None
         self.attached = False
+        self.viewing = False
+        self.ticket: tuple[str, float] | None = None
+        self.busy = False
+        self.preference_path = directory / ".attendant.json"
+        self.preferences = Preferences.load(self.preference_path)
+        self.connections: dict[str, Connection] = {}
+        self.browser: Browser | None = None
+        self.display: str | None = None
         metrics.active.labels(name)
         metrics.restarts.labels(name)
         metrics.up.labels(name)
+
+    async def window(self, url: str) -> None:
+        if self.browser is None:
+            raise RuntimeError("Unavailable browser")
+        session = await self.browser.new_browser_cdp_session()
+        try:
+            await session.send("Target.createTarget", {"url": url, "newWindow": True})
+        finally:
+            await session.detach()
 
     def claim(self) -> FileLock:
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -98,6 +117,7 @@ class Profile:
                 "--remote-debugging-address=127.0.0.1",
                 "--remote-debugging-port=0",
                 "--no-first-run",
+                "--window-size=1260,760",
                 "--no-default-browser-check",
                 "--disable-dev-shm-usage",
                 *([] if sandbox else ["--no-sandbox"]),
@@ -114,7 +134,11 @@ class Profile:
                     self.metrics.startup.labels(self.name).observe(ready - started)
                     self.metrics.up.labels(self.name).set(1)
                     self.endpoint = endpoint
+                    self.browser = browser
+                    self.display = f":{number.decode('ascii')}"
                     try:
+                        for connection in self.connections.values():
+                            await connection.bind(context)
                         while browser.is_connected() and chrome.returncode is None and x.returncode is None:
                             self.metrics.tabs.labels(self.name).set(len(context.pages))
                             self.metrics.uptime.labels(self.name).set(time.monotonic() - ready)
@@ -124,5 +148,10 @@ class Profile:
                             await asyncio.sleep(1)
                     finally:
                         self.endpoint = None
+                        self.display = None
+                        self.ticket = None
+                        self.browser = None
+                        for connection in self.connections.values():
+                            await connection.bind(None)
                         for gauge in (self.metrics.up, self.metrics.tabs, self.metrics.uptime, self.metrics.memory):
                             gauge.labels(self.name).set(0)
