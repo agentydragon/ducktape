@@ -74,6 +74,9 @@ def _loki_values() -> dict[str, object]:
                 # Keep the central log store bounded to roughly three months. Loki
                 # durations use hours rather than a calendar-month unit.
                 "retention_period": "2160h",
+                # The kube-apiserver audit log (kube-audit.alloy) is large for its value after a
+                # month, while the OVH HDD pools are tight.
+                "retention_stream": [{"selector": '{job="kube-apiserver-audit"}', "priority": 1, "period": "720h"}],
                 "reject_old_samples": True,
                 "reject_old_samples_max_age": "168h",
                 "ingestion_rate_mb": 10,

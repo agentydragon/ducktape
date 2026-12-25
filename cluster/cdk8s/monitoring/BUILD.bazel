@@ -114,6 +114,7 @@ py_library(
     data = [
         "config.alloy",
         "journal.alloy",
+        "kube-audit.alloy",
         "node.alloy",
         "pod-logs.alloy",
         "syslog.alloy",
