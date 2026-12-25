@@ -6,7 +6,7 @@ unsuccessful attempts, in the [running log](README.md). The
 A candidate is experimental until its Nix configuration and live behavior
 have both been checked.
 
-## Status on December 25 at 08:34 PST
+## Status on December 25 at 09:40 PST
 
 The [fresh Qwen4 code run](README.md#04020416--fresh-128k-code-after-clearing-the-slot)
 completed with both cached follow-ups. [Three-token drafting](README.md#05250534--qwen4-drafting-at-16k)
@@ -26,7 +26,8 @@ favor full offload over 37 layers for warm use. The [growth test](README.md#0440
 reached 131,904 input tokens across restores. Pressure stopped both
 layer placements on some extensions. Flint and the two OpenCode
 selector removals merged in #27688 and #27691. The MiniCPM5 and Flint
-blobs are cached. Activation is separate.
+blobs are cached. The installed launcher and running b13676 router
+now include both presets. No generation was requested on battery.
 
 [Restored 64k histories](README.md#07110715--sustained-decode-after-restoring-64k)
 ran at about 19–20 tokens/s for both models. MiniCPM5 returned visible
@@ -42,7 +43,9 @@ server for timings. Rank coding ability by [external evaluations](README.md#inde
 1. **Use Qwen4 as the baseline.** The 131,115-token prefill took
    774.82 s to first reasoning. The two cached additions reached
    visible text in 5.57 and 7.16 s at 18.17 and 18.65 tokens/s.
-   Finish the interrupted 64k MTP trial on AC. To measure time
+   [Three-token MTP at 64k](README.md#0838--qwen4-with-a-higher-pressure-cutoff)
+   cut the cached 2,048-token turn from 99.44 to 74.52 s. Neither
+   mode showed code within that budget. To measure time
    to visible code, test a bounded reasoning budget separately and
    compare both modes under that same limit.
    Keep the pressure guard and record actual context occupancy.
@@ -56,11 +59,10 @@ server for timings. Rank coding ability by [external evaluations](README.md#inde
    [Shader validation](README.md#05010520--neutrino-2-build-preparation) passed.
    Rugged built the [headless port](README.md#neutrino-2-headless-build)
    and passed [338 checks on Intel Arc](README.md#08160823--neutrino-2-on-intel-arc).
-   Fetch and verify the 4.93 GB of weights and draft on a suitable link.
-   Keep experts resident.
-   Verify tool parsing and cache reuse on a short request. Compare
-   speculation off, `draft-dspark` alone and the port's default with
-   `ngram-mod`. Record accepted tokens and actual drafting above 32k.
+   The [packed model and draft head](README.md#0855--neutrino-2-inference-on-arc)
+   fit on Arc with 64k allocated. The tool check and the 4–5k cache
+   reuse checks passed. Repeat with more than 32k tokens of actual input.
+   Record accepted tokens and actual drafting above 32k.
    Fermion's own [draft head](https://huggingface.co/FermionResearch/Neutrino-2-Draft) steps aside
    there. The port may behave differently.
 4. **Try [Qwen4 REAP192 IQ3_XXS](README.md#smaller-qwen4-candidate)
@@ -81,8 +83,8 @@ server for timings. Rank coding ability by [external evaluations](README.md#inde
    Track the [Wyrm2 comparison](../../TODO.md#how-does-neutrino-2-compare-to-qwen4-on-one-rtx-5090)
    separately.
 
-After the finalists, verify the merged picker and repeat
-short b13676 requests on AC across the original nine presets. Continue
+After the finalists, check both new selectors through the installed
+router on AC and repeat short b13676 requests across all ten presets. Continue
 Flint from the 82,820-token slot and MiniCPM5 from 122,978 cached tokens
 if needed. Defer MiMo given its 4k latency and published results.
 Keep local agent trials closed.
