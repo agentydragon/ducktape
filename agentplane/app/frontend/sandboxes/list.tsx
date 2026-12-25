@@ -2,7 +2,9 @@ import { useVolumeChoices, VolumePicker } from "./volumes";
 import { ResourceWarningBadge, useResourceWarnings } from "./resources";
 import { SandboxStatusTrigger } from "./status_tooltip";
 import {
+  type CreateEnvironmentRequest,
   CreateEnvironmentRequestSchema,
+  type CreateVolumeRequest,
   CreateVolumeRequestSchema,
 } from "../../../controlplane/environments/v1/environment_service_pb";
 import { create as createProto } from "@bufbuild/protobuf";
@@ -26,6 +28,7 @@ import {
   Title,
 } from "@mantine/core";
 import { IconDotsVertical } from "../ui/icons";
+import { useMutation } from "@tanstack/react-query";
 import { Fragment, type JSX, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
@@ -51,6 +54,10 @@ import {
   launchEnvironment,
   listEnvironmentTemplates,
 } from "./client";
+
+// Creates have no item yet; these keys name them for other views of the change.
+const SANDBOX_CREATE = ["sandbox", "create"];
+const VOLUME_CREATE = ["volume", "create"];
 
 type NewSandboxForm = {
   name: string;
@@ -82,7 +89,8 @@ function idleSuspendAfterSeconds(defaults: NewSandboxDefaults): number | null {
 const PRESET_PARAM = "preset";
 
 export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX.Element {
-  // The list is pushed, and each row's changes report at the row: this holds the form's own failures.
+  // The list is pushed, and each row's changes and the creates report at their own controls: this holds the form's
+  // failed reads.
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<NewSandboxForm>(EMPTY_FORM);
   const { identities, error: identityError } = useIdentities();
@@ -185,7 +193,34 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
     })();
   }, []);
 
-  async function create(): Promise<void> {
+  const launch = useMutation({
+    mutationKey: SANDBOX_CREATE,
+    mutationFn: ({
+      request,
+      launchIdentity,
+    }: {
+      request: CreateEnvironmentRequest;
+      /** The Identity and policy sets to create first, or `null` to run as an existing Identity. */
+      launchIdentity: { name: string; policySets: string[] } | null;
+    }) =>
+      launchIdentity === null
+        ? createEnvironment(request)
+        : launchEnvironment(request, launchIdentity.name, launchIdentity.policySets),
+    onSuccess: (data) => {
+      setIdentityOverride(null);
+      setForm({ ...EMPTY_FORM, ...defaults });
+      setSelectedPreset(null);
+      const params = new URLSearchParams(searchParams);
+      params.delete(PRESET_PARAM);
+      setSearchParams(params, { replace: true });
+      setWorkspace(null);
+      setStore(null);
+      onOpen(data.name);
+    },
+  });
+  const launching = useMutationProgress(SANDBOX_CREATE);
+
+  function create(): void {
     if (identityChanged || choices.selectionError) return;
     const request = createProto(CreateEnvironmentRequestSchema, {
       name: sandboxName,
@@ -202,23 +237,10 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
           : createProto(DurationSchema, { seconds: BigInt(form.idle_suspend_after_seconds) }),
       preset: selectedPreset ?? undefined,
     });
-    try {
-      const data = existing
-        ? await createEnvironment(request)
-        : await launchEnvironment(request, identityName, form.policy_sets);
-      setIdentityOverride(null);
-      setForm({ ...EMPTY_FORM, ...defaults });
-      setSelectedPreset(null);
-      const params = new URLSearchParams(searchParams);
-      params.delete(PRESET_PARAM);
-      setSearchParams(params, { replace: true });
-      setError(null);
-      setWorkspace(null);
-      setStore(null);
-      onOpen(data.name);
-    } catch (failure) {
-      setError(displayableError(failure));
-    }
+    launch.mutate({
+      request,
+      launchIdentity: existing ? null : { name: identityName, policySets: form.policy_sets },
+    });
   }
 
   return (
@@ -351,19 +373,22 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
       </Fieldset>
       <Group>
         <Button
-          onClick={() => void create()}
+          onClick={create}
+          loading={launching.pending}
           disabled={
-            nameError !== null ||
-            !form.template ||
-            identities === null ||
-            identityError !== null ||
-            identityChanged ||
-            choices.selectionError !== null ||
-            (!form.name && live.snapshot === null)
+            !launching.pending &&
+            (nameError !== null ||
+              !form.template ||
+              identities === null ||
+              identityError !== null ||
+              identityChanged ||
+              choices.selectionError !== null ||
+              (!form.name && live.snapshot === null))
           }
         >
           New sandbox
         </Button>
+        <ChangeFailure error={launching.error} />
       </Group>
       <Table>
         <Table.Thead>
@@ -485,31 +510,27 @@ function Storage({
   const [layout, setLayout] = useState("DirectoryTree");
   const [storageClass, setStorageClass] = useState("");
   const [size, setSize] = useState("10");
+  // Kept after a failure, so a retry creates the same volume rather than a second one.
   const [uid, setUid] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const valid = /^[1-9][0-9]{0,9}$/.test(size) && BigInt(size) < 1n << 33n && storageClass.trim() !== "";
-  async function allocate(): Promise<void> {
-    setBusy(true);
-    setError(null);
-    try {
-      const id = uid || crypto.randomUUID();
-      setUid(id);
-      await createVolume(
-        createProto(CreateVolumeRequestSchema, {
-          uid: id,
-          purpose,
-          layout,
-          storageClass: storageClass.trim(),
-          capacityBytes: BigInt(size) << 30n,
-        })
-      );
-      setUid("");
-    } catch (e) {
-      setError(displayableError(e));
-    } finally {
-      setBusy(false);
-    }
+  const allocate = useMutation({
+    mutationKey: VOLUME_CREATE,
+    mutationFn: (request: CreateVolumeRequest) => createVolume(request),
+    onSuccess: () => setUid(""),
+  });
+  const allocating = useMutationProgress(VOLUME_CREATE);
+  function create(): void {
+    const id = uid || crypto.randomUUID();
+    setUid(id);
+    allocate.mutate(
+      createProto(CreateVolumeRequestSchema, {
+        uid: id,
+        purpose,
+        layout,
+        storageClass: storageClass.trim(),
+        capacityBytes: BigInt(size) << 30n,
+      })
+    );
   }
   const picker = { items, current };
   return (
@@ -526,7 +547,6 @@ function Storage({
           {selectionError}
         </Text>
       )}
-      {error && <Text c="red">{error}</Text>}
       <Link to="/volumes" target="_blank" rel="noopener">
         View all volumes in a new tab
       </Link>
@@ -563,10 +583,11 @@ function Storage({
               value={size}
               onChange={(e) => setSize(e.currentTarget.value)}
             />
-            <Button disabled={!valid || busy} onClick={() => void allocate()}>
+            <Button loading={allocating.pending} disabled={!allocating.pending && !valid} onClick={create}>
               {uid ? "Retry creation" : "Create volume"}
             </Button>
           </Group>
+          <ChangeFailure error={allocating.error} />
           {uid && <Text size="sm">Retry UID: {uid}</Text>}
         </Stack>
       </details>

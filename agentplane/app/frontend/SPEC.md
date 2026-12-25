@@ -116,6 +116,9 @@ there too; Attach and resume holds and reports beside its button.
 On an Identity's page, Grant holds while sent and reports under the form. Each binding's Revoke
 holds and reports in its own row, so revoking several bindings at once keeps each one's outcome.
 
+New sandbox and Create volume hold while sent, so a second click creates nothing more, and report
+a refusal beside the button. The form keeps what was entered.
+
 ## Sandbox status
 
 Hover over a Sandbox status icon to preview its lifecycle and readiness. Click it to keep the details open for selection and copying; click outside or press Escape to close them.

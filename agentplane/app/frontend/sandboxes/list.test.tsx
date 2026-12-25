@@ -232,6 +232,20 @@ it("keeps the creation form and reports rejection without navigating", async () 
   expect(container.textContent).toContain("Test creation refused");
 });
 
+it("holds New sandbox while it is created, so a second click creates nothing more", async () => {
+  const { container, onOpen } = await render();
+  const launch = vi.spyOn(sandboxClient, "launchEnvironment").mockImplementation(() => new Promise<never>(() => {}));
+  await type(input(container, "Name"), "test-being-created");
+  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox");
+  if (!button) throw new Error("Missing New sandbox button");
+  await act(async () => button.click());
+  await vi.waitFor(() => expect(button.dataset.loading).toBe("true"));
+  await act(async () => button.click());
+
+  expect(launch).toHaveBeenCalledOnce();
+  expect(onOpen).not.toHaveBeenCalled();
+});
+
 it("lets a suspended sandbox be deleted", () => {
   const suspended = Object.assign(clone(EnvironmentDescriptorSchema, CREATED_INVENTORY), {
     observedState: { operatingMode: OperatingMode.SUSPENDED, phase: EnvironmentPhase.SUSPENDED },
