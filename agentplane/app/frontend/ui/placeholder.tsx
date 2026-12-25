@@ -18,7 +18,7 @@ export const SHOW_AFTER_MS = 200;
 type PlaceholderShape = { shape: "lines" | "rows"; count: number } | { shape: "dot" };
 
 /** The time now, re-rendering when the wait that began at `since` reaches `SHOW_AFTER_MS`, then every second. */
-function useWaitClock(since: number): number {
+export function useWaitClock(since: number): number {
   // Each firing re-renders and sets the next timer even when the clock has not moved, as a stepped-back or frozen
   // clock leaves it: keeping the time in state would bail out of that render, and no timer would follow.
   const [firings, fire] = useReducer((count: number) => count + 1, 0);

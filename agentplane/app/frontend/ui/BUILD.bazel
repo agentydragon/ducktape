@@ -288,6 +288,35 @@ agentplane_vitest_test(
 )
 
 ts_library(
+    name = "pending_mark",
+    srcs = ["pending_mark.tsx"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":format_time",
+        ":placeholder",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/app/frontend/transport:change_views",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "pending_mark_test",
+    srcs = ["pending_mark.test.tsx"],
+    deps = [
+        ":pending_mark",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//agentplane/app/frontend/transport:query",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+ts_library(
     name = "placeholder",
     srcs = ["placeholder.tsx"],
     tsconfig = "//agentplane/app/frontend:tsconfig",

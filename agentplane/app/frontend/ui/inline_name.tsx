@@ -1,5 +1,5 @@
 import { TextInput } from "@mantine/core";
-import { type JSX, useState } from "react";
+import { type JSX, type ReactNode, useState } from "react";
 
 import "./inline_name.css";
 
@@ -19,6 +19,7 @@ export function InlineName({
   maxLength,
   disabled,
   className,
+  mark,
   onCommit,
 }: {
   label: string;
@@ -28,6 +29,8 @@ export function InlineName({
   disabled: boolean;
   /** The root element's, for the caller to place the field. */
   className?: string;
+  /** At the field's right edge, such as a `PendingMark` for its rename. */
+  mark?: ReactNode;
   onCommit: (name: string | null) => void;
 }): JSX.Element {
   const [draft, setDraft] = useState<string | null>(null);
@@ -50,6 +53,8 @@ export function InlineName({
       maxLength={maxLength}
       className={className}
       classNames={{ input: "agentplane-inline-name-input" }}
+      rightSection={mark}
+      rightSectionPointerEvents="auto"
       onChange={(event) => setDraft(event.currentTarget.value)}
       onBlur={commit}
       onKeyDown={(event) => {

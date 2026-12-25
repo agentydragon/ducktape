@@ -88,6 +88,7 @@ ts_library(
         "//:node_modules/react",
         "//agentplane/app/frontend/sandboxes:sandbox_status",
         "//agentplane/app/frontend/transport:query",
+        "//agentplane/app/frontend/ui:pending_mark",
         "//agentplane/controlplane/environments/v1:environment_service_pb",
     ],
 )
@@ -104,6 +105,7 @@ ts_library(
         "//:node_modules/react",
         "//agentplane/app/frontend/sandboxes:sandbox_status",
         "//agentplane/app/frontend/transport:query",
+        "//agentplane/app/frontend/ui:pending_mark",
         "//agentplane/controlplane/environments/v1:environment_service_pb",
     ],
 )

@@ -223,6 +223,21 @@ async def test_sandboxes(view: VisualPage, app: AgentplaneFixture) -> None:
     await view.capture(target=view.page.locator("#app"))
 
 
+async def test_sandbox_setting_change_in_flight(view: VisualPage, app: AgentplaneFixture) -> None:
+    """Wake on message while its change is sent: the checkbox holds, and the mark beside it names the change and how
+    long it has run."""
+    await app.age_outage(2000)
+    await app.mount_app("/sandboxes")
+    page = view.page
+    # The row also carries the phone layout's copy of the checkbox, hidden at this width.
+    checkbox = page.locator('input[aria-label="Wake on message for ready-sandbox"]:visible')
+    await checkbox.click()
+    await expect(checkbox).to_be_disabled()
+    await page.locator('[role="status"][aria-label="Change wake on message for ready-sandbox"]:visible').hover()
+    await expect(page.get_by_text("Change wake on message for ready-sandbox · 2 s", exact=True)).to_be_visible()
+    await view.capture(target=page.locator("#app"))
+
+
 @DESKTOP_AND_MOBILE
 async def test_runtime_assignment_inventory(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.ADD_SUSPENDED_SANDBOXES)

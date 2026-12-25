@@ -7,6 +7,7 @@ import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
 import { type ThreadView, renameThread } from "./client";
 import { InlineName } from "../ui/inline_name";
+import { PendingMark } from "../ui/pending_mark";
 import "./thread_title.css";
 
 function renameChange(threadId: string, name: string | null): ReturnType<typeof itemMutation> {
@@ -27,8 +28,9 @@ export function ThreadTitle({
   className?: string;
   onRenamed: (metadata: ThreadMetadata) => void;
 }): JSX.Element {
+  const change = renameChange(threadId, thread?.metadata.name ?? null);
   const { mutate: rename } = useMutation({
-    ...renameChange(threadId, thread?.metadata.name ?? null),
+    ...change,
     mutationFn: (name: string | null) => renameThread(threadId, name),
     onSuccess: (metadata) => onRenamed(metadata),
   });
@@ -42,6 +44,7 @@ export function ThreadTitle({
         placeholder={threadId}
         maxLength={200}
         disabled={thread === null || thread.historical === true}
+        mark={<PendingMark mutationKey={change.mutationKey} />}
         onCommit={rename}
       />
     </Group>
