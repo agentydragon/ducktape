@@ -34,10 +34,11 @@ installs only the daily launcher.
 nix run ~/code/ducktape#rugged-opencode-eval -- run --model rugged-offline/neutrino:2-packed-64k "Fix the failing tests."
 ```
 
-The launcher uses a disposable HOME and state, cleared
-environment and a writable project bind at its original absolute path.
-Git uses separate read-only mounts. An in-tree `.git` is still writable
-through the project bind. The `local-build` agent permits file and shell
+The launcher uses a disposable HOME and state, clears the environment
+and mounts the current directory writable at its original path.
+The checkout's `.git` directory or linked worktree's `.git` file is read-only,
+as are the separate Git mounts. The launcher rejects working directories
+inside Git metadata. The `local-build` agent permits file and shell
 tools and denies delegation and MCP. It uses 20 steps, temperature 0.2
 and top-p 0.95. All six models support tools. All except MiniCPM5 replay
 reasoning through `reasoning_content`. The launcher connects to port `11436` (override for mock servers:

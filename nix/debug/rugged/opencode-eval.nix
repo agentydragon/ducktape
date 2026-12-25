@@ -66,6 +66,12 @@ pkgs.writeShellApplication {
 
     git_dir="$(git -C "$workspace" rev-parse --absolute-git-dir 2>/dev/null || true)"
     git_common_dir="$(git -C "$workspace" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+    if [[ -n "$git_dir" && ( "$workspace/" == "$git_dir/"* || "$workspace/" == "$git_common_dir/"* ) ]]; then
+      echo "run this from a working directory outside Git metadata" >&2
+      exit 2
+    fi
+
+    # Cover the original .git directory or worktree pointer after making the checkout writable.
     bwrap_args=(
       ${pkgs.bubblewrap}/bin/bwrap
       --ro-bind / /
@@ -76,6 +82,7 @@ pkgs.writeShellApplication {
       --tmpfs /tmp
       --dir "$workspace"
       --bind "$workspace" "$workspace"
+      --ro-bind-try "$workspace/.git" "$workspace/.git"
       --dir /tmp/offline-home
       --dir /tmp/offline-home/.config/opencode
       --ro-bind ${offlineConfig} /tmp/offline-home/.config/opencode/opencode.json
