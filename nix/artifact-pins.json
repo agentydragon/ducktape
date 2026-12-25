@@ -53,11 +53,11 @@
       "sha256": "Wh+eHYtBr13JXtEVONdwxS4LZqg/fdwAXxTRRV//7VE="
     },
     "aiquota-extension": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-abeca388ffcb/aiquota.zip",
-      "sha256": "9fIhlRGVJBJw3rQLnyBZXOh7VCQJ/JdcBNZrkqEaMyg="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-05c1dbc155b6/aiquota.zip",
+      "sha256": "j50lM8Se9zmS0B1Rf+LeQ/kmtj1ob4gOtmLxB1xxxR0="
     },
     "aiquota": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-abeca388ffcb/aiquota-0.1.0-py3-none-any.whl",
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-05c1dbc155b6/aiquota-0.1.0-py3-none-any.whl",
       "sha256": "VxpxkGv+nobY8YNcdjU2vNrLhotVV8E2dmb9eZ8irX0="
     },
     "skill-cluster_health": {
@@ -201,12 +201,12 @@
       "sha256": "y1dN8F+DoJwS0yExTwSbAjptaI01M4+TBhhT+MQ0wXk="
     },
     "plaid-spend-desktop": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fplaid-spend-desktop%2Fsha256-05884036c42b/plaid_spend_desktop-0.1.0-py3-none-any.whl",
-      "sha256": "BoYf8AaIhiD/9ZQ4dv7f3/TDYy4BeOJN7WYDCXwcM7I="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fplaid-spend-desktop%2Fsha256-e10b1c8e1e98/plaid_spend_desktop-0.1.0-py3-none-any.whl",
+      "sha256": "sN+Y6oeFvxEOQTlJgTSkOcaeMt5/fRtAx8+FYRQq4Zk="
     },
     "plaid-spend-desktop-extension": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fplaid-spend-desktop%2Fsha256-05884036c42b/plaid-spend-desktop.zip",
-      "sha256": "VpyfBQTcvFQ/fPjwR3E/G2/QpFaqk+2lhN94VOBDw8I="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fplaid-spend-desktop%2Fsha256-e10b1c8e1e98/plaid-spend-desktop.zip",
+      "sha256": "5DOVScYhFrE+FiVRKA7YWLmHkla02ZAS2P9GLLdRmII="
     },
     "pr-visuals": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fpr-visuals%2Fsha256-84d94171abb6/pr_visuals-0.1.0-py3-none-any.whl",
