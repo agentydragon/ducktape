@@ -28,6 +28,19 @@ throughput, queueing and worst time to first token at equal concurrency.
 Repeat with a controlled display workload on GPU 0 and record desktop frame
 times, minimum free VRAM per card and peak host RAM.
 
+### How does Neutrino-2 compare to Qwen4 on one RTX 5090?
+
+Deferred. When a card is free on Wyrm2, try [Neutrino-2](https://huggingface.co/FermionResearch/Neutrino-2)
+with Fermion's NVIDIA runtime in isolation. Compare a single stream with
+[Qwen4 NVFP4 on Basalt](runs/2026-12-15_basalt_pool/README.md) at matched
+history lengths. Check tool parsing, prefix reuse, time to first visible
+output, prefill and decode rates, and peak VRAM.
+
+Use `fermion-research` 0.3.25 or later for the [NVIDIA draft head](https://huggingface.co/FermionResearch/Neutrino-2-Draft).
+Compare drafting on and off at 32k. Set `--ctx 131k` for the long run
+and check when drafting stops. Reuse the [same two weight files](runs/2026-12-23_rugged_coding/README.md#december-25)
+as the Rugged converter. Keep the two runtime results separate.
+
 ## P0 — high signal, low cost, hits the main use case
 
 ### 1. Less-saturated coding benchmark for the `gpt-oss:20b` baseline — _HumanEval done_
