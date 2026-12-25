@@ -6,7 +6,7 @@ Follow the shared [personal dashboard presentation expectations](../docs/persona
 
 Three surfaces render one data model (<models.py>):
 
-- **CLI** `aiquota` (<../dashboard/cli/quota.py>, <render/human.py>)
+- **CLI** `aiquota` (<../dashboard/cli/quota.py>, <../dashboard/cli/quota_text.py>)
 - **GNOME extension** (<../dashboard/gnome/quota/quota.js>)
 - **Browser dashboard** (<../dashboard/frontend/quota/>, served by the API)
 
@@ -27,7 +27,7 @@ separate pools. Dates use `format_deadline` / `formatDeadline`; never add local 
 clock to it without inventing an age threshold. A passed reset deadline means awaiting a
 new reading, never a refilled bucket.
 
-GNOME and web consume <shared/presentation.ts> for dates, money, reset timing and freshness
+GNOME and web consume <../dashboard/shared/presentation.ts> for dates, money, reset timing and freshness
 deadlines; keep these helpers free of React and GNOME imports.
 
 The API emits time-refreshed window presentation views on the event stream. Python computes
@@ -36,7 +36,7 @@ GNOME extension render those fields. Presentation updates do not poll providers.
 daemon forwards the server view and only writes its raw cache when the quota data changes.
 
 Scenarios in `testing/fixtures/*.yaml` are `AllQuotas` Pydantic model data with fixed timestamps.
-CLI snapshots (`render/test_human.py`) load those models directly; GNOME and browser fixtures
+CLI snapshots (`../dashboard/cli/test_quota_text.py`) load those models directly; GNOME and browser fixtures
 are generated through `to_view(...).model_dump(mode="json")`, the same snake_case view contract
 served by `/api/quota/v1/quotas` and the desktop daemon. GNOME passes that payload through `_loadViewData`.
 The scenarios feed GNOME renders (`../dashboard/gnome/quota/test_render.py`) and dashboard screenshots in both

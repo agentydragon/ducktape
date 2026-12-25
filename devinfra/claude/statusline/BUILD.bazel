@@ -6,9 +6,9 @@ py_library(
     srcs = ["statusline.py"],
     visibility = ["//visibility:public"],
     deps = [
-        "//aiquota:cache",
         "//aiquota:models",
         "//aiquota/render:format_lib",
+        "//dashboard/cache:quota",
         "//devinfra/claude:session_paths",
         "//devinfra/claude/claude_api:credentials",
         "//devinfra/claude/claude_api:statusline",
@@ -25,7 +25,11 @@ py_binary(
 
 py_package(
     name = "claude_statusline_pkg",
-    packages = ["devinfra.claude.statusline"],
+    # Bundle the quota reader in this standalone Nix application. It needs no daemon or providers.
+    packages = [
+        "dashboard.cache",
+        "devinfra.claude.statusline",
+    ],
     deps = [":statusline"],
 )
 

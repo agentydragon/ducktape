@@ -3,11 +3,7 @@ from __future__ import annotations
 import tomllib
 from pathlib import Path
 
-from platformdirs import user_config_dir
-from pydantic import BaseModel, Field, SecretStr, model_validator
-
-CONFIG_DIR = Path(user_config_dir("aiquota"))
-DEFAULT_CONFIG_PATH = CONFIG_DIR / "config.toml"
+from pydantic import BaseModel, Field, model_validator
 
 
 class AnthropicPlatformSettings(BaseModel):
@@ -62,13 +58,6 @@ class CLIProxyAPISettings(BaseModel):
     url: str | None = None
 
 
-class RemoteAPISettings(BaseModel):
-    """Optional remote aiquota API used by local clients."""
-
-    url: str | None = None
-    bearer_token: SecretStr | None = None
-
-
 class PollingSettings(BaseModel):
     """Server polling policy. Unset intervals use the deployment settings."""
 
@@ -86,16 +75,12 @@ class AccountMetadata(BaseModel):
 
 
 class Config(BaseModel):
-    """AIQuota client, server polling, and provider configuration.
+    """AIQuota server polling and provider configuration.
 
     Each provider section in the TOML maps to its typed settings class:
 
         [cli_proxy_api]
         url = "http://cli-proxy-api:8317/v0/management"
-
-        [remote_api]
-        url = "https://dashboard.allegedly.works"
-        bearer_token = "<quota read credential for standalone use>"
 
         [claude]
         credentials_path = "/some/path/.credentials.json"
@@ -108,7 +93,6 @@ class Config(BaseModel):
     """
 
     cli_proxy_api: CLIProxyAPISettings = Field(default_factory=CLIProxyAPISettings)
-    remote_api: RemoteAPISettings = Field(default_factory=RemoteAPISettings)
     polling: PollingSettings = Field(default_factory=PollingSettings)
     # Keys are "provider:<provider account id>"; no local account ID is minted.
     accounts: dict[str, AccountMetadata] = Field(default_factory=dict)

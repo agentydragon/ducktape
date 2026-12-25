@@ -6,8 +6,8 @@ import pytest
 import pytest_bazel
 import respx
 
-from aiquota.remote import QUOTAS_PATH, QuotaAPIClient
 from aiquota.render.view_model import AllQuotasView
+from dashboard.client import QUOTAS_PATH, fetch_quotas
 from util.net import listen_tcp
 
 if __name__ == "__main__":
@@ -20,7 +20,7 @@ async def test_fetches_normalized_quotas_with_bearer_token() -> None:
 
     with respx.mock() as mock:
         route = mock.get(f"https://aiquota.test{QUOTAS_PATH}").mock(return_value=httpx.Response(200, json=body))
-        quotas = await QuotaAPIClient("https://aiquota.test", "api-bearer").fetch()
+        quotas = await fetch_quotas("api-bearer", url="https://aiquota.test")
 
     assert isinstance(quotas, AllQuotasView)
     assert route.calls.last.request.headers["Authorization"] == "Bearer api-bearer"
@@ -33,7 +33,7 @@ async def test_invalid_authorization_header_is_redacted(token: str, monkeypatch:
     with listen_tcp() as listener:
         url = f"http://{listener.host}:{listener.port}"
         with pytest.raises(httpx.LocalProtocolError, match="Check the remote API URL and bearer token") as error:
-            await QuotaAPIClient(url, token).fetch()
+            await fetch_quotas(token, url=url)
 
     assert error.value.__cause__ is None
     assert error.value.__context__ is None

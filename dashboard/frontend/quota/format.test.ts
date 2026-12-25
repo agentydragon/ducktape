@@ -2,7 +2,7 @@
  * Holds this package's formatters to the Python ones they are a port of.
  *
  * `aiquota/render/format.py` and `aiquota/pace.py` are canonical. Both JavaScript surfaces
- * consume `aiquota/shared/presentation.js`; these cases hold its browser adapters to Python's
+ * consume `dashboard/shared/presentation.js`; these cases hold its browser adapters to Python's
  * output for the shared scenarios. The GNOME render test also loads the packaged copy.
  */
 
@@ -19,7 +19,7 @@ import {
   formatResetCreditSummary,
   formatSummaryUsd,
   roundHalfToEven,
-} from "../../../aiquota/shared/presentation.js";
+} from "../../shared/presentation.js";
 
 beforeAll(() => vi.stubEnv("TZ", "UTC"));
 afterAll(() => vi.unstubAllEnvs());

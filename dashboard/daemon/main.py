@@ -18,12 +18,14 @@ from dbus_fast.constants import PropertyAccess
 from dbus_fast.service import ServiceInterface, dbus_property, method, signal as dbus_signal
 from httpx_sse import aconnect_sse
 
-from aiquota.cache import QuotaCache
 from aiquota.models import AllQuotas
 from aiquota.render.view_model import AllQuotasView, to_view
-from dashboard import spend_cache
-from dashboard.bus import (
-    API_URL,
+from dashboard.cache import spend as spend_cache
+from dashboard.cache.quota import QuotaCache
+from dashboard.client import API_URL, HISTORY_PATH
+from dashboard.daemon.credentials import EphemeralTokenStore, SecretServiceTokenStore
+from dashboard.daemon.oauth import AuthenticationRequiredError, Authenticator, OAuthConfig
+from dashboard.dbus.session import (
     BUS_NAME,
     QUOTA,
     SESSION,
@@ -34,8 +36,6 @@ from dashboard.bus import (
     SessionStatus,
     StreamState,
 )
-from dashboard.daemon.credentials import EphemeralTokenStore, SecretServiceTokenStore
-from dashboard.daemon.oauth import AuthenticationRequiredError, Authenticator, OAuthConfig
 from dashboard.health import Freshness, SourceHealth
 from finance.plaid.spend.pace_history_models import PaceHistory
 from util.network_monitor import NetworkMonitor
@@ -519,7 +519,7 @@ class SpendStream(ViewStream):
 
     async def _fetch_history(self) -> PaceHistory:
         token = await self.auth.access_token_for_api()
-        url = f"{API_URL}/api/spend/v1/pace-history"
+        url = f"{API_URL}{HISTORY_PATH}"
         response = await self.http.get(url, headers={"Authorization": f"Bearer {token}"}, timeout=15)
         if response.status_code == 401:
             token = await self.auth.access_token_for_api(rejected_token=token)

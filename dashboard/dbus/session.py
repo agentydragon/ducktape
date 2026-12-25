@@ -1,6 +1,5 @@
 """Shared desktop session and stream state, including the D-Bus wire contract."""
 
-import os
 import time
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -15,22 +14,8 @@ from aiquota.render.format import format_age
 from dashboard.health import Freshness, HealthStatus
 
 BUS_NAME = "works.allegedly.Dashboard"
-API_URL = os.environ.get("DASHBOARD_API_URL", "https://dashboard.allegedly.works").rstrip("/")
 BUS_ERRORS = (DBusError, InvalidAddressError, OSError, RuntimeError, EOFError)
 type Connection = Literal["starting", "connecting", "live", "offline", "authorizing", "authentication-required"]
-
-
-def machine_token() -> str | None:
-    """An explicitly supplied credential must never fall back to the desktop session."""
-    token = os.environ.get("DASHBOARD_BEARER_TOKEN")
-    if token is not None and (not token or not token.isascii() or not token.isprintable() or " " in token):
-        raise RuntimeError("Invalid DASHBOARD_BEARER_TOKEN")
-    return token
-
-
-def require_desktop() -> None:
-    if machine_token() is not None:
-        raise RuntimeError("Unset DASHBOARD_BEARER_TOKEN to use the desktop session")
 
 
 class StreamState(BaseModel):

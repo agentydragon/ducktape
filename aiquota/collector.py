@@ -21,9 +21,9 @@ from typing import Protocol
 import httpx
 from prometheus_client import CollectorRegistry, Counter, Gauge
 
-from aiquota.cache import _instantiate_accounts, poll_quotas
 from aiquota.config import Config
 from aiquota.models import FetchSuccess, HistoryObservation, HistorySnapshot, QuotaSnapshot, RawUpstreamResponse
+from aiquota.polling import _instantiate_accounts, poll_quotas
 from aiquota.providers.base import SupportsHistory
 from aiquota.render.view_model import to_view
 

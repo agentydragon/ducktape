@@ -395,7 +395,7 @@ def _window_view(
     )
 
 
-# Keep the default visibility rule in sync with shared/presentation.ts.
+# Keep the default visibility rule in sync with dashboard/shared/presentation.ts.
 def show_reset_credits(count: int | None, windows: list[WindowView], *, details: bool = False) -> bool:
     return count is not None and (
         count > 0

@@ -15,7 +15,6 @@ from fastapi import FastAPI, Request
 from pydantic import ValidationError
 
 from aiquota import collector
-from aiquota.cache import _instantiate, poll_quotas
 from aiquota.collector import (
     BackgroundCollector,
     CollectorMetrics,
@@ -38,6 +37,7 @@ from aiquota.models import (
     QuotaWindow,
     RawUpstreamResponse,
 )
+from aiquota.polling import _instantiate, poll_quotas
 from aiquota.providers.claude import PROFILE_URL, USAGE_URL
 from aiquota.providers.codex import USAGE_URL as CODEX_USAGE_URL
 from aiquota.render.view_model import AllQuotasView, refresh_view

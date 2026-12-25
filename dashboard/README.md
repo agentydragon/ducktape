@@ -14,8 +14,13 @@ or [Spending](https://dashboard.allegedly.works/spending) for the full finance d
 | [CLI](cli/)               | Reads D-Bus or the caches. With a machine token, reads the permitted API directly.                    |
 | [GNOME extension](gnome/) | Renders the two panel buttons and menus from the same D-Bus session.                                  |
 
-The server and daemon share the [source health contract](health.py). The daemon
-and CLI share the [D-Bus contract](bus.py) and [spending cache](spend_cache.py).
+The server and daemon share the [source health contract](health.py). The
+[session interfaces](dbus/) connect the daemon to the CLI and GNOME. Both
+desktop programs read the [snapshot caches](cache/). The Claude Code status
+line packages just the quota cache code and reads the same file. Machine
+credentials use the [HTTP client](client.py) and bypass local user data.
+The browser and GNOME share [quota formatting](shared/presentation.ts).
+
 The `dashboard-desktop` wheel packages both Python programs. The extension ships
 as a separate ZIP in the same release. Provider polling and quota models live in
 [aiquota](../aiquota/). Spending policy and database access live in

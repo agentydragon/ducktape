@@ -36,7 +36,7 @@ py_library(
     name = "models",
     srcs = ["models.py"],
     visibility = [
-        "//dashboard:__pkg__",
+        "//dashboard/cache:__pkg__",
         "//dashboard/cli:__pkg__",
         "//dashboard/frontend/spend:__subpackages__",
         "//dashboard/gnome/spend:__pkg__",
@@ -70,7 +70,7 @@ py_library(
     name = "pace_history_models",
     srcs = ["pace_history_models.py"],
     visibility = [
-        "//dashboard:__pkg__",
+        "//dashboard/cache:__pkg__",
         "//dashboard/cli:__pkg__",
         "//dashboard/daemon:__pkg__",
         "//dashboard/frontend/spend/testing:__pkg__",

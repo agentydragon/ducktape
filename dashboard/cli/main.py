@@ -13,9 +13,10 @@ from dbus_fast.aio import MessageBus
 from rich.console import Console
 from rich.text import Text
 
-from aiquota.render.human import render_view
-from dashboard.bus import BUS_ERRORS, SESSION, SessionStatus, Snapshot, StreamState, require_desktop
 from dashboard.cli import quota, spend
+from dashboard.cli.quota_text import render_view
+from dashboard.client import require_desktop
+from dashboard.dbus.session import BUS_ERRORS, SESSION, SessionStatus, Snapshot, StreamState
 
 
 def _shared_notice(states: list[StreamState]) -> tuple[str, str]:

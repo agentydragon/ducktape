@@ -1,17 +1,14 @@
 """Last successful desktop snapshot shared by the daemon and CLI."""
 
 import json
-import logging
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from typing import Any
 
 from platformdirs import user_cache_dir
 
+from dashboard.cache.files import write_snapshot
 from finance.plaid.spend.models import SpendView
 from finance.plaid.spend.pace_history_models import PaceHistory
-
-logger = logging.getLogger(__name__)
 
 
 def timestamp(value: object) -> float:
@@ -69,21 +66,12 @@ def write_cached_snapshot(
     last_error_at: float = 0.0,
     last_success_at: float = 0.0,
 ) -> None:
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        snapshot = {
-            "view": view,
-            "pace_history": pace_history.model_dump(mode="json", exclude={"daily", "categories"})
-            if pace_history
-            else None,
-            "last_attempt_at": last_attempt_at,
-            "last_error": last_error,
-            "last_error_at": last_error_at,
-            "last_success_at": last_success_at,
-        }
-        with NamedTemporaryFile(mode="w", dir=path.parent, delete_on_close=False) as temporary:
-            json.dump(snapshot, temporary, separators=(",", ":"))
-            temporary.flush()
-            Path(temporary.name).replace(path)
-    except OSError:
-        logger.warning("Could not persist the Plaid Spend view cache", exc_info=True)
+    snapshot = {
+        "view": view,
+        "pace_history": pace_history.model_dump(mode="json", exclude={"daily", "categories"}) if pace_history else None,
+        "last_attempt_at": last_attempt_at,
+        "last_error": last_error,
+        "last_error_at": last_error_at,
+        "last_success_at": last_success_at,
+    }
+    write_snapshot(path, json.dumps(snapshot, separators=(",", ":")))

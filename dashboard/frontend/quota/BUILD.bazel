@@ -34,7 +34,7 @@ typed_eslint_test(
         ":typed_lint_program_data",
     ],
     source_data = [
-        "//aiquota/shared:presentation.ts",
+        "//dashboard/shared:presentation.ts",
         "//util/frontend:typed_lint_srcs",
     ],
     tsconfig = "tsconfig.json",
@@ -72,7 +72,7 @@ ts_library(
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//aiquota/shared:presentation",
+        "//dashboard/shared:presentation",
     ],
 )
 
@@ -155,7 +155,7 @@ aiquota_vitest_test(
     isolated_typecheck = True,
     deps = [
         "//:node_modules/vitest",
-        "//aiquota/shared:presentation",
+        "//dashboard/shared:presentation",
     ],
 )
 
