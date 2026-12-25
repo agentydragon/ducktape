@@ -175,3 +175,32 @@ This reproduces the [proxy symptom](../README.md#live-muse-through-litellm)
 directly on Basalt. One draw per setting and different cache states
 cannot isolate the cause. Prefer low effort for short lookups. There is
 no evidence here for changing the coding default.
+
+## What happens when a new Qwen agent arrives?
+
+Repeat trial 25 on the abliterated pack with four server slots. Each time
+we replay the first history to finish loading, retire that history, start
+a new cold job and one second later send a 256-token coding continuation
+on each remaining history. The fresh job uses a different prefix. There
+are no explicit session IDs. Replaying the retiring session just before
+replacement makes it recently used. The [slot picker](https://github.com/jesdga95/basalt/blob/v0.11.0/serve/engine/process_slots.py#L402-L426)
+can prefer an older idle slot when no prompt matches.
+
+With [three histories](qthree/three.jsonl) one slot was empty. Both
+returning prompts hit cache, yet both still waited 22 s for the cold
+read. Extra room helps retention. It cannot guarantee interactive
+response while prefill is in progress.
+
+    python3 ../probe.py --trial 25 --sessions 3 --session-words 1000000 --concurrent 3 --mixed --timeout 1050
+    python3 ../probe.py --trial 25 --sessions 4 --session-words 512000 --concurrent 3 --mixed --timeout 1050
+
+| Histories before replacement | Steady bursts, total tok/s | Returning cache hits | First deltas on return |
+| ---------------------------- | -------------------------- | -------------------: | ---------------------- |
+| [4 × 1M](qabl/four.jsonl)    | 720 / 512 / 502            |                  2/3 | 21.3 / 21.5 / 45.1 s   |
+| [3 × 1M](qthree/three.jsonl) | 615 / 423 / 446            |                  2/2 | 22.0 / 22.1 s          |
+| [4 × 512K](qhalf/half.jsonl) | 827 / 625 / 691            |                  2/3 | 9.1 / 9.2 / 20.4 s     |
+
+At 512K all twelve warm requests kept more than 99.98% of their prompts.
+One returning session lost its prefix despite at least [8,969 MiB
+free on each card](qhalf/memory.csv). Shortening the prompts alone did
+not eliminate the miss. The next check reverses arrival order at 4 × 1M.
