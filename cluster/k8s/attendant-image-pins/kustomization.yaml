@@ -2,6 +2,6 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/attendant-runtime
-    newTag: devel-20261225171530-5a43c40 # {"$imagepolicy": "flux-system:attendant-runtime:tag"}
+    newTag: devel-20261225172713-5a5627e # {"$imagepolicy": "flux-system:attendant-runtime:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/attendant-providers
     newTag: main-20261225135837-61c0159 # {"$imagepolicy": "flux-system:attendant-providers:tag"}
