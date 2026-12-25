@@ -726,6 +726,7 @@ locals {
     "home-assistant",
     "langfuse",
     "litellm",
+    "llm-archive",
     "loki-read-proxy",
     "matrix",
     "monitoring",
