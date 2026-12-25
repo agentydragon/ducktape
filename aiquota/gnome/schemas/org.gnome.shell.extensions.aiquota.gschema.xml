@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <schemalist>
   <schema id="org.gnome.shell.extensions.aiquota" path="/org/gnome/shell/extensions/aiquota/">
+    <key name="show-indicator" type="b">
+      <default>true</default>
+      <summary>Show the indicator in the top bar</summary>
+    </key>
     <key name="panel-show-pace-unit" type="b">
       <default>true</default>
       <summary>Show the percentage-point unit in the panel</summary>

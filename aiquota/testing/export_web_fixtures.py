@@ -9,7 +9,9 @@ from aiquota.testing.quota_fixtures import fixture_paths, load_quota_view_fixtur
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scenes", type=Path, required=True, help="Where to write the /v1/quotas payload per scene")
+    parser.add_argument(
+        "--scenes", type=Path, required=True, help="Where to write the /api/quota/v1/quotas payload per scene"
+    )
     args = parser.parse_args()
 
     scenes = {name: load_quota_view_fixture(path) for name, path in fixture_paths().items()}

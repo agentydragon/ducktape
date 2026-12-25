@@ -44,6 +44,7 @@ py_library(
         ":client",
         "//cluster/cdk8s:agent_access_profiles",
         "//cluster/cdk8s:cilium",
+        "//cluster/cdk8s:dashboard_endpoint",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:langfuse_clickhouse_retention",
         "//cluster/cdk8s:manifest_roots",

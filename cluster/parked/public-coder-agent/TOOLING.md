@@ -53,17 +53,17 @@ token or probe unrelated repositories.
 
 `AIQUOTA_API_BEARER_TOKEN` is a non-secret placeholder. Through the configured HTTPS proxy, it is
 replaced with AIQuota's single shared bearer only for these exact read routes on
-`https://aiquota.allegedly.works`:
+`https://dashboard.allegedly.works`:
 
-- `GET /v1/quotas`; and
-- `GET /v1/providers/{claude|codex}/raw`.
+- `GET /api/quota/v1/quotas`; and
+- `GET /api/quota/v1/providers/{claude|codex}/raw`.
 
 Use it as a normal bearer without printing it, for example:
 
 ```sh
 curl --fail-with-body \
   -H "Authorization: Bearer $AIQUOTA_API_BEARER_TOKEN" \
-  https://aiquota.allegedly.works/v1/quotas
+  https://dashboard.allegedly.works/api/quota/v1/quotas
 ```
 
 The actual bearer is reflected only into the trusted Agentplane egress gateway, never into the OpenClaw

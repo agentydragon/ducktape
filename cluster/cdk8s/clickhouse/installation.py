@@ -62,6 +62,7 @@ from cluster.cdk8s import (
     piraeus_storage,
 )
 from cluster.cdk8s.clickhouse import client
+from cluster.cdk8s.dashboard_endpoint import SERVICE as DASHBOARD
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
@@ -252,7 +253,7 @@ def _users() -> dict[str, object]:
             "GRANT SYSTEM MERGES ON langfuse.*",
             "GRANT ALTER SETTINGS ON langfuse.*",
         ],
-        "aiquota_ingest/password": _password("clickhouse-aiquota-credentials"),
+        "aiquota_ingest/password": _password(client.AIQUOTA_INGEST_CREDENTIALS),
         "aiquota_ingest/networks/ip": _ANY_ADDRESS,
         "aiquota_ingest/profile": "ingest",
         "aiquota_ingest/quota": "ingest",
@@ -556,7 +557,7 @@ def networkpolicy_chart(app: App) -> Chart:
                     ports=_ports(client.HTTP.pod_port, client.NATIVE.pod_port, _INTERSERVER_PORT, _METRICS.number),
                 ),
                 k8s.NetworkPolicyIngressRule(
-                    from_=_from_namespace("cli-proxy-api", {"app.kubernetes.io/name": "aiquota"}),
+                    from_=_from_namespace(DASHBOARD.pods.namespace, DASHBOARD.pods.selector),
                     ports=_ports(client.HTTP.pod_port),
                 ),
                 # The agent app itself cannot reach ClickHouse. Agentplane egress is the only

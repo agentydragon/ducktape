@@ -276,8 +276,8 @@ spec:
               protocol: TCP
     - fromEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: aiquota
-            k8s:io.kubernetes.pod.namespace: cli-proxy-api
+            app.kubernetes.io/name: dashboard
+            k8s:io.kubernetes.pod.namespace: plaid-mcp
       toPorts:
         - ports:
             - port: "8317"

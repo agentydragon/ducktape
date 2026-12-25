@@ -27,7 +27,7 @@ from cluster.cdk8s.flux import DUCKTAPE_SOURCE, NAMESPACE, Kustomization, flux_k
 from cluster.cdk8s.generation import write_charts
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT, PARKED_ROOT
 from cluster.cdk8s.namespaces import Vpa
-from cluster.cdk8s.plaid_mcp import spend
+from cluster.cdk8s.plaid_mcp import finance_config
 
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/flux/ducktape-flux"
 # This repository and the branch Flux deploys, for every GitRepository that checks it out.
@@ -63,9 +63,9 @@ def chart(app: App) -> Chart:
     namespaces.namespace(
         chart,
         "finance-spend-config-namespace",
-        name=spend.POLICY_SOURCE.namespace,
+        name=finance_config.POLICY_SOURCE.namespace,
         vpa=Vpa.DISABLED,
-        labels={"name": spend.POLICY_SOURCE.namespace},
+        labels={"name": finance_config.POLICY_SOURCE.namespace},
         annotations={
             "description": "Isolated target for the private Finance spend-policy Secret; namespace and access are Ducktape-owned."
         },
@@ -76,7 +76,7 @@ def chart(app: App) -> Chart:
         "finance-spend-config-applier-role",
         metadata=k8s.ObjectMeta(
             name=spend_policy_role,
-            namespace=spend.POLICY_SOURCE.namespace,
+            namespace=finance_config.POLICY_SOURCE.namespace,
             annotations={
                 "description": (
                     "Allows Finance Flux to create Secrets of any name only in the isolated finance-spend-config "
@@ -91,7 +91,7 @@ def chart(app: App) -> Chart:
             k8s.PolicyRule(
                 api_groups=[""],
                 resources=["secrets"],
-                resource_names=[spend.POLICY_SOURCE.name],
+                resource_names=[finance_config.POLICY_SOURCE.name],
                 verbs=["get", "patch", "update"],
             ),
         ],
@@ -99,7 +99,7 @@ def chart(app: App) -> Chart:
     k8s.KubeRoleBinding(
         chart,
         "finance-spend-config-applier-binding",
-        metadata=k8s.ObjectMeta(name=spend_policy_role, namespace=spend.POLICY_SOURCE.namespace),
+        metadata=k8s.ObjectMeta(name=spend_policy_role, namespace=finance_config.POLICY_SOURCE.namespace),
         role_ref=k8s.RoleRef(api_group="rbac.authorization.k8s.io", kind="Role", name=spend_policy_role),
         subjects=[k8s.Subject(kind="ServiceAccount", name=_SPEND_POLICY_APPLIER, namespace=NAMESPACE)],
     )
@@ -199,7 +199,7 @@ def plaid_spend_policy(chart: Chart) -> Kustomization:
         retry_interval="1m",
         timeout="2m",
         prune=False,
-        target_namespace=spend.POLICY_SOURCE.namespace,
+        target_namespace=finance_config.POLICY_SOURCE.namespace,
         service_account_name=_SPEND_POLICY_APPLIER,
         description=(
             "Reconciles the private Finance spend-policy Secret into the isolated finance-spend-config namespace. "

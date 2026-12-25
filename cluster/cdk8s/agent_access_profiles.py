@@ -27,7 +27,7 @@ from cluster.cdk8s.agentplane.kubernetes_grants import (
     RoleRef,
 )
 from cluster.cdk8s.namespace_access import NAMESPACE_DIAGNOSTICS
-from cluster.cdk8s.plaid_mcp import db, spend
+from cluster.cdk8s.plaid_mcp import db, finance_config
 from cluster.cdk8s.providers.agentplane.policy_set import Rule
 
 # Aliased: a bare `cluster` would shadow the top-level `cluster` package name.
@@ -106,7 +106,7 @@ _GRANTS: dict[str, KubernetesGrant] = {
         namespace=db.NAMESPACE, role_ref=RoleRef(kind="Role", name=db.FINANCE_DIAGNOSTICS_READER)
     ),
     "spend-policy-config": RoleBindingGrant(
-        namespace=spend.NAMESPACE, role_ref=RoleRef(kind="Role", name=spend.FINANCE_CONFIG_READER)
+        namespace=db.NAMESPACE, role_ref=RoleRef(kind="Role", name=finance_config.FINANCE_CONFIG_READER)
     ),
     "ovh-billing-credentials": RoleBindingGrant(
         namespace="agentplane-staging", role_ref=RoleRef(kind="Role", name="ovh-billing-reader")

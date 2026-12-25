@@ -6964,20 +6964,21 @@ data:
           Do not use direct database credentials or bypass the egress proxy. Never commit transaction data,
           account numbers, or balances to either repo's git history.
 
-          The finance preset reads live AIQuota via GET on the internal `aiquota-api` Service
-          (`aiquota-api.cli-proxy-api.svc.cluster.local:8080/v1/quotas`), using the
-          `agentplane-credential-aiquota-read` Bearer placeholder; the public hostname may be
-          unavailable even when the Service is healthy. For historical typed quota/spend
+          The finance and Haku presets read live quotas with the
+          `agentplane-credential-aiquota-read` bearer placeholder. Send GET to
+          `https://dashboard.allegedly.works/api/quota/v1/quotas`. If the public Gateway
+          times out, use `http://dashboard.plaid-mcp.svc.cluster.local:8080/api/quota/v1/quotas`. For historical typed quota/spend
           observations, query ClickHouse's HTTP endpoint at
           `clickhouse.clickhouse.svc.cluster.local:8123/` with GET and URL-encoded `query=`,
           HTTP Basic username `aiquota_history_reader` and password placeholder
           `agentplane-credential-clickhouse-aiquota-history-credentials`. This role is restricted
           to SELECT on `aiquota.aiquota_windows`, `aiquota.token_activity_daily` and
-          `aiquota.reset_credits`; it cannot read raw provider bodies or other tenants. Check
+          `aiquota.reset_credits`, and `aiquota.usage_breakdown_daily`. Check
           current egress rules before either request; no auth token or raw provider payload
           belongs in a public repo. The `finance-agent` sandbox
-          preset grants `aiquota-read`, which covers both routes, to new sandboxes;
-          verify the actual live `agentplane egress rules` before using either route. A minimal
+          preset grants `aiquota-read` to new sandboxes. Verify the live
+          `agentplane egress rules` before making a request. Reading the dashboard's
+          spending summary requires an explicit `dashboard-spend-read` grant. A minimal
           read-only history probe is `SELECT count() FROM aiquota.aiquota_windows` via
           GET with URL-encoded `query=`.
           These typed windows report observed **usage against a Claude cap**, not purchases,
@@ -12788,20 +12789,21 @@ data:
                     Do not use direct database credentials or bypass the egress proxy. Never commit transaction data,
                     account numbers, or balances to either repo's git history.
 
-                    The finance preset reads live AIQuota via GET on the internal `aiquota-api` Service
-                    (`aiquota-api.cli-proxy-api.svc.cluster.local:8080/v1/quotas`), using the
-                    `agentplane-credential-aiquota-read` Bearer placeholder; the public hostname may be
-                    unavailable even when the Service is healthy. For historical typed quota/spend
+                    The finance and Haku presets read live quotas with the
+                    `agentplane-credential-aiquota-read` bearer placeholder. Send GET to
+                    `https://dashboard.allegedly.works/api/quota/v1/quotas`. If the public Gateway
+                    times out, use `http://dashboard.plaid-mcp.svc.cluster.local:8080/api/quota/v1/quotas`. For historical typed quota/spend
                     observations, query ClickHouse's HTTP endpoint at
                     `clickhouse.clickhouse.svc.cluster.local:8123/` with GET and URL-encoded `query=`,
                     HTTP Basic username `aiquota_history_reader` and password placeholder
                     `agentplane-credential-clickhouse-aiquota-history-credentials`. This role is restricted
                     to SELECT on `aiquota.aiquota_windows`, `aiquota.token_activity_daily` and
-                    `aiquota.reset_credits`; it cannot read raw provider bodies or other tenants. Check
+                    `aiquota.reset_credits`, and `aiquota.usage_breakdown_daily`. Check
                     current egress rules before either request; no auth token or raw provider payload
                     belongs in a public repo. The `finance-agent` sandbox
-                    preset grants `aiquota-read`, which covers both routes, to new sandboxes;
-                    verify the actual live `agentplane egress rules` before using either route. A minimal
+                    preset grants `aiquota-read` to new sandboxes. Verify the live
+                    `agentplane egress rules` before making a request. Reading the dashboard's
+                    spending summary requires an explicit `dashboard-spend-read` grant. A minimal
                     read-only history probe is `SELECT count() FROM aiquota.aiquota_windows` via
                     GET with URL-encoded `query=`.
                     These typed windows report observed **usage against a Claude cap**, not purchases,
@@ -21960,7 +21962,7 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    description: aiquota's shared API bearer (aiquota.py), mirrored into this namespace by reflector. The API behind it serves only reads -- the Claude and Codex subscription quotas and each provider's raw usage response -- and `aiquota-read`'s rule presents it only on GETs under /v1/.
+    description: Shared quota bearer mirrored into the proxy's credentials namespace. This rule presents it only for GETs to quota snapshots, events, and raw provider responses.
     source:
       secretRef:
         key: bearer-token
@@ -22068,22 +22070,25 @@ spec:
       - credentialRef:
           name: aiquota-read
         hosts:
-          - aiquota.allegedly.works
+          - dashboard.allegedly.works
         methods:
           - GET
         paths:
-          - /v1/**
+          - /api/quota/v1/quotas
+          - /api/quota/v1/events
+          - /api/quota/v1/providers/*/raw
+          - /api/quota/v1/providers/*/prepaid-balance/raw
         type: egress
       - clusterInternal: true
         credentialRef:
           name: aiquota-read
         hosts:
-          - aiquota-api.cli-proxy-api.svc.cluster.local
+          - dashboard.plaid-mcp.svc.cluster.local
         methods:
           - GET
         paths:
-          - /v1/quotas
-          - /v1/providers/*/raw
+          - /api/quota/v1/quotas
+          - /api/quota/v1/providers/*/raw
         type: egress
       - clusterInternal: true
         credentialRef:
@@ -22100,6 +22105,47 @@ spec:
       aiquota-read:
         resolve: Always
       clickhouse-aiquota-history-credentials:
+        resolve: Always
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: EgressCredential
+metadata:
+  name: dashboard-spend-read
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    description: Dashboard spending summary, change stream, and pace history.
+    source:
+      secretRef:
+        key: token
+        name: dashboard-spend-read-bearer
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
+  name: dashboard-spend-read
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    rules:
+      - credentialRef:
+          name: dashboard-spend-read
+        hosts:
+          - dashboard.allegedly.works
+        methods:
+          - GET
+        paths:
+          - /api/spend/v2/view
+          - /api/spend/v2/events
+          - /api/spend/v1/pace-history
+        type: egress
+  referencePolicies:
+    credentials:
+      dashboard-spend-read:
         resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
@@ -22970,8 +23016,8 @@ spec:
               protocol: TCP
     - toEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: aiquota
-            k8s:io.kubernetes.pod.namespace: cli-proxy-api
+            app.kubernetes.io/name: dashboard
+            k8s:io.kubernetes.pod.namespace: plaid-mcp
       toPorts:
         - ports:
             - port: "8080"

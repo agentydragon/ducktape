@@ -44,7 +44,7 @@ afterEach(async () => {
 describe("quota subscription", () => {
   it("subscribes to server views without fetching or polling", () => {
     const stream = Stream.instances[0]!;
-    expect(stream.url).toBe("/v1/events");
+    expect(stream.url).toBe("/api/quota/v1/events");
     expect(container.querySelector('[role="status"]')?.textContent).toBe("Connecting to live updates…");
     expect(container.querySelector("button")).toBeNull();
 

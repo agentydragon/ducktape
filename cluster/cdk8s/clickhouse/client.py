@@ -53,6 +53,7 @@ ADMIN_CREDENTIALS = SecretRef(namespace=NAMESPACE, name="clickhouse-admin-creden
 # read by Agentplane egress through an exact-secret ExternalSecret store.
 PUBLIC_CODER_USER = "public_coder_analytics"
 PUBLIC_CODER_CREDENTIALS = "clickhouse-public-coder-credentials"
+AIQUOTA_INGEST_CREDENTIALS = "clickhouse-aiquota-credentials"
 AIQUOTA_HISTORY_USER = "aiquota_history_reader"
 AIQUOTA_HISTORY_CREDENTIALS = "clickhouse-aiquota-history-credentials"
 

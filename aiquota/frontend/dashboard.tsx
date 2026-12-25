@@ -1,10 +1,4 @@
-/**
- * The standalone dashboard page at aiquota.allegedly.works: a title, the stream status and the board itself.
- *
- * QuotaBoard owns quota rendering; this component supplies the standalone page controls.
- */
-
-import { Title } from "@mantine/core";
+import { Badge, Group, Title } from "@mantine/core";
 import { type JSX } from "react";
 
 import type { AllQuotasView } from "./schema";
@@ -16,23 +10,41 @@ export function Dashboard({
   error,
   connecting,
   stopped,
+  embedded = false,
 }: {
   quotas: AllQuotasView | null;
   now: number;
   error: string | null;
   connecting: boolean;
   stopped: boolean;
+  embedded?: boolean;
 }): JSX.Element {
+  const Region = embedded ? "section" : "main";
   return (
-    <main id="app">
-      <header className="aiquota-page-heading">
-        <Title order={1}>AI quota</Title>
-        <div className="aiquota-page-status">
-          <span className="aiquota-connection" role="status">
-            {connecting ? "Connecting to live updates…" : error ? "Live updates unavailable" : "Live updates connected"}
-          </span>
-        </div>
-      </header>
+    <Region id="app" className="aiquota-scope aiquota-page">
+      {embedded ? (
+        <Group justify="space-between" mb="sm">
+          <Title order={2} size="h3">
+            AI quota
+          </Title>
+          <Badge color={connecting || error ? "gray" : "teal"} variant="dot" aria-live="polite">
+            {connecting ? "Connecting" : error ? "Reconnecting" : "Live updates"}
+          </Badge>
+        </Group>
+      ) : (
+        <header className="aiquota-page-heading">
+          <Title order={1}>AI quota</Title>
+          <div className="aiquota-page-status">
+            <span className="aiquota-connection" role="status">
+              {connecting
+                ? "Connecting to live updates…"
+                : error
+                  ? "Live updates unavailable"
+                  : "Live updates connected"}
+            </span>
+          </div>
+        </header>
+      )}
       {(stopped || error) && (
         <p className="aiquota-connection-help">
           {stopped
@@ -46,6 +58,6 @@ export function Dashboard({
       ) : (
         <p className="aiquota-empty">{error ? "No snapshot loaded." : "Loading quota data…"}</p>
       )}
-    </main>
+    </Region>
   );
 }

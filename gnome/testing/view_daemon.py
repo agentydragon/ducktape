@@ -22,9 +22,13 @@ def _members(interface: Interface) -> set[str]:
 
 def assert_daemon_interface(service: ServiceInterface, runfiles_root: Path) -> None:
     with ZipFile(runfiles_root / os.environ["GNOME_EXTENSION_ZIP"]) as archive:
-        (client,) = Node.parse(archive.read("dbus/daemon.xml").decode()).interfaces
+        clients = (
+            interface
+            for path in ("dbus/quota.xml", "dbus/spend.xml")
+            for interface in Node.parse(archive.read(path).decode()).interfaces
+        )
+        (client,) = (interface for interface in clients if interface.name == service.name)
     server = service.introspect()
-    assert server.name == client.name, (server.name, client.name)
     actual, expected = _members(server), _members(client)
     assert actual == expected, f"{server.name} daemon only {actual - expected}, extension only {expected - actual}"
 

@@ -11,11 +11,13 @@ from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from playwright.async_api import Locator, Page, Playwright, Route, ViewportSize, expect
 from python.runfiles import Runfiles
 
+from aiquota.models import AllQuotas, FetchSuccess, ProviderFetch, ProviderQuota, QuotaWindow
+from aiquota.render.view_model import to_view
 from devinfra.testing.output_writer import BoundTestOutputs
 from finance.plaid.spend.account_history import AccountHistory, CoverageGap, DocumentedHistory
 from finance.plaid.spend.allowance import EstimatePeriodId
@@ -36,7 +38,7 @@ from testing.frontend_visual.context import deterministic_browser_context
 FROZEN_NOW_MS = int(datetime(2026, 10, 15, tzinfo=UTC).timestamp() * 1000)
 
 
-WINDOWS_ROUTE = "**/api/v1/sustainability/windows"
+WINDOWS_ROUTE = "**/api/spend/v1/sustainability/windows"
 
 
 @asynccontextmanager
@@ -130,20 +132,24 @@ async def serve_windows(page: Page, *windows: SustainabilityView) -> None:
 
 @pytest.fixture(scope="module")
 def dashboard_url(runfiles: Runfiles) -> Iterator[str]:
-    ui_dir = Path(str(runfiles.root() / "ducktape/finance/plaid/spend/ui/dist/index.html")).parent
+    ui_dir = Path(str(runfiles.root() / "ducktape/dashboard/frontend/dist/index.html")).parent
     app = FastAPI()
 
     @app.get("/")
+    @app.get("/spending")
+    @app.get("/quotas")
     def index() -> FileResponse:
         return FileResponse(ui_dir / "index.html")
 
-    app.add_api_route("/api/v2/view", dashboard.spend_view, methods=["GET"], response_model=SpendView)
+    app.add_api_route("/api/spend/v2/view", dashboard.spend_view, methods=["GET"], response_model=SpendView)
     app.add_api_route(
-        "/api/v1/configuration", dashboard.configuration, methods=["GET"], response_model=SpendConfigurationView
+        "/api/spend/v1/configuration", dashboard.configuration, methods=["GET"], response_model=SpendConfigurationView
     )
-    app.add_api_route("/api/v2/transactions", transactions.view, methods=["GET"], response_model=SpendTransactionsView)
+    app.add_api_route(
+        "/api/spend/v2/transactions", transactions.view, methods=["GET"], response_model=SpendTransactionsView
+    )
 
-    @app.get("/api/v1/spending-history", response_model=PaceHistory)
+    @app.get("/api/spend/v1/spending-history", response_model=PaceHistory)
     def spending_history(history_days: int, partial: bool = False) -> PaceHistory:
         scenario = dashboard.scenario()
         assert scenario.configuration.allowance is not None
@@ -165,7 +171,7 @@ def dashboard_url(runfiles: Runfiles) -> Iterator[str]:
             coverage_gaps={ledger.CARD: [CoverageGap(ledger.NOW.date() - timedelta(days=4))]} if partial else None,
         )
 
-    @app.get("/api/v2/events")
+    @app.get("/api/spend/v2/events")
     async def events(
         estimate_period_id: EstimatePeriodId | None = None, warmup: bool = False, partial: bool = False
     ) -> StreamingResponse:
@@ -184,9 +190,36 @@ def dashboard_url(runfiles: Runfiles) -> Iterator[str]:
 
         return StreamingResponse(updates(), media_type="text/event-stream")
 
-    @app.get("/api/v1/sustainability/windows")
+    @app.get("/api/spend/v1/sustainability/windows")
     def sustainability_windows() -> SustainabilityDashboard:
         return sustainability.dashboard(*(sustainability.window(days) for days in (30, 90, 365)))
+
+    @app.get("/api/quota/v1/events")
+    async def quota_events() -> StreamingResponse:
+        async def updates() -> AsyncIterator[str]:
+            now = datetime.fromtimestamp(FROZEN_NOW_MS / 1000, UTC)
+            quotas = AllQuotas(
+                fetched_at=now,
+                providers=[
+                    ProviderQuota(
+                        provider="codex",
+                        last_output=ProviderFetch(
+                            fetched_at=now,
+                            result=FetchSuccess(
+                                windows=[QuotaWindow(used_percent=30, reset_seconds=9000, window_seconds=18000)]
+                            ),
+                        ),
+                    )
+                ],
+            )
+            yield f"event: view\ndata: {to_view(quotas, now).model_dump_json()}\n\n"
+            await asyncio.Event().wait()
+
+        return StreamingResponse(updates(), media_type="text/event-stream")
+
+    @app.get("/favicon.ico")
+    def favicon() -> Response:
+        return Response(status_code=204)
 
     app.mount("/static", StaticFiles(directory=ui_dir))
     with serve_app_sync(app) as url:

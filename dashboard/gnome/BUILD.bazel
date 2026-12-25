@@ -1,0 +1,63 @@
+load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "strip_prefix")
+load("@rules_pkg//pkg:zip.bzl", "pkg_zip")
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+
+genrule(
+    name = "indicator_stylesheets",
+    srcs = [
+        "//aiquota/gnome:stylesheet.css",
+        "//finance/plaid/spend/gnome:stylesheet.css",
+    ],
+    outs = ["stylesheet.css"],
+    cmd = "cat $(SRCS) > $@",
+)
+
+pkg_files(
+    name = "extension_files",
+    srcs = [
+        "dbus/quota.xml",
+        "dbus/spend.xml",
+        "extension.js",
+        "metadata.json",
+        "prefs.js",
+        "settings.js",
+        ":stylesheet.css",
+    ],
+    strip_prefix = strip_prefix.from_pkg(),
+)
+
+# The extension imports the platform-neutral quota formatter beside quota.js.
+pkg_files(
+    name = "quota_presentation",
+    srcs = ["//aiquota/shared:presentation.js"],
+    strip_prefix = strip_prefix.files_only(),
+)
+
+pkg_zip(
+    name = "dashboard_zip",
+    srcs = [
+        ":extension_files",
+        ":quota_presentation",
+        "//aiquota/gnome:indicator_files",
+        "//finance/plaid/spend/gnome:indicator_files",
+        "//gnome:dbus",
+    ],
+    out = "dashboard.zip",
+    visibility = ["//visibility:public"],
+)
+
+sh_binary(
+    name = "devkit",
+    srcs = ["devkit.sh"],
+    args = [
+        "$(rlocationpath :dashboard_zip)",
+        "$(rlocationpath //dashboard/desktop:dashboard_daemon)",
+        "$(rlocationpath //finance/plaid/spend/gnome:fixtures/ready_allowance.json)",
+    ],
+    data = [
+        ":dashboard_zip",
+        "//dashboard/desktop:dashboard_daemon",
+        "//finance/plaid/spend/gnome:fixtures/ready_allowance.json",
+    ],
+    use_bash_launcher = True,
+)

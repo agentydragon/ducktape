@@ -3,7 +3,6 @@ load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("//devinfra/js:openapi_js_library.bzl", "openapi_js_library")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test", "typed_lint_sources")
-load("//devinfra/js:vite_bundle.bzl", "vite_bundle")
 load("//devinfra/js:vite_script.bzl", "vite_script")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_config")
 load("//devinfra/python:defs.bzl", "py_test")
@@ -38,7 +37,7 @@ typed_eslint_test(
     name = "eslint_typed_test",
     srcs = ":typed_lint_srcs",
     extra_data = [
-        ":main",
+        ":app",
         ":typed_lint_program_data",
         "//util/frontend:typed_lint_program_data",
     ],
@@ -55,6 +54,7 @@ openapi_js_library(
 js_library(
     name = "styles",
     srcs = ["styles.css"],
+    visibility = ["//dashboard/frontend:__pkg__"],
 )
 
 ts_library(
@@ -318,36 +318,36 @@ ts_library(
 )
 
 ts_library(
-    name = "main",
-    srcs = [
-        "main.tsx",
-    ],
+    name = "app",
+    srcs = ["app.tsx"],
     tsconfig = ":tsconfig",
+    visibility = ["//dashboard/frontend:__pkg__"],
     deps = [
         ":configuration",
         ":net_worth",
         ":spending",
-        ":styles",
         ":sustainability",
         ":transactions",
         ":types",
         ":use_spend_data",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
-        "//:node_modules/@types/react-dom",
         "//:node_modules/react",
-        "//:node_modules/react-dom",
     ],
 )
 
-vite_bundle(
-    name = "bundle",
-    srcs = [
-        "index.html",
-        ":main",
+ts_library(
+    name = "summary",
+    srcs = ["summary.tsx"],
+    tsconfig = ":tsconfig",
+    visibility = ["//dashboard/frontend:__pkg__"],
+    deps = [
+        ":spend_display",
+        ":use_spend_data",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
     ],
-    base = "/static/",
-    visibility = ["//finance/plaid/spend:__pkg__"],
 )
 
 py_test(
@@ -356,7 +356,7 @@ py_test(
     srcs = ["visual_test.py"],
     data = [
         "accordion-readiness-fixture.html",
-        ":bundle",
+        "//dashboard/frontend:bundle",
     ],
     tags = ["visual"],
     deps = [
@@ -378,7 +378,7 @@ py_test(
     srcs = ["visual_transactions_test.py"],
     data = [
         "accordion-readiness-fixture.html",
-        ":bundle",
+        "//dashboard/frontend:bundle",
     ],
     tags = ["visual"],
     deps = [
@@ -404,7 +404,7 @@ py_test(
         "harness/dist/sustainability_components.css",
         "harness/dist/sustainability_components.js",
         "harness/sustainability_components.html",
-        ":bundle",
+        "//dashboard/frontend:bundle",
     ],
     tags = ["visual"],
     deps = [

@@ -1,12 +1,14 @@
 # Plaid Spend web UI
 
-React/Mantine client for the authenticated Plaid Spend web view. `//finance/plaid/spend/ui:bundle` uses the shared
-`vite_bundle` macro; the Python service serves its `dist` under `/static` behind the session middleware. The tabs use
-hash URLs: `/#/spending`, `/#/transactions`, `/#/sustainability`, `/#/net-worth`, and `/#/configuration`. The browser handles tab history; the server serves
-only `/`. A signed-in browser can open these URLs directly; the existing sign-in flow returns to `/` after
-authentication. Spending data comes from `/api/v2/view` and `/api/v2/events`. The Spending chart uses
-`/api/v1/spending-history?history_days=...`, the read-only Transactions tab uses `/api/v2/transactions?period=...`, and the Configuration tab uses
-`/api/v1/configuration`. Net Worth uses `/api/v1/net-worth` for linked balance history. The API routes accept either the browser's signed cookie or a desktop Bearer token.
+The React/Mantine spending pages are part of `//dashboard/frontend:bundle`. The dashboard
+server serves the app under `/spending` and the authenticated bundle under `/static`.
+Tabs use `/spending#/spending`, `/spending#/transactions`, `/spending#/sustainability`,
+`/spending#/net-worth`, and `/spending#/configuration`. The browser handles tab history.
+Sign-in returns to the Dashboard overview.
+
+The pages use `/api/spend/v2/view` and `/api/spend/v2/events`. The charts and detail tabs
+use `/api/spend/v1/spending-history`, `/api/spend/v2/transactions`, `/api/spend/v1/configuration`,
+`/api/spend/v1/sustainability/windows`, and `/api/spend/v1/net-worth`.
 Configuration omits Plaid account IDs. The view and transaction responses carry typed period reports and a separate
 forecast; the web types are generated from the Pydantic OpenAPI schema. The Spending page's estimate-window control
 requests a 7-day or 30-day server forecast through both the view and live-event routes. The daily category-stacked

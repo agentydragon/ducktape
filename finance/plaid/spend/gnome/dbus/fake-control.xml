@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <node>
-  <interface name="works.allegedly.PlaidSpendFake">
+  <interface name="works.allegedly.Dashboard.SpendFake">
     <method name="SetView">
       <arg name="view" type="s" direction="in"/>
     </method>

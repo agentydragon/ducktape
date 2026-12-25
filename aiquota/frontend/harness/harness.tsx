@@ -1,7 +1,7 @@
 /**
  * Mounts the dashboard on one generated scene, picked by `?scene=` — nothing on the network.
  *
- * The scenes are the `/v1/quotas` payloads `//aiquota/testing:export_web_fixtures_bin` renders
+ * The scenes are the `/api/quota/v1/quotas` payloads `//aiquota/testing:export_web_fixtures_bin` renders
  * from the shared scenario YAML, the same files the GNOME extension's renders and the CLI's
  * snapshot use, so the three surfaces are reviewed on identical states.
  *

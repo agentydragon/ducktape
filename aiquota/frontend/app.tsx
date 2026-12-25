@@ -5,7 +5,7 @@ import { Dashboard } from "./dashboard";
 
 const TICK_MS = 1_000;
 
-export function App(): JSX.Element {
+export function App({ embedded = false }: { embedded?: boolean }): JSX.Element {
   const [quotas, setQuotas] = useState<AllQuotasView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(true);
@@ -23,7 +23,7 @@ export function App(): JSX.Element {
     setConnecting(true);
     setStopped(false);
     setError(null);
-    const events = new EventSource("/v1/events");
+    const events = new EventSource("/api/quota/v1/events");
     events.addEventListener("view", (event) => {
       if (!active) return;
       try {
@@ -62,5 +62,7 @@ export function App(): JSX.Element {
     return () => globalThis.clearInterval(tick);
   }, []);
 
-  return <Dashboard quotas={quotas} now={now} error={error} connecting={connecting} stopped={stopped} />;
+  return (
+    <Dashboard quotas={quotas} now={now} error={error} connecting={connecting} stopped={stopped} embedded={embedded} />
+  );
 }

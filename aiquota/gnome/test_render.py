@@ -1,11 +1,11 @@
-"""Render-health + PR-visuals publication tests for the ai-quota GNOME extension.
+"""Render-health + PR-visuals publication tests for the Dashboard extension's quota indicator.
 
 A single test container (//gnome/test_image:gnome_shell_test_image)
 is started once per module: boot.sh inside it brings up Xvfb, the
 postinst-equivalent caches, and a long-lived dbus session bus, then
 blocks. A single gnome-shell is started inside that container (also
 once per module) and the extension exports a session-bus interface
-(works.allegedly.AiQuotaTest, gated on AI_QUOTA_FIXTURE) that lets this driver
+(works.allegedly.Dashboard.QuotaTest, gated on AI_QUOTA_FIXTURE) that lets this driver
 swap fixture state, select connection state, open/close the popup, and query
 the menu's screen geometry.
 
@@ -151,6 +151,7 @@ def session(
     with gnome_session(
         gnome_shell_test_image,
         extension_dir=extension_dir,
+        indicator="quota",
         fixture_dir=fixture_json_dir,
         fake_daemon_script=runfiles.root() / _FAKE_DBUS_SERVICE,
         screenshot_dir=tmp_path_factory.mktemp("gnome-renders"),
@@ -911,7 +912,7 @@ def test_render_disconnected_stream(session: GnomeSession, capture_menu: GnomeMe
         daemon.call("EmitStreamStatus", "disconnected", error)
         wait_until(
             lambda: string_reply(session.call("GetConnectionDetails")) == f"Desktop sync error: {error}",
-            "daemon Error property did not reach the visible popup row",
+            "daemon LastError property did not reach the visible popup row",
         )
         assert string_reply(session.call("GetCurrentView")) == last_view
 
@@ -938,11 +939,27 @@ def test_render_disconnected_stream(session: GnomeSession, capture_menu: GnomeMe
     wait_until(lambda: string_reply(session.call("GetDaemonOwner")) == "", "extension did not observe daemon shutdown")
 
 
+def test_sign_in_action_calls_dashboard_daemon(session: GnomeSession) -> None:
+    with fake_daemon(session) as daemon:
+        session.call("ConnectDaemon")
+        wait_until(lambda: daemon.counters()[2] == 1, "extension did not request initial view")
+        daemon.call("ReleaseGetView")
+        assert session.call("ActivateSignIn") == b"(false,)\n"
+        daemon.call("EmitStreamStatus", "authentication-required", "Refresh token revoked")
+        wait_until(
+            lambda: "Refresh token revoked" in string_reply(session.call("GetConnectionDetails")),
+            "quota sign-in details did not reach the popup",
+        )
+        assert session.call("ActivateSignIn") == b"(true,)\n"
+        wait_until(lambda: daemon.call("GetLoginCalls") == b"(uint32 1,)\n", "quota sign-in did not call Login")
+    wait_until(lambda: string_reply(session.call("GetDaemonOwner")) == "", "extension did not observe daemon shutdown")
+
+
 def test_render_disconnected_without_snapshot(session: GnomeSession, capture_menu: GnomeMenuCapture) -> None:
     _reload_fixture(session, _EMPTY_FIXTURE)
     empty_view = json.dumps({"fetched_at": "2026-10-18T12:00:00Z", "providers": []})
     session.call("SetViewForTest", empty_view)
-    session.call("SetStreamStatus", "disconnected", "AIQuota daemon is not running")
+    session.call("SetStreamStatus", "disconnected", "Dashboard service unavailable")
     session.wait_for_paint()
     geometry = session.open_menu()
     try:

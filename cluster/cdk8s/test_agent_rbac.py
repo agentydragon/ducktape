@@ -18,7 +18,7 @@ from cluster.cdk8s.clickhouse import installation as clickhouse_installation
 from cluster.cdk8s.haku import rbac as haku_rbac
 from cluster.cdk8s.haku.charts import console_chart
 from cluster.cdk8s.namespace_access import NAMESPACE_DIAGNOSTICS, AgentReadable
-from cluster.cdk8s.plaid_mcp import db as plaid_db, spend as plaid_spend
+from cluster.cdk8s.plaid_mcp import dashboard, db as plaid_db
 from cluster.cdk8s.testing.manifests import find_resource
 
 pytest_plugins = ("cluster.cdk8s.agentplane.testing.fixtures",)
@@ -54,7 +54,7 @@ def static_resources(scratch_app_factory: Callable[[], App]) -> list[dict[str, A
         haku_rbac.chart,
         ducktape_flux.chart,
         plaid_db.chart,
-        plaid_spend.chart,
+        dashboard.chart,
         clickhouse_installation.agent_diagnostics_rbac_chart,
         console_chart,
     ):

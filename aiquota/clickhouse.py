@@ -1,5 +1,6 @@
 """ClickHouse persistence for historical aiquota observations."""
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -45,6 +46,7 @@ class ClickHouseSnapshotSink:
         raw_table: str = "raw_http_observations",
         timeout: float = 10.0,
         transport: httpx.AsyncBaseTransport | None = None,
+        prepare_schema: bool = True,
     ) -> None:
         self._url = url.rstrip("/")
         self._username = username
@@ -53,6 +55,8 @@ class ClickHouseSnapshotSink:
         self._raw_table = raw_table
         self._timeout = timeout
         self._transport = transport
+        self._schema_ready = not prepare_schema
+        self._schema_lock = asyncio.Lock()
 
     async def apply_schema(self) -> None:
         """Run the packaged `schema.sql`, which is idempotent, so every start can.
@@ -73,7 +77,16 @@ class ClickHouseSnapshotSink:
                         response=response,
                     )
 
+    async def _ensure_schema(self) -> None:
+        if self._schema_ready:
+            return
+        async with self._schema_lock:
+            if not self._schema_ready:
+                await self.apply_schema()
+                self._schema_ready = True
+
     async def write(self, snapshot: QuotaSnapshot) -> int:
+        await self._ensure_schema()
         raw_rows = [_raw_row(snapshot, provider) for provider in snapshot.quotas.providers]
         window_count = sum(_window_count(provider) for provider in snapshot.quotas.providers)
         async with httpx.AsyncClient(
@@ -92,6 +105,7 @@ class ClickHouseSnapshotSink:
         rows = [_history_row(snapshot, observation) for observation in snapshot.observations]
         if not rows:
             return 0
+        await self._ensure_schema()
         async with httpx.AsyncClient(
             auth=(self._username, self._password), timeout=self._timeout, transport=self._transport
         ) as client:

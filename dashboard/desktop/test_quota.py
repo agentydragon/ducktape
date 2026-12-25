@@ -1,0 +1,170 @@
+import asyncio
+import json
+import time
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import cast
+
+import httpx
+import pytest
+import pytest_bazel
+import respx
+from python.runfiles import Runfiles
+
+from aiquota.cache import QuotaCache
+from aiquota.models import AllQuotas
+from dashboard.desktop.daemon import API_URL, DashboardDaemon, QuotaStream, _bounded_error
+from gnome.testing.view_daemon import ViewSignals, assert_daemon_interface
+
+NOW = datetime(2026, 10, 18, 12, tzinfo=UTC)
+
+
+def view_payload() -> dict[str, object]:
+    fetch = {
+        "fetched_at": NOW.isoformat(),
+        "result": {
+            "kind": "success",
+            "windows": [{"used_percent": 42, "reset_seconds": 3600, "window_seconds": 18000}],
+        },
+    }
+    return {
+        "fetched_at": NOW.isoformat(),
+        "providers": [
+            {
+                "provider": "codex",
+                "display": {"source": "current", "observed_at": fetch["fetched_at"], "result": fetch["result"]},
+                "last_output": fetch,
+                "last_success": fetch,
+                "currently_over_plan": True,
+                "extra_status": "active",
+                "paid_credits_active": False,
+                "display_windows": [],
+                "summary_tint": "unknown",
+                "summary_index": None,
+                "burn": {
+                    "in_peak": True,
+                    "multiplier": 2,
+                    "peak_multiplier": 2,
+                    "applies_to": "codex",
+                    "upcoming": [{"start": NOW.isoformat(), "end": NOW.isoformat()}],
+                },
+            }
+        ],
+    }
+
+
+def sse_view(payload: dict[str, object] | None = None) -> bytes:
+    serialized = json.dumps(payload or view_payload(), separators=(",", ":"))
+    return f"event:view\ndata:{serialized}\n\n".encode()
+
+
+@pytest.fixture
+async def quota_daemon(tmp_path: Path) -> AsyncIterator[QuotaStream]:
+    daemon = DashboardDaemon(
+        ephemeral_credentials=True,
+        quota_cache=QuotaCache(tmp_path / "quotas.json"),
+        view_cache_path=tmp_path / "spending.json",
+    )
+    try:
+        yield daemon.quota
+    finally:
+        await daemon.close()
+
+
+def test_packaged_extension_matches_daemon(quota_daemon: QuotaStream, runfiles: Runfiles) -> None:
+    assert_daemon_interface(quota_daemon.bus_interface, runfiles.root())
+
+
+def test_view_event_updates_dbus_and_raw_offline_cache(quota_daemon: QuotaStream) -> None:
+    recorder = ViewSignals(quota_daemon.bus_interface)
+    payload = view_payload()
+    raw_json = json.dumps(payload, separators=(",", ":"))
+    quota_daemon.accept_event(raw_json)
+
+    assert json.loads(quota_daemon.view_json) == payload
+    assert quota_daemon.status == "connected"
+    assert quota_daemon.last_attempt_at == 0
+    assert quota_daemon.next_retry_at == 0
+    cached = quota_daemon.cache.read()
+    assert cached is not None
+    assert cached.providers[0].provider == "codex"
+    assert quota_daemon._retry_delay == 2.0
+    assert recorder.views == [raw_json]
+
+
+def test_presentation_only_events_do_not_rewrite_cache(
+    quota_daemon: QuotaStream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    writes: list[AllQuotas] = []
+    original_write = quota_daemon.cache.write
+
+    def record_write(quotas: AllQuotas) -> None:
+        writes.append(quotas)
+        original_write(quotas)
+
+    monkeypatch.setattr(quota_daemon.cache, "write", record_write)
+    payload = view_payload()
+    quota_daemon.accept_event(json.dumps(payload))
+    providers = cast(list[dict[str, object]], payload["providers"])
+    providers[0]["summary_tint"] = "warn"
+    quota_daemon.accept_event(json.dumps(payload))
+    assert len(writes) == 1
+    assert json.loads(quota_daemon.view_json)["providers"][0]["summary_tint"] == "warn"
+
+
+def test_malformed_view_event_is_rejected_without_cache_write(quota_daemon: QuotaStream) -> None:
+    with pytest.raises(RuntimeError, match="invalid quota event"):
+        quota_daemon.accept_event('{"providers": "invalid"}')
+    assert quota_daemon.cache.read() is None
+    assert quota_daemon.view_json == ""
+
+
+async def test_two_streams_one_session_and_independent_recovery(quota_daemon: QuotaStream) -> None:
+    daemon = quota_daemon.dashboard
+    daemon.auth.access_token = "shared-token"
+    daemon.auth.access_token_expires_at = time.monotonic() + 120
+    quota_received = asyncio.Event()
+    retrying = asyncio.Event()
+
+    async def quota_response(request: httpx.Request) -> httpx.Response:
+        assert request.headers["authorization"] == "Bearer shared-token"
+
+        async def chunks() -> AsyncIterator[bytes]:
+            yield sse_view()
+            quota_received.set()
+            await asyncio.Future()
+
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=chunks())
+
+    async def retry(delay: float) -> bool:
+        retrying.set()
+        await asyncio.Future()
+        return False
+
+    with respx.mock(base_url=API_URL) as api:
+        quota = api.get("/api/quota/v1/events").mock(side_effect=quota_response)
+        spend = api.get("/api/spend/v2/events").respond(503)
+        with pytest.MonkeyPatch.context() as patches:
+            patches.setattr(daemon.spend, "_wait_for_retry_or_network", retry)
+            daemon.start_streams()
+            async with asyncio.timeout(4):
+                await asyncio.gather(quota_received.wait(), retrying.wait())
+            assert spend.calls.last.request.headers["authorization"] == "Bearer shared-token"
+            assert quota.call_count == spend.call_count == 1
+            assert daemon.quota.status == "connected"
+            assert daemon.spend.status == "error"
+            assert daemon.spend.next_retry_at > 0
+            assert daemon.quota.cache.read() is not None
+            await daemon.close()
+            assert not daemon.spend.next_retry_at
+            assert daemon.spend.stream_task is daemon.quota.stream_task is None
+
+
+def test_redact_token_before_truncation() -> None:
+    assert "shared-token" not in _bounded_error(ValueError("shared-token"), "shared-token")
+    assert "Bearer" not in _bounded_error(httpx.LocalProtocolError("Bearer secret"), None)
+
+
+if __name__ == "__main__":
+    pytest_bazel.main()

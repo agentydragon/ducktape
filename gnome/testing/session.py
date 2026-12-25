@@ -246,6 +246,7 @@ def gnome_session(
     *,
     extension_dir: Path,
     fixture_dir: Path,
+    indicator: str,
     fake_daemon_script: Path,
     screenshot_dir: Path,
     environment: Mapping[str, str],
@@ -272,7 +273,7 @@ def gnome_session(
     fake_control = fake_daemon_script.parent / "dbus/fake-control.xml"
     container.with_volume_mapping(str(fake_control), "/dbus/fake-control.xml", "ro")
     container.with_volume_mapping(str(extension_dir / "dbus.js"), "/dbus.js", "ro")
-    container.with_volume_mapping(str(extension_dir / "dbus/daemon.xml"), "/dbus/daemon.xml", "ro")
+    container.with_volume_mapping(str(extension_dir / f"dbus/{indicator}.xml"), f"/dbus/{indicator}.xml", "ro")
     container.with_volume_mapping(
         str(Runfiles.CreateOrRaise().root() / "ducktape/gnome/testing/fake-daemon.js"), "/gnome-fake-daemon.js", "ro"
     )
@@ -282,7 +283,7 @@ def gnome_session(
             container.get_wrapped_container(),
             screenshot_dir=screenshot_dir,
             extension=extension,
-            destination=_control_name(extension_dir / "dbus/shell-test.xml"),
+            destination=_control_name(extension_dir / f"dbus/{indicator}-shell-test.xml"),
             shell_interface=_control_name(extension_dir / "dbus/shell-test-common.xml"),
             fake_destination=_control_name(fake_control),
         )

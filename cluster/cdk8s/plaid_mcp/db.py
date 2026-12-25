@@ -80,7 +80,7 @@ def _cluster(chart: Chart) -> None:
                     ensure=ClusterSpecManagedRolesEnsure.PRESENT,
                     login=True,
                     password_secret=ClusterSpecManagedRolesPasswordSecret(name=SPEND.name),
-                    comment="Read-only runtime role for plaid-spend.",
+                    comment="Read-only Plaid runtime role for the dashboard.",
                 ),
             ]
         ),

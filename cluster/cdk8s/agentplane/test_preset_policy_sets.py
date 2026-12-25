@@ -48,7 +48,7 @@ def test_financial_api_grants_are_limited_to_finance_and_haku() -> None:
         assert holders == {"finance-agent", "haku"}, policy
 
 
-@pytest.mark.parametrize("policy", ["agentplane-postgres-read", INFERENCE_ALL_MODELS_POLICY])
+@pytest.mark.parametrize("policy", ["agentplane-postgres-read", "dashboard-spend-read", INFERENCE_ALL_MODELS_POLICY])
 def test_policy_requires_an_explicit_grant(staging_manifests: list[dict[str, Any]], policy: str) -> None:
     find_resource(staging_manifests, "PolicySet", policy)
     assert staging.ENV.app is not None

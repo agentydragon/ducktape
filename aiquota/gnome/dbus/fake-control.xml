@@ -1,6 +1,9 @@
 <?xml version="1.0"?>
 <node>
-  <interface name="works.allegedly.AiQuotaFake">
+  <interface name="works.allegedly.Dashboard.QuotaFake">
+    <method name="GetLoginCalls">
+      <arg name="calls" type="u" direction="out"/>
+    </method>
     <method name="SetView">
       <arg name="view" type="s" direction="in"/>
     </method>

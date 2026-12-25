@@ -1,34 +1,24 @@
-"""Executable wiring for the aiquota API and its declared frontend bundle."""
+"""Build the quota polling and HTTP routes from deployment settings."""
 
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
-from importlib import resources
-from pathlib import Path
 
-import uvicorn
+from fastapi import APIRouter, Request
 
 from aiquota.api import (
     BackgroundCollector,
-    BrowserOAuth,
     CollectorMetrics,
     HistoryCollector,
     QuotaAPIService,
     SnapshotFeed,
-    create_app,
+    create_router,
 )
 from aiquota.clickhouse import ClickHouseSnapshotSink
 from aiquota.config import load as load_config
 from aiquota.settings import Settings
 
 
-def _frontend_dir() -> Path:
-    frontend_dir = Path(str(resources.files("aiquota") / "frontend" / "dist"))
-    if not (frontend_dir / "index.html").is_file():
-        raise FileNotFoundError(frontend_dir / "index.html")
-    return frontend_dir
-
-
-def main() -> None:
-    settings = Settings()
+def quota_routes(settings: Settings, authorize: Callable[[Request], Awaitable[None]]) -> APIRouter:
     config = load_config(settings.config_path)
     polling = config.polling
     service = QuotaAPIService(
@@ -63,29 +53,11 @@ def main() -> None:
         interval=timedelta(seconds=polling.poll_interval_seconds or settings.poll_interval_seconds),
         metrics=metrics,
     )
-    uvicorn.run(
-        create_app(
-            bearer_token=settings.api_bearer_token,
-            fetcher=feed,
-            collector=collector,
-            history_collector=history_collector,
-            metrics=metrics,
-            refresh_on_read=polling.refresh_on_read,
-            frontend_dir=_frontend_dir(),
-            prepare_storage=None if sink is None else sink.apply_schema,
-            browser_oauth=BrowserOAuth(
-                issuer=settings.oauth_issuer,
-                client_id=settings.oauth_client_id,
-                client_secret=settings.oauth_client_secret.get_secret_value(),
-                session_secret=settings.oauth_session_secret.get_secret_value(),
-                public_base_url=settings.public_base_url,
-                username=settings.oauth_username,
-            ),
-        ),
-        host="0.0.0.0",
-        port=8080,
+    return create_router(
+        authorize=authorize,
+        feed=feed,
+        collector=collector,
+        history_collector=history_collector,
+        metrics=metrics,
+        refresh_on_read=polling.refresh_on_read,
     )
-
-
-if __name__ == "__main__":
-    main()

@@ -31,6 +31,8 @@ class SpendSettings(BaseSettings):
     config_path: Path = Path("/etc/plaid-spend/spend-policy.yaml")
     coinbase: CoinbaseCredentials | None = None
 
+    view_bearer_token: SecretStr | None = None
+
     api_oidc_issuer: str
     api_oidc_client_id: str
     api_oidc_discovered_issuer: str

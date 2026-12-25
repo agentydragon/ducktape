@@ -16,7 +16,7 @@ from cluster.cdk8s.flux import (
 )
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
-from cluster.cdk8s.plaid_mcp import app, db, spend
+from cluster.cdk8s.plaid_mcp import app, dashboard, db
 
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/agents/plaid-mcp"
 _NAMESPACE = db.NAMESPACE
@@ -29,10 +29,13 @@ def write_directory(root: Path, artifact: ArtifactGeneratorSpecArtifacts) -> Ren
         partial(generation.namespace_chart, name=_NAMESPACE, vpa=Vpa.RECOMMEND),
         app.chart,
         db.chart,
-        spend.chart,
+        dashboard.chart,
         siblings=["plaid-client-credentials.sops.yaml"],
         components=["image-pins"],
-        config_map_generator=[ConfigMapArgs(name=db.SQL_CONFIG_MAP, namespace=_NAMESPACE, files=[db.SQL_FILE])],
+        config_map_generator=[
+            ConfigMapArgs(name=db.SQL_CONFIG_MAP, namespace=_NAMESPACE, files=[db.SQL_FILE]),
+            dashboard.QUOTA_CONFIG,
+        ],
     )
 
 
@@ -43,6 +46,7 @@ def plaid_mcp(
     external_secrets_operator: Kustomization,
     authentik: Kustomization,
     seaweedfs_operator: Kustomization,
+    monitoring_crds: Kustomization,
 ) -> Kustomization:
     return flux_kustomization(
         chart,
@@ -54,5 +58,7 @@ def plaid_mcp(
         # Authentik Terraform projects must not block app image/config updates.
         # Finance spend policy reconciles independently; its Secret copy and
         # workload become ready once that configuration arrives.
-        depends_on=flux_kustomization_depends_on_many(cnpg, external_secrets_operator, authentik, seaweedfs_operator),
+        depends_on=flux_kustomization_depends_on_many(
+            cnpg, external_secrets_operator, authentik, seaweedfs_operator, monitoring_crds
+        ),
     )

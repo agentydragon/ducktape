@@ -44,7 +44,7 @@ def test_a_single_asset_release_is_identified_by_its_digest() -> None:
 
 
 def test_a_multi_asset_release_composes_the_same_identity_from_digests() -> None:
-    """aiquota ships a wheel and a zip; its tag is a composite, not either digest."""
+    """The dashboard wheel and ZIP share a tag derived from both digests."""
     by_label = {"//:a": [output(f"{BIN}/a.whl", "aa" * 32)], "//:b": [output(f"{BIN}/b.zip", "bb" * 32, label="//:b")]}
     assert content_hash(TWO_ASSETS, by_label) == release_content_hash_from_digests(
         [("a.whl", "aa" * 32), ("b.zip", "bb" * 32)]

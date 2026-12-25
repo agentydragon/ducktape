@@ -43,10 +43,11 @@ async def test_sustainability_experimental_render(
 ) -> None:
     requests: list[str] = []
     page.on(
-        "request", lambda request: requests.append(request.url) if "/api/v1/sustainability" in request.url else None
+        "request",
+        lambda request: requests.append(request.url) if "/api/spend/v1/sustainability" in request.url else None,
     )
     await page.set_viewport_size({"width": width, "height": height})
-    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending", wait_until="domcontentloaded")
     await select_spend_page(page, "Sustainability")
     await page.get_by_text("Tax-adjusted implied draw rate", exact=True).wait_for()
     await page.locator('canvas[aria-label="Annual funding including taxes by day"]').wait_for()
@@ -67,7 +68,7 @@ async def test_sustainability_experimental_render(
     await source_details.locator("summary").click()
     await expect(page.get_by_text("Synthetic investment source", exact=True)).to_be_visible()
     await source_details.locator("summary").click()
-    assert any(url.endswith("/api/v1/sustainability/windows") for url in requests)
+    assert any(url.endswith("/api/spend/v1/sustainability/windows") for url in requests)
     assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     await view.capture(
         f"sustainability-ready-{width}",
@@ -206,7 +207,7 @@ async def test_sustainability_graph_visibility_is_independent_of_details(
     page: Page, view: VisualPage, dashboard_url: str, width: int
 ) -> None:
     await page.set_viewport_size({"width": width, "height": 960})
-    await page.goto(f"{dashboard_url}/#/sustainability", wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending#/sustainability", wait_until="domcontentloaded")
     history = page.get_by_role("region", name="Spending and funding history")
     details = page.get_by_role("region", name="Spending details", exact=True)
     canvas = history.get_by_role("img")
@@ -218,7 +219,7 @@ async def test_sustainability_graph_visibility_is_independent_of_details(
     await expect(details.get_by_role("heading", name="30-day estimate", exact=True)).to_be_visible()
     await expect(details.get_by_text("$2,000", exact=True)).to_be_visible()
     await expect(history.get_by_label("Show 90-day average")).not_to_be_checked()
-    async with page.expect_response(lambda response: response.url.endswith("/api/v1/sustainability/windows")):
+    async with page.expect_response(lambda response: response.url.endswith("/api/spend/v1/sustainability/windows")):
         await page.get_by_role("button", name="Refresh", exact=True).click()
     await expect(page.get_by_role("button", name="Refresh", exact=True)).to_be_enabled()
     await expect(history.get_by_label("Show 90-day average")).not_to_be_checked()
@@ -247,7 +248,7 @@ async def test_sustainability_shorter_curve_survives_missing_yearly_history(
     yearly = sustainability.with_history(sustainability.view(window_days=365), [])
     await serve_windows(page, sustainability.window(30), sustainability.view(), yearly)
     await page.set_viewport_size({"width": width, "height": 960})
-    await page.goto(f"{dashboard_url}/#/sustainability?window_days=365", wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending#/sustainability?window_days=365", wait_until="domcontentloaded")
     history = page.get_by_role("region", name="Spending and funding history")
     await expect(history.get_by_role("img")).to_be_visible()
     await expect(page.get_by_text("Partial window · 90/365 days", exact=True)).to_be_visible()
@@ -308,7 +309,7 @@ async def test_sustainability_shared_history_tooltip_dates(
 
 async def test_sustainability_history_tooltip_on_touch(touch_page: Page, dashboard_url: str) -> None:
     await serve_windows(touch_page, *sustainability.single_point_windows())
-    await touch_page.goto(f"{dashboard_url}/#/sustainability", wait_until="domcontentloaded")
+    await touch_page.goto(f"{dashboard_url}/spending#/sustainability", wait_until="domcontentloaded")
     canvas = touch_page.get_by_role("img", name="Annual funding including taxes by day")
     await expect(canvas).to_be_visible()
     bounds = await canvas.bounding_box()
@@ -332,31 +333,32 @@ async def test_sustainability_history_tooltip_on_touch(touch_page: Page, dashboa
 async def test_sustainability_window_survives_reload_and_history(page: Page, dashboard_url: str, width: int) -> None:
     requests: list[str] = []
     page.on(
-        "request", lambda request: requests.append(request.url) if "/api/v1/sustainability" in request.url else None
+        "request",
+        lambda request: requests.append(request.url) if "/api/spend/v1/sustainability" in request.url else None,
     )
     await page.set_viewport_size({"width": width, "height": 960})
-    await page.goto(f"{dashboard_url}/#/sustainability?window_days=30", wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending#/sustainability?window_days=30", wait_until="domcontentloaded")
     await expect(page.get_by_text("30 of 30 days covered", exact=False)).to_be_visible()
     assert requests
-    assert all(url.endswith("/api/v1/sustainability/windows") for url in requests)
+    assert all(url.endswith("/api/spend/v1/sustainability/windows") for url in requests)
     await page.get_by_text("90 days", exact=True).click()
-    await expect(page).to_have_url(f"{dashboard_url}/#/sustainability?window_days=90")
+    await expect(page).to_have_url(f"{dashboard_url}/spending#/sustainability?window_days=90")
     await expect(page.get_by_text("90 of 90 days covered", exact=False)).to_be_visible()
     await page.reload(wait_until="domcontentloaded")
     await expect(page.get_by_text("90 of 90 days covered", exact=False)).to_be_visible()
     await page.go_back()
     await expect(page.get_by_text("30 of 30 days covered", exact=False)).to_be_visible()
-    await expect(page).to_have_url(f"{dashboard_url}/#/sustainability?window_days=30")
+    await expect(page).to_have_url(f"{dashboard_url}/spending#/sustainability?window_days=30")
     await page.go_forward()
     await expect(page.get_by_text("90 of 90 days covered", exact=False)).to_be_visible()
-    await expect(page).to_have_url(f"{dashboard_url}/#/sustainability?window_days=90")
+    await expect(page).to_have_url(f"{dashboard_url}/spending#/sustainability?window_days=90")
 
 
 @pytest.mark.parametrize("value", ["", "garbage", "-30", "1.5", "7", "9007199254740992"])
 async def test_sustainability_invalid_url_window_uses_default(page: Page, dashboard_url: str, value: str) -> None:
-    await page.goto(f"{dashboard_url}/#/sustainability?window_days={value}", wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending#/sustainability?window_days={value}", wait_until="domcontentloaded")
     await expect(page.get_by_text("90 of 90 days covered", exact=False)).to_be_visible()
-    await expect(page).to_have_url(f"{dashboard_url}/#/sustainability?window_days=90")
+    await expect(page).to_have_url(f"{dashboard_url}/spending#/sustainability?window_days=90")
 
 
 @pytest.mark.parametrize("width", [1280, 390])
@@ -373,7 +375,7 @@ async def test_sustainability_loading_preserves_layout(
 
     await page.route(WINDOWS_ROUTE, delay_estimate)
     await page.set_viewport_size({"width": width, "height": 960})
-    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending", wait_until="domcontentloaded")
     await select_spend_page(page, "Sustainability")
     await request_started.wait()
     skeleton = page.get_by_role("status", name="Loading sustainability estimate")
@@ -413,7 +415,7 @@ async def test_sustainability_partial_window_has_no_startup_chart(
 ) -> None:
     await serve_windows(page, sustainability.partial_window())
     await page.set_viewport_size({"width": width, "height": height})
-    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending", wait_until="domcontentloaded")
     await select_spend_page(page, "Sustainability")
     await expect(page.get_by_text("Partial window · 45/90 days", exact=True)).to_be_visible()
     await expect(page.get_by_text("History requires at least 90 consecutive days", exact=False)).to_be_visible()
@@ -434,7 +436,7 @@ async def test_sustainability_account_history_coverage_render(
 ) -> None:
     await serve_windows(page, sustainability.with_partial_account_history())
     await page.set_viewport_size({"width": width, "height": height})
-    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending", wait_until="domcontentloaded")
     await select_spend_page(page, "Sustainability")
     await expect(page.get_by_text("Partial window · 44/90 days", exact=True)).to_be_visible()
     await expect(page.locator('canvas[aria-label="Annual funding including taxes by day"]')).to_have_count(0)
@@ -484,7 +486,7 @@ async def test_sustainability_history_survives_current_coverage_gap(
 ) -> None:
     await serve_windows(page, sustainability.with_historical_coverage_gap())
     await page.set_viewport_size({"width": width, "height": height})
-    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending", wait_until="domcontentloaded")
     await select_spend_page(page, "Sustainability")
     await expect(page.get_by_role("alert").get_by_text("Estimate unavailable", exact=False)).to_be_visible()
     await expect(page.get_by_text("0 of 90 days covered · 2026-07-17 through 2026-10-14", exact=False)).to_be_visible()
@@ -510,7 +512,7 @@ async def test_sustainability_scenario_marker_supports_touch(touch_view: VisualP
     touch_page = touch_view.page
 
     await serve_windows(touch_page, sustainability.view())
-    await touch_page.goto(dashboard_url, wait_until="domcontentloaded")
+    await touch_page.goto(f"{dashboard_url}/spending", wait_until="domcontentloaded")
     await select_spend_page(touch_page, "Sustainability")
     marker = touch_page.get_by_role("button", name="Scenario 1: 3% draw rate")
     await expect(marker).to_be_visible()
@@ -559,7 +561,7 @@ async def test_sustainability_scenario_tooltip_explains_unmodeled_tax(
     page: Page, view: VisualPage, dashboard_url: str
 ) -> None:
     await serve_windows(page, sustainability.view("tax_unmodeled"))
-    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending", wait_until="domcontentloaded")
     await select_spend_page(page, "Sustainability")
     gauge = page.get_by_role("region", name="Tax-adjusted implied draw rate")
     await expect(gauge.get_by_text("Unavailable", exact=True).first).to_be_visible()
@@ -593,7 +595,7 @@ async def test_sustainability_provisional_reversal_keeps_estimate_and_marks_hist
     provisional = sustainability.view("provisional")
     await serve_windows(page, sustainability.with_history(provisional, provisional.history[-1:]))
     await page.set_viewport_size({"width": width, "height": height})
-    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending", wait_until="domcontentloaded")
     await select_spend_page(page, "Sustainability")
 
     await expect(page.get_by_text("Provisional", exact=True).first).to_be_visible()
@@ -663,7 +665,7 @@ async def test_sustainability_stale_and_unavailable_render(
 ) -> None:
     await serve_windows(page, sustainability.view(variant))
     await page.set_viewport_size({"width": width, "height": height})
-    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending", wait_until="domcontentloaded")
     await select_spend_page(page, "Sustainability")
     await page.get_by_role("alert").get_by_text("Withdrawal rate unavailable", exact=False).wait_for()
     await expect(page.get_by_text("Portfolio used in the estimate", exact=True)).to_be_visible()

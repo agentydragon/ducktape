@@ -1,21 +1,4 @@
-/*
- * Chrome for the standalone dashboard at aiquota.allegedly.works: the page frame around the
- * board, and nothing the board itself needs. It reads the palette `board.css` defines, which
- * `index.html` scopes by putting `aiquota-scope` on the body.
- *
- * Kept apart from board.css so an embedder can use the board without inheriting this page's title,
- * background or margins.
- */
-body {
-  margin: 0;
-  min-width: 320px;
-  background: var(--aiquota-bg);
-  color: var(--aiquota-text);
-  font-family: var(--mantine-font-family);
-  -webkit-font-smoothing: antialiased;
-}
-
-main {
+.aiquota-page {
   max-width: 1080px;
   margin: auto;
   padding: 32px 24px 56px;
@@ -32,7 +15,7 @@ main {
   padding-bottom: 16px;
 }
 
-h1 {
+.aiquota-page-heading > .mantine-Title-root {
   font-size: clamp(1.5rem, 3vw, 1.9rem);
   letter-spacing: -0.03em;
   line-height: 1.05;
@@ -69,7 +52,7 @@ h1 {
 }
 
 @media (max-width: 560px) {
-  main {
+  .aiquota-page {
     padding: 20px 16px 40px;
   }
 
@@ -78,4 +61,10 @@ h1 {
     width: 100%;
     justify-content: space-between;
   }
+}
+
+section.aiquota-page {
+  max-width: none;
+  margin: 0;
+  padding: 0;
 }

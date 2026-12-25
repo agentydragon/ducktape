@@ -3,12 +3,14 @@
 Captured as ``//aiquota:openapi_schema`` so the dashboard's wire types are the API's
 Pydantic models rather than a hand-kept copy of them.
 ``app.openapi()`` reads route signatures only: nothing here fetches a provider, and the
-placeholder fetcher exists solely because ``create_app`` requires one.
+placeholder fetcher exists solely because ``create_router`` requires one.
 """
 
 import json
 
-from aiquota.api import create_app
+from fastapi import FastAPI, Request
+
+from aiquota.api import SnapshotFeed, create_router
 from aiquota.models import QuotaSnapshot
 
 
@@ -20,8 +22,12 @@ class _UnusedFetcher:
 
 
 def aiquota_openapi_document() -> dict[str, object]:
-    document: dict[str, object] = create_app(bearer_token="schema-placeholder", fetcher=_UnusedFetcher()).openapi()
-    return document
+    async def authorize(_request: Request) -> None:
+        raise NotImplementedError("schema export serves no requests")
+
+    app = FastAPI(title="Quota API", version="1")
+    app.include_router(create_router(authorize=authorize, feed=SnapshotFeed(_UnusedFetcher())))
+    return app.openapi()
 
 
 def main() -> None:

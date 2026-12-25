@@ -185,6 +185,7 @@ def _mock_sink(
         username="aiquota_ingest",
         password="secret",
         transport=httpx.MockTransport(handler),
+        prepare_schema=False,
     )
 
 
@@ -350,6 +351,31 @@ async def test_apply_schema_failure_carries_the_explanation_clickhouse_gives() -
     assert raised.value.response.status_code == 403
     assert explanation in str(raised.value)
     assert len(requests) == 1
+
+
+async def test_write_retries_failed_schema_and_prepares_it_only_once() -> None:
+    requests: list[httpx.Request] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(503 if len(requests) == 1 else 200, request=request)
+
+    sink = ClickHouseSnapshotSink(
+        url="http://clickhouse.test:8123",
+        username="test-user",
+        password="example-secret",
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(httpx.HTTPStatusError):
+        await sink.write(_snapshot())
+    assert not requests[0].url.params
+    assert len(requests) == 1
+    assert await sink.write(_snapshot()) == 2
+    assert requests[1].content == requests[0].content
+    before = len(requests)
+    assert await sink.write_history(_history_snapshot()) == 2
+    assert len(requests) == before + 1
+    assert requests[-1].url.params["query"].startswith("INSERT")
 
 
 def test_schema_statements_drop_comments_and_the_remainder_after_the_last_semicolon() -> None:

@@ -1,4 +1,4 @@
-"""Headless GNOME startup and screenshot tests for the Plaid Spend extension.
+"""Headless GNOME startup and screenshot tests for the Dashboard extension's spending indicator.
 
 The test boots the shipped extension ZIP in a GNOME Shell session on Xvfb. It
 first checks the normal startup path with the desktop daemon absent, then loads
@@ -40,6 +40,7 @@ from gnome.testing.session import (
 
 pytest_plugins = ("gnome.testing.fixtures",)
 
+_GALLERY_TITLE = "Dashboard GNOME spending menu and preferences"
 _SETTINGS_SCHEMA = "org.gnome.shell.extensions.plaid-spend"
 _FIXTURE_NAMES = (
     "ready_allowance",
@@ -94,10 +95,7 @@ def fixture_json_dir(
         source = runfiles_root / f"{_FIXTURE_DIR}/{fixture_name}.json"
         (dest / f"{fixture_name}.json").write_bytes(source.read_bytes())
     auth_fixture = json.loads((dest / "authentication_required.json").read_text())
-    for name, error in (
-        ("auth_generic", "Sign in to connect this computer"),
-        ("auth_error", "The refresh token was revoked"),
-    ):
+    for name, error in (("auth_generic", ""), ("auth_error", "The refresh token was revoked")):
         auth_fixture["error"] = error
         (dest / f"{name}.json").write_text(json.dumps(auth_fixture))
     for fixture_name, view in allowance_scenarios.items():
@@ -172,6 +170,7 @@ def plaid_gnome_session(
         gnome_session,
         gnome_shell_test_image,
         extension_dir=extension_dir,
+        indicator="spend",
         fixture_dir=fixture_json_dir,
         fake_daemon_script=runfiles.root() / _FAKE_DBUS_SERVICE,
     )
@@ -181,11 +180,11 @@ def plaid_gnome_session(
 def session(plaid_gnome_session: PlaidGnomeSession, tmp_path_factory: pytest.TempPathFactory) -> Iterator[GnomeSession]:
     with plaid_gnome_session(
         screenshot_dir=tmp_path_factory.mktemp("gnome-renders"),
-        environment={"PLAID_SPEND_TEST": "1", "PLAID_SPEND_TEST_NOW": "2026-10-15T12:00:00.000Z"},
+        environment={"DASHBOARD_TEST": "1", "PLAID_SPEND_TEST_NOW": "2026-10-15T12:00:00.000Z"},
         display_size=(1920, 900),
         activate_display=True,
     ) as session:
-        _assert_no_plaid_extension_error(session)
+        _assert_no_extension_error(session)
         yield session
 
 
@@ -224,7 +223,7 @@ def test_fixture_preview_starts_without_daemon(
         wait_until(lambda: panel_state()["items"] == ["pace"], "sparkline was not hidden")
         set_value("panel-visible", json.dumps(["pace", "sparkline"]))
         wait_until(lambda: panel_state()["items"] == ["pace", "sparkline"], "fixture history was not retained")
-        _assert_no_plaid_extension_error(session)
+        _assert_no_extension_error(session)
 
 
 def test_host_daemon_uses_separate_session_bus(
@@ -243,7 +242,7 @@ def test_host_daemon_uses_separate_session_bus(
 
     with plaid_gnome_session(
         screenshot_dir=tmp_path_factory.mktemp("gnome-host-daemon"),
-        environment={"PLAID_SPEND_TEST": "1", "PLAID_SPEND_DEVKIT_HOST_BUS_ADDRESS": host_bus},
+        environment={"DASHBOARD_TEST": "1", "DASHBOARD_DEVKIT_HOST_BUS_ADDRESS": host_bus},
         before_start=start_host,
     ) as session:
         daemon = FakeDaemon(session, address=host_bus)
@@ -261,7 +260,7 @@ def test_host_daemon_uses_separate_session_bus(
         wait_until(lambda: daemon.counters()[2] > 0, "host view was not requested after reconnect")
         daemon.call("ReleaseGetView")
         wait_until(lambda: string_reply(session.call("GetPanelLabel")) == "$20", "host view was not reloaded")
-        _assert_no_plaid_extension_error(session)
+        _assert_no_extension_error(session)
 
 
 def _card_view(amount_minor_units: int) -> str:
@@ -319,11 +318,11 @@ def test_view_signal_wins_initial_get_and_owner_restart_rehydrates(session: Gnom
         assert "cached view" not in string_reply(session.call("GetMenuText"))
 
 
-def _assert_no_plaid_extension_error(container: GnomeSession) -> None:
+def _assert_no_extension_error(container: GnomeSession) -> None:
     log = container.log().decode(errors="replace")
     extension_error = f"/extensions/{container.extension}/extension.js:"
     if extension_error in log or f"Extension {container.extension}:" in log:
-        raise AssertionError(f"GNOME logged a Plaid Spend extension error during default startup:\n{log}")
+        raise AssertionError(f"GNOME logged a Dashboard extension error:\n{log}")
 
 
 def test_status_icons_exist_in_the_gnome_theme(session: GnomeSession) -> None:
@@ -361,9 +360,7 @@ def _allowance_menu_text(session: GnomeSession, view: SpendView) -> str:
 
 @pytest.fixture
 def capture_menu(session: GnomeSession, test_outputs: BoundTestOutputs) -> GnomeMenuCapture:
-    return GnomeMenuCapture(
-        session, test_outputs, title="Plaid Spend GNOME extension", layout_debug=layout_debug_enabled()
-    )
+    return GnomeMenuCapture(session, test_outputs, title=_GALLERY_TITLE, layout_debug=layout_debug_enabled())
 
 
 @pytest.mark.parametrize(
@@ -519,7 +516,7 @@ def test_authentication_required_has_no_retry_countdown(session: GnomeSession) -
         assert "Last attempt 1m 15s ago" in menu_text
         assert "Sign-in required" not in menu_text
         assert "Your account is not connected." not in menu_text
-        assert "Details: Sign in to connect your Plaid account." not in menu_text
+        assert "Details:" not in menu_text
         assert "Retry in" not in menu_text
 
 
@@ -582,7 +579,7 @@ def test_custom_panel_items_and_pace_window(
     assert state()["level"] == "good"
     panel_settings({"panel-visible": []})
     assert state()["items"] == ["status"]
-    _assert_no_plaid_extension_error(session)
+    _assert_no_extension_error(session)
 
 
 def test_pace_panel_setting_is_preserved_across_restart(
@@ -665,7 +662,7 @@ def test_sparkline_options(
         flat_pixels = cast(list[tuple[int, int, int]], list(sparkline_image().get_flattened_data()))
         assert any(g > r + 12 and g > b + 12 for r, g, b in flat_pixels)
         session.close_menu()
-        _assert_no_plaid_extension_error(session)
+        _assert_no_extension_error(session)
     finally:
         session.close_menu()
 
@@ -720,7 +717,31 @@ def test_history_from_daemon_drops_stale_replies(
         wait_until(lambda: not string_reply(session.call("GetDaemonOwner")), "daemon still connected")
         assert json.loads(string_reply(session.call("GetPanelState")))["items"] == ["status", "sparkline"]
         assert "Offline · cached view from" in string_reply(session.call("GetMenuText"))
-        _assert_no_plaid_extension_error(session)
+        _assert_no_extension_error(session)
+
+
+def test_indicators_toggle_independently(session: GnomeSession) -> None:
+    quota_control = "works.allegedly.Dashboard.QuotaTest"
+
+    def quota_visible() -> bool:
+        return session.dbus_call(quota_control, "GetIndicatorVisible", interface=quota_control) == b"(true,)\n"
+
+    def spend_visible() -> bool:
+        return session.call("GetIndicatorVisible") == b"(true,)\n"
+
+    assert quota_visible()
+    assert spend_visible()
+    with session.override_gsettings(_SETTINGS_SCHEMA) as set_spend:
+        set_spend("show-indicator", "false")
+        wait_until(lambda: not spend_visible(), "spending indicator stayed visible")
+        assert quota_visible()
+    wait_until(spend_visible, "spending indicator did not return")
+
+    with session.override_gsettings("org.gnome.shell.extensions.aiquota") as set_quota:
+        set_quota("show-indicator", "false")
+        wait_until(lambda: not quota_visible(), "quota indicator stayed visible")
+        assert spend_visible()
+    wait_until(quota_visible, "quota indicator did not return")
 
 
 def test_preferences_window_opens(
@@ -751,7 +772,7 @@ def test_preferences_window_opens(
         data=session.screenshot(),
         suffix="png",
         label="panel preferences",
-        title="Plaid Spend GNOME extension",
+        title=_GALLERY_TITLE,
     )
     disabled = Image.open(BytesIO(session.screenshot())).convert("RGB").crop((480, 80, 1440, 820))
     panel_settings({"panel-visible": ["status", "balance", "sparkline"]})
@@ -767,7 +788,7 @@ def test_preferences_window_opens(
         data=session.screenshot(),
         suffix="png",
         label="panel preferences with sparkline enabled",
-        title="Plaid Spend GNOME extension",
+        title=_GALLERY_TITLE,
     )
 
 

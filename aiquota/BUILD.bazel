@@ -1,5 +1,4 @@
 load("@rules_python//python:packaging.bzl", "py_package", "py_wheel")
-load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 py_library(
@@ -40,6 +39,7 @@ py_library(
         "//aiquota/providers:openai_platform_lib",
         "//aiquota/providers:zai_lib",
         "//aiquota/render:view_model_lib",
+        "@pypi//atomicwrites",
         "@pypi//httpx",
         "@pypi//platformdirs",
     ],
@@ -66,86 +66,19 @@ py_library(
 )
 
 py_library(
-    name = "cli_lib",
-    srcs = ["cli.py"],
-    deps = [
-        ":cache",
-        ":config",
-        "//aiquota/render:human_lib",
-        "//aiquota/render:tmux_lib",
-        "@pypi//rich",
-        "@pypi//typer",
-    ],
-)
-
-py_library(
-    name = "desktop_lib",
-    srcs = ["desktop.py"],
-    deps = [
-        ":cache",
-        ":config",
-        ":models",
-        ":remote",
-        "//aiquota/render:view_model_lib",
-        "//util:network_monitor",
-        "@pypi//dbus_fast",
-        "@pypi//httpx",
-        "@pypi//httpx_sse",
-        "@pypi//pydantic",
-    ],
-)
-
-py_test(
-    name = "test_desktop",
-    srcs = ["test_desktop.py"],
-    data = ["//aiquota/gnome:aiquota_zip"],
-    env = {"GNOME_EXTENSION_ZIP": "$(rlocationpath //aiquota/gnome:aiquota_zip)"},
-    deps = [
-        ":cache",
-        ":config",
-        ":desktop_lib",
-        ":models",
-        "//:conftest",
-        "//gnome/testing:view_daemon",
-        "//util:net",
-        "@pypi//dbus_fast",
-        "@pypi//httpx",
-        "@pypi//httpx_sse",
-        "@pypi//pydantic",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-        "@rules_python//python/runfiles",
-    ],
-)
-
-py_binary(
-    name = "desktop_bin",
-    main_module = "aiquota.desktop",
-    visibility = ["//visibility:public"],
-    deps = [":desktop_lib"],
-)
-
-py_library(
     name = "api",
     srcs = ["api.py"],
-    visibility = ["//cluster/cdk8s:__pkg__"],
+    visibility = ["//dashboard/server:__pkg__"],
     deps = [
         ":cache",
         ":config",
         ":models",
         "//aiquota/providers:base",
         "//aiquota/render:view_model_lib",
-        "//util:vite_bundle_files",
-        "@pypi//authlib",
-        # keep: the pinned Gazelle parser does not accept api.py's Python 3.14 syntax.
         "@pypi//anyio",
         "@pypi//fastapi",
         "@pypi//httpx",
-        # keep: starlette.middleware.sessions imports it at runtime; no aiquota module
-        # names it, so the import scan cannot see it.
-        "@pypi//itsdangerous",
         "@pypi//prometheus_client",
-        "@pypi//starlette",
     ],
 )
 
@@ -162,31 +95,17 @@ py_library(
     ],
 )
 
-py_binary(
-    name = "aiquota",
-    main_module = "aiquota.cli",
-    visibility = ["//aiquota:__subpackages__"],
-    deps = [":cli_lib"],
-)
-
 py_library(
     name = "server_main",
     srcs = ["server_main.py"],
-    data = ["//aiquota/frontend:bundle"],
+    visibility = ["//dashboard/server:__pkg__"],
     deps = [
         ":api",
         ":clickhouse",
         ":config",
         ":settings",
-        "@pypi//uvicorn",
+        "@pypi//fastapi",
     ],
-)
-
-py_binary(
-    name = "server",
-    main_module = "aiquota.server_main",
-    visibility = ["//visibility:public"],
-    deps = [":server_main"],
 )
 
 # Prints the OpenAPI schema artifact consumed by the frontend's file-input converter.
@@ -203,16 +122,6 @@ genrule(
     cmd = "$(location :export_schema_bin) > $@",
     tools = [":export_schema_bin"],
     visibility = ["//aiquota/frontend:__pkg__"],
-)
-
-py_oci_image(
-    name = "api_image",
-    binary_name = "server_bin",
-    layer_name = "server_layers",
-    load_visibility = ["//visibility:public"],
-    local_repo = "aiquota-api",
-    module = "server_main",
-    visibility = ["//visibility:public"],
 )
 
 py_test(
@@ -298,13 +207,13 @@ py_test(
         ":cache",
         ":config",
         ":models",
-        ":server_main",
         ":settings",
         "//:conftest",
         "//aiquota/providers:claude_lib",
         "//aiquota/providers:codex_lib",
         "//aiquota/render:view_model_lib",
         "//testing:asgi",
+        "@pypi//fastapi",
         "@pypi//httpx",
         "@pypi//pydantic",
         "@pypi//pytest",
@@ -332,32 +241,24 @@ py_package(
     packages = ["aiquota"],
     visibility = ["//visibility:public"],
     deps = [
-        ":cli_lib",
-        ":desktop_lib",
+        ":cache",
+        "//aiquota/render:human_lib",
+        "//aiquota/render:tmux_lib",
     ],
 )
 
 py_wheel(
     name = "aiquota_wheel",
     distribution = "aiquota",
-    entry_points = {
-        "console_scripts": [
-            "aiquota = aiquota.cli:app",
-            "aiquota-desktop-daemon = aiquota.desktop:main",
-        ],
-    },
     python_requires = ">=3.14",
-    # Local distribution; Nix provides it through gnome-shell-aiquota.nix.
+    # Local distribution; Nix provides it in nix/packages/default.nix.
     requires = [
         "atomicwrites>=1.4.1",
         "ducktape-claude-api",
-        "ducktape-network-monitor",
-        "dbus-fast>=4.0.0",
         "httpx>=0.27",
-        "httpx-sse>=0.4.3",
         "platformdirs>=3.0",
         "pydantic>=2.0",
-        "typer>=0.9",
+        "rich",
     ],
     version = "0.1.0",
     visibility = ["//visibility:public"],
@@ -370,33 +271,19 @@ py_library(
     deps = [
         ":api",
         ":models",
+        "@pypi//fastapi",
     ],
 )
 
 py_library(
     name = "settings",
     srcs = ["settings.py"],
-    visibility = ["//cluster/cdk8s:__pkg__"],
+    visibility = [
+        "//cluster/cdk8s/plaid_mcp:__pkg__",
+        "//dashboard/server:__pkg__",
+    ],
     deps = [
         "@pypi//pydantic",
         "@pypi//pydantic_settings",
-    ],
-)
-
-py_test(
-    name = "test_cli",
-    srcs = ["test_cli.py"],
-    deps = [
-        ":cache",
-        ":cli_lib",
-        ":config",
-        ":models",
-        ":remote",
-        "//:conftest",
-        "//aiquota/render:view_model_lib",
-        "@pypi//httpx",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-        "@pypi//typer",
     ],
 )

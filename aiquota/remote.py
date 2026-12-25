@@ -6,7 +6,7 @@ import httpx
 
 from aiquota.render.view_model import AllQuotasView
 
-QUOTAS_PATH = "/v1/quotas"
+QUOTAS_PATH = "/api/quota/v1/quotas"
 
 # An HTTPX LocalProtocolError can include the raw Authorization header.
 # TODO: Consider reporting this credential exposure upstream.

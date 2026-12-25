@@ -41,7 +41,7 @@ export function SpendingHistoryChart({ revision }: { revision: string }) {
     setHistory(null);
     const load = async () => {
       try {
-        const response = await fetch(`/api/v1/spending-history?history_days=${days}`, {
+        const response = await fetch(`/api/spend/v1/spending-history?history_days=${days}`, {
           credentials: "same-origin",
           cache: "no-store",
           signal: controller.signal,

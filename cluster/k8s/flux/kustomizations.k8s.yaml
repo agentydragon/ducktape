@@ -3141,6 +3141,8 @@ spec:
       namespace: ducktape-flux
     - name: seaweedfs-operator
       namespace: ducktape-flux
+    - name: monitoring-crds
+      namespace: ducktape-flux
   interval: 10m
   path: ./cluster/k8s/agents/plaid-mcp
   prune: true
@@ -3893,7 +3895,7 @@ apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
   annotations:
-    description: aiquota API with Claude and Codex quota through the CLIProxyAPI integration.
+    description: AIQuota API bearer for the dashboard and its machine consumers.
   name: aiquota
   namespace: ducktape-flux
 spec:
@@ -3903,8 +3905,6 @@ spec:
       name: sops-age-cluster-secrets
   dependsOn:
     - name: external-secrets-operator
-      namespace: ducktape-flux
-    - name: kyverno
       namespace: ducktape-flux
   interval: 10m
   path: ./cluster/k8s/aiquota

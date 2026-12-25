@@ -650,7 +650,7 @@ spec:
         name: plaid_ro
         passwordSecret:
           name: plaid-mcp-db-readonly
-      - comment: Read-only runtime role for plaid-spend.
+      - comment: Read-only Plaid runtime role for the dashboard.
         ensure: present
         login: true
         name: plaid_spend
@@ -864,16 +864,16 @@ spec:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: plaid-spend-config
+  name: dashboard-spend-config
   namespace: plaid-mcp
 data:
-  PLAID_SPEND_API_OIDC_CLIENT_ID: plaid-spend-desktop
-  PLAID_SPEND_API_OIDC_DISCOVERED_ISSUER: https://auth.allegedly.works/application/o/plaid-spend-desktop/
-  PLAID_SPEND_API_OIDC_ISSUER: https://auth.allegedly.works/application/o/plaid-spend-desktop/
-  PLAID_SPEND_API_OIDC_JWKS_URI: https://auth.allegedly.works/application/o/plaid-spend-desktop/jwks/
+  PLAID_SPEND_API_OIDC_CLIENT_ID: dashboard-desktop
+  PLAID_SPEND_API_OIDC_DISCOVERED_ISSUER: https://auth.allegedly.works/application/o/dashboard-desktop/
+  PLAID_SPEND_API_OIDC_ISSUER: https://auth.allegedly.works/application/o/dashboard-desktop/
+  PLAID_SPEND_API_OIDC_JWKS_URI: https://auth.allegedly.works/application/o/dashboard-desktop/jwks/
   PLAID_SPEND_CONFIG_PATH: /etc/plaid-spend/spend-policy.yaml
-  PLAID_SPEND_WEB_OIDC_ISSUER: https://auth.allegedly.works/application/o/plaid-spend-web/
-  PLAID_SPEND_WEB_OIDC_PUBLIC_BASE_URL: https://plaid-spend.allegedly.works
+  PLAID_SPEND_WEB_OIDC_ISSUER: https://auth.allegedly.works/application/o/dashboard-web/
+  PLAID_SPEND_WEB_OIDC_PUBLIC_BASE_URL: https://dashboard.allegedly.works
 immutable: false
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -894,20 +894,20 @@ rules:
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: plaid-spend-web-oidc-reader
+  name: dashboard-web-oidc-reader
   namespace: plaid-mcp
 automountServiceAccountToken: false
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: plaid-spend-web-oidc-reader
+  name: dashboard-web-oidc-reader
   namespace: authentik
 rules:
   - apiGroups:
       - ""
     resourceNames:
-      - plaid-spend-web-oidc-config
+      - dashboard-web-oidc-config
     resources:
       - secrets
     verbs:
@@ -916,22 +916,22 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: plaid-spend-web-oidc-reader
+  name: dashboard-web-oidc-reader
   namespace: authentik
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: plaid-spend-web-oidc-reader
+  name: dashboard-web-oidc-reader
 subjects:
   - apiGroup: ""
     kind: ServiceAccount
-    name: plaid-spend-web-oidc-reader
+    name: dashboard-web-oidc-reader
     namespace: plaid-mcp
 ---
 apiVersion: external-secrets.io/v1
 kind: ClusterSecretStore
 metadata:
-  name: kubernetes-plaid-spend-web-oidc-secret-store
+  name: kubernetes-dashboard-web-oidc-secret-store
 spec:
   conditions:
     - namespaces:
@@ -940,7 +940,7 @@ spec:
     kubernetes:
       auth:
         serviceAccount:
-          name: plaid-spend-web-oidc-reader
+          name: dashboard-web-oidc-reader
       remoteNamespace: authentik
       server:
         caProvider:
@@ -952,20 +952,289 @@ spec:
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
-  name: plaid-spend-web-oidc-config
+  name: dashboard-web-oidc-config
   namespace: plaid-mcp
 spec:
   dataFrom:
     - extract:
-        key: plaid-spend-web-oidc-config
+        key: dashboard-web-oidc-config
   refreshInterval: 10m
   secretStoreRef:
     kind: ClusterSecretStore
-    name: kubernetes-plaid-spend-web-oidc-secret-store
+    name: kubernetes-dashboard-web-oidc-secret-store
   target:
     creationPolicy: Owner
     deletionPolicy: Delete
-    name: plaid-spend-web-oidc-config
+    name: dashboard-web-oidc-config
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dashboard-quota-bearer-reader
+  namespace: plaid-mcp
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: dashboard-quota-bearer-reader
+  namespace: cli-proxy-api
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - aiquota-api-bearer
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dashboard-quota-bearer-reader
+  namespace: cli-proxy-api
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: dashboard-quota-bearer-reader
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: dashboard-quota-bearer-reader
+    namespace: plaid-mcp
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-dashboard-quota-bearer-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - plaid-mcp
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: dashboard-quota-bearer-reader
+      remoteNamespace: cli-proxy-api
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: aiquota-api-bearer
+  namespace: plaid-mcp
+spec:
+  dataFrom:
+    - extract:
+        key: aiquota-api-bearer
+  refreshInterval: 10m
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-dashboard-quota-bearer-secret-store
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Delete
+    name: aiquota-api-bearer
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dashboard-cli-proxy-api-management-reader
+  namespace: plaid-mcp
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: dashboard-cli-proxy-api-management-reader
+  namespace: cli-proxy-api
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - cli-proxy-api-management
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dashboard-cli-proxy-api-management-reader
+  namespace: cli-proxy-api
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: dashboard-cli-proxy-api-management-reader
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: dashboard-cli-proxy-api-management-reader
+    namespace: plaid-mcp
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-dashboard-cli-proxy-api-management-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - plaid-mcp
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: dashboard-cli-proxy-api-management-reader
+      remoteNamespace: cli-proxy-api
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: cli-proxy-api-management
+  namespace: plaid-mcp
+spec:
+  dataFrom:
+    - extract:
+        key: cli-proxy-api-management
+  refreshInterval: 10m
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-dashboard-cli-proxy-api-management-secret-store
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Delete
+    name: cli-proxy-api-management
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dashboard-clickhouse-quota-ingest-reader
+  namespace: plaid-mcp
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: dashboard-clickhouse-quota-ingest-reader
+  namespace: clickhouse
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - clickhouse-aiquota-credentials
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dashboard-clickhouse-quota-ingest-reader
+  namespace: clickhouse
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: dashboard-clickhouse-quota-ingest-reader
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: dashboard-clickhouse-quota-ingest-reader
+    namespace: plaid-mcp
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-dashboard-clickhouse-quota-ingest-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - plaid-mcp
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: dashboard-clickhouse-quota-ingest-reader
+      remoteNamespace: clickhouse
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: clickhouse-aiquota-credentials
+  namespace: plaid-mcp
+spec:
+  dataFrom:
+    - extract:
+        key: clickhouse-aiquota-credentials
+  refreshInterval: 10m
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-dashboard-clickhouse-quota-ingest-secret-store
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Delete
+    name: clickhouse-aiquota-credentials
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: dashboard-spend-read-bearer
+  namespace: plaid-mcp
+spec:
+  allowRepeat: true
+  digits: 12
+  length: 48
+  noUpper: false
+  symbols: 0
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: dashboard-spend-read-bearer
+  namespace: plaid-mcp
+spec:
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: dashboard-spend-read-bearer
+  refreshPolicy: CreatedOnce
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Retain
+    immutable: true
+    name: dashboard-spend-read-bearer
+    template:
+      data:
+        token: "{{ .password }}"
+      metadata:
+        annotations:
+          reflector.v1.k8s.emberstack.com/reflection-allowed: "true"
+          reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces: agentplane-staging-egress-credentials
+          reflector.v1.k8s.emberstack.com/reflection-auto-enabled: "true"
+          reflector.v1.k8s.emberstack.com/reflection-auto-namespaces: agentplane-staging-egress-credentials
+      type: Opaque
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -1077,7 +1346,7 @@ spec:
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: plaid-spend
+  name: dashboard
   namespace: plaid-mcp
 automountServiceAccountToken: false
 ---
@@ -1085,22 +1354,24 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   annotations:
-    description: Plaid Spend serves its Authentik-protected browser UI and desktop API from the same configured card view and subscribes to committed plaid_spend_changed invalidations.
-    goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies": [{"containerName": "plaid-spend", "controlledValues": "RequestsOnly", "minAllowed": {"memory": "384Mi"}, "controlledResources": ["cpu", "memory"]}, {"containerName": "*", "controlledValues": "RequestsOnly", "mode": "Off"}]}'
+    description: Personal dashboard for AI subscription quotas and the configured card spend view.
+    goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies": [{"containerName": "dashboard", "controlledValues": "RequestsOnly", "minAllowed": {"memory": "448Mi"}, "controlledResources": ["cpu", "memory"]}, {"containerName": "*", "controlledValues": "RequestsOnly", "mode": "Off"}]}'
     goldilocks.fairwinds.com/vpa-update-mode: initial
   labels:
-    app.kubernetes.io/name: plaid-spend
-  name: plaid-spend
+    app.kubernetes.io/name: dashboard
+  name: dashboard
   namespace: plaid-mcp
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app.kubernetes.io/name: plaid-spend
+      app.kubernetes.io/name: dashboard
+  strategy:
+    type: Recreate
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: plaid-spend
+        app.kubernetes.io/name: dashboard
     spec:
       automountServiceAccountToken: false
       containers:
@@ -1109,57 +1380,103 @@ spec:
               valueFrom:
                 configMapKeyRef:
                   key: PLAID_SPEND_CONFIG_PATH
-                  name: plaid-spend-config
+                  name: dashboard-spend-config
             - name: PLAID_SPEND_API_OIDC_ISSUER
               valueFrom:
                 configMapKeyRef:
                   key: PLAID_SPEND_API_OIDC_ISSUER
-                  name: plaid-spend-config
+                  name: dashboard-spend-config
             - name: PLAID_SPEND_API_OIDC_CLIENT_ID
               valueFrom:
                 configMapKeyRef:
                   key: PLAID_SPEND_API_OIDC_CLIENT_ID
-                  name: plaid-spend-config
+                  name: dashboard-spend-config
             - name: PLAID_SPEND_API_OIDC_DISCOVERED_ISSUER
               valueFrom:
                 configMapKeyRef:
                   key: PLAID_SPEND_API_OIDC_DISCOVERED_ISSUER
-                  name: plaid-spend-config
+                  name: dashboard-spend-config
             - name: PLAID_SPEND_API_OIDC_JWKS_URI
               valueFrom:
                 configMapKeyRef:
                   key: PLAID_SPEND_API_OIDC_JWKS_URI
-                  name: plaid-spend-config
+                  name: dashboard-spend-config
             - name: PLAID_SPEND_WEB_OIDC_ISSUER
               valueFrom:
                 configMapKeyRef:
                   key: PLAID_SPEND_WEB_OIDC_ISSUER
-                  name: plaid-spend-config
+                  name: dashboard-spend-config
             - name: PLAID_SPEND_WEB_OIDC_PUBLIC_BASE_URL
               valueFrom:
                 configMapKeyRef:
                   key: PLAID_SPEND_WEB_OIDC_PUBLIC_BASE_URL
-                  name: plaid-spend-config
+                  name: dashboard-spend-config
             - name: PLAID_SPEND_WEB_OIDC_CLIENT_ID
               valueFrom:
                 secretKeyRef:
                   key: client_id
-                  name: plaid-spend-web-oidc-config
+                  name: dashboard-web-oidc-config
             - name: PLAID_SPEND_WEB_OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
                   key: client_secret
-                  name: plaid-spend-web-oidc-config
+                  name: dashboard-web-oidc-config
             - name: PLAID_SPEND_WEB_OIDC_SESSION_SECRET
               valueFrom:
                 secretKeyRef:
                   key: session_secret
-                  name: plaid-spend-web-oidc-config
+                  name: dashboard-web-oidc-config
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
                   key: DATABASE_URL
                   name: plaid-mcp-db-spend
+            - name: PLAID_SPEND_VIEW_BEARER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  key: token
+                  name: dashboard-spend-read-bearer
+                  optional: true
+            - name: AIQUOTA_API_BEARER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  key: bearer-token
+                  name: aiquota-api-bearer
+            - name: AIQUOTA_CLIPROXY_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: management-password
+                  name: cli-proxy-api-management
+            - name: AIQUOTA_OPENAI_PLATFORM_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  key: token
+                  name: platform-sessions-aiquota-bearer
+                  optional: true
+            - name: AIQUOTA_ANTHROPIC_PLATFORM_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  key: token
+                  name: platform-sessions-aiquota-bearer
+                  optional: true
+            - name: AIQUOTA_CLICKHOUSE_URL
+              value: http://clickhouse.clickhouse.svc:8123
+            - name: AIQUOTA_CLICKHOUSE_DATABASE
+              value: aiquota
+            - name: AIQUOTA_CLICKHOUSE_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  key: username
+                  name: clickhouse-aiquota-credentials
+            - name: AIQUOTA_CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: clickhouse-aiquota-credentials
+            - name: AIQUOTA_POLL_INTERVAL_SECONDS
+              value: "300"
+            - name: AIQUOTA_HISTORY_INTERVAL_SECONDS
+              value: "3600"
             - name: SSL_CERT_FILE
               value: /var/run/public-web-pki/ca-certificates.crt
             - name: PLAID_SPEND_COINBASE__API_KEY
@@ -1182,24 +1499,24 @@ spec:
               port: 8080
             initialDelaySeconds: 20
             periodSeconds: 20
-          name: plaid-spend
+          name: dashboard
           ports:
             - containerPort: 8080
               name: http
               protocol: TCP
           readinessProbe:
             httpGet:
-              path: /healthz
+              path: /readyz
               port: 8080
             initialDelaySeconds: 5
             periodSeconds: 10
           resources:
             limits:
-              cpu: 500m
-              memory: 512Mi
+              cpu: 750m
+              memory: 768Mi
             requests:
-              cpu: 50m
-              memory: 128Mi
+              cpu: 75m
+              memory: 192Mi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -1210,7 +1527,10 @@ spec:
             runAsUser: 1000
           volumeMounts:
             - mountPath: /etc/plaid-spend
-              name: config
+              name: spend-config
+              readOnly: true
+            - mountPath: /etc/aiquota
+              name: quota-config
               readOnly: true
             - mountPath: /var/run/public-web-pki
               name: public-web-pki
@@ -1220,11 +1540,14 @@ spec:
       securityContext:
         seccompProfile:
           type: RuntimeDefault
-      serviceAccountName: plaid-spend
+      serviceAccountName: dashboard
       volumes:
-        - name: config
+        - name: spend-config
           secret:
             secretName: plaid-spend-policy
+        - configMap:
+            name: dashboard-quota-config
+          name: quota-config
         - configMap:
             name: public-web-pki
           name: public-web-pki
@@ -1233,8 +1556,8 @@ apiVersion: v1
 kind: Service
 metadata:
   labels:
-    app.kubernetes.io/name: plaid-spend
-  name: plaid-spend
+    app.kubernetes.io/name: dashboard
+  name: dashboard
   namespace: plaid-mcp
 spec:
   ports:
@@ -1243,25 +1566,25 @@ spec:
       protocol: TCP
       targetPort: 8080
   selector:
-    app.kubernetes.io/name: plaid-spend
+    app.kubernetes.io/name: dashboard
   type: ClusterIP
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
   annotations:
-    description: Authentik-authenticated web view and desktop API for Plaid card spend.
-  name: plaid-spend
+    description: Personal dashboard browser login and scoped desktop and agent APIs.
+  name: dashboard
   namespace: plaid-mcp
 spec:
   hostnames:
-    - plaid-spend.allegedly.works
+    - dashboard.allegedly.works
   parentRefs:
     - name: cluster-gateway
       namespace: gateway-system
   rules:
     - backendRefs:
-        - name: plaid-spend
+        - name: dashboard
           port: 8080
       filters:
         - responseHeaderModifier:
@@ -1270,12 +1593,24 @@ spec:
                 value: max-age=31536000
           type: ResponseHeaderModifier
 ---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: dashboard
+  namespace: plaid-mcp
+spec:
+  endpoints:
+    - path: /metrics
+      port: http
+      scrapeTimeout: 15s
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: dashboard
+---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
-  annotations:
-    description: Only the cluster Gateway may reach the Plaid spend API. Outbound access is limited to the Plaid database, the Authentik Gateway, and Coinbase HTTPS.
-  name: plaid-spend-ingress
+  name: dashboard
   namespace: plaid-mcp
 spec:
   egress:
@@ -1300,6 +1635,33 @@ spec:
         - ports:
             - port: "5432"
               protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: cli-proxy-api
+            k8s:io.kubernetes.pod.namespace: cli-proxy-api
+      toPorts:
+        - ports:
+            - port: "8317"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app: platform-sessions-gateway
+            k8s:io.kubernetes.pod.namespace: platform-sessions
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            clickhouse.altinity.com/app: chop
+            clickhouse.altinity.com/chi: clickhouse
+            clickhouse.altinity.com/namespace: clickhouse
+            clickhouse.altinity.com/ready: "yes"
+            k8s:io.kubernetes.pod.namespace: clickhouse
+      toPorts:
+        - ports:
+            - port: "8123"
+              protocol: TCP
     - toEntities:
         - remote-node
         - host
@@ -1319,10 +1681,25 @@ spec:
             - api.coinbase.com
   endpointSelector:
     matchLabels:
-      app.kubernetes.io/name: plaid-spend
+      app.kubernetes.io/name: dashboard
   ingress:
     - fromEntities:
         - ingress
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: egress
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
       toPorts:
         - ports:
             - port: "8080"

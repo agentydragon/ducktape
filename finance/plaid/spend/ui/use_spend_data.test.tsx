@@ -165,13 +165,13 @@ it("aborts and ignores transaction data for a period that was replaced", async (
 
   await mount("transactions", "rolling_30d");
   expect(fetchMock).toHaveBeenCalledTimes(1);
-  expect(String(fetchMock.mock.calls[0]?.[0])).toBe("/api/v2/transactions?period=rolling_30d");
+  expect(String(fetchMock.mock.calls[0]?.[0])).toBe("/api/spend/v2/transactions?period=rolling_30d");
   const oldSignal = fetchMock.mock.calls[0]?.[1]?.signal;
 
   await rerender("transactions", "credit_cycle");
   expect(oldSignal?.aborted).toBe(true);
   expect(fetchMock).toHaveBeenCalledTimes(2);
-  expect(String(fetchMock.mock.calls[1]?.[0])).toBe("/api/v2/transactions?period=credit_cycle");
+  expect(String(fetchMock.mock.calls[1]?.[0])).toBe("/api/spend/v2/transactions?period=credit_cycle");
 
   await act(async () => {
     oldResponse.resolve(transactionResponse("rolling_30d"));

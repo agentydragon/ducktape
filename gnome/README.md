@@ -1,112 +1,70 @@
-# gnome
+# GNOME
 
-Custom GNOME desktop utilities and Shell extensions for ducktape hosts.
-The AIQuota and Plaid Spend extension sources live in `aiquota/gnome/` and
-`finance/plaid/spend/gnome/`; Bazel builds their ZIPs, and
-`nix/packages/gnome-shell-aiquota.nix` and
-`nix/packages/plaid-spend-desktop.nix` install the release artifacts through
-Home Manager. `test_image/` is the GNOME Shell container used by their render
-tests.
+The [Dashboard extension](../dashboard/gnome/) adds separate AI Quotas and Spending buttons to the top bar.
+Its preferences window has a page for each button, including an independent visibility switch.
+Existing `org.gnome.shell.extensions.aiquota` and `org.gnome.shell.extensions.plaid-spend` settings
+paths are preserved. Both indicators use the Dashboard daemon on the session bus, with separate
+views and sync status. Either menu can start Authentik sign-in for the desktop.
 
-## Bazel-built distribution zip
-
-The extension exposes a `pkg_zip` target producing the standard
-GNOME-extension distribution zip (extension files at the archive root, no
-UUID-prefixed subdir). Same artifact the test container, the local
-devkit launcher, and the Nix release pipeline consume:
+## Distribution ZIP
 
 ```bash
-bazelisk build //aiquota/gnome:aiquota_zip
-# bazel-bin/aiquota/gnome/aiquota.zip
+bazelisk build //dashboard/gnome:dashboard_zip
+# bazel-bin/dashboard/gnome/dashboard.zip
 ```
 
-Each extension's `metadata.json` owns its UUID. The devkit and render tests
-read it from the packaged ZIP. Home Manager
-needs the UUID during Nix evaluation, so the package reads the checkout's
-metadata and checks the pinned ZIP against it during installation. A release
-can lag the checkout as long as both declare the same UUID.
-
-The [Nix artifact checks](../nix/flake/artifact-checks.nix) read the installed
-ZIP's `metadata.json` and require the GNOME Shell major version from pinned
-nixpkgs in `shell-version`. Check each extension on a new Shell release before
-adding that version. The render tests exercise the Shell in the test image,
+Home Manager, the devkit and render tests consume this ZIP. The extension files live at the archive
+root. [Metadata](../dashboard/gnome/metadata.json) owns the UUID and supported Shell versions.
+The [Nix artifact checks](../nix/flake/artifact-checks.nix) compare the pinned ZIP's metadata with the
+checkout UUID and the Shell version in nixpkgs. Render tests use the Shell in the [test image](test_image/),
 which can differ from the desktop release.
 
-## Local iteration: nested devkit shell
-
-Run either extension in a nested shell using its Bazel-built ZIP:
+## Nested devkit shell
 
 ```bash
-bazelisk run //aiquota/gnome:devkit
-bazelisk run //finance/plaid/spend/gnome:devkit
+bazelisk run //dashboard/gnome:devkit
+bazelisk run //dashboard/gnome:devkit -- --quota-fixture /path/to/quota-view.json --spend-fixture /path/to/spend-fixture.json
+bazelisk run //dashboard/gnome:devkit -- --live
+bazelisk run //dashboard/gnome:devkit -- --host-daemon
 ```
 
-Both isolate dconf and the session D-Bus, and require `gnome-shell`, `unzip`, `jq` and
-`glib-compile-schemas` on the host. They refuse to start if a copy of the UUID
-in `~/.local/share/gnome-shell/extensions/` would shadow the checkout. Close the
-nested window to stop the shell and daemon and remove the temporary files.
+The launcher requires `gnome-shell`, `unzip`, `jq` and `glib-compile-schemas`. It uses an isolated
+settings database, cache and session bus. It detects a hand-installed copy of the same UUID in
+`~/.local/share/gnome-shell/extensions/` that would shadow the checkout. Close the nested window
+to stop the shell and its checkout daemon.
 
-Plaid starts with a synthetic allowance and pace history and no daemon, so the
-panel settings can be previewed. Select another
-fixture JSON with `-- --fixture /path/to/fixture.json` (the files in
-`finance/plaid/spend/gnome/fixtures/` are examples). `-- --live` starts the
-checkout's desktop daemon instead. Sign in from its menu: its refresh token
-is kept in memory only, so it does not share credentials with the installed
-daemon and requires a new login each time. Live sign-in uses the same fixed
-loopback callback port as the installed client; concurrent login attempts cannot
-share it. The daemon uses its normal API and OIDC defaults unless the
-`PLAID_SPEND_API_URL`, `PLAID_SPEND_OIDC_ISSUER`, or
-`PLAID_SPEND_OIDC_CLIENT_ID` environment variables are set.
+By default, Spending shows a synthetic allowance and pace history. Supply another
+[spend fixture](../finance/plaid/spend/gnome/fixtures/) or a [quota fixture](../aiquota/testing/fixtures/)
+converted to the API view JSON with `aiquota.testing.quota_fixtures.load_quota_view_fixture`.
 
-Use `bazelisk run //finance/plaid/spend/gnome:devkit -- --host-daemon` to
-connect the nested extension to the daemon already running in the host session.
-It uses that daemon's current credentials and view; login from the preview also
-operates on that daemon. The nested shell's settings remain isolated.
+- `--live` starts the checkout daemon with in-memory credentials. Sign in from either menu.
+  The loopback callback port is shared with the installed daemon, so run one login attempt at a time.
+  Use `DASHBOARD_API_URL`, `DASHBOARD_OIDC_ISSUER` and `DASHBOARD_OIDC_CLIENT_ID` to override defaults.
+- `--host-daemon` connects both indicators to the running host daemon. Sign-in from the preview
+  also operates on the host daemon.
 
-AIQuota starts its checkout daemon by default. To preview a view without real
-auth/HTTP, provide the normal `/v1/quotas` view JSON generated from a
-`aiquota/testing/fixtures/*.yaml` scenario using
-`aiquota.testing.quota_fixtures.load_quota_view_fixture`:
+## Running session
 
 ```bash
-AI_QUOTA_FIXTURE=/path/to/fixture.json bazelisk run //aiquota/gnome:devkit
-# Or pass -- --fixture /path/to/fixture.json to either target.
-```
-
-## Watch for errors
-
-```bash
-journalctl --user -f | grep -i "claude\|error\|extension"
-```
-
-## Enable in the running session
-
-```bash
-busctl --user call org.gnome.Shell /org/gnome/Shell \
-    org.gnome.Shell.Extensions EnableExtension s "aiquota@allegedly.works"
+gnome-extensions enable dashboard@allegedly.works
+gnome-extensions prefs dashboard@allegedly.works
+journalctl --user -f
 ```
 
 ## Render tests
 
-`//aiquota/gnome:test_render` exercises the extension in GNOME Shell and
-publishes fixture screenshots for visual review. There is no checked-in pixel
-golden, and screenshot differences are not a test assertion; the gate checks
-render health. Setup and capture details live in `aiquota/gnome/test_render.py`.
+`//aiquota/gnome:test_render` and `//finance/plaid/spend/gnome:test_render` exercise the shared ZIP
+in GNOME Shell. Their fixture screenshots support visual review, and the tests check render health
+and selected behavior.
 
 ### Layout debugging
-
-When a popup is laid out wrongly, get the shell's own numbers instead of guessing. Run the
-render test with `GNOME_LAYOUT_DEBUG=1`:
 
 ```bash
 bbr test //aiquota/gnome:test_render --test_env=GNOME_LAYOUT_DEBUG=1 --test_filter=<test>
 ```
 
-Each `GnomeMenuCapture.capture` then also publishes two outputs: `layout-tree` (JSON: every
-actor's type, style class, text, screen box and `[minimum, natural]` width request) and
-`layout-overlay` (the screenshot with every actor outlined; meters are labelled with allocated
-width and width request). Fetch them with `bbapi artifact download <invocation> files/<hash>`
-(`bbapi artifact list <invocation>` shows the records). Read a mismatch from the tree: an
-actor's allocation is its parent's share of the spare width, and each `x_expand` sibling takes
-part of it. A new extension needs a `GetActorTree` method in its `shell-test.xml`, which the
-shared `exportShellTest` implements.
+`GnomeMenuCapture.capture` publishes `layout-tree` and `layout-overlay` alongside the screenshot.
+The tree records actor types, style classes, text, screen boxes, and minimum and natural widths.
+The overlay outlines actors and labels meters with allocated and requested width. Fetch the artifacts
+with `bbapi artifact list <invocation>` and `bbapi artifact download <invocation> files/<hash>`.
+A parent's available width and its children's `x_expand` settings determine allocations.

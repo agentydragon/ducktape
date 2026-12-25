@@ -36,12 +36,14 @@ def chart(app: App) -> Chart:
                     "airlock-oidc-config",
                     "claude-session-sync-oidc",
                     "cli-proxy-api-admin-oidc",
+                    "dashboard-web-oidc-config",
                     "gitlab-oidc",
                     "grafana-oidc-config",
                     "headlamp-oidc-secret",
                     "langfuse-oidc-config",
                     "matrix-oidc-config",
                     "plaid-link-oidc-config",
+                    # Keep delete access through the migration to dashboard-web-oidc-config.
                     "plaid-spend-web-oidc-config",
                     "props-oidc-config",
                     # keep-sorted end

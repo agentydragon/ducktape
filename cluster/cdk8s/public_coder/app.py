@@ -159,7 +159,7 @@ def _openclaw_container() -> k8s.Container:
             _env("CLICKHOUSE_PUBLIC_CODER_USER", client.PUBLIC_CODER_USER),
             _env("CLICKHOUSE_PUBLIC_CODER_PASSWORD", placeholder_of(public_coder_egress.CLICKHOUSE_CREDENTIAL)),
             # This placeholder grants access only when Agentplane egress substitutes it for
-            # aiquota.allegedly.works' two read-only API paths. The actual shared bearer is
+            # dashboard.allegedly.works' scoped quota API paths. The actual shared bearer is
             # mounted only into the Agentplane egress gateway.
             _env("AIQUOTA_API_BEARER_TOKEN", placeholder_of(public_coder_egress.AIQUOTA_CREDENTIAL)),
             # This is likewise an inert placeholder. The real Brave Search API key is mounted only

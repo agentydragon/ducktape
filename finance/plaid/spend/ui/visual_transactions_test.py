@@ -25,7 +25,7 @@ _TRANSACTION_VIEWPORTS = [(1280, 960), (390, 844), (320, 720)]
 async def _serve_ledger(page: Page, period: TransactionPeriodId, transaction_ids: set[str]) -> None:
     payload = project_ledger(period, transaction_ids=transaction_ids).model_dump_json()
     await page.route(
-        f"**/api/v2/transactions?period={period}",
+        f"**/api/spend/v2/transactions?period={period}",
         lambda route: route.fulfill(body=payload, content_type="application/json"),
     )
 
@@ -147,8 +147,8 @@ async def test_retained_classification_with_incomplete_coverage(
         }
         await route.fulfill(response=response, json=payload)
 
-    await page.route("**/api/v2/transactions*", incomplete_coverage)
-    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    await page.route("**/api/spend/v2/transactions*", incomplete_coverage)
+    await page.goto(f"{dashboard_url}/spending", wait_until="domcontentloaded")
     await select_spend_page(page, "Transactions")
     await expect(page.get_by_text("Incomplete spending account coverage", exact=True)).to_be_visible()
     await expect(
@@ -161,7 +161,7 @@ async def test_retained_classification_with_incomplete_coverage(
 
 
 async def test_copy_transaction_summary(page: Page, dashboard_url: str) -> None:
-    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending", wait_until="domcontentloaded")
     await select_spend_page(page, "Transactions")
     rows = page.get_by_role("table")
     await rows.get_by_text("Example Cafe", exact=True).wait_for()
@@ -193,7 +193,7 @@ async def test_transaction_explanations_render(
     page: Page, view: VisualPage, dashboard_url: str, width: int, height: int
 ) -> None:
     await page.set_viewport_size({"width": width, "height": height})
-    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending", wait_until="domcontentloaded")
     await select_spend_page(page, "Transactions")
     rows = page.get_by_role("table") if width >= 992 else page.locator(".mantine-Accordion-root").first
     await rows.get_by_text("Example Cafe", exact=True).wait_for()
@@ -286,7 +286,7 @@ async def test_empty_policy_excluded_flows_render(page: Page, view: VisualPage, 
     await page.set_viewport_size({"width": 390, "height": 844})
 
     await _serve_ledger(page, PeriodId.ROLLING_30D, {"shipping", "cafe"})
-    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending", wait_until="domcontentloaded")
     await select_spend_page(page, "Transactions")
     await page.get_by_text("No policy-excluded flows in this period.", exact=True).wait_for()
     await expect(page.get_by_role("button", name="Filter transactions to Taxes, USD")).to_have_count(0)
@@ -310,7 +310,7 @@ async def test_full_reversal_transaction_explanation(
     dark_suffix = "-dark" if theme == "dark" else ""
     await page.set_viewport_size({"width": width, "height": height})
     await _serve_ledger(page, PeriodId.ROLLING_30D, {"reversed-original", "reversal"})
-    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending", wait_until="domcontentloaded")
     await select_spend_page(page, "Transactions")
     rows = page.get_by_role("table") if width >= 992 else page.locator(".mantine-Accordion-root").first
 
@@ -359,7 +359,7 @@ async def test_full_reversal_transaction_explanation(
 async def test_transaction_explanations_dark_theme(page: Page, view: VisualPage, dashboard_url: str) -> None:
     await page.emulate_media(color_scheme="dark")
     await page.set_viewport_size({"width": 390, "height": 844})
-    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending", wait_until="domcontentloaded")
     await select_spend_page(page, "Transactions")
     rows = page.locator(".mantine-Accordion-root").first
     await rows.get_by_text("Example Cafe", exact=True).wait_for()
