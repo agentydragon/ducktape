@@ -80,8 +80,11 @@ def test_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         assert client.get("/owner/connections").status_code == 401
         claims["sub"] = "17"
         assert client.get("/auth/callback").headers["location"] == "/"
-        assert client.get("/").status_code == 200
-        assert client.get("/owner/session").json() == {"oidc": True}
+        dashboard = client.get("/")
+        assert dashboard.status_code == 200
+        assert dashboard.headers["cache-control"] == "no-store"
+        assert "shop" in dashboard.text
+        assert "o" * 32 not in dashboard.text
         assert "main" in client.get("/owner/profiles").json()
         assert "shop" in client.get("/owner/connections").json()
         assert client.get("/profiles").status_code == 401
@@ -110,7 +113,12 @@ def test_owner_ui(tmp_path: Path) -> None:
     """Drive the bundled UI with Chromium's real Origin headers through the ASGI routes."""
     config = owner_config(_ORIGIN, _ENV.copy())
     (tmp_path / "main").mkdir()
-    app = create_app(["main"], tmp_path, "o" * 32, sandbox=True, oidc=config)
+    path = tmp_path / "connections.json"
+    path.write_text(
+        '{"shop":{"profile":"main","url":"https://shop.test","api_base":"https://shop.test","module":"shop.js"}}'
+    )
+    (tmp_path / "shop.js").write_text("export default async () => ({})")
+    app = create_app(["main"], tmp_path, "o" * 32, sandbox=True, oidc=config, configs=load_connections(path))
     claims = {
         "iss": config.issuer,
         "aud": config.client_id,
@@ -123,12 +131,24 @@ def test_owner_ui(tmp_path: Path) -> None:
     client = TestClient(app, base_url=_ORIGIN, follow_redirects=False)
     assert client.get("/auth/callback").status_code == 303
 
+    offline = True
+    compressed = []
+
     def serve(route: Route) -> None:
         request = route.request
+        if offline and request.url.startswith(_ORIGIN + "/owner/"):
+            route.fulfill(status=503)
+            return
         headers = {k: v for k, v in request.headers.items() if k in ("origin", "sec-fetch-site")}
         # Playwright only intercepts the first request of a redirect chain.
         response = client.request(request.method, request.url, headers=headers, follow_redirects=True)
-        route.fulfill(status=response.status_code, headers=dict(response.headers), body=response.content)
+        if request.url.startswith(_ORIGIN + "/chunks/") and len(response.content) > 10000:
+            assert "private" in response.headers["cache-control"]
+            assert response.headers["content-encoding"] == "gzip"
+            compressed.append(request.url)
+        # TestClient has already decoded compressed responses.
+        sent = {k: v for k, v in response.headers.items() if k not in ("content-encoding", "content-length")}
+        route.fulfill(status=response.status_code, headers=sent, body=response.content)
 
     with (
         sync_playwright() as playwright,
@@ -138,6 +158,12 @@ def test_owner_ui(tmp_path: Path) -> None:
         page.set_default_timeout(6000)
         page.route(_ORIGIN + "/**", serve)
         page.goto(_ORIGIN)
+        page.get_by_text("shop", exact=True).wait_for()
+        page.get_by_role("button", name="Sign in", exact=True).wait_for()
+        assert compressed
+        page.get_by_text("Could not refresh browser status", exact=False).wait_for()
+        offline = False
+        page.get_by_text("Could not refresh browser status", exact=False).wait_for(state="hidden")
         page.get_by_role("button", name="Pause requests").click()
         page.get_by_role("button", name="Resume requests").wait_for()
         assert page.locator('input[name="token"]').count() == 0

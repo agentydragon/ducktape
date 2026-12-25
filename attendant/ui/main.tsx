@@ -68,32 +68,27 @@ function Desktop({ viewer, close }: { viewer: Viewer; close: () => void }) {
   );
 }
 
-function App() {
+interface Dashboard {
+  profiles: Record<string, Profile>;
+  connections: Record<string, Connection>;
+}
+
+function App({ initial }: { initial: Dashboard | null }) {
   const [token, setToken] = useState("");
-  const [oidc, setOidc] = useState<boolean>();
+  const oidc = initial !== null;
   const prefix = oidc ? "/owner" : "";
   const connected = oidc || Boolean(token);
-  const [profiles, setProfiles] = useState<Record<string, Profile>>({});
-  const [connections, setConnections] = useState<Record<string, Connection>>({});
+  const [profiles, setProfiles] = useState(initial?.profiles ?? {});
+  const [connections, setConnections] = useState(initial?.connections ?? {});
   const [error, setError] = useState("");
+  const [refreshError, setRefreshError] = useState("");
   const [viewer, setViewer] = useState<Viewer>();
   const close = useCallback(() => setViewer(undefined), []);
-  useEffect(() => {
-    void fetch("/owner/session")
-      .then(async (response) => {
-        if (response.status === 401) {
-          location.replace("/auth/login");
-          return;
-        }
-        if (!response.ok) throw new Error("Unable to load dashboard session");
-        setOidc((await response.json()).oidc);
-      })
-      .catch((e: Error) => setError(e.message));
-  }, []);
   const api = useCallback(
     async (path: string, method = "GET") => {
       const response = await fetch(prefix + path, {
         method,
+        signal: method === "GET" ? AbortSignal.timeout(15000) : undefined,
         headers: oidc ? {} : { Authorization: `Bearer ${token}` },
       });
       if (oidc && response.status === 401) {
@@ -112,10 +107,24 @@ function App() {
   }, [api]);
   useEffect(() => {
     if (!connected) return;
-    void refresh().catch((e: Error) => setError(e.message));
-    const id = setInterval(() => void refresh().catch((e: Error) => setError(e.message)), 2500);
-    return () => clearInterval(id);
-  }, [refresh, connected]);
+    let active = true;
+    let timer: number;
+    async function poll() {
+      try {
+        await refresh();
+        setRefreshError("");
+      } catch (e) {
+        setRefreshError(`Could not refresh browser status. Retrying… ${String(e)}`);
+      }
+      if (active) timer = window.setTimeout(poll, 2500);
+    }
+    if (oidc) timer = window.setTimeout(poll, 2500);
+    else void poll();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [refresh, connected, oidc]);
   async function act(path: string, desktop?: string) {
     try {
       setError("");
@@ -163,7 +172,9 @@ function App() {
             {error}
           </Alert>
         )}
-        {oidc === false && !token && (
+        {connected && refreshError && <Alert color="orange">{refreshError}</Alert>}
+        {connected && !Object.keys(profiles).length && <Text role="status">Loading browser profiles…</Text>}
+        {!oidc && !token && (
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -266,8 +277,10 @@ function App() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(
+const root = document.getElementById("root")!;
+const initial = JSON.parse(root.dataset.dashboard!) as Dashboard | null;
+createRoot(root).render(
   <MantineProvider defaultColorScheme="auto">
-    <App />
+    <App initial={initial} />
   </MantineProvider>
 );
