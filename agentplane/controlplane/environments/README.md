@@ -2,19 +2,10 @@
 
 Environments serves EnvironmentService on every replica at `sessions:8080`, using the
 Session Dispatcher server SVID; each Sandbox has one owner for reconciliation and Runtime observation.
-See [the serving contract](SPEC.md#environmentservice-listener). App, Actions and Sessions use this
-receiver with service SVIDs; Sessions reads its Sandbox inventory here as a service reader. Actions preserves effective-Identity delegation for list/get/resume and the separate
-launcher grant for reviewed orchestration. Managed Sandbox CLIs use the dedicated local EnvironmentService route.
-Explicit resume and `WakeEnvironment` are implemented in `internal/resume` without a wake-budget
-dependency, over `environments/lifecycle` policy and guarded writes. Sessions owns automatic wake
-budgeting and requests each automatic wake through `WakeEnvironment`; there is no
-Environments-to-Sessions call. `wake_executors` grants `WakeEnvironment` to exact service SVIDs, and
-`wake_service_callers` names the service requesters whose automatic wake it accepts.
-Enabling `environment_service` requires the accepting Controller image to be pinned first; remove
-that configuration before rolling back to an image that cannot decode it.
+[Serving contract](SPEC.md#environmentservice-listener). App and Actions use service SVIDs. Actions preserves effective-Identity delegation for list/get/resume and the separate launcher grant for reviewed orchestration. Managed Sandbox CLIs use the dedicated local route. Dispatcher uses the local API for inventory and automatic wake. `wake_executors` grants `WakeEnvironment` to exact service SVIDs. `wake_service_callers` names the service requesters it accepts.
 
 `environment_service.runtime_proxy` enables lifecycle and diagnostic forwarding on the
-EnvironmentService listener ([receiver contract](SPEC.md#optional-runtime-proxy-and-executor-receiver)).
+EnvironmentService listener ([receiver contract](SPEC.md#optional-runtime-lifecycle-and-diagnostics-receiver)).
 The App uses `EnvironmentService.GetRuntimeDiagnostics`. Sessions starts no direct Runtime watches.
 
 The standalone [Runtime Gateway](../../runtime_gateway/SPEC.md) serves HarnessHost and Executor. It watches Runtime assignments through EnvironmentService and authenticates Runtime connections locally. Its image is `agentplane-runtime-gateway`.
@@ -23,9 +14,7 @@ Reconciles each Sandbox, a PostgreSQL record, into retained state and optional w
 PVCs and, while running as the `Identity` its spec names, one Pod or KubeVirt VM from the template it names.
 Contract: [`SPEC.md`](SPEC.md). Requesters write Sandbox desired state through EnvironmentService; this
 controller reconciles each Sandbox and owns its status. Each runner serves mTLS on its workload network, and the Environments proxy connects to the
-current incarnation using its per-incarnation certificate. The elected Controller observes Runtime
-facts directly with a narrow SVID; that authenticated watch binds the current workload UID before
-publishing facts, while proxy watches cannot select or replace the binding. History and telemetry
+current incarnation using its per-incarnation certificate. The Sandbox owner binds the workload and boot directly with a narrow SVID, then uses [matching gateway observations](../../runtime_gateway/SPEC.md#controller-lifecycle). Proxy watches cannot replace the binding. History and telemetry
 use the egress sidecar's platform routes. `spec.bootstrap` and the Sandbox's identity reach its runner
 through the Sandbox's launch ConfigMap (a Pod mounts it, a VM gets it as a disk). Session launch
 defaults live in the app's preset catalog and are resolved before an opening reaches the Dispatcher.
@@ -277,8 +266,8 @@ has been deleted.
 
 ## Reconciliation and handoff
 
-Each replica claims individual Sandboxes in PostgreSQL. After a clean drain it expires its claims and wakes peers.
-See [controller election handoff](../../plans/control_plane_rollout.md#controller-election-handoff) for rollout and rollback.
+Each [controller](internal/controller/ownership.go) claims Sandboxes individually in [PostgreSQL](internal/recordstore/ownership.go). Successful passes schedule renewal within one third of `sandbox_ownership_duration`. A clean drain expires the process's claims and wakes peers. After a crash a peer can take over at expiry, advancing the Sandbox version. Adding replicas leaves live claims in place. Check owner, Sandbox UID, Runtime incarnation, create, suspend and wake on handoff. [Mixed-version checks](../README.md#rollout-with-active-sessions).
+
 Each replica uses half the record
 pool limit (at least one worker) and a separate pool of that size plus one for
 transaction-scoped advisory locks. The extra slot is for Identity claim sync.
@@ -297,8 +286,8 @@ an uncertain create reports `ChildCreateUnconfirmed` when no matching object
 is found, incrementing `agentplane_sandbox_unconfirmed_create_total`. Independent volumes use
 their existing provisioning attempts. Deletes target exact UIDs. Quiescence
 and checkpoint requests retain their own persisted attempts and Runtime fences.
-See [controller election handoff](../../plans/control_plane_rollout.md#controller-election-handoff)
-for blocked creates and mixed-version rollback.
+
+For a blocked create, inspect `environment_records.sandbox_child_create` by Sandbox UID, name, attempt and `started_at`. Match the live object's Sandbox UID and create-attempt annotation. If the object is absent, investigate the API server outcome. Only remove that exact UID and attempt after stopping writers and proving the POST cannot still land. Preserve uncertain storage and Firecracker checkpoints for inspection.
 
 Each replica repairs missed events by requeuing all rows at the Identity sync
 interval (one minute with claims disabled), plus up to 20% jitter. It also reports

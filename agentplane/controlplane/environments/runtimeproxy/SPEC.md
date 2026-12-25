@@ -4,7 +4,7 @@ Environments replicas serve EnvironmentRuntime on `sessions:8080`. Callers pin
 `spiffe://agentplane/session-dispatcher`. The standalone [Runtime Gateway](../../../runtime_gateway/SPEC.md)
 serves HarnessHost and Executor on `runtime-gateway:8082`. Clients pin
 `spiffe://agentplane/runtime-proxy`. Both deployments dial Runtimes, independently of the
-leader's binding observer.
+Sandbox owner's binding observer.
 
 ## Runtime observation and independent replica connections
 

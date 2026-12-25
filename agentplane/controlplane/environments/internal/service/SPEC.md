@@ -173,7 +173,7 @@ roles. The read has no wake or mutation effect.
 EnvironmentService publishes each Environment's expected Runtime endpoint even while every
 gateway replica is down. The [record store](../recordstore/) keeps one typed `runtime_assignment`
 row per Environment UID: generation, incarnation, dial address, expected peer URI, admission mode
-and accepted boot. The elected controller publishes accepted bindings; the
+and accepted boot. The Sandbox owner publishes accepted bindings; the
 [Runtime gateway](../../../../runtime_gateway/SPEC.md) watches assignments and authenticates each Runtime
 connection itself.
 

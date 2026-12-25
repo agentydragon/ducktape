@@ -7,11 +7,7 @@ A stream's opening set replaces the local inventory at its first `caught_up`; la
 ## Controller lifecycle
 
 Only the Sandbox Controller identity can call [GatewayLifecycle](../env/runtime/control/environment_runtime.proto).
-With `lifecycle_gateway_target` configured, the controller sends Quiesce, PrepareSuspend and
-ResumeAdmission over the same mTLS channel. It never retries a lost Quiesce reply on the old path.
-The gateway waits for the requested draining generation, then asks Environments to verify the
-record version, saved operation and live Lease holder before forwarding and before accepting
-the result. A wake, takeover or reconnect can invalidate a receipt after the command took effect.
+The controller requires [`lifecycle_gateway_target`](../controlplane/environments/config.proto) for Quiesce, PrepareSuspend, ResumeAdmission and observations. Before forwarding a lifecycle operation and before accepting its result, the gateway checks the draining generation and has Environments verify the [unexpired Sandbox owner and revision](../controlplane/environments/internal/recordstore/ownership.go) and saved operation. Wake, takeover or reconnect can invalidate a receipt after the command took effect. Never replay a lost Quiesce reply over another transport.
 
 The controller makes a direct authenticated observe-only call to bind the workload and learn
 its boot ID. It closes that stream without publishing the frame. The gateway checks the pinned
@@ -21,9 +17,7 @@ requiring an accepted boot in the assignment here would make readiness depend on
 Only fresh matching frames reach reconciliation. A stream failure forces another binding and
 a fresh observation; old controller callbacks cannot renew the successor's evidence.
 
-Deploy both services before configuring the target. To roll back, remove the setting and roll
-the controller before reverting the gateway. Without the setting, the controller observes
-directly and sends lifecycle calls through Environments.
+Keep the target available through [control plane rolls](../controlplane/README.md#rollout-with-active-sessions).
 
 ## Settings
 

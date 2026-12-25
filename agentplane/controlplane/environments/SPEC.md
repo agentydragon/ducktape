@@ -16,31 +16,13 @@ Deployment when the cdk8s-authored settings ConfigMap changes.
 ## EnvironmentService listener
 
 `environment_service` configures EnvironmentService on every replica, independently of
-Sandbox ownership. Only the owner reconciles a Sandbox and observes its Runtime facts. RPCs read and write
-Sandboxes as their rows, and every other kind through an uncached Kubernetes client, including watch streams;
-they never use the owner's Runtime facts as inventory. A watch re-reads a Sandbox on its row's change notice
-and every Sandbox on each LISTEN connection change. Explicit resume and `WakeEnvironment` have no wake-budget
-dependency: a configured wake executor reserves its own automatic-wake budget before it calls
-`WakeEnvironment`. The [Dispatcher wake manager](../session_dispatcher/dispatcher/wake/manager.go) reserves
-that budget and sends the RPC; Environments authorizes the requester and applies the guarded update.
+Sandbox ownership. Each Sandbox has one reconciler. Inventory comes from records, independently of Runtime observations. A watch rereads the Sandbox on a row change and all Sandboxes on LISTEN reconnect.
 
-The Sessions listener serves it with `spiffe://agentplane/session-dispatcher`; configured per-method service roles,
-workload Identity resolution, typed delegation and handler authorization retain their existing
-semantics. Enabling it never grants additional Runtime control authority. Readiness and gRPC health
-require the bound local listener, healthy, synchronized policy watches and, when serving rows, a round trip on
-the LISTEN connection, without waiting for leadership, reconciler progress or Runtime readiness. Liveness stays independent of those watches.
-Listener failure stops the process. Shutdown withdraws readiness, cancels policy watches, ends
-EnvironmentService watch streams with `UNAVAILABLE` so their clients reconnect to another replica, and
-drains other RPCs for up to five seconds before force-closing them. Leadership loss shuts down the manager and
-its RPC listener; clients reconnect and reconcile uncertain mutation outcomes without automatic replay.
+Explicit resume and the public `WakeEnvironment` RPC have no budget dependency. Standalone wake executors reserve by generation. Embedded [Dispatcher wake](../session_dispatcher/dispatcher/wake/manager.go) commits the debit with the guarded generation change after policy checks. A missing or deleting target costs no budget. A version conflict rolls back the debit.
 
-EnvironmentService admits workload and exact-role service SVIDs only, without TokenReview. Configure
-service SVID allowlists and typed service delegation. `template_writers` lists the service SVIDs that may read and write templates. The staging render grants no TokenReview
-(`test_workload_trust.py`) and Sandbox Pods project no Dispatcher or History audience token
-(`test_egress.py`), so no projected-token cleanup remains here.
+The [shared listener](../README.md) authenticates workload and exact-role service SVIDs without TokenReview. Configure per-method roles and typed delegation. `template_writers` lists the service SVIDs allowed to read and write templates. API access grants no additional Runtime control authority.
 
-Omitting `environment_service` retains the controller-only process and existing readiness behavior.
-Caller configuration changes follow the running receiver.
+Readiness depends on the bound listener, synchronized policy watches and a LISTEN round trip. It is independent of Sandbox ownership, reconciliation and Runtime readiness. Liveness stays independent of those watches. Listener failure stops the process. Shutdown withdraws health and allows [five seconds for RPCs to drain](../../grpc/graceful/stop.go). Reconnect interrupted watches and reconcile uncertain mutations before retrying.
 
 ## Live Runtime diagnostics
 
@@ -59,7 +41,7 @@ rows even when an older Runtime still supplies them. The replica uses its existi
 Runtime connection and requires the snapshot's boot ID to match the authenticated watch. Watch
 loss, an offline/unready/suspended Runtime or an absent transport returns `UNAVAILABLE`, never an
 empty snapshot implying idle. Replaced observations are refused. The read never wakes, creates or
-mutates an environment or Session and does not require controller leadership. Callers provide a
+mutates an environment or Session and does not require Sandbox ownership. Callers provide a
 unary deadline; the Runtime read inherits it. This is diagnostic evidence, not the canonical current
 Session-status or archival-safety contract. The App uses this RPC for process and lifecycle
 diagnostics. Session activity and archival safety come from the Dispatcher.
@@ -456,14 +438,9 @@ when no Event can be read the message says only that the Pod is not running yet.
 Otherwise it is False with `PodNotReady` when everything runs but the Pod is not Ready, and else
 with the reason and message of `Running`.
 
-`EnvironmentRuntimeConnected` is True after an authenticated direct `WatchState` snapshot for the
+`EnvironmentRuntimeConnected` is True after a matching authenticated gateway snapshot for the
 current Sandbox UID and incarnation Pod UID, until 30 seconds without a heartbeat plus a one-minute
-status grace. It is False with `NeverConnected`, `ConnectionLost` or `WorkloadNotReady`. The elected
-Controller uses its own narrow SVID and an observe-only stream; it has no Runtime proxy command
-authority. This stream establishes the process's immutable incarnation binding before the first
-snapshot; stream loss does not clear that binding. Losing the
-stream immediately disqualifies facts for idle suspension and quiescence,
-then retries after one second. Connectivity loss restarts and replaces nothing.
+status grace. It is False with `NeverConnected`, `ConnectionLost` or `WorkloadNotReady`. The [Sandbox owner](README.md#reconciliation-and-handoff) binds the boot with its narrow observe-only SVID and consumes [fresh gateway observations](../../runtime_gateway/SPEC.md#controller-lifecycle). It has no Runtime proxy command authority. Stream loss preserves the binding but immediately disqualifies facts for idle suspension and quiescence. The observer retries after one second. Connectivity loss restarts and replaces nothing.
 
 A new owner discovers published incarnations from the initial cache list and opens new watches.
 No observation or idle elapsed time survives takeover. Suspension and deletion conservatively
