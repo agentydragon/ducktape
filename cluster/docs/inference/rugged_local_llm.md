@@ -318,8 +318,15 @@ sees the model store read-only.
 
 The background `rugged-llama-model-provision` service checks the
 [manifest](../../../nix/nixos/hosts/rugged/llama_router_artifacts.json)
-against `blobs/sha256-<digest>`. It verifies size and SHA-256 for all 12
-artifacts (92.35 GB). For the eight downloadable artifacts, a cache miss
+against `blobs/sha256-<digest>`. The first run verifies size and SHA-256 for
+all 12 artifacts (92.35 GB). Each successful check records the published
+blob's size, device, inode, mtime and ctime in `.staging/<digest>.verified`.
+Retries and later boots reuse that check only if all five fields still match.
+A missing stamp or changed metadata triggers a fresh hash. To check for
+silent corruption that leaves metadata unchanged, remove the relevant
+`.verified` file and restart the provisioner.
+
+For the eight downloadable artifacts, a cache miss
 runs the pinned `llama download` with retries and resumable files under
 `.staging/`. The other four come from `import/`. Verification precedes
 an atomic rename into `blobs/` in both cases. A bad local file stays in
@@ -342,7 +349,7 @@ with mode `0600`. Use temporary names until each copy completes. Run
   Follow the linked conversion instructions for the packed model only.
   This preset uses the measured configuration with drafting off.
 
-- A full cache hit is reverified without network; a cold cache needs network in the background.
+- A full cache hit needs no network. A cold cache needs network in the background.
   `Type=exec`: activation waits only for process start; failures retry after 5 min, 8 h limit per
   attempt. The router does not depend on provisioning and starts with an empty cache; verified
   files are usable without a restart; a missing model returns HTTP 500 promptly and nothing is

@@ -205,6 +205,27 @@ def main() -> None:
             require(published.read_bytes() == b"later", "earlier failures blocked a valid import")
             require(set(blobs.iterdir()) == {cached, corrupt, published}, "invalid artifact published")
 
+            require(f"Verifying SHA-256: {cached}" in result.stderr, "unchecked cache hit")
+
+            # Retry the successful entries from the failed run without reading either blob.
+            write_manifest(
+                failure_manifest,
+                {
+                    "cached": artifact(f"{base_url}/unused", FixtureHandler.content),
+                    "later": artifact(f"{base_url}/unused", b"later"),
+                },
+            )
+            result = run_provisioner(helper, failure_manifest, failure_store)
+            require(result.returncode == 0 and "Verifying SHA-256" not in result.stderr, "retry rehashed valid blobs")
+
+            # A same-size overwrite with restored mtime must invalidate prior verification.
+            previous = cached.stat()
+            cached.write_bytes(b"X" * previous.st_size)
+            os.utime(cached, ns=(previous.st_atime_ns, previous.st_mtime_ns))
+            result = run_provisioner(helper, failure_manifest, failure_store)
+            require(result.returncode != 0 and "Failed: cached" in result.stderr, "same-size corruption accepted")
+            require("Ready: later" in result.stdout and "/unused" not in FixtureHandler.counts, "retry lost isolation")
+
             # A complete bad leftover partial is discarded, then replaced by a verified llama.cpp download.
             recovery_store = root / "recovery-store"
             recovery_partial = recovery_store / ".staging" / f"{digest}.partial"
