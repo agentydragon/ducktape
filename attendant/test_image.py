@@ -301,7 +301,7 @@ def test_persistent_profiles(tmp_path: Path) -> None:
         host = f"{container.get_container_host_ip()}:{container.get_exposed_port(8080)}"
         with httpx.Client(base_url=f"http://{host}", timeout=10) as client:
             _ready(client)
-            processes = container.get_wrapped_container().top(ps_args="-eo args")["Processes"]
+            processes = container.get_wrapped_container().top(ps_args="-eo pid,args")["Processes"]
             assert not any("--remote-debugging" in arg for row in processes for arg in row)
             _state(client, "sign_in_needed")
             assert client.get("/profiles").status_code == 401
