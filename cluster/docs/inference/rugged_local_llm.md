@@ -285,7 +285,10 @@ The allocations below can exceed the longest prompt we have tested.
 The router loads one model at a time. Switching models evicts the previous
 one. Neutrino-2 uses a [patched Vulkan worker](../../../nix/packages/neutrino2-server.nix)
 under the same router. All presets disable speculative decoding.
-Older profiles remain available via the router API for other clients.
+LiteLLM uses Qwen3 4B and Gemma 4 E4B at 32k and Gemma 4 E2B at 128k.
+The former Qwen2.5-Coder 7B, Qwen3 8B,
+Gemma 4 E2B 32k and Qwen3.5 0.8B 256k presets are retired. Removing
+a preset leaves existing cached blobs on disk.
 LiteRT-LM remains a standalone command.
 
 Gemma 128k route: LiteLLM request/stream timeouts are 2400 s and the shared Gateway request and
@@ -307,8 +310,8 @@ sees the model store read-only.
 
 The background `rugged-llama-model-provision` service checks the
 [manifest](../../../nix/nixos/hosts/rugged/llama_router_artifacts.json)
-against `blobs/sha256-<digest>`. It verifies size and SHA-256 for all 16
-artifacts (103.28 GB). For the 12 downloadable artifacts, a cache miss
+against `blobs/sha256-<digest>`. It verifies size and SHA-256 for all 12
+artifacts (92.35 GB). For the eight downloadable artifacts, a cache miss
 runs the pinned `llama download` with retries and resumable files under
 `.staging/`. The other four come from `import/`. Verification precedes
 an atomic rename into `blobs/` in both cases. A bad local file stays in
@@ -334,7 +337,7 @@ On the first switch with the December 25 files in `~/.local/share/rugged-llm/`,
 `rugged-llama-stage` sees that directory read-only and copies missing inputs
 into `import/` before provisioning. It uses copy-on-write where supported.
 The unit skips staging when all four blobs exist or the old directory is
-absent. Check `journalctl -u rugged-llama-model-provision -b` for all 16
+absent. Check `journalctl -u rugged-llama-model-provision -b` for all 12
 ready entries from the same successful run before retiring the old files.
 The router and provisioner no longer need those copies.
 
@@ -1152,7 +1155,7 @@ I/O without granting arbitrary code execution to the direct-API probe.
 - The [December follow-ups](runs/2026-12-23_rugged_coding/README.md)
   measured cache reuse at 4k and 16k. Check how it scales to deeper sessions.
 - **Context:** larger allocations need actual processed-token and needle checks;
-  the configured 256k option still has no completed 256k qualification.
+  the retired Qwen3.5 0.8B preset never completed 256k qualification.
 - **Integration:** the October 15 installed launcher check found the daily/eval
   split active, the 9B router preset present, and background provisioning exited
   successfully with `Ready: qwen35-9b-model`. The December 23
