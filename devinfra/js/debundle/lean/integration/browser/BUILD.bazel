@@ -1,0 +1,15 @@
+load("//devinfra/python:defs.bzl", "py_test")
+
+py_test(
+    name = "window_observation_test",
+    srcs = ["window_observation_test.py"],
+    deps = [
+        "//:conftest",
+        "//testing/frontend_visual:context",
+        "//testing/frontend_visual:fixtures",
+        "@pypi//playwright",
+        "@pypi//pytest",
+        "@pypi//pytest_asyncio",
+        "@pypi//pytest_bazel",
+    ],
+)
