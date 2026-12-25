@@ -62,7 +62,7 @@ it("shows the requested identity and checked credential without a running change
   const { served } = stubRpcWatchFetch(EnvironmentService.method.watchEnvironmentIdentityRecord, (watch) =>
     watch.send({ identity: { name: "prior-identity" } })
   );
-  const { container } = await mountWithMantine(<EnvironmentIdentity sandbox={sandbox(false)} />);
+  const { container } = await mountWithMantine(<EnvironmentIdentity sandbox={sandbox(false)} current />);
   expect(container.textContent).toContain("Current: prior-identity");
   expect(container.textContent).toContain("Credential at last check: prior-identity");
   await act(async () => served[0]!.send({}));
@@ -76,7 +76,7 @@ it("warns before a stopped change and preserves an admission refusal after the s
   calls.set.mockRejectedValueOnce(
     new ConnectError("spec.identity changes only while nothing runs", Code.FailedPrecondition)
   );
-  const { container, rerender } = await mountWithMantine(<EnvironmentIdentity sandbox={sandbox(true)} />);
+  const { container, rerender } = await mountWithMantine(<EnvironmentIdentity sandbox={sandbox(true)} current />);
   await selectNext(container);
   expect(container.textContent).toContain("earlier agents left in this workspace");
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "Change identity");
@@ -86,19 +86,19 @@ it("warns before a stopped change and preserves an admission refusal after the s
     name: "next-identity",
     uid: "next-uid",
   });
-  await rerender(<EnvironmentIdentity sandbox={sandbox(false)} />);
+  await rerender(<EnvironmentIdentity sandbox={sandbox(false)} current />);
   expect(identityField(container)).toBeNull();
   expect(container.textContent).toContain("spec.identity changes only while nothing runs");
 });
 
 it("requires explicitly selecting a same-name replacement before rebinding", async () => {
   const descriptor = sandbox(true);
-  const { container, rerender } = await mountWithMantine(<EnvironmentIdentity sandbox={descriptor} />);
+  const { container, rerender } = await mountWithMantine(<EnvironmentIdentity sandbox={descriptor} current />);
   await selectNext(container);
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "Change identity")!;
   expect(button.disabled).toBe(false);
   calls.identities = [{ identity: { name: "next-identity", uid: "replacement-uid" } }];
-  await rerender(<EnvironmentIdentity sandbox={descriptor} />);
+  await rerender(<EnvironmentIdentity sandbox={descriptor} current />);
   expect(button.disabled).toBe(true);
   expect(container.textContent).toContain("Choose the current Identity again.");
   await selectNext(container);
@@ -110,7 +110,7 @@ it("requires explicitly selecting a same-name replacement before rebinding", asy
 });
 
 it("can still clear a legacy binding without a verified UID", async () => {
-  const { container } = await mountWithMantine(<EnvironmentIdentity sandbox={sandbox(true)} />);
+  const { container } = await mountWithMantine(<EnvironmentIdentity sandbox={sandbox(true)} current />);
   const clear = container.querySelector<HTMLButtonElement>('button[aria-label="Clear Identity selection"]')!;
   await act(async () => clear.click());
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "Change identity")!;

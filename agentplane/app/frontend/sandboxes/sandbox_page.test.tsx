@@ -49,6 +49,8 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { afterAll, afterEach, expect, it, vi, type Mock } from "vitest";
+import { streamRegistry, type StreamStatus } from "../transport/stream_status";
+import { liveStream, streamOutage } from "../testing/stream_status";
 import { cleanupMounted } from "../../../../util/frontend/testing/react";
 import { mountWithTopbar } from "../testing/topbar";
 import { createAppQueryClient } from "../transport/query";
@@ -162,14 +164,16 @@ policyWatch.identities = [policyIdentity];
 const inventory = {
   snapshot: [readySandbox],
   health: { healthy: true, failing: {} },
-  stream: { standing: "current", connection: { phase: "live", since: 0 } },
+  stream: liveStream("Sandboxes"),
 };
+// The Environment watch reports the inventory's stream unless a case gives it its own.
+const environmentWatch: { stream: StreamStatus | null } = { stream: null };
 vi.mock("./live", async (importOriginal) => ({
   ...(await importOriginal<typeof SandboxLiveModule>()),
   useRequiredSandboxesLive: () => inventory,
   useEnvironmentWatch: (target: { uid: string } | undefined) => ({
     environment: inventory.snapshot.find((item) => item.uid === target?.uid) ?? null,
-    stream: inventory.stream,
+    stream: environmentWatch.stream ?? inventory.stream,
   }),
 }));
 const mutableSnapshot = live.snapshot;
@@ -226,6 +230,8 @@ const HEADLAMP_SETTINGS: Headlamp = create(HeadlampSchema, {
 let headlampSettings: Headlamp | null = HEADLAMP_SETTINGS;
 afterEach(async () => {
   await cleanupMounted();
+  environmentWatch.stream = null;
+  inventory.stream = liveStream("Sandboxes");
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.clearAllMocks();
@@ -835,20 +841,55 @@ it.each(["environment", "incarnation", "observation", "boot"])(
       },
     });
     await act(async () => tab("Status").click());
-    await vi.waitFor(() => expect(container.textContent).toContain("incomplete or mismatched Runtime evidence"));
+    await vi.waitFor(() => expect(diagnosticsError()).toContain("incomplete or mismatched Runtime evidence"));
+    expect(container.querySelector('[aria-label="Waiting for Runtime diagnostics"]')).not.toBeNull();
     expect(container.textContent).not.toContain("unverified-boot");
   }
 );
 
-it("reports backend Runtime diagnostics failures as unavailable", async () => {
+it("waits for the Runtime diagnostics, named for their watch, while it fails", async () => {
   await render({
     runtimeDiagnostics: async () => {
       throw new ConnectError("runner connection unavailable", Code.Unavailable);
     },
   });
   await act(async () => tab("Status").click());
-  await vi.waitFor(() => expect(container.textContent).toContain("Runtime diagnostics unavailable"));
-  expect(container.textContent).toContain("runner connection unavailable");
+  await vi.waitFor(() => expect(diagnosticsError()).toContain("runner connection unavailable"));
+  expect(container.querySelector('[aria-label="Waiting for Runtime diagnostics"]')).not.toBeNull();
+});
+
+/** The error the Runtime diagnostics watch last failed with, as the topbar reports it. */
+function diagnosticsError(): string | null {
+  const status = [...streamRegistry.getStatuses().values()].find(({ name }) => name === "Runtime diagnostics");
+  return status?.connection.phase === "reconnecting" ? status.connection.lastError : null;
+}
+
+it("keeps the Status tab through an Environment outage, under Last seen, with its settings held", async () => {
+  await render();
+  await act(async () => tab("Status").click());
+  await vi.waitFor(() => expect(container.textContent).toContain("boot-visual-001"));
+  const wake = () =>
+    container.querySelector<HTMLInputElement>(`input[aria-label="Wake on message for ${readySandbox.name}"]`)!;
+  expect(wake().disabled).toBe(false);
+  expect(container.textContent).not.toContain("Last seen");
+  environmentWatch.stream = streamOutage("Environment", "degraded");
+  await rerender();
+  expect(container.textContent).toContain("Last seen");
+  expect(container.textContent).toContain("boot-visual-001");
+  expect(wake().disabled).toBe(true);
+});
+
+it("keeps the Status tab through a Sandboxes inventory outage, under Last seen, with its settings held", async () => {
+  await render();
+  await act(async () => tab("Status").click());
+  await vi.waitFor(() => expect(container.textContent).toContain("boot-visual-001"));
+  const wake = () =>
+    container.querySelector<HTMLInputElement>(`input[aria-label="Wake on message for ${readySandbox.name}"]`)!;
+  inventory.stream = streamOutage("Sandboxes", "degraded");
+  await rerender();
+  expect(container.textContent).toContain("Last seen");
+  expect(container.textContent).toContain("boot-visual-001");
+  expect(wake().disabled).toBe(true);
 });
 
 it("keeps a single diagnostics watch through phase changes and stops it when leaving Status", async () => {

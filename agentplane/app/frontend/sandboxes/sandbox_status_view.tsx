@@ -43,6 +43,8 @@ import {
   type ContainerStatus,
   type RawCondition,
 } from "./sandbox_status";
+import { LastSeen } from "../ui/last_seen";
+import { Placeholder } from "../ui/placeholder";
 import { TimeAgo } from "../ui/time_ago";
 import { WakeOnSendCheckbox } from "./wake_on_send";
 
@@ -248,9 +250,11 @@ function Detail({ label, help, children }: { label: string; help?: string; child
 /** The Sandbox as a whole: where it stands and the settings an operator changes. */
 function SandboxDetails({
   sandbox,
+  current,
   headlamp,
 }: {
   sandbox: EnvironmentDescriptor;
+  current: boolean;
   headlamp: Headlamp | null;
 }): JSX.Element {
   const pod = sandbox.kubernetesDiagnostics?.pod;
@@ -264,10 +268,10 @@ function SandboxDetails({
         <Detail label="Created">{createdAt ? <TimeAgo value={timestampDate(createdAt)} /> : "—"}</Detail>
         {sandbox.configuration?.preset && <Detail label="Launch preset">{sandbox.configuration?.preset}</Detail>}
         <Detail label="Wake on message" help="A message to one of its Sessions resumes it while suspended.">
-          <WakeOnSendCheckbox sandbox={sandbox} disabled={deleting(sandbox)} />
+          <WakeOnSendCheckbox sandbox={sandbox} disabled={!current || deleting(sandbox)} />
         </Detail>
         <Detail label="Suspend when idle (min)">
-          <IdleSuspendInput sandbox={sandbox} disabled={deleting(sandbox)} />
+          <IdleSuspendInput sandbox={sandbox} disabled={!current || deleting(sandbox)} />
           <Text size="xs" c="dimmed">
             Empty means never.
           </Text>
@@ -528,82 +532,79 @@ function EnvironmentRuntimeDiagnostics({
     [enabled, uid, incarnation]
   );
   const { value: state, connection } = useWatchValue(follow, false, enabled ? uid + "/" + (incarnation ?? "") : null);
-  useOptionalStreamStatus("Runtime diagnostics", enabled ? connection : null);
-  const stale = connection.phase !== "live";
+  const status = useOptionalStreamStatus("Runtime diagnostics", enabled ? connection : null);
   return (
     <Stack gap="xs" data-testid="sandbox-environment-runtime-diagnostics">
       <Title order={5}>Runtime diagnostics</Title>
       <Text size="xs" c="dimmed">
         Read-only Runtime lifecycle and harness process diagnostics.
       </Text>
-      {enabled && !state && connection.phase !== "reconnecting" && (
-        <Text size="sm" role="status" c="dimmed">
-          Loading Runtime diagnostics…
-        </Text>
-      )}
       {suspended && (
         <Text size="sm" role="status" c="dimmed">
           Sandbox suspended. Runtime diagnostics are unavailable until it is running.
         </Text>
       )}
-      {enabled && !state && connection.phase === "reconnecting" && (
-        <Text size="sm" role="status" c="dimmed">
-          Runtime diagnostics unavailable: {connection.lastError}
-        </Text>
+      {status && state === null && (
+        <Placeholder waitingFor={status.name} since={status.connection.since} shape="lines" count={3} />
       )}
-      {enabled && state && (
-        <Stack gap="xs" opacity={stale ? 0.65 : 1}>
-          <Text size="xs" c="dimmed">
-            {stale ? "Last seen" : "Snapshot read"} <TimeAgo value={state.observedAt} />
-          </Text>
-          <Text size="sm">Environment Runtime boot ID · {state.value.environmentRuntimeBootId}</Text>
-          {state.value.lifecycle ? (
-            <EnvironmentRuntimeLifecycleCard lifecycle={state.value.lifecycle} />
-          ) : (
-            <Text size="sm" c="dimmed">
-              Runtime lifecycle progress is not reported.
+      {status && state && (
+        <LastSeen status={status}>
+          <Stack gap="xs">
+            <Text size="xs" c="dimmed">
+              Snapshot read <TimeAgo value={state.observedAt} />
             </Text>
-          )}
-          {state.value.processes.length === 0 ? (
-            <Text size="sm" c="dimmed">
-              No harness processes reported.
-            </Text>
-          ) : (
-            <Stack gap="xs">
-              <Title order={6}>Harness processes</Title>
-              {state.value.processes.map((process) => (
-                <Paper key={process.processId} withBorder p="sm" radius="md">
-                  <Stack gap={4}>
-                    <Group justify="space-between" wrap="wrap" gap="xs">
-                      <Text fw={600}>{harnessLabel(process.harness)}</Text>
-                      <Badge>{processStateLabel(process.state)}</Badge>
-                    </Group>
-                    <Text size="sm">PID {process.pid === undefined ? "not started" : process.pid.toString()}</Text>
-                    <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
-                      Process ID · {process.processId}
-                    </Text>
-                    <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
-                      Assigned Sessions ·{" "}
-                      {process.assignedSessionIds.length ? process.assignedSessionIds.join(", ") : "None"}
-                    </Text>
-                  </Stack>
-                </Paper>
-              ))}
-            </Stack>
-          )}
-        </Stack>
+            <Text size="sm">Environment Runtime boot ID · {state.value.environmentRuntimeBootId}</Text>
+            {state.value.lifecycle ? (
+              <EnvironmentRuntimeLifecycleCard lifecycle={state.value.lifecycle} />
+            ) : (
+              <Text size="sm" c="dimmed">
+                Runtime lifecycle progress is not reported.
+              </Text>
+            )}
+            {state.value.processes.length === 0 ? (
+              <Text size="sm" c="dimmed">
+                No harness processes reported.
+              </Text>
+            ) : (
+              <Stack gap="xs">
+                <Title order={6}>Harness processes</Title>
+                {state.value.processes.map((process) => (
+                  <Paper key={process.processId} withBorder p="sm" radius="md">
+                    <Stack gap={4}>
+                      <Group justify="space-between" wrap="wrap" gap="xs">
+                        <Text fw={600}>{harnessLabel(process.harness)}</Text>
+                        <Badge>{processStateLabel(process.state)}</Badge>
+                      </Group>
+                      <Text size="sm">PID {process.pid === undefined ? "not started" : process.pid.toString()}</Text>
+                      <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+                        Process ID · {process.processId}
+                      </Text>
+                      <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+                        Assigned Sessions ·{" "}
+                        {process.assignedSessionIds.length ? process.assignedSessionIds.join(", ") : "None"}
+                      </Text>
+                    </Stack>
+                  </Paper>
+                ))}
+              </Stack>
+            )}
+          </Stack>
+        </LastSeen>
       )}
     </Stack>
   );
 }
 
-/** The Sandbox's state and settings, what Kubernetes reports of it, and what its runner reports. */
+/** The Sandbox's state and settings, what Kubernetes reports of it, and what its runner reports. Its settings wait for
+ * `current`: the descriptor shown may be one kept through a reconnect. */
 export function StatusView({
   sandbox,
+  current,
   headlamp,
   active,
 }: {
   sandbox: EnvironmentDescriptor;
+  current: boolean;
   headlamp: Headlamp | null;
   active: boolean;
 }): JSX.Element {
@@ -618,7 +619,7 @@ export function StatusView({
       ) : (
         <>
           {active && <SandboxResources target={sandbox} active={active} />}
-          <SandboxDetails sandbox={sandbox} headlamp={headlamp} />
+          <SandboxDetails sandbox={sandbox} current={current} headlamp={headlamp} />
           <KubernetesStatus sandbox={sandbox} />
         </>
       )}
