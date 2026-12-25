@@ -227,9 +227,10 @@ it("keeps the creation form and reports rejection without navigating", async () 
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox");
   if (!button) throw new Error("Missing New sandbox button");
   await act(async () => button.click());
+  // react-query reports the failure from a timer, which can land after the click's act.
+  await vi.waitFor(() => expect(container.textContent).toContain("Test creation refused"));
   expect(onOpen).not.toHaveBeenCalled();
   expect(input(container, "Name").value).toBe("test-not-created");
-  expect(container.textContent).toContain("Test creation refused");
 });
 
 it("holds New sandbox while it is created, so a second click creates nothing more", async () => {
@@ -569,7 +570,14 @@ it("requires a sample of the pressured resource before declaring recovery", () =
   ).toEqual([]);
 });
 
-it("retains Sandbox rows but fences their controls until the replacement inventory completes", async () => {
+it("waits for the Sandboxes, named for their watch", async () => {
+  liveSandboxData.opening = null;
+  const { container } = await render();
+  expect(container.querySelector('[aria-label="Waiting for Sandboxes"]')).not.toBeNull();
+  expect(container.querySelector('button[aria-label="Suspend"]')).toBeNull();
+});
+
+it("retains Sandbox rows under Last seen but fences their controls until the replacement inventory completes", async () => {
   liveSandboxData.opening = null;
   const { container, inventory: watches } = await render();
   const inventory = () => watches.at(-1)!;
@@ -586,12 +594,15 @@ it("retains Sandbox rows but fences their controls until the replacement invento
   try {
     await act(async () => inventory().drop());
     expect(button()?.disabled).toBe(true);
+    expect(container.textContent).not.toContain("Last seen");
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
+    expect(container.textContent).toContain("Last seen");
     await act(async () => inventory().send(upsert("replacement", "u2")));
     expect(container.textContent).toContain("original");
     expect(container.textContent).not.toContain("replacement");
+    expect(container.textContent).toContain("Last seen");
     expect(button()?.disabled).toBe(true);
     await act(async () =>
       inventory().send({
@@ -609,6 +620,7 @@ it("retains Sandbox rows but fences their controls until the replacement invento
     });
     expect(container.textContent).toContain("replacement");
     expect(container.textContent).not.toContain("original");
+    expect(container.textContent).not.toContain("Last seen");
     expect(button()?.disabled).toBe(false);
   } finally {
     vi.useRealTimers();

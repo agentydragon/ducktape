@@ -128,8 +128,8 @@ stopped, under a "Last seen" label saying when the watch was last current; tappi
 watch's state, attempt and last error. The watch's next complete value restores it: for a collection, its next
 opening once caught up. Both waits are measured on the clock of the topbar's connection spinner, so they agree with
 its tooltip. Controls that change what such content shows wait until its watch is current again. The System page,
-the Identities list and page, every view of an Identity's bindings, the Volumes page and launch pickers, and the
-Runtime assignments table work this way.
+the Identities list and page, every view of an Identity's bindings, the Sandboxes list, the Volumes page and launch
+pickers, and the Runtime assignments table work this way.
 
 ## Sandbox status
 

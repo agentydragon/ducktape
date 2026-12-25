@@ -392,90 +392,99 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
         </Button>
         <ChangeFailure error={launching.error} />
       </Group>
-      <Table>
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>Status</Table.Th>
-            <Table.Th>Name</Table.Th>
-            <Table.Th visibleFrom="sm">Node</Table.Th>
-            <Table.Th visibleFrom="sm">Wake on message</Table.Th>
-            <Table.Th visibleFrom="sm">Suspend when idle (min)</Table.Th>
-            <Table.Th />
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {rows.map((row) => {
-            const ip = podIp(row);
-            const node = `${row.kubernetesDiagnostics?.pod?.nodeName ?? "—"} ${ip ? `(${ip})` : ""}`;
-            return (
-              <Fragment key={row.name}>
-                <Table.Tr>
-                  <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
-                    <Stack gap={4} align="flex-start">
-                      <SandboxStatusTrigger stale={!fresh} sandbox={row} />
-                      {resourceWarnings.get(row.uid)?.map(({ warning, stale }) => (
-                        <ResourceWarningBadge key={warning.resourceId} warning={warning} stale={stale} scoped />
-                      ))}
-                    </Stack>
-                  </Table.Td>
-                  <Table.Td>
-                    <Button variant="subtle" px="xs" onClick={() => onOpen(row.name)}>
-                      {row.name}
-                    </Button>
-                    {/* On a phone the other columns fold under the name, leaving room for the actions. */}
-                    <Stack gap="xs" hiddenFrom="sm">
-                      <Text size="xs" c="dimmed">
-                        {node}
-                      </Text>
-                      <WakeOnSendCheckbox sandbox={row} disabled={!fresh || deleting(row)} label="Wake on message" />
-                      <Group gap="xs" wrap="nowrap">
-                        <Text size="sm">Suspend when idle (min)</Text>
+      {live.snapshot === null ? (
+        <Placeholder waitingFor={live.stream.name} since={live.stream.connection.since} shape="rows" count={3} />
+      ) : (
+        <LastSeen status={live.stream}>
+          <Table>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Status</Table.Th>
+                <Table.Th>Name</Table.Th>
+                <Table.Th visibleFrom="sm">Node</Table.Th>
+                <Table.Th visibleFrom="sm">Wake on message</Table.Th>
+                <Table.Th visibleFrom="sm">Suspend when idle (min)</Table.Th>
+                <Table.Th />
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {rows.map((row) => {
+                const ip = podIp(row);
+                const node = `${row.kubernetesDiagnostics?.pod?.nodeName ?? "—"} ${ip ? `(${ip})` : ""}`;
+                return (
+                  <Fragment key={row.name}>
+                    <Table.Tr>
+                      <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
+                        <Stack gap={4} align="flex-start">
+                          <SandboxStatusTrigger sandbox={row} />
+                          {resourceWarnings.get(row.uid)?.map(({ warning, stale }) => (
+                            <ResourceWarningBadge key={warning.resourceId} warning={warning} stale={stale} scoped />
+                          ))}
+                        </Stack>
+                      </Table.Td>
+                      <Table.Td>
+                        <Button variant="subtle" px="xs" onClick={() => onOpen(row.name)}>
+                          {row.name}
+                        </Button>
+                        {/* On a phone the other columns fold under the name, leaving room for the actions. */}
+                        <Stack gap="xs" hiddenFrom="sm">
+                          <Text size="xs" c="dimmed">
+                            {node}
+                          </Text>
+                          <WakeOnSendCheckbox
+                            sandbox={row}
+                            disabled={!fresh || deleting(row)}
+                            label="Wake on message"
+                          />
+                          <Group gap="xs" wrap="nowrap">
+                            <Text size="sm">Suspend when idle (min)</Text>
+                            <IdleSuspendInput sandbox={row} disabled={!fresh || deleting(row)} />
+                          </Group>
+                        </Stack>
+                      </Table.Td>
+                      <Table.Td visibleFrom="sm">{node}</Table.Td>
+                      <Table.Td visibleFrom="sm">
+                        <WakeOnSendCheckbox sandbox={row} disabled={!fresh || deleting(row)} />
+                      </Table.Td>
+                      <Table.Td visibleFrom="sm">
                         <IdleSuspendInput sandbox={row} disabled={!fresh || deleting(row)} />
-                      </Group>
-                    </Stack>
-                  </Table.Td>
-                  <Table.Td visibleFrom="sm">{node}</Table.Td>
-                  <Table.Td visibleFrom="sm">
-                    <WakeOnSendCheckbox sandbox={row} disabled={!fresh || deleting(row)} />
-                  </Table.Td>
-                  <Table.Td visibleFrom="sm">
-                    <IdleSuspendInput sandbox={row} disabled={!fresh || deleting(row)} />
-                  </Table.Td>
-                  <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
-                    <Group gap="xs" wrap="nowrap" justify="flex-end">
-                      <SuspendResume stale={!fresh} sandbox={row} />
-                      <Menu position="bottom-end">
-                        <Menu.Target>
-                          <ActionIcon variant="subtle" aria-label={`More actions for ${row.name}`}>
-                            <IconDotsVertical />
-                          </ActionIcon>
-                        </Menu.Target>
-                        <Menu.Dropdown>
-                          <Menu.Item
-                            color="red"
-                            disabled={!fresh || !deletable(row)}
-                            onClick={() =>
-                              setConfirmingDelete({
-                                target: { name: row.name, uid: row.uid },
-                                identityName: row.identityName ?? "",
-                                identityUid: row.identityUid,
-                              })
-                            }
-                          >
-                            Delete
-                          </Menu.Item>
-                        </Menu.Dropdown>
-                      </Menu>
-                    </Group>
-                  </Table.Td>
-                </Table.Tr>
-                <LifecycleFailureRow sandbox={row} />
-              </Fragment>
-            );
-          })}
-        </Table.Tbody>
-      </Table>
-      {live.snapshot === null && <Text c="dimmed">Waiting for the first update…</Text>}
+                      </Table.Td>
+                      <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
+                        <Group gap="xs" wrap="nowrap" justify="flex-end">
+                          <SuspendResume stale={!fresh} sandbox={row} />
+                          <Menu position="bottom-end">
+                            <Menu.Target>
+                              <ActionIcon variant="subtle" aria-label={`More actions for ${row.name}`}>
+                                <IconDotsVertical />
+                              </ActionIcon>
+                            </Menu.Target>
+                            <Menu.Dropdown>
+                              <Menu.Item
+                                color="red"
+                                disabled={!fresh || !deletable(row)}
+                                onClick={() =>
+                                  setConfirmingDelete({
+                                    target: { name: row.name, uid: row.uid },
+                                    identityName: row.identityName ?? "",
+                                    identityUid: row.identityUid,
+                                  })
+                                }
+                              >
+                                Delete
+                              </Menu.Item>
+                            </Menu.Dropdown>
+                          </Menu>
+                        </Group>
+                      </Table.Td>
+                    </Table.Tr>
+                    <LifecycleFailureRow sandbox={row} />
+                  </Fragment>
+                );
+              })}
+            </Table.Tbody>
+          </Table>
+        </LastSeen>
+      )}
       <RuntimeAssignments onOpen={onOpen} />
     </Stack>
   );
