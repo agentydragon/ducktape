@@ -71,13 +71,11 @@ const PANE_TOGGLES: readonly { pane: DockPane; label: string }[] = [
 function usePaneLabels(panes: readonly DockPane[]): ReadonlyMap<string, string> {
   const threads = useRequiredThreadsLive().snapshot?.threads;
   // Shares the cache entries the Action detail panes fetch, so labels cost no extra requests.
-  const requestTitles = useQueries(
-    {
-      queries: panes.flatMap((pane) => (pane.kind === "action" ? [actionRequestQuery(pane.requestId)] : [])),
-      combine: (results) =>
-        new Map(results.flatMap((result) => (result.data === undefined ? [] : [[result.data.id, result.data.title]]))),
-    }
-  );
+  const requestTitles = useQueries({
+    queries: panes.flatMap((pane) => (pane.kind === "action" ? [actionRequestQuery(pane.requestId)] : [])),
+    combine: (results) =>
+      new Map(results.flatMap((result) => (result.data === undefined ? [] : [[result.data.id, result.data.title]]))),
+  });
   return useMemo(() => {
     const labels = new Map<string, string>();
     for (const pane of panes) {
