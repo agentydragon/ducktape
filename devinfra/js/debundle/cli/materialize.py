@@ -32,6 +32,7 @@ def main() -> None:
     parser.add_argument("--host-promise", action="append", default=[])
     parser.add_argument("--host-module", action="append", default=[])
     parser.add_argument("--base-url")
+    parser.add_argument("--graph-root", type=Path)
     parser.add_argument("--renames", choices=("on", "off"), required=True)
     parser.add_argument("--frame-map", action="store_true")
     parser.add_argument("--static-import-meta-resolve", action="store_true")
@@ -59,6 +60,8 @@ def main() -> None:
         command.extend(["--host-module", specifier])
     if args.base_url is not None:
         command.extend(["--base-url", args.base_url])
+    if args.graph_root is not None:
+        command.extend(["--graph-root", str(args.graph_root)])
     command.extend(["--spec-config", str(args.config), "--modules-root", str(args.modules_root)])
     command.extend(["--modules-manifest", str(args.modules_manifest)])
     aliases = source_aliases(args.source_aliases)
@@ -70,8 +73,9 @@ def main() -> None:
     verdict = json.loads(result.stdout)
     if verdict["status"] != "accepted":
         raise RuntimeError(f"Debundle exited {result.returncode} with verdict {verdict['status']!r}")
-    if not (args.out / args.entry.name).is_file():
-        raise RuntimeError(f"Debundle did not publish {args.entry.name}")
+    entry = args.entry.relative_to(args.graph_root or args.entry.parent)
+    if not (args.out / entry).is_file():
+        raise RuntimeError(f"Debundle did not publish {entry}")
     args.report.write_bytes(result.stdout)
 
 

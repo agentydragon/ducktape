@@ -1361,6 +1361,17 @@ js_test(
 )
 
 js_test(
+    name = "graph_root_test",
+    data = [
+        "check_move.mjs",
+        "//devinfra/js/debundle",
+        "//devinfra/js/debundle:observe_module",
+    ],
+    entry_point = "tests/publication/graph_root_test.mjs",
+    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
+)
+
+js_test(
     name = "host_modules_test",
     data = [
         "check_move.mjs",

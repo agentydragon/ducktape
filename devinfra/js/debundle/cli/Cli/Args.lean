@@ -14,7 +14,7 @@ structure ResolvedArgs where
   config : String
   modulesRoot : String
   modulesManifest : Option System.FilePath := none
-  /-- `ID=MODULE` bindings of each chunk ID to its module path relative to the entry. -/
+  /-- `ID=MODULE` bindings of each chunk ID to its module path relative to the graph root. -/
   chunks : Array String := #[]
 
 /-- Raw command-line options before the input mode has been validated. -/
@@ -56,7 +56,7 @@ def usage : String :=
     "with --equivalence-only use --trial-only before --spec-config and omit OUT, " ++
     "or use --trial-batch FILE.json ENTRY.js (use --selector-batch to stop after selection); " ++
     "for interactive equivalence trials use --repl ENTRY.js; " ++
-    "FLAGS are --placement-only, --equivalence-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --host-module SPECIFIER (repeatable), --base-url /PATH/, --browser-empty-import-map, " ++
+    "FLAGS are --placement-only, --equivalence-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --host-module SPECIFIER (repeatable), --base-url /PATH/, --graph-root DIR, --browser-empty-import-map, " ++
       "--static-import-meta-resolve (move import.meta.url reads only when every import.meta use in the module " ++
       "is a direct, nonoptional .url read. Requires --equivalence-only, a native synchronous resolver that " ++
       "always returns without side effects, and the same canonical static module URLs before and after without redirects, import maps, " ++
@@ -100,15 +100,17 @@ structure Flags where
   staticResolve : Bool := false
   /-- `--host-module SPECIFIER`: imports the host answers without a file of the graph (`Checker.discover`). -/
   hostModules : List String := []
-  /-- `--base-url /PATH/`: the absolute URL path of the entry's directory (`Checker.discover`). -/
+  /-- `--base-url /PATH/`: the absolute URL path of the graph root (`Checker.discover`). -/
   baseUrl : Option String := none
+  /-- `--graph-root DIR`: the directory module names are relative to, if not the entry's (`EntryFile.locate`). -/
+  graphRoot : Option System.FilePath := none
   /-- `--max-import-depth N`: refuse to emit an output deeper than `N` nested modules. -/
   maxImportDepth : Option Nat := none
   /-- `--reference-budget-ms N`: the reference run's wall-clock budget (`ReferenceRun.bounded`). -/
   referenceBudgetMs : UInt32 := 20000
 
 /-- Leading `--lower-all`, `--keep-going`, `--renames=on|off`, `--host-promise ID` (repeatable),
-`--host-module SPECIFIER` (repeatable), `--base-url /PATH/`,
+`--host-module SPECIFIER` (repeatable), `--base-url /PATH/`, `--graph-root DIR`,
 `--browser-empty-import-map`, `--static-import-meta-resolve`, `--deployment FILE.json`, `--max-import-depth N` and
 `--reference-budget-ms N`, in any order. -/
 partial def flags (acc : Flags) : List String → Except String (Flags × List String)
@@ -135,6 +137,9 @@ partial def flags (acc : Flags) : List String → Except String (Flags × List S
     unless url.startsWith "/" && url.endsWith "/" do throw s!"expected --base-url to start and end with /, got {url}"
     if acc.baseUrl.isSome then throw "--base-url can be specified only once"
     flags { acc with baseUrl := some url } rest
+  | "--graph-root" :: dir :: rest => do
+    if acc.graphRoot.isSome then throw "--graph-root can be specified only once"
+    flags { acc with graphRoot := some dir } rest
   | "--reference-string-compilation" :: rest => do
     if acc.allowCompilation then throw "--reference-string-compilation can be specified only once"
     flags { acc with allowCompilation := true } rest

@@ -89,6 +89,24 @@ private def readProviders (root : System.FilePath) (requests : Array String)
     files := files.insert name (← read name path)
   return files
 
+/-- The entry file of a graph: its path, its module name and the directory that module names are relative to. -/
+structure EntryFile where
+  path : System.FilePath
+  name : String
+  root : System.FilePath
+
+/-- `root` is the entry's directory unless the caller names one above it. -/
+def EntryFile.locate (path : System.FilePath) (root : Option System.FilePath) : IO EntryFile := do
+  let some file := path.fileName | throw (IO.userError "expected an input filename")
+  let dir := path.parent.getD "."
+  let some root := root | return { path, name := file, root := dir }
+  -- Real directories, as for dependencies (`readProviders`), so that `name` has no `..` or link.
+  let above := (← IO.FS.realPath root).components
+  let within := (← IO.FS.realPath dir).components
+  unless above.isPrefixOf within do
+    throw (IO.userError s!"the graph root {root} does not contain the entry {path}")
+  return { path, name := "/".intercalate (within.drop above.length ++ [file]), root }
+
 /-- Parse a dependency layer while the caller checks the preceding one. -/
 def startReadModules (root : System.FilePath) (requests : Array String)
     (collectConstructorOffsets := false) (identifierSpans := false) (baseUrl : Option String := none) :
