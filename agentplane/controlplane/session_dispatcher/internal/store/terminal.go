@@ -135,7 +135,7 @@ func (s *Store) BeginHandoff(ctx context.Context, h *Handoff, caller Caller) err
 		}
 	}
 	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
-		if err := lockLiveSandbox(ctx, q, h.Destination.Uid, s.SharedEnvironments); err != nil {
+		if err := s.lockAdmission(ctx, q, h.Destination.Uid); err != nil {
 			return err
 		}
 		if err := sessionLock(ctx, q, h.SessionID); err != nil {
@@ -180,7 +180,7 @@ func (s *Store) RecordHistoryTransfer(ctx context.Context, h *Handoff) error {
 // from moving work onto a later placement.
 func (s *Store) CompleteHandoff(ctx context.Context, h *Handoff, caller Caller) error {
 	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
-		if err := lockLiveSandbox(ctx, q, h.Destination.Uid, s.SharedEnvironments); err != nil {
+		if err := s.lockAdmission(ctx, q, h.Destination.Uid); err != nil {
 			return err
 		}
 		if err := sessionLock(ctx, q, h.SessionID); err != nil {

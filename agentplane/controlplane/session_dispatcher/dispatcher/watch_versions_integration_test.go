@@ -90,7 +90,7 @@ func TestVersionWatchResumesAfterDisconnectAndServiceRestart(t *testing.T) {
 	// Disconnect after a receipt, before acknowledging the snapshot checkpoint. A new
 	// process must resume from this frame without skipping the rest of the snapshot.
 	watch.stop(t)
-	resumed := startVersionWatch(t, ctx, store.NewStore(queueStore.DB, 5), testwakeups.NewHub(t, databaseURL, store.NotifyChannel), filter, first.GetResumeToken())
+	resumed := startVersionWatch(t, ctx, store.NewIsolatedStoreForTest(queueStore.DB, 5), testwakeups.NewHub(t, databaseURL, store.NotifyChannel), filter, first.GetResumeToken())
 	for _, id := range []string{"test-resume-b", "test-resume-c"} {
 		if got := resumed.next(t).GetDispatch().GetCommandId(); got != id {
 			t.Fatalf("resumed receipt = %s, want %s", got, id)
@@ -108,7 +108,7 @@ func TestVersionWatchResumesAfterDisconnectAndServiceRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The replacement service reads terminal changes from the retained Session.
-	restarted := startVersionWatch(t, ctx, store.NewStore(queueStore.DB, 5), testwakeups.NewHub(t, databaseURL, store.NotifyChannel), filter, checkpoint.GetResumeToken())
+	restarted := startVersionWatch(t, ctx, store.NewIsolatedStoreForTest(queueStore.DB, 5), testwakeups.NewHub(t, databaseURL, store.NotifyChannel), filter, checkpoint.GetResumeToken())
 	var ids []string
 	var deletionToken string
 	for {
@@ -331,14 +331,14 @@ func TestVersionWatchReplicasReadHeldReceiptsFromHubWakeup(t *testing.T) {
 	}
 	var replicas []*versionWatch
 	for range 2 {
-		watch := startVersionWatch(t, ctx, store.NewStore(queueStore.DB, 5), testwakeups.NewHub(t, databaseURL, store.NotifyChannel), filter, "")
+		watch := startVersionWatch(t, ctx, store.NewIsolatedStoreForTest(queueStore.DB, 5), testwakeups.NewHub(t, databaseURL, store.NotifyChannel), filter, "")
 		if watch.next(t).GetDispatch() == nil || watch.next(t).GetCaughtUp() == nil {
 			t.Fatal("replica did not finish its snapshot")
 		}
 		replicas = append(replicas, watch)
 	}
 	// This writer is a third process's store. No replica-local fanout is involved.
-	if err := store.NewStore(queueStore.DB, 5).EndSandbox(ctx, sandboxUID); err != nil {
+	if err := store.NewIsolatedStoreForTest(queueStore.DB, 5).EndSandbox(ctx, sandboxUID); err != nil {
 		t.Fatal(err)
 	}
 	for replica, watch := range replicas {

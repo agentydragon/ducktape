@@ -134,7 +134,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := dispatcher.NewService(postgres.Open(t, dispatcherDatabase.Clone(t)), 10)
+	service := dispatcher.NewIsolatedServiceForTest(postgres.Open(t, dispatcherDatabase.Clone(t)), 10)
 	service.DispatcherServices = sets.New(peertls.ActionsURI, peertls.AppURI)
 	service.WatchLease = 10 * time.Second
 	service.Sandboxes = inventory

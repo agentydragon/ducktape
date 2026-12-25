@@ -407,7 +407,7 @@ func TestSessionWakeCannotBypassCancelledCommandAssessmentAfterRestart(t *testin
 				t.Fatal(err)
 			}
 			for range 2 {
-				worker := &DeliveryWorker{Store: store.NewStore(fixture.queueStore.DB, 3), Wake: wake}
+				worker := &DeliveryWorker{Store: store.NewIsolatedStoreForTest(fixture.queueStore.DB, 3), Wake: wake}
 				worker.init()
 				opening, err := worker.Store.GetSession(ctx, fixture.opening.SessionID)
 				if err != nil {
@@ -454,7 +454,7 @@ func TestCancellationDuringWakeRetainsUncertaintyForSession(t *testing.T) {
 	if _, err := fixture.queueStore.Enqueue(ctx, fixture.opening.SessionID, fixture.sandbox.Name, fixture.sandbox.UID, input(uuid.NewString(), "later notice"), fixture.caller); err != nil {
 		t.Fatal(err)
 	}
-	worker := &DeliveryWorker{Store: store.NewStore(fixture.queueStore.DB, 3), Wake: wake}
+	worker := &DeliveryWorker{Store: store.NewIsolatedStoreForTest(fixture.queueStore.DB, 3), Wake: wake}
 	worker.init()
 	defer worker.queue.ShutDown()
 	if ready, err := worker.prepareSession(ctx, fixture.opening, fixture.sandbox, fixture.owner); err != nil || ready {
@@ -497,7 +497,7 @@ func TestNewSessionWakeGrantCannotBypassCancelledNotificationUncertainty(t *test
 		t.Fatalf("wake attribution/grant transition: %+v", wake.callers)
 	}
 	for range 2 {
-		worker := &DeliveryWorker{Store: store.NewStore(fixture.queueStore.DB, 3), Wake: wake}
+		worker := &DeliveryWorker{Store: store.NewIsolatedStoreForTest(fixture.queueStore.DB, 3), Wake: wake}
 		worker.init()
 		opening, err := worker.Store.GetSession(ctx, fixture.opening.SessionID)
 		if err != nil {

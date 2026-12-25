@@ -151,7 +151,7 @@ func testStoreWithURL(t *testing.T, cap int) (*store.Store, string) {
 	t.Helper()
 	databaseURL := integrationDatabase.Clone(t)
 	db := postgres.Open(t, databaseURL)
-	return store.NewStore(db, cap), databaseURL
+	return store.NewIsolatedStoreForTest(db, cap), databaseURL
 }
 
 func claimSessionOwner(t *testing.T, queueStore *store.Store, sessionID string) store.SessionOwner {
@@ -1096,7 +1096,7 @@ func TestSandboxCleanupFencesStaleAdmissionAcrossReplicas(t *testing.T) {
 			}
 			// Independent connections and Store instances represent another replica or a restart.
 			db := postgres.Open(t, databaseURL)
-			restarted := store.NewStore(db, 3)
+			restarted := store.NewIsolatedStoreForTest(db, 3)
 			service := &Service{
 				Store: restarted, DispatcherServices: sets.New(peertls.AppURI),
 				Sandboxes: deletedDuringLookup{
@@ -1490,7 +1490,7 @@ func TestCommandAdmissionRechecksSessionAfterConcurrentDeletion(t *testing.T) {
 			admissionPID := postgres.BackendPID(t, ctx, db)
 			result := make(chan error, 1)
 			go func() {
-				_, err := store.NewStore(db, 3).Enqueue(ctx, sessionID, "test-deletion", sandboxUID, input(uuid.NewString(), "input"), admission)
+				_, err := store.NewIsolatedStoreForTest(db, 3).Enqueue(ctx, sessionID, "test-deletion", sandboxUID, input(uuid.NewString(), "input"), admission)
 				result <- err
 			}()
 			postgres.WaitForBlocker(t, ctx, queueStore.DB, admissionPID, deletionPID)

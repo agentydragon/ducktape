@@ -111,8 +111,9 @@ type Service struct {
 	SubscriptionLimits *dispatcherconfig.SubscriptionLimits
 }
 
-func NewService(db *sql.DB, queueCap int) *Service {
-	return &Service{Store: store.NewStore(db, queueCap)}
+// NewIsolatedServiceForTest runs a Dispatcher fixture without an Environment schema.
+func NewIsolatedServiceForTest(db *sql.DB, queueCap int) *Service {
+	return &Service{Store: store.NewIsolatedStoreForTest(db, queueCap)}
 }
 
 // NewDeliveryWorker shares this Service's Store and opens a notification listener.

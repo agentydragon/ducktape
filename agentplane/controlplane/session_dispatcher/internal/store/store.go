@@ -50,14 +50,20 @@ var (
 )
 
 type Store struct {
-	DB                 *sql.DB
-	QueueCap           int
-	SharedEnvironments bool
-	q                  *sqlcdb.Queries
+	DB              *sql.DB
+	QueueCap        int
+	isolatedForTest bool
+	q               *sqlcdb.Queries
 }
 
 func NewStore(db *sql.DB, queueCap int) *Store {
 	return &Store{DB: db, QueueCap: queueCap, q: sqlcdb.New(db)}
+}
+
+// NewIsolatedStoreForTest is for Dispatcher-only fixtures without Environment records.
+// The default store checks both the Environment row and the Dispatcher tombstone.
+func NewIsolatedStoreForTest(db *sql.DB, queueCap int) *Store {
+	return &Store{DB: db, QueueCap: queueCap, isolatedForTest: true, q: sqlcdb.New(db)}
 }
 
 // transaction runs f with the queries bound to one read-write transaction.
@@ -82,15 +88,8 @@ func sessionLock(ctx context.Context, q *sqlcdb.Queries, sessionID string) error
 // lock before recording a durable tombstone, so stale inventory cannot resurrect work.
 // Acquire this before Session, command and ownership locks.
 func lockLiveSandbox(ctx context.Context, q *sqlcdb.Queries, sandboxUID string, shared bool) error {
-	if err := q.AdvisoryXactLockShared(ctx, "sandbox:"+sandboxUID); err != nil {
+	if err := lockBeforeCleanup(ctx, q, sandboxUID); err != nil {
 		return err
-	}
-	deleted, err := q.SandboxDeleted(ctx, sandboxUID)
-	if err != nil {
-		return err
-	}
-	if deleted {
-		return ErrSandboxDeleted
 	}
 	if !shared {
 		return nil
@@ -106,7 +105,7 @@ func lockLiveSandbox(ctx context.Context, q *sqlcdb.Queries, sandboxUID string, 
 	// READ COMMITTED snapshot after any wait: a join in the locking query
 	// could still see the old spec. Missing projections are storage errors,
 	// not proof of deletion (which would permanently cancel work).
-	deleted, err = q.EnvironmentDeleteRequested(ctx, sandboxUID)
+	deleted, err := q.EnvironmentDeleteRequested(ctx, sandboxUID)
 	if err != nil {
 		return fmt.Errorf("read Environment deletion state: %w", err)
 	}
@@ -114,6 +113,24 @@ func lockLiveSandbox(ctx context.Context, q *sqlcdb.Queries, sandboxUID string, 
 		return ErrSandboxDeleted
 	}
 	return nil
+}
+
+func lockBeforeCleanup(ctx context.Context, q *sqlcdb.Queries, sandboxUID string) error {
+	if err := q.AdvisoryXactLockShared(ctx, "sandbox:"+sandboxUID); err != nil {
+		return err
+	}
+	deleted, err := q.SandboxDeleted(ctx, sandboxUID)
+	if err != nil {
+		return err
+	}
+	if deleted {
+		return ErrSandboxDeleted
+	}
+	return nil
+}
+
+func (s *Store) lockAdmission(ctx context.Context, q *sqlcdb.Queries, sandboxUID string) error {
+	return lockLiveSandbox(ctx, q, sandboxUID, !s.isolatedForTest)
 }
 
 func Wire(message proto.Message) ([]byte, error) {

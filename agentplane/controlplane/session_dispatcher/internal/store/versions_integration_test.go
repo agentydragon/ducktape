@@ -222,7 +222,7 @@ func TestDispatchTombstonePruningAdvancesDurableCoverageFloor(t *testing.T) {
 		t.Fatalf("coverage floor regressed to %d after deleting older version %d", floor, lowerVersion)
 	}
 
-	restarted := NewStore(store.DB, 4)
+	restarted := NewIsolatedStoreForTest(store.DB, 4)
 	pruned, err = restarted.PruneDispatchTombstones(ctx)
 	if err != nil || pruned != 0 {
 		t.Fatalf("prune with restarted Store: count=%d err=%v", pruned, err)
