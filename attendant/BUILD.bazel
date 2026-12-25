@@ -201,6 +201,7 @@ py_test(
     srcs = ["test_service.py"],
     deps = [
         ":config",
+        ":connection",
         ":service",
         "//:conftest",
         "@pypi//httpx",

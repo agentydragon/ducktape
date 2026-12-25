@@ -115,6 +115,24 @@ result directly. Requests are limited to 1 MiB and results to 4 MiB. HTTP 409
 means the function was refused before dispatch. A timeout, lost connection or
 HTTP 502 can mean the operation already took effect. Attendant never replays it.
 
+## Read billing data for AIQuota
+
+Set a distinct `ATTENDANT_BILLING_TOKEN` with the same length rules to enable
+these private GET routes. The default is disabled. Keep the bearer with the
+dashboard service and exclude `/proxy` from the public gateway.
+
+- `/proxy/openai/v1/dashboard/billing/credit_grants`
+- `/proxy/openai-alt/v1/dashboard/billing/credit_grants`
+- `/proxy/anthropic/api/organizations`
+- `/proxy/anthropic/api/organizations/{uuid}/prepaid/credits`
+
+The connection name selects the managed tab. Attendant calls its installed
+fetch with the fixed path, rejects query parameters and disables redirects.
+Only the page supplies credentials and request headers. Successful reads
+return the upstream JSON. Upstream errors retain the HTTP status and omit
+the response body. Billing reads queue behind other billing reads on the
+same profile and obey the usual pause, manual login and readiness checks.
+
 ## Attach a debugger
 
 The owner token grants full control over **every profile**. Use a private client
@@ -166,8 +184,8 @@ and click **Retry**. Remote sign-in has no access to a local USB security key.
 
 The gateway exposes the dashboard and desktop only. Call the `platforms`
 service inside the `attendant` namespace for the private bearer API. Use
-`platforms-owner` for CDP and `platforms-evaluation` for evaluation. The old
-pilot retains its separate private Service and PVC.
+`platforms-owner` for CDP and `platforms-evaluation` for evaluation.
+Use the distinct billing bearer for AIQuota.
 
 The cluster blocks nested user namespaces. This deployment runs Chrome with
 `--no-sandbox` in a nonroot pod with its own user namespace, runtime-default
