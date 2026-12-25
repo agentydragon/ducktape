@@ -58,4 +58,6 @@ NAMESPACE_DIAGNOSTICS = {
     "seaweedfs": AgentReadable.LOGS,
     "study-casino": AgentReadable.LOGS,
     "tana-mcp": AgentReadable.LOGS,
+    # Only the redis-operator: its logs name pods, claims and key counts, never key contents.
+    "valkey-system": AgentReadable.LOGS,
 }

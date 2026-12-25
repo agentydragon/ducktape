@@ -70,6 +70,7 @@ NAMESPACE_ALLOWLIST = (
     "seaweedfs",
     "study-casino",
     "tana-mcp",
+    "valkey-system",
     # keep-sorted end
 )
 
