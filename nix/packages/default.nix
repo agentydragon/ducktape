@@ -318,7 +318,7 @@ let
       '';
     };
 
-  # Shared library for the Dashboard desktop programs and Claude status line.
+  # Quota library for the Dashboard desktop programs.
   aiquota = python314Packages.buildPythonPackage {
     pname = "aiquota";
     version = "0.1.0";
@@ -452,19 +452,19 @@ rec {
     # SYNC: This list must match `requires` in //devinfra/claude/statusline:claude_statusline_wheel.
     # The wheel declares pip-level deps; this provides Nix-level equivalents.
     # When adding a dependency, update BOTH places.
-    #
-    # `aiquota` provides quota data and presentation helpers, and the shared API
-    # wheel provides the Claude Code model classes imported by both packages.
     propagatedBuildInputs = [
-      aiquota
       ducktape-claude-api
     ]
     ++ (with python314Packages; [
-      httpx
       platformdirs
-      pydantic
       rich
-    ]);
+    ])
+    # Remove after sync-pins replaces the last wheel that reads Dashboard quotas.
+    ++ lib.optionals (lib.hasInfix "sha256-8ce87b0132eb/" (artifacts.claude-statusline.url or "")) [
+      aiquota
+      python314Packages.httpx
+      python314Packages.pydantic
+    ];
   };
 
   # Rust claude-hook binary — static, no runtime deps.

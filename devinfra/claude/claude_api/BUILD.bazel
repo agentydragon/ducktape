@@ -22,9 +22,7 @@ py_library(
     deps = ["@pypi//pydantic"],
 )
 
-# Canonical wheel for the shared Claude Code API models. The AIQuota and
-# statusline wheels depend on this distribution instead of bundling overlapping
-# copies of devinfra.claude.claude_api.
+# The statusline depends on this wheel for Claude Code API models and hook types.
 py_package(
     name = "claude_api_pkg",
     packages = [

@@ -16,15 +16,14 @@ or [Spending](https://dashboard.allegedly.works/spending) for the full finance d
 
 The server and daemon share the [source health contract](health.py). The
 [session interfaces](dbus/) connect the daemon to the CLI and GNOME. Both
-desktop programs read the [snapshot caches](cache/). The Claude Code status
-line packages just the quota cache code and reads the same file. Machine
-credentials use the [HTTP client](client.py) and bypass local user data.
+desktop programs read the [snapshot caches](cache/). Machine credentials
+use the [HTTP client](client.py) and bypass local user data.
 The browser and GNOME share [quota formatting](shared/presentation.ts).
 
 The `dashboard-desktop` wheel packages both Python programs. The extension ships
 as a separate ZIP in the same release. The [AI quota package](aiquota/) owns provider polling,
 history, models and presentation. The `aiquota` wheel supplies the shared models
-and formatting to the desktop programs and the Claude Code status line.
+and formatting to the desktop programs.
 Spending policy and database access live in
 [finance/plaid/spend](../finance/plaid/spend/).
 
@@ -91,8 +90,7 @@ session and sign-out control.
 The desktop uses the public `dashboard-desktop` client with PKCE. Secret Service
 stores only the refresh token. A network failure on one stream leaves the other
 running. The last successful data stays visible with an offline warning. If the
-daemon is down, the CLI can still read each snapshot. The Claude Code status line
-reads the quota snapshot without making provider requests.
+daemon is down, the CLI can still read each snapshot.
 
 See [AI quota presentation](aiquota/README.md#presentation) and
 [spending and offline behavior](cli/spending.md).
@@ -131,8 +129,7 @@ Browser and desktop sign-in each provide access to both sections.
    on Attendant pods.
 2. Wait for the release pin sync on `devel` before rebuilding desktops. Check
    `nix/artifact-pins.json` for both `dashboard-desktop` and `dashboard-extension`
-   together with the `aiquota` library and `claude-statusline`. The two Python
-   applications import `dashboard.aiquota` from the same wheel. Update external
+   together with the `aiquota` library. Update external
    bookmarks and Haku's private quota reference to the new host and `/api/quota/v1/quotas`.
 3. From the updated checkout, run `sudo nixos-rebuild switch --flake .#wyrm2`
    or `sudo nixos-rebuild switch --flake .#rugged` on the corresponding machine.

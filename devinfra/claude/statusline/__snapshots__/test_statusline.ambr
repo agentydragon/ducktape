@@ -6,8 +6,5 @@
   'unknown  $0.00 \x1b[31mdaemon ✗\x1b[0m'
 # ---
 # name: test_render_subscription
-  'Opus 5 (1M context) ~/code/ducktape \x1b[32mctx:7%\x1b[0m \x1b[2m7d:30% rst 4d02h\x1b[0m \x1b[32mdaemon ✓\x1b[0m'
-# ---
-# name: test_render_subscription_high_usage
-  'Opus 5 (1M context) ~/code/ducktape \x1b[32mctx:7%\x1b[0m \x1b[2m5h:85% 7d:80% rst 2d00h dry 1d06h\x1b[0m \x1b[32mdaemon ✓\x1b[0m'
+  'Opus 5 (1M context) ~/code/ducktape \x1b[32mctx:7%\x1b[0m \x1b[32mdaemon ✓\x1b[0m'
 # ---
