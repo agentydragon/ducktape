@@ -8,10 +8,12 @@ import { IconDotsVertical, IconPlus, IconTrash } from "../ui/icons";
 import { GrafanaIcon, HeadlampIcon, LangfuseIcon } from "../ui/brand_icons";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder } from "../ui/placeholder";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type JSX, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { displayableError } from "../transport/client";
+import { itemMutation, useMutationProgress } from "../transport/query";
 import { findThread, getThread, type ThreadView } from "../sessions/client";
 import { createSession, getSession, sessionCreateRejected, sessionNotVisible } from "../sessions/session_client";
 import { type EnvironmentRef } from "./client";
@@ -123,11 +125,24 @@ export function SandboxPage({
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get("tab") === "policy" ? "identity" : searchParams.get("tab");
   const [error, setError] = useState<string | null>(null);
-  const [creatingThread, setCreatingThread] = useState(false);
   const [pendingCreate, setPendingCreate] = useState<PendingCreate | null>(() => {
     const threadId = sessionStorage.getItem(pendingCreateKey(name));
     return threadId ? { threadId } : null;
   });
+  // Creating a thread and checking its attempt run one at a time. Each reports its own outcome on the page; the
+  // mutations only say that one is running.
+  const createChange = itemMutation("new-thread", name, "create", `Create a thread in ${name}`);
+  const checkChange = itemMutation("new-thread", name, "check", `Check the new thread in ${name}`);
+  const creation = useMutation({
+    ...createChange,
+    mutationFn: ({ spec, setupScript, authored }: { spec: SessionSpec; setupScript: string; authored: boolean }) =>
+      createThread(spec, setupScript, authored),
+  });
+  const check = useMutation({ ...checkChange, mutationFn: checkPendingCreate });
+  const createProgress = useMutationProgress(createChange.mutationKey);
+  const checkProgress = useMutationProgress(checkChange.mutationKey);
+  const creatingThread = createProgress.pending || checkProgress.pending;
+  const queryClient = useQueryClient();
   const resolvingCreateAttempt = useRef<string | null>(null);
   useEffect(() => {
     const threadId = sessionStorage.getItem(pendingCreateKey(name));
@@ -240,7 +255,7 @@ export function SandboxPage({
   }, [pendingThreadId, projectedPendingThread]);
 
   async function createThread(spec: SessionSpec, setupScript: string, authored: boolean): Promise<void> {
-    if (!sandbox || creatingThread || pendingCreate) return;
+    if (!sandbox || pendingCreate) return;
     if (!identityUid) {
       setError("This Sandbox has no Identity. Assign one before creating a thread.");
       return;
@@ -262,7 +277,6 @@ export function SandboxPage({
     rememberCreateAttempt({ threadId });
     beginSessionCreate(threadId, name);
     setLaunching(false);
-    setCreatingThread(true);
     setError(null);
     let createAccepted = false;
     try {
@@ -293,14 +307,11 @@ export function SandboxPage({
         finishSessionCreate(threadId, rejectedStatus ? "rejected" : "unknown");
       }
       setError(`${displayableError(reason)} Check this attempt before creating another thread.`);
-    } finally {
-      setCreatingThread(false);
     }
   }
 
   async function checkPendingCreate(): Promise<void> {
-    if (!pendingCreate || creatingThread) return;
-    setCreatingThread(true);
+    if (!pendingCreate) return;
     setError(null);
     try {
       const { threadId } = pendingCreate;
@@ -325,8 +336,6 @@ export function SandboxPage({
       }
     } catch (reason: unknown) {
       setError(displayableError(reason));
-    } finally {
-      setCreatingThread(false);
     }
   }
 
@@ -492,7 +501,7 @@ export function SandboxPage({
         </Alert>
       )}
       {pendingCreate && (
-        <Alert color="yellow" role="status" title="Session creation">
+        <Alert ref={createProgress.shownBy} color="yellow" role="status" title="Session creation">
           <Stack gap="xs">
             <Text size="sm">
               Session {pendingCreate.threadId}: {sessionStateLabel(pendingCreate.state)}
@@ -500,7 +509,13 @@ export function SandboxPage({
               unconfirmed attempt is never retried automatically.
             </Text>
             <Group gap="xs">
-              <Button disabled={creatingThread} variant="light" onClick={() => void checkPendingCreate()}>
+              <Button
+                ref={checkProgress.shownBy}
+                disabled={creatingThread}
+                loading={checkProgress.pending}
+                variant="light"
+                onClick={() => check.mutate()}
+              >
                 Check Session status
               </Button>
               <Button
@@ -648,7 +663,12 @@ export function SandboxPage({
                 unavailableReason={threadUnavailableReason}
                 creating={creatingThread}
                 offerAuthored={frontendConfig?.authoredThreads}
-                onCreate={(spec, setupScript, authored) => void createThread(spec, setupScript, authored)}
+                onCreate={(spec, setupScript, authored) => {
+                  // The cache counts a change the moment it starts, before the form re-renders as held: a second
+                  // click in between must not create a second Session.
+                  if (queryClient.isMutating({ mutationKey: ["new-thread", name] }) > 0) return;
+                  creation.mutate({ spec, setupScript, authored });
+                }}
                 onClose={() => setLaunching(false)}
                 onError={setError}
               />
