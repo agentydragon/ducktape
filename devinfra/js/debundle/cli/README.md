@@ -2062,6 +2062,8 @@ host promise: a placement is still proved against the promises its spec invocati
 This covers the property read. Presence tests and ambient binding lookups
 have their own observations.
 
+For a global that `builtins` lists, `typeof <name>` follows from the promises that it exists and what type it has.
+
 `typeof-undefined:<name>` (`globals.<name>: absent`) supplies the effect-free ambient
 observation that `typeof <name>` returns `"undefined"` throughout initialization,
 because the host has no binding of that name. Code that reads `typeof <name>`

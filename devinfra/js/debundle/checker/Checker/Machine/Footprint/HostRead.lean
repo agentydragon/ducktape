@@ -19,7 +19,7 @@ variable {s : State World.probe}
 /-- The facts to assume about the host. -/
 structure Answers where
   read : HostRef → Option HostValue := fun _ => none
-  absent : String → Bool := fun _ => false
+  typeof : String → Option TypeofTag := fun _ => none
 
 /-- One host read, before its value is resolved to a modeled object. -/
 def hostRef? (answers : Answers) (ref : HostRef) : Search (Run s (fun w => (readHostRef ref : M w Val))) :=
@@ -30,11 +30,11 @@ def hostRef? (answers : Answers) (ref : HostRef) : Search (Run s (fun w => (read
 
 private def globalTypeof? (answers : Answers) (name : String) :
     Search (Run s (fun w => (observeGlobalTypeof name : M w Val))) :=
-  if answers.absent name then
-    return ⟨[.answer (.absent name)], [], .ok (.str TypeofTag.undefined.text), fun _ t _ _ => ⟨trivial, fun host =>
-      have facts := host (.absent name) (by simp)
-      observeGlobalTypeof_absent t facts.1 facts.2⟩⟩
-  else failure
+  match answers.typeof name with
+  | none => failure
+  | some tag =>
+    return ⟨[.answer (.typeof name tag)], [], .ok (.str tag.text), fun _ t _ _ => ⟨trivial, fun host =>
+      observeGlobalTypeof_eq t (host (.typeof name tag) (by simp))⟩⟩
 
 private theorem observed_plain {w : World} {v : Val} (plain : modeledRealmAddr? v = none) (ref : HostRef) {t u : State w}
     (read : readHostRef ref t = .ok v u) : readObservedRef ref t = .ok v u := by

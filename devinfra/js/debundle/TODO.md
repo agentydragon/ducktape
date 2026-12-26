@@ -57,13 +57,10 @@ shows where each check lives.
    State which [loader assumptions](docs/import_guarantees.md#deployment-realization)
    remain outside the proof.
 
-### Finish the `host` section
+### Name the missing `host` line when the reference run stops
 
-A spec's [`host` section](cli/README.md#host-section) states what the program may assume. Left to do:
-
-1. With `builtins: [ecmascript, window]`, let `typeof window` and `typeof document` move. The facts give the answer, but
-   the comparison of two statement orders uses only the `absent` ones for `typeof`.
-2. A reference run that stops at a host read should print the missing line, as refusals do.
+A reference run that stops at a host read should print the missing line of the
+[`host` section](cli/README.md#host-section), as refusals do. Only certified startup and placement previews have this run.
 
 ### Maybe: let one row stand for the bundle-file imports
 
