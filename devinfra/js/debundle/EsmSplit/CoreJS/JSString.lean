@@ -163,7 +163,7 @@ end JSString
 
 -- TODO: Use a single code-unit representation (`units : List UInt16`). It is split today because
 -- the literal coercion `ofString "…"` decodes the literal's UTF-8 bytes during elaboration
--- (`corejs_fuel` ran past 1,000 s, `NativeRecord` hit heartbeat timeouts), and an irreducible
+-- (some proofs ran past 1,000 s, `NativeRecord` hit heartbeat timeouts), and an irreducible
 -- `ofString` breaks the `rfl` proofs through property keys. Unifying needs cheap reduction of
 -- literal code units, e.g. a kernel-friendly literal encoding or an elaborator that emits units.
 /-- A JavaScript string value. See the module documentation for the representation. -/

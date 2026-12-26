@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.IteratorFrame
-public import EsmSplit.CoreJS.IteratorConsumer
+public import EsmSplit.CoreJS.Runtime.FunctionOps
 import EsmSplit.CoreJS.BindingFrame
 
 @[expose] public section

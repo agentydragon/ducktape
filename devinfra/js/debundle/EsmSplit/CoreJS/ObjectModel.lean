@@ -234,7 +234,7 @@ inductive Frame where
   | bindPropKey (env : Env) (kind : DeclKind) (field : BindingPattern) (rest : List (Expr × BindingPattern))
       (value : Val)
   | bindPropsRest (env : Env) (kind : DeclKind) (rest : List (Expr × BindingPattern)) (value : Val)
-  /-- Catches a throw of an element's binding to close the iterator (`bindArrayElements`). -/
+  /-- Catches a throw of an element's binding to close the iterator. -/
   | bindElemGuard (env : Env) (kind : DeclKind) (elements : List (Option BindingPattern))
       (cursor : Option IteratorCursor) (rest : Option BindingPattern)
   | bindDefault (env : Env) (kind : DeclKind) (pattern : BindingPattern)
@@ -253,7 +253,7 @@ inductive Frame where
   | breakScope
   | forOfSource (env : Env) (kind : DeclKind) (pattern : BindingPattern) (body : Stmt)
   | forOfBound (env : Env) (body : Stmt)
-  /-- Catches a turn's completion and throw to close the iterator (`loopIterator`). -/
+  /-- Catches a turn's completion and throw to close the iterator. -/
   | forOfTurn (env : Env) (kind : DeclKind) (pattern : BindingPattern) (body : Stmt) (cursor : IteratorCursor)
   | labelScope (label : Name)
   | labelContinue (label : Name)
@@ -294,16 +294,16 @@ inductive Control where
   | bind (env : Env) (kind : DeclKind) (pattern : BindingPattern) (value : Val)
   /-- The rest of an object pattern's properties, read from `value`. -/
   | bindProps (env : Env) (kind : DeclKind) (props : List (Expr × BindingPattern)) (value : Val)
-  /-- The rest of an array pattern's elements (`bindArrayElements`), then its rest element. -/
+  /-- The rest of an array pattern's elements, then its rest element. -/
   | bindElems (env : Env) (kind : DeclKind) (elements : List (Option BindingPattern))
       (cursor : Option IteratorCursor) (rest : Option BindingPattern)
-  /-- An array pattern's rest element, after its elements (`bindArrayPattern`). -/
+  /-- An array pattern's rest element, after its elements. -/
   | bindRest (env : Env) (kind : DeclKind) (cursor : Option IteratorCursor) (rest : Option BindingPattern)
   | stmt (env : Env) (s : Stmt)
   | stmts (env : Env) (ss : List Stmt)
   /-- A loop turn, as `loop`. -/
   | loop (env : Env) (fresh : List Name) (test update : Expr) (body : Stmt) (postTest : Bool)
-  /-- The next turn of a `for … of` loop over `cursor`, as `loopIterator`. -/
+  /-- The next turn of a `for … of` loop over `cursor`. -/
   | forOfNext (env : Env) (kind : DeclKind) (pattern : BindingPattern) (body : Stmt) (cursor : IteratorCursor)
   /-- One turn of a `for … of` loop on `value`: its scope, binding and body. -/
   | forOfTurn (env : Env) (kind : DeclKind) (pattern : BindingPattern) (body : Stmt) (value : Val)
