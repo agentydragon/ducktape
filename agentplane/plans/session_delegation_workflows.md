@@ -1,33 +1,45 @@
 # Caller-privilege Session delegation
 
-Status: **existing-environment delegation implemented; natural-agent usability is an operator
-follow-up; fresh provisioning deferred.** The workflow capstone is tracked under
-[`THREAD_CREATE_AUTHORIZATION`](task_dag.md#thread_create_authorization--caller-privilege-delegation-capstone).
-[Session access](../policy/sessionaccess/README.md) implies read and control for the execution
-Identity. Other Identities need explicit grants; control includes read. Creation always needs
-an explicit grant, even for self, plus `bind_session` for placement. A receipt grants no control.
-See the [`environments`, `sessions` and `history` Actions](../action_service/session_delegation/README.md),
-the [Session CLI](../docs/agent_cli.md)
-and the maintained [Session delegation guide](../action_service/docs/agents/session_delegation.md),
-over [Dispatcher authorization](../controlplane/session_dispatcher/dispatcher/SPEC.md), [retained History
-access](../history_service/README.md) and the [delegated authorization contract](../docs/delegated_authorization.md),
-with scripted [acceptance](../action_service/session_delegation/README.md#acceptance).
+Evaluate [existing-Environment delegation](task_dag.md#thread_create_authorization--caller-privilege-delegation-capstone)
+in ordinary use. Fresh provisioning is [deferred](#deferred-provisioning-when-no-eligible-environment-exists).
+
+Use the [agent guide](../action_service/docs/agents/session_delegation.md),
+[Session CLI](../docs/agent_cli.md) and [Actions](../action_service/session_delegation/README.md).
+Verify [creation and placement](../controlplane/session_dispatcher/dispatcher/SPEC.md) separately from
+[Session control](../policy/sessionaccess/README.md), [retained History](../history_service/README.md)
+and [delegated authority](../docs/delegated_authorization.md). A receipt grants no control.
+
+## Workflow acceptance
+
+For spawning, provisioning, attachment, communication and History reads, show how an agent
+completes an ordinary assignment without a tool script (operator, 2026-10-30 PDT). Use Claude
+and Codex workflows as references. Native-child projection and full parity can wait.
+
+- Cover an agent reusing its Environment and an external MCP-only caller. Startup cost motivates
+  reuse. Cooperating agents can use separate directories with shared access. Different directories
+  provide no isolation between principals. Less-privileged workers can wait.
+- Name required configuration, permissions and approvals. Show discovery of operations, schemas,
+  valid handles and harness, model and working directory choices under the authenticated caller.
+  Identify the owning backend and real operation for each step, including any missing ones.
+- Separate creation from first input. Include follow-up, waiting, results and History, failures,
+  retries and cancellation as applicable. Give each structured status a source and meaning.
+  Distinguish service admission, harness observations and any supported agent-declared state.
+- Exercise supported examples across real services. Keep evidence in component docs or acceptance
+  suites and update agent-facing discovery and guidance. For gaps, identify the owning backend,
+  required features or refactors and prerequisites. Revisit scope and order with the stakeholder.
+  New-Environment and Environment-free examples stay proposals until implemented and exercised.
 
 ## Remaining usability capstone
 
-**Evaluate natural delegation through normal use.** Give a real agent an ordinary assignment and
-verify it discovers the target and schemas, prepares its directory, opens a child, submits separate
-input and reads a correlated result. Include follow-up and control/recovery when needed. Cover an
-existing-environment parent and an external MCP caller without private fixture handles or a prescribed
-tool script. The operator will test with a prompt later; this is not a merge or rollout gate
-(operator, 2026-11-02 UTC). Replan concrete backend gaps if discovered.
+The operator plans to try a prompt later (2026-11-02 UTC). This feedback does not gate merge
+or rollout. Verify both entry points above without private fixture handles. Include directory
+preparation, a correlated child result, follow-up, control and lost-reply recovery.
 
-Reuse the scripted suites and owning service tests for published-schema behavior, separate opening
-and first input, command correlation and app-independent operation. Preserve authorization and
-recovery requirements: foreign-SA denial, forged parent/principal, Session/command mismatch,
-account/target replacement, read revocation, History lag/gaps, concurrent inputs and supported
-retry/reconnect. Address concrete gaps in that coverage; the new usability exercise need not
-repeat the entire matrix or the operator-waived sampler disruption drill.
+Reuse [scripted acceptance](../action_service/session_delegation/README.md#acceptance) and service tests
+for published schemas, command correlation and operation without the app. Close gaps in foreign-account
+denial, forged parent or principal, mismatched Session and command, account or target replacement,
+revocation, History lag and gaps, concurrent input, retry and reconnect. The usability exercise need
+not repeat these tests or the waived sampler disruption drill.
 
 An empty target list must clearly require an operator-prepared environment today. Exercise the
 request/approval/creation workflow when future provisioning ships; do not invent a successful

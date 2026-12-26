@@ -1,152 +1,95 @@
 # Agentplane task DAG
 
-This is the dispatch map for **unfinished** work. Detailed contracts belong in component plans;
-completed work belongs in component docs, not done nodes here. Maintenance rules are in
-[task DAG maintenance](../docs/task_dag_maintenance.md). Deliberately deferred candidates and conditional
-hardening live in the [freezer](task_freezer.md), except the explicit nonblocking
-intra-Sandbox hardening reminder retained here at Rai's request.
+Dispatch unfinished work here. See [maintenance rules](../docs/task_dag_maintenance.md) and
+the [freezer](task_freezer.md) for conditional work. The operator asked to keep the nonblocking
+intra-Sandbox hardening reminder here.
+
+- **Sessions** · [Admission and notifications](#2-service-owned-command-admission-and-later-notification-presentation) ·
+  [Delegation](#3-multiagent-decisions-before-implementations) · [Delivery and identity](#13-delivery-boundaries-apis-and-harness-identity) ·
+  [History](#11-history-reads-and-follows)
+- **Execution** · [VMs](#4-vm-environment-phases) ·
+  [Sandbox lifecycle](#7-our-own-sandbox-resource-sessions-that-outlive-their-pod) ·
+  [Runner ingress](#10-runner-ingress-and-control-split)
+- **Access** · [Caller and deployed checks](#6-existing-access-and-lifecycle-follow-ups) ·
+  [Identity and accounts](#14-identity-and-kubernetes-accounts-cutover)
+- **Other work** · [UI and services](#5-independent-ui-and-narrowly-scoped-service-work) ·
+  [Ownership](#8-ownership-and-naming-cleanup) · [Cleanups](#15-cleanups) ·
+  [Storage cutovers, Go and tests](#17-two-binaries-and-the-go-layout)
 
 ## Current state and scheduling
 
 ### Operator interests, 2026-11-22
 
-The operator listed these directions without ranking them.
+Unranked. Aim for reliable long-running agents with independently addressable child Sessions.
 
 - [Recover wedged Sessions and Sandboxes](#sandbox_quiescence_design--redesign-sandbox-stopping-and-session-settlement).
-  The [staging cleanup](../debug/2026_12_12_staging_wedges.md#one-off-cleanup) archived two failed Sessions left
-  open after Sandbox deletion. Review allowed states and recovery alongside the Environment split.
-  [Archive semantics](#session_archive_contract--what-archiving-a-session-means) are a later
-  design decision.
-
+  Review allowed states and recovery during the Environment split. See
+  [staging failures](../debug/2026_12_12_staging_wedges.md#one-off-cleanup).
+  [Archive semantics](#session_archive_contract--what-archiving-a-session-means) can wait.
 - [Firecracker on the cluster](#firecracker_integration_design--choose-firecracker-integration-and-privilege-boundary).
-  Evaluate an existing Firecracker integration before choosing how to provision privileged
-  infrastructure. Keeping the Agentplane launcher in a dedicated namespace remains an option.
-- [Central Sessions with zero to many Environments](#sandbox-free-central-sessions). Refresh the
-  creation, attachment and lifetime proposal against current Identity, setup and delivery behavior.
-  The first implementation slice is a central Session that can continue with zero attachments.
+  Evaluate existing integrations before choosing privileged infrastructure or a dedicated launcher namespace.
+- [Central Sessions with zero to many Environments](#sandbox-free-central-sessions).
+  Review creation, attachments and lifetimes against current Identity, setup and delivery.
 - [Kubernetes decoupling](#kubernetes_decoupling_design--how-far-to-decouple-from-kubernetes).
-  PolicyService stores Identities, policy sets, bindings and
-  [workload registrations](service_and_storage_boundaries.md#where-does-workload-registration-end-and-provisioning-begin)
-  in PostgreSQL. Sandbox records now share the Sessions database in the
-  [published Environment schema](../controlplane/session_dispatcher/README.md#schema-changes).
-- [Organization work on GitHub Pages](#17-two-binaries-and-the-go-layout). The Go plan has no
-  selected file moves left. Test selection has a concrete experiment.
+  Start from [PolicyService registration](service_and_storage_boundaries.md#where-does-workload-registration-end-and-provisioning-begin)
+  and the [Environment schema](../controlplane/session_dispatcher/README.md#schema-changes).
+- [Organization work on GitHub Pages](#17-two-binaries-and-the-go-layout).
+  Try the test-selection experiment. No Go file moves are selected.
 - [Authored Thread and diagnostic History](#agent_authored_conversations_design--conversations-agents-act-on-through-tools).
   Evaluate [the hosted trial](thread_spike.md) per harness. Keep explicit posts separate from
-  diagnostic History and support background Sessions without Threads.
+  diagnostics and support background Sessions without Threads.
 
-Concrete failures in ordinary Session use still warrant repair;
-the operator waived broad disruption exercises and assigned low priority to VM startup latency.
-Scheduled wake, the daily CI agent and local Bazel in a VM have no current dispatch priority.
-The longer-term goal remains reliable long-running agents, including independently addressable
-child Sessions. See the [release decisions](#release-decisions) before dispatch.
+Repair ordinary Session failures. Harness recovery can proceed independently of
+[Session routing](service_and_storage_boundaries.md#which-deployment-routes-a-session).
+The operator waived broad disruption exercises and assigned low priority to VM startup latency.
+Scheduled wake, the daily CI agent and local Bazel in a VM have no dispatch priority.
 
-Harness recovery can proceed independently of [Session routing](service_and_storage_boundaries.md#which-deployment-routes-a-session).
+### Dispatch and acceptance
 
-**Quality bar for every selected outcome:** sound domain models, clear ownership/lifetimes and
-maintainability are acceptance criteria. Review the affected domain contract before implementing
-each slice. Keep Session identity, native state, running processes, environment instances and
-authority distinct; a smaller feature scope must not create duplicate ownership or hidden coupling.
-Apply the relevant runtime-model directions now where a selected feature needs them, without
-requiring the entire north-star redesign first. Record concrete tradeoffs rather than treating
-technical debt as an automatic later cleanup.
+**In flight** needs a dated report and owner. **In review** means an open PR. **Paused** has no worker.
+A **decision** needs review. **Blocked** names prerequisites. A **candidate** can start if selected.
+**Unscheduled**, **deferred** and **parked** have no owner or priority. The latter two name a trigger.
+A **capstone** verifies the combined contract. Solid arrows mark prerequisites. Dashed arrows label
+holds or conditional choices. Check [release decisions](#release-decisions) first.
 
-Apply the [Agentplane principles](../docs/principles.md) throughout: resilient distributed ownership,
-service-owned recovery and independently usable capabilities. A required service or constraint
-needs an intrinsic execution/security reason or an explicit practical tradeoff; incidental current
-colocation and implementation limitations do not make it part of the domain contract.
+Apply the [Agentplane principles](../docs/principles.md) to each slice. Review ownership, lifetimes
+and maintainability before implementation. Separate Session identity, native state, processes,
+Environment instances and authority. Require multi-replica operation unless a temporary restriction
+passes review. Justify required services and constraints by execution, security or an explicit
+tradeoff. Apply the relevant runtime model without waiting for the whole redesign.
 
-**Agent usability is part of completion:** an agent must discover and naturally use the workflow
-from an ordinary task description, understand results/failures and recover without an operator's
-step-by-step tool script. Reuse canonical APIs/CLI/tool surfaces and concise actionable results.
-Use Claude/Codex spawning, messaging, waiting, result and cancellation workflows as reference
-designs; do not make native-child projection or exhaustive harness parity prerequisites.
-
-**Realistic working examples are required; operator, 2026-10-30 PDT.** Subagent/delegation,
-Session spawning, environment provisioning/attachment, communication and history-reading work must
-include concrete end-to-end agent workflows mapped to Agentplane's actual service contracts.
-Show how an agent discovers operations and schemas, obtains valid environment/Session handles,
-learns usable harness/model/cwd choices, and uses its authenticated authority. Include the separate
-creation and initial-input steps, follow-up, result/history reads, waiting and relevant
-failure/retry/cancellation behavior. Return structured status with its source and meaning; distinguish
-service admission, harness observations and any explicitly supported agent-declared task status.
-
-Cover an agent reusing an existing environment and an external MCP-only caller. Describe new-environment
-and environment-free cases according to their actual supported capabilities. State required
-configuration, permissions and approvals. During design, map each step to an implemented operation
-or name the concrete addition and its owning backend. Before implementation completion, exercise
-the supported examples through the real service boundaries and retain proportional evidence in
-the owning component's documentation or acceptance suite. Update canonical agent-facing discovery
-and guidance so an agent can follow the workflow from an ordinary assignment.
-
-Workflow validation may expose missing backend capabilities or service boundaries that need
-refactoring. Adding those features or refactors is an acceptable outcome: record the concrete gap,
-owning backend and real prerequisites, then revisit scope, ordering and priorities with the
-stakeholder. An example with unresolved steps remains a proposal until that work is implemented
-and exercised.
-
-The operator is reusing environments partly because fresh startup is slow. Separate directories
-are acceptable for cooperating agents with shared access; that does not imply isolation between
-different principals. Starting less-privileged workers can wait: the selected first spawning
-scope uses the caller's ServiceAccount and may reuse its environment.
-
-Audit metadata consumers (`sandbox`, `harness`, `model`, `cwd`, summary/activity fields) before
-deleting useful UI projections.
-
-States: **in flight** means reported work is underway; **in review** means an unmerged PR;
-**paused** means no worker is assigned; **decision** needs a reviewed outcome;
-**blocked** names prerequisites; **candidate** is dispatchable when selected, not a priority claim.
-**Unscheduled**, **deferred** and **parked** nodes have no owner and no priority; a deferred or parked one waits on a trigger its text names.
-A **capstone** closes an integrated contract, not another implementation. Solid arrows below are
-prerequisites; dashed arrows explicitly label scheduling holds or conditional choices. All service
-contracts remain multi-replica unless a reviewed temporary restriction says otherwise.
+Require [real agent workflows](session_delegation_workflows.md#workflow-acceptance) for delegation,
+provisioning, attachment, messaging and History reads. Audit consumers before dropping UI metadata
+(`sandbox`, `harness`, `model`, `cwd`, summary and activity).
 
 ### Unexplained cleanup timeouts
 
-The original native-cleanup timeout remains unexplained; the closed
-[#13442](https://github.com/agentydragon/ducktape/pull/13442) path-reconstruction workaround is not
-selected. A later, separate [Runtime.Close caller-deadline failure](../env/runtime/debug/2026-11-01_runtime_close_wait_timeout.md)
-also lacks causal evidence. On recurrence, capture shutdown-stage/join evidence before attributing
-either failure or claiming it fixed. Passing later tests and the merged Runtime COSI improvements
-do not establish either cause.
+Investigate on recurrence. Later passes and Runtime COSI changes establish no cause.
 
-A third is also unexplained: a Dispatcher system-test cleanup timed out waiting for the Sandbox to
-stop ([note](../debug/dispatcher_cleanup_timeout.md)). On recurrence, read its captured diagnostics
-before changing lifecycle behavior.
+- For native cleanup and the separate [Runtime.Close deadline](../env/runtime/debug/2026-11-01_runtime_close_wait_timeout.md),
+  capture shutdown stages and joins. The [path reconstruction workaround](https://github.com/agentydragon/ducktape/pull/13442)
+  remains unselected.
+- For Dispatcher waiting on Sandbox stop, inspect the [captured diagnostics](../debug/dispatcher_cleanup_timeout.md)
+  before changing lifecycle behavior.
 
 ### Release decisions
 
-Introducing `CommandSettled` ([native harness interfaces](native_harness_interfaces.md) option b), fully retiring `orchestration_v1` and granting automatic launcher access beyond explicit grants remain held. The stable provider
-prefix design [awaits operator review](#awaiting-operator-review).
+Hold `CommandSettled` ([native harness interfaces](native_harness_interfaces.md) option b),
+full `orchestration_v1` retirement and automatic launcher access beyond explicit grants.
+The stable provider prefix design [awaits operator review](#awaiting-operator-review).
 
 ### Sandbox-free central Sessions
 
-The operator asked to track central sampler Sessions that can run without a Sandbox (2026-11-14
-07:43 UTC). Today `central_sampler_v1` requires one exact executor in Dispatcher admission, sampler
-binding and History ingress. The review sequence is below. Multiple attachments are follow-on work
-after zero-Environment admission and shared-Environment Identity enforcement.
+**Optional refactor** (operator, 2026-11-14 and 2026-11-17). First let a central Session continue
+with zero attachments. Multiple runtime attachments also require shared-Environment Identity enforcement.
+Review [creation, attachment and lifetimes](https://github.com/agentydragon/ducktape/pull/15436)
+against the [Session model](session_environment_model.md#central-session-environment-independence).
+Retain rows and inboxes. Revisit per-Session setup before supporting zero or multiple attachments.
+The principal is an Identity. Resolve naming, incarnation and sharing rules.
 
-**Operator direction, not a release (2026-11-17 13:21 UTC, among "things that are on top of my head
-right now as stuff i'd like to pursue sometime"):** "architecturally-wise, one nice thing would be
-to land the "central sampler's sessions can live without a sandbox attached and sandboxes can
-attach/detach to them at runtime, possibly multiple of them", but that's more a "it would be nice
-if" / refactor to make agentplane impose less structure that isn't strictly speaking necessary".
-The table records the remaining decisions and their implementation dependencies.
-
-| Step                        | Node                                                                                                                          | State                                                                                                       |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Decide creation             | `CENTRAL_SESSION_CREATION_CONTRACT`                                                                                           | Drafted with the next two in [#15436](https://github.com/agentydragon/ducktape/pull/15436), awaiting review |
-| Decide attachments          | `SESSION_ATTACHMENT_CONTRACT`                                                                                                 | Same PR                                                                                                     |
-| Decide lifetimes            | `SESSION_AND_INBOX_LIFETIME`                                                                                                  | Same PR; row and inbox retention already implemented                                                        |
-| Decide setup                | `SESSION_ENVIRONMENT_SETUP_DESIGN`                                                                                            | Setup stays per Session for now (operator, 2026-11-17); revisit before zero or several attachments          |
-| Decide identity details     | `SESSION_IDENTITY_CONTRACT`                                                                                                   | Principal decided (an `Identity`); name, incarnation and shared-Environment rules open                      |
-| Zero-Environment path       | `CENTRAL_SESSION_WITHOUT_ENVIRONMENT`                                                                                         | Blocked on the decisions above                                                                              |
-| Follow-ons                  | `CENTRAL_SESSION_NOTIFICATIONS`, `SESSION_HISTORY_PRESENTATION`, `SESSION_ENV_ATTACHMENTS`, `SESSION_LIFETIME_IMPLEMENTATION` | Blocked on the zero-Environment path                                                                        |
-| Code-mode host (not a gate) | `CODE_MODE_HOST_DESIGN`                                                                                                       | Open question: keep Codex's pinned JavaScript host or own a V8 host                                         |
-
-[Central code-mode Actions](../sampler/SPEC.md#action-tools) already run as the recorded Session
-Identity without using the executor. History's general contract allows Sessions with no Sandbox UID,
-including retained rows. Sampler ingress still checks the exact V1 executor in the announcement.
+`central_sampler_v1` still needs the exact executor at Dispatcher admission, sampler binding and
+History ingress. [Code-mode Actions](../sampler/SPEC.md#action-tools) already use the Session
+Identity independently. History can retain rows without a Sandbox UID.
 
 ```mermaid
 flowchart LR
