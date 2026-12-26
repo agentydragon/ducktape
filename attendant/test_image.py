@@ -441,12 +441,13 @@ ln -sfn /tmp/gone/SingletonSocket SingletonSocket
             ]
         )
         assert code == 0, output
-        # A provider-only rollout uses the same extension and existing consent.
+        # A new managed origin requires an upgraded extension package.
+        # Only that package can install the updated script on api.site.test.
         config = tmp_path / "attendant.yaml"
         config.write_text(
-            config.read_text().replace(
-                "alternate: {}", "alternate: {desktop_timeout: {idle_seconds: 3, confirmation_seconds: 5}}"
-            )
+            config.read_text()
+            .replace("alternate: {}", "alternate: {desktop_timeout: {idle_seconds: 3, confirmation_seconds: 5}}")
+            .replace("unbound: {url: http://site.test:", "unbound: {url: http://api.site.test:")
         )
         unbound = tmp_path / "unbound.js"
         unbound.write_text(unbound.read_text().replace("level: 7", "level: 8"))

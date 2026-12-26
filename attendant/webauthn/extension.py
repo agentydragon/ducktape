@@ -107,7 +107,15 @@ async def install(config: Config, state_dir: Path, *, sandbox: bool) -> None:
 <gupdate xmlns="http://www.google.com/update2/response" protocol="2.0">
 <app appid="{extension}"><updatecheck codebase="{package.as_uri()}" version="{version}"/></app>
 </gupdate>""")
-    (_RUNTIME / "policy.json").write_text(json.dumps({"ExtensionInstallForcelist": [f"{extension};{update.as_uri()}"]}))
+    # The install URL alone only bootstraps fresh profiles. Require this
+    # package before an existing profile can run the controller.
+    policy = {
+        "installation_mode": "force_installed",
+        "update_url": update.as_uri(),
+        "override_update_url": True,
+        "minimum_version_required": version,
+    }
+    (_RUNTIME / "policy.json").write_text(json.dumps({"ExtensionSettings": {extension: policy}}))
     (_RUNTIME / "host.json").write_text(
         json.dumps(
             {
