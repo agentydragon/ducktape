@@ -334,7 +334,7 @@ explicitly. Do not label a backend fully remote merely because it forwards shell
 an incomplete adapter to impersonate a capability-complete external harness. Preserve colocated
 CLI operation when that is the supported way to retain its useful behavior.
 
-Likewise, [Codex environment APIs](sampling_outside_sandboxes.md#codex-supports-the-split-upstream)
+Likewise, [Codex environment APIs](../debug/codex_execution_placement.md#codex-supports-the-split-upstream)
 show per-thread environments and turn overrides, without establishing arbitrary detach, rebind
 or environment-free operation.
 

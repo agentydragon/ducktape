@@ -12,11 +12,11 @@ Static inspection and existing scripted-test source; no new inference, account f
 bridge registration performed. Existing tests below are evidence of their asserted scenarios, not a
 new test run. Versions differ:
 
-| Artifact            | Provenance                                                                               | What was inspected                                                                                                              |
-| ------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Claude Code 2.1.252 | [`MODULE.bazel`](../../MODULE.bazel), `claude_code_cli_linux_x64`                        | npm tarball downloaded; SHA-256 matches `ecce38cb26f10215a98608c23ddaf4db6fe07bce651c0367617f8829569824fb`; embedded JavaScript |
-| Claude Code 2.1.296 | This investigation's `/bin/claude --version`                                             | Nix `.claude-wrapped` binary; SHA-256 `8ae9374664a714e8c56d18c6ed22aa024325e7d4b753ff0a69727a2571425537`; embedded JavaScript   |
-| CLIProxyAPI         | [`third_party/cli_proxy_api/MODULE.bazel`](../../third_party/cli_proxy_api/MODULE.bazel) | Fork source commit `0f5c54cd6a1393447484eee02149bf7fab2e4784`                                                                   |
+| Artifact            | Provenance                                                                                                                                   | What was inspected                                                                                                              |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code 2.1.252 | [Scripted-test pin](../../devinfra/bazel/artifacts.MODULE.bazel), `claude_code_cli_linux_x64`                                                | npm tarball downloaded; SHA-256 matches `ecce38cb26f10215a98608c23ddaf4db6fe07bce651c0367617f8829569824fb`; embedded JavaScript |
+| Claude Code 2.1.296 | This investigation's `/bin/claude --version`                                                                                                 | Nix `.claude-wrapped` binary; SHA-256 `8ae9374664a714e8c56d18c6ed22aa024325e7d4b753ff0a69727a2571425537`; embedded JavaScript   |
+| CLIProxyAPI         | [October pin](https://github.com/agentydragon/ducktape/blob/7a7e793b9699faac739b856948e0d5ea911ee91f/third_party/cli_proxy_api/MODULE.bazel) | Fork source commit `0f5c54cd6a1393447484eee02149bf7fab2e4784`                                                                   |
 
 The [runner image](../env/images/image.nix) uses nixpkgs harnesses, independently of the scripted-test
 pins. Neither the 2.1.252 baseline nor this session's installed 2.1.296 establishes which binary ran
@@ -101,7 +101,14 @@ group. This is a real execution-serving path, unlike Remote Control's conversati
 
 ### Does this retain `CLAUDE.md` behavior?
 
-Partly shared machinery is visible; complete instruction parity is unverified.
+**Local 2.1.252.** [Startup memory](https://code.claude.com/docs/en/memory)
+from the cwd upward. `Read` (text, image or notebook), user `@` mention
+or IDE open triggers nested `CLAUDE.md` and scoped rules between the cwd
+and file. CLI-local reads, once per file per conversation, rendered as
+`Contents of <path>:` before the next request. Bash, Edit and Write
+did not trigger them. Compare [Codex turn scope](codex_execution_placement.md#which-instructions-reach-a-turn).
+
+**Remote 2.1.296.** Instruction parity unverified.
 `chunk-n9tjv0a2.js` exports `createServingKit` and `remoteToolServingGroupProvider`. Its `ro()` builds a
 native tool context using per-caller `readFileState` and `toolState`, a project cwd and permission
 context. Its default executor `so()` invokes `Kn()`, which runs the native `Xj` tool pipeline. This
@@ -141,7 +148,7 @@ persistence, and execute tools in a Pod or VM. The provider sees model API reque
 Claude's stdio `stream-json` controller protocol is only necessary if an Agentplane caller needs
 that compatibility. An SDK-looking wire identity alone does not recreate native tool behavior.
 
-At the repository's pinned CLIProxyAPI revision:
+### October wire policy
 
 - [`DetectClaudeCodeRequest`][detection] recognizes CLI and `sdk-cli` identities using several
   signals, including headers and request metadata; generic SDK entrypoints are treated differently.
@@ -155,11 +162,11 @@ At the repository's pinned CLIProxyAPI revision:
   and beta headers. The [client-detection tests][detection-tests] and
   [cloaking/cache tests][cloak-tests] expose concrete compatibility cases; they were read, not run here.
 
-This is source evidence for the user's proposed facade, not a live subscription-access or provider
-acceptance result. A spike should compare ordinary Messages plus proxy cloaking with any explicitly
-needed CLI/SDK identity. Capture returned tool names, continuation/thinking content, streaming and
-cache behavior. The custom harness still owns instruction loading, editing, processes, compaction,
-interrupts and recovery. Central upstream Codex was [rejected](../docs/design.md#central-upstream-codex-app-server-rejected).
+[Open comparison](../plans/sampling_outside_sandboxes.md#claude) · no
+live subscription or provider acceptance test. Capture returned tool
+names, continuation/thinking content, streaming and cache behavior.
+The custom harness owns instructions, edits, processes, compaction,
+interrupts and recovery.
 
 [detection]: https://github.com/agentydragon/CLIProxyAPI/blob/0f5c54cd6a1393447484eee02149bf7fab2e4784/internal/runtime/executor/helps/claude_client_detection.go#L131
 [detection-tests]: https://github.com/agentydragon/CLIProxyAPI/blob/0f5c54cd6a1393447484eee02149bf7fab2e4784/internal/runtime/executor/helps/claude_client_detection_test.go

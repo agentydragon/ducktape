@@ -435,12 +435,10 @@ abandonment or authorize automatic replay.
 
 ### `RUNNER_STATE_BOUNDARY_RETHINK` — should the runner own durable state?
 
-The central-sampling portion shipped as the opt-in [central sampler](../sampler/README.md)
-([placement decision](sampling_outside_sandboxes.md#accepted-central-sampler-v1)); do not create a
-competing authority decision here. A standalone redesign of legacy Sandbox-hosted runners remains deferred until explicitly
-selected. Central-admission implementation still waits for the reviewed authority design. Transport direction
-is settled separately by the [runner control](../docs/runner_control.md), which currently retains
-runner durability.
+Revisit [native runner durability](../docs/runner_control.md) only on
+explicit selection. Review authority before implementing central
+admission. Preserve the
+[independent central sampler](../sampler/README.md) placement decision.
 
 ### `RUNNER_JOURNAL_SETTLEMENT` — settle deltas in the runner journal too
 

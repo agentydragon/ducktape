@@ -31,4 +31,4 @@ Never measured: separate Pod/VM failure domains, a real executor fence, authenti
 executor LLM egress denial, spend attribution, nested-call latency. The spike fixture (subprocess
 exec-server plus recording WebSocket relay, passing on RBE) was deleted in #13426; recover it from
 `582a2e3eb3`. Evidence for the split API is in
-[sampling outside Sandboxes](../plans/sampling_outside_sandboxes.md#codex-supports-the-split-upstream).
+[Codex execution placement](../debug/codex_execution_placement.md#codex-supports-the-split-upstream).
