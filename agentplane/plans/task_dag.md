@@ -3314,18 +3314,14 @@ Sources. Keep existing payloads readable in their current formats. Whether to ke
 a typed envelope with a free-text option is a separate mail design decision. Internal subscription
 state and routing metadata remain in scope.
 
-Status from the staging inventory and GitHub, 2026-12-22 11:21 UTC:
-
-- **ACTION_RESULT_AUDIT** (Threads verifier merged in [#27304](https://github.com/agentydragon/ducktape/pull/27304);
-  Sessions, History and Environments remain). Map each historical method to its response type and field selection. Compare the original
-  JSON with binary replay for Threads, Sessions, History and Environments. Include methods
-  with no new calls. Report ambiguous cases before changing them.
-- **ACTION_RESULT_BACKFILL** (per method after verification; the Threads backfill merged in
-  [#27331](https://github.com/agentydragon/ducktape/pull/27331)). Convert verified replies in
-  bounded batches and check replay. Retire typed JSON reads once all historical methods
-  are accounted for. Preserve opaque tool JSON.
-- **SAMPLER_RECEIPT_ENCODING** (design needed). Define binary Action receipts in BoundaryRecord
-  evidence. Prove reconstruction across the switch preserves correlation and fragment ordering.
+- **ACTION_RESULT_AUDIT.** Use the [Threads verifier](migration_census.md#actions-actions).
+  Map historical Sessions, History and Environment methods to response types and field selections,
+  including methods with no recent calls. Compare JSON with binary replay. Report ambiguity before conversion.
+- **ACTION_RESULT_BACKFILL.** After verifying each method, convert bounded batches and check replay.
+  Confirm Threads coverage too. Retire typed JSON reads only once all historical methods are
+  accounted for. Preserve opaque tool JSON.
+- **SAMPLER_RECEIPT_ENCODING.** Design binary Action receipts in BoundaryRecord evidence.
+  Verify correlation and fragment order across the switch.
 
 ### Typed Environment storage
 
@@ -3333,44 +3329,32 @@ Keep the existing Environment UIDs and the [control plane continuity checks](../
 The [record granularity decision](#environment_record_granularity--reconsider-the-environment-records-granularity)
 addresses which resources have independent lifetimes and can proceed separately.
 
-- **ENVIRONMENT_CREATE_ANNOTATIONS** (Goose 23 merged in [#27293](https://github.com/agentydragon/ducktape/pull/27293)).
-  It deletes each annotation only after verifying the binary receipt under lock. After every
-  Sessions replica runs it, check that no legacy create annotations remain.
-- **ENVIRONMENT_TYPED_READS** (prototype). Before switching production reads, check
-  [spec and lifecycle coverage](migration_census.md#environments-and-dispatcher-session_dispatcher)
-  and confirm no object-only writers remain. If one returns, repeat the
-  [receipt catch-up](../controlplane/environments/README.md#typed-environment-fields) in a new migration.
-  Monitor controller write latency. Move Environments and Dispatcher admission
-  to typed reads. Verify UID-only Identity binding and rejection of stale Runtime observations.
-  Exercise deletion racing both admission and wake, including the lock wait and query cost.
-  [Draft #27268](https://github.com/agentydragon/ducktape/pull/27268) probes the read under the
-  parent lock; [draft #27253](https://github.com/agentydragon/ducktape/pull/27253) covers caller defaults.
-- **ENVIRONMENT_OBJECT_RETIRE** (blocked on typed reads). Once all staging readers
-  work without `sandbox_record.object`, remove the JSON writer, fallback readers, invalidation
-  trigger and object column. Verify upgrade, restart and retry against the contracted schema.
+Use the [schema gates](../controlplane/environments/README.md#typed-environment-fields).
+Confirm staging and rollback compatibility separately from migration availability.
+
+- **ENVIRONMENT_CREATE_ANNOTATIONS.** Check retry evidence and, where the column still exists,
+  [annotation counts](migration_census.md#environments-and-dispatcher-session_dispatcher).
+- **ENVIRONMENT_TYPED_READS.** Verify spec, lifecycle and details coverage. Check UID binding,
+  stale Runtime rejection, controller latency and deletion racing admission and wake.
+  Include lock waits and query costs. Review [caller defaults](https://github.com/agentydragon/ducktape/pull/27253).
+- **ENVIRONMENT_OBJECT_RETIRE.** Confirm all readers and writers tolerate the contracted schema.
+  Check upgrade, restart and retry without the object column.
 
 ### Runtime launch compatibility
 
-Both running staging sandboxes still used the legacy launch path on 2026-12-22 at
-11:17 UTC. Check the actual Pod and guest commands and mounted files before removal.
-[Runtime configuration](../env/runtime/docs/config.md)
+[Templates now use binary launch paths](../env/runtime/docs/config.md). Check actual Pod,
+KubeVirt and Firecracker commands and mounted files, including supported rollback images.
 
-- **RUNTIME_LAUNCH_PB_PATH** (waiting on readers). Verify Pod, KubeVirt and Firecracker
-  boot with `--launch-file .../launch.pb` and a binary-only volume. Switch commands and
-  remove the argument alias once no staging command uses `launch.json`.
-- **RUNTIME_LAUNCH_PIN_RETIRE** (waiting on readers). Once all writers supply the binary
-  HarnessStore UID and all live readers consume it, remove `launch.json.harness-store-uid`
-  and its fallback. Verify the same volume stays pinned on restart.
+- **RUNTIME_LAUNCH_PB_PATH.** Verify binary-only boot. Retire the
+  [argument alias](../env/configuration/configuration.go) after the last `launch.json` command.
+- **RUNTIME_LAUNCH_PIN_RETIRE.** Retire the `launch.json.harness-store-uid` fallback once all
+  writers and readers use the binary HarnessStore UID. Verify the same volume stays pinned on restart.
 
 ### Existing Go layout work
 
 Use the [Go reorganization plan](https://agentydragon.github.io/ducktape/agentplane-organization/) for evidence and line-level steps.
 
-- For `orchestration_v1`, review the [brokered launch](../action_service/orchestration_v1/README.md#the-contract)
-  and its rollback. PolicyService owns Identity and launcher grant writes. Review who may create
-  the child Identity and grant lifecycle rights before migrating callers and removing the adapter.
-  History journals and the protobuf wire-name migration each retain their own decision.
-- Before another fixture split, check whether the [December selector replay](../../devinfra/ci/debug/system_test_feedback/selector_fanout_2026_12_12.md) still covers the proposed change. Measure matched warm and cold required feedback in the [qualification tracker](https://github.com/agentydragon/ducktape/issues/16099).
+Before another fixture split, check whether the [December selector replay](../../devinfra/ci/debug/system_test_feedback/selector_fanout_2026_12_12.md) still covers the proposed change. Measure matched warm and cold required feedback in the [qualification tracker](https://github.com/agentydragon/ducktape/issues/16099).
 
 | Plan stage                      | DAG node                                                              |
 | ------------------------------- | --------------------------------------------------------------------- |

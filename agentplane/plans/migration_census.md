@@ -7,32 +7,48 @@ missing result as unknown. Recheck after a rollback or a change of writer. See
 
 ## Environments and Dispatcher (session_dispatcher)
 
+Check schema versions first. For [typed records](../controlplane/environments/README.md#typed-environment-fields)
+at Goose 24 or later, include binary details. Expect full coverage after the verification at 26.
+A receipt count alone cannot show whether every retryable create has a matching receipt.
+
 ```sql
 BEGIN READ ONLY;
 SET LOCAL statement_timeout = '10s';
 SELECT max(version_id) FROM environment_records.environments_goose_version WHERE is_applied;
 SELECT max(version_id) FROM public.runner_gateway_dispatcher_goose_version WHERE is_applied;
+ROLLBACK;
+```
 
+```sql
+BEGIN READ ONLY;
+SET LOCAL statement_timeout = '10s';
 SELECT count(*) AS inventory,
        count(*) FILTER (WHERE s.environment_uid IS NULL) AS missing_spec,
        count(*) FILTER (WHERE l.environment_uid IS NULL) AS missing_lifecycle,
-       count(c.environment_uid) AS binary_receipts,
-       count(r.object #>> '{metadata,annotations,agentplane.allegedly.works/create-intent}')
-           AS remaining_annotations,
-       count(*) FILTER (WHERE c.environment_uid IS NULL AND
-           r.object #>> '{metadata,annotations,agentplane.allegedly.works/create-intent}'
-           IS NOT NULL) AS annotation_only
+       count(*) FILTER (WHERE d.environment_uid IS NULL) AS missing_details,
+       count(c.environment_uid) AS binary_receipts
 FROM environment_records.sandbox_record r
 LEFT JOIN environment_records.environment_spec s ON s.environment_uid = r.uid
 LEFT JOIN environment_records.environment_lifecycle l ON l.environment_uid = r.uid
+LEFT JOIN environment_records.environment_record_details d ON d.environment_uid = r.uid
 LEFT JOIN environment_records.environment_create_receipt c ON c.environment_uid = r.uid;
 ROLLBACK;
 ```
 
-An annotation may be unrecognized or lack a caller pin. Do not infer retry rights
-from these counts. [Goose 22](../controlplane/environments/README.md#typed-environment-fields)
-checks the decoded request and both pins under the parent lock. After Goose 23,
-verify `remaining_annotations` is zero, including rows that also have binary receipts.
+**Only for Goose 20–27.** Check remaining create annotations while the old column exists.
+Expect none after 23. At 27 typed-only writes can leave JSON null. Verify receipts separately.
+Goose 28 drops the column.
+
+```sql
+BEGIN READ ONLY;
+SET LOCAL statement_timeout = '10s';
+SELECT count(*) AS remaining_annotations,
+       count(*) FILTER (WHERE c.environment_uid IS NULL) AS annotation_only
+FROM environment_records.sandbox_record r
+LEFT JOIN environment_records.environment_create_receipt c ON c.environment_uid = r.uid
+WHERE r.object #> '{metadata,annotations,agentplane.allegedly.works/create-intent}' IS NOT NULL;
+ROLLBACK;
+```
 
 ## Actions (actions)
 
@@ -74,7 +90,9 @@ with the query above: an empty report means there were no JSON replies to check.
   should return zero. Check that migration 14 removed the packed table with
   `SELECT to_regclass('public.thread_draft_legacy_replay') IS NULL`. Visible drafts
   can retain their original IDs until edited or discarded.
-- Policy: deploy Goose 33 only after all replicas use the Goose 32 queries without `binding_projection_supplied`.
-  Check deployed revisions: older generated SQL reads and writes the column.
+- Policy: check serving and rollback revisions before upgrades. Goose 33 requires readers and
+  writers independent of `binding_projection_supplied`. [Goose 40](../policy/internal/identitystore/migrations/00040_stop_policy_json.sql)
+  requires binary readers. [Goose 41](../policy/internal/identitystore/migrations/00041_drop_policy_json.sql)
+  requires all replicas to work without `policy_object.object`.
 - GitHub Observer: trace `github_legacy_projection` in triggers and branch and fanout
   queries. Current webhook inputs can still require the function.
