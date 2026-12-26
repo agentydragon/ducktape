@@ -1,6 +1,9 @@
 # Cloud provider comparison (May 2026)
 
-Baseline when written: 4× Hetzner CPX31 (4 shared AMD vCPU, 8 GB, 160 GB NVMe, Hillsboro `HIL`) at ~$25/mo each, ~$100 total; Hetzner raised CPX31 from ~$18 in April 2026. The cluster has since moved to OVH dedicated servers in `hil` ([nodes](../cluster/docs/topology.md#nodes)). See [OVH and Hetzner price queries](../cluster/docs/ovh_hil_availability_queries.md) to refresh prices.
+The survey compared four Hetzner CPX31 nodes in Hillsboro (`HIL`) after
+April's ~$18 → ~$25 increase. The [cluster](../cluster/docs/topology.md#nodes)
+moved to OVH dedicated servers. Use [availability and price queries](../cluster/docs/ovh_hil_availability_queries.md)
+before ordering. [GPU rentals](gpu_cloud_comparison.md) were a separate decision.
 
 ## Per-node comparison (~$25 budget, equivalent specs)
 
@@ -33,27 +36,32 @@ What ~$100/mo buys: 4× CPX31 = 16 shared vCPU, 32 GB; 5× KS-1 = 20c/40t, 160 G
 | RISE         | RISE-M | Ryzen 9 9900X (12c/24t) | 64 GB      | 2×512 GB NVMe   | $118 |
 | RISE         | RISE-L | Ryzen 9 9950X (16c/32t) | 128 GB     | 2×960 GB NVMe   | $177 |
 
-## Terraform provisioning per provider
+## Provisioning
 
-- **Hetzner Cloud**: `hcloud` is mature; Packer snapshot → `hcloud_server` was in use. Easiest.
-- **OVH VPS**: `ovh/ovh` has an `ovh_vps` data source only, no resource. Creating VPS needs the Public Cloud (OpenStack) API or manual provisioning.
-- **OVH Eco RISE**: `ovh/ovh` works. Auth is a 3-part OAuth token (app key, app secret, consumer key). Flow: `ovh_dedicated_server_update` (rescue boot) → `ovh_dedicated_server_reboot_task` → `null_resource` remote-exec (`dd` Talos) → `talos_machine_configuration_apply`. Ordering the server is manual (website order → lands in the account).
-- **OVH Eco Kimsufi**: same provider, **broken** for Eco: [ovh/terraform-provider-ovh#1176](https://github.com/ovh/terraform-provider-ovh/issues/1176), the provider hardcodes the `baremetalServers` endpoint. Needs scripted `null_resource` + `local-exec` curl against the OVH API, or the fix.
-- **DigitalOcean / Vultr / Linode**: official mature providers (`digitalocean_droplet`, `vultr_instance`, `linode_instance`); base image + cloud-init, no snapshot. Cloud VPS only: Talos runs inside a VPS, not on bare metal, as on Hetzner Cloud.
-- **Contabo**: no official provider; only scripted API calls via `null_resource` + `local-exec`. Not viable for clean IaC.
+[OVH Kimsufi](../cluster/terraform/main/ovh-nodes.tf) — buy the server first.
+Terraform looks it up, sets rescue boot, reboots, writes Talos, then switches
+back to disk boot. The iPXE shell boot ID cannot substitute for rescue.
+The survey flagged [provider issue #1176](https://github.com/ovh/terraform-provider-ovh/issues/1176)
+for Eco. The repository uses `ovh_dedicated_server` and
+`ovh_dedicated_server_update` directly.
+
+May alternatives — Hetzner Cloud used Packer snapshots and `hcloud_server`.
+RISE also offered rescue boot. OVH VPS exposed a data source only in the
+reviewed provider. Contabo needed API scripting. DigitalOcean, Vultr and
+Linode had cloud-init via `digitalocean_droplet`, `vultr_instance` and
+`linode_instance`.
 
 ## Considered and rejected
 
 - **Equinix Metal** (Silicon Valley / LA bare metal): EOL, service ends June 30, 2026, sales closed.
 - **Latitude.sh** (Los Angeles bare metal): cheapest plan $296/mo (6c AMD, 64 GB), built for AI/ML; overkill for k8s workers.
-- **Hetzner Robot auction**: EU-only. All 312 auction servers are in FSN1, HEL1 or NBG1 (May 2026), no HIL; ~130 ms from US West. Analysis: `idea/hetzner_auction_k8s_node.md`.
+- **Hetzner Robot auction**: EU-only. All 312 auction servers are in FSN1, HEL1 or NBG1 (May 2026), no HIL; ~130 ms from US West. [Auction analysis](../idea/hetzner_auction_k8s_node.md).
 - **AWS / GCP / Azure**: cost. t3.xlarge (4 vCPU, 16 GB) is ~$120–150/mo on-demand in us-west; reserved needs 1–3 yr commitments. 5–6× Hetzner for no benefit here.
 - **Contabo Seattle**: quality. ~$7/mo for 4 vCPU/8 GB, but heavy CPU oversell: the stated vCPU count is nominal, and sustained loads (etcd, kube-apiserver) get ~1.5–2 real cores. No TF provider. Unfit for control-plane-adjacent nodes; maybe bursty or idle workers.
 - **Linode/Akamai Fremont, DigitalOcean SFO3, Vultr LA/SJC**: not compelling. $48/mo for 4 vCPU/8 GB is 2× CPX31. Closer to California than HIL, but only worth it if sub-20 ms to CA is a hard requirement. Fallback if HIL availability suffers or Hetzner raises prices again.
 
-## Key takeaways
+## May trade-off
 
-- Best raw RAM near California: OVH Eco Kimsufi KS-1 ($20/mo, 32 GB dedicated, HIL): 4× the RAM of CPX31 for 20% less. Catch: TF provider broken for Eco (scripted provisioning), bare metal (no live migration).
-- Best single beefy node: OVH RISE-S ($77/mo, Ryzen 7 9700X, 64 GB, HIL). TF provider works; rescue-mode Talos install via `null_resource`.
-- DO/Vultr/Linode near California: ~$48/mo, 2× Hetzner; only for needing SFO/LA specifically.
-- Hetzner was the best cloud VPS value at HIL despite the April 2026 increase, unless RAM density matters.
+KS-1 offered 4× CPX31's memory for 20% less, at the cost of live migration.
+RISE-S concentrated 64 GB and eight Ryzen cores on one host. CPX31 remained
+the VPS pick in HIL.
