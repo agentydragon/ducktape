@@ -151,7 +151,7 @@ export function exportQuotaShellTest(indicator, { setNow, tintClasses, quotaRowT
         sections
           .flatMap((section) => section.grantRows)
           .map((row) => ({
-            amount: row._amount.get_transformed_position()[0],
+            amountEnd: row._amount.get_transformed_position()[0] + row._amount.clutter_text.position_to_coords(-1)[1],
             context: row._context.get_transformed_position()[0],
           }))
       );

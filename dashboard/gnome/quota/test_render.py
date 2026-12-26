@@ -426,7 +426,7 @@ def test_claude_reset_grants(session: GnomeSession) -> None:
     try:
         rows = json.loads(string_reply(session.call("GetGrantColumnPositions", "claude")))
         assert len(rows) == 2
-        for column in ("amount", "context"):
+        for column in ("amountEnd", "context"):
             assert abs(rows[0][column] - rows[1][column]) <= 1
     finally:
         session.close_menu()
@@ -847,6 +847,9 @@ def test_observed_account_2026_11_04(session: GnomeSession, capture_menu: GnomeM
     geometry = session.open_menu()
     try:
         assert geometry[2] <= 480, f"account popup exceeds compact width: {geometry}"
+        rows = json.loads(string_reply(session.call("GetGrantColumnPositions", openai.provider)))
+        ends = [row["amountEnd"] for row in rows]
+        assert max(ends) - min(ends) <= 1, rows
         assert session.call("SetDetailsOpen", anthropic.provider, "grant:1", "true") == b"(true,)\n"
         assert session.call("GetDetailsOpen", anthropic.provider, "grant:0") == b"(false,)\n"
         expanded = session.open_menu()

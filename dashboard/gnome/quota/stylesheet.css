@@ -176,6 +176,10 @@
   spacing: 12px;
 }
 
+.quota-popup-grant-amount {
+  text-align: right;
+}
+
 .quota-popup-timing,
 .quota-popup-secondary {
   color: #bebebe;

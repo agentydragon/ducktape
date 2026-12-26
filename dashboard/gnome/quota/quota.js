@@ -635,7 +635,7 @@ export const QuotaIndicator = GObject.registerClass(
       };
       item._grantLabel = column();
       item._amount = column();
-      item._amount.clutter_text.line_alignment = Pango.Alignment.RIGHT;
+      item._amount.add_style_class_name("quota-popup-grant-amount");
       item._context = column(true);
       return item;
     }
