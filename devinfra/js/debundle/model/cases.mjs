@@ -1328,6 +1328,16 @@ export const cases = [
     expectedStop: { region: 2, detail: "host function eval is called", left: 1, out: ["before"] },
   },
   {
+    // Module code is strict, so `eval` declares nothing outside its own code.
+    name: "a direct eval leaves module bindings resolved",
+    source: `
+      const value = 1;
+      const evaluate = (code) => eval(code);
+      console.log(typeof value, typeof evaluate, value);
+    `,
+    end: "normal",
+  },
+  {
     name: "the world: methods of a string",
     source: `
       const s = "  Hello, World  ";
