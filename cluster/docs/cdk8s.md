@@ -25,8 +25,7 @@ holds a file the generator did not write. Conventions for writing a generator: <
 Most active Kubernetes resources under these two roots are generated. Hand-written
 overlays, application payloads and project-owned deployment packages remain; their
 treatment is tracked in [the remainder backlog](cdk8s_remainder.md).
-Review generated manifest changes in the PR diff. A future separate manifest branch may
-justify [render comparisons in CI](../cdk8s/TODO.md#ci-render-diffs-if-manifests-move-to-a-separate-branch).
+Review generated manifest changes in the PR diff.
 
 **One generated file per directory.** A directory's generated resources are all in
 `<directory name>.k8s.yaml`: its one writer, `generation.write_charts` (which
@@ -185,12 +184,6 @@ Kustomization and referenced by name from the workload. A KubeVirt `VirtualMachi
 `containerDisk` image is outside the `images:` transformer's default field specs, so its
 Component also lists a `kustomizeconfig` naming that path (`cpap-sync/image-pins`).
 
-Argo CD Image Updater would need the identical carve-out: its `git` write-back mode
-writes a separate file, and its default `argocd` mode stores the override on the live
-`Application` object only, which a bootstrap from committed state loses (contra
-`cluster/AGENTS.md` § Bootstrap). Image automation therefore moves the
-Flux-vs-Argo question in neither direction.
-
 ## CRD bindings
 
 `devinfra/js/cdk8s_import.bzl` wraps `cdk8s import`: for most providers, the CRD YAML is
@@ -215,9 +208,3 @@ Flux version deployed by the repository.
   spelling.
 - Core kinds need no import: `cdk8s_plus_34`'s fluent layer and its `k8s` submodule
   cover them (<../cdk8s/AGENTS.md> § Typed constructs over raw dicts).
-
-## Toolchain failures
-
-Use the Nix devshell and the repository's Bazel workflow. Missing tools or BuildBuddy
-connectivity failures follow the recovery procedure in the root `AGENTS.md`; a
-standalone venv is not an alternative generation toolchain.

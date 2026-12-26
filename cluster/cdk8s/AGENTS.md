@@ -336,49 +336,22 @@ against the system store fails with `CERTIFICATE_VERIFY_FAILED` (seen: `plaid-sp
 
 ## Typed constructs over raw dicts
 
-Never build a resource or field value as a raw dict when a typed alternative exists; a raw
-dict fails only at apply, if at all. Tiers, in order:
+Use the typed layer in this order; never use a raw dict where a typed value exists:
 
-1. **`cdk8s_plus_34` fluent layer** — richest API; prefer when the kind has one.
-2. **`cdk8s_plus_34.k8s`** — generated bindings for _every_ core kind and field (the same
-   generator `cdk8s_import` runs). Not a fallback: kinds missing from tier 1 have
-   `k8s.Kube<Kind>` + `<Kind>Spec`; fields missing from a tier-1 builder have a
-   `k8s.<Struct>` (e.g. `k8s.TopologySpreadConstraint`) to build the patch value from.
-3. **CRDs** (own `apiVersion` group): `cdk8s_import` bindings under
-   `providers/<name>/` (declarations and pins: <../docs/cdk8s.md> § CRD bindings), beside
-   that CRD's generic wrappers. `providers/<name>/` holds only what the CRD schema defines
-   — never a ducktape namespace, secret name, hostname, topology fact, or one caller's use
-   of a field the schema leaves untyped (a freeform `metadata: map[string]string`); those
-   stay in the ducktape module, passed as parameters (agentydragon/ducktape#7952). Use the generated resource
-   and spec directly unless a helper adds validation, policy defaults, references, typed
-   variants, or coordinated construction; forwarding spec fields alone adds no value.
-   Wrapper design: the `cdk8s_builders` skill.
+1. `cdk8s_plus_34` fluent constructs for stock Kubernetes resources.
+2. `cdk8s_plus_34.k8s` generated structs for other core kinds and fields. For a field the
+   fluent builder cannot express, patch with its typed `k8s.<Struct>` value.
+3. `cdk8s_import` bindings for installed CRDs, under `providers/<name>/`. Keep those
+   modules limited to the CRD schema; pass cluster names, credentials, topology and other
+   deployment facts from the caller. Use the generated resource and spec directly unless a
+   wrapper adds validation, policy defaults, references, typed variants or coordinated
+   construction. See the [CRD binding workflow](../docs/cdk8s.md#crd-bindings) and the
+   `cdk8s_builders` skill.
 
-Check `dir(...)` on the tier before going raw; if inconclusive, grep a clone of
-`https://github.com/cdk8s-team/cdk8s-plus` — `src/*.ts` (tier 1) or `src/imports/k8s.ts`
-(tier 2) — for the `export class`/`export interface`. Record non-obvious finds in the
-list below.
+Check `dir(...)` on the typed layer before going raw. If its generated API is unclear,
+check the pinned upstream cdk8s-plus source. Core kinds need no `cdk8s_import` bindings.
 
-A field a tier-1 builder lacks: `ApiObject.of(construct).add_json_patch(JsonPatch.add(path, value))`
-with `value` a tier-2 `k8s.<Struct>` (serializes correctly); a literal dict only when no
-struct exists. CRD-generated `ApiObject` subclasses call `.add_json_patch(...)` directly.
-
-### Typed affordances
-
-- Tier 1 covers Namespace, ServiceAccount, Secret (+ `BasicAuthSecret`, `SshAuthSecret`,
-  `TlsSecret`, `DockerConfigSecret`), ConfigMap, PVC/PV, Role/ClusterRole,
-  RoleBinding/ClusterRoleBinding, all workload kinds, Service, NetworkPolicy, Ingress,
-  HorizontalPodAutoscaler, `Probe`/`Handler`, `Volume` (`.from_*`). Existing objects by
-  name: `.from_<kind>_name(...)` (e.g. `ServiceAccount.from_service_account_name(scope, id, name, namespace_name=...)`).
-- Binding subjects (`.add_subjects`): `User.from_name`, `Group.from_name` (any string,
-  incl. `oidc-ksbx-groups:haku`), `ServiceAccount.from_service_account_name`, or a
-  `Role`/`ClusterRole`.
-- Tier 2 examples: `k8s.KubeResourceQuota(spec=k8s.ResourceQuotaSpec(hard={...}))` with
-  `k8s.Quantity.from_string(...)`/`.from_number(...)`;
-  `k8s.KubeLimitRange(spec=k8s.LimitRangeSpec(limits=[k8s.LimitRangeItem(...)]))`;
-  `k8s.KubePodDisruptionBudget(spec=k8s.PodDisruptionBudgetSpec(...))`.
-
-#### RBAC rules go through the typed constructor, not a `/rules` patch
+### RBAC rules go through the typed constructor, not a `/rules` patch
 
 `Role`/`ClusterRole` `rules=` takes `RolePolicyRule`/`ClusterRolePolicyRule` whose
 `resources` are `IApiResource`s:
@@ -393,50 +366,15 @@ struct exists. CRD-generated `ApiObject` subclasses call `.add_json_patch(...)` 
   hand-written file's rule grouping won't survive conversion, only its permissions. Expect
   that diff; it is not a reason to go raw.
 
-### Ecosystem (checked 2026-09-18)
+## Image automation
 
-No maintained jsii library covers any CRD here (`@opencdk8s/*`, `cdk8s-flux`,
-`@cdk8s-kit/crds`, `cdk8s-grafana` are dead, Flux v1, grafana-operator v4, or bundled
-`cdk8s import` output). Use `cdk8s_import`, not a package search. `cdk8s-plus-34` is
-current until a 35 line exists (it ships three minors). Datree is defunct; kubeconform
-already checks committed output.
+The writer-ownership split, Setters marker syntax and component exceptions are documented
+in [Live image automation](../docs/cdk8s.md#live-image-automation).
 
-## `image-pins/kustomization.yaml`: the `:tag` Setters marker, not the bare form
+## Kustomization ownership changes
 
-A hand-written `image-pins/` Component pins each image via placeholder `newTag:` plus a
-Setters marker:
-
-```yaml
-images:
-  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/<image>
-    newTag: <tag> # {"$imagepolicy": "flux-system:<name>:tag"}
-```
-
-The trailing `:tag` is load-bearing: without it Setters writes the full `repository:tag`
-into the field, which once produced `repository:repository:tag` and took `litellm` down
-(`InvalidImageName`). Point here rather than re-explaining per directory.
-
-A bare-tag field (an `*_IMAGE_TAG` env value) also takes the placeholder; the Component
-copies the pinned tag in with a block-style `replacements` rule splitting the container
-`image` on `:` (`images:` runs first) — see `cluster/k8s/agents/airlock/image-pins`.
-`images:` matches by name across every resource in the Kustomization's output, so one
-entry patches e.g. both `app/`'s runner `EnvironmentTemplate` and its Deployment.
-
-## Restructuring which Kustomization owns an object: land it in two steps
-
-Never move objects between Flux Kustomizations in one step: the old CR's default
-`MirrorPrune` can delete them before the new one adopts them. This deleted `ha-mcp`'s
-whole namespace (#7150); a PVC can permanently lose its volume and won't rebind to an
-orphaned PV.
-
-1. Set `deletion_policy=KustomizationSpecDeletionPolicy.ORPHAN`
-   (`//cluster/cdk8s/providers/flux:kustomization`) on the old Kustomization(s), nothing
-   else; merge and let it reconcile.
-2. Then delete the old Kustomization(s); the new one's SSA apply adopts the objects.
-
-`kustomize build`/`flux build --dry-run` can't catch this; verify on the live cluster that
-`.metadata.uid` is unchanged (adopted, not recreated). Adoption can also change
-operator-generated Service selectors: follow
-[the ownership-label traffic checks](../AGENTS.md#migrating-stateful-flux-kustomizations)
-and verify service continuity separately. For one object dropped from a still-live
-Kustomization, annotate it `kustomize.toolkit.fluxcd.io/prune: "disabled"`.
+Follow the staged migration procedure in [`cluster/AGENTS.md`](../AGENTS.md#migrating-stateful-flux-kustomizations).
+In cdk8s, `deletion_policy=KustomizationSpecDeletionPolicy.ORPHAN` is the field on the old
+owner. A build does not prove adoption or service continuity; verify resource UIDs and ready
+backends after reconciliation. For one object dropped from a still-live owner, use
+`kustomize.toolkit.fluxcd.io/prune: "disabled"`.
