@@ -367,7 +367,7 @@ def test_disclosures_align_at_right_edge(session: GnomeSession) -> None:
         tree = session.actor_tree()
         arrows = [arrow for arrow in tree.with_style_class("popup-menu-arrow") if arrow.visible and arrow.width]
         # Two meter stacks, Claude's inline balance, banked resets and two grant stacks.
-        assert len(arrows) >= 6
+        assert len(arrows) == 6
         assert max(a.x for a in arrows) - min(a.x for a in arrows) <= 1
         assert all(a.x > tree.x + tree.width * 0.85 for a in arrows)
     finally:
@@ -582,7 +582,7 @@ def test_platform_credits_with_subscription_resets(session: GnomeSession) -> Non
     assert "Banked resets: 3 · expiry: next known" in resets
     assert "1 unknown" in resets
     assert "Banked resets" not in codex.details("meters")
-    assert "Known expiries:" in codex.text("GetResetDetailsText")
+    assert "Known expiries:" in codex.details("resets")
     assert len(codex.windows) == 2
 
     openai = _ProviderPopup(session, "openai_platform")
