@@ -4,7 +4,6 @@ public import Checker.Footprint.Trace
 public import Checker.Footprint.Visible
 public import Checker.Compare.PromiseDomain
 public import Std.Data.HashMap
-import CoreJS.Machine.CallIsolation
 
 public section
 
@@ -28,7 +27,7 @@ the first statement without a summary, however the write is spelled. -/
 
 namespace Debundle.Checker.Footprint
 
-open CoreJS CoreJS.LinkedBehavior CoreJS.Machine IsolatedInitializer
+open CoreJS CoreJS.LinkedBehavior CoreJS.Machine MachineUnreached
 
 variable {ps : List HostPromise} {ready : State World.probe} {pre : List LinkedUnit}
 
@@ -435,7 +434,7 @@ private def Known.name? (k : Known ps ready pre) (a : Addr) : Option (Known ps r
       have value {w : World} {d : Display} {fuel : Nat} {t : State w}
           (ran : Machine.runUnits fuel pre (linkState w d ready) = .ok () t) (rest : List LinkedUnit) :
           t.cellAt a = some ⟨some (history ready (pre ++ rest) w d fuel name), true⟩ := by
-        obtain ⟨v, live⟩ := Machine.runUnits_preservesWritable ran
+        obtain ⟨v, live⟩ := Machine.runUnits_writable ran
           (writable_of_writableAt (s := linkState w d ready) ok.1)
         rw [live]
         simp only [history, ok.2, k.counted, List.take_left', ran, live, Option.bind_some, Option.getD_some]
@@ -469,8 +468,8 @@ private def Known.name? (k : Known ps ready pre) (a : Addr) : Option (Known ps r
             known := fun w hw d fuel t ran rest name mem n node => by
               rcases Std.HashSet.mem_insert.mp mem with same | old
               · obtain rfl := eq_of_beq same
-                exact (f.closed w hw d fuel t ran).closed (.cell a) n inside
-                  (.cell (value ran rest) (by simpa [Binding.nodes] using node))
+                exact (f.closed w hw d fuel t ran).cells a inside _ (value ran rest) n
+                  (by simpa [Binding.nodes] using node)
               · exact f.known w hw d fuel t ran rest name old n node }
           else none }
     else none
@@ -486,28 +485,6 @@ def Known.cover? (k : Known ps ready pre) : List Point → Option (Known ps read
       | _ => none
 
 /-! ## Statements without a summary -/
-
-/-- Any statement keeps every binding's existence and mutability, and the
-size of every row except its own. A callback can rewrite reachable values,
-but allocation always goes to the running statement's region. -/
-theorem keepsLayout {w : World} {fuel : Nat} {u : LinkedUnit} {s t : State w}
-    (ran : Machine.runUnits fuel [u] s = .ok () t) : SameLayout { s with region := u.id+1 } t := by
-  obtain ⟨_, _, first, rest⟩ := bind_ok ran
-  cases rest
-  obtain ⟨mid, done, rfl⟩ := inRegion_ok_state first
-  let start := { s with region := u.id+1 }
-  obtain ⟨r, nz, outside, safe, access⟩ := existsUnusedRegion start u.env.nodes
-  have away : Away r (fun _ => False) (fun node => node.addr.region ≠ r) := ⟨fun _ h => h, fun _ _ h => h⟩
-  have frames := machineFrames (W := w) (G := fun _ => True) fuel away
-    (fun _ h => h.1) (fun _ h => h.1) (fun _ => Ne.symm nz)
-  have statement := (frames.execute [] (by simp) (.stmt u.env u.stmt, []) ⟨safe, savedRoots_nil⟩).bind
-    fun _ ok => ok.flow_frame
-  have kept := (statement.preserves start access ⟨outside, trivial⟩).mapState (P := SameLayout start)
-    fun _ h => h.layout
-  change Machine.execStmt fuel u.env u.stmt start = .ok _ mid at done
-  change (Machine.execStmt fuel u.env u.stmt start).StateOutcome (SameLayout start) at kept
-  rw [done] at kept
-  exact ⟨kept.rows, kept.bindings⟩
 
 /-- Before the first statement without a summary, nothing has been reached. -/
 private def Known.track (k : Known ps ready pre) : Known ps ready pre :=
@@ -546,7 +523,7 @@ private def Known.track (k : Known ps ready pre) : Known ps ready pre :=
           closed := fun w hw d fuel t ran => by
             rw [same w hw d fuel t ran]
             have none : k.state.state.world.handed = #[] := Array.isEmpty_iff.mp ok.1.1
-            exact ⟨fun a mem => by simp [linkState, none] at mem, by simp, fun _ _ inside => by simp [MachineUnreached.Reached] at inside⟩ } }
+            exact ⟨fun a mem => by simp [linkState, none] at mem, fun _ inside => by simp at inside, fun _ inside => by simp at inside⟩ } }
     else k
 
 /-- What an opaque statement can reach, and what it therefore keeps. -/
@@ -584,10 +561,7 @@ private def Known.reach? (k : Known ps ready pre) (u : LinkedUnit) : Option (Rea
           have grown : Closed visible mid := Closed.grow (written := []) (f.closed w hw d fuel mid first) rfl
             (fun _ _ _ _ _ => rfl) (fun p h => k.agrees w hw d fuel mid first [] p h) f.exact
             (f.known w hw d fuel mid first []) ok.2.2.2 rfl
-          obtain ⟨r, _, _, outside, _⟩ := existsUnusedRegion mid (visible.toList.map fun r => .cell ⟨r, 0⟩)
-          have away : r ∉ visible := fun mem =>
-            outside (.cell ⟨r, 0⟩) (List.mem_map.mpr ⟨r, Std.TreeSet.mem_toList.mpr mem, rfl⟩) rfl
-          exact ⟨(covers.kept grown last away).2, fun r away => (covers.kept grown last away).1⟩ }
+          exact covers.kept grown last }
     else none
 
 /-- Without a summary the probe state does not advance. A region outside the
@@ -633,7 +607,7 @@ private def Known.keep (k : Known ps ready pre) (u : LinkedUnit) : Known ps read
         exact x.exact p r at_p fun mem => by simp [Std.TreeSet.mem_iff_contains.mp mem] at away) (·.2)
       have before := k.agrees w hw d fuel mid first ([u] ++ rest) p held
       rw [← List.append_assoc] at before
-      have layout := keepsLayout last
+      have layout := runUnit_layout last
       refine .trans ?_ before
       rcases known with hidden | ⟨known, _⟩
       · cases at_p : p.region? with

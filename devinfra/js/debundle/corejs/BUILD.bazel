@@ -77,17 +77,6 @@ lean_library(
 )
 
 lean_library(
-    name = "frame_heap_preservation",
-    srcs = ["Frame/Heap/Preservation.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":runtime_class_ops",
-        ":syntax_fragment",
-    ],
-)
-
-lean_library(
     name = "runtime_global_reference",
     srcs = ["Runtime/GlobalReference.lean"],
     import_prefix = "CoreJS",
@@ -135,37 +124,6 @@ lean_proof_test(
         "CoreJS.Startup.Bindings.complete_miss",
     ],
     deps = [":runtime_web_window_bindings"],
-)
-
-lean_library(
-    name = "fuel_approx",
-    srcs = ["Fuel/Approx.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":machine_async_prefix",
-        ":machine_iterator",
-        ":runtime_evaluator_ops",
-    ],
-)
-
-lean_library(
-    name = "fuel_operation",
-    srcs = ["Fuel/Operation.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [":fuel_approx"],
-)
-
-lean_library(
-    name = "fuel_machine",
-    srcs = ["Fuel/Machine.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":fuel_operation",
-        ":machine",
-    ],
 )
 
 lean_library(
@@ -235,38 +193,6 @@ executable_test(
 )
 
 lean_library(
-    name = "fuel_suspending",
-    srcs = ["Fuel/Suspending.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":fuel_machine",
-        ":machine_job",
-    ],
-)
-
-lean_proof_test(
-    name = "suspending_fuel_axioms_test",
-    modules = ["CoreJS.Fuel.Suspending"],
-    required_theorems = [
-        "CoreJS.Machine.Suspending.mono",
-        "CoreJS.Machine.Suspending.unitStep_le",
-        "CoreJS.Machine.Suspending.unitStep_fuel_of_le",
-        "CoreJS.Machine.Suspending.runUnits_le",
-        "CoreJS.Machine.Suspending.executeJob_le",
-        "CoreJS.Machine.Suspending.runJob_le",
-        "CoreJS.Machine.Suspending.stepJob_le",
-        "CoreJS.Machine.Suspending.drainJobs_le",
-        "CoreJS.Machine.Suspending.drainJobs_clean",
-        "CoreJS.Machine.Suspending.drainJobs_empty",
-        "CoreJS.Machine.Suspending.normal_empty",
-        "CoreJS.Machine.Suspending.fuel_mono",
-        "CoreJS.Machine.Suspending.Ends.unique",
-    ],
-    deps = [":fuel_suspending"],
-)
-
-lean_library(
     name = "machine_call",
     srcs = ["Machine/Call.lean"],
     import_prefix = "CoreJS",
@@ -324,7 +250,7 @@ lean_library(
     module_system = True,
     deps = [
         ":equivalence_linked_schedule_difference",
-        ":frame_heap_node",
+        ":heap_node",
         ":host_contract_promise",
     ],
 )
@@ -490,35 +416,6 @@ executable_test(
 )
 
 lean_library(
-    name = "frame_heap_region_local",
-    srcs = ["Frame/Heap/RegionLocal.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [":modules_program_link"],
-)
-
-lean_proof_test(
-    name = "region_local_axioms_test",
-    modules = ["CoreJS.Frame.Heap.RegionLocal"],
-    required_theorems = [
-        "CoreJS.State.cellAt_put",
-        "CoreJS.State.objAt_put",
-    ],
-    deps = [":frame_heap_region_local"],
-)
-
-lean_library(
-    name = "frame_heap_region",
-    srcs = ["Frame/Heap/Region.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":frame_heap_region_local",
-        ":runtime_host_call_conversation",
-    ],
-)
-
-lean_library(
     name = "runtime_stable_intrinsic_descriptor",
     srcs = ["Runtime/StableIntrinsicDescriptor.lean"],
     import_prefix = "CoreJS",
@@ -531,94 +428,8 @@ lean_library(
 )
 
 lean_library(
-    name = "frame_heap_node",
-    srcs = ["Frame/Heap/Node.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [":value_object_model"],
-)
-
-lean_library(
-    name = "frame_heap_graph",
-    srcs = ["Frame/Heap/Graph.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":frame_heap_node",
-        ":state",
-    ],
-)
-
-lean_library(
     name = "state_cell_assignment",
     srcs = ["State/CellAssignment.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [":state"],
-)
-
-lean_library(
-    name = "frame_heap_binding_update",
-    srcs = ["Frame/Heap/BindingUpdate.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":frame_heap_cells_agree",
-        ":frame_heap_preservation",
-        ":frame_heap_region_local",
-        ":state_cell_assignment",
-    ],
-)
-
-lean_proof_test(
-    name = "binding_update_axioms_test",
-    modules = ["CoreJS.Frame.Heap.BindingUpdate"],
-    required_theorems = [
-        "CoreJS.State.assign_put",
-        "CoreJS.State.cellAt_assign_other",
-    ],
-    deps = [":frame_heap_binding_update"],
-)
-
-lean_library(
-    name = "frame_heap_access",
-    srcs = ["Frame/Heap/Access.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":frame_heap_binding_update",
-        ":frame_heap_graph",
-        ":opaque_host_observation",
-    ],
-)
-
-lean_proof_test(
-    name = "heap_access_axioms_test",
-    modules = ["CoreJS.Frame.Heap.Access"],
-    required_theorems = [
-        "CoreJS.Access.assign",
-        "CoreJS.Access.decode",
-        "CoreJS.Access.withCheckpoint",
-        "CoreJS.Access.world",
-        "CoreJS.existsUnusedRegion",
-    ],
-    deps = [":frame_heap_access"],
-)
-
-lean_library(
-    name = "frame_heap_reachability",
-    srcs = ["Frame/Heap/Reachability.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":frame_heap_access",
-        ":frame_heap_region",
-    ],
-)
-
-lean_library(
-    name = "frame_heap_cells_agree",
-    srcs = ["Frame/Heap/CellsAgree.lean"],
     import_prefix = "CoreJS",
     module_system = True,
     deps = [":state"],
@@ -743,72 +554,6 @@ lean_library(
     import_prefix = "CoreJS",
     module_system = True,
     deps = [":modules_checked_link"],
-)
-
-lean_library(
-    name = "frame_operation_conversation",
-    srcs = ["Frame/Operation/Conversation.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [":frame_operation_binding_request"],
-)
-
-lean_library(
-    name = "frame_machine_conversation",
-    srcs = ["Frame/Machine/Conversation.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":frame_machine_construct",
-        ":frame_operation_conversation",
-        ":frame_operation_dispatch",
-    ],
-)
-
-lean_proof_test(
-    name = "machine_conversation_frame_axioms_test",
-    modules = [
-        "CoreJS.Frame.Machine.Conversation",
-        "CoreJS.Frame.Operation.Conversation",
-    ],
-    required_theorems = [
-        "CoreJS.Machine.reentry_succ",
-        "CoreJS.Machine.reentry_zero",
-        "CoreJS.conversationStep_reachFrame",
-    ],
-    deps = [
-        ":frame_machine_conversation",
-        ":frame_operation_conversation",
-    ],
-)
-
-lean_library(
-    name = "frame_operation_binding_request",
-    srcs = ["Frame/Operation/BindingRequest.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":frame_heap_checkpoint_roots",
-        ":frame_heap_reachability",
-    ],
-)
-
-lean_proof_test(
-    name = "frame_outcomes_axioms_test",
-    allow_empty = True,
-    modules = [
-        "CoreJS.Frame.Heap.Region",
-        "CoreJS.Frame.Operation.BindingRequest",
-    ],
-    required_theorems = [
-        "CoreJS.Res.Abrupt",
-        "CoreJS.M.bind_abrupt",
-        "CoreJS.Res.Preserves.attempt",
-        "CoreJS.Res.Accessible.bind",
-        "CoreJS.Res.Accessible.attempt",
-        "CoreJS.ReachFrame.request",
-    ],
-    deps = [":frame_operation_binding_request"],
 )
 
 lean_library(
@@ -1122,77 +867,6 @@ executable_test(
 )
 
 lean_library(
-    name = "frame_operation_binding",
-    srcs = ["Frame/Operation/Binding.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    private_deps = [":state_key_lookup"],
-    deps = [":frame_operation_binding_request"],
-)
-
-lean_library(
-    name = "frame_operation_host",
-    srcs = ["Frame/Operation/Host.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":frame_operation_allocation",
-        ":frame_operation_binding",
-    ],
-)
-
-lean_library(
-    name = "frame_operation_allocation",
-    srcs = ["Frame/Operation/Allocation.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [":frame_operation_binding_request"],
-)
-
-lean_library(
-    name = "frame_machine_argument",
-    srcs = ["Frame/Machine/Argument.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":frame_heap_preservation",
-        ":machine",
-    ],
-)
-
-lean_library(
-    name = "frame_operation_set_constructor",
-    srcs = ["Frame/Operation/SetConstructor.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    private_deps = [
-        ":machine_expression",
-        ":runtime_stable_intrinsic_descriptor",
-    ],
-    deps = [":frame_machine_argument"],
-)
-
-lean_proof_test(
-    name = "set_argument_frame_axioms_test",
-    modules = ["CoreJS.Frame.Operation.SetConstructor"],
-    required_theorems = [
-        "CoreJS.Machine.KeepsArgs.cons",
-        "CoreJS.Machine.KeepsOperand.array",
-        "CoreJS.Machine.setArgs_keeps",
-    ],
-    deps = [":frame_operation_set_constructor"],
-)
-
-lean_library(
-    name = "frame_operation_property",
-    srcs = ["Frame/Operation/Property.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    private_deps = [":state_key_lookup"],
-    deps = [":frame_operation_host"],
-)
-
-lean_library(
     name = "equivalence_unit_match",
     srcs = ["Equivalence/UnitMatch.lean"],
     import_prefix = "CoreJS",
@@ -1204,447 +878,19 @@ lean_library(
     ],
 )
 
-lean_library(
-    name = "frame_operation_call",
-    srcs = ["Frame/Operation/Call.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [":frame_operation_binding_request"],
-)
-
-lean_library(
-    name = "frame_operation_operator",
-    srcs = ["Frame/Operation/Operator.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    private_deps = [":frame_operation_property"],
-    deps = [
-        ":frame_operation_binding",
-        ":frame_operation_call",
-    ],
-)
-
-lean_library(
-    name = "frame_operation_invocation",
-    srcs = ["Frame/Operation/Invocation.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    private_deps = [
-        ":frame_operation_property",
-        ":state_key_lookup",
-    ],
-    deps = [
-        ":frame_operation_async_prefix",
-        ":frame_operation_binding",
-        ":frame_operation_call",
-        ":frame_operation_host",
-        ":machine_call_dispatch",
-    ],
-)
-
 lean_proof_test(
     name = "map_key_axioms_test",
     modules = [
         "CoreJS.State.CellAssignment",
-        "CoreJS.Frame.Operation.Host",
-        "CoreJS.Frame.Operation.Invocation",
-        "CoreJS.Frame.Heap.Access",
-        "CoreJS.Frame.Heap.Reachability",
         "CoreJS.Runtime.ECMAScript.Collections.Operations",
     ],
     required_theorems = [
-        "CoreJS.Obj.allNodes_eq",
-        "CoreJS.Obj.mapEntry_nodes",
         "CoreJS.SetKey.engineError_unrepresented",
         "CoreJS.SetKey.object_identity",
-        "CoreJS.insertMapEntry_safe",
-        "CoreJS.mapEntries_fold_safe",
-        "CoreJS.reachFrame_constructMap",
-        "CoreJS.reachFrame_mapSet",
-        "CoreJS.reachFrame_readMap",
-        "CoreJS.reachFrame_readMapPair",
-        "CoreJS.setKey_safe",
     ],
     deps = [
-        ":frame_heap_access",
-        ":frame_heap_reachability",
-        ":frame_operation_host",
-        ":frame_operation_invocation",
         ":runtime_ecmascript_collections_operations",
         ":state_cell_assignment",
-    ],
-)
-
-lean_proof_test(
-    name = "primitive_conversion_axioms_test",
-    modules = [
-        "CoreJS.Frame.Operation.Operator",
-    ],
-    required_theorems = [
-        "CoreJS.reachFrame_applyBinary",
-        "CoreJS.reachFrame_defaultPrimitive",
-    ],
-    deps = [
-        ":frame_operation_operator",
-    ],
-)
-
-lean_proof_test(
-    name = "machine_expression_frame_axioms_test",
-    modules = [
-        "CoreJS.Frame.Operation.Expression",
-    ],
-    required_theorems = [
-        "CoreJS.reachFrame_getSuperProp",
-        "CoreJS.reachFrame_makeSuperRef_of",
-        "CoreJS.reachFrame_shortCircuits",
-    ],
-    deps = [":frame_operation_expression"],
-)
-
-lean_library(
-    name = "frame_operation_expression",
-    srcs = ["Frame/Operation/Expression.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    private_deps = [":frame_operation_property"],
-    deps = [
-        ":frame_operation_invocation",
-        ":frame_operation_operator",
-        ":runtime_class_ops",
-    ],
-)
-
-lean_library(
-    name = "frame_operation_iterator",
-    srcs = ["Frame/Operation/Iterator.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    private_deps = [":frame_operation_property"],
-    deps = [
-        ":frame_operation_call",
-        ":machine_iterator",
-    ],
-)
-
-lean_library(
-    name = "frame_operation_object",
-    srcs = ["Frame/Operation/Object.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    private_deps = [":frame_operation_property"],
-    deps = [
-        ":frame_operation_allocation",
-        ":frame_operation_invocation",
-        ":machine",
-        ":runtime_class_ops",
-    ],
-)
-
-lean_proof_test(
-    name = "machine_object_frame_axioms_test",
-    modules = [
-        "CoreJS.Frame.Operation.Object",
-    ],
-    required_theorems = [
-        "CoreJS.baseClassFinish_frame",
-        "CoreJS.baseClassStart_frame",
-        "CoreJS.derivedClassFinish_frame",
-        "CoreJS.derivedClassStart_frame",
-        "CoreJS.defineMethod_frame",
-        "CoreJS.reachFrame_makeClassMethod",
-        "CoreJS.reachFrame_copySpread",
-    ],
-    deps = [":frame_operation_object"],
-)
-
-lean_library(
-    name = "frame_machine_activation",
-    srcs = ["Frame/Machine/Activation.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":frame_operation_dispatch",
-        ":frame_operation_statement",
-        ":machine",
-    ],
-)
-
-lean_proof_test(
-    name = "machine_activation_frame_axioms_test",
-    modules = ["CoreJS.Frame.Machine.Activation"],
-    required_theorems = [
-        "CoreJS.Machine.asyncActivationInput_frame",
-        "CoreJS.Machine.awaitContinuation_nodes",
-    ],
-    deps = [":frame_machine_activation"],
-)
-
-lean_library(
-    name = "frame_operation_dispatch",
-    srcs = ["Frame/Operation/Dispatch.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    private_deps = [
-        ":frame_operation_allocation",
-        ":frame_operation_iterator",
-        ":frame_operation_operator",
-        ":frame_operation_property",
-    ],
-    deps = [
-        ":frame_operation_async_prefix",
-        ":frame_operation_binding",
-        ":frame_operation_call",
-        ":runtime_async_ops",
-    ],
-)
-
-lean_library(
-    name = "frame_operation_statement",
-    srcs = ["Frame/Operation/Statement.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    private_deps = [":frame_operation_binding"],
-    deps = [
-        ":frame_operation_iterator",
-        ":runtime_function_ops",
-    ],
-)
-
-lean_library(
-    name = "frame_operation_opaque_closure",
-    srcs = ["Frame/Operation/OpaqueClosure.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":frame_operation_allocation",
-        ":frame_operation_invocation",
-        ":runtime_function_ops",
-    ],
-)
-
-lean_library(
-    name = "frame_machine_unwind",
-    srcs = ["Frame/Machine/Unwind.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":frame_machine_exception",
-        ":frame_machine_for_of",
-        ":frame_machine_invocation",
-    ],
-)
-
-lean_library(
-    name = "frame_machine_unwind_test",
-    testonly = True,
-    srcs = ["Frame/Machine/UnwindTest.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [":frame_machine_unwind"],
-)
-
-lean_proof_test(
-    name = "machine_unwind_frame_axioms_test",
-    modules = [
-        "CoreJS.Frame.Machine.Unwind",
-        "CoreJS.Frame.Machine.UnwindTest",
-    ],
-    required_theorems = [
-        "CoreJS.Machine.cursorSafe_of_nodes",
-        "CoreJS.Machine.argTailSavesValues",
-        "CoreJS.Machine.assignmentSavesRef",
-        "CoreJS.Machine.exhaustedBindingCaught",
-        "CoreJS.Machine.exhaustedBindingRethrows",
-        "CoreJS.Machine.guardedOver_frame",
-        "CoreJS.Machine.machineFrames_of_enter_resume",
-        "CoreJS.Machine.stepRaise_config",
-        "CoreJS.Machine.stepRaise_frame",
-        "CoreJS.Machine.step_of_enter_resume",
-        "CoreJS.Machine.unwindBindElemGuard_frame",
-    ],
-    deps = [
-        ":frame_machine_unwind",
-        ":frame_machine_unwind_test",
-    ],
-)
-
-lean_library(
-    name = "frame_machine_entry",
-    srcs = ["Frame/Machine/Entry.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    private_deps = [
-        ":frame_machine_opaque",
-        ":frame_machine_rules",
-        ":frame_operation_expression",
-        ":frame_operation_object",
-    ],
-    deps = [":frame_machine_invocation"],
-)
-
-lean_proof_test(
-    name = "machine_entry_frame_axioms_test",
-    modules = ["CoreJS.Frame.Machine.Entry"],
-    required_theorems = ["CoreJS.Machine.enter_frame"],
-    deps = [":frame_machine_entry"],
-)
-
-lean_library(
-    name = "frame_machine_loop",
-    srcs = ["Frame/Machine/Loop.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [":frame_machine_unwind"],
-)
-
-lean_proof_test(
-    name = "machine_loop_frame_axioms_test",
-    modules = ["CoreJS.Frame.Machine.Loop"],
-    required_theorems = ["CoreJS.Machine.resumeLoop_frame"],
-    deps = [":frame_machine_loop"],
-)
-
-lean_library(
-    name = "frame_machine_resume",
-    srcs = ["Frame/Machine/Resume.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    private_deps = [
-        ":frame_machine_loop",
-        ":frame_machine_rules",
-        ":frame_operation_expression",
-        ":frame_operation_object",
-        ":frame_operation_property",
-    ],
-    deps = [":frame_machine_invocation"],
-)
-
-lean_proof_test(
-    name = "machine_resume_frame_axioms_test",
-    modules = ["CoreJS.Frame.Machine.Resume"],
-    required_theorems = ["CoreJS.Machine.resume_frame"],
-    deps = [":frame_machine_resume"],
-)
-
-lean_library(
-    name = "frame_machine_for_of",
-    srcs = ["Frame/Machine/ForOf.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":frame_operation_statement",
-        ":machine",
-    ],
-)
-
-lean_proof_test(
-    name = "machine_for_of_frame_axioms_test",
-    modules = [
-        "CoreJS.Frame.Machine.ForOf",
-        "CoreJS.Frame.Operation.Statement",
-    ],
-    required_theorems = [
-        "CoreJS.Machine.resumeForOfTurn_reachFrame",
-        "CoreJS.Machine.unwindForOfTurn_reachFrame",
-    ],
-    deps = [
-        ":frame_machine_for_of",
-        ":frame_operation_statement",
-    ],
-)
-
-lean_library(
-    name = "frame_machine_opaque",
-    srcs = ["Frame/Machine/Opaque.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":frame_operation_opaque_closure",
-        ":machine",
-    ],
-)
-
-lean_proof_test(
-    name = "machine_opaque_frame_axioms_test",
-    modules = [
-        "CoreJS.Frame.Machine.Opaque",
-        "CoreJS.Frame.Operation.OpaqueClosure",
-    ],
-    required_theorems = [
-        "CoreJS.Machine.enterOpaque_reachFrame",
-        "CoreJS.opaque_reachFrame",
-    ],
-    deps = [
-        ":frame_machine_opaque",
-        ":frame_operation_opaque_closure",
-    ],
-)
-
-lean_library(
-    name = "machine_call_isolation",
-    srcs = ["Machine/CallIsolation.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    private_deps = [
-        ":frame_machine_entry",
-        ":frame_machine_resume",
-        ":frame_machine_unwind",
-    ],
-    deps = [
-        ":frame_machine_invocation",
-        ":frame_machine_rules",
-    ],
-)
-
-lean_proof_test(
-    name = "machine_call_isolation_axioms_test",
-    modules = ["CoreJS.Machine.CallIsolation"],
-    required_theorems = [
-        "CoreJS.Machine.execStmt_preservesWritable",
-        "CoreJS.Machine.runUnits_preservesWritable",
-        "CoreJS.Machine.machineFrames",
-    ],
-    deps = [":machine_call_isolation"],
-)
-
-lean_library(
-    name = "frame_operation_construct",
-    srcs = ["Frame/Operation/Construct.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    private_deps = [":frame_operation_property"],
-    deps = [
-        ":frame_operation_invocation",
-        ":machine_construct_dispatch",
-    ],
-)
-
-lean_library(
-    name = "frame_machine_construct",
-    srcs = ["Frame/Machine/Construct.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":frame_operation_construct",
-        ":frame_operation_statement",
-        ":machine",
-    ],
-)
-
-lean_proof_test(
-    name = "machine_construct_frame_axioms_test",
-    modules = [
-        "CoreJS.Frame.Operation.Construct",
-        "CoreJS.Frame.Machine.Construct",
-    ],
-    required_theorems = [
-        "CoreJS.Machine.construct_frame",
-        "CoreJS.dispatchConstruct_reachFrame",
-    ],
-    deps = [
-        ":frame_machine_construct",
-        ":frame_operation_construct",
     ],
 )
 
@@ -1654,7 +900,7 @@ executable_test(
     import_prefix = "CoreJS",
     module_system = True,
     deps = [
-        ":frame_heap_graph",
+        ":heap_graph",
         ":machine",
     ],
 )
@@ -1681,14 +927,6 @@ executable_test(
     import_prefix = "CoreJS",
     module_system = True,
     deps = [":equivalence_exchange_script"],
-)
-
-lean_library(
-    name = "opaque_host_observation",
-    srcs = ["Opaque/HostObservation.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [":frame_heap_graph"],
 )
 
 executable_test(
@@ -1729,27 +967,6 @@ executable_test(
     import_prefix = "CoreJS",
     module_system = True,
     deps = [":machine_await_reaction"],
-)
-
-lean_library(
-    name = "frame_heap_checkpoint_roots",
-    srcs = ["Frame/Heap/CheckpointRoots.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":frame_heap_access",
-        ":opaque_host_observation",
-    ],
-)
-
-lean_proof_test(
-    name = "checkpoint_roots_axioms_test",
-    modules = ["CoreJS.Frame.Heap.CheckpointRoots"],
-    required_theorems = [
-        "CoreJS.PromiseReaction.job_safe",
-        "CoreJS.CheckpointRoots.append",
-    ],
-    deps = [":frame_heap_checkpoint_roots"],
 )
 
 lean_library(
@@ -2651,21 +1868,14 @@ executable_test(
 
 lean_proof_test(
     name = "string_replace_axioms_test",
-    modules = [
-        "CoreJS.Frame.Operation.Host",
-        "CoreJS.Runtime.ECMAScript.String.ReplaceProof",
-    ],
+    modules = ["CoreJS.Runtime.ECMAScript.String.ReplaceProof"],
     required_theorems = [
         "CoreJS.StringReplace.direct",
         "CoreJS.StringReplace.exact_result",
         "CoreJS.StringReplace.regexp_dispatch",
         "CoreJS.StringReplace.unhooked_iff",
-        "CoreJS.reachFrame_stringReplace",
     ],
-    deps = [
-        ":frame_operation_host",
-        ":runtime_ecmascript_string_replace_proof",
-    ],
+    deps = [":runtime_ecmascript_string_replace_proof"],
 )
 
 lean_library(
@@ -3202,174 +2412,6 @@ executable_test(
 )
 
 lean_library(
-    name = "frame_machine_rules",
-    srcs = ["Frame/Machine/Rules.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":frame_machine_run",
-        ":frame_operation_operator",
-    ],
-)
-
-lean_proof_test(
-    name = "machine_frame_rules_axioms_test",
-    modules = ["CoreJS.Frame.Machine.Rules"],
-    required_theorems = [
-        "CoreJS.Machine.ResultSafe.flow_frame",
-        "CoreJS.Machine.ResultSafe.keys_frame",
-        "CoreJS.Machine.ResultSafe.ref_frame",
-        "CoreJS.Machine.ResultSafe.safeRef_frame",
-        "CoreJS.Machine.ResultSafe.unit_frame",
-        "CoreJS.Machine.ResultSafe.val_frame",
-        "CoreJS.Machine.ResultSafe.vals_frame",
-        "CoreJS.Machine.afterFinallyNodes_safe",
-        "CoreJS.Machine.cursorNodes_safe",
-        "CoreJS.Machine.flowNodes_safe",
-        "CoreJS.Machine.optionalCursorNodes_safe",
-        "CoreJS.Machine.refNodes_safe",
-        "CoreJS.Machine.guardedOverCases_frame",
-        "CoreJS.Machine.hooksExpr_frame",
-        "CoreJS.Machine.pureNext_frame",
-        "CoreJS.Machine.savedRoots_cons",
-        "CoreJS.Machine.savedRoots_nil",
-        "CoreJS.Machine.valuesNodes_safe",
-        "CoreJS.Machine.weakenFrame",
-    ],
-    deps = [":frame_machine_rules"],
-)
-
-lean_library(
-    name = "frame_machine_invocation",
-    srcs = ["Frame/Machine/Invocation.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    private_deps = [
-        ":frame_machine_continuation",
-        ":frame_machine_rules",
-    ],
-    deps = [
-        ":frame_machine_activation",
-        ":frame_machine_conversation",
-        ":frame_machine_run",
-    ],
-)
-
-lean_proof_test(
-    name = "machine_invocation_frame_axioms_test",
-    modules = ["CoreJS.Frame.Machine.Invocation"],
-    required_theorems = [
-        "CoreJS.Machine.invocationRuns_of_run",
-        "CoreJS.Machine.invocations_succ",
-        "CoreJS.Machine.invocations_zero",
-        "CoreJS.Machine.machineFrames_of_steps",
-    ],
-    deps = [":frame_machine_invocation"],
-)
-
-lean_library(
-    name = "frame_machine_continuation",
-    srcs = ["Frame/Machine/Continuation.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    private_deps = [":frame_operation_property"],
-    deps = [
-        ":frame_machine_activation",
-        ":frame_machine_stop",
-        ":frame_operation_invocation",
-    ],
-)
-
-lean_proof_test(
-    name = "machine_continuation_frame_axioms_test",
-    modules = ["CoreJS.Frame.Machine.Continuation"],
-    required_theorems = [
-        "CoreJS.Machine.call_frame",
-        "CoreJS.Machine.continuation_frame",
-        "CoreJS.Machine.dispatch_frame",
-        "CoreJS.Machine.suspendingLocalCall_frame",
-    ],
-    deps = [":frame_machine_continuation"],
-)
-
-lean_library(
-    name = "frame_machine_exception",
-    srcs = ["Frame/Machine/Exception.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [":frame_machine_rules"],
-)
-
-lean_library(
-    name = "frame_machine_exception_test",
-    testonly = True,
-    srcs = ["Frame/Machine/ExceptionTest.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [":frame_machine_exception"],
-)
-
-lean_proof_test(
-    name = "machine_exception_frame_axioms_test",
-    modules = [
-        "CoreJS.Frame.Machine.Exception",
-        "CoreJS.Frame.Machine.ExceptionTest",
-    ],
-    required_theorems = [
-        "CoreJS.Machine.afterFinally_roots",
-        "CoreJS.Machine.finallyOverridesThrow",
-        "CoreJS.Machine.finallyRestoresThrow",
-        "CoreJS.Machine.stepCatch_frame",
-        "CoreJS.Machine.stepFinally_frame",
-        "CoreJS.Machine.unwindCatch_frame",
-    ],
-    deps = [
-        ":frame_machine_exception",
-        ":frame_machine_exception_test",
-    ],
-)
-
-lean_library(
-    name = "frame_machine_run",
-    srcs = ["Frame/Machine/Run.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":frame_machine_stop",
-        ":frame_operation_statement",
-    ],
-)
-
-lean_proof_test(
-    name = "machine_run_frame_axioms_test",
-    modules = ["CoreJS.Frame.Machine.Run"],
-    required_theorems = [
-        "CoreJS.Machine.stop_frame",
-    ],
-    deps = [":frame_machine_run"],
-)
-
-lean_library(
-    name = "frame_machine_stop",
-    srcs = ["Frame/Machine/Stop.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":frame_operation_binding",
-        ":machine",
-    ],
-)
-
-lean_proof_test(
-    name = "machine_stop_frame_axioms_test",
-    modules = ["CoreJS.Frame.Machine.Stop"],
-    required_theorems = [
-        "CoreJS.Machine.savedTarget_roots",
-    ],
-    deps = [":frame_machine_stop"],
-)
-
-lean_library(
     name = "machine",
     srcs = ["Machine/Basic.lean"],
     import_prefix = "CoreJS",
@@ -3513,140 +2555,35 @@ lean_library(
 
 lean_proof_test(
     name = "axioms_test",
-    allow_empty = True,
     modules = [
-        "CoreJS.Fuel.Suspending",
-        "CoreJS.State.CellAssignment",
-        "CoreJS.Frame.Operation.Binding",
-        "CoreJS.Frame.Heap.CellsAgree",
-        "CoreJS.Frame.Operation.Expression",
-        "CoreJS.Frame.Heap.Preservation",
-        "CoreJS.Frame.Operation.Host",
-        "CoreJS.Frame.Operation.Invocation",
+        "CoreJS.Equivalence.StateMatch",
         "CoreJS.Modules.LinkWorld",
         "CoreJS.Modules.NativeRecord",
-        "CoreJS.Frame.Operation.Object",
-        "CoreJS.Frame.Operation.OpaqueClosure",
-        "CoreJS.Frame.Operation.Operator",
-        "CoreJS.Runtime.OwnDataRead",
-        "CoreJS.Frame.Heap.Access",
-        "CoreJS.Frame.Heap.Reachability",
-        "CoreJS.Frame.Heap.Region",
-        "CoreJS.Frame.Operation.Allocation",
-        "CoreJS.Frame.Operation.Call",
-        "CoreJS.Frame.Operation.Dispatch",
-        "CoreJS.Frame.Operation.BindingRequest",
-        "CoreJS.Frame.Operation.Property",
         "CoreJS.Runtime.ECMAScript.Array.Snapshot",
-        "CoreJS.Frame.Operation.SetConstructor",
+        "CoreJS.Runtime.OwnDataRead",
+        "CoreJS.State.Basic",
+        "CoreJS.State.CellAssignment",
         "CoreJS.State.KeyLookup",
-        "CoreJS.Equivalence.StateMatch",
-        "CoreJS.Frame.Operation.Statement",
-        "CoreJS.Opaque.HostObservation",
     ],
     required_theorems = [
-        "CoreJS.State.cellAt_assign_self",
         "CoreJS.LinkedBehavior.CheckedProbePair.sameExports",
-        "CoreJS.reachFrame_fromWorld",
-        "CoreJS.reachFrame_allocSymbol",
-        "CoreJS.reachFrame_hostCall",
-        "CoreJS.reachFrame_objectHasOwn",
-        "CoreJS.reachFrame_makeSuperRef",
-        "CoreJS.reachFrame_readSet",
-        "CoreJS.denseArrayIndices_bounded",
-        "CoreJS.reachFrame_collectionCall",
-        "CoreJS.reachFrame_fromWList",
-        "CoreJS.reachFrame_toWList",
-        "CoreJS.reachFrame_replayArraySort",
-        "CoreJS.reachFrame_sortDistinctStringRecords",
-        "CoreJS.reachFrame_sortNumericTuples",
-        "CoreJS.reachFrame_observeGlobalTypeof",
-        "CoreJS.reachFrame_readHostRef",
-        "CoreJS.NativeRecord.initial_heap",
-        "CoreJS.State.objectCount_pos_of_objAt",
-        "CoreJS.getProp_ownData",
-        "CoreJS.Machine.constructSet_keeps",
-        "CoreJS.binop_ne_strings",
-        "CoreJS.Machine.Suspending.fuel_mono",
-        "CoreJS.Machine.Suspending.Ends.unique",
-        "CoreJS.StateMatch.probe",
         "CoreJS.LinkedBehavior.link_from_probe",
-        "CoreJS.Access.put",
-        "CoreJS.Access.assign",
-        "CoreJS.reachFrame_alloc",
-        "CoreJS.reachFrame_objectCreate",
-        "CoreJS.perform_newObject",
-        "CoreJS.perform_newFunction",
-        "CoreJS.reachFrame_getForKeyOrder",
-        "CoreJS.perform_bindingOrKeys",
-        "CoreJS.reachFrame_newCell",
-        "CoreJS.reachFrame_declare",
-        "CoreJS.Env.Safe.capture",
-        "CoreJS.reachFrame_initSelf",
-        "CoreJS.reachFrame_resolvedReadVar",
-        "CoreJS.reachFrame_readVar",
-        "CoreJS.reachFrame_writeVar",
-        "CoreJS.reachFrame_copyBindings",
-        "CoreJS.reachFrame_makeFunc",
-        "CoreJS.reachFrame_enterFunction",
-        "CoreJS.reachFrame_copySpread",
-        "CoreJS.reachFrame_lookupProp",
-        "CoreJS.perform_has",
-        "CoreJS.perform_get",
-        "CoreJS.perform_set",
-        "CoreJS.perform_delete",
-        "CoreJS.perform_call",
-        "CoreJS.perform_construct",
-        "CoreJS.perform_reachFrame",
-        "CoreJS.dispatchCall_reachFrame",
-        "CoreJS.errorPrototype_accessible",
-        "CoreJS.nativeErrorsFramed",
-        "CoreJS.reachFrame_reflectedGetWith",
-        "CoreJS.reachFrame_defineOwnWith",
-        "CoreJS.reachFrame_prim_defineProperty",
-        "CoreJS.reachFrame_prim_defineProperties",
-        "CoreJS.reachFrame_prim_getPrototypeOf",
-        "CoreJS.reachFrame_prim_setPrototypeOf",
-        "CoreJS.sparseArray_nodes",
-        "CoreJS.ReachFrame.attempt",
-        "CoreJS.alloc_keeps",
-        "CoreJS.functionTag?_put",
-        "CoreJS.weakMapTag?_put",
-        "CoreJS.weakMapToStringEligible_put",
-        "CoreJS.objectIdentityEligible_put",
-        "CoreJS.reachFrame_hasHostSymbol",
-        "CoreJS.reachFrame_hasProp",
-        "CoreJS.reachFrame_objectIdentity",
-        "CoreJS.reachFrame_weakMapToString",
-        "CoreJS.reachFrame_constructHost",
+        "CoreJS.NativeRecord.initial_heap",
+        "CoreJS.State.cellAt_assign_self",
+        "CoreJS.State.objectCount_pos_of_objAt",
+        "CoreJS.State.rootWriteViolation_sound",
+        "CoreJS.StateMatch.probe",
+        "CoreJS.binop_ne_strings",
+        "CoreJS.denseArrayIndices_bounded",
+        "CoreJS.getProp_ownData",
     ],
     deps = [
         ":equivalence_state_match",
-        ":frame_heap_access",
-        ":frame_heap_cells_agree",
-        ":frame_heap_preservation",
-        ":frame_heap_reachability",
-        ":frame_heap_region",
-        ":frame_operation_allocation",
-        ":frame_operation_binding",
-        ":frame_operation_binding_request",
-        ":frame_operation_call",
-        ":frame_operation_dispatch",
-        ":frame_operation_expression",
-        ":frame_operation_host",
-        ":frame_operation_invocation",
-        ":frame_operation_object",
-        ":frame_operation_opaque_closure",
-        ":frame_operation_operator",
-        ":frame_operation_property",
-        ":frame_operation_set_constructor",
-        ":frame_operation_statement",
-        ":fuel_suspending",
         ":modules_link_world",
         ":modules_native_record",
-        ":opaque_host_observation",
         ":runtime_ecmascript_array_snapshot",
         ":runtime_own_data_read",
+        ":state",
         ":state_cell_assignment",
         ":state_key_lookup",
     ],
@@ -3671,41 +2608,14 @@ lean_library(
     deps = [":runtime_dispatch"],
 )
 
-lean_library(
-    name = "frame_operation_async_prefix",
-    srcs = ["Frame/Operation/AsyncPrefix.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":frame_heap_checkpoint_roots",
-        ":frame_heap_preservation",
-        ":frame_operation_allocation",
-        ":machine_async_prefix",
-    ],
-)
-
 lean_proof_test(
     name = "async_prefix_axioms_test",
-    allow_empty = True,
-    modules = [
-        "CoreJS.Machine.AsyncPrefix",
-        "CoreJS.Frame.Operation.AsyncPrefix",
-    ],
+    modules = ["CoreJS.Machine.AsyncPrefix"],
     required_theorems = [
-        "CoreJS.AsyncPrefix.allocate_fresh",
-        "CoreJS.AsyncPrefix.allocate_reachFrame",
         "CoreJS.AsyncPrefix.invoke_after_allocate",
-        "CoreJS.AsyncPrefix.invokeBody_reachFrame",
         "CoreJS.AsyncPrefix.invoke_zero",
-        "CoreJS.AsyncPrefix.settlePending_roots",
-        "CoreJS.AsyncPrefix.settle_frame",
-        "CoreJS.AsyncPrefix.settle_roots",
-        "CoreJS.AsyncPrefix.settlement_edges",
     ],
-    deps = [
-        ":frame_operation_async_prefix",
-        ":machine_async_prefix",
-    ],
+    deps = [":machine_async_prefix"],
 )
 
 executable_test(
@@ -3903,4 +2813,285 @@ executable_test(
         ":equivalence_state_match",
         ":machine",
     ],
+)
+
+lean_library(
+    name = "heap_graph",
+    srcs = ["Heap/Graph.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":heap_node",
+        ":state",
+    ],
+)
+
+lean_library(
+    name = "heap_layout",
+    srcs = ["Heap/Layout.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":state"],
+)
+
+lean_library(
+    name = "heap_node",
+    srcs = ["Heap/Node.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":value_object_model"],
+)
+
+lean_library(
+    name = "heap_targets",
+    srcs = ["Heap/Targets.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":heap_graph"],
+)
+
+lean_library(
+    name = "preserve_collection",
+    srcs = ["Preserve/Collection.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":preserve_property_write",
+        ":runtime_ecmascript_array_concat",
+        ":runtime_ecmascript_array_construction",
+        ":runtime_ecmascript_array_snapshot",
+        ":runtime_ecmascript_array_sort",
+        ":runtime_ecmascript_collections_operations",
+        ":runtime_ecmascript_error_calls",
+        ":runtime_ecmascript_startup_array_sort",
+        ":runtime_ecmascript_string_iterator",
+        ":runtime_ecmascript_symbol",
+        ":runtime_operators",
+    ],
+)
+
+lean_library(
+    name = "preserve_constructors",
+    srcs = ["Preserve/Constructors.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":preserve_visible"],
+)
+
+lean_library(
+    name = "preserve_data",
+    srcs = ["Preserve/Data.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":preserve_keeps"],
+)
+
+lean_library(
+    name = "preserve_dispatch",
+    srcs = ["Preserve/Dispatch.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":preserve_reflection",
+        ":runtime_dispatch",
+        ":runtime_eval_ops",
+    ],
+)
+
+lean_library(
+    name = "preserve_evaluator",
+    srcs = ["Preserve/Evaluator.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":machine_async_prefix",
+        ":machine_call_dispatch",
+        ":machine_construct_dispatch",
+        ":machine_iterator",
+        ":preserve_dispatch",
+        ":runtime_async_ops",
+        ":runtime_class_ops",
+        ":runtime_function_ops",
+        ":runtime_host_call_conversation",
+    ],
+)
+
+lean_library(
+    name = "preserve_fuel",
+    srcs = ["Preserve/Fuel.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = [":preserve_machine"],
+    deps = [":machine_job"],
+)
+
+lean_library(
+    name = "preserve_host",
+    srcs = ["Preserve/Host.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":preserve_state",
+        ":runtime_host_call_properties",
+    ],
+)
+
+lean_library(
+    name = "preserve_intrinsics",
+    srcs = ["Preserve/Intrinsics.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":preserve_data",
+        ":runtime_ecmascript_function_prototypes",
+        ":runtime_ecmascript_spec_realm_heap",
+        ":runtime_ecmascript_string_iterator",
+    ],
+)
+
+lean_library(
+    name = "preserve_keeps",
+    srcs = ["Preserve/Keeps.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":heap_layout",
+        ":preserve_objects",
+    ],
+)
+
+lean_library(
+    name = "preserve_machine",
+    srcs = ["Preserve/Machine.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":machine",
+        ":preserve_evaluator",
+    ],
+)
+
+lean_library(
+    name = "preserve_objects",
+    srcs = ["Preserve/Objects.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":preserve_values"],
+)
+
+lean_library(
+    name = "preserve_property",
+    srcs = ["Preserve/Property.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":preserve_host",
+        ":runtime_property_access",
+    ],
+)
+
+lean_library(
+    name = "preserve_property_write",
+    srcs = ["Preserve/PropertyWrite.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":preserve_property"],
+)
+
+lean_library(
+    name = "preserve_reflection",
+    srcs = ["Preserve/Reflection.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":preserve_collection",
+        ":runtime_ecmascript_function_instance",
+        ":runtime_ecmascript_object_definition",
+        ":runtime_ecmascript_object_integrity",
+        ":runtime_ecmascript_object_reflection",
+        ":runtime_ecmascript_regexp_operations",
+        ":runtime_ecmascript_string_operations",
+        ":runtime_ecmascript_string_replace",
+        ":runtime_ecmascript_typed_arrays_operations",
+        ":runtime_property_for_in",
+    ],
+)
+
+lean_library(
+    name = "preserve_state",
+    srcs = ["Preserve/State.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":preserve_intrinsics",
+        ":preserve_walk",
+    ],
+)
+
+lean_library(
+    name = "preserve_unit",
+    srcs = ["Preserve/Unit.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":preserve_machine"],
+)
+
+lean_library(
+    name = "preserve_values",
+    srcs = ["Preserve/Values.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":preserve_constructors"],
+)
+
+lean_library(
+    name = "preserve_visible",
+    srcs = ["Preserve/Visible.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":heap_graph"],
+)
+
+lean_library(
+    name = "preserve_walk",
+    srcs = ["Preserve/Walk.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    public_meta_deps = [":preserve_constructors"],
+    deps = [":preserve_keeps"],
+)
+
+lean_proof_test(
+    name = "preserve_axioms_test",
+    modules = [
+        "CoreJS.Preserve.Fuel",
+        "CoreJS.Preserve.Unit",
+    ],
+    required_theorems = [
+        "CoreJS.Machine.Suspending.Ends.unique",
+        "CoreJS.Machine.Suspending.drainJobs_le",
+        "CoreJS.Machine.Suspending.fuel_mono",
+        "CoreJS.Machine.Suspending.normal_empty",
+        "CoreJS.Machine.Suspending.runUnits_le",
+        "CoreJS.Machine.Suspending.unitStep_fuel_of_le",
+        "CoreJS.Machine.call.keeps",
+        "CoreJS.Machine.construct.keeps",
+        "CoreJS.Machine.run.keeps",
+        "CoreJS.Machine.runUnit_kept",
+        "CoreJS.Machine.runUnit_layout",
+        "CoreJS.Machine.runUnits_writable",
+    ],
+    deps = [
+        ":preserve_fuel",
+        ":preserve_unit",
+    ],
+)
+
+lean_library(
+    name = "machine_unwind_test",
+    testonly = True,
+    srcs = ["Machine/UnwindTest.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = [":machine"],
 )

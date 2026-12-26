@@ -3,7 +3,7 @@ module
 public import Checker.Compare.Effect
 public import Checker.Compare.Refusal
 public import Checker.Statement.Segments
-import CoreJS.Fuel.Suspending
+import CoreJS.Preserve.Fuel
 
 public section
 
