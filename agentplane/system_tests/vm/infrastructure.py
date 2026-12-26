@@ -35,6 +35,10 @@ _KVM_CREATE_VCPU = 0xAE41
 _KVM_API_VERSION = 12
 
 
+def requires_kvm() -> bool:
+    return strict_env_flag(_KVM_MODE_ENV)
+
+
 def _assert_kvm_usable() -> None:
     """Prove this action can open KVM and create the VM/vCPU KubeVirt will need."""
     try:
@@ -62,7 +66,7 @@ def _assert_kvm_usable() -> None:
 
 
 def _kubevirt() -> dict[str, Any]:
-    return operator_releases.kubevirt(use_emulation=not strict_env_flag(_KVM_MODE_ENV), host_disk=True)
+    return operator_releases.kubevirt(use_emulation=not requires_kvm(), host_disk=True)
 
 
 def baseline_objects() -> list[dict[str, Any]]:
@@ -96,7 +100,7 @@ def baseline_identity(kubectl: Kubectl) -> dict[str, str]:
 
 def releases() -> list[dict[str, Any]]:
     """KubeVirt's operator and Kyverno's admission controller, as `install` applies them."""
-    if strict_env_flag(_KVM_MODE_ENV):
+    if requires_kvm():
         _assert_kvm_usable()
     operator = operator_releases.kubevirt_operator(release_manifest("KUBEVIRT_OPERATOR_RLOCATION"))
     return operator + operator_releases.kyverno(release_manifest("KYVERNO_INSTALL_RLOCATION"), cleanup=False)

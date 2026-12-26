@@ -313,6 +313,7 @@ py_test(
     srcs = ["test_runtime.py"],
     deps = [
         ":boot_rcu",
+        ":configuration",
         ":host_qemu",
         ":infrastructure",
         ":runtime",
