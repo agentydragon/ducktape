@@ -60,7 +60,7 @@ type observer struct {
 	active, success, complete, historySuccess prometheus.Gauge
 	counts                                    map[state]*prometheus.GaugeVec
 	oldest                                    *prometheus.GaugeVec
-	outcomes                                  *prometheus.CounterVec
+	outcomes, firstPending                    *prometheus.CounterVec
 	wait                                      *prometheus.HistogramVec
 }
 
@@ -87,19 +87,26 @@ func newObserver(reg prometheus.Registerer, now time.Time) *observer {
 			pending:   bySuite("pending_executions", "Distinct executions inferred to be waiting from UNKNOWN or QUEUED."),
 			running:   bySuite("running_executions", "Distinct executions reported executing."),
 		},
-		oldest: bySuite("oldest_pending_seconds", "Age since first observing the oldest pending execution, a lower bound."),
+		oldest: bySuite("oldest_pending_seconds", "Age since first observing the oldest execution still reported pending."),
 		outcomes: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "buildbuddy_observer_executions_total",
 			Help: "Completed executions with at least 60 seconds from enqueue to worker start, by live detection outcome.",
 		}, []string{"suite", "outcome"}),
+		firstPending: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "buildbuddy_observer_first_pending_total",
+			Help: "Completed executions first observed pending before, during or after their recorded queue interval.",
+		}, []string{"suite", "timing"}),
 		wait: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "buildbuddy_observer_queue_duration_seconds",
 			Help:    "Time from enqueue to worker start for completed executions.",
 			Buckets: []float64{1, 5, 15, 30, 60, 120, 240, 480, 900, 1800},
 		}, []string{"suite"}),
 	}
-	reg.MustRegister(o.outcomes, o.wait)
+	reg.MustRegister(o.outcomes, o.firstPending, o.wait)
 	for _, suite := range targets {
+		for _, timing := range []string{"before_queue", "in_wait", "after_start"} {
+			o.firstPending.WithLabelValues(suite, timing)
+		}
 		for _, outcome := range []string{"seen_pending", "missed_pending", "unknown"} {
 			o.outcomes.WithLabelValues(suite, outcome)
 		}
@@ -205,11 +212,23 @@ func (o *observer) audit(now time.Time, rows []*espb.Execution) {
 		r.lastSeen = now
 		wait := start.Sub(queued)
 		o.wait.WithLabelValues(suite).Observe(wait.Seconds())
+		// UNKNOWN can persist after dispatch. Audit even very short waits,
+		// where one delayed stage update can explain the entire signal.
+		inWait := !r.pendingSince.Before(queued) && r.pendingSince.Before(start)
+		if !r.pendingSince.IsZero() {
+			timing := "after_start"
+			if inWait {
+				timing = "in_wait"
+			} else if r.pendingSince.Before(queued) {
+				timing = "before_queue"
+			}
+			o.firstPending.WithLabelValues(suite, timing).Inc()
+		}
 		if wait < time.Minute {
 			continue
 		}
 		outcome := "unknown"
-		if !r.pendingSince.Before(queued) && r.pendingSince.Before(start) {
+		if inWait {
 			outcome = "seen_pending"
 		} else if !o.continuousSince.IsZero() && !queued.Before(o.continuousSince) && !start.After(o.lastScan) {
 			outcome = "missed_pending"
