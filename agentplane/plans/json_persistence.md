@@ -10,7 +10,7 @@ Trace each field from admission through storage, retry and readback. Test litera
 | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | [Action request and decision](../action_service/migrations/actions/00025_baseline.sql)                                                | Title, description, decision note and idempotency keys independently of the execution profile. |
 | [Policy receipts](../policy/internal/identitystore/policies.go) and [Identity create](../policy/internal/identitystore/identities.go) | Receipt keys and Identity description. Confirm keyed retry returns the original object.        |
-| [Sandbox template lookup](../controlplane/environments/internal/recordstore/templates.go)                                             | Follow the reference from Sandbox create through the controller's SQL lookup.                  |
+| [Sandbox template lookup](../controlplane/environments/internal/recordstore/templates.go)                                             | Test the template reference from Sandbox creation through UID lookup.                          |
 | [MCP enrollment](../mcp_edge/internal/authserver/authorize.go) and [Connection rename](../mcp_edge/internal/connections/service.go)   | Client name, OAuth state and trimmed display name independently of stored client metadata.     |
 | [Dispatcher mailbox](../controlplane/session_dispatcher/internal/store/mailbox.go)                                                    | Message body and sender receipt key separately from binary provider events.                    |
 
@@ -18,7 +18,7 @@ Require deterministic coverage of exact readback or explicit rejection at the ty
 
 ## GitHub deliveries
 
-Verify the path from [fact projection](../github_observer/internal/sources/github/facts/project.go) to [fanout](../github_observer/internal/sqlcdb/fanout_deliveries.sql) after raw-body expiry. Exercise escapes in externally authored fields, including titles and bodies. Check retained event, current state and subscription-time snapshot independently. Keep [typed projections](../github_observer/docs/architecture.md#shared-github-state) separate from exact replay.
+[Pending delivery tests](../github_observer/internal/sources/github/publication/fanout/github_ingest_integration_test.go) already cover ordered publication after body expiry. Verify escaped content from [fact projection](../github_observer/internal/sources/github/facts/project.go) to [fanout](../github_observer/internal/sqlcdb/fanout_deliveries.sql) after raw-body expiry. Include externally authored titles and bodies. Check retained event, current state and subscription-time snapshot independently. Keep [typed projections](../github_observer/docs/architecture.md#shared-github-state) separate from exact replay.
 
 Reuse coverage for [signed bytes, redelivery and expiry](../github_observer/internal/sources/github/publication/fanout/github_ingest_integration_test.go) and [check names through polling and late snapshots](../github_observer/internal/sources/github/publication/fanout/github_commit_integration_test.go).
 

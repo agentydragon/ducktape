@@ -64,8 +64,8 @@ exact Environments.
   or directory lookup.
 
 Coordinate the wire and data migration across Dispatcher, sampler,
-app/CLI, History and Environment callers. Old `SessionSpec` encodings and
-old Sandbox/Runtime binaries need no compatibility tier. Keep subsequent
+app/CLI, History and Environment callers. Use running staging readers as the
+compatibility floor and preserve retained Session data independently of image age. Keep subsequent
 authorization changes separate.
 
 Automate acceptance. Preserve readable Session IDs, provider conversation,
@@ -92,8 +92,9 @@ relationships on E1, with HarnessStore H and workspace W.
 
 ### Session placement rollout
 
-Rehearse [single-Session recovery](../controlplane/session_dispatcher/README.md#reattaching-a-native-session)
-with disposable staging resources. Converse and create files on A. Delete
+Dispatcher implements [single-Session recovery](../controlplane/session_dispatcher/README.md#reattaching-a-native-session).
+It retains commands after host deletion and fences delivery by placement generation.
+The remaining acceptance check is a rehearsal with disposable staging resources. Converse and create files on A. Delete
 A while retaining the store and workspace. Submit input to the eligible detached Session by
 ID. Explicitly attach it to B. Verify history, files, delivery of the queued
 message and rejection of stale delivery from A.
