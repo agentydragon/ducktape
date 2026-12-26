@@ -1259,8 +1259,6 @@ agentplane_vitest_test(
     ],
 )
 
-check_vitest_specs()
-
 ts_library(
     name = "authored_client",
     srcs = ["authored_client.ts"],
@@ -1272,6 +1270,29 @@ ts_library(
         "//agentplane/app/frontend/transport:stream_reader",
         "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
         "//agentplane/thread_service/api/threads:threads_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "authored_test",
+    srcs = ["authored.test.tsx"],
+    deps = [
+        ":authored",
+        ":authored_client",
+        ":composer_drafts",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//agentplane/app/frontend/testing:stream_status",
+        "//agentplane/app/frontend/testing:topbar",
+        "//agentplane/app/frontend/transport:connect",
+        "//agentplane/app/frontend/transport:stream_reader",
+        "//agentplane/app/frontend/transport:stream_status",
+        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/thread_service/api/threads:threads_pb",
+        "//util/frontend:react_test_utils",
     ],
 )
 
@@ -1299,6 +1320,7 @@ ts_library(
         "//agentplane/app/frontend/transport:stream_reader",
         "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/app/frontend/ui:icons",
+        "//agentplane/app/frontend/ui:last_seen",
         "//agentplane/app/frontend/ui:placeholder",
         "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
         "//agentplane/thread_service/api/threads:threads_pb",
@@ -1312,3 +1334,5 @@ js_library(
     name = "authored_css",
     srcs = ["authored.css"],
 )
+
+check_vitest_specs()

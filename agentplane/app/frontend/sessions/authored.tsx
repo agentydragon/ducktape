@@ -27,6 +27,7 @@ import { interruptTurn } from "./client";
 import { UserMessage, VerbatimText } from "../../../../util/frontend/transcript/message";
 import "./authored.css";
 import { IconPencil } from "../ui/icons";
+import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonText } from "../ui/placeholder";
 import { COMPOSER_MIN_ROWS, ComposerActions, DraftPicker } from "./composer";
 import { useComposerDrafts, type ComposerDraftState } from "./composer_drafts";
@@ -173,9 +174,12 @@ export function AuthoredRoute(): JSX.Element {
 
 function useDelivery(id: string, session: string) {
   const [connection, setConnection] = useState<StreamConnection | null>(null);
+  // This Thread's subscription as the watch last caught up on it: "" while it delivers, else what holds it up;
+  // undefined if there is none, or before the watch first catches up.
   const [delivery, setDelivery] = useState<string>();
+  const [observed, setObserved] = useState(false);
   const [caughtUp, setCaughtUp] = useState(false);
-  useOptionalStreamStatus("Thread delivery", connection);
+  const status = useOptionalStreamStatus("Thread delivery", connection);
   useEffect(() => {
     if (!session) return;
     let expiry: number | undefined;
@@ -183,6 +187,7 @@ function useDelivery(id: string, session: string) {
     let ready = false;
     function publish() {
       window.clearTimeout(expiry);
+      setObserved(true);
       if (!current) {
         setDelivery(undefined);
         return;
@@ -231,12 +236,12 @@ function useDelivery(id: string, session: string) {
       window.clearTimeout(expiry);
     };
   }, [session, id]);
-  return { delivery, stale: !caughtUp || connection?.phase !== "live" };
+  return { delivery, observed, status, stale: !caughtUp || connection?.phase !== "live" };
 }
 
 function Messenger({ id, session, drafts }: { id: string; session: string; drafts: ComposerDraftState }): JSX.Element {
   const [ready, setReady] = useState(() => sessionStorage.getItem(pendingThread(session)) !== id);
-  const { delivery, stale } = useDelivery(id, ready ? session : "");
+  const { delivery, observed, status: deliveryStatus, stale } = useDelivery(id, ready ? session : "");
   const linked = delivery !== undefined;
   const liveThreads = useRequiredThreadsLive();
   const attached = linked ? liveThreads.snapshot?.threads.find((t) => t.metadata.threadId === session) : undefined;
@@ -245,6 +250,8 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
   const activeTurn = observedSession(attached, fresh)?.activeTurnId || null;
   const [retry, setRetry] = useState(0);
   const [setupError, setSetupError] = useState("");
+  // When the reader began waiting for the Thread: its setup, then its first messages and subscription.
+  const [waitingSince, setWaitingSince] = useState(() => streamRegistry.now());
   const [thread, setThread] = useState<Thread>();
   const [messages, setMessages] = useState<Message[]>([]);
   const [limit, setLimit] = useState(50);
@@ -254,13 +261,10 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
   const loadingOlder =
     olderSince !== null && messages.length > 0 && messages.length < limit && messages[0].position > 1n;
   const [connection, setConnection] = useState<StreamConnection | null>(null);
-  useOptionalStreamStatus("Thread messages", connection);
-  const readError =
-    connection?.phase === "reconnecting"
-      ? (connection.lastError ?? "Thread unavailable")
-      : thread && connection?.phase !== "live" && !loadingOlder
-        ? "Reconnecting…"
-        : "";
+  const messagesStatus = useOptionalStreamStatus("Thread messages", connection);
+  // Sending and editing wait for a current read of the messages.
+  const unavailable =
+    connection?.phase === "reconnecting" || (!!thread && connection?.phase !== "live" && !loadingOlder);
   const [editBody, setEditBody] = useState("");
   const [edit, setEdit] = useState<Message | null>(null);
   const [prior, setPrior] = useState<Message | null>(null);
@@ -329,12 +333,14 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
   }
   const latest = messages.find((m) => m.messageId === edit?.messageId);
   const conflict = edit && latest && edit.revision !== latest.revision;
-  const canSend = !!body.trim() && !sending && !readError && !conflict;
+  const canSend = !!body.trim() && !sending && !unavailable && !conflict;
   return (
     <Stack flex={1} mih={0} pt="md" w="100%" gap="md" style={{ overflowWrap: "anywhere" }}>
       <TopbarTitle>
         <Group gap="xs" wrap="nowrap" miw={0}>
           {linked && <ThreadStatusIndicator threadId={session} {...status} />}
+          {/* The status mark waits for the subscription that links this Thread to its Session. */}
+          {!observed && session !== "" && <Placeholder waitingFor="Thread delivery" since={waitingSince} shape="dot" />}
           <Anchor size="sm" component={Link} to="/t" aria-label="Authored Threads" truncate>
             {attached?.metadata.name || thread?.agent?.name || "Thread"}
           </Anchor>
@@ -351,104 +357,104 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
           )}
         </Group>
       </TopbarTitle>
-      {ready && session && (stale || delivery !== "") && (
-        <Text size="sm" c="dimmed">
-          {stale
-            ? delivery
-              ? "Last seen: " + delivery
-              : "Subscription unavailable"
-            : (delivery ?? "Checking delivery…")}
-        </Text>
+      {observed && delivery !== "" && deliveryStatus && (
+        <LastSeen status={deliveryStatus}>
+          <Text size="sm" c="dimmed">
+            {delivery ?? "No subscription"}
+          </Text>
+        </LastSeen>
       )}
-      {!ready &&
-        (setupError ? (
-          <>
-            <Text role="alert">{setupError}</Text>
-            <Button
-              onClick={() => {
-                setSetupError("");
-                setRetry((n) => n + 1);
-              }}
-            >
-              Retry Thread setup
-            </Button>
-          </>
-        ) : (
-          <Text>Setting up notifications…</Text>
-        ))}
-      {readError && (
-        <Text role="alert">
-          {thread ? "Last seen · " : ""}
-          {readError}
-        </Text>
+      {!ready && setupError && (
+        <>
+          <Text role="alert">{setupError}</Text>
+          <Button
+            onClick={() => {
+              setSetupError("");
+              setWaitingSince(streamRegistry.now());
+              setRetry((n) => n + 1);
+            }}
+          >
+            Retry Thread setup
+          </Button>
+        </>
       )}
-      {thread && (
+      {!thread && !setupError && (
+        <Placeholder
+          waitingFor={ready ? "Thread messages" : "Thread setup"}
+          since={waitingSince}
+          shape="lines"
+          count={6}
+        />
+      )}
+      {thread && messagesStatus && (
         <>
           {!messages.length && (
             <Text c="dimmed">
               Only messages you and the agent post appear here. Inspect Session shows the agent’s work.
             </Text>
           )}
-          <VirtualizedHistory
-            scopeId={"authored:" + id}
-            label="Thread messages"
-            showJumpToLatest
-            earlier={{
-              available: !readError && (messages[0]?.position ?? 1n) > 1n,
-              loading: loadingOlder,
-              load: () => {
-                if (loadingOlder) return;
-                setOlderSince(streamRegistry.now());
-                setLimit(messages.length + 50);
-              },
-              placeholder: (
-                <Placeholder
-                  waitingFor="Earlier messages"
-                  since={loadingOlder ? olderSince : null}
-                  shape="lines"
-                  count={3}
-                />
-              ),
-            }}
-            rows={messages.map((m) => ({ key: m.messageId, revision: m.revision.toString(), value: m }))}
-            renderRow={(m) => {
-              const edited = m.revision > 1n && (
-                <Button size="compact-xs" variant="subtle" onClick={() => void previous(m)}>
-                  Edited · v{m.revision.toString()}
-                </Button>
-              );
-              return (
-                <Stack gap="xs" opacity={readError ? 0.6 : 1}>
-                  {m.agent ? (
-                    <>
-                      {edited}
-                      <Markdown source={m.body} openLinksInNewTab />
-                    </>
-                  ) : (
-                    <UserMessage
-                      aside={edited}
-                      bubbleAttributes={{ className: "authored-bubble", tabIndex: -1 }}
-                      overlay={
-                        <ActionIcon
-                          className="authored-edit"
-                          size="sm"
-                          variant="subtle"
-                          aria-label="Edit"
-                          title="Edit"
-                          disabled={!!body || sending || !!readError}
-                          onClick={() => updateEdit(m.body, m)}
-                        >
-                          <IconPencil />
-                        </ActionIcon>
-                      }
-                    >
-                      <VerbatimText text={m.body} />
-                    </UserMessage>
-                  )}
-                </Stack>
-              );
-            }}
-          />
+          <LastSeen status={messagesStatus} fill>
+            <VirtualizedHistory
+              scopeId={"authored:" + id}
+              label="Thread messages"
+              showJumpToLatest
+              earlier={{
+                available: !unavailable && (messages[0]?.position ?? 1n) > 1n,
+                loading: loadingOlder,
+                load: () => {
+                  if (loadingOlder) return;
+                  setOlderSince(streamRegistry.now());
+                  setLimit(messages.length + 50);
+                },
+                placeholder: (
+                  <Placeholder
+                    waitingFor="Earlier messages"
+                    since={loadingOlder ? olderSince : null}
+                    shape="lines"
+                    count={3}
+                  />
+                ),
+              }}
+              rows={messages.map((m) => ({ key: m.messageId, revision: m.revision.toString(), value: m }))}
+              renderRow={(m) => {
+                const edited = m.revision > 1n && (
+                  <Button size="compact-xs" variant="subtle" onClick={() => void previous(m)}>
+                    Edited · v{m.revision.toString()}
+                  </Button>
+                );
+                return (
+                  <Stack gap="xs">
+                    {m.agent ? (
+                      <>
+                        {edited}
+                        <Markdown source={m.body} openLinksInNewTab />
+                      </>
+                    ) : (
+                      <UserMessage
+                        aside={edited}
+                        bubbleAttributes={{ className: "authored-bubble", tabIndex: -1 }}
+                        overlay={
+                          <ActionIcon
+                            className="authored-edit"
+                            size="sm"
+                            variant="subtle"
+                            aria-label="Edit"
+                            title="Edit"
+                            disabled={!!body || sending || unavailable}
+                            onClick={() => updateEdit(m.body, m)}
+                          >
+                            <IconPencil />
+                          </ActionIcon>
+                        }
+                      >
+                        <VerbatimText text={m.body} />
+                      </UserMessage>
+                    )}
+                  </Stack>
+                );
+              }}
+            />
+          </LastSeen>
           {thread.revoked && <Text c="orange">Agent access revoked</Text>}
           <Stack gap="xs" py="sm">
             {edit && (

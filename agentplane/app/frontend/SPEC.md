@@ -19,6 +19,8 @@ can edit a message; earlier revisions remain readable. A failed send keeps the d
 until the draft changes. Session activity and Interrupt require a matching subscription.
 The messenger watches delivery subscriptions and applies message edits and revocation at
 Thread checkpoints. Reconnecting reloads the requested window before resuming changes.
+Under the title, a line says when the Thread's subscription is waiting for notifications, declined or
+stopped, or that the Thread has none; it says nothing until the subscriptions watch has caught up.
 
 New messages use the same autosave and Drafts picker as Sessions. Drafts belong to the
 signed-in operator and authored Thread. Switching attached Sessions, leaving the Thread or
@@ -151,8 +153,11 @@ tap or focus.
 The Action history and an Action's details wait the same way for their reads. Reading a decided Action again keeps
 its receipt on screen; a pending one waits, since its decision buttons could be out of date.
 The thread view waits the same way for its first window, and keeps its history under "Last seen" while the thread
-stream reconnects. In Settings, the OAuth clients, the MCP servers and the registered browsers work this way too,
-and the notification settings, the storage usage and an OAuth consent request wait the same way for their reads.
+stream reconnects. An authored Thread's messenger waits the same way for its setup, its first messages and its
+subscription (a skeleton dot in the title, where the Session's status goes), and keeps its messages and the
+subscription's state under "Last seen" while their watches reconnect. In Settings, the OAuth clients, the MCP
+servers and the registered browsers work this way too, and the notification settings, the storage usage and an OAuth
+consent request wait the same way for their reads.
 Refreshing the storage usage keeps its numbers on screen while it reads them again.
 A thread's notification panel, its delivery history and debug view, an Identity's egress decisions and the
 identity in the new-thread form wait the same way, and the notification panel keeps its last state under "Last
