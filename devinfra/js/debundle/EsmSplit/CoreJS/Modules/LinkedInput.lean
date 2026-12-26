@@ -280,7 +280,7 @@ private inductive BodyFormat where
   if called. Other units retain their opaque unit fallback, or lower concretely at `path` when the fallback
   refuses their method context.
   A relocatable unit that does not lower concretely is retained there the same way. `shared`: the uses of
-  `import.meta` that a host promise makes the same in every module (`ModuleLocation.sealedMeta`); they are no
+  `import.meta` that a host promise makes the same in every module (`ModuleLocation.ofModule`); they are no
   location use (`FromESTree`'s `Lowering.shared`). -/
   | operations (location : ModuleInput.Location) (pinned : Bool) (shared : List SharedMeta)
   | structural (pivots : Std.HashSet Nat) (location : LinkedDeployment.Access) (fixed : ESTree.Files)
@@ -725,10 +725,8 @@ sites, which keep their original bindings; the checker installs the registry. -/
 def parseLinkedModuleWithOrdinals (name : String) (nodes : Array ESTree.TopLevel) (ids : List Nat)
     (profile : HostProfile := .openWorldReferences) (sourceNodes : Option OriginalUnits := none)
     (pinned := false) (sharedMeta : List SharedMeta := []) (staticResolve := false) : Except String Module := do
-  let location := ModuleLocation.ofModule sharedMeta name staticResolve nodes
-  let format :=
-    if sourceNodes.isSome then BodyFormat.operations location pinned (ModuleLocation.sealedMeta sharedMeta nodes)
-    else .linked
+  let (location, shared) := ModuleLocation.ofModule sharedMeta name staticResolve nodes
+  let format := if sourceNodes.isSome then BodyFormat.operations location pinned shared else .linked
   let parsed ←
     (parse format profile name nodes 0 (some ids.toArray)).mapError StructuralRefusal.reason
   let units := parsed.units
@@ -930,8 +928,8 @@ pins units with nonrelocatable `import()` or `import.meta` uses (see `BodyFormat
 The module's template sites are returned for `installTemplates`. -/
 def decodeOperationsModule (name : String) (nodes : Array ESTree.TopLevel) (base : Nat) (sharedMeta : List SharedMeta)
     (staticResolve := false) (profile : HostProfile := .openWorldReferences) : Except String (Module × List TemplateSite) := do
-  let parsed ← (parse (.operations (ModuleLocation.ofModule sharedMeta name staticResolve nodes) true (ModuleLocation.sealedMeta sharedMeta nodes)) profile
-    name nodes base).mapError StructuralRefusal.reason
+  let (location, shared) := ModuleLocation.ofModule sharedMeta name staticResolve nodes
+  let parsed ← (parse (.operations location true shared) profile name nodes base).mapError StructuralRefusal.reason
   return (parsed.numbered name base, parsed.templates)
 
 /-- Select the captured member, the conditional writer calling it, and an exported

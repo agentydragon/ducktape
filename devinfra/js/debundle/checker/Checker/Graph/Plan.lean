@@ -56,7 +56,7 @@ structure GraphPart where
   An entry the module does not read is a bare import. Planning keeps them, and
   `GraphState.settle` refuses a layout whose dependencies a list does not cover. -/
   declared : Std.HashMap String (List String) := {}
-  /-- The uses of `import.meta` here that a host promise makes the same in every module (`ModuleLocation.sealedMeta`). -/
+  /-- The uses of `import.meta` here that a host promise makes the same in every module (`ModuleLocation.ofModule`). -/
   shared : List SharedMeta := []
   staticResolve : Bool := false
   selectionRows : Option (SelectionRows (some file.nodes) ⟨file.name, staticResolve⟩ shared) := none

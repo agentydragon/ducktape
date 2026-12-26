@@ -56,8 +56,8 @@ def pinnedHint (shared : List SharedMeta) (location : ModuleInput.Location) (nod
     (row : ESTree.TopLevel) : String := Id.run do
   let node := ESTree.Node.ofModuleItem row.item
   let some facts := factsFor shared location node | ""
-  let shared := ModuleLocation.sealedMeta (shared ++ facts.shared) nodes
-  let location := ModuleLocation.ofModule shared location.path (location.staticResolve || facts.resolve) nodes
+  let (location, shared) := ModuleLocation.ofModule (shared ++ facts.shared) location.path
+    (location.staticResolve || facts.resolve) nodes
   unless !facts.text.isEmpty &&
       (!ModuleLocation.dependent shared node || ModuleLocation.relocatable shared location node) do return ""
   return s!". It could move if the spec's `host` section had {facts.text}. Add that only if it is true of every host \
