@@ -21,8 +21,14 @@ Both saved guests used [published revision `dda9b41`](https://github.com/agentyd
 Its [service unit](../env/images/systemd/agentplane-environment-runtime.service) passes
 `launch.pb` and requires a writable `/runtime`. The KubeVirt guest uses the `runtime`
 virtiofs tag. The Firecracker guest uses ext4 on `/dev/vdh`, matching launcher `ac47fcd`.
-There were no Environment records or live workloads to observe. The
-[managed restart check](task_dag.md#runtime-launch-compatibility) remains open.
+Staging had no Environment records or live workloads to observe.
+
+The [managed restart case](https://github.com/agentydragon/ducktape/pull/28198)
+[passed on disposable K3s](https://app.buildbuddy.io/invocation/7bf273bb-4515-4dfa-b2df-fd01277c081d).
+A suspend and resume replaced the Pod while preserving both PVC UIDs. Both incarnations
+exposed the same HarnessStore UID in the mounted `launch.pb`, no UID sidecar and a writable
+Runtime database on the separate `/runtime` mount. Guest coverage here is limited to the
+published revisions and saved template checks above.
 
 ## Environments and Dispatcher (session_dispatcher)
 
