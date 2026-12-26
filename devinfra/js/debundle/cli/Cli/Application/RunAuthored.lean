@@ -214,14 +214,18 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
   let initResult ← timedStage "link" fun _ => IO.ofExcept input.initial.get
   let init := initResult.val
   guarantees.warnLapse init
+  -- The checks below run on one thread. What publication needs from the sources is computed beside them.
   -- Selection can change between rows. Only selected chunks use original facts.
-  let chunkFacts := Std.HashMap.ofList <| chunks.filterMap fun chunk =>
-    (input.byFile[chunk.file]?).map fun item => (chunk.file, item.facts)
+  let chunkFacts : Std.HashMap String (Task RenameFacts) :=
+    if renameMembers then .ofList <| chunks.filterMap fun chunk =>
+      (input.byFile[chunk.file]?).map fun item => (chunk.file, Task.spawn fun _ => item.facts.get)
+    else {}
   let facts (file : GraphModule) : RenameFacts :=
     match chunkFacts[file.name]? with
     | some facts => facts.get
     | none => RenameFacts.ofNodes file.nodes
-  -- Rename edits need the spans of the original identifiers. Parse for them while the checks below run on one thread.
+  let commenting := if trial then .pure (.ok {}) else Task.spawn fun _ => SpecComments.ofAuthored authored
+  -- Rename edits need the spans of the original identifiers.
   let spanned : Std.HashMap String (Task (Except String NativeJs.ResolvedProgram)) :=
     if trial || !renameMembers then {} else .ofList <| chunks.filterMap fun chunk => do
       let item ← input.byFile[chunk.file]?
@@ -235,7 +239,7 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
     let verify ← verifyAuthored guarantees loaded sources chunkModules layout plan initResult.property
     let (⟨report⟩, source) ← timedStage "startup" fun _ => names.state.report guarantees
       (batch.check.toList.map fun check => (check.ids.head!, check.request))
-    let comments ← IO.ofExcept (SpecComments.ofAuthored authored)
+    let comments ← IO.ofExcept commenting.get
     publishGraph (comments := comments) guarantees ⟨names.state, report, source⟩ files out work maxImportDepth
       spanned
       init (SelectorReadback.operations run.steps.toList)

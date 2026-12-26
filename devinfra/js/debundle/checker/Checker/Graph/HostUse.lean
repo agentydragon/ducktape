@@ -40,7 +40,8 @@ private partial def anyExpr (test : ESTree.Expr → Bool) (n : ESTree.Node) : Bo
 def GraphState.hostEntries (state : GraphState) (host : AuthoredSpec.HostSpec) (startup : Bool) : List HostEntry :=
   let standIns := state.parts.any (·.standIn)
   let reads (test : ESTree.Expr → Bool) := standIns ||
-    state.parts.any fun part => part.file.nodes.any fun row => anyExpr test (ESTree.Node.ofModuleItem row.item)
+    (state.parts.map fun part => Task.spawn fun _ =>
+      part.file.nodes.any fun row => anyExpr test (ESTree.Node.ofModuleItem row.item)).any Task.get
   let ps := state.promises
   let asked := if !state.layout.promised then [] else
     let from_ (link : List (Module × Env)) (ready : State World.probe) :=
