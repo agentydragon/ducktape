@@ -1,66 +1,28 @@
-## To install roles
+# Ansible
 
-```bash
-cd ansible
-ansible-galaxy role install -r requirements.yaml
-```
+Run from `ansible/` in a `devel` checkout. Use the full `ansible` package for
+`community.general`. Install [Galaxy roles](requirements.yaml) into the default
+`~/.ansible/roles` with `ansible-galaxy role install -r requirements.yaml` before
+running GPD or checking both playbooks.
 
-Roles install into the default `~/.ansible/roles` so third-party content never
-lands in `ansible/`. Collections (`community.general`) come bundled with the full
-`ansible` package.
+[Inventory](inventory.yaml) determines **where each playbook runs**.
 
-## To deploy Atlas
+- **Atlas** — `ansible-playbook atlas.yaml` connects over SSH as `root@atlas`.
+  Verify host identity and access with a key in [the playbook](atlas.yaml)
+  before applying. The `ssh` tasks replace root’s `authorized_keys`.
+  [Home Manager](../nix/home/hosts/atlas.nix) owns the user’s file.
+  Review task selection explicitly. Tags were not designed for `--skip-tags`.
+- **GPD Win Max 2** — run `ansible-playbook gpd.yaml --ask-become-pass`
+  **on the laptop** as `agentydragon`. The local connection modifies the
+  machine running Ansible, regardless of its hostname.
 
-```bash
-cd ansible
-ansible-playbook atlas.yaml
-```
+## Host prerequisites
 
-`--skip-tags` is unreliable: tasks were not tagged with it in mind.
-
-## To deploy GPD
-
-```bash
-cd ansible
-ansible-playbook gpd.yaml --ask-become-pass
-```
-
-## Manual VM/Remote Machine Setup
-
-When provisioning a new VM or remote machine:
-
-1. The ducktape repository must be cloned before running the playbook.
-2. Generate SSH key and add to GitHub/GitLab:
-
-   ```bash
-   # On the new machine, generate SSH key:
-   ssh-keygen -t ed25519 -C "agentydragon@HOSTNAME"
-
-   # Add both GitHub and GitLab to known hosts on the new machine:
-   ssh agentydragon@NEW_MACHINE_IP 'ssh-keyscan github.com gitlab.com >> ~/.ssh/known_hosts'
-
-   # From your provisioning machine (with gh installed and authenticated):
-   ssh agentydragon@NEW_MACHINE_IP 'cat ~/.ssh/id_ed25519.pub' | \
-     gh ssh-key add - --title "HOSTNAME"
-
-   # Verify GitHub worked from the new machine.
-   ```
-
-3. Clone ducktape repository and checkout devel branch:
-
-   ```bash
-   ssh agentydragon@NEW_MACHINE_IP 'mkdir -p ~/code && git clone git@github.com:agentydragon/ducktape ~/code/ducktape && cd ~/code/ducktape && git checkout devel'
-   ```
-
-4. Run the playbook from your provisioning machine:
-
-   ```bash
-   cd ansible
-   ansible-playbook <hostname>.yaml --ask-become-pass
-   ```
-
-   When prompted for the BECOME password, enter the sudo password for the agentydragon user on the VM.
-
-5. Run `home-manager switch --flake ~/code/ducktape#<hostname>` on the new machine.
-
-See <TODO.md> for remaining tasks (hostname setup, `gh`/`glab` auth docs).
+- For Atlas Nebula, the controller reads certificates from `secrets/nebula/`.
+  [Decryption](roles/nebula/tasks/main.yml) runs **on Atlas** with its SSH
+  host key. The encrypted `atlas.sops.key` must be readable there at the path
+  derived from the controller’s `playbook_dir` in [atlas.yaml](atlas.yaml).
+- For a target checkout, verify Git host keys and register the target’s public
+  key with the relevant forges. Use `~/code/ducktape` on `devel`.
+  Follow [standalone Home Manager setup](../nix/README.md#standalone-home-manager-configs-atlas-nixos-vm-claude-web)
+  for Atlas (`--impure` for nixGL). GPD still uses [`legacy_gui`](TODO.md).

@@ -1,19 +1,11 @@
-# Ansible TODO
+# Ansible follow-ups
 
-## Nix/Home-Manager Migration
-
-GPD is the last host on the `legacy_gui` role, and the flake has no `gpd` output yet. Once GPD runs
-`home-manager switch`, remove the role from `gpd.yaml` and delete `ansible/roles/legacy_gui`. Its GNOME extensions
-(`meta/main.yml`) are only partly in Nix (`programs.gnome-shell.extensions` under `nix/home/`): port or drop the rest first.
-
-## VM Provisioning Docs
-
-- [ ] Set hostname on the VM (currently using IP address)
-- [ ] Document how to set up `gh` authentication on new machines
-- [ ] Document how to set up `glab` authentication on new machines
-
-## Other TODOs
-
-- [ ] Migrate deprecated modules
-
-- [ ] Remove stale `ansible-vault` libsecret entries from hosts (`secret-tool lookup service ansible-vault account ducktape`)
+- Migrate GPD to Home Manager. Add a `gpd` flake output, port or retire
+  [remaining GNOME extensions](roles/legacy_gui/meta/main.yml) and
+  [Syncthing autostart](roles/legacy_gui/tasks/syncthing_autostart.yml).
+  After activation, remove the last [caller](gpd.yaml) and `roles/legacy_gui/`.
+- Replace deprecated `apt_repository` in [Element cleanup](roles/gui/tasks/main.yml)
+  before ansible-core 2.25. Preserve removal of the legacy apt source and keyring.
+- Set the VM hostname instead of relying on its IP. Document host-specific
+  `gh` and `glab` authentication for new machines.
+- Remove stale libsecret entries matching `service=ansible-vault account=ducktape`.
