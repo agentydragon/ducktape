@@ -207,7 +207,7 @@ def steps (input : GraphInput) (chunks : List ChunkPlacement) (bindings : List C
 
 /-- Explain each back edge of a refusal (`Graph.BackEdge`) with the resolver's
 ownership: for each reading module, its owner, the binding's readable name,
-the declaring unit and where its owner stands. Returns the structured form
+the declaring unit and its owner. Returns the structured form
 and a sentence per reading owner. Diagnostics only: nothing here is checked. -/
 def explain (chunks : List ChunkPlacement) (moves : List Move)
     (edges : List BackEdge) : Except String (List DependencyRow × List String) := do
@@ -221,14 +221,12 @@ def explain (chunks : List ChunkPlacement) (moves : List Move)
     let some unit := placement.ownership.units[declaring.toNat]? |
       throw s!"chunk {chunk}: no unit {declaring.toNat}"
     let readable := placement.members[declaring.toNat]?.bind (·.lookup edge.binding)
-    let standing : Standing := match unit.owner with
-      | some owner => .owned owner
-      | none => .unclaimed
+    let standing := (unit.owner.map (s!"owned by {·}")).getD "unclaimed"
     for (reader, readers) in edge.readers do
       let move := moves.find? (·.operation.target == reader)
       let label := (move.map fun m => s!"{m.chunk}::{m.owner}").getD reader
       let name := (readable.map fun r => s!"`{edge.binding}` ({r})").getD s!"`{edge.binding}`"
-      let sentence := s!"{name}, unit {declaring.toNat}, {standing.describe}"
+      let sentence := s!"{name}, unit {declaring.toNat}, {standing}"
       sentences := match sentences.findIdx? (·.1 == label) with
         | some i => sentences.modify i fun (l, xs) => (l, xs.push sentence)
         | none => sentences.push (label, #[sentence])
@@ -241,7 +239,7 @@ def explain (chunks : List ChunkPlacement) (moves : List Move)
         chunk,
         module := edge.module,
         declaringUnit := declaring,
-        standing }
+        owner := unit.owner }
   return (rows.toList, sentences.toList.map fun (label, xs) =>
     s!"{label} reads {xs.size} binding(s) left in its chunk: {"; ".intercalate xs.toList}")
 
