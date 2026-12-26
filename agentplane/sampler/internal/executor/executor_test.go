@@ -1175,7 +1175,7 @@ func TestReconcileProcessWaitsForSameSessionAcrossGatewayOutage(t *testing.T) {
 		}
 		select {
 		case <-restored:
-			return &execfake.Stream{Ctx: ctx, Initial: &executorpb.OpenSessionResponse{Status: execfake.CompletedStatus(), ExecutionSessionId: "retained-executor"}}, nil
+			return &execfake.Stream{Ctx: ctx, Initial: &executorpb.OpenSessionResponse{Status: execfake.CompletedStatus(), IncarnationUid: r.GetScope().GetExpectedIncarnationUid(), ExecutionSessionId: "retained-executor"}}, nil
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
@@ -1502,7 +1502,7 @@ func newFakeExecutor(t *testing.T, store *sessionstore.Store, owner sessionstore
 				sessionID = "retained-executor"
 			}
 			return &execfake.Stream{Ctx: ctx, Initial: &executorpb.OpenSessionResponse{
-				Status: execfake.CompletedStatus(), ExecutionSessionId: sessionID,
+				Status: execfake.CompletedStatus(), IncarnationUid: request.GetScope().GetExpectedIncarnationUid(), ExecutionSessionId: sessionID,
 				Shell: &executorpb.ExecutionShell{Name: "bash", Path: "/bin/bash"},
 			}}, nil
 		}
@@ -1563,7 +1563,7 @@ func establishFakeExecutorSession(t *testing.T, e *Executor, client *execfake.Cl
 	recoverSession := client.OnOpenSession
 	client.OnOpenSession = func(ctx context.Context, request *executorpb.OpenSessionRequest) (grpc.ServerStreamingClient[executorpb.OpenSessionResponse], error) {
 		return &execfake.Stream{Ctx: ctx, Initial: &executorpb.OpenSessionResponse{
-			Status: execfake.CompletedStatus(), ExecutionSessionId: request.GetResumeSessionId(),
+			Status: execfake.CompletedStatus(), IncarnationUid: request.GetScope().GetExpectedIncarnationUid(), ExecutionSessionId: request.GetResumeSessionId(),
 		}}, nil
 	}
 	_, err := operationValue(e.transport.EnsureSession(t.Context()))

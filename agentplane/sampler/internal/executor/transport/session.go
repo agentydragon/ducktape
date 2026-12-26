@@ -153,7 +153,7 @@ func (e *Transport) openSessionAtScopeWithHandshake(ctx context.Context, resume 
 	initialBinding := scope.GetDestination().GetTarget().GetUid() != "" && scope.GetExpectedIncarnationUid() == ""
 	if opened.ExecutionSessionId == "" || resume != nil && opened.ExecutionSessionId != *resume ||
 		initialBinding && (opened.GetIncarnationUid() == "" || resume != nil) ||
-		!initialBinding && opened.GetIncarnationUid() != "" && opened.GetIncarnationUid() != scope.GetExpectedIncarnationUid() {
+		!initialBinding && opened.GetIncarnationUid() != scope.GetExpectedIncarnationUid() {
 		cancel()
 		transport := &Failure{Kind: FailureTransport, Method: MethodInitialize, Phase: "response", IntentID: intent, ExecutionSessionID: e.retainedSessionID(ctx), Cause: errors.New("executor returned a missing or mismatched execution session or incarnation")}
 		evidence, finishErr := e.finishOperation(ctx, intent, transport.IntentEvidence())
