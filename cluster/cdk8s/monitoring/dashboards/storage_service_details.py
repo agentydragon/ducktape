@@ -20,10 +20,10 @@ _CNPG_DESCRIPTION = (
     "PGDATA filesystem use; replicas report their own copies and must not be added across machines as unique "
     "data."
 )
-_CNPG_BYTES = f'max by (node, namespace, job, datname) (cnpg_pg_database_size_bytes{{datname!~"template0|template1"}} * {pod_node_join(_SELECTED_NODE)})'
+_CNPG_BYTES = f'max by (node, job, datname) (cnpg_pg_database_size_bytes{{datname!~"template0|template1"}} * {pod_node_join(_SELECTED_NODE)})'
 
 _CNPG_TABLE_LEGEND = "{{job}} {{datname}}.{{schemaname}}.{{relname}}"
-_CNPG_TABLE_LABELS = "namespace, job, datname, schemaname, relname"
+_CNPG_TABLE_LABELS = "job, datname, schemaname, relname"
 _CNPG_TABLE_SELECTOR = 'cnpg_pg_table_total_bytes{namespace=~"$pg_namespace", job=~"$pg_job", datname=~"$pg_database", schemaname=~"$pg_schema"}'
 # This is a primary-only gauge. Collapsing scrape labels makes the logical table key
 # stable and prevents a primary transition from temporarily counting two pods.
@@ -82,7 +82,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 6,
                 "CNPG database size by machine now",
                 f"sort_desc({_CNPG_BYTES})",
-                legend="{{node}} {{namespace}} {{job}} {{datname}}",
+                legend="{{node}} {{job}} {{datname}}",
                 description=_CNPG_DESCRIPTION,
                 position=dashboard.GridPos(y=7),
                 table_view=True,
@@ -91,7 +91,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 7,
                 "Largest CNPG databases by machine over time",
                 f"topk(10, {_CNPG_BYTES})",
-                legend="{{node}} {{namespace}} {{job}} {{datname}}",
+                legend="{{node}} {{job}} {{datname}}",
                 description=_CNPG_DESCRIPTION,
                 position=dashboard.GridPos(x=12, y=7),
             ),
