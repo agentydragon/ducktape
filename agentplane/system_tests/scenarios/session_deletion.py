@@ -293,6 +293,7 @@ async def deployed_session_command_cannot_cross_deletion(
         )
         runner: harness_host_pb2_grpc.HarnessHostStub = harness_host_pb2_grpc.HarnessHostStub(runtime_channel)
         metadata = _metadata(uid)
+        guard = harness_host_pb2.DeliveryGuard(environment_uid=uid, placement_generation=1)
         await dispatcher.CreateSession(
             session_dispatcher_pb2.CreateSessionRequest(session_id=session, spec=spec, identity=identity), timeout=15
         )
@@ -303,7 +304,7 @@ async def deployed_session_command_cannot_cross_deletion(
         )
         admitted = await runner.SubmitInput(
             harness_host_pb2.SubmitInputRequest(
-                session_id=session, command_id=positive, text="Keep this test turn active until deletion."
+                guard=guard, session_id=session, command_id=positive, text="Keep this test turn active until deletion."
             ),
             metadata=metadata,
             timeout=15,
@@ -368,7 +369,7 @@ async def deployed_session_command_cannot_cross_deletion(
         persist()
         (gate / "command").write_text(delayed)
         call = runner.InterruptTurn(
-            harness_host_pb2.InterruptTurnRequest(session_id=session, command_id=delayed, turn_id=turn_id),
+            harness_host_pb2.InterruptTurnRequest(guard=guard, session_id=session, command_id=delayed, turn_id=turn_id),
             metadata=metadata,
             timeout=180,
         )
@@ -403,7 +404,7 @@ async def deployed_session_command_cannot_cross_deletion(
                         with pytest.raises(grpc.aio.AioRpcError) as refused:
                             await runner.ChangeReasoningEffort(
                                 harness_host_pb2.ChangeReasoningEffortRequest(
-                                    session_id=probe_session, command_id=observed, effort="low"
+                                    guard=guard, session_id=probe_session, command_id=observed, effort="low"
                                 ),
                                 metadata=metadata,
                                 timeout=15,
@@ -497,7 +498,10 @@ async def deployed_session_command_cannot_cross_deletion(
                 assert replacement_session in {item.session_id for item in sessions.sessions}
         replacement_admitted = await runner.ChangeReasoningEffort(
             harness_host_pb2.ChangeReasoningEffortRequest(
-                session_id=replacement_session, command_id=str(uuid4()), effort="low"
+                guard=harness_host_pb2.DeliveryGuard(environment_uid=replacement, placement_generation=1),
+                session_id=replacement_session,
+                command_id=str(uuid4()),
+                effort="low",
             ),
             metadata=replacement_metadata,
             timeout=15,
@@ -511,7 +515,9 @@ async def deployed_session_command_cannot_cross_deletion(
         # Preserve the delayed call's payload and old UID; it must not reach this healthy replacement.
         with pytest.raises(grpc.aio.AioRpcError) as stale:
             await runner.InterruptTurn(
-                harness_host_pb2.InterruptTurnRequest(session_id=session, command_id=delayed, turn_id=turn_id),
+                harness_host_pb2.InterruptTurnRequest(
+                    guard=guard, session_id=session, command_id=delayed, turn_id=turn_id
+                ),
                 metadata=metadata,
                 timeout=15,
             )

@@ -272,6 +272,7 @@ async def test_production_pid1_embedded_host_reaps_setup(
         pid1_evidence.waiting("CreateSession response", "HarnessHost session admission")
         await stub.CreateSession(
             harness_host_pb2.CreateSessionRequest(
+                guard=harness_host_pb2.DeliveryGuard(environment_uid=sandbox.uid, placement_generation=1),
                 session_id=str(uuid.uuid4()),
                 execution_identity=gateway.execution_identity,
                 spec=session_pb2.SessionSpec(

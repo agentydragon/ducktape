@@ -36,7 +36,7 @@ service HarnessHost {
 
 message DeliveryGuard {
   NativeContinuation continuation = 1;
-  // Native delivery is scoped to one attachment. A missing guard predates generation fencing.
+  // Required for native delivery, including the first placement. Central Sampler omits this guard.
   int64 placement_generation = 2;
   string environment_uid = 3;
 }

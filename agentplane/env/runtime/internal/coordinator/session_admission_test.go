@@ -104,6 +104,7 @@ func TestSharedStoreQuiescesWithOneUnexportedJournal(t *testing.T) {
 	for _, id := range []string{"session-1", "session-2"} {
 		req := openLifecycleSession(id, filepath.Join(workspace, "project"))
 		req.Spec.GetPlacement().GetEnvironmentHosted().Environment.Uid = host
+		req.Guard.EnvironmentUid = host
 		if _, err := (&harnessHost{runtime: r}).CreateSession(sessionCallContext(r, ctx), req); err != nil {
 			t.Fatal(err)
 		}
@@ -445,10 +446,10 @@ func TestInvalidInputAndStaleTurnNeverAdmitCommands(t *testing.T) {
 	if _, err := (&harnessHost{runtime: r}).CreateSession(sessionCallContext(r, context.Background()), openLifecycleSession("session-1", filepath.Join(workspace, "project"))); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := (&harnessHost{runtime: r}).SubmitInput(sessionCallContext(r, context.Background()), &harnesshostpb.SubmitInputRequest{SessionId: "session-1", Text: "hello"}); status.Code(err) != codes.InvalidArgument {
+	if _, err := (&harnessHost{runtime: r}).SubmitInput(sessionCallContext(r, context.Background()), &harnesshostpb.SubmitInputRequest{Guard: initialGuard(), SessionId: "session-1", Text: "hello"}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("empty command ID error = %v, want InvalidArgument", err)
 	}
-	if _, err := (&harnessHost{runtime: r}).InterruptTurn(sessionCallContext(r, context.Background()), &harnesshostpb.InterruptTurnRequest{SessionId: "session-1", CommandId: "stale", TurnId: "not-active"}); status.Code(err) != codes.FailedPrecondition {
+	if _, err := (&harnessHost{runtime: r}).InterruptTurn(sessionCallContext(r, context.Background()), &harnesshostpb.InterruptTurnRequest{Guard: initialGuard(), SessionId: "session-1", CommandId: "stale", TurnId: "not-active"}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("stale interrupt error = %v, want FailedPrecondition", err)
 	}
 	session := r.sessions.Get("session-1")
@@ -466,7 +467,7 @@ func TestStartupFailureSettlesAdmissionAndReturnsToIdle(t *testing.T) {
 	if _, err := (&harnessHost{runtime: r}).CreateSession(sessionCallContext(r, context.Background()), openLifecycleSession("session-1", filepath.Join(workspace, "project"))); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := (&harnessHost{runtime: r}).SubmitInput(sessionCallContext(r, context.Background()), &harnesshostpb.SubmitInputRequest{SessionId: "session-1", CommandId: "input-1", Text: "hello"}); err != nil {
+	if _, err := (&harnessHost{runtime: r}).SubmitInput(sessionCallContext(r, context.Background()), &harnesshostpb.SubmitInputRequest{Guard: initialGuard(), SessionId: "session-1", CommandId: "input-1", Text: "hello"}); err != nil {
 		t.Fatal(err)
 	}
 	session := r.sessions.Get("session-1")
@@ -643,7 +644,7 @@ func failedInitialOperationHost(t *testing.T, failTeardown bool) (*Runtime, *ini
 	if _, err := (&harnessHost{runtime: r}).CreateSession(sessionCallContext(r, context.Background()), openLifecycleSession("session-1", filepath.Join(workspace, "project"))); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := (&harnessHost{runtime: r}).SubmitInput(sessionCallContext(r, context.Background()), &harnesshostpb.SubmitInputRequest{SessionId: "session-1", CommandId: "input-1", Text: "hello"}); err != nil {
+	if _, err := (&harnessHost{runtime: r}).SubmitInput(sessionCallContext(r, context.Background()), &harnesshostpb.SubmitInputRequest{Guard: initialGuard(), SessionId: "session-1", CommandId: "input-1", Text: "hello"}); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), lifecycleTestTimeout)

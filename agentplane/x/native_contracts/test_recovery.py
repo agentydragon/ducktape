@@ -109,7 +109,10 @@ async def test_runtime_admission_is_idempotent_after_restart_without_dispatcher_
     process, session_id = started_session
     remote = gateway_service.environment_runtime_client("spiffe://agentplane/sessions")
     command_id = str(uuid4())
-    request = harness_host_pb2.SubmitInputRequest(session_id=session_id, command_id=command_id, text="Reply ORIGINAL")
+    guard = harness_host_pb2.DeliveryGuard(environment_uid=sandbox.uid, placement_generation=1)
+    request = harness_host_pb2.SubmitInputRequest(
+        guard=guard, session_id=session_id, command_id=command_id, text="Reply ORIGINAL"
+    )
     with pytest.raises(ServiceError) as unauthorized:
         await gateway_service.environment_runtime_client("spiffe://agentplane/app").harness_host_unary(
             sandbox.destination, lambda host: host.SubmitInput, request
@@ -129,14 +132,18 @@ async def test_runtime_admission_is_idempotent_after_restart_without_dispatcher_
         await remote.harness_host_unary(
             sandbox.destination,
             lambda host: host.SubmitInput,
-            harness_host_pb2.SubmitInputRequest(session_id=session_id, command_id=command_id, text="DIFFERENT"),
+            harness_host_pb2.SubmitInputRequest(
+                guard=guard, session_id=session_id, command_id=command_id, text="DIFFERENT"
+            ),
         )
     assert payload_collision.value.code == grpc.StatusCode.ALREADY_EXISTS
     with pytest.raises(ServiceError) as operation_collision:
         await remote.harness_host_unary(
             sandbox.destination,
             lambda host: host.ChangeModel,
-            harness_host_pb2.ChangeModelRequest(session_id=session_id, command_id=command_id, model="DIFFERENT"),
+            harness_host_pb2.ChangeModelRequest(
+                guard=guard, session_id=session_id, command_id=command_id, model="DIFFERENT"
+            ),
         )
     assert operation_collision.value.code == grpc.StatusCode.ALREADY_EXISTS
     next_id = str(uuid4())

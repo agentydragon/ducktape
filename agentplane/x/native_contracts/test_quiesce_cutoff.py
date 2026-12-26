@@ -263,7 +263,10 @@ async def test_routed_interrupt_cannot_cross_quiesce_history_seal(
                 sandbox.destination,
                 lambda host: host.InterruptTurn,
                 harness_host_pb2.InterruptTurnRequest(
-                    session_id=session_id, command_id=delayed_id, turn_id=active_turn_id
+                    guard=harness_host_pb2.DeliveryGuard(environment_uid=sandbox.uid, placement_generation=1),
+                    session_id=session_id,
+                    command_id=delayed_id,
+                    turn_id=active_turn_id,
                 ),
                 expected_incarnation_uid=sandbox.pod_uid,
             )

@@ -82,6 +82,11 @@ func TestHarnessHostCommandsAndCurrentStateWatch(t *testing.T) {
 	ctx := grpc.NewContextWithServerTransportStream(sessionCallContext(r, callCtx), transport)
 
 	request := openLifecycleSession("harness-host", filepath.Join(workspace, "project"))
+	if _, err := host.CreateSession(ctx, &harnesshostpb.CreateSessionRequest{
+		SessionId: request.SessionId, Spec: request.Spec, ExecutionIdentity: request.ExecutionIdentity,
+	}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("unguarded reservation: %v", err)
+	}
 	pinned := &harnesshostpb.DeliveryGuard{PlacementGeneration: 1, EnvironmentUid: r.config.Launch.GetSandbox().GetUid(), Continuation: &harnesshostpb.NativeContinuation{
 		HarnessStoreUid: "c806968a-ece4-4cad-a891-62f0ad175de9", NativeSessionId: "original", Harness: request.Spec.GetPlacement().GetEnvironmentHosted().GetHarness(),
 	}}
@@ -91,7 +96,7 @@ func TestHarnessHostCommandsAndCurrentStateWatch(t *testing.T) {
 		t.Fatalf("missing original store: %v", err)
 	}
 	created, err := host.CreateSession(ctx, &harnesshostpb.CreateSessionRequest{
-		SessionId: request.SessionId, Spec: request.Spec, SetupScript: request.SetupScript,
+		Guard: initialGuard(), SessionId: request.SessionId, Spec: request.Spec, SetupScript: request.SetupScript,
 		ExecutionIdentity: request.ExecutionIdentity,
 	})
 	if err != nil || created.GetAttached().GetSessionId() != request.SessionId {
@@ -151,25 +156,25 @@ func TestHarnessHostCommandsAndCurrentStateWatch(t *testing.T) {
 		t.Fatalf("wrong continuation: %v", err)
 	}
 	input, err := host.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{
-		SessionId: request.SessionId, CommandId: "host-input", Text: "hello",
+		Guard: initialGuard(), SessionId: request.SessionId, CommandId: "host-input", Text: "hello",
 	})
 	if err != nil || input.GetAdmission() == nil {
 		t.Fatalf("HarnessHost SubmitInput = %v, %v", input, err)
 	}
 	model, err := host.ChangeModel(ctx, &harnesshostpb.ChangeModelRequest{
-		SessionId: request.SessionId, CommandId: "host-model", Model: "model-next",
+		Guard: initialGuard(), SessionId: request.SessionId, CommandId: "host-model", Model: "model-next",
 	})
 	if err != nil || model.GetAdmission() == nil {
 		t.Fatalf("HarnessHost ChangeModel = %v, %v", model, err)
 	}
 	effort, err := host.ChangeReasoningEffort(ctx, &harnesshostpb.ChangeReasoningEffortRequest{
-		SessionId: request.SessionId, CommandId: "host-effort", Effort: "high",
+		Guard: initialGuard(), SessionId: request.SessionId, CommandId: "host-effort", Effort: "high",
 	})
 	if err != nil || effort.GetAdmission() == nil {
 		t.Fatalf("HarnessHost ChangeReasoningEffort = %v, %v", effort, err)
 	}
 	if _, err := host.InterruptTurn(ctx, &harnesshostpb.InterruptTurnRequest{
-		SessionId: request.SessionId, CommandId: "host-stale-interrupt", TurnId: "missing-turn",
+		Guard: initialGuard(), SessionId: request.SessionId, CommandId: "host-stale-interrupt", TurnId: "missing-turn",
 	}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("HarnessHost stale InterruptTurn = %v, want FailedPrecondition", err)
 	}
@@ -207,7 +212,7 @@ func TestHarnessHostQuiesceDrainsInFlightCommand(t *testing.T) {
 	firstDone := make(chan error, 1)
 	go func() {
 		response, err := host.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{
-			SessionId: s.ID(), CommandId: "before-quiesce", Text: "accepted before quiesce",
+			Guard: initialGuard(), SessionId: s.ID(), CommandId: "before-quiesce", Text: "accepted before quiesce",
 		})
 		if err == nil && response.GetAdmission() == nil {
 			err = errors.New("HarnessHost SubmitInput returned no admission")
@@ -233,7 +238,7 @@ func TestHarnessHostQuiesceDrainsInFlightCommand(t *testing.T) {
 		return current.Stage == lifecycle.Draining && current.Blocker.Kind == lifecycle.AdmissionsPending
 	}, "Quiesce to wait for the in-flight HarnessHost admission")
 	if _, err := host.CreateSession(ctx, &harnesshostpb.CreateSessionRequest{
-		SessionId: "after-quiesce", Spec: s.Attached().Spec,
+		Guard: initialGuard(), SessionId: "after-quiesce", Spec: s.Attached().Spec,
 	}); status.Code(err) != codes.Aborted {
 		releaseBatch()
 		t.Fatalf("HarnessHost CreateSession after Quiesce = %v, want Aborted", err)
@@ -241,7 +246,7 @@ func TestHarnessHostQuiesceDrainsInFlightCommand(t *testing.T) {
 	lateDone := make(chan error, 1)
 	go func() {
 		_, err := host.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{
-			SessionId: s.ID(), CommandId: "after-quiesce", Text: "rejected after quiesce",
+			Guard: initialGuard(), SessionId: s.ID(), CommandId: "after-quiesce", Text: "rejected after quiesce",
 		})
 		lateDone <- err
 	}()
@@ -299,6 +304,9 @@ func TestFenceRetiresOnlyTheExpectedPlacement(t *testing.T) {
 	}
 	if err := fence(stale); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("wrong fence: %v", err)
+	}
+	if err := submit(nil); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("unguarded command on initial placement: %v", err)
 	}
 	if err := submit(stale); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("wrong generation: %v", err)
