@@ -195,6 +195,12 @@ function clamp01(value) {
   return Math.max(0, Math.min(1, value));
 }
 
+function hasReadings(state) {
+  return (
+    state.windows.length > 0 || state.balances.length > 0 || state.grants.length > 0 || state.monthlyExtraSpend != null
+  );
+}
+
 function emptyProviderState() {
   return {
     label: "",
@@ -397,6 +403,7 @@ export const QuotaIndicator = GObject.registerClass(
       this._statusRow._summaryLabel.set_text(
         dashboardStatusText({
           status: this._streamStatus,
+          hasView: this._providers.some(({ state }) => hasReadings(state)),
           sourceHealth: this._sourceHealth,
           sourceDetail: this._sourceDetail,
           freshness: this._freshness,
@@ -1089,11 +1096,6 @@ export const QuotaIndicator = GObject.registerClass(
 
     _renderStatusRow(item, state) {
       const { staleAge } = effectiveState(state);
-      const hasData =
-        state.windows.length > 0 ||
-        state.balances.length > 0 ||
-        state.grants.length > 0 ||
-        state.monthlyExtraSpend != null;
       const parts = [];
       const { resetPending, status } = quotaActivity(
         state.windows.map((window) => withLiveReset(window)),
@@ -1106,7 +1108,7 @@ export const QuotaIndicator = GObject.registerClass(
       if (state.errorSummary || state.errorDetail) parts.push(state.errorSummary ?? "Refresh failed");
       this._renderDetails(item, [state.errorDetail]);
       if (staleAge != null) parts.push(`Stale · observation ${formatAge(staleAge)} old`);
-      if (!hasData) parts.push("No quota or balance readings");
+      if (!hasReadings(state)) parts.push("No quota or balance readings");
       item.visible = parts.length > 0;
       item.label.set_text(parts.join(" · "));
       item.label.remove_style_class_name("quota-popup-status-warning");

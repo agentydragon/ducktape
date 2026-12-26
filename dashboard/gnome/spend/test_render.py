@@ -234,6 +234,18 @@ def test_fixture_preview_starts_without_daemon(
         _assert_no_extension_error(session)
 
 
+def _assert_connecting_without_view(session: GnomeSession) -> None:
+    state = json.loads(string_reply(session.call("GetPanelState")))
+    assert state["level"] == "unknown"
+    assert state["icon_name"] == "view-refresh-symbolic"
+    menu = string_reply(session.call("GetMenuText"))
+    assert menu.startswith("Connecting to Dashboard…")
+    assert menu.count("Connecting") == 1
+    assert "Source health" not in menu
+    assert "Showing cached data" not in menu
+    assert "No card data" not in menu
+
+
 def test_host_daemon_uses_separate_session_bus(
     plaid_gnome_session: PlaidGnomeSession, tmp_path_factory: pytest.TempPathFactory
 ) -> None:
@@ -257,8 +269,22 @@ def test_host_daemon_uses_separate_session_bus(
 
         wait_until(lambda: bool(string_reply(session.call("GetDaemonOwner"))), "host daemon was not connected")
         wait_until(lambda: daemon.counters()[2] > 0, "host view was not requested")
+        _assert_connecting_without_view(session)
+        # Source failure can arrive without a snapshot. Don't wait indefinitely for data.
+        daemon.call("EmitSourceState", "unavailable", "Plaid request failed", "0", "unknown")
+        wait_until(
+            lambda: "Source unavailable" in string_reply(session.call("GetMenuText")),
+            "connection status hid the source failure before the first view",
+        )
+        assert "Plaid request failed" in string_reply(session.call("GetMenuText"))
+        daemon.call("EmitSourceState", "healthy", "", "1792065600", "current")
         daemon.call("ReleaseGetView")
         wait_until(lambda: string_reply(session.call("GetPanelLabel")) == "$10", "host view was not loaded")
+        empty_view = json.loads(_card_view(1000))
+        empty_view["cards"] = []
+        daemon.call("SetView", json.dumps(empty_view))
+        wait_until(lambda: string_reply(session.call("GetPanelLabel")) == "No cards", "empty view was not loaded")
+        assert "No card data is available." in string_reply(session.call("GetMenuText"))
         daemon.call("SetView", _card_view(2000))
         wait_until(lambda: string_reply(session.call("GetPanelLabel")) == "$20", "host update was not received")
         daemon.call("ReleaseName")
@@ -360,13 +386,18 @@ def test_view_signal_wins_initial_get_and_owner_restart_rehydrates(session: Gnom
         assert json.loads(string_reply(session.call("GetPanelState")))["level"] == "offline"
         daemon.call("AcquireName")
         wait_until(lambda: daemon.counters()[0] == 2, "extension did not rehydrate after daemon restart")
+        menu = string_reply(session.call("GetMenuText"))
+        assert menu.startswith("Connecting to Dashboard…\nShowing cached data")
+        assert "Source healthy" not in menu
+        assert string_reply(session.call("GetPanelLabel")) == "$20"
+        assert json.loads(string_reply(session.call("GetPanelState")))["icon_name"] == "view-refresh-symbolic"
         daemon.call("ReleaseGetView")
         wait_until(
             lambda: string_reply(session.call("GetPanelLabel")) == "$30",
             "extension did not adopt the restarted daemon's view",
         )
         assert daemon.counters() == (2, 2, 0)
-        assert "cached view" not in string_reply(session.call("GetMenuText"))
+        assert "Showing cached data" not in string_reply(session.call("GetMenuText"))
 
 
 def _assert_no_extension_error(container: GnomeSession) -> None:
@@ -456,12 +487,8 @@ def test_card_status(
 
 def test_connecting_without_view_uses_refresh_panel_icon(session: GnomeSession, capture_menu: GnomeMenuCapture) -> None:
     with _menu(session, "connecting_no_view", "Connecting…") as geometry:
-        state = json.loads(string_reply(session.call("GetPanelState")))
-        assert state["level"] == "unknown"
-        assert state["icon_name"] == "view-refresh-symbolic"
-        status_text = string_reply(session.call("GetMenuText"))
-        assert status_text.startswith("Connecting to Dashboard…\nSource health unknown · freshness unknown")
-        capture_menu.capture(geometry, label="connecting without view")
+        _assert_connecting_without_view(session)
+        capture_menu.capture(geometry, label="connecting without view", left_padding=56)
 
 
 def test_allowance_paced(

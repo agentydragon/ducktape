@@ -6,7 +6,7 @@ import Clutter from "gi://Clutter";
 import { DBusGetter, ViewDaemon } from "./dbus.js";
 import { DashboardViewLifecycle } from "./lifecycle.js";
 import { exportSpendShellTest } from "./spendTest.js";
-import { addDashboardMenuActions, dashboardStatusText, hasCurrentData } from "./status.js";
+import { addDashboardMenuActions, dashboardStatusText, hasCurrentData, isConnecting } from "./status.js";
 import * as PanelMenu from "resource:///org/gnome/shell/ui/panelMenu.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import { panelOrder } from "./panelOrder.js";
@@ -341,6 +341,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
       this._statusItem.label.set_text(
         dashboardStatusText({
           status: this._status,
+          hasView: this._hasView,
           sourceHealth: this._sourceHealth,
           sourceDetail: this._sourceDetail,
           freshness: this._freshness,
@@ -565,16 +566,15 @@ export const PlaidSpendIndicator = GObject.registerClass(
       else if (!configured && cards.length === 0) fallback = "No cards";
       else if (!configured) fallback = totalLabel(this._view);
 
-      this._icon.icon_name =
-        this._status === "starting" || this._status === "connecting"
-          ? "view-refresh-symbolic"
-          : {
-              good: "object-select-symbolic",
-              caution: "dialog-warning-symbolic",
-              danger: "dialog-error-symbolic",
-              unknown: "dialog-question-symbolic",
-              offline: "network-offline-symbolic",
-            }[signal.level];
+      this._icon.icon_name = isConnecting(this._status)
+        ? "view-refresh-symbolic"
+        : {
+            good: "object-select-symbolic",
+            caution: "dialog-warning-symbolic",
+            danger: "dialog-error-symbolic",
+            unknown: "dialog-question-symbolic",
+            offline: "network-offline-symbolic",
+          }[signal.level];
       for (const actor of [
         this._icon,
         this._label,
@@ -777,9 +777,9 @@ export const PlaidSpendIndicator = GObject.registerClass(
       if (recent?.last_synced_at)
         this._addReadOnly(`Oldest linked sync ${formatSyncAge(recent.last_synced_at)} ago`, "plaid-spend-caption");
       if (allowance?.status !== "active") {
-        if (cards.length === 0) {
-          if (this._status !== "authentication-required") this._addReadOnly("No card data is available.");
-        }
+        const loading = !this._hasView && isConnecting(this._status);
+        if (cards.length === 0 && !loading && this._status !== "authentication-required")
+          this._addReadOnly("No card data is available.");
         for (const card of cards) {
           this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(cardTitle(card)));
           const spend = formatMoney(card.spend_minor_units, card.currency);

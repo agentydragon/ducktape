@@ -1197,16 +1197,30 @@ def test_render_disconnected_without_snapshot(session: GnomeSession, capture_men
         session.close_menu()
 
 
+def test_startup_without_readings(session: GnomeSession) -> None:
+    _reload_fixture(session, _EMPTY_FIXTURE)
+    session.call("SetStreamStatus", "starting", "")
+    assert string_reply(session.call("GetStreamStatus")) == "Starting desktop client…"
+    session.call("SetViewForTest", _view_json(1))
+    session.call("SetStreamStatus", "connecting", "")
+    session.call("SetSyncState", "958", "1019", "1000")
+    assert string_reply(session.call("GetStreamStatus")) == (
+        "Connecting to Dashboard…\nLast attempt 42s ago · Retry in 19s"
+    )
+
+
 def _view_json(revision: int) -> str:
     return json.dumps({"fetched_at": f"2026-10-18T12:00:0{revision}Z", "providers": []})
 
 
-def test_view_signal_wins_getter_and_owner_restart_invalidates_reply(session: GnomeSession) -> None:
+def test_view_signal_wins_getter_and_owner_restart_invalidates_reply(
+    session: GnomeSession, fixture_json_dir: Path, capture_menu: GnomeMenuCapture
+) -> None:
     with fake_daemon(session) as daemon:
         session.call("ConnectDaemon")
         wait_until(lambda: daemon.counters()[0] == 1, "extension did not request initial view")
 
-        signal_view = _view_json(2)
+        signal_view = (fixture_json_dir / "hot.json").read_text()
         daemon.call("SetView", signal_view)
         wait_until(
             lambda: string_reply(session.call("GetCurrentView")) == signal_view, "extension did not adopt ViewChanged"
@@ -1229,6 +1243,17 @@ def test_view_signal_wins_getter_and_owner_restart_invalidates_reply(session: Gn
 
         daemon.call("AcquireName")
         wait_until(lambda: daemon.counters()[0] == 3, "extension did not rehydrate after restart")
+        session.call("SetSyncState", "958", "0", "1000")
+        assert string_reply(session.call("GetStreamStatus")) == (
+            "Connecting to Dashboard…\nShowing cached data\nLast attempt 42s ago"
+        )
+        assert string_reply(session.call("GetCurrentView")) == signal_view
+        assert _ProviderPopup(session, "claude").panel_tint == "quota-stale"
+        geometry = session.open_menu()
+        try:
+            capture_menu.capture(geometry, label="reconnecting with cached quotas")
+        finally:
+            session.close_menu()
         daemon.call("ReleaseGetView")
         restarted_view = _view_json(4)
         wait_until(

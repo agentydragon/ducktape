@@ -41,6 +41,10 @@ export function readDashboardProperties(proxy, lastAttemptAt, nextRetryAt, { has
   };
 }
 
+export function isConnecting(status) {
+  return status === "starting" || status === "connecting";
+}
+
 export function formatDesktopTiming(status, lastAttemptAt, nextRetryAt, nowSeconds = Date.now() / 1000) {
   const attempt =
     lastAttemptAt > 0 ? `Last attempt ${formatDuration(nowSeconds - lastAttemptAt)} ago` : "No desktop attempt";
@@ -49,8 +53,7 @@ export function formatDesktopTiming(status, lastAttemptAt, nextRetryAt, nowSecon
   if (status === "authorizing")
     return lastAttemptAt > 0 ? `${attempt} · Signing in` : "Signing in · no automatic retry";
   if (lastAttemptAt <= 0) return null;
-  if (status === "live") return attempt;
-  if (status === "connecting" || status === "starting") return `${attempt} · Connecting`;
+  if (status === "live" || isConnecting(status)) return attempt;
   return `${attempt} · No retry scheduled`;
 }
 
@@ -95,6 +98,7 @@ export function hasCurrentData(status, sourceHealth, freshness) {
 
 export function dashboardStatusText({
   status,
+  hasView,
   sourceHealth,
   sourceDetail,
   freshness,
@@ -103,13 +107,20 @@ export function dashboardStatusText({
   nextRetryAt,
   nowSeconds = Date.now() / 1000,
 }) {
-  return [
-    dashboardHeader(status),
-    sourceHealthText(sourceHealth, sourceDetail, freshness, observedAt, nowSeconds),
-    formatDesktopTiming(status, lastAttemptAt, nextRetryAt, nowSeconds),
-  ]
-    .filter(Boolean)
-    .join("\n");
+  const lines = [dashboardHeader(status)];
+  if (isConnecting(status)) {
+    // Health can describe the incoming snapshot while the old one is still on screen.
+    if (hasView) {
+      const age =
+        freshness === "cached" && observedAt > 0 ? ` · observed ${formatDuration(nowSeconds - observedAt)} ago` : "";
+      lines.push(`Showing cached data${age}`);
+    }
+    if (sourceDetail) lines.push(sourceDetail);
+  } else {
+    lines.push(sourceHealthText(sourceHealth, sourceDetail, freshness, observedAt, nowSeconds));
+  }
+  lines.push(formatDesktopTiming(status, lastAttemptAt, nextRetryAt, nowSeconds));
+  return lines.filter(Boolean).join("\n");
 }
 
 export function addDashboardMenuActions(
