@@ -1,7 +1,8 @@
-"""How the history follows, and stops following, a running thread whose rows stream in.
+"""How the history follows and paginates a running thread.
 
 The fixture app's `LiveThread` hands the thread view each protocol event's fold rows as one commit.
-History's streams, cursors and reconnects stay in `agentplane/app/browser/test_thread_browser.py`.
+Pagination uses the production window over stored fixture events. Real History reads and reconnects
+stay in `agentplane/app/browser/`.
 """
 
 import asyncio
@@ -13,7 +14,7 @@ from dataclasses import replace
 import pytest
 import pytest_asyncio
 import pytest_bazel
-from playwright.async_api import Locator, Page, expect
+from playwright.async_api import Locator, Page, TimeoutError as PlaywrightTimeoutError, expect
 
 from agentplane.app.frontend.testing.app import RUNNING_THREAD, AgentplaneFixture, Flag, LiveThread
 from agentplane.app.frontend.testing.history_interactions import (
@@ -28,11 +29,12 @@ from agentplane.app.frontend.testing.history_interactions import (
     scroll_into_tool_output,
     tool_call_in,
     wheel,
+    wheel_and_capture_anchor_at_scrollend,
 )
 from agentplane.app.testing import thread_view_marks
 from agentplane.proto import event_pb2
 from testing.frontend_visual.capture import VisualPage
-from testing.frontend_visual.viewports import DESKTOP, MOBILE, SMALL_MOBILE, Viewport
+from testing.frontend_visual.viewports import DESKTOP, MOBILE, MOBILE_TOUCH, SMALL_MOBILE, Viewport
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -494,6 +496,182 @@ async def test_a_reader_away_from_the_end_of_a_live_thread_can_jump_back_to_it(
     await expect(jump).to_have_count(0)
     await expect_projected_cursor(page, await append_messages(live, "following-again", range(3, 6)))
     await expect_history_bottom(page)
+
+
+async def open_paged_history(page: Page, app: AgentplaneFixture, earlier: list[str]) -> Locator:
+    latest = [
+        f"Recent message {number:03d}: " + "Measured variable-height text. " * (number % 4 + 1) for number in range(100)
+    ]
+    await app.paged_history(earlier, latest)
+    await install_history_recorders(page)
+    await app.mount_thread(RUNNING_THREAD)
+    history = history_of(page)
+    await expect(history.get_by_text(latest[-1], exact=True)).to_be_visible()
+    await expect(history).to_have_attribute("data-layout-settled", "true")
+    await expect_history_bottom(page)
+    await history.hover()
+    return history
+
+
+async def expect_earlier_rows_committed(page: Page, since: float) -> None:
+    await page.wait_for_function(
+        """since => {
+            const states = window.__threadViewTiming.events().filter(({ event }) => event.kind === 'older-state');
+            const before = states.findLast(({ at }) => at < since);
+            return before && states.some(({ at, event }) =>
+                at >= since && !event.loading && event.rowCount > before.event.rowCount
+            );
+        }""",
+        arg=since,
+    )
+
+
+async def hold_page_at_the_history_start(page: Page, app: AgentplaneFixture, history: Locator) -> None:
+    # Ask for a page, then leave a small distance above the viewport for the next gesture to travel.
+    await app.hold_earlier_history(True)
+    await wheel(page, -20_000)
+    await expect(history.get_by_role("status", name="Waiting for Earlier messages", exact=True)).to_be_visible()
+    await wheel(page, 160)
+    await frames(page)
+
+
+@pytest.mark.parametrize("viewport", [MOBILE_TOUCH], ids=["phone"])
+async def test_an_older_page_landing_mid_gesture_does_not_move_the_reader(
+    view: VisualPage, app: AgentplaneFixture
+) -> None:
+    page = view.page
+    history = await open_paged_history(page, app, [f"Earlier message {n:03d}" for n in range(100)])
+    await hold_page_at_the_history_start(page, app, history)
+
+    bounds = await history.bounding_box()
+    assert bounds is not None
+    x = bounds["x"] + bounds["width"] / 2
+    y = bounds["y"] + bounds["height"] / 4
+    cdp = await page.context.new_cdp_session(page)
+    gesture = await history.evaluate_handle("area => window.__threadPage.scrollEnded(area)")
+    began = await page.evaluate("performance.now()")
+    try:
+        # Scroll to the top and hold the finger still. Releasing the response does not depend on
+        # fitting between a wheel message and Chromium's automatic scrollend.
+        await cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+        for fraction in (0.1, 0.3, 0.5):
+            await cdp.send(
+                "Input.dispatchTouchEvent",
+                {"type": "touchMove", "touchPoints": [{"x": x, "y": y + bounds["height"] * fraction}]},
+            )
+        await page.wait_for_function("() => document.querySelector('[aria-label=\"Thread history\"]').scrollTop === 0")
+        anchor = await capture_reading_anchor(history)
+        await app.hold_earlier_history(False)
+        await expect_earlier_rows_committed(page, began)
+        await expect(history).to_have_attribute("data-layout-settled", "true")
+        await expect_reading_anchor(page, anchor)
+    finally:
+        await cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        await cdp.detach()
+    async with asyncio.timeout(10):
+        await gesture.evaluate("gesture => gesture.ended")
+    await gesture.dispose()
+    await expect_reading_anchor(page, anchor)
+    events = await thread_view_marks.events(page, since=began)
+    touched = next(
+        entry.at
+        for entry in events
+        if isinstance(entry.event, thread_view_marks.Input)
+        and entry.event.source == "touch"
+        and entry.event.direction == "up"
+    )
+    landed = next(
+        entry.at
+        for entry in events
+        if isinstance(entry.event, thread_view_marks.OlderState) and not entry.event.loading
+    )
+    ended = next(entry.at for entry in events if isinstance(entry.event, thread_view_marks.ScrollEnd))
+    assert touched < landed < ended, thread_view_marks.as_json_lines(events)
+    await view.capture(label="Reading position after earlier messages arrive")
+
+
+async def test_scrolling_up_continuously_through_a_landing_older_page_does_not_jump_to_the_bottom(
+    view: VisualPage, app: AgentplaneFixture
+) -> None:
+    page = view.page
+    history = await open_paged_history(page, app, [f"Earlier message {n:03d}" for n in range(180)])
+    await hold_page_at_the_history_start(page, app, history)
+    initial_top = await history.evaluate("area => area.scrollTop")
+    bounds = await history.bounding_box()
+    assert bounds is not None
+    began = await page.evaluate("performance.now()")
+    cdp = await page.context.new_cdp_session(page)
+    gesture = asyncio.create_task(
+        cdp.send(
+            "Input.synthesizeScrollGesture",
+            {
+                "x": bounds["x"] + bounds["width"] / 2,
+                "y": bounds["y"] + bounds["height"] / 2,
+                "gestureSourceType": "mouse",
+                "preventFling": True,
+                "speed": 180,
+                "yDistance": 700,
+            },
+        )
+    )
+    try:
+        await page.wait_for_function(
+            """before => document.querySelector('[aria-label="Thread history"]').scrollTop < before""", arg=initial_top
+        )
+        await app.hold_earlier_history(False)
+        await expect_earlier_rows_committed(page, began)
+    finally:
+        await gesture
+        await cdp.detach()
+    await expect(history).to_have_attribute("data-layout-settled", "true")
+    await expect(history).to_have_attribute("data-scroll-mode", "reading")
+    assert await history.evaluate("area => area.scrollHeight - area.clientHeight - area.scrollTop") > 24
+    events = await thread_view_marks.events(page, since=began)
+    landed = next(
+        entry.at
+        for entry in events
+        if isinstance(entry.event, thread_view_marks.OlderState) and not entry.event.loading
+    )
+    wheels = [
+        entry.at
+        for entry in events
+        if isinstance(entry.event, thread_view_marks.Input)
+        and entry.event.source == "wheel"
+        and entry.event.direction == "up"
+    ]
+    assert wheels[0] < landed < wheels[-1], thread_view_marks.as_json_lines(events)
+    assert not any(isinstance(entry.event, thread_view_marks.Follow) and entry.event.following for entry in events)
+
+
+async def test_repeated_pagination_through_wildly_uneven_row_heights_keeps_the_reader_s_place(
+    view: VisualPage, app: AgentplaneFixture
+) -> None:
+    page = view.page
+    # Enough retained messages for six 300-entry pages and any extra pages needed to fill the view.
+    earlier = [
+        f"Short {n:04d}"
+        if n % 3
+        else f"Tall message {n:04d}\n\n" + "\n\n".join(["A much longer measured paragraph of reading text. " * 20] * 3)
+        for n in range(1200)
+    ]
+    history = await open_paged_history(page, app, earlier)
+    loading = history.get_by_role("status", name="Waiting for Earlier messages", exact=True)
+    for cycle in range(6):
+        await app.hold_earlier_history(True)
+        began = await page.evaluate("performance.now()")
+        distance = await history.evaluate("area => area.scrollHeight")
+        anchor = await wheel_and_capture_anchor_at_scrollend(page, history, -distance)
+        await expect(loading).to_be_visible()
+        await app.hold_earlier_history(False)
+        await expect_earlier_rows_committed(page, began)
+        await expect(loading).to_have_count(0)
+        await expect(history).to_have_attribute("data-layout-settled", "true")
+        try:
+            await expect_reading_anchor(page, anchor)
+        except PlaywrightTimeoutError:
+            trace = thread_view_marks.as_json_lines(await thread_view_marks.events(page, since=began))
+            raise AssertionError(f"cycle {cycle} anchor={anchor}\n{trace}") from None
+    await view.capture(label="Reader anchored among uneven earlier messages")
 
 
 if __name__ == "__main__":
