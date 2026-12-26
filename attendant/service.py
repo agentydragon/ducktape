@@ -151,7 +151,7 @@ def create_app(
             if profile.viewing:
                 return Response(status_code=409)
             ticket = secrets.token_urlsafe(32)
-            profile.ticket = ticket, time.monotonic() + 20
+            profile.reserve_desktop(ticket)
             return JSONResponse({"ticket": ticket}, headers={"Cache-Control": "no-store"})
         else:
             return Response(status_code=404)
@@ -164,15 +164,14 @@ def create_app(
         ticket, expiry = profile.ticket
         if time.monotonic() >= expiry or ticket not in client.scope["subprotocols"]:
             return await client.close()
-        profile.ticket = None
-        profile.viewing = True
+        profile.attach_desktop()
+        finished = False
         display = profile.display
         try:
             await client.accept(subprotocol=ticket)
-            await serve_desktop(client, display, profile.keys, config.profiles[profile.name].desktop_timeout)
+            finished = await serve_desktop(client, display, profile.keys, config.profiles[profile.name].desktop_timeout)
         finally:
-            profile.keys.disconnect()
-            profile.viewing = False
+            profile.detach_desktop(finished=finished)
             with suppress(WebSocketDisconnect):
                 await client.close()
 
@@ -243,6 +242,7 @@ def create_app(
             return Response(status_code=409)
         if action in ("enable", "disable", "retry"):
             connection.control_provider(action)
+            profile.reconcile_tabs()
         elif action in ("login", "focus"):
             if not profile.ready:
                 return Response(status_code=503)

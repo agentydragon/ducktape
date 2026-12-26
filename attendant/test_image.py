@@ -32,6 +32,7 @@ const client = Object.assign(new EventTarget(), {
   verificationRequired: false,
   apiBase: location.origin,
   fetch(request) {
+    if (new URL(request.url).pathname === "/document") return new Response(String(performance.timeOrigin));
     if (new URL(request.url).pathname === "/challenge") {
       this.verificationRequired = true;
       this.dispatchEvent(new Event("sessionchange"));
@@ -115,8 +116,10 @@ def _allow_scripts(client: httpx.Client, desktop: Page, name: str) -> None:
     canvas.click(position={"x": box["width"] * 997 / 1280, "y": box["height"] * 665 / 800})
     _state(client, "sign_in_needed", name="example" if name == "primary" else "other")
     assert client.get("/profiles", headers=_HEADERS).json()[name]["userScriptsAllowed"]
-    desktop.close()
+    viewer.get_by_role("button", name="Exit desktop").click()
     _ready(client)
+    _tabs(client, name, 1 if name == "primary" else 2)
+    desktop.close()
 
 
 def _sign_in(client: httpx.Client, desktop: Page) -> None:
@@ -160,8 +163,19 @@ def _sign_in(client: httpx.Client, desktop: Page) -> None:
     table.get_by_role("button", name="Retry").click()
     _state(client, "ready")
     assert client.get("/proxy/example/me", headers=_FETCH).json() == {"id": "alice"}
-    desktop.close()
+    _tabs(client, "primary", 2)
+    document = client.get("/proxy/example/document", headers=_FETCH).raise_for_status().content
+    viewer.get_by_role("button", name="Exit desktop").click()
     _ready(client)
+    _tabs(client, "primary", 1)
+    assert client.get("/proxy/example/document", headers=_FETCH).raise_for_status().content == document
+    desktop.close()
+    # Retiring the last provider must leave a live browser with a blank tab.
+    assert client.post("/connections/example/disable", headers=_HEADERS).is_success
+    _tabs(client, "primary", 1)
+    assert client.post("/connections/example/enable", headers=_HEADERS).is_success
+    _state(client, "ready")
+    _tabs(client, "primary", 1)
     assert _value(client, "browser_restarts_total") == 0
 
 
@@ -172,6 +186,8 @@ def _idle_desktop(client: httpx.Client, page: Page) -> None:
         controls.get_by_role("button", name="Open desktop").click()
     viewer = page.get_by_role("region", name="alternate desktop")
     viewer.get_by_text("alternate · Desktop connected").wait_for()
+    viewer.get_by_role("button", name="New window").click()
+    _tabs(client, "alternate", 3)
     dialog = page.get_by_role("dialog", name="Are you still there?")
     dialog.wait_for()
     dialog.get_by_role("button", name="Stay connected").click()
@@ -185,6 +201,7 @@ def _idle_desktop(client: httpx.Client, page: Page) -> None:
     dialog.wait_for(state="hidden", timeout=10000)
     viewer.wait_for(state="hidden")
     _ready(client)
+    _tabs(client, "alternate", 2)
     assert page.get_by_role("button", name="Disconnect", exact=True).is_visible()
     assert client.get("/proxy/example/me", headers=_FETCH).json() == {"id": "alice"}
     page.close()
@@ -334,7 +351,7 @@ def _ready(client: httpx.Client, *, alternate: bool = True) -> None:
     }
 
 
-def _value(client: httpx.Client, name: str, **labels: str) -> float:
+def _value(client: httpx.Client, name: str, *, profile: str = "primary", **labels: str) -> float:
     body = client.get("/metrics").text
     assert _TOKEN not in body
     assert "unconfigured" not in body
@@ -342,8 +359,13 @@ def _value(client: httpx.Client, name: str, **labels: str) -> float:
         sample.value
         for family in text_string_to_metric_families(body)
         for sample in family.samples
-        if sample.name == f"attendant_{name}" and sample.labels == {"profile": "primary", **labels}
+        if sample.name == f"attendant_{name}" and sample.labels == {"profile": profile, **labels}
     )
+
+
+@retry(stop=stop_after_delay(10), wait=wait_fixed(0.2), retry=retry_if_exception_type(AssertionError), reraise=True)
+def _tabs(client: httpx.Client, profile: str, count: int) -> None:
+    assert _value(client, "tabs", profile=profile) == count
 
 
 @retry(stop=stop_after_delay(10), wait=wait_fixed(0.2), retry=retry_if_exception_type(AssertionError), reraise=True)
@@ -449,6 +471,8 @@ ln -sfn /tmp/gone/SingletonSocket SingletonSocket
             _state(restarted, "sign_in_needed", name="other")
             _state(restarted, "ready", name="unbound")
             assert restarted.get("/connections", headers=_HEADERS).json()["unbound"]["metadata"]["game"]["level"] == 8
+            _tabs(restarted, "primary", 1)
+            _tabs(restarted, "alternate", 2)
             _idle_desktop(restarted, viewer.new_page())
             _reset(restarted, viewer.new_page())
 

@@ -52,8 +52,9 @@ and cache differently from PSS.
 TODO: Measure how much RAM an additional provider costs. The two OpenAI
 profiles differed by 180 MiB, but they also used different accounts and tabs.
 Compare the same workload with one provider, two in one profile and two in
-separate profiles. Start by closing extra tabs in a disposable profile.
-Check that reads and session renewal still work before changing defaults.
+separate profiles. After [desktop tab cleanup](README.md#managed-documents)
+rolls out, repeat the baseline with five managed tabs. Check that reads
+and session renewal still work.
 
 ## Future work
 

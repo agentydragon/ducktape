@@ -80,6 +80,11 @@ function Desktop({ viewer, close, providers, act, controllerConnected }: Desktop
   const [deadline, setDeadline] = useState<number>();
   const lastActivity = useRef(-Infinity);
 
+  function exitDesktop() {
+    if (connected?.readyState === WebSocket.OPEN) connected.send("exit");
+    close();
+  }
+
   function activity() {
     if (deadline !== undefined || connected?.readyState !== WebSocket.OPEN) return;
     const now = performance.now();
@@ -128,9 +133,9 @@ function Desktop({ viewer, close, providers, act, controllerConnected }: Desktop
       {deadline !== undefined && (
         <IdlePrompt
           deadline={deadline}
-          close={close}
+          close={exitDesktop}
           stay={() => {
-            if (connected?.readyState !== WebSocket.OPEN || Date.now() >= deadline) return close();
+            if (connected?.readyState !== WebSocket.OPEN || Date.now() >= deadline) return exitDesktop();
             connected.send("stay");
             setDeadline(undefined);
           }}
@@ -140,7 +145,13 @@ function Desktop({ viewer, close, providers, act, controllerConnected }: Desktop
         <Text fw={600}>
           {viewer.profile} · {connected ? "Desktop connected" : "Connecting…"}
         </Text>
-        <Button leftSection={<IconDoorExit size={16} aria-hidden="true" />} size="xs" variant="default" onClick={close}>
+        <Text size="sm">Exiting closes all tabs except managed provider tabs. Save your work first.</Text>
+        <Button
+          leftSection={<IconDoorExit size={16} aria-hidden="true" />}
+          size="xs"
+          variant="default"
+          onClick={exitDesktop}
+        >
           Exit desktop
         </Button>
       </Group>
@@ -211,8 +222,8 @@ function IdlePrompt({ deadline, close, stay }: { deadline: number; close: () => 
     >
       <Stack>
         <Text>
-          The desktop will disconnect in {seconds} {seconds === 1 ? "second" : "seconds"}. Chrome will keep running and
-          you’ll stay signed in to Attendant.
+          The desktop will disconnect in {seconds} {seconds === 1 ? "second" : "seconds"}. Attendant will close all tabs
+          except managed provider tabs.
         </Text>
         <Group justify="end">
           <Button variant="default" onClick={close}>
