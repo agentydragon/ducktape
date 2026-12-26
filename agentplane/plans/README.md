@@ -5,7 +5,7 @@ The [task DAG](task_dag.md) owns status, prerequisites and release decisions. St
 ## Control plane and execution
 
 - [Architecture](architecture_overview.md) and [service and storage boundaries](service_and_storage_boundaries.md) — decide which capabilities need a common authority and which can run alone.
-- [Control plane interfaces](control_plane_components.md) and [Kubernetes decoupling](kubernetes_decoupling.md) — backend contracts and cluster-free workflows. See [current routing](service_and_storage_boundaries.md#which-deployment-routes-a-session) and [rollout checks](../controlplane/README.md#rollout-with-active-sessions).
+- [Control plane interfaces](control_plane_components.md) and [Kubernetes decoupling](kubernetes_decoupling.md) — backend contracts and cluster-free workflows. See [current routing](../controlplane/README.md) and [rollout checks](../controlplane/README.md#rollout-with-active-sessions).
 - [Session and Environment model](session_environment_model.md) — attachments, placement and [record granularity](task_dag.md#environment_record_granularity--reconsider-the-environment-records-granularity). [Session lifecycle](session_lifecycle.md) covers restart, subscriptions, archive and deletion.
 - [VM gates](kubevirt_environments.md) and [block storage](vm_block_storage.md) — retain the legacy VM hold. [VM design](../docs/vm_sandboxes.md).
 - [Runner delivery and harness identity](../docs/runner_delivery_and_harness_design.md), [native interfaces](native_harness_interfaces.md) and [remote tools](sampling_outside_sandboxes.md) — decide where to translate harness calls and how to recover across disconnects. [Codex placement decision](../docs/design.md#central-upstream-codex-app-server-rejected) · [Claude evidence](../debug/claude_execution_placement.md).
@@ -15,6 +15,7 @@ The [task DAG](task_dag.md) owns status, prerequisites and release decisions. St
 - [Identity ownership](identity_ownership.md) and [Kubernetes accounts](identity_and_kubernetes_accounts.md) — binding, lifetime and teardown under the [Identities ADR](../docs/adr_identities.md).
 - [Permissions](permissions.md), [Environment operations](environment_rules.md) and [Session command authority](session_send_authority.md) — grant targets, revocation, inbox sends and outcome visibility.
 - [Gaffer contribution](gaffer_private_push.md) — CI and merge policy, dedicated App and rollout. [Current grants](../egress/README.md#staging-contributors).
+- [Egress gateway](../egress/plans/gateway.md) — inference cutover, spend authority, routing and policy enforcement.
 - [Credential destinations](../egress/plans/credential_transport.md) and [relay rename](egress_relay_rename.md) — scheme and port proposal, deferred rollout.
 - [Connect facades](grpc_http_facade.md) — Session opening, browser errors and attribution.
 
