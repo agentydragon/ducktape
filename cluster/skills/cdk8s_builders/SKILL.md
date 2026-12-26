@@ -180,9 +180,9 @@ constructed is correct and simpler.
 **Upstream packages:**
 
 - `cdk8s` (PyPI `cdk8s`) — core API: `App`, `Chart`, `ApiObject`, `ApiObjectMetadata`, `Duration`, `Size`, `Names`, `Testing`, `JsonPatch`.
-- `cdk8s_plus_34` (PyPI `cdk8s-plus-34`; ships three Kubernetes minor lines at a time) — tier 1's fluent classes (`Deployment`, `Volume`, `Probe`, `Role`, ...) and tier 2's raw-but-typed layer at `cdk8s_plus_34.k8s`. `dir(cdk8s_plus_34.<Thing>)` / `dir(cdk8s_plus_34.k8s)` in a Python REPL is the fastest existence check.
-- Upstream source of truth for exact semantics and defaults: `github.com/cdk8s-team/cdk8s-plus`, `src/*.ts` — the Python package is jsii-generated from this TypeScript, and the TS doc comments carry detail the generated Python stubs don't. The repo has no `main`/`master` branch: each Kubernetes minor gets its own `k8s-<NN>/main` (`k8s-20/main` through `k8s-34/main` today) — clone the branch number matching this repo's pinned `cdk8s_plus_<NN>` (`k8s-34/main` as of writing), not whatever the default checkout gives you. Rendered docs: `cdk8s.io/docs/latest/plus/` (concepts) and `cdk8s.io/docs/latest/reference/` (API reference).
-- `cdk8s_import` — this repo's Bazel macro generating real typed Python bindings for any CRD from its installed schema (tier 3). Per `cluster/cdk8s/AGENTS.md` § Ecosystem (checked 2026-09-18): no maintained external jsii/Python library covers any CRD this cluster uses, so pointing `cdk8s_import` at the deployed CRD — not a package search — is always the right move for new CRD coverage.
+- `cdk8s_plus_34` (PyPI `cdk8s-plus-34`) — fluent classes (`Deployment`, `Volume`, `Probe`, `Role`, ...) and typed core bindings under `cdk8s_plus_34.k8s`. Check `dir(cdk8s_plus_34.<Thing>)` and `dir(cdk8s_plus_34.k8s)` when the Python API is unclear.
+- For exact semantics and defaults, inspect `src/*.ts` in `github.com/cdk8s-team/cdk8s-plus` on the Kubernetes branch matching the package version pinned here. Python bindings are jsii-generated from TypeScript; its doc comments often carry detail missing from generated Python stubs. Rendered docs: `cdk8s.io/docs/latest/plus/` (concepts) and `cdk8s.io/docs/latest/reference/` (API reference).
+- `cdk8s_import` — this repo's Bazel macro generating typed Python bindings from an installed CRD schema (tier 3). Use the provider's pinned CRD input; `cluster/cdk8s/AGENTS.md` is the current policy for core versus CRD bindings.
 
 ## Before shipping
 
