@@ -1,4 +1,4 @@
-# Sandbox Controller
+# Environments
 
 Environments serves EnvironmentService on every replica at `sessions:8080`, using the
 Session Dispatcher server SVID; each Sandbox has one owner for reconciliation and Runtime observation.
