@@ -87,6 +87,9 @@ the checker could guess the only possible order.
 
 An entry names a logical `module` in the same chunk, a `chunk` entry, or a
 `module` relative to the specified `chunk`. Resolve paths as in `import_order`.
+`chunk_files` maps each chunk name to its bundle file, so that a spec can use
+readable names. Refuse a chunk without a file, a chunk bound both there and by
+`--chunk`, and two names for one file.
 Reject missing rows, duplicates, unknown keys or targets and uncovered
 dependencies. Several imports of one target share one entry, at the first of
 them. Preserve side-effect requests and list order from input

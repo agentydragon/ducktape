@@ -117,7 +117,7 @@ def importPath (chunk file : String) (chunkModules : List ChunkModule) (entry : 
   | .module owner => return moduleTarget file chunk owner
   | .chunk id | .qualified id _ =>
     let some module := ChunkModule.lookup chunkModules id
-      | throw s!"chunk {chunk}: imports: chunk `{id}` has no --chunk binding"
+      | throw s!"chunk {chunk}: imports: chunk `{id}` has no file; add it to `chunk_files` or pass --chunk"
     if let .qualified _ owner := entry then
       return moduleTarget module id owner
     return module

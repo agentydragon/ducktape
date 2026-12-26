@@ -1305,7 +1305,7 @@ the path it names. The
 
 Module names, in operations, `--chunk` bindings and the output, are paths
 relative to the graph root, and an import of a file above it is refused. A
-spec's graph root follows from the main chunk's `--chunk` path, which is the end
+spec's graph root follows from the main chunk's bound path, which is the end
 of the entry's path: `--chunk main=workers/entry.mjs` puts the root above
 `workers/`. An operation log's root is the entry's directory unless
 `--graph-root DIR` names one above it. The entry keeps its path below the root
@@ -1496,7 +1496,17 @@ debundle --spec-config spec/config.yaml --modules-root spec/modules \
 ```
 
 The config provides `module_roots` and per-chunk `import_order`; `--chunk`
-binds those chunk IDs to files relative to the graph root. The Lean spec reader
+binds those chunk IDs to files relative to the graph root. The config can hold
+the same map instead, which keeps hashed file names in one place:
+
+```yaml
+chunk_files:
+  main: main-3f9c.js
+  editor: chunk-71ad.js
+```
+
+Every other section then uses the names `main` and `editor`. A chunk may be
+bound in one of the two places only, and a file may have one name. The Lean spec reader
 accepts the YAML forms used by the current specs and rejects unsupported forms.
 Selectors that cannot be resolved refuse the run before any output is
 published. Authored selectors reject `--exclude`, `--sequential`, and
@@ -1587,7 +1597,7 @@ resolver before a move runs:
 - **Import lists.** Each move [declares](#import-order) its target's import
   list. The authored `imports:` list is used as written: `module:` entries
   name targets of the same chunk, and `chunk:` entries name the module bound
-  by `--chunk`. An entry with both keys names a generated module of that
+  by `chunk_files` or `--chunk`. An entry with both keys names a generated module of that
   chunk, relative to its bound source directory. The config's `chunk_imports:`
   must give the ordered requests of the entry and each authored chunk.
   Every emitted owner needs `imports:`, even when empty. Write `[]` for

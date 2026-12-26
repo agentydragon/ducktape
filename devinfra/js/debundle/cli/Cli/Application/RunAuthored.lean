@@ -334,7 +334,7 @@ def runAuthored (host : AuthoredSpec.HostSpec) (source : EntryFile) (out work : 
   unless bindings[tree.config.mainChunkId]? == some name do
     throw (IO.userError s!"main chunk {tree.config.mainChunkId} must bind the entry {name}")
   let boundSources ← sources.mapM fun chunk => do
-    let some file := bindings[chunk]? | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
+    let some file := bindings[chunk]? | throw (IO.userError s!"chunk {chunk} has no file; add it to `chunk_files` or pass --chunk")
     pure file
   unless boundSources.Nodup do throw (IO.userError "multiple authored chunks are bound to the same module")
   let input ← prepare boundSources
@@ -354,7 +354,7 @@ def runAuthored (host : AuthoredSpec.HostSpec) (source : EntryFile) (out work : 
   let byChunk := groupModules tree.modules.toList
   let mut certified : List (CertifiedChunk tree files) := []
   for chunk in sources do
-    let some file := bindings[chunk]? | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
+    let some file := bindings[chunk]? | throw (IO.userError s!"chunk {chunk} has no file; add it to `chunk_files` or pass --chunk")
     let some item := byFile.get? file
       | throw (IO.userError s!"chunk {chunk}: module {file} is not reached from the entry")
     let source := item.file
