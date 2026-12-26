@@ -115,10 +115,7 @@ async def _overview(*, details: bool, json_output: bool) -> None:
         spending = reading.view
         lines = ""
         if spending and not json_output:
-            if details:
-                lines = spend.format_details(spending, live=reading.state.loaded)
-            else:
-                lines = "\n".join(spend.summary_lines(spending, "7d", None, live=reading.state.loaded))
+            lines = spend.format_details(spending) if details else "\n".join(spend.summary_lines(spending, "7d", None))
         sections.append(Section("Spending", reading.state, reading.raw if spending else None, Text(lines)))
     except (*BUS_ERRORS, ValueError, TypeError, OverflowError) as exc:
         sections.append(Section("Spending", StreamState(status="offline", error=str(exc)), None, Text()))

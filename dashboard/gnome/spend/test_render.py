@@ -100,7 +100,12 @@ def fixture_json_dir(
         auth_fixture["error"] = error
         (dest / f"{name}.json").write_text(json.dumps(auth_fixture))
     for fixture_name, view in allowance_scenarios.items():
-        fixture = {"status": "ready", "error": "", "view": view.model_dump(mode="json")}
+        fixture = {
+            "status": "ready",
+            "error": "",
+            "view": view.model_dump(mode="json"),
+            "observed_at": view.observed_at.timestamp() if view.observed_at else 0,
+        }
         (dest / f"{fixture_name}.json").write_text(json.dumps(fixture))
     partial_view = allowance_scenarios["allowance_paced"].model_dump(mode="json")
     partial_view["spending"] = {
@@ -139,7 +144,9 @@ def fixture_json_dir(
     )
     retrying = json.loads((dest / "retrying.json").read_text())
     retrying["view"] = view_payload
-    retrying["view"]["spending"]["recent"]["last_synced_at"] = "2026-10-15T11:00:00Z"
+    observed_at = allowance_scenarios["allowance_paced"].observed_at
+    assert observed_at is not None
+    retrying["observed_at"] = observed_at.timestamp()
     retrying["pace_history"] = history
     (dest / "retrying.json").write_text(json.dumps(retrying))
     partial_history = json.loads(json.dumps(history))
@@ -434,6 +441,9 @@ def test_card_status(
         elif fixture_name == "offline_cached_card":
             assert "Dashboard offline" in menu_text
             assert "Source health unknown · cached" in menu_text
+            assert menu_text.count("View generated") == 1
+            assert "observation time unknown" in menu_text
+            assert "observed" not in menu_text
             assert "Spend: $123 / no limit set" in menu_text
             assert "Details: The network is unavailable." in menu_text
         elif fixture_name == "offline_no_detail":
@@ -467,7 +477,7 @@ def test_allowance_paced(
         assert "30d $18/day" in menu_text
         assert "Leash ~$23/day" in menu_text
         assert "Oldest linked sync 1h ago" in menu_text
-        assert "View updated" not in menu_text
+        assert "View generated" not in menu_text
         assert "sustainability target" not in menu_text
         assert "past pace is not opening debt" not in menu_text
         capture_menu.capture(geometry, label="allowance paced")
@@ -552,6 +562,9 @@ def test_desktop_retry_timing_ticks_and_stays_separate_from_server_sync(
         menu_text = string_reply(session.call("GetMenuText"))
         assert "Dashboard offline" in menu_text
         assert "Source health unknown · cached" in menu_text
+        assert menu_text.count("observed 1h 0m ago") == 1
+        assert menu_text.count("View generated") == 1
+        assert "View observed" not in menu_text
         assert "$12,345 available" in menu_text
         assert "7d $22/day (110%) · 30d $28/day (140%)" in menu_text
         assert "Pace history cached from" in menu_text

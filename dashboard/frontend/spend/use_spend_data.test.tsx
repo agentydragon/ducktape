@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { deferred } from "../../../util/frontend/testing/deferred";
 import type { SpendTransactionsView, SpendView } from "./schema";
-import { useEventStream } from "../event_stream";
+import { streamObservedAt, useEventStream } from "../event_stream";
 import { useSpendData } from "./use_spend_data";
 import type { SpendTab, TransactionPeriodId } from "./types";
 
@@ -49,9 +49,9 @@ class TestEventSource {
     this.onerror?.(new Event("error"));
   }
 
-  sendView(value: unknown): void {
-    const event = new MessageEvent("view", { data: typeof value === "string" ? value : JSON.stringify(value) });
-    for (const listener of this.listeners.get("view") ?? []) {
+  send(type: "view" | "health", value: unknown): void {
+    const event = new MessageEvent(type, { data: typeof value === "string" ? value : JSON.stringify(value) });
+    for (const listener of this.listeners.get(type) ?? []) {
       if (typeof listener === "function") listener(event);
       else listener.handleEvent(event);
     }
@@ -67,7 +67,9 @@ function Probe({ activeTab, transactionPeriodId }: ProbeProps) {
   const stream = useEventStream<SpendView>("/api/spend/v2/events");
   const spend = useSpendData({ stream, activeTab, selectedEstimatePeriodId: null, transactionPeriodId });
   return (
-    <output>{`${spend.connectionState}|${spend.error ?? "no-error"}|${spend.transactions?.requested_period_id ?? "no-period"}|${spend.transactionsLoading ? "loading" : "loaded"}`}</output>
+    <output
+      data-observed={streamObservedAt(stream)}
+    >{`${spend.connectionState}|${spend.error ?? "no-error"}|${spend.transactions?.requested_period_id ?? "no-period"}|${spend.transactionsLoading ? "loading" : "loaded"}`}</output>
   );
 }
 
@@ -143,7 +145,7 @@ it("returns to live state when the EventSource reconnects and delivers a view", 
   if (!stream) throw new Error("EventSource was not created");
 
   stream.open();
-  await act(async () => stream.sendView("{"));
+  await act(async () => stream.send("view", "{"));
   expect(outputText()).not.toContain("|no-error|");
 
   await act(async () => stream.failWhileConnecting());
@@ -151,9 +153,37 @@ it("returns to live state when the EventSource reconnects and delivers a view", 
 
   await act(async () => {
     stream.open();
-    stream.sendView(spendView());
+    stream.send("view", spendView());
   });
   expect(outputText()).toBe("Spend transport connected · health pending|no-error|no-period|loaded");
+});
+
+it("keeps the retained reading through reconnect until another view replaces it", async () => {
+  await mount("spending", "rolling_30d");
+  const stream = TestEventSource.instances[0]!;
+  const observed = () => container.querySelector("output")?.dataset.observed;
+  const earlier = "2025-12-31T23:00:00Z";
+  const health = { status: "healthy", freshness: "current", detail: "", observed_at: earlier };
+  act(() => {
+    stream.open();
+    stream.send("view", spendView());
+    stream.send("health", health);
+  });
+  expect(observed()).toBe(earlier);
+  act(() => stream.failWhileConnecting());
+  expect(outputText()).toContain("Reconnecting");
+  expect(observed()).toBe(earlier);
+  act(() => stream.open());
+  expect(outputText()).toContain("health pending");
+  expect(observed()).toBe(earlier);
+  act(() => stream.send("health", { status: "unavailable", detail: "", observed_at: null, waiting: true }));
+  expect(observed()).toBe(earlier);
+  act(() => stream.send("view", { ...spendView(), generated_at: "2026-01-02T00:00:00Z" }));
+  expect(observed()).toBeUndefined();
+  act(() => stream.send("health", { ...health, observed_at: "2026-01-01T23:00:00Z" }));
+  expect(observed()).toBe("2026-01-01T23:00:00Z");
+  act(() => stream.send("health", { ...health, observed_at: null, freshness: "unknown" }));
+  expect(observed()).toBeUndefined();
 });
 
 it("aborts and ignores transaction data for a period that was replaced", async () => {

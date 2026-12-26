@@ -72,6 +72,30 @@ async def test_overview_loads_both_streams_and_links_to_each_dashboard(
     assert sum("/api/spend/v2/events" in url for url in event_requests) == 1
 
 
+async def test_offline_overview_retains_reading_and_generation_times(
+    page: Page, view: VisualPage, dashboard_url: str
+) -> None:
+    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    spend = page.get_by_role("region", name="Spending")
+    quota = page.get_by_role("region", name="AI quota")
+    await expect(spend.get_by_text("Spend source healthy")).to_be_visible()
+    await expect(quota.get_by_text("Quota source healthy")).to_be_visible()
+    observed, generated = await page.evaluate(
+        "['2026-10-15T11:00:00Z', '2026-10-15T12:00:00Z'].map(t => new Date(t).toLocaleString())"
+    )
+    await page.evaluate("window.dispatchEvent(new Event('offline'))")
+    for card in (spend, quota):
+        await expect(card.get_by_text("Browser offline · latest received view retained")).to_be_visible()
+        await expect(card.get_by_text("Oldest reading")).to_be_visible()
+    await expect(quota.get_by_text("Quotas fetched")).to_have_count(0)
+    await expect(spend.get_by_text(f"Oldest reading {observed}", exact=True)).to_be_visible()
+    await expect(spend.get_by_text(f"View generated {generated}", exact=True)).to_be_visible()
+    await view.capture("dashboard-overview-offline")
+    await page.evaluate("window.dispatchEvent(new Event('online'))")
+    await expect(spend.get_by_text("Spend source healthy")).to_be_visible()
+    await expect(quota.get_by_text("Quota source healthy")).to_be_visible()
+
+
 async def test_overview_mobile_dark_theme(page: Page, view: VisualPage, dashboard_url: str) -> None:
     await page.set_viewport_size({"width": 390, "height": 844})
     await page.emulate_media(color_scheme="dark")
@@ -328,6 +352,9 @@ async def test_spending_decision_render(
     await expect(page.get_by_text("Includes purchases outside the allowance", exact=False)).to_have_count(1)
     view.errors.assert_none(context="Spend")
     assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    await expect(page.get_by_text("Oldest reading", exact=False)).to_contain_text("View generated")
+    # The chart interactions can leave the sticky header halfway down a full-page capture.
+    await page.evaluate("window.scrollTo(0, 0)")
     normal = f"dashboard-{width}.png"
     await view.capture(normal.removesuffix(".png"), label=f"{width}px available", full_page=True, animations="disabled")
     sync_help = page.get_by_role("button", name="About Linked sync time")

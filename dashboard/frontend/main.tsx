@@ -25,6 +25,7 @@ import {
   probeDashboardSession,
   restoreDashboardReturnTarget,
   streamIsHealthyCurrent,
+  streamObservedAt,
   streamStatusLabel,
   useEventStream,
   type EventStreamState,
@@ -36,17 +37,18 @@ import "./quota/page.css";
 import "./spend/styles.css";
 import "./main.css";
 
-function SummaryCard<T>({
+function SummaryCard({
   route,
   stream,
   children,
 }: {
   route: typeof dashboardRoutes.aiquota | typeof dashboardRoutes.spending;
-  stream: EventStreamState<T>;
+  stream: EventStreamState<AllQuotasView | SpendView>;
   children: ReactNode;
 }) {
   const labelId = route.kind + "-summary";
-  const observed = stream.health?.observed_at;
+  const observed = streamObservedAt(stream);
+  const view = stream.view;
   return (
     <Card
       component="section"
@@ -87,10 +89,23 @@ function SummaryCard<T>({
         <Anchor component={Link} to={route.path}>
           Open {route.summaryName}
         </Anchor>
-        {observed && (
-          <Text size="xs" c="dimmed">
-            Oldest reading {new Date(observed).toLocaleString()}
-          </Text>
+        {view && (
+          <Stack gap={0}>
+            <Text size="xs" c="dimmed">
+              {observed ? `Oldest reading ${new Date(observed).toLocaleString()}` : "Observation time unknown"}
+            </Text>
+            {"generated_at" in view ? (
+              <Text size="xs" c="dimmed">
+                View generated {new Date(view.generated_at).toLocaleString()}
+              </Text>
+            ) : (
+              (!observed || Date.parse(observed) !== Date.parse(view.fetched_at)) && (
+                <Text size="xs" c="dimmed">
+                  Quotas fetched {new Date(view.fetched_at).toLocaleString()}
+                </Text>
+              )
+            )}
+          </Stack>
         )}
       </Group>
     </Card>

@@ -655,11 +655,9 @@ export const PlaidSpendIndicator = GObject.registerClass(
       this._hasView = fixture.has_view !== false;
       this._sourceHealth = fixture.source_health ?? (this._status === "live" ? "healthy" : "unknown");
       this._sourceDetail = fixture.source_detail ?? "";
-      this._observedAt =
-        fixture.observed_at ?? (this._view.generated_at ? Date.parse(this._view.generated_at) / 1000 : 0);
+      this._observedAt = fixture.observed_at ?? 0;
       this._freshness =
-        fixture.freshness ??
-        (this._status === "live" ? "current" : this._hasView && this._observedAt > 0 ? "cached" : "unknown");
+        fixture.freshness ?? (this._status === "live" ? "current" : this._hasView ? "cached" : "unknown");
       this._render();
     }
 
@@ -695,9 +693,14 @@ export const PlaidSpendIndicator = GObject.registerClass(
       this._statusItem = this._addReadOnly("", "plaid-spend-status");
       this._statusItem.label.clutter_text.line_wrap = true;
       this._updateTimingItem();
-      if (cached && this._view.generated_at)
-        this._addReadOnly(`View observed ${formatTimestamp(this._view.generated_at)}`, "plaid-spend-caption");
-      else if (this._status === "live" && !configured) this._addReadOnly("Statement-cycle spend", "plaid-spend-header");
+      if (cached && this._view.generated_at) {
+        const generated = `View generated ${formatTimestamp(this._view.generated_at)}`;
+        this._addReadOnly(
+          this._observedAt > 0 ? generated : `${generated} · observation time unknown`,
+          "plaid-spend-caption"
+        );
+      } else if (this._status === "live" && !configured)
+        this._addReadOnly("Statement-cycle spend", "plaid-spend-header");
 
       if (allowance?.status === "active") {
         const window = this._settings.get_string("pace-window");
@@ -802,7 +805,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
 
       if (this._view?.generated_at && !cached && allowance?.status !== "active") {
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-        this._addReadOnly(`View updated ${formatTimestamp(this._view.generated_at)}`);
+        this._addReadOnly(`View generated ${formatTimestamp(this._view.generated_at)}`);
       }
       const genericSignIn =
         this._status === "authentication-required" && this._error === "Dashboard needs you to sign in";
