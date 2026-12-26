@@ -37,6 +37,11 @@ _SYSTEM = "x86_64-linux"
 # An image's own declaration of what it is built from (cpap/gateway/container-disk.nix). When the
 # newest publish carries the same value, the image is not pushed, even if its bytes differ.
 SOURCE_LABEL = "works.allegedly.nix-source"
+# A single fixed tag per repository keeps this hint bounded. Its config labels bind the Nix
+# output path to the exact image manifest digest that was current at `latest` when recorded.
+OUTPUT_METADATA_TAG = "nix-output"
+OUTPUT_PATH_LABEL = "works.allegedly.nix-output-path"
+OUTPUT_MANIFEST_LABEL = "works.allegedly.nix-output-manifest"
 
 
 @dataclass(frozen=True)
@@ -211,32 +216,88 @@ def _identity(ref: str) -> tuple[str | None, str]:
     )
 
 
-def already_published(crane: Crane, archive: str, repository: str) -> bool:
-    """Compare the archive with the manifest that latest named at lookup time."""
+def matching_published_manifest(crane: Crane, archive: str, repository: str) -> str | None:
+    """Return the exact `latest` manifest digest if it matches the archive identity."""
     manifest = registry_digest(crane, repository)
     if manifest is None:
-        return False
+        return None
     local_label, local_config = _identity(archive)
     remote_label, remote_config = _identity(f"docker://{repository}@{manifest}")
-    return local_config == remote_config or (local_label is not None and local_label == remote_label)
+    if local_config == remote_config or (local_label is not None and local_label == remote_label):
+        return manifest
+    return None
+
+
+def output_is_latest(crane: Crane, repository: str, out_path: str) -> bool:
+    """Whether one registry metadata tag binds `out_path` to the current `latest` digest.
+
+    Resolve `latest` on both sides of reading the immutable metadata manifest. This makes an
+    update during the lookup a cache miss; a missing or stale hint always takes the archive path.
+    """
+    latest_before = registry_digest(crane, repository)
+    if latest_before is None:
+        return False
+    metadata = crane.digest_or_none(f"{repository}:{OUTPUT_METADATA_TAG}")
+    if metadata is None:
+        return False
+    metadata_config = _json_output("skopeo", "inspect", "--config", f"docker://{repository}@{metadata}").get(
+        "config", {}
+    )
+    labels = metadata_config.get("Labels") if isinstance(metadata_config, dict) else None
+    if not isinstance(labels, dict):
+        return False
+    latest_after = registry_digest(crane, repository)
+    return (
+        latest_before == latest_after
+        and labels.get(OUTPUT_PATH_LABEL) == out_path
+        and labels.get(OUTPUT_MANIFEST_LABEL) == latest_before
+    )
+
+
+def record_output_metadata(repository: str, out_path: str, manifest_digest: str) -> None:
+    """Bind the output path to an exact published manifest under one bounded registry tag."""
+    subprocess.run(
+        [
+            "crane",
+            "mutate",
+            "--label",
+            f"{OUTPUT_PATH_LABEL}={out_path}",
+            "--label",
+            f"{OUTPUT_MANIFEST_LABEL}={manifest_digest}",
+            "--tag",
+            f"{repository}:{OUTPUT_METADATA_TAG}",
+            f"{repository}@{manifest_digest}",
+        ],
+        check=True,
+    )
 
 
 def publish(image: Image, sha: str) -> None:
-    """Push the verified image as a pinned tag and `latest`, unless `latest` already holds it."""
+    """Push the verified image as a pinned tag and `latest`, unless its output is already there."""
     out = out_paths([image.attr])[image.attr]
     if not in_cache(marker_path(image.attr, out)):
         raise RuntimeError(f"{image.attr}: {out} was not verified (its build or smoke test failed)")
+    crane = Crane()
+    summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+    if output_is_latest(crane, image.repository, out):
+        with summary.open("a") as f:
+            f.write(f"{image.repository}:latest already holds verified output {out}; not building or pushing\n")
+        return
     subprocess.run(["nix", "build", f".#{image.attr}", "--out-link", "result"], check=True)
     archive = f"docker-archive:{Path('result').resolve()}"
-    summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
-    if already_published(Crane(), archive, image.repository):
+    if manifest := matching_published_manifest(crane, archive, image.repository):
+        record_output_metadata(image.repository, out, manifest)
         with summary.open("a") as f:
-            f.write(f"{image.repository}:latest already holds {out}; not pushing\n")
+            f.write(f"{image.repository}:latest already holds {out}; not pushing image\n")
         return
     tag = pinned_tag(datetime.datetime.now(datetime.UTC), sha)
     pinned = f"docker://{image.repository}:{tag}"
     subprocess.run(["skopeo", "copy", "--insecure-policy", archive, pinned], check=True)
     subprocess.run(["skopeo", "copy", "--insecure-policy", pinned, f"docker://{image.repository}:latest"], check=True)
+    pinned_digest = crane.digest(f"{image.repository}:{tag}")
+    latest_digest = registry_digest(crane, image.repository)
+    if latest_digest == pinned_digest:
+        record_output_metadata(image.repository, out, pinned_digest)
     with summary.open("a") as f:
         f.write(f"pushed `{pinned.removeprefix('docker://')}` ({out})\n")
 

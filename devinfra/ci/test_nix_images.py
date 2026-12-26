@@ -100,28 +100,130 @@ def test_first_publish_requires_registry_evidence_of_absence(status: int, code: 
     with serve_http_in_thread(ThreadingHTTPServer(("127.0.0.1", 0), Registry)) as server:
         repo = f"127.0.0.1:{server.server_port}/guest"
         if absent:
-            assert not nix_images.already_published(bazel_crane(), "unused", repo)
+            assert nix_images.matching_published_manifest(bazel_crane(), "unused", repo) is None
         else:
             with pytest.raises(CraneError, match=code):
-                nix_images.already_published(bazel_crane(), "unused", repo)
+                nix_images.matching_published_manifest(bazel_crane(), "unused", repo)
 
 
 @pytest.mark.parametrize(
-    ("local", "remote", "skip"),
+    ("local", "remote", "manifest"),
     [
-        ((None, "config"), (None, "config"), True),
-        ((None, "new"), (None, "old"), False),
-        (("same-source", "new"), ("same-source", "old"), True),
-        (("new-source", "new"), ("old-source", "old"), False),
+        ((None, "config"), (None, "config"), "sha256:manifest"),
+        ((None, "new"), (None, "old"), None),
+        (("same-source", "new"), ("same-source", "old"), "sha256:manifest"),
+        (("new-source", "new"), ("old-source", "old"), None),
     ],
 )
 def test_nix_identity_uses_the_resolved_manifest(
-    local: tuple[str | None, str], remote: tuple[str | None, str], skip: bool, monkeypatch: pytest.MonkeyPatch
+    local: tuple[str | None, str], remote: tuple[str | None, str], manifest: str | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     crane = FakeCrane({"r/guest": {"latest": "sha256:manifest"}})
     identities = {"docker-archive:local": local, "docker://r/guest@sha256:manifest": remote}
     monkeypatch.setattr(nix_images, "_identity", identities.__getitem__)
-    assert nix_images.already_published(crane, "docker-archive:local", "r/guest") is skip
+    assert nix_images.matching_published_manifest(crane, "docker-archive:local", "r/guest") == manifest
+
+
+@pytest.mark.parametrize(
+    ("labels", "expected"),
+    [
+        (
+            {
+                nix_images.OUTPUT_PATH_LABEL: "/nix/store/output-image",
+                nix_images.OUTPUT_MANIFEST_LABEL: "sha256:latest",
+            },
+            True,
+        ),
+        (
+            {nix_images.OUTPUT_PATH_LABEL: "/nix/store/other-image", nix_images.OUTPUT_MANIFEST_LABEL: "sha256:latest"},
+            False,
+        ),
+        (
+            {
+                nix_images.OUTPUT_PATH_LABEL: "/nix/store/output-image",
+                nix_images.OUTPUT_MANIFEST_LABEL: "sha256:stale-latest",
+            },
+            False,
+        ),
+    ],
+)
+def test_output_fast_path_requires_current_manifest_binding(
+    labels: dict[str, str], expected: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    crane = FakeCrane({"r/guest": {"latest": "sha256:latest", nix_images.OUTPUT_METADATA_TAG: "sha256:metadata"}})
+    monkeypatch.setattr(nix_images, "_json_output", lambda *args: {"config": {"Labels": labels}})
+    assert nix_images.output_is_latest(crane, "r/guest", "/nix/store/output-image") is expected
+
+
+def test_output_fast_path_misses_when_metadata_tag_is_absent() -> None:
+    crane = FakeCrane({"r/guest": {"latest": "sha256:latest"}})
+    assert not nix_images.output_is_latest(crane, "r/guest", "/nix/store/output-image")
+
+
+def test_output_fast_path_misses_when_metadata_labels_are_malformed(monkeypatch: pytest.MonkeyPatch) -> None:
+    crane = FakeCrane({"r/guest": {"latest": "sha256:latest", nix_images.OUTPUT_METADATA_TAG: "sha256:metadata"}})
+    monkeypatch.setattr(nix_images, "_json_output", lambda *args: {"config": {"Labels": None}})
+    assert not nix_images.output_is_latest(crane, "r/guest", "/nix/store/output-image")
+
+
+def test_output_fast_path_rechecks_latest_after_metadata_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
+    crane = FakeCrane({"r/guest": {nix_images.OUTPUT_METADATA_TAG: "sha256:metadata"}})
+    digests = iter(["sha256:before", "sha256:after"])
+    monkeypatch.setattr(nix_images, "registry_digest", lambda _crane, _repo: next(digests))
+    monkeypatch.setattr(
+        nix_images,
+        "_json_output",
+        lambda *args: {
+            "config": {
+                "Labels": {
+                    nix_images.OUTPUT_PATH_LABEL: "/nix/store/output-image",
+                    nix_images.OUTPUT_MANIFEST_LABEL: "sha256:before",
+                }
+            }
+        },
+    )
+    assert not nix_images.output_is_latest(crane, "r/guest", "/nix/store/output-image")
+
+
+def test_publish_skips_archive_build_for_verified_current_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setattr(nix_images, "out_paths", lambda attrs: {"test-image": "/nix/store/output-image"})
+    monkeypatch.setattr(nix_images, "marker_path", lambda attr, out: f"verified {attr} {out}")
+    monkeypatch.setattr(nix_images, "in_cache", lambda marker: True)
+    monkeypatch.setattr(nix_images, "Crane", object)
+    monkeypatch.setattr(nix_images, "output_is_latest", lambda crane, repository, out: True)
+    monkeypatch.setattr(nix_images.subprocess, "run", lambda *args, **kwargs: pytest.fail("unexpected build or push"))
+
+    nix_images.publish(Image("test-image", "r/guest", (), None), "0123456789abcdef")
+
+    assert "not building or pushing" in summary.read_text()
+
+
+def test_output_metadata_mutates_the_exact_manifest_under_one_tag(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[list[str], bool]] = []
+    monkeypatch.setattr(nix_images.subprocess, "run", lambda args, *, check: calls.append((args, check)))
+
+    nix_images.record_output_metadata("r/guest", "/nix/store/output-image", "sha256:manifest")
+
+    assert calls == [
+        (
+            [
+                "crane",
+                "mutate",
+                "--label",
+                f"{nix_images.OUTPUT_PATH_LABEL}=/nix/store/output-image",
+                "--label",
+                f"{nix_images.OUTPUT_MANIFEST_LABEL}=sha256:manifest",
+                "--tag",
+                "r/guest:nix-output",
+                "r/guest@sha256:manifest",
+            ],
+            True,
+        )
+    ]
 
 
 def test_build_only_marks_images_that_pass_smoke(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
