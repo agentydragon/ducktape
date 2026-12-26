@@ -1,8 +1,6 @@
 // Programs that call host values the model does not answer for (`Told.host` in `Value.lean`). The model hands the
 // world the receiver and the arguments; the world's script says what Node's builtin does with them, as requests.
 // `hostMembers` are the members of host values that the world reads as host values (`Run.lean`, `Decode.hostRefs`).
-// A case with `profile: "open-world-references"` lowers globals as the operations CLI does, as world reads; its
-// `hostBindings` are the globals the world reads as host values.
 // A host script's registers: 0 is the host value, 1 is `this`, then the arguments, then the answer to each request.
 // Every script must be reached (`hostLeft` 0), and the run must agree with Node.
 const r = (k) => ["r", k];
@@ -23,10 +21,9 @@ export const hostRequestCases = [
       const result = Object.assign(target, source);
       console.log(result === target, target.a, target.b, target.keep, source.a);
     `,
-    hostMembers: [["Object", "assign"]],
     hostScripts: [
       {
-        fn: "Object.assign",
+        fn: "%Object.assign%",
         expectedKeys: [["a", "b"]],
         steps: [
           ["keys", r(3)],
@@ -47,10 +44,9 @@ export const hostRequestCases = [
       Object.assign(target, { get value() { console.log("getter"); return 7; } });
       console.log("after", target.value);
     `,
-    hostMembers: [["Object", "assign"]],
     hostScripts: [
       {
-        fn: "Object.assign",
+        fn: "%Object.assign%",
         expectedKeys: [["value"]],
         steps: [
           ["keys", r(3)],
@@ -70,11 +66,6 @@ export const hostRequestCases = [
       const has = Object.prototype.hasOwnProperty;
       console.log(has.call(o, "own"), has.call(o, "inherited"), o.hasOwnProperty("own"));
     `,
-    hostMembers: [
-      ["Object", "prototype"],
-      ["Object.prototype", "hasOwnProperty"],
-      ["Object.prototype.hasOwnProperty", "call"],
-    ],
     hostScripts: [
       // `has.call(o, key)`: the receiver is `hasOwnProperty`, the arguments `o` and the key.
       {
@@ -116,10 +107,9 @@ export const hostRequestCases = [
         console.log("caught", typeof e, fixed.a);
       }
     `,
-    hostMembers: [["Object", "assign"]],
     hostScripts: [
       {
-        fn: "Object.assign",
+        fn: "%Object.assign%",
         expectedKeys: [["a"]],
         steps: [
           ["keys", r(3)],
@@ -209,16 +199,13 @@ export const hostRequestCases = [
     ],
   },
   {
-    name: "console.log under the operations CLI's profile is a host call whose world prints, objects included",
+    name: "the world of console.log prints an object it is handed",
     source: `
       const box = { label: "box" };
       console.log("start");
       console.log("object", box);
       console.log("end", box.label);
     `,
-    profile: "open-world-references",
-    hostBindings: ["console"],
-    hostMembers: [["console", "log"]],
     hostScripts: [
       {
         fn: "console.log",
@@ -248,40 +235,36 @@ export const hostRequestCases = [
     ],
   },
   {
-    name: "new Map() is a host construction whose result stays the world's object",
+    name: "a host construction's result stays the world's object",
     source: `
-      const key = { id: 1 };
-      const map = new Map();
-      map.set(key, "value");
-      console.log(map.get(key), map.has({ id: 1 }));
+      const params = new URLSearchParams("a=1");
+      params.set("b", "2");
+      console.log(params.get("b"), params.has("c"));
     `,
-    // The world names its map `map#1` (`["h", name]`); the program reaches its members through the world.
+    // The world names its object `params#1` (`["h", name]`); the program reaches its members through the world.
     hostMembers: [
-      ["map#1", "set"],
-      ["map#1", "get"],
-      ["map#1", "has"],
+      ["params#1", "set"],
+      ["params#1", "get"],
+      ["params#1", "has"],
     ],
     hostScripts: [
-      // `new Map()`: `this` is the new target.
-      { fn: "Map", steps: [["done", ["h", "map#1"]]] },
-      { fn: "map#1.set", steps: [["done", r(1)]] },
-      { fn: "map#1.get", steps: [["done", s("value")]] },
-      { fn: "map#1.has", steps: [["done", ["b", false]]] },
+      // The construction: `this` is the new target.
+      { fn: "URLSearchParams", steps: [["done", ["h", "params#1"]]] },
+      { fn: "params#1.set", steps: [["done", ["u"]]] },
+      { fn: "params#1.get", steps: [["done", s("2")]] },
+      { fn: "params#1.has", steps: [["done", ["b", false]]] },
     ],
   },
   {
     name: "typeof of a host value is what the world says it is",
     source: `
-      const assign = Object.assign;
-      console.log(typeof assign, typeof Object.prototype, typeof assign === "function");
+      const stringify = JSON.stringify;
+      console.log(typeof stringify, typeof JSON, typeof stringify === "function");
     `,
-    hostMembers: [
-      ["Object", "assign"],
-      ["Object", "prototype"],
-    ],
+    hostMembers: [["JSON", "stringify"]],
     hostTypes: [
-      ["Object.assign", "function"],
-      ["Object.prototype", "object"],
+      ["JSON.stringify", "function"],
+      ["JSON", "object"],
     ],
     hostScripts: [],
   },

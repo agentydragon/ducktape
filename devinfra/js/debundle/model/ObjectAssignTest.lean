@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Host.NodeGlobals
 public import EsmSplit.CoreJS.Machine.Machine
 public import EsmSplit.CoreJS.Modules.LinkedInput
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
@@ -18,12 +19,8 @@ private def world : World where
   σ := List ObjectAssign.Pending
   init := []
   step := fun _ _ _ pending => (.ret .undef, pending)
-  hostRef := fun
-    | .binding "Symbol", pending => some (.identity "%Symbol%", pending)
-    | .property "Object" "assign", pending => some (.identity "Object.assign", pending)
-    | _, _ => none
   talk := fun
-    | .host "Object.assign" _ args false, pending =>
+    | .host Object.assignHandle _ args false, pending =>
       match ObjectAssign.start args with
       | some next => advance pending next
       | none => (.unknown "Object.assign needs a modeled target object", pending)
@@ -33,13 +30,13 @@ private def world : World where
 private def run (input : Json) : Except String Json := do
   let source ← ESTree.Decode.program input
   let decoded ← LinkedInput.decodeSingletonSourceNodes (← ESTreeUnits.nodes source) "fixture.mjs"
-    (profile := .nodeRecording)
-  match Machine.runProgram world [] 400 decoded.program with
+    (profile := .openWorldReferences)
+  match Machine.runProgram (NodeGlobals.extend world) [] 400 decoded.program with
   | .ok _ state =>
-    unless state.world.state.isEmpty do throw "unfinished Object.assign request"
+    unless state.world.state.1.isEmpty do throw "unfinished Object.assign request"
     return Json.mkObj [("out", toJson state.out)]
   | .throw (.error .type _) state =>
-    unless state.world.state.isEmpty do throw "unfinished Object.assign request after throw"
+    unless state.world.state.1.isEmpty do throw "unfinished Object.assign request after throw"
     return Json.mkObj [("out", toJson state.out), ("threw", toJson "TypeError")]
   | .unknown reason _ => return Json.mkObj [("unknown", toJson reason.message)]
   | .throw _ _ => throw "unexpected uncaught throw in Object.assign fixture"

@@ -2,7 +2,7 @@ module
 
 public import EsmSplit.CoreJS.Lowering.FromESTree
 public import EsmSplit.CoreJS.Machine.Machine
-public import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
+public import EsmSplit.CoreJS.Host.NodeGlobals
 public import EsmSplit.CoreJS.ShowVal
 public import EsmSplit.ESTreeUnits
 
@@ -35,15 +35,14 @@ those calls: the next call of the model has to be the next one of the recording,
 receiver and arguments, and ends as it did there. `world` in the output says where the model's calls left the
 recording, if they did, and `left` how many recorded calls the model did not make. A call of a host value that hands
 the world objects follows `"hostScripts"` (`hostLeft`: those it did not reach), and `"hostMembers"` lists the members of
-host values the world reads as host values, `"hostBindings"` the globals it reads as host values, and `"hostTypes"`
+host values the world reads as host values, and `"hostTypes"`
 what `typeof` gives for host values. `"hostInObjects"` classifies identities whose property presence can be observed;
 `"hostIn"` records the actual true or false result for each named string key, with missing pairs left unknown. A recording with
-`"iteratorSymbol": true` supplies the stable, effect-free observation of the ambient `Symbol.iterator`.
-`"symbolConstructor": true` supplies the stable, effect-free observation of the ambient `Symbol` intrinsic, and
-`"forRegistry"`/`"keyForRegistry": true` that of its unreplaced `for`/`keyFor` method.
+`"disposeSymbol"`/`"asyncDisposeSymbol": true` supplies the stable, effect-free observation of that well-known symbol,
+which older realms lack, and `"keyForRegistry": true` that of the unreplaced `Symbol.keyFor`.
 
-The runner applies the standard ECMAScript host premises before replaying recorded observations and calls. This maps
-known built-in references to their modeled identities; other host reads and calls still use the recording.
+The model reads the globals of a Node module (`NodeGlobals.extend`): known built-ins have their modeled identities;
+other host reads and calls use the recording.
 
 `corejs --host-names` lists the modeled prototype members, the well-known symbols honored by the evaluator
 and the functions it asks the world about.
@@ -263,11 +262,11 @@ def errorKind : String → Except String ErrorKind
   | "EvalError" => pure .eval
   | name => throw s!"an error the model has no kind for: {name}"
 
-/-- A replay can supply its own host identity named, for example, "Object.assign".
+/-- A replay can supply its own host identity named, for example, "JSON.stringify".
 Only prototype methods and cataloged namespace members use intrinsic handles here.
 Scripted host values retain the names used by hostScripts and hostTypes. -/
 private def recordedMemberHandle (owner key : String) : String :=
-  if owner.endsWith ".prototype" || owner == "Reflect" ||
+  if owner.endsWith ".prototype" ||
       ((hostNamespaces.lookup owner).getD []).contains key then
     (IntrinsicIdentity.member owner key).handle
   else owner ++ "." ++ key
@@ -439,15 +438,12 @@ def hostRefs (j : Json) : Except String (List (HostRef × String)) := do
     match j.getObjVal? key with
     | .ok value => value.getBool?
     | .error _ => pure false
-  let symbols ← WellKnownSymbol.all.filterM fun sym => observed s!"{sym.member}Symbol"
-  let symbolConstructor ← observed "symbolConstructor"
-  let registry ← ["for", "keyFor"].filterM fun key => observed s!"{key}Registry"
-  -- `Prim.wellKnownSymbol` observes `Symbol.<member>`. `symbolMember` reads the intrinsic, and
-  -- observes only a member that is not in every realm.
-  let symbolRefs :=
-    symbols.flatMap fun sym =>
-      (.property "Symbol" sym.member, sym.description) ::
-        (if sym.inEveryRealm then [] else [(.property IntrinsicName.symbol sym.member, sym.description)])
+  -- `symbolMember` observes only a well-known symbol that is not in every realm.
+  let symbols ← (WellKnownSymbol.all.filter (!·.inEveryRealm)).filterM fun sym => observed s!"{sym.member}Symbol"
+  let symbolRefs := symbols.map fun sym => (HostRef.property IntrinsicName.symbol sym.member, sym.description)
+  let keyFor := if ← observed "keyForRegistry" then
+      [(.property IntrinsicName.symbol "keyFor", (IntrinsicIdentity.member "Symbol" "keyFor").handle)]
+    else []
   -- `"hostMembers": [[receiver, key], …]`: a member of a host value that reads as the host value `receiver.key`.
   let members ←
     match j.getObjVal? "hostMembers" with
@@ -458,21 +454,11 @@ def hostRefs (j : Json) : Except String (List (HostRef × String)) := do
           let owner :=
             if receiver == "Math" && ((hostNamespaces.lookup receiver).getD []).contains key then
               IntrinsicName.math
-            else if receiver == "Reflect" then IntrinsicName.reflect
             else receiver
           pure (HostRef.property owner key, recordedMemberHandle receiver key)
         | _ => throw s!"not a host member: {m.compress}"
     | .error _ => pure []
-  -- `"hostBindings": [name, …]`: a global binding that reads as the host value `name`.
-  let bindings ←
-    match j.getObjVal? "hostBindings" with
-    | .ok all => (← all.getArr?).toList.mapM fun b => do
-        let name ← b.getStr?
-        pure (HostRef.binding name, name)
-    | .error _ => pure []
-  return symbolRefs ++
-      (if symbolConstructor then [(.binding "Symbol", IntrinsicName.symbol)] else []) ++
-      registry.map (fun key => (.property IntrinsicName.symbol key, (IntrinsicIdentity.member "Symbol" key).handle)) ++ members ++ bindings
+  return symbolRefs ++ keyFor ++ members
 
 end Decode
 
@@ -542,9 +528,8 @@ def runLine (fuel : Nat) (line : String) (decode : Json → Scripts → Except S
         runAndReport fuel program (HostPremises.ecmascript.specialize W) (fun _ => { left := [] })
       else malformed "a standalone runtime cannot use a recording"
     | none =>
-      let recorded := HostPremises.ecmascript.specialize
-        (replay calls scripts refs hostScripts hostTypes hostInObjects hostIn)
-      runAndReport fuel program recorded (id (α := Replay))
+      let recorded := NodeGlobals.extend (replay calls scripts refs hostScripts hostTypes hostInObjects hostIn)
+      runAndReport fuel program recorded fun (state : Replay × NodeGlobals.Talks) => state.1
 
 def strings (names : List String) : Json :=
   Json.arr (names.toArray.map Json.str)

@@ -132,12 +132,11 @@ const invalidContract = contract("invalid-stable", {
   stableIntrinsicValues: ["Object.defineProperty"],
 });
 const malformedContract = file("malformed-contract.json", "{");
-const forbidden = contract("bad-profile", { profile: "node-recording" });
+const forbidden = contract("bad-profile", { profile: "unknown" });
 for (const invalidPath of [invalidContract, malformedContract, forbidden]) {
   const result = spawnSync(process.env.COREJS, ["--lowering-census", globalsFile, "--host-contract", invalidPath]);
   assert.equal(result.status, 1, `census must reject ${invalidPath}`);
 }
-assert.equal(spawnSync(process.env.COREJS, ["--lowering-census", globalsFile, "--node-recording"]).status, 1);
 
 // Each seed builds a fresh module and binding chain. Throwing the last value
 // makes precision, shadowing and initialization observable in Node and CoreJS.
@@ -235,9 +234,7 @@ const labelSources = [
     next() { return { done: false, value: 1 }; }, return() { trace += tag; return {}; }
   }; } }; } outer: for (const x of iter("o")) { for (const y of iter("i")) { break outer; } } throw trace;`,
 ];
-const labels = run(
-  labelSources.map((source) => ({ ...dumpSource(source), symbolConstructor: true, iteratorSymbol: true }))
-);
+const labels = run(labelSources.map((source) => dumpSource(source)));
 for (const [i, source] of labelSources.entries()) {
   assert.deepEqual(
     [labels[i].end, labels[i].detail],
@@ -282,8 +279,8 @@ assert.deepEqual(
   await nodeOutcome(`data:text/javascript,${encodeURIComponent(namedClassSource)}`)
 );
 
-// `corejs --ast` lowers under the recorded Node host: `console.log` output, the model's `Object`
-// functions, fresh symbols and undeclared names. Certification profiles still refuse these names.
+// `corejs --ast` lowers globals as the CLI does. The recorded world prints `console.log` and dispatches the model's
+// `Object` functions and fresh symbols.
 const hostSources = [
   'console.log("a", 1 + 2, true);',
   "const proto = { x: 1 }; const made = Object.create(proto); console.log(made.x, Object.getPrototypeOf(made) === proto);",
@@ -311,11 +308,9 @@ const hostSources = [
      length.value, length.writable, length.enumerable, length.configurable);
    console.log(Object.getOwnPropertyDescriptor(true, "valueOf") === undefined);
    Object.getOwnPropertyDescriptor(null, "key");`,
-  'const tag = Symbol("tag"); console.log(typeof tag, tag === Symbol("tag")); missing;',
-  'try { missing = 1; } catch (e) { console.log("assignment"); } missing;',
+  'const tag = Symbol("tag"); console.log(typeof tag, tag === Symbol("tag"));',
 ];
-// Node's ambient Symbol stays the intrinsic constructor throughout these runs.
-const host = run(hostSources.map((source) => ({ ...dumpSource(source), symbolConstructor: true })));
+const host = run(hostSources.map((source) => dumpSource(source)));
 for (const [i, source] of hostSources.entries()) {
   const printed = spawnSync(process.execPath, ["--input-type=module", "-e", source], { encoding: "utf8" });
   assert.deepEqual(host[i].out, printed.stdout.split("\n").slice(0, -1), source);
@@ -556,7 +551,7 @@ const objectRestSource = `
   try { copy(null); } catch { console.log("null throws"); }
   try { copy(); } catch { console.log("undefined throws"); }
 `;
-const [objectRest] = run([{ ...dumpSource(objectRestSource), symbolConstructor: true, iteratorSymbol: true }]);
+const [objectRest] = run([dumpSource(objectRestSource)]);
 const objectRestNode = spawnSync(process.execPath, ["--input-type=module", "-e", objectRestSource], {
   encoding: "utf8",
 });
@@ -593,9 +588,7 @@ const objectRestDeclarationSource = `
     "hidden" in rest, "inherited" in rest);
   try { icon(() => null); } catch (err) { console.log("null source throws"); }
 `;
-const [objectRestDeclaration] = run([
-  { ...dumpSource(objectRestDeclarationSource), symbolConstructor: true, iteratorSymbol: true },
-]);
+const [objectRestDeclaration] = run([dumpSource(objectRestDeclarationSource)]);
 const objectRestDeclarationNode = spawnSync(
   process.execPath,
   ["--input-type=module", "-e", objectRestDeclarationSource],
@@ -700,9 +693,7 @@ const restArraySources = [
    const answer = pick(1, 2, 3), body = empty();
    console.log(answer, body, trace);`,
 ];
-const restArray = run(
-  restArraySources.map((source) => ({ ...dumpSource(source), symbolConstructor: true, iteratorSymbol: true }))
-);
+const restArray = run(restArraySources.map((source) => dumpSource(source)));
 for (const [i, source] of restArraySources.entries()) {
   const printed = spawnSync(process.execPath, ["--input-type=module", "-e", source], { encoding: "utf8" });
   assert.equal(printed.status, 0, printed.stderr);
@@ -847,7 +838,7 @@ const computedSource = `
     box[Symbol.iterator](), Box.prototype[Symbol.iterator].name
   );
 `;
-const [computed] = run([{ ...dumpSource(computedSource), symbolConstructor: true, iteratorSymbol: true }]);
+const [computed] = run([dumpSource(computedSource)]);
 const computedNode = spawnSync(process.execPath, ["--input-type=module", "-e", computedSource], {
   encoding: "utf8",
 });

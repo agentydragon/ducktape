@@ -9,10 +9,6 @@ function run(source) {
   const file = path.join(process.env.TEST_TMPDIR, "keys.jsonl");
   const input = {
     ...dump(source, { includeOpaqueCaptures: true }),
-    symbolConstructor: true,
-    forRegistry: true,
-    hostBindings: ["Reflect", "Proxy"],
-    hostMembers: [["Reflect", "ownKeys"]],
   };
   writeFileSync(file, JSON.stringify(input) + "\n");
   return JSON.parse(execFileSync(process.env.COREJS, ["--ast", file], { encoding: "utf8" }));

@@ -124,11 +124,6 @@ private def reference (imports : List Name) (inFunction : Bool) (id : ESTree.Ide
       return .get (.prim .globalObject []) (.str x)
     if profile.readsBinding x then
       return .prim (.globalRef x) []
-    if profile.recordedHostValue x then
-      return .host
-        (if x == "Math" then IntrinsicName.math
-         else if x == "Reflect" then IntrinsicName.reflect
-         else x)
     -- A successful typeof guard does not establish what a direct lookup would do.
     if profile.opaqueBinding x then
       return .prim (.opaqueAmbientRef x) []
@@ -140,8 +135,6 @@ private def reference (imports : List Name) (inFunction : Bool) (id : ESTree.Ide
     | "NaN" =>
       return .num Num.nan
     | _ =>
-      if profile.undeclaredGlobal x then
-        return .var x
       .error (.caused (.unsupportedGlobal x) s!"unsupported global {x}")
   | none =>
     throw s!"identifier {x} has no scope annotation"
@@ -1200,20 +1193,6 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
               return .prim .freshSymbol [.str description]
           | _ =>
             pure ()
-    -- The recorded Node host's ambient `String` is the intrinsic conversion of its one argument.
-    if profile == .nodeRecording then
-      if let .identifier string := callee then
-        if string.binding == some .global && (ESTreeName.identifier string).toOption == some "String" then
-          if let [.expr arg] := args then
-            return .unary .string (← lower arg)
-    if let .member { object := .identifier owner, property, .. } := callee then
-      if !(property matches .computed _) && owner.binding == some .global then
-        if let some p := profile.recordedPrim (← liftStringError (ESTreeName.identifier owner))
-            (← liftStringError (memberName property)) then
-          let plain ← args.mapM fun
-            | .expr x => pure x
-            | .spread _ => throw "unsupported spread argument to a recorded host primitive"
-          return .prim p (← plain.mapM lower)
     match callee with
     | .member calleeMember =>
       if let some name := privateMember? cx.privates callee then
@@ -1291,7 +1270,7 @@ private partial def linkedFunctionParts (cx : Lowering) (kind : FuncKind) (name 
   let arity :=
     (tags.toList.takeWhile fun t => t != "AssignmentPattern" && t != "RestElement").length
   let generator := f.generator
-  if cx.profile == .nodeRecording && f.site.any (·.scripted) then
+  if f.site.any (·.scripted) then
     if async || generator || needsContext prepared then
       throw "scripted callable requires unsupported invocation or lexical context"
     return .complete (← deferredFunction cx.privates cx.location cx.shared (inner prepared).newTarget (inner prepared).derivedThis f kind name self arity "scripted callable" (scripted := true))

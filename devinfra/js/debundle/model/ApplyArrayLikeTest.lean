@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Host.NodeGlobals
 public import EsmSplit.CoreJS.Machine.Machine
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
 public import EsmSplit.CoreJS.Modules.LinkedInput
@@ -37,12 +38,6 @@ private def world : World where
       | some units => (.ret (.str (JSString.ofUnits units)), pending)
       | none => (.unknown "fromCharCode fixture requires numeric arguments", pending)
     | name, _, _, pending => (.unknown s!"unexpected fixture host call {name}", pending)
-  hostRef := fun
-    | .property "String" "fromCharCode", pending => some (.identity "%String.fromCharCode%", pending)
-    | .property "Object" "assign", pending => some (.identity "%Object.assign%", pending)
-    | .property "%Object.assign%" "apply", pending
-    | .property "%String.fromCharCode%" "apply", pending => some (.identity "Function.prototype.apply", pending)
-    | _, _ => none
   talk := fun
     | .host "Function.prototype.apply" target [thisArg, arrayLike] false, pending =>
       applyStep pending (ApplyArrayLike.start hostCallable target thisArg arrayLike)
@@ -57,10 +52,10 @@ private def world : World where
 private def run (input : Json) : Except String Json := do
   let source ← ESTree.Decode.program input
   let decoded ← LinkedInput.decodeSingletonSourceNodes (← ESTreeUnits.nodes source) "fixture.mjs"
-    (profile := .nodeRecording)
-  match Machine.runProgram world [] 400 decoded.program with
+    (profile := .openWorldReferences)
+  match Machine.runProgram (NodeGlobals.extend world) [] 400 decoded.program with
   | .ok _ state =>
-    unless state.world.state.isEmpty do throw "unfinished apply request"
+    unless state.world.state.1.isEmpty do throw "unfinished apply request"
     return Json.mkObj [("out", toJson state.out)]
   | .unknown reason state => return Json.mkObj [("out", toJson state.out), ("unknown", toJson reason.message)]
   | .throw _ _ => throw "unexpected throw in apply fixture"
