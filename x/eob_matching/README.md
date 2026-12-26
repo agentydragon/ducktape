@@ -4,8 +4,10 @@ Match Anthem bank deposits to their constituent medical/pharmacy claims and prov
 
 ## Status
 
-Actual matching algorithm is sketched out but mid-WIP. Answer to question that needed answering was
-found just with data extraction from PDFs without needing full matching.
+`matcher.py` implements the four-pass matcher, with coverage in
+`test_matcher.py`. The original question was answered by extracting
+the PDFs before a full matching run was needed. Generated files under `output/`
+are gitignored, so this repository records no result for the full input set.
 
 ## Layout
 
