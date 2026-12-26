@@ -27,10 +27,10 @@ from agentplane.grpc.calls import ServiceError
 from agentplane.net.peertls import config_pb2
 from agentplane.net.peertls.config import (
     APP_URI,
-    GATEWAY_RUNTIME_PROXY_URI,
-    GATEWAY_SESSIONS_URI,
     POLICY_CONTROLLER_URI,
+    RUNTIME_PROXY_URI,
     SANDBOX_CONTROLLER_URI,
+    SESSIONS_URI,
 )
 from agentplane.policy.testing.policy_controller_process import PolicyController
 from agentplane.proto.identity_pb2 import SandboxDestination
@@ -157,7 +157,7 @@ async def run_environment_service(
     reconcile: bool = False,
     assignment_timeout_s: int = 30,
     actions_delegation: bool = False,
-    runtime_proxy_readers: Sequence[str] = (APP_URI, GATEWAY_SESSIONS_URI),
+    runtime_proxy_readers: Sequence[str] = (APP_URI, SESSIONS_URI),
     runtime_proxy_controller_callers: Sequence[str] = (),
     runtime_proxy_executor_callers: Sequence[str] = (),
 ) -> AsyncIterator[EnvironmentServiceProcess]:
@@ -200,7 +200,7 @@ async def run_environment_service(
 
         service_callers = (caller_uri,)
         # Grant the same inventory readers on every peer.
-        service_readers = tuple(dict.fromkeys((*service_callers, GATEWAY_SESSIONS_URI, POLICY_CONTROLLER_URI)))
+        service_readers = tuple(dict.fromkeys((*service_callers, SESSIONS_URI, POLICY_CONTROLLER_URI)))
         runtime_callers = tuple(
             dict.fromkeys(
                 (
@@ -208,7 +208,7 @@ async def run_environment_service(
                     *runtime_proxy_readers,
                     *runtime_proxy_controller_callers,
                     *runtime_proxy_executor_callers,
-                    GATEWAY_RUNTIME_PROXY_URI,
+                    RUNTIME_PROXY_URI,
                     SANDBOX_CONTROLLER_URI,
                 )
             )
@@ -219,7 +219,7 @@ async def run_environment_service(
             client_dir.mkdir()
             service_certificates[uri] = issue_workload_leaf(ca, uri, client_dir, dns_name="localhost")
 
-        runtime_proxy_cert, runtime_proxy_key = service_certificates[GATEWAY_RUNTIME_PROXY_URI]
+        runtime_proxy_cert, runtime_proxy_key = service_certificates[RUNTIME_PROXY_URI]
         policy_service = policy_controller.peer(SANDBOX_CONTROLLER_URI)
         credentials = grpc.ssl_channel_credentials(root_certificates=ca.cert_pem)
         environment = {
@@ -235,7 +235,7 @@ async def run_environment_service(
             "ENVIRONMENTS_TEST_CALLERS": ",".join(service_callers),
             "ENVIRONMENTS_TEST_READERS": ",".join(service_readers),
             "ENVIRONMENTS_TEST_ACTIONS_DELEGATION": "1" if actions_delegation else "",
-            "ENVIRONMENTS_TEST_WAKE_EXECUTORS": GATEWAY_SESSIONS_URI,
+            "ENVIRONMENTS_TEST_WAKE_EXECUTORS": SESSIONS_URI,
             "ENVIRONMENTS_TEST_LISTEN_ADDRESS": f"fd:{listener.socket.fileno()}",
             "ENVIRONMENTS_TEST_CERT": str(cert),
             "ENVIRONMENTS_TEST_KEY": str(key),
@@ -274,7 +274,7 @@ async def run_environment_service(
                 assert gateway is not None
                 settings = environments_config.RuntimeGatewaySettings(
                     environments_target=peer.target,
-                    environments_tls=peer.tls_for(GATEWAY_RUNTIME_PROXY_URI),
+                    environments_tls=peer.tls_for(RUNTIME_PROXY_URI),
                     metrics_bind_address="127.0.0.1:0",
                     health_probe_bind_address="127.0.0.1:0",
                 )

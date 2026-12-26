@@ -22,12 +22,7 @@ from cdk8s_plus_34 import (
 from constructs import Construct
 from google.protobuf import duration_pb2
 
-from agentplane.net.peertls.config import (
-    CENTRAL_SAMPLER_URI,
-    GATEWAY_RUNTIME_PROXY_URI,
-    GATEWAY_SESSIONS_URI,
-    HISTORY_SERVICE_URI,
-)
+from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, HISTORY_SERVICE_URI, RUNTIME_PROXY_URI, SESSIONS_URI
 from agentplane.sampler import config_pb2
 from agentplane.session_instructions.platform_instructions import SessionRuntime
 from cluster.cdk8s import cilium, node_scheduling, public_web_pki
@@ -88,7 +83,7 @@ class CentralSampler(Construct):
             actions=props.actions,
             models=dict(props.models),
             platform_instructions=platform_instructions(env, session_runtime=SessionRuntime.CENTRAL_SAMPLER).strip(),
-            service_callers=[GATEWAY_SESSIONS_URI],
+            service_callers=[SESSIONS_URI],
             admin_service_callers=props.admin_service_callers,
             code_mode_host="/usr/local/bin/codex-code-mode-host",
             # The sandbox exec-server resolves this binary through its normal PATH.
@@ -98,7 +93,7 @@ class CentralSampler(Construct):
             history_tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=CENTRAL_SAMPLER_URI),
             gateway=config_pb2.Gateway(
                 target=runtime_gateway.service(namespace).authority,
-                tls=workload_tls.service_client_tls(GATEWAY_RUNTIME_PROXY_URI, client_uri=CENTRAL_SAMPLER_URI),
+                tls=workload_tls.service_client_tls(RUNTIME_PROXY_URI, client_uri=CENTRAL_SAMPLER_URI),
             ),
             max_live_sessions=props.max_live_sessions,
             journal_code_mode_frames=props.journal_code_mode_frames,

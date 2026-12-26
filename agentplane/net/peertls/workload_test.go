@@ -52,12 +52,12 @@ func TestOpenedSecurityUsesWorkloadAPIStreamForHandshakeAndPinsIdentity(t *testi
 		t.Fatalf("LocalIdentity() = %q, %v; want %q", got, err, runnerURI)
 	}
 
-	gateway := ca.Issue(t, peertls.GatewayURI)
+	gateway := ca.Issue(t, peertls.RuntimeProxyURI)
 	clientCredentials, err := gateway.ClientCredentials(runnerURI)
 	if err != nil {
 		t.Fatal(err)
 	}
-	serverCredentials, err := opened.ServerCredentials(peertls.GatewayURI)
+	serverCredentials, err := opened.ServerCredentials(peertls.RuntimeProxyURI)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestWorkloadAPIConfigurationRequiresOneCanonicalUnixSocket(t *testing.T) {
 		Mode: peertls.MutualTLS,
 		TLS:  &peertls.Config{WorkloadAPISocket: "unix:///run/agentplane/workload.sock"},
 	}
-	if _, err := config.TLS.ServerCredentials(peertls.GatewayURI); err == nil || !strings.Contains(err.Error(), "Security.Open(ctx)") {
+	if _, err := config.TLS.ServerCredentials(peertls.RuntimeProxyURI); err == nil || !strings.Contains(err.Error(), "Security.Open(ctx)") {
 		t.Fatalf("file-only Config.ServerCredentials() error = %v, want explicit Open(ctx) error", err)
 	}
 }

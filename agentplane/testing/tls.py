@@ -18,7 +18,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
-RUNNER_GATEWAY_TEST_DNS = "runner-gateway.test"
+TEST_SERVER_DNS = "test-server.test"
 
 
 @dataclass(frozen=True)
@@ -134,7 +134,7 @@ def issue_workload_leaf(
     uri: str,
     directory: Path,
     *,
-    dns_name: str = RUNNER_GATEWAY_TEST_DNS,
+    dns_name: str = TEST_SERVER_DNS,
     valid_for: datetime.timedelta | None = None,
 ) -> tuple[Path, Path]:
     """Issue an mTLS leaf with one URI identity and the supplied test DNS name.

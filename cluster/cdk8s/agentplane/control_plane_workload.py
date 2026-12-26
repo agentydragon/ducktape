@@ -30,12 +30,12 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
-    GATEWAY_RUNTIME_PROXY_URI,
-    GATEWAY_SESSIONS_URI,
     GITHUB_OBSERVER_URI,
     HISTORY_SERVICE_URI,
     POLICY_CONTROLLER_URI,
+    RUNTIME_PROXY_URI,
     SESSION_DISPATCHER_URI,
+    SESSIONS_URI,
 )
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
@@ -197,7 +197,7 @@ class ControlPlane(Construct):
             env,
             name="sessions-client-workload",
             secret_name="sessions-client-workload-tls",
-            uri=GATEWAY_SESSIONS_URI,
+            uri=SESSIONS_URI,
         )
 
         sessions = Construct(self, "sessions")
@@ -232,7 +232,7 @@ class ControlPlane(Construct):
         central_sampler_target = (
             config_pb2.CentralSampler(
                 target=central_sampler.service(namespace).authority,
-                tls=client.client_tls(CENTRAL_SAMPLER_URI, client_uri=GATEWAY_SESSIONS_URI),
+                tls=client.client_tls(CENTRAL_SAMPLER_URI, client_uri=SESSIONS_URI),
             )
             if env.central_sampler is not None
             else None
@@ -271,10 +271,10 @@ class ControlPlane(Construct):
             identity_claim_timeout=duration_pb2.Duration(seconds=5),
             policy_service=peertls_config_pb2.PolicyServicePeer(
                 target=policy_controller.tls_service(namespace).authority,
-                tls=client.client_tls(POLICY_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI),
+                tls=client.client_tls(POLICY_CONTROLLER_URI, client_uri=SESSIONS_URI),
             ),
             rpc=serving_tls.spiffe_listener(endpoint.pod_port),
-            gateway_tls=client.client_tls(GATEWAY_RUNTIME_PROXY_URI, client_uri=GATEWAY_SESSIONS_URI),
+            gateway_tls=client.client_tls(RUNTIME_PROXY_URI, client_uri=SESSIONS_URI),
             runner_control_target_template=runtime_gateway.service(namespace).authority,
             dispatcher_service_callers=sorted(dispatcher_service_callers),
             dispatcher_service_delegation=dispatcher_service_delegation,
@@ -288,8 +288,7 @@ class ControlPlane(Construct):
             runner_request_timeout=duration_pb2.Duration(seconds=10),
             central_sampler=central_sampler_target,
             handoff_history=config_pb2.HandoffHistory(
-                target=handoff_history_target,
-                tls=client.client_tls(HISTORY_SERVICE_URI, client_uri=GATEWAY_SESSIONS_URI),
+                target=handoff_history_target, tls=client.client_tls(HISTORY_SERVICE_URI, client_uri=SESSIONS_URI)
             )
             if handoff_history_target
             else None,

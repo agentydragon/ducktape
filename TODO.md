@@ -110,8 +110,8 @@ Adopt Google AIPs for gRPC and record deliberate deviations.
 
 - [ ] Once service boundaries settle, align SPIFFE IDs and presenters.
   - Environments uses `sandbox-controller`. Session Dispatcher serves as
-    `session-dispatcher` and dials as `sessions`. Check unused `environments`
-    and `runner-gateway` entries against Certificates.
+    `session-dispatcher` and dials as `sessions`. Check the unused `environments`
+    entry against Certificates.
   - Update [peer TLS](agentplane/net/peertls) `service_id.proto`, `ClientTLS.server_uri`,
     Go constants, CEL pins, cdk8s Certificates and settings, and tests.
     Rename the [`agentplane.runner_gateway.dispatcher` package](agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher.proto).

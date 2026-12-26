@@ -12,7 +12,6 @@ import (
 
 func TestClientTLSValidatesSupportedServerURIs(t *testing.T) {
 	for _, uri := range []string{
-		peertls.GatewayURI,
 		peertls.RuntimeProxyURI,
 		peertls.EgressProxyURI,
 		peertls.HistoryIngressURI,

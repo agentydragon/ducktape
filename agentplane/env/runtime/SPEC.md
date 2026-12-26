@@ -122,8 +122,7 @@ including after a failed or uncertain adoption callback; reconnects may settle o
 This lets a replacement workload restore retained state without allowing a proxy to select or
 advance the workload identity. The Controller can open only passive watches with its exact SPIFFE
 identity; every control and Executor call requires the exact
-`spiffe://agentplane/runtime-proxy` service SVID. The retired
-`spiffe://agentplane/runner-gateway` and the Sessions SVID have no direct Runtime grant.
+`spiffe://agentplane/runtime-proxy` service SVID. The Sessions SVID has no direct Runtime grant.
 
 Proxy calls authorize against the Controller-bound incarnation and this Runtime boot,
 independently of proxy state-watch lifetime. Any authenticated Environments proxy replica may call;

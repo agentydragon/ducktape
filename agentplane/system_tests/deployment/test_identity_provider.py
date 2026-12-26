@@ -20,8 +20,8 @@ from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides 
 from agentplane.net.peertls.config import (
     APP_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
-    GATEWAY_SESSIONS_URI,
     POLICY_CONTROLLER_URI,
+    SESSIONS_URI,
 )
 from agentplane.policy import config_pb2
 from agentplane.policy.testing.policy_client import PolicyClient
@@ -81,7 +81,7 @@ async def _install(cluster: Cluster, root: Path, directory: Path, ca: Certificat
         ),
         reader_services=[APP_URI, CROSSPLANE_PROVIDER_AGENTPLANE_URI],
         writer_services=[APP_URI, CROSSPLANE_PROVIDER_AGENTPLANE_URI],
-        claim_owner_kinds={GATEWAY_SESSIONS_URI: config_pb2.CLAIM_OWNER_KIND_SESSION},
+        claim_owner_kinds={SESSIONS_URI: config_pb2.CLAIM_OWNER_KIND_SESSION},
         database_max_connections=4,
         binding_sweep_interval=duration_pb2.Duration(seconds=60),
     )
@@ -149,7 +149,7 @@ async def _provider_fixture(
         ca = make_ca("Identity provider acceptance")
         await _install(cluster, root, tmp_path, ca)
         reader_credentials = _client_credentials(ca, APP_URI, tmp_path / "reader")
-        claim_credentials = _client_credentials(ca, GATEWAY_SESSIONS_URI, tmp_path / "claimant")
+        claim_credentials = _client_credentials(ca, SESSIONS_URI, tmp_path / "claimant")
         forward = PortForward(
             cluster.command("port-forward"),
             resource="service/policy-controller",
