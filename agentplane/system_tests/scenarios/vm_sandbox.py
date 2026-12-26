@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 
 from agentplane.proto import session_pb2
-from agentplane.system_tests.deployment.local_models import LOCAL_MODEL_MODELS
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.identity import sandbox_identity
 from agentplane.system_tests.driver.native_platform import NativePlatformClients
@@ -49,6 +48,7 @@ async def vm_sandbox_turn(
     platform: NativePlatformClients,
     sandbox: Sandboxes,
     harness: session_pb2.Harness,
+    model_id: str,
     scripted: ScriptedUpstream,
     template: str,
 ) -> str:
@@ -64,9 +64,7 @@ async def vm_sandbox_turn(
                 )
     model = scripted.model(view.kubernetes_diagnostics.pod.name, harness)
     execution_identity = await sandbox_identity(cluster, view)
-    session = await session_setup_is_supervised(
-        platform, view.name, view.uid, execution_identity, harness, LOCAL_MODEL_MODELS[harness].id
-    )
+    session = await session_setup_is_supervised(platform, view.name, view.uid, execution_identity, harness, model_id)
     with (
         tracer.start_as_current_span("system_test.turn"),
         observe_active_turn(undeclared_outputs_dir() / "vm-artifacts", view.name, view.uid),

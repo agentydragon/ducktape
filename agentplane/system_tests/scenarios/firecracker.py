@@ -21,7 +21,6 @@ from tenacity import AsyncRetrying, retry_if_exception, retry_if_exception_type,
 from agentplane.controlplane.environments.v1 import environment_service_pb2
 from agentplane.grpc.calls import ServiceError
 from agentplane.proto import session_pb2
-from agentplane.system_tests.deployment.local_models import LOCAL_MODEL_MODELS
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment_transport import is_stopped, record_status
 from agentplane.system_tests.driver.identity import sandbox_identity
@@ -180,6 +179,7 @@ async def preserves_live_guest(
     cluster: Cluster,
     platform: NativePlatformClients,
     view: environment_service_pb2.EnvironmentDescriptor,
+    model_id: str,
     scripted: ScriptedUpstream,
 ) -> None:
     pod = view.kubernetes_diagnostics.pod
@@ -193,9 +193,7 @@ async def preserves_live_guest(
         platform.history,
         session_id=uuid4(),
         identity=identity,
-        spec=environment_session_spec(
-            view.name, view.uid, harness=harness, model=LOCAL_MODEL_MODELS[harness].id, cwd=VM_WORKING_DIRECTORY
-        ),
+        spec=environment_session_spec(view.name, view.uid, harness=harness, model=model_id, cwd=VM_WORKING_DIRECTORY),
     )
     output = undeclared_outputs_dir() / "firecracker"
     output.mkdir(exist_ok=True)

@@ -13,6 +13,7 @@ from agentplane.system_tests.deployment.rendered_fixture import (
     PublicLiteLLM,
     RenderedFixture,
     SandboxRuntime,
+    SelectedModelIds,
 )
 from cluster.cdk8s.agentplane.environment import Environment
 
@@ -22,6 +23,7 @@ def finalize_fixture(
     env: Environment,
     models: Models,
     *,
+    selected_model_ids: SelectedModelIds,
     app: fixture_chart.AppFixture | None = None,
     central_sampler: Construct | None = None,
 ) -> RenderedFixture:
@@ -45,6 +47,7 @@ def finalize_fixture(
         namespace=env.namespace,
         app_origin=app.origin if app is not None else None,
         browser_services=[app.browser_service] if app is not None else [],
+        selected_model_ids=selected_model_ids,
         operator_tokens=app.operator_tokens if app is not None else None,
         objects=objects,
     )

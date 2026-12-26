@@ -1,4 +1,4 @@
-"""The fixture's local-model catalog, shared by rendering and native test callers."""
+"""The fixture renderer's selected routes for its scripted-model backend."""
 
 # gazelle:include_dep @pypi//protobuf
 from agentplane.proto import session_pb2

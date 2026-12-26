@@ -81,6 +81,14 @@ class OperatorTokenIssuer(BaseModel):
     username: str
 
 
+class SelectedModelIds(BaseModel):
+    """The first route selected for each runtime harness in this fixture."""
+
+    claude: str
+    codex: str
+    central_sampler: str | None = None
+
+
 class BrowserService(BaseModel):
     """A Service the test process reaches by the names OIDC redirects carry."""
 
@@ -96,6 +104,9 @@ class RenderedFixture(BaseModel):
     namespace: str
     app_origin: str | None
     browser_services: list[BrowserService]
+    # Test callers use these IDs to select a model configured by this rendered fixture.
+    # Synthetic stack fixtures may omit them when they do not create model-backed sessions.
+    selected_model_ids: SelectedModelIds | None = None
     # None: the fixture has no App.
     operator_tokens: OperatorTokenIssuer | None = None
     objects: list[dict[str, Any]]

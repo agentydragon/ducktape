@@ -12,6 +12,7 @@ from agentplane.system_tests.deployment.rendered_fixture import (
     Backend,
     RenderedFixture,
     SandboxRuntime,
+    SelectedModelIds,
 )
 from cluster.cdk8s.agentplane.environment import SandboxOwnership
 from cluster.cdk8s.agentplane.service_database import Database
@@ -114,4 +115,11 @@ def render(
     fixture_chart.add_svid_box_template(boxes, env)
     fixture_chart.add_model_credentials(chart, env, models=models)
     fixture_chart.add_policy_controller(chart, env)
-    return fixture_finalization.finalize_fixture(chart, env, models, app=app, central_sampler=sampler)
+    selected_model_ids = SelectedModelIds(
+        claude=routes.claude[0].id,
+        codex=routes.codex[0].id,
+        central_sampler=routes.central_sampler[0].id if routes.central_sampler else None,
+    )
+    return fixture_finalization.finalize_fixture(
+        chart, env, models, selected_model_ids=selected_model_ids, app=app, central_sampler=sampler
+    )
