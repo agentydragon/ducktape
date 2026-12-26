@@ -4,8 +4,9 @@ The operator selected Session UUIDs as the public command address on 2026-11-03.
 The Dispatcher resolves placement and records the exact Environment UID for native execution.
 The [Session address inventory](../plans/session_environment_model.md#session-address-inventory)
 tracks remaining caller migrations. The [Runtime lifecycle](#runtime-lifecycle) and
-[API transport](#api-transports-and-agent-workflows) decisions are approved. The harness store
-and native-identity alternatives below remain proposals.
+[API transport](#api-transports-and-agent-workflows) decisions are approved. [Native handoff](../controlplane/session_dispatcher/README.md#reattaching-a-native-session)
+uses a HarnessStore Volume UID. Private store allocation and recovery of a lost native
+creation result remain [open](#coherent-harness-ownership-alternatives).
 
 ## Current delivery and inventory facts
 
@@ -20,9 +21,11 @@ and native-identity alternatives below remain proposals.
   Environments still handles lifecycle and diagnostics at `sessions:8080`.
 - **History** receives journals from the Runtime and the sampler. Runtime quiescence waits for
   History's acknowledgement of each sealed cursor. Ordinary command delivery does not require a History read.
-  [Reattachment](../controlplane/session_dispatcher/dispatcher/attach.go) transfers sealed History before restore. Notification uses the committed journal to reconcile notice admission and
-  message confirmation. See [History](../history_service/README.md) and
-  [Notifications](../github_observer/README.md).
+  [Reattachment](../controlplane/session_dispatcher/dispatcher/attach.go)
+  requires sealed History transfer for legacy records. A scoped store can prove
+  closure locally. History checks the new placement at export.
+  [Mailbox notices](../controlplane/session_dispatcher/internal/store/mailbox_notice.go)
+  track Dispatcher command state separately from History.
 
 Dispatcher Session records own membership and placement, including after Environment deletion.
 App metadata owns titles; Dispatcher owns archive state. History summaries supply retained display state and
@@ -40,13 +43,11 @@ the stored placement fence under the [proxy contract](../controlplane/environmen
 explicit resume. Notification subscription checks the recorded Session Identity and authorization
 for the subscribed source. Incoming inbox messages and Session commands have their own permissions.
 
-On 2026-10-15 the operator approved a public `(Sandbox UID, Session ID)` address and limited
-service delegation to the App and Notification paths, with separate wake authorization. The
-Session UUID decision superseded the public destination tuple. The retained exact placement still
-fences wake and execution. The current grants and delegated identity checks are in the
-[Dispatcher specification](../controlplane/session_dispatcher/dispatcher/SPEC.md#caller-proof).
+Keep wake and execution fenced to the recorded placement. Check the
+[delegated caller](../controlplane/session_dispatcher/dispatcher/SPEC.md#caller-proof)
+independently of the service actor.
 
-The early design compared three allocations of authorization checks:
+Compare three ways to authorize new send paths.
 
 1. Sender preflight followed by full policy checks at execution boundaries. This gives early
    errors and preserves source-specific knowledge. It duplicates reads and needs the same exact
@@ -71,8 +72,6 @@ The database-free and queue-off alternatives are closed. The open question is wh
 queue-backed API should offer an explicit
 [immediate-or-fail send](../plans/task_dag.md#dispatcher_persistence_model_design--decide-on-an-immediate-or-fail-send).
 
-The earlier direct-admission proposal was online-only and did not wake a suspended Sandbox. It
-would have put retry ownership on the caller until the Runtime journal admitted the command.
 The selected queue persists the Session, exact placement, command ID and payload before queued
 acceptance or automatic wake, and survives sender and Dispatcher restart. For an immediate-or-fail
 contract, decide the return point, ordering and cancellation, and how a lost response preserves
@@ -93,17 +92,12 @@ See [service boundaries](service_boundaries.md#http-and-grpc-boundaries) for the
 Resume cursors, reconnection and retention remain application responsibilities. Preserve
 authorization, error status, wait deadlines and cancellation across transports.
 
-The original October 2026 design chose gRPC-Gateway for browser calls. The following
-alternatives were considered at that time.
-
-- **Connect:** The early experiments (#7079, #7083) saw an open stream yield no frames;
-  the cause was not established. The app now uses Connect-Go and Connect-Web for browser RPCs.
-- **gRPC-Web through Envoy:** a translation hop in production and in browser acceptance (same
-  experiments).
-- **Envoy `grpc_json_transcoder`:** a service's HTTP API would live in cluster edge config; the facade
-  travels with the service.
-- **SSE through a custom gateway marshaler:** a community workaround, not an upstream mode, which
-  gives agents and browsers different stream formats.
+Each service declares [browser access](grpc_services.md#browser-facades) in
+its protobuf contract. The app registers the selected methods.
+gRPC-Web through Envoy would add a translation hop. Envoy's
+`grpc_json_transcoder` would put each service's contract in cluster edge
+configuration. A custom gateway SSE marshaler would split stream formats
+between agents and browsers.
 
 Agent tooling should support both concise commands and composable JSON for listing Action groups and
 Actions, inspecting an Action schema, reading the authenticated caller's own Action status/results,
@@ -112,25 +106,27 @@ waiting for completion, and subscribing to or cancelling GitHub PR notifications
 
 ## Harness process, store and Session identity
 
-Each Claude Session runs its own supervised native process, with `CLAUDE_CONFIG_DIR` in the
-Session's state directory. Every Codex Session of a Runner is one thread of the Runner's one Codex
-app-server ([`codexappserver/host.go`](../env/runtime/codexappserver/host.go)), whose `CODEX_HOME` is `<state_dir>/codex`.
-The app-server's command line and `CODEX_HOME` are process-wide. `thread/start` and `thread/resume`
-carry each Session's working directory, model, effort, developer instructions and a thread `config`
-map, whose `shell_environment_policy.set` gives a thread's tools its Session's notification
-destination. The Session record stores one Claude session ID or Codex thread ID, and a runner restart
-creates a new process and resumes the native conversation from that store. See
-[`session/`](../env/runtime/session), [`supervision/`](../env/runtime/supervision/),
-[`retained/`](../env/runtime/internal/retained), and the adapters ([Claude](../env/runtime/internal/harnesses/claude/adapter.go),
-[Codex](../env/runtime/internal/harnesses/codex/adapter.go)).
+Keep three identities distinct.
 
-The shared app-server starts when a Codex Session first needs a harness and stays up until the
-Runner stops or quiesces; it is not reaped when idle. Stopping is phased: every Session halts first
-(its active turn interrupted), each Claude process stops, then the app-server stops once. Its frames
-are assigned by thread ([`codex/router.go`](../env/runtime/internal/harnesses/codex/router.go)): a response to the Session
-whose request it answers, a frame naming a thread to that thread's Session or, for a sub-agent, its
-root's, and a frame naming none, like stderr, to every hosted Session. Thread creation is serialized,
-so a thread naming itself before its `thread/start` response belongs to the one Session creating it.
+- **Process.** [Claude](../env/runtime/internal/harnesses/claude/adapter.go)
+  uses a process per root Session. [Codex](../env/runtime/codexappserver/host.go)
+  shares one app-server per Runtime (operator, 2026-10-24).
+  [`HarnessStarted`](../proto/event.proto) records a reusable PID and resume flag.
+  A spawn ID could help diagnostics. Keep process selection internal.
+- **Persisted data.** The [Runtime](../env/runtime/docs/session_protocol.md#sessions)
+  gives Claude each Session's own `CLAUDE_CONFIG_DIR`. Codex shares
+  `<state_dir>/codex`. The operator approved leaving pre-consolidation Codex
+  homes behind on 2026-10-24. Those old threads cannot resume from the shared home.
+  This exception confers no authority to discard other stores.
+- **Conversation.** Preserve the public Session UUID across process and
+  [host changes](../plans/session_environment_model.md#native-continuation).
+  Scope a Claude session ID or Codex thread ID to its store. Native children
+  have separate IDs.
+
+The shared [router](../env/runtime/internal/harnesses/codex/router.go)
+assigns replies by request and notifications by thread or subagent root.
+Thread creation is serialized so early frames can reach the creator.
+Unscoped evidence such as stderr reaches every hosted Session.
 
 The app-server has one cgroup and memory budget, so one crash or OOM ends the active turn of every
 hosted Codex Session (`PROCESS_LOST`); each resumes its thread when it next needs a harness. That is
@@ -139,141 +135,56 @@ answers (2026-10-24), eight Sessions take 131 MiB idle and 159 MiB with every tu
 model in one app-server, against 258 and 299 MiB proportional set size (969 and 1101 MiB summed
 RSS) in eight.
 
-**Decision (operator, 2026-10-24):** the operator asked for at most one Codex app-server per Runner
-(2026-10-17 PDT). The per-Session Codex homes kept before it are left behind, not migrated: "I'd say
-we leave it behind. I don't have any running sandboxes right now." (17:38 UTC). A Codex Session
-created before it fails to resume its thread.
-
-`HarnessStarted` records `resumed` and a PID, not a unique process-incarnation ID. PID is useful
-process-local diagnostic data, but may be reused and does not identify a spawn over time. The stored
-`native_session_id` survives process restart; it is a Claude session ID or Codex thread ID, not the
-Agentplane public Session ID. The public ID also keys the Runner directory, Dispatcher Session record and
-History record. The Environment UID is internal placement evidence. Callers address the Session
-by its public ID.
-
-Keep three axes explicit in the design:
-
-- **Process incarnation:** one unique identity per harness process spawn, useful for routing and
-  liveness; it changes on process restart. A PID alone is not a stable identity.
-- **Harness persisted data/store:** data reused by a later process, such as a Claude Session's
-  configuration directory or the Runner's Codex home. The same path/data may outlive a process. Decide
-  whether successive processes using the same store count as the same harness object, and what
-  evidence distinguishes a resumed process from a new store lineage.
-- **Native Session:** the native conversation identity within the harness/store, which may be scoped
-  to that store rather than globally unique. Keep it distinct from Agentplane's public Session ID and
-  any native child identity.
-
 ### Coherent harness-ownership alternatives
 
-One coherent option is exactly one harness type and one persisted harness store per Runner, with its
-process lifecycle coupled to the Runner. If that harness safely supports multiple independently
-interactive Sessions, all Sessions in the Runner can route through it. This is the only single-harness
-variant here that removes store-address ambiguity, but all Sessions share the store, raising isolation
-and concurrency questions. It also gives up mixed Codex and Claude Sessions in one Sandbox/Runner;
-compare per-Sandbox harness selection and homogeneous templates with multiple-harness flexibility.
+[Decision for review](../plans/task_dag.md#harness_identity_design--decide-private-session-to-store-and-native-mapping).
+Keep the [Session UUID](../controlplane/session_dispatcher/dispatcher/SPEC.md#placement-and-creation)
+as the command address and retain exact Environment UID and generation fences.
+[SessionSpec](../proto/session.proto) selects a native harness or the separate
+central sampler placement. Keep allocation internal (operator, 2026-11-02).
+No caller selects a process. A default store per harness kind is one option.
 
-The other coherent option allows multiple harness processes and stores per Runner, with each process
-potentially serving multiple Sessions if the pinned harness supports it. Do not impose an arbitrary
-same-harness-type rule. This preserves mixed Codex/Claude use but requires explicit process/store
-identity and Session-to-store/process routing. Once infrastructure supports multiple processes and
-stores, a same-type-only rule adds little architectural simplification; actual resource limits and
-the harnesses' proven capabilities still constrain what can run. Restricting a deployment to one
-later is a smaller step than adding identities and routing after committing to one; this modest
-migration-flexibility advantage favors keeping the multi-harness option available, but does not
-settle the choice.
+- One harness kind and one store per Runner simplify routing but preclude
+  mixed Claude and Codex use. Review isolation, resource limits and
+  concurrent access for each [pinned harness](#harness-capability-boundary).
+- Multiple processes and stores preserve mixed use. A same-kind restriction
+  would save little once routing exists. Switching one process among
+  per-Session stores keeps the routing cost while coupling availability.
 
-Do not use a one-process-at-a-time, one-harness-type design that switches among per-Session stores as
-a middle ground. It retains per-Session store addressing after restart while also forbidding mixed
-harness types and coupling every Session's process availability; it combines the constraints of both
-alternatives without the fixed-store routing simplification. A process restart always creates a new
-incarnation; a persisted store can remain the same across it. Native child Sessions that are merely
-discoverable or read-only do not establish that one process can host multiple independently
-interactive Sessions. Use the separate Codex and Claude characterization evidence before evaluating
-either alternative. These are design options, not implementation authorization.
+**Store lifetime.** Decide whether the [HarnessStore Volume UID](../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher.proto)
+and existing continuation suffice or a separate private store ID is needed.
+Keep durable IDs unique through retirement, never derived from a path or PID.
+Separate process-wide settings, store state and Session options. Preserve
+continuations through process loss, suspension and retirement. Define when to
+stop accepting new Sessions, and how to resume existing ones. Deleting authored
+data requires explicit authorization. Serialize or exclude concurrent writes
+until proven safe. A host change requires exclusive access and a fresh authorized
+binding. Review [group moves](../plans/session_environment_model.md#moving-a-shared-harnessstore)
+separately.
 
-**Earlier public address and process boundary (operator, 2026-10-15; address superseded above):** process
-allocation and routing are internal to the runner. Neither a PID nor a process incarnation belongs
-in a durable public address, and there is no public `create Session on process` operation or refusal.
-The public destination is `(Sandbox UID, Agentplane Session ID)`, with store/native/process mapping
-private to the runner; no public store field is needed.
-Creating a Session can select its harness kind while the runner manages a default store per kind;
-that is a candidate policy, not a settled one-versus-many store/process choice. An adapter may
-arrange one Codex app-server process per store or the current Claude stream-json process per root
-Session. Process instances may appear as diagnostics with hosted Sessions/status. At-most-one
-process per store and shared-store concurrent safety remain open.
+**Opening and retry.** Reserve the client-chosen UUID and private binding
+durably before native creation. Preserve the immutable request on retry and
+reject conflicting reuse. Queue acceptance and logical opening cannot prove
+native creation. Persist the native ID before claiming it.
 
-Current [`SessionSpec`](../proto/session.proto) selects native Claude or Codex through
-`placement.environment_hosted.harness`, alongside its exact required environment. It still has no
-store selector; the runner creates `CLAUDE_CONFIG_DIR` under the Session's runner-owned directory and
-one `CODEX_HOME` for the Runner. No production in-repo caller currently chooses either directory. A private default-store
-policy remains a candidate; future store-management needs can be considered separately without
-putting a store ID in the current Session destination. Central sampler V1 has a separate placement
-with one required executor environment; it does not share the native harness store contract.
+- [Runtime preparation](../env/runtime/session/native.go) persists the ID
+  after the handshake. Claude chooses one before launch and could persist it
+  earlier. [Codex](../env/runtime/internal/harnesses/codex/adapter.go) can create
+  a thread before the Runtime commits the returned ID.
+- After that crash, require durable native evidence or proven native
+  idempotency before completing the mapping. If neither suffices, report
+  unresolved creation, preserve orphaned data and stop automatic retries.
+  Retained History cannot reconstruct a lost native store. After a committed
+  mapping, resolve lost replies by the public UUID.
+- An offline queue receipt cannot prove membership. A reachable Runtime
+  missing the Session returns a terminal missing-target result. Never
+  search another store or follow a replacement by name.
 
-The Runtime proxy checks namespace, name and the exact Sandbox UID before it forwards a native
-call. A proposed runner-owned store ID names one durable lineage and is never
-recycled, even after retirement; it is not a path or process. A public Session ID names a logical
-Session, durably mapped to its selected private store and native Claude/Codex ID. Native IDs may
-collide across stores. Define authorization binding, unavailable/suspended lookup and store movement
-without promoting a same-name Sandbox replacement.
-
-**Recommended creation contract for review, not an approved ID-allocation decision:** keep
-client-chosen, globally unique public IDs for client-created root Sessions. Dispatcher already uses
-Session ID for idempotency and checks that placement, spec and setup agree on a retry. The proposed
-private binding adds the following steps. The runner
-first durably reserves the public ID
-and its chosen private store binding, then asks the adapter to create a native Session,
-then durably records the harness-chosen native ID before reporting a completed opening. A queued
-opening is only acceptance; it does not assert native creation. Store a stable public-to-native
-mapping in runner-owned state, scoped by store, and reuse it after process or Runner restart. Do not
-make a native ID, PID or process incarnation the public retry key.
-
-This ordering does **not** make native creation exactly once: Codex may create a thread and the
-process may die before the returned native ID is committed. Recovery must inspect durable native
-store evidence or use a proven native idempotency mechanism before binding that thread. If neither
-can establish which native Session belongs to the reservation, mark creation unresolved and stop
-automatic native-create retries; expose that non-success state through the reviewed API and retain
-the possibly orphaned native data for reconciliation. A lost response after the mapping
-commit resolves by the same public ID. Claude's current adapter chooses a native ID before launch;
-that narrower path does not solve the harness-chosen-ID crash window in general. Specify the
-reservation/mapping format, native reconciliation proof, and failure status before implementation.
-Today [`Session.startHarness`](../env/runtime/session/native.go) writes the native ID only after adapter handshake;
-[`CodexAdapter`](../env/runtime/internal/harnesses/codex/adapter.go) starts a native thread during that handshake, and
-[`ClaudeAdapter`](../env/runtime/internal/harnesses/claude/adapter.go) selects an ID before launch but also persists it afterward.
-Persisting Claude's chosen ID before launch can narrow its case; Codex still needs a proven recovery
-path for an ID assigned by the harness.
-
-**Store and Session lifecycle proposal for review:** a store has a durable internal ID, harness type
-and binding to the exact Sandbox UID; it survives process exit, Runner restart and Sandbox suspension.
-The runner creates or reuses a store under its selected policy. Public store operations are needed
-only if callers truly need to choose or manage stores; the ordinary API opens Sessions, sends input,
-interrupts an exact turn and changes model/effort unless a harness proves an option is necessarily
-shared. A process has only ephemeral start/health/hosted-Session status and runner-selected capacity; it is never the
-API target for Session creation or control. The runner may restart or replace a process without
-changing the store or public Session address. A dormant Session keeps its mapping and data for
-runner-managed resume on input. Retiring a store stops new Sessions and requires an explicit policy
-for existing ones; deleting its authored native files is a separate, explicitly authorized data operation, never a
-side effect of stopping a Session/process, failed creation or Sandbox replacement. Moving/copying a
-store across Sandbox UIDs needs a new binding and authorization; do not silently preserve the old
-destination. Until shared-store concurrent writes are proven safe for a pinned adapter, serialize or
-exclude them within that store. Exact create/retire/delete RPC shapes and retention policy remain
-open.
-
-Native subagent IDs remain harness-chosen. If a discovered child is exposed as a public Session,
-durably register its native ID with store and parent public Session before publishing it, assigning
-a stable runner-chosen public ID on first discovery and reusing it on replay/restart. Parentage, visibility in History/UI and independent control
-are separate: a child may be visible and read-only even when the harness cannot accept direct input
-for it. A child's Sandbox/store lineage does not automatically grant the parent's send permission.
-Child Session projection is deferred; the selected native
-delegation scope does not expose child Sessions or independent controls. This identity contract does not presume Claude root multiplexing from the bounded
-single-root stream-json evidence or select one versus several processes per store.
-
-When a runner is reachable, a missing public Session is a
-terminal unknown-target result; no other store, process or same-name replacement is searched. When suspended
-or unreachable, queued acceptance cannot prove live membership and keeps the exact tuple until
-delivery. Loss of runner storage ends runner-owned state; retained History is not a native store or
-mapping reconstruction source. An unknown delivery response is handled by the same command ID,
-not by inventing another Session.
+**[Child projection](../plans/task_freezer.md#native_subagent_threads--as-linked-agentplane-threads)
+remains deferred.** Before exposing one, register the harness-chosen ID with
+its store, parent and a stable Runtime-assigned public UUID. Reuse that mapping
+on replay. Visibility cannot confer independent control or a parent's grants.
+See [child evidence](../native/docs/child_sessions.md).
 
 ## Runtime lifecycle
 
@@ -406,15 +317,10 @@ PostgreSQL queue.
 
 ## CNPG-free K3s integration tier
 
-The proposed CNPG-free K3s tier is a deliberately narrow integration environment for independently
-usable, loosely coupled components. It is not a full Agentplane deployment or a replacement for
-CNPG. Once a reviewed execution contract removes the tested paths' actual execution-database
-dependencies, the tier should exercise only flows that can run without those dependencies. It may
-omit Notifications, History, the CNPG operator and PostgreSQL; it does not need parity from
-services it omits. Keep other stateful services and their data owners explicit rather than implying
-that removing one Dispatcher database removes every database dependency.
-This is separate from the no-History delivery test above: a flow that still uses the PostgreSQL-backed
-Dispatcher queue is not part of a tier that omits PostgreSQL.
+Compare the [K3s fixture](../system_tests/deployment/fixture_database.py), which
+runs a PostgreSQL Deployment, with flows that could run without PostgreSQL.
+Omit Dispatcher admission. The delivery test above depends on its queue even
+without History. Omit Notifications and History where independent flows allow it.
 
 Cover Pod and VM runner paths with test ingress where needed. The K3s VM rendering uses KubeVirt
 under emulation and a Bazel-built guest. Select independently usable flows and record their

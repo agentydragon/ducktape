@@ -2915,15 +2915,10 @@ a feature such as driver-hosted tools crosses the common set.
 
 ## 13. Delivery boundaries, APIs and harness identity
 
-This section holds the unfinished delivery-acceptance cleanup, destination and harness-identity design and
-implementation, and API and test-tier work.
-Decision nodes do not authorize runtime changes. Detailed code paths and alternatives are in the
-[delivery and harness design note](../docs/runner_delivery_and_harness_design.md).
-
-The original 2026-10-15 transport plan paired native gRPC with generated HTTP/JSON facades.
-The browser now uses binary Connect for unary calls and watches. The CLI and internal services
-use native gRPC. See [service boundaries](../docs/service_boundaries.md#http-and-grpc-boundaries)
-for the current rules. The migration nodes below record the earlier plan.
+Decision nodes authorize no runtime changes.
+[Delivery and harness design](../docs/runner_delivery_and_harness_design.md) ·
+[Session and Environment model](session_environment_model.md) ·
+[API boundaries](../docs/service_boundaries.md#http-and-grpc-boundaries)
 
 ```mermaid
 flowchart LR
@@ -3005,398 +3000,189 @@ flowchart LR
 
 ### `DISPATCHER_PERSISTENCE_MODEL_DESIGN` — decide on an immediate-or-fail send
 
-**Decision; queue and database direction selected by operator, 2026-11-02.** Dispatcher
-PostgreSQL and queue-backed admission remain mandatory; the database-free / queue-off mode is no
-longer a candidate. This does not require every Environment Service operation to enter the queue.
-Whether to offer an explicit immediate-or-fail send within the mandatory queue contract remains open.
-See the [Session/environment model](session_environment_model.md#where-should-live-control-live).
-Topology ([section 17](#17-two-binaries-and-the-go-layout)) and
-[delivery ownership](../docs/adr_session_delivery_lease.md) are decided and built.
+**Decision.** Offer [immediate-or-fail send](../docs/runner_delivery_and_harness_design.md#delivery-service-and-persistence-alternatives)
+within mandatory Dispatcher PostgreSQL and queue admission (operator, 2026-11-02)?
+Set the return point, ordering, cancellation and lost-reply behavior.
+Keep unrelated Environment operations independent of the queue.
 
 ### `TURN_STATE_PLACEMENT_DESIGN` — decide where turn states live
 
-**Unscheduled to-do; the operator, 2026-11-17 06:40 UTC:** "okay we can leave that for a future
-todo" "(to figure out where what states of turns and such should live)". It follows their question
-at 06:29: "i wonder whether there should be some representation of e.g. turns aborted with an
-error, idk".
+**Unscheduled (operator, 2026-11-17 06:40 UTC).** With `SESSION_DATA_OWNERSHIP_DESIGN`,
+map owners, readers and lifetimes for active turns, admitted commands, endings,
+causes and initiators across [HarnessHost](../harness_host/README.md#session-status),
+[Dispatcher activity](../controlplane/session_dispatcher/dispatcher/SPEC.md#harnesshost-activity-observation),
+Journal and History. Do readers need `{turn_id, status, cursor}` or only status?
 
-Decide where each turn fact lives: the host's HarnessHost status, the Journal and History, or the
-Dispatcher's running-status record. The facts include the active turn, admitted commands, how a turn
-ended and why, and what ended it. Where they are on devel (a428a59):
-
-- Both hosts journal `TurnCompleted{turn_id, status, error}`. FAILED comes from the native harness
-  or from the sampler's provider and execution failures; PROCESS_LOST from a harness exit or Runtime
-  restart during the turn.
-- History folds only the status into `SessionSummary.last_turn_status`. The App's turn-error mark
-  and `get_session` read it; the App timeline shows the error from the event.
-- The [HarnessHost Session status](../harness_host/README.md#session-status) carries the active turn and pending commands,
-  not how turns ended.
-
-Examples to settle, not the whole scope:
-
-- The operator saw the timeline report a failed Chat Completions turn while the Session indicator
-  still said active. Cover output exhaustion and a rejected streamed tool call. Compare the host's
-  active turn and command with Dispatcher watch updates and the App badge, live and after reload.
-  With no subsequent work, the terminal turn must cease displaying as active without another input.
-- Whether readers need a pointer to the ending event (`{turn_id, status, cursor}` in place of the
-  bare status).
-- A sampler interrupt with uncertain cleanup journals INTERRUPTED. Automatic recovery can leave the
-  Session ready while effects remain unknown. Decide how the App should surface that distinction
-  alongside any remaining HarnessHost block.
-
-Coordinate with `SESSION_DATA_OWNERSHIP_DESIGN`. The Dispatcher's running status follows its
-[HarnessHost activity observation](../controlplane/session_dispatcher/dispatcher/SPEC.md#harnesshost-activity-observation).
-
-**Exit:** a reviewed table of turn facts with owner, readers and lifetime, and scoped follow-ups.
-This node authorizes no API change.
+- Resolve the operator's failed Chat Completions turn with a lingering active
+  badge. Trace output exhaustion and rejected streamed tool calls through host,
+  watch and app. Clear activity without further input, live and after reload.
+- Show interrupted sampler turns with uncertain effects distinctly from
+  readiness or a remaining host block. Review the map and scope follow-ups.
 
 ### `SESSION_DATA_OWNERSHIP_DESIGN` — review Session data, services and databases
 
-**Later design decision; operator requested review, 2026-11-04.** Agentplane now owns globally
-addressed Session records, and Session-keyed data is spread across Dispatcher Sessions and commands,
-History ingress and projections, Dispatcher mailboxes, central sampler state, and environment-local
-Runtime records and journals. Inventory each fact, its authoritative writer, readers, lifetime and
-recovery boundary; include the command and ingress ends separately.
+**Later review (operator, 2026-11-04).** Compare [Session data owners](session_environment_model.md#session-keyed-data-and-storage-boundaries)
+across Dispatcher, mailboxes, History, sampler and Runtime. Map writers,
+readers, retention, migrations and recovery for commands and ingress separately.
+Compare existing stores, moving selected Runtime state, shared database and
+service consolidation for isolation, availability, scale, authorization,
+native continuation and uncertain effects.
 
-Compare retaining modular services and stores, moving selected Session state from Environment
-Runtime to Dispatcher or another Session owner, using one database with linked Session-keyed tables,
-and other service/database groupings. Distinguish a shared PostgreSQL database from a shared service,
-write ownership and transaction boundaries; none follows automatically from a common Session UUID.
-The existing decision to use Dispatcher PostgreSQL and keep History separate remains the working
-implementation direction until explicitly reconsidered. Evaluate isolation, availability, scale,
-authorization, schema migrations, native continuation and lost/uncertain effects in each option.
-
-Coordinate with `SESSION_AND_INBOX_LIFETIME` on the candidate independent Session create/delete
-lifecycle and the treatment of inbox, History and other Session data. A shared database alone does
-not settle deletion or justify deleting authored data. Do not treat this later review as a
-prerequisite for unrelated safe native-first work. See the
-[Session data review](session_environment_model.md#session-keyed-data-and-storage-boundaries).
-
-**Exit:** an evidence-backed inventory and comparison, a reviewed ownership and database direction,
-and appropriately scoped follow-up work. This node authorizes no service move or data migration.
+Coordinate deletion with `SESSION_AND_INBOX_LIFETIME`. Preserve authored data.
+Keep Dispatcher PostgreSQL and separate History pending review. Scope follow-ups
+without blocking independent native work.
 
 ### `KUBERNETES_UID_CHECK_AUDIT` — audit Kubernetes names and exact-object checks
 
-**Unscheduled review; operator, 2026-11-04.** Inventory Agentplane checks and stored references
-that require a Kubernetes object UID or reject a same-name replacement. Kubernetes RoleBindings
-grant ServiceAccounts by namespace and name, and Flux similarly uses names for ordinary resource
-references; an exact-object check does not automatically improve that authorization boundary.
-Trace representative checks end to end across SA principals, policy and RBAC, Session/History
-ownership, delegated callers, Environment/Pod/VM identity, controller ownership and deletion.
+**Unscheduled (operator, 2026-11-04).** For ServiceAccounts, policy and RBAC,
+Sessions and History, delegation, Environment/Pod/VM and controller deletion,
+trace which checks follow names and which pin UIDs. Compare intended principal,
+actual enforcement and failure after replacement. Include RoleBinding recreation,
+Pod creation, token issuance, revocation lag, stale work, ownership and attribution.
 
-For each check state its intended identity, actual authority and replacement behavior, what breaks
-if it changes, and whether Kubernetes or another enforcement point can enforce the same distinction.
-Compare stable name-based references with exact-object checks backed by a concrete need: token and
-caller authentication, stale-work or Environment-incarnation fences, owner/deletion preconditions,
-and historical attribution. Include the consequences of SA and role-binding recreation, who may
-create Pods or issue tokens under an SA, and revocation/convergence windows. Consider whether a
-check is redundant, mismatched with name-based RBAC, or an essential guard; do not presume either
-that UIDs are always safer or that all references should follow names.
-
-**Exit:** a source-linked inventory with specific keep/change recommendations and independently
-reviewable follow-up slices. For each chosen behavior, explain why its name or UID semantics are
-correct for the real authority and lifecycle, what failure or replacement case they protect, and
-why the plausible alternative is unnecessary or insufficient; identify tradeoffs and uncertainty.
-Preserve current checks until their replacement contract and migration are reviewed. This audit does
-not block the focused Session identity work or authorize a blanket security change.
+Recommend keeping or changing each check with source evidence, tradeoffs and
+migration. Preserve existing checks until review. Session Identity work can proceed.
 
 ### `SESSION_IDENTITY_CONTRACT` — Session identity and shared-Environment admission
 
-**Decision; the identity is an Agentplane `Identity` (operator, 2026-11-05 and 2026-11-10).** A
-Session's principal is one `Identity`, reached by the
-[three credential forms](../docs/adr_identities.md#one-identity-three-credential-forms);
-a ServiceAccount is only an account an Identity may act as toward the Kubernetes API. Session
-execution uses its recorded Identity; retain exact workload-incarnation and Environment fencing,
-but do not reintroduce a ServiceAccount-keyed Session principal. The broader decisions below remain
-open within the Identity model:
+**Decision.** Apply [one Agentplane Identity per Session](../docs/adr_identities.md#isolation)
+(operator, 2026-11-05 and 2026-11-10). Require the same verified Identity
+across a shared Environment. Processes, files and ambient egress defeat
+nominal per-Session isolation. Keep Kubernetes accounts separate.
 
-- **Name and incarnation.** The durable principal is the Identity's namespace and name; many
-  Sessions may share one. A same-name replacement is the same named principal but a different
-  incarnation: retain and verify Identity UIDs for authentication, attribution and fencing stale
-  in-flight work, and never let a replacement inherit an accepted operation's fence or an old
-  incarnation's `WorkloadCredential`.
-- **Who may act as it.** Who may create a Session naming an Identity, bind it to an Environment,
-  grant it PolicySets, and change or revoke those grants. The
-  [sampler already delegates](../sampler/SPEC.md#identity-and-admission) for the recorded Identity.
-  The trust boundary includes who may create or recreate the Identity, write a `WorkloadCredential` naming it
-  ([who writes](../docs/workload_authentication.md#workload-registrations)) and bind policy to it; a UID pin in
-  Dispatcher alone cannot override name-keyed bindings.
-- **Existing and Session-scoped identities.** A Session may name an authorized existing Identity,
-  including its Environment's; it never deletes, or implicitly grants to, one it did not create. A
-  fresh Identity for a single Session is wanted (operator, 2026-11-10); its provisioning is
-  `SESSION_IDENTITY_PROVISIONING_DESIGN`. Preserve the web's preset and editable PolicySet workflow
-  where it creates an Environment or an explicit grant, showing when the Identity is shared; presets
-  convey no authority.
-- **Lifetime.** The Session's Identity is independent of Environment lifetime
-  ([identity lifetime](identity_and_kubernetes_accounts.md#identity-lifetime)). Decide how
-  intentional revocation differs from deletion, and whether a managed Identity is reconciled back
-  into existence; deletion alone does not durably revoke a declaratively managed one.
-
-**Required shared-Environment invariant:** Sessions using the same Environment must have the same
-verified Identity. An Environment is a shared trust domain: co-resident agents can communicate and
-use its ambient egress and placeholder credentials, so different Session IDs, directories or
-narrower nominal grants do not isolate them. The Environment's Identity is the subject its current
-incarnation's `WorkloadCredential` names, proven by its SVID; reject a Session of another Identity
-on native placement and central attachment
-([changing an environment's identity](identity_and_kubernetes_accounts.md#changing-an-environments-identity)).
-Names identify the intended principal, not proof: authenticate the SVID, authorize the caller, fence
-the actual incarnations and prevent check/admit races. An Environment's Identity changes only while
-nothing runs and no Session of another Identity is placed on or attached to it; accepted work is
-never silently reassigned. If the Identity disappears, identity-dependent operations fail closed
-until it exists and is authorized again; a same-name replacement acts as the named principal, not
-as the old incarnation. Operator-only access to a Session whose Identity is gone stays distinct from
-a live Identity whose Session has no Environment.
-
-**Rebind boundary to review:** [Changing Identity together](identity_ownership.md#changing-identity-together)
-asks whether to support swaps at all. Compare splitting two Sessions that share an Identity
-with moving an entire Environment and its Sessions together. Today
-[`SetIdentity`](../controlplane/environments/internal/service/management/access.go) writes the name and UID
-on a stopped Sandbox; retained Sessions keep their previous UID and can lose access.
-Cover concurrent attachment and wake, same-name replacement, accepted work and recovery after
-a partial change in `SESSION_IDENTITY_ENFORCEMENT`.
-
-**Exit:** reviewed examples for a central Session with zero Environments naming an existing
-Identity, two same-Identity Sessions sharing an Environment, a permission request for that Identity,
-and rejection of a different Identity, covering creation, placement, delegation, cleanup and denial;
-plus where a Session-scoped Identity fits, without choosing its provisioning.
+- Who may create or recreate an Identity, [register credentials](../docs/workload_authentication.md#workload-registrations),
+  launch, delegate, bind, grant and revoke? Distinguish intentional revocation
+  from declarative recreation. Follow [UID references](#uid_canonical_references--use-uids-as-canonical-references-and-names-for-lookup).
+  A same-name successor inherits no credentials or accepted work. Fail
+  closed after Identity loss, preserving privileged operator access.
+- Which [rebindings](identity_ownership.md#changing-identity-together) should
+  be allowed? Compare no swaps, splitting shared Sessions and moving a whole
+  Environment with its Sessions. A [stopped Sandbox rebind](identity_ownership.md#hosted-sessions-today)
+  leaves retained Sessions pinned. Fence mismatches, concurrent attachment,
+  wake, accepted work and partial changes. Never switch a running Identity.
+- Review [admission examples](session_environment_model.md#sessions-identities-and-environments)
+  for an existing Identity without an Environment, two matching Sessions,
+  a shared permission request and a denied foreign Session. Show preset
+  scope, delegation and cleanup. Presets confer no authority. Never grant
+  to or delete an existing Identity implicitly. Defer fresh provisioning.
 
 ### `ENVIRONMENT_IDENTITY_BINDING_DESIGN` — Environment Identity binding and Session creation order
 
-**Decision; binding before start is the mechanism, the creation order is open.** An environment may
-be created unbound and bound before it starts: `Sandbox.spec.identity` changes only while nothing
-runs, and the next start gets a fresh `WorkloadCredential`
-([changing an environment's identity](identity_and_kubernetes_accounts.md#changing-an-environments-identity);
-the field, admission rule and controller Identity switch have landed).
-Native Session placement names an existing exact Environment UID, and central V1 a fixed executor
-Environment; reusing an existing Environment's Identity needs nothing below. Decide the sequence for
-a Session that brings its Identity, existing or Session-scoped
-(`SESSION_IDENTITY_PROVISIONING_DESIGN`), to a new Environment: create the Identity and grant first,
-then create or bind the Environment and start, or persist a separate Session reservation before
-binding it. The launch sequence for an Identity-bound Sandbox is already settled in the
-[identity plan](identity_and_kubernetes_accounts.md#open-questions-and-tricky-bits); this node
-covers native Session placement and recovery. Preserve
-exact Environment UID and Identity incarnation, authorization, conflict handling, idempotency and
-recovery of partial creation. Decide who may bind an unbound Environment and what happens to
-abandoned, failed, deleted or concurrently claimed ones. No workload starts while a binding is
-pending (`IdentityMissing`), and none with a default or unverified identity.
+**Decision for new native Environments.** [Bind before start](../controlplane/environments/SPEC.md#identity).
+Provision Identity and grant first or reserve the Session before binding?
+Name the binder and the owner of abandoned reservations. Require exact UIDs,
+a fresh workload credential after rebinding and no start while `IdentityMissing`.
 
-SVID mTLS authenticates both Environment Runtime control and Sandbox egress through the
-incarnation's `WorkloadCredential`, so binding before start keeps one scheme and a running
-incarnation never changes identity. Coordinate with `ENVIRONMENT_SHARED_IDENTITY`,
-`SESSION_MANAGED_IDENTITY`, `SESSION_IDENTITY_ENFORCEMENT` and `SESSION_ATTACHMENT_CONTRACT`;
-central zero-Environment creation need not wait for this native flow.
-
-**Exit:** a reviewed creation and recovery sequence covering new and already-bound Environments,
-existing and Session-scoped Identities, authorized concurrent claims, Identity replacement and
-partial failure.
+Review [creation order](session_environment_model.md#session-scoped-identities-and-native-creation-order)
+for existing and Session-scoped Identities, retry, concurrent claims,
+replacement, deletion and partial failure. Already-bound reuse and central
+creation without an Environment can proceed independently.
 
 ### `SESSION_IDENTITY_PROVISIONING_DESIGN` — Session-scoped identities
 
-**Deferred decision; wanted, design not selected (operator, 2026-11-10).** From the app a user can
-ask for a Session with a fresh `Identity` used only by it. Decide:
+**Deferred (operator, 2026-11-10).** For a fresh Identity per Session, choose
+Dispatcher, app or a [combined launch path](identity_and_kubernetes_accounts.md#open-questions-and-tricky-bits).
+Review cleanup at retirement or deletion, remaining Environment and Connection
+references, leaked Identities, retained attribution, owned policy grants and
+revocation across recreation. Default to no Kubernetes account. Decide if
+one is needed for unattended work. Measure costs before relying on the
+operator's estimate of fewer than 10,000 Sessions.
 
-- **Creator.** Dispatcher at `CreateSession`, the app at launch, or the app's path collapsed into
-  Dispatcher's ([open question 6](identity_and_kubernetes_accounts.md#open-questions-and-tricky-bits), [launch](../docs/adr_identities.md#launch-is-three-operations)).
-- **Lifetime and cleanup.** Whether the Identity is deleted with its Session (explicit Session
-  deletion does not exist yet), retired with it, or kept while an Environment or Connection still
-  names it; how a leaked one is found (the app's unreferenced filter) and removed; what a retained
-  Session's History shows once it is gone.
-- **Policy.** Where the launch PolicySets and later grants bind, owned by the Identity so they go
-  with it.
-- **Kubernetes account.** None by default: an Identity reaches the Kubernetes API only through an
-  account a use rule names. Decide whether a Session-scoped Identity needs a standing account.
-  Agentplane calls need no Kubernetes
-  object: egress and services authenticate the SVID's Identity, and the sampler acts for a central
-  Session under [Dispatcher's Session-to-Identity binding](../sampler/SPEC.md#identity-and-admission).
-- **Scale.** The operator expects fewer than 10,000 Sessions in existence; one Identity and
-  `PolicyBinding` each is a working assumption, not a measured limit. Measure object counts before
-  claiming a control-plane cost.
-
-Materialize no credential or policy an operation does not need, while preserving unattended work
-and predictable readiness. Define creation/deletion races, recreation, intentional revocation, stale
-bindings, retained audit identity and unknown outcomes.
-
-**Exit:** a reviewed creator and lifetime policy with examples for a central Session and a native
-Environment, covering authorization, failure and retry, and cleanup. It gates
-`SESSION_MANAGED_IDENTITY`, not unrelated native work.
+Show central and native [launch](../docs/adr_identities.md#launch-is-three-operations),
+authorization, readiness, retry, uncertain outcomes and cleanup. Gate
+`SESSION_MANAGED_IDENTITY` alone.
 
 ### `SESSION_MANAGED_IDENTITY` — provision Session-scoped identities
 
-**Deferred; not required for Session/Environment separation or permission requests.** After
-`SESSION_IDENTITY_CONTRACT` and `SESSION_IDENTITY_PROVISIONING_DESIGN`,
-have the chosen owner durably reconcile a Session-scoped `Identity` and its owned `PolicyBinding`,
-including the web preset and editable PolicySet workflow, and stamp the origin marker
-`APP_IDENTITIES_UI` reads. Keep the existing-Identity path without taking ownership or adding grants.
-Persist the exact Identity, desired policy and provisioning progress, and recover retries and
-uncertain outcomes without adopting foreign objects or reusing an old incarnation's evidence. Do not
-rely on a Kubernetes ownerReference to a PostgreSQL Session. Coordinate central-sampler delegation
-and Session deletion with their contracts; fail closed where they are not implemented.
+**Deferred until `SESSION_IDENTITY_CONTRACT` and `SESSION_IDENTITY_PROVISIONING_DESIGN`.**
+Reconcile exact Identity, owned `PolicyBinding` and durable progress. Keep
+editable web presets and the `APP_IDENTITIES_UI` origin marker. Never adopt
+foreign objects or rely on a Kubernetes ownerReference to a PostgreSQL
+Session. Fail closed on unsupported delegation and deletion.
 
-**Exit:** generated-facade create/retry/status coverage for existing and Session-scoped Identities,
-permissions and denials, PolicySet changes, partial creation, UID fencing and reviewed cleanup. No
-new service or binary is required by this node.
+Test generated create/retry/status, PolicySet edits, denial, partial creation,
+UID replacement and cleanup. Preserve existing-Identity permissions.
+Session separation and permission requests can proceed independently.
 
 ### `SESSION_NATIVE_IDENTITY_WORKFLOW` — create native Sessions in new Environments with an existing Identity
 
 **Blocked on `SESSION_IDENTITY_CONTRACT`, `ENVIRONMENT_SHARED_IDENTITY` and
-`SESSION_IDENTITY_ENFORCEMENT`.** Implement the reviewed native flow that creates a new Environment
-acting as an authorized existing `Identity` across Dispatcher, Environment Service, Sandbox
-Controller and app. Keep an exact Environment in the Session placement, whose SVID-verified Identity
-carries workload and egress authority. An already bound Environment must match the Session's
-Identity; never silently replace it or broaden grants. Reusing an already bound Environment does not
-need `ENVIRONMENT_SHARED_IDENTITY`. The unbound-Environment sequence follows
-`ENVIRONMENT_IDENTITY_BINDING_DESIGN`, and Session-scoped Identities are `SESSION_MANAGED_IDENTITY`.
+`SESSION_IDENTITY_ENFORCEMENT`.** Create a new Environment with an authorized
+existing Identity through app, Dispatcher, Environments and Sandbox Controller.
+Use `ENVIRONMENT_IDENTITY_BINDING_DESIGN` for unbound creation. Already-bound
+reuse needs no new sharing support.
 
-**Exit:** end-to-end generated-facade creation, retry and status with an existing Identity, with
-mismatch, concurrent binding and failure recovery coverage. Preserve preset PolicySet workflows
-without treating a grant to a shared Identity as isolated to one Session.
+Test generated create/retry/status, exact placement, SVID mismatch, concurrent
+binding and recovery. Preserve presets and show the scope of shared grants.
 
 ### `SESSION_ACCESS_GROUPING_DESIGN` — access groups across independent Sessions and Environments
 
-**Direct target selected (operator, 2026-12-19).** Use the Session's recorded execution
-Identity for [mailbox send and Session access](session_send_authority.md#inbox-sends-after-the-required-environment-is-gone).
-Review [`send_message` as a separate Session operation](permissions.md#session-permissions)
-versus retaining a distinct inbox rule. Prefer the former for direct Identity grants.
-Keep existing tag and Sandbox rules until their consumers migrate. Review launcher
-lifetime separately from optional group membership.
+**Direct target selected (operator, 2026-12-19).** Use recorded execution
+Identity for [Session access](../policy/sessionaccess/README.md) and
+[mailbox sends](session_send_authority.md#inbox-sends-after-the-required-environment-is-gone).
+Should direct grants retain a distinct inbox rule? Prefer a separate
+[`send_message` operation](permissions.md#session-permissions). Decide launcher lifetime
+independently. Keep Sandbox and tag rules until callers migrate.
 
-Inbox tags today are Sandbox attributes the Dispatcher uses to authorize mailbox sends. History tags and a retained per-Sandbox
-history record are proposed, not implemented. Reconsider whether either mechanism should instead
-group Sessions, inboxes, identities or another resource, or be replaced; choose authority and storage
-for membership and grants separately. Use [execution Identity](../policy/sessionaccess/README.md)
-for Session read, control and create. Decide attach/detach authority separately with
-`DELIVERY_DESTINATION_AUTHORITY_DESIGN`. Address zero, one and multiple Environment attachments,
-attachment changes and Environment deletion, retained history and inboxes, identity loss and
-replacement, edits and revocation. Distinguish Session access from Environment access and preserve
-independent send, history read, listing, inbox read/ack and Environment privileges. Co-resident
-Sessions remain in the same Environment trust domain regardless of narrower nominal grants.
-
-Existing Sandbox-tag enforcement remains authoritative until a reviewed replacement is implemented;
-never silently broaden grants or lose retained data or accepted messages in migration. A draft can
-proceed alongside the identity, attachment and lifetime decisions, but the final cross-principal
-contract must be consistent with them. Same-principal independent-Session work need not wait for
-this wider policy design. Reopen the held History read policy only when the operator chooses.
-
-**Exit:** reviewed access and revocation examples for a Session without an Environment, a shared
-Environment, changed or deleted attachments and retained history, including migration and ownership.
-The decision may retire or reshape `HISTORY_SANDBOX_RECORD` rather than require it.
+Choose what to group, who owns membership and grants, and whether to reshape
+or retire `HISTORY_SANDBOX_RECORD`. Review [independent permissions](session_environment_model.md#session-access-grouping-and-tags),
+including listing, attach/detach and revocation after Identity loss or
+replacement. Cover absent, shared, changed and deleted targets and retained
+History. Preserve accepted mail and prevent grant expansion. Align cross-principal
+policy with Identity, attachment and lifetime reviews. Keep History read policy
+on operator hold. Same-principal work can proceed.
 
 ### `SESSION_ENVIRONMENT_SETUP_DESIGN` — choose where setup belongs
 
-**For now, setup stays per Session; this decision must be revisited before a central Session can run
-with no Environment or with several attachments.** Operator, 2026-11-17 06:28 UTC: "the conservative
-thing would be to keep setup per session for now if we can, but we should revisit it before central
-sampler can have detached sessions / multiple attachment". Earlier, 06:22: "it would become maybe
-setup state on a _attached sandbox_, or we might just get rid of the session / sandbox setup script
-feature. it might be easier, we would need to think about it - there are tradeoffs." That is why this
-node is a hard prerequisite of `CENTRAL_SESSION_WITHOUT_ENVIRONMENT` and `SESSION_ENV_ATTACHMENTS`.
-Until then, the [HarnessHost Session status](../harness_host/README.md#session-status) reports setup on the
-host side of each Session.
+**Keep per Session for now (operator, 2026-11-17 06:28 UTC).** Revisit before
+`CENTRAL_SESSION_WITHOUT_ENVIRONMENT` and `SESSION_ENV_ATTACHMENTS`. Compare
+Session or attachment setup, Environment bootstrap, [workspace setup or instructions alone](session_environment_model.md#owner-unavailability).
+Include removing initialization scripts. Preserve authorized delegation
+when a caller cannot execute the child's clone directly.
 
-Facts on devel, 2026-11-17:
-
-- `setup_script` is a per-Session `CreateSession` field. It is supplied by the App's new-Thread form
-  and Thread presets, the Actions `create_session` and delegation inputs, and the CLI.
-- The Runtime runs it once per Session, after Sandbox bootstrap, in the Session's cwd, and starts the
-  harness only after it succeeds. Two Sessions on one Sandbox each run their own script.
-- The sampler runs it through the Executor on the executor Sandbox. A failure or interruption blocks
-  that Session for good, because setup is never replayed.
-- The Sandbox already has its own once-per-Sandbox `bootstrap`.
-- Three staging Thread presets clone a repository into a per-Session workspace this way: Haku,
-  finance-agent and the ducktape coder. Shared worker Sandboxes rely on the same per-Session clones.
-
-The options:
-
-- **Keep it per Session.** This is the current choice.
-- **Make it per (Session, attached Sandbox).** This only means something once attachments can change
-  after creation.
-- **Initialize once per workspace.** [Workspace setup](session_environment_model.md#owner-unavailability)
-  may have to wait for compute with an Identity authorized to clone the repository.
-- **Drop it.** Removing it deletes the field from both `CreateSession`s, the Dispatcher record and
-  every input. It also removes the Runtime setup job, four journal events, the sampler's setup path and
-  block, and the App's setup UI. Consider dropping Environment initialization scripts too.
-  Instructions could ask each Session to clone into its own directory on the first turn.
-  Compare that with today's behavior of blocking work when setup fails.
-
-**Earlier operator lean, 2026-11-04:** the current Session `setup_script` may belong to the
-Environment instead. Compare Environment creation/bootstrap, an explicitly scoped attachment or
-workspace setup operation, and any narrowly justified Session-specific setup. Do not make a
-zero-Environment Session run an Environment script or silently choose an attachment. Define behavior
-for zero, one and multiple Environments, later attach/detach, shared Environments, initial versus
-per-Session workspaces, readiness/failure visibility and authorized callers. Existing delegation uses
-Session setup to prepare a child workspace when the caller lacks direct execution; preserve that use
-case through an explicitly authorized operation if the field moves or is removed.
-
-Coordinate with `CENTRAL_SESSION_CREATION_CONTRACT`, `SESSION_ATTACHMENT_CONTRACT` and Environment
-creation/bootstrap ownership. Specify script/data ownership, when and how often effects may run,
-idempotency and uncertain-outcome recovery, and how existing stored/pending setup requests are handled;
-never replay an uncertain external effect or discard retained scripts silently. The decision gates
-changing setup semantics, not provider-only central Sessions with no setup or unrelated native work.
-
-**Exit:** a reviewed owner/API and examples for no Environment, a later attachment, multiple targets
-and a shared Environment, including caller authority, failure/retry and migration of retained work.
+Review owner, API, caller, cwd, frequency and visible readiness/failure
+for zero, later, multiple and shared targets. Never pick an implicit target,
+drop a stored or pending script or repeat an uncertain effect. Cover migration
+of presets, app, Actions, CLI, Dispatcher, Runtime and sampler. Keep unrelated
+native work and provider-only work without setup independent.
 
 ### `CENTRAL_SESSION_CREATION_CONTRACT` — opening a central Session without an Environment
 
-**Decision; drafted for review in [#15436](https://github.com/agentydragon/ducktape/pull/15436)
-(central-session-design, 2026-11-10): [creation contract](https://github.com/agentydragon/ducktape/blob/448cd6eafce4427af1eb3baa801bc318578d4daa/agentplane/plans/central_session_contract.md#1-central_session_creation_contract-opening-with-zero-environments).**
-Recommended there: a new `central_sampler {}` placement variant with the Identity named in
-`CreateSessionRequest`; `setup_script` and `cwd` rejected at creation and moved to attachments;
-`central_sampler_v1` retired in the same cutover, each executor becoming the Session's first
-attachment; central openings adopt the native opening-outcome contract. Identity caller authority
-for an opening without an Environment remains to be decided.
-Waits on the operator's answer to that section's question. Define the smallest zero-Environment creation and command contract consistent with
-the chosen Session UUID and Dispatcher-owned logical reservation: central owner/placement, immutable
-request and retry identity, owner unavailable or materialization rejected, and observable progress.
-Decide how optional setup, cwd and Environment-dependent instructions behave without an executor;
-do not silently run setup elsewhere or make an Environment a condition for provider-only work.
-Map authenticated Session identity, command authorization and History ingress to the selected owner.
-Coordinate setup semantics with `SESSION_ENVIRONMENT_SETUP_DESIGN`; do not make provider-only Sessions
-wait for an Environment. Coordinate with `SESSION_IDENTITY_CONTRACT`; either decision can be drafted independently, but both
-are prerequisites for implementing the complete zero-Environment path. Multi-attachment semantics
-belong to `SESSION_ATTACHMENT_CONTRACT`, not a prerequisite for this decision.
+**Awaiting operator review of [#15436](https://github.com/agentydragon/ducktape/pull/15436).**
+Adopt the [central placement proposal](https://github.com/agentydragon/ducktape/blob/448cd6eafce4427af1eb3baa801bc318578d4daa/agentplane/plans/central_session_contract.md#1-central_session_creation_contract-opening-with-zero-environments)?
+Replace V1 with `central_sampler`, migrate fixed executors to first attachments,
+name the Identity and reject setup and cwd at opening. Reconcile this draft
+with `SESSION_ENVIRONMENT_SETUP_DESIGN` and `SESSION_IDENTITY_CONTRACT`.
 
-**Exit:** reviewed API and state examples for create, retry, send and History observation while no
-Environment exists, with exact acceptance and unknown-outcome boundaries.
+Specify authority, instructions, immutable retry, Dispatcher reservation,
+owner rejection or unavailability and History ingress. Demonstrate create,
+send and observation with no executor, including unknown outcomes.
+Draft independently of multi-attachment support.
 
 ### `SESSION_ATTACHMENT_CONTRACT` — Session-to-Environment relationships
 
-**Decision; drafted for review in [#15436](https://github.com/agentydragon/ducktape/pull/15436)
-(central-session-design, 2026-11-10): [attachment contract](https://github.com/agentydragon/ducktape/blob/448cd6eafce4427af1eb3baa801bc318578d4daa/agentplane/plans/central_session_contract.md#2-session_attachment_contract-environments-a-session-may-use).**
-Recommended there: Dispatcher-owned desired attachments (`AttachEnvironment`/`DetachEnvironment` on
-SessionDispatcher, caller-chosen attachment ID, Session-local name, exact target UID, optional cwd,
-desired versus observed state, a per-Session revision and a `session_attachment_transition` table as
-the History handoff source), applied by the sampler and fenced per executor call by the Gateway's
-UID, incarnation and Identity checks; `bind_session` on the target is the native attach grant, detach
-needs only Session write authority, attachment is not a grant, and nothing wakes an attachment
-implicitly; native placement stays unattachable. Waits on the operator's answer to that section's
-question. Define native required placement
-versus central zero-or-more attachments; who may attach, detach, inspect, execute and wake; and
-whether a default target is allowed. Decide attachment identity, exact Environment UID, revision,
-desired versus observed status, operation targeting and incarnation fencing, concurrent
-attach/detach, replacement, unavailable targets and in-flight effects. Enforce the shared-identity
-invariant from `SESSION_IDENTITY_CONTRACT`; do not treat an attachment or source subscription as a
-grant. Define an authoritative transition record and recoverable handoff for the separately tracked
-History work. Reconcile any setup during attachment with `SESSION_ENVIRONMENT_SETUP_DESIGN`; avoid
-implicitly running a Session script on every target. A draft may proceed alongside identity review;
-implementation waits for both decisions.
+**Awaiting operator review of [#15436](https://github.com/agentydragon/ducktape/pull/15436).**
+Adopt [Dispatcher-owned desired attachments](https://github.com/agentydragon/ducktape/blob/448cd6eafce4427af1eb3baa801bc318578d4daa/agentplane/plans/central_session_contract.md#2-session_attachment_contract-environments-a-session-may-use),
+`bind_session` to attach and Session write to detach? Compare explicit
+[targets and defaults](session_environment_model.md#explicit-optional-attachments).
+Define inspect, execute and wake permissions separately. Require independent grants for attached targets and subscribed sources. Keep native placement distinct.
 
-**Exit:** reviewed zero, one and multiple attachment examples, including denial, race/retry and
-Environment loss. Choose no service relocation or automatic reattachment by this decision alone.
+Draft alongside `SESSION_IDENTITY_CONTRACT`. Require agreement before
+implementation. Review zero, one and several targets, setup, desired versus
+observed revisions, denial, concurrent detach, retry, replacement, unavailable
+targets and in-flight effects. Specify durable transition evidence for History.
+No automatic reattachment or service relocation.
 
 ### `SESSION_IDENTITY_ENFORCEMENT` — enforce one identity per shared Environment
 
-**Blocked on `SESSION_IDENTITY_CONTRACT`.** Apply the reviewed invariant to existing native
-Session admission and provide an atomic identity gate for every path that permits Session use of an
-Environment. Verify the Session's Identity and the workload's, as its SVID resolves it; serialize or fence concurrent
-admissions and identity changes so different identities cannot both pass. Cover direct, delegated
-and privileged callers, named Identities and their incarnations, exact Environment UIDs,
-revocation and already accepted work.
-A privileged caller must not accidentally bypass the trust-domain rule.
+**Blocked on `SESSION_IDENTITY_CONTRACT`.** Apply the reviewed gate to
+[native admission](../controlplane/session_dispatcher/dispatcher/SPEC.md#placement-and-creation)
+and every Environment use path. Verify the SVID-backed Identity and exact
+Environment incarnation atomically with admission or fence changes.
 
-**Exit:** automated coverage of matching Sessions sharing an Environment, mismatched admission,
-concurrent races, Identity replacement and policy change. The central attachment endpoint does not
-yet need to exist: `SESSION_ENV_ATTACHMENTS` must integrate and test this gate before shipping it.
+Test shared access, mismatches, concurrent rebind and wake, replacement,
+revocation and accepted work for direct, delegated and privileged callers.
+`SESSION_ENV_ATTACHMENTS` must integrate this gate before shipping.
 
 <a id="central-session-environment-independence"></a>
 
@@ -3404,270 +3190,169 @@ yet need to exist: `SESSION_ENV_ATTACHMENTS` must integrate and test this gate b
 
 **Blocked on `SESSION_IDENTITY_CONTRACT`, `CENTRAL_SESSION_CREATION_CONTRACT`,
 `SESSION_ATTACHMENT_CONTRACT`, `SESSION_ENVIRONMENT_SETUP_DESIGN` and
-`SESSION_AND_INBOX_LIFETIME`.** The central principal is the Session's `Identity`, named at
-`CreateSession`. [Dispatcher](../controlplane/session_dispatcher/dispatcher/SPEC.md#placement-and-creation)
-checks the requested Identity against the fixed executor’s live binding.
-Define how to authorize creation without that executor. Whether the named Identity must exist or may be minted for the Session is
-`SESSION_IDENTITY_PROVISIONING_DESIGN`. Before implementation, settle who can create,
-read or send to a central Session without an Environment; Dispatcher logical admission and owner materialization when no
-executor exists; whether optional zero-to-many attachments ship in this cutover or later; notification
-subscription, pending inbox and authorized wake behavior without an attachment; and the remaining
-inbox and History behavior when an Environment is deleted. The Dispatcher already retains the
-Session record and exact required-environment placement for current central V1; it does not provide
-an alternate executor or environment-free admission. Coordinate notification semantics with
-`CENTRAL_SESSION_NOTIFICATIONS` and attachment implementation with `SESSION_ENV_ATTACHMENTS`.
-Then implement the reviewed zero-Environment create, resolve, command and provider-only execution
-path through Dispatcher and central Sampler. Today both creation requests require a Sandbox/executor;
-the sampler also binds executor identity, setup and stored configuration to it, and History's sampler
-ingress requires an executor. Update the relevant producers, consumers, History ingress and retained
-data in the same coherent contract cutover. A Session can be logically committed with no Environment;
-it must accept only explicitly authorized work, and commit never proves owner materialization or
-model/tool effects.
+`SESSION_AND_INBOX_LIFETIME`.** Agree on creation, read, send and wake authority,
+pending inbox behavior and whether attachments ship separately. Fresh Identities
+are a separate decision. Implement [zero-Environment admission](session_environment_model.md#central-session-without-a-required-executor-environment)
+across Dispatcher, sampler, callers and History ingress. Distinguish logical
+commit from owner materialization and effects.
 
-An Environment-dependent operation without a target must report an actionable unavailable or
-unsupported outcome, not invent an Environment, reuse an old target or replay an uncertain effect.
-Preserve stable IDs, frozen prompt semantics, retained native/central data, source attribution, History
-ordering and existing native behavior. Migrate retained central and History data in place; never
-delete and recreate it, replay provider/tool effects, or discard unconfirmed outcomes during cutover.
-Exact protobuf, storage and binary boundaries follow the reviewed contract; the optional service/database
-reshuffle is not a prerequisite.
-
-**Exit:** end-to-end create, retry, send, provider-only continuation and History reads with zero
-Environments; owner-unavailable, missing-target, authorization and restart/unknown-outcome coverage.
-No full multi-attachment UI or broader crossplane-provider-agentplane integration is required.
+Migrate retained data in place. Preserve native behavior, stable IDs, frozen
+prompts, attribution, History order and uncertain outcomes. Test create, resolve,
+retry, send, provider-only continuation and History reads across restart,
+owner loss and denial. Report missing targets explicitly without selecting a
+replacement or replaying effects. No service relocation or full attachment UI required.
 
 ### `SESSION_ENV_ATTACHMENTS` — attach and detach Environments
 
-**Blocked on `SESSION_ATTACHMENT_CONTRACT`, `SESSION_IDENTITY_ENFORCEMENT`, and
-`CENTRAL_SESSION_WITHOUT_ENVIRONMENT`.** An attached
-environment's tools act with its SVID, so attachment is sound only once that SVID resolves to
-`Sandbox.spec.identity` and admission compares it with the Session's `Identity`. Implement the reviewed central Session relationship for
-zero, one and multiple exact Environments, including explicit targeting, durable desired state,
-status, attachment revision and identity/authorization checks. Detaching the last Environment
-requires the zero-Environment path; native harness placement remains a distinct required constraint.
-Preserve exact-incarnation fencing, authorized wake, independent failure of one target, and
-unconfirmed effects on disconnect or detach. Do not silently retarget work to a replacement.
+**Blocked on `SESSION_ATTACHMENT_CONTRACT`, `SESSION_IDENTITY_ENFORCEMENT`,
+`SESSION_ENVIRONMENT_SETUP_DESIGN` and `CENTRAL_SESSION_WITHOUT_ENVIRONMENT`.**
+Implement [central targeting](session_environment_model.md#explicit-optional-attachments)
+and durable transition evidence for `SESSION_ATTACHMENT_HISTORY`. Preserve
+native placement. Verify Identity, exact incarnation and authorized wake.
 
-Durably record enough attachment-transition evidence for `SESSION_ATTACHMENT_HISTORY` to recover
-later; that History delivery and full UI are independent follow-ups. Cover attach/detach retry,
-concurrent changes, identity mismatch, target deletion/recreation and in-flight work.
+Test zero to multiple targets, last detach, retries, concurrent changes,
+mismatch and deletion/recreation. Isolate target failures. Retain unconfirmed
+effects on disconnect or detach without silently retargeting work.
 
 ### `SESSION_ATTACHMENT_SURFACES` — use attachments from agents, CLI and app
 
-**Blocked on `SESSION_ENV_ATTACHMENTS`.** Expose the reviewed discovery, attach/detach, target
-selection and status through the owning service's generated contracts, Agentplane tools and CLI,
-and the app/frontend where relevant. A Session with no Environment remains visible and usable for
-supported work; per-target failures and unsupported native attachment operations are explicit.
-Preserve authentication and avoid an app-only backend dependency. Exercise an ordinary central
-workflow with two Environments and a native workflow with its required placement; no attachment
-must be inferred from a mutable name or made a prerequisite for Session reads.
+**Blocked on `SESSION_ENV_ATTACHMENTS`.** Expose authenticated discovery,
+attach/detach, selection and status through generated service contracts,
+tools, CLI and app. Exercise zero and two central targets, per-target
+failure and native placement with unsupported operations. Never infer a
+target by name or require attachment for reads.
 
 ### `SESSION_ATTACHMENT_HISTORY` — record attachment transitions in History
 
-**Blocked on the reviewed and implemented `SESSION_ENV_ATTACHMENTS` transition source.** Deliver
-time-qualified attachment and detachment evidence to History with a recoverable handoff, retaining
-exact identities, actor attribution and historical read authority. History remains independently
-readable if the live Session or Environment is absent. Test retries, delayed delivery, deletion and
-replay without inventing cross-store atomicity. This is the operator-requested eventual correctness
-work, not a prerequisite for the initial zero-Environment Session path or attachment UI.
+**Blocked on `SESSION_ENV_ATTACHMENTS`.** Deliver [time-qualified transitions](session_environment_model.md#session-keyed-data-and-storage-boundaries)
+to History with exact UIDs, actors and read authority. Test delayed delivery,
+retry and replay after Session or Environment loss without a cross-store
+transaction. Zero-Environment support and initial UI can ship first.
 
 ### `SESSION_LIFETIME_IMPLEMENTATION` — implement reviewed Session and inbox lifetimes
 
-**Blocked on `SESSION_AND_INBOX_LIFETIME`; an independent-principal implementation also needs
-`SESSION_IDENTITY_CONTRACT`.** Dispatcher Session retention after required-Environment deletion is
-in place ([Deletion admission fence](../controlplane/session_dispatcher/dispatcher/SPEC.md#deletion-admission-fence)). Implement the remaining operator access after account disappearance and
-coordinated inbox, History and receipt behavior at their authoritative owners. Do not silently delete
-authored or unread data, invent automatic reattachment or equate app archive with Session deletion.
-If explicit deletion disposes of command receipts, implement the reviewed retention and bounded
-reconnect contract before removing them. A native-only safe slice need not wait for central multi-attachment
-support; central lifecycle changes use the central no-Environment path. Test lost replies, deletion
-races, inaccessible principals and same-name replacements.
+**Blocked on `SESSION_AND_INBOX_LIFETIME`.** Independent principals also need
+`SESSION_IDENTITY_CONTRACT`, central changes `CENTRAL_SESSION_WITHOUT_ENVIRONMENT`.
+Implement operator access after Identity loss and coordinated mailbox, History
+and receipt retention at their owners. Bound reconnects before expiring receipts.
+Preserve authored and unread data. Archive cannot delete a Session. Never
+reattach automatically. Test lost replies, deletion races, inaccessible
+principals and replacements. Native work can ship separately.
 
 ### `CENTRAL_SESSION_NOTIFICATIONS` — inboxes for Sessions without Environments
 
-**Blocked on `SESSION_AND_INBOX_LIFETIME`, `SESSION_IDENTITY_CONTRACT`,
-and `CENTRAL_SESSION_WITHOUT_ENVIRONMENT`.** Make subscription, inbox and notice authorization and
-delivery work for a central Session with no Environment, under the reviewed identity and lifetime
-contracts. `CENTRAL_SESSION_INPUT_METADATA` separately carries authorized annotations through the
-sampler to History when that feature is implemented. Cross-principal grouping additionally uses `SESSION_ACCESS_GROUPING_DESIGN`; a safe
-same-principal slice can proceed independently. The Dispatcher's notice delivery checks the Session's
-recorded Identity and complete placement, then submits by Session ID; an unplaced Session's notice remains
-pending and retries. Do not fabricate a Sandbox or silently retire a live Session's inbox because an
-attachment is absent. Preserve pending messages, idempotency, source authorization, explicit acknowledgement
-and unattended wake where an actual Environment must be woken. Update affected backend, app and
-frontend consumers together; test no-Environment delivery, attachment loss and reconnect.
+**Blocked on `SESSION_AND_INBOX_LIFETIME`, `SESSION_IDENTITY_CONTRACT` and
+`CENTRAL_SESSION_WITHOUT_ENVIRONMENT`.** Cross-principal grouping additionally
+needs `SESSION_ACCESS_GROUPING_DESIGN`. Keep `CENTRAL_SESSION_INPUT_METADATA`
+independent.
 
-**Operator clarification, 2026-11-15:** Notifications must not require a Sandbox or an attachment
-for a Session to subscribe, own/read/acknowledge its inbox or receive notifications. Subscriptions
-and mailboxes keyed by Session are implemented in the Dispatcher; this node keeps what a Session with
-no Environment adds. No fabricated Sandbox, arbitrary first attachment or new single-attachment requirement.
-Environment UID fences remain where a native placement or explicitly scoped operation needs them;
-they must not become mandatory for central Session notifications. **Acceptance:** a provider-only
-central Session with zero attachments subscribes, collects events, reads/acknowledges its inbox and
-receives a delivered notice across restart; detaching its last Environment does not retire the
-inbox or block those operations. Preserve wrong-Identity and stale-Identity denial.
+**Operator, 2026-11-15.** Prove a provider-only Session can subscribe,
+collect, read, acknowledge and receive notices across restart and after
+last detach. Update backend and app together. Preserve pending messages,
+idempotency, source authorization and wrong/stale Identity denial. Require
+Environment fencing and unattended wake authority only for operations on
+actual targets. Never fabricate or pick an attachment.
 
 ### `CNPG_FREE_K3S_INTEGRATION_TIER` — add a narrow database-independent integration tier
 
-**Blocked on scoping flows that actually have no execution-database dependency.** Add a K3s integration tier for
-independently usable, loosely coupled Agentplane components; it is not a full-stack parity
-environment or a replacement for CNPG. Exercise only flows that can run without the removed
-dependencies. The tier may omit Notifications, History, the CNPG operator and PostgreSQL,
-without requiring those absent services' behavior in this suite or implying that every other service
-is database-free.
-
-Cover Pod and VM runner flows, adding test ingress where a selected flow needs it; VM flows use the
-k3s stack's VM rendering (KubeVirt under emulation, the Bazel-built test guest). Keep this test target separate from runtime database removal;
-scope its included flows, omitted services and remaining state owners explicitly. The mandatory
-Dispatcher database means the tier cannot exercise Dispatcher admission without PostgreSQL; select
-independently usable direct Runtime or other flows and retain their real authorization contracts.
-
-The existing `agentplane/system_tests/k3s` suite already runs without the CNPG operator, Cilium or cert-manager (and KubeVirt outside its VM rendering),
-against one plain PostgreSQL Deployment and the Sessions and Environments services. This node is about removing the PostgreSQL dependency
-itself. New sender grants remain a separate decision.
+**Blocked on finding independent flows.** Scope [Pod and VM integration](../docs/runner_delivery_and_harness_design.md#cnpg-free-k3s-integration-tier)
+without PostgreSQL. Select direct Runtime or other independent flows, preserving
+real authorization. Document omitted services and remaining state owners.
+Exclude Dispatcher admission. No production database or sender-grant changes.
 
 ### `DELIVERY_DESTINATION_AUTHORITY_DESIGN` — assign Session send authority and internal fences
 
-**Decision: extend send authority beyond the implemented Session-ID path.** Dispatcher owns
-Session placement and command admission. It authorizes direct callers and delegated effective
-Identities and keeps separately scoped grants for the App, Notifications and Actions. Wake has its
-own authority. The Environments proxy grants native Session mutations to the Sessions service SVID
-and fences the recorded Sandbox destination against the exact current workload and Runtime boot.
-See the [Dispatcher method rules](../controlplane/session_dispatcher/dispatcher/SPEC.md#method-scope),
-[managed deletion and receipt behavior](../controlplane/session_dispatcher/dispatcher/SPEC.md#possible-command-forwarding-and-deletion-outcomes),
-and [Runtime proxy contract](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization).
+**Decision.** For extensions to [Session-ID delivery](session_send_authority.md),
+compare [source checks, centralized admission and layered checks](../docs/runner_delivery_and_harness_design.md#destination-checks-and-authority).
+Separate read, send, attach/detach and wake. Preserve actor and effective
+caller. Prove admission authority, persist placement before acceptance or
+wake, and fence delayed commands at the receiver. Source access grants no send.
 
-The [Session command authority plan](session_send_authority.md) tracks how to extend that boundary.
-Compare source-side checks, centralized admission, and layered enforcement. Define Session read,
-send and wake grants separately. Preserve actor and effective caller, prove authority at admission,
-and persist the exact placement before acceptance or wake. If placement can change, the receiver
-must validate a generation or equivalent fence before admitting delayed work. A subscription grants
-source access, and its scope does not decide command send or wake authority. Service sender
-grants and their queued-work revocation are tracked by `DISPATCHER_SEND_AUTHORIZATION_GENERALIZE`.
-
-**Exit:** a reviewed authority and race contract, with implementation nodes for the chosen
-design. Cover unavailable placement, same-name replacement, queued work during revocation or
-deletion, conflicting retries, callers with distinct privileges and recovery after an unknown
-outcome. Central Session authority remains a separate decision.
+Review [denial and race cases](session_send_authority.md#acceptance-for-extensions)
+including unavailable placement, replacement, revocation, deletion, conflicting
+retry and unknown outcomes. Scope implementation separately. Service grants and
+queued revocation belong to `DISPATCHER_SEND_AUTHORIZATION_GENERALIZE`.
+Decide central authority independently.
 
 ### `COMMAND_ADMISSION_REFUSAL_DESIGN` — distinguish refusal from unknown admission
 
-**Decision; unscheduled.** Dispatcher currently treats a terminal error from a delivery attempt as
-`UNKNOWN`: the error may describe that attempt while an earlier attempt with the same command ID
-could still be admitted. The November 2026 staging model-switch incident produced ten such receipts;
-the sampler journal and traces showed those particular commands were refused before admission, but
-the stored RPC errors alone do not establish that for arbitrary commands.
+**Unscheduled decision.** A [first-attempt HarnessHost refusal](../controlplane/session_dispatcher/dispatcher/SPEC.md#possible-command-forwarding-and-deletion-outcomes)
+can prove failure. A later one leaves earlier delivery uncertain. November's
+ten staging model-switch receipts needed sampler journals and traces to
+establish rejection.
 
-**Recommendation for review:** let the admission authority durably decide admission or refusal for
-the exact Session, command ID and original command. Under its admission lock, return an existing
-admission or refusal before evaluating current policy; reject the same ID with different content.
-Persist a terminal refusal before returning a typed non-OK RPC detail, so old Dispatcher clients
-remain conservative. A retry after configuration repair uses a new command ID. Start with selected
-central-sampler validation failures; decide separately which native Runtime refusals have equivalent
-journal authority. Keep transient errors, ambiguous commits and bare RPC failures unknown.
+Adopt durable receiver decisions with typed non-OK details, or another
+mechanism that also excludes late admission? Start with selected sampler
+validation errors. Review native Runtime authority separately.
 
-The decision must fence delayed and mixed-version writers: a refusal is not proof if an earlier
-request can later admit the ID. Review storage enforcement and rollback, decision retention, and how
-Dispatcher establishes continuity of the original admission ledger across placement changes or
-restores. Preserve an existing admission and distinguish journal acceptance from completed effects.
-For historical `UNKNOWN` receipts, review reconciliation using exact positive evidence and, if
-appropriate, an atomic no-delivery closure against late arrivals; a missing record or error string
-alone is not proof. Preserve the original reason and condition any receipt update on its revision.
-
-**Question for review:** adopt durable per-command refusals and the proposed typed error contract,
-or choose another receiver-owned mechanism that provides the same late-arrival and rollback proof?
-**Exit:** a reviewed contract and implementation/rollout boundaries; cover the race where a refusal
-wins before a delayed earlier attempt, the reverse admission-wins case, lost replies, conflicting
-payloads, ambiguous commits, mixed writers and changed admission authority.
+- Under the admission lock, return the recorded decision for the same
+  Session, ID and payload before reevaluating policy. Reject conflicting
+  reuse. Commit refusal before replying. Retry after repair with a new ID.
+- Test both race winners, lost replies, ambiguous commits, mixed writers,
+  rollback, decision expiry and ledger continuity after restore or handoff.
+  Preserve existing admissions separately from effects.
+- For historical `UNKNOWN`, require positive evidence or reviewed atomic
+  closure against late arrivals. Missing records and bare errors cannot
+  prove refusal. Preserve reasons, condition changes on receipt revision
+  and keep old clients conservative. Review rollout before implementation.
 
 ### `SAMPLER_BLOCK_CAUSE_DESIGN` — represent blocked Session causes
 
-**Decision, unscheduled.** HarnessHost already [derives a typed cause](../sampler/SPEC.md#harnesshost)
-from current state. Decide how to identify the original failure for blocks that survive
-automatic recovery. A staging sampler shutdown left a Session blocked with no unresolved
-work; its `blocked_reason` described the shutdown but is human-facing text, not a safe SQL recovery
-selector. The operator deferred this design and will request manual recovery after the shutdown
-mechanism is fixed. See the [sampler TODO](../sampler/TODO.md#decide-how-to-represent-blocked-session-causes).
-
-**Recommendation for review:** evaluate a durable typed cause and evidence alongside the display
-text, reusing the HarnessHost typed `Blocked` vocabulary where its semantics fit. Compare that with
-deriving the current blocker from the journal. Distinguish the original failure from current
-unsettled effects; identify unknown legacy state and prove owner/host fencing before extending automatic
-recovery. A different replica's host ID alone does not prove the old host has stopped.
-
-**Question for review:** which causes and evidence must be persisted versus derived, who owns them,
-and which, if any, authorize automatic recovery? **Exit:** a reviewed contract covering API and
-storage representation, legacy records, mixed writers, and recovery tests. No implementation is
-authorized by this node.
+**Unscheduled decision.** Which [block causes](../sampler/TODO.md#decide-how-to-represent-blocked-session-causes)
+should the sampler persist versus derive from journal evidence? Compare
+[HarnessHost status](../sampler/SPEC.md#harnesshost) with the original failure.
+Never select recovery by `blocked_reason` text. Decide authority, API,
+storage, legacy/mixed writers and automatic recovery tests. A different
+replica ID cannot prove host termination. Hold manual staging recovery
+until the shutdown fault is fixed and the operator requests it.
 
 ### `SAMPLER_ADMIN_API_DESIGN` — decide sampler administration and recovery authority
 
-**Decision, unscheduled.** [Automatic recovery](../sampler/SPEC.md#automatic-recovery-after-execution-failure-or-incomplete-interrupt-cleanup)
-already settles uncertain native effects without replay. Operators inspect HarnessHost status
-and exported History. The [admin API](../sampler/api/sampler_admin.proto) has two mutations
-left. Assess `RecoverSession` against retained blocks and explicit executor rebinding before
-deciding whether to keep it. Decide separately who needs manual `Compact`.
+**Unscheduled decision.** After [automatic recovery](../sampler/SPEC.md#automatic-recovery-after-execution-failure-or-incomplete-interrupt-cleanup),
+keep [`RecoverSession`](../sampler/api/sampler_admin.proto) for residual
+blocks or executor rebinding? Decide manual `Compact` separately. Retain
+caller and Session-owner checks. App allowlisting alone cannot confer
+cross-owner authority.
 
-**Recommendation for review.** Keep the existing caller and Session owner checks while
-inventorying those cases. If a cross-owner operation remains necessary, compare app delegation,
-a Sessions-owned proxy and a narrow operator service. Adding the app to the allowlist alone
-cannot authorize it to mutate a Sessions-owned Session. Require an authenticated operator,
-provenance and an audit trail for each permitted operation.
-
-**Question for review:** which service owns cross-owner administration, and what authority and
-delegation contract permits the app to use it? **Exit:** a reviewed API, authorization and rollout
-contract covering allowed and denied callers, ownership isolation, revocation, concurrent recovery,
-stale cursor and lease fencing, retained audit evidence and failure behavior. This decision does
-not itself grant access or authorize implementation.
+If needed, compare app delegation, a Sessions proxy and a narrow operator
+service. Review authenticated operator attribution, audit retention, denial,
+revocation, isolation, concurrent recovery, cursor and lease fences,
+failure and rollout. No grant or implementation authorized.
 
 ### `SESSION_AND_INBOX_LIFETIME` — decide Session and inbox lifetimes
 
-**Decision before implementation.** Refresh the
-[original contract](https://github.com/agentydragon/ducktape/blob/448cd6eafce4427af1eb3baa801bc318578d4daa/agentplane/plans/central_session_contract.md#3-session_and_inbox_lifetime-what-outlives-an-environment-and-explicit-deletion)
-and [explicit deletion draft](https://github.com/agentydragon/ducktape/pull/15436)
-against [Dispatcher states](../controlplane/session_dispatcher/dispatcher/SPEC.md#reachable-states).
-Review [Stop, Restart and reconciliation](session_lifecycle.md) for native and
-central Sessions, including [managed agents](persistent_agents.md#authority-wake-and-lifetime).
+**Decision before implementation.** Refresh the [original contract](https://github.com/agentydragon/ducktape/blob/448cd6eafce4427af1eb3baa801bc318578d4daa/agentplane/plans/central_session_contract.md#3-session_and_inbox_lifetime-what-outlives-an-environment-and-explicit-deletion)
+and [#15436](https://github.com/agentydragon/ducktape/pull/15436) against
+[Dispatcher states](../controlplane/session_dispatcher/dispatcher/SPEC.md#reachable-states).
+Review native, central and [managed agents](persistent_agents.md#authority-wake-and-lifetime).
 
-- **Environment loss.** Retain the Session, inbox, subscriptions, receipts and
-  History. Continue authorized collection. Reconcile stranded notices and
-  provider subscriptions with no runnable placement or owner (operator, 2026-11-21).
-  Preserve unattended wake and central notifications with zero attachments.
-  Distinguish suspension, temporary unavailability and deletion.
-- **Absent Identity.** Restrict inspection and administration to human operators
-  through an authenticated entry point and explicitly privileged services. Scope
-  reconciliation separately. Keep UID-pinned access until coordinated cutover.
-  Under the selected name-based model, an authorized same-name replacement
-  represents the same principal but inherits neither credentials nor in-flight fences.
-- **Stop and archive.** Preserve web Stop and Restart (operator, 2026-12-05)
-  and cancellation with a summary on reopen (2026-12-12). Decide which retained
-  Sessions still block cleanup or rebinding (see #15444 and #15445). Archive
-  alone cannot prove settlement. Keep History.
-- **Explicit Session deletion.** Specify retention, disposal, retries and failure
-  handling for Dispatcher mailboxes, notices and subscriptions, GitHub source
-  progress, History handoff and bounded watch reconnect if receipts expire.
-  Cover races with reattachment, UID replacement and commands of uncertain
-  outcome. Preserve unread data, exact UID fences and recovery without replay.
-  Coordinate with `SESSION_DATA_OWNERSHIP_DESIGN`.
+- **Environment loss.** Retain Session, inbox, subscriptions, receipts and
+  History. Reconcile stranded notices and provider subscriptions (operator,
+  2026-11-21). Preserve authorized collection, unattended wake and central
+  notifications without attachments.
+- **Missing Identity.** Keep [privileged inspection and administration](session_environment_model.md#decision-session-and-inbox-lifetimes-after-environment-deletion)
+  distinct from reconciliation. Preserve UID pins across name reuse.
+- **[Stop and archive](session_lifecycle.md#what-must-stop-settle).** Preserve
+  web Stop and Restart (operator, 2026-12-05) and cancellation with a summary
+  on reopen (2026-12-12). Decide which retained Sessions block cleanup or
+  rebinding (#15444, #15445). Archive cannot prove settlement.
+- **[Explicit deletion](session_environment_model.md#environment-deletion-and-explicit-session-deletion).**
+  With `SESSION_DATA_OWNERSHIP_DESIGN` assign retention, failure and retry
+  responsibilities for mailboxes, notices, subscriptions, GitHub source
+  progress, History handoff and bounded reconnect. Preserve unread data
+  and fence races with reattachment, UID replacement and uncertain commands.
 
-**Exit** — reviewed [lifetime and authority contract](session_environment_model.md#decision-session-and-inbox-lifetimes-after-environment-deletion)
-with owners and cross-service failure behavior for `SESSION_LIFETIME_IMPLEMENTATION`
-and `CENTRAL_SESSION_NOTIFICATIONS`. Independent native addressing cleanup can proceed.
+Agree on owners and failure behavior before `SESSION_LIFETIME_IMPLEMENTATION`
+and `CENTRAL_SESSION_NOTIFICATIONS`. Independent native addressing can proceed.
 
 ### `MAILBOX_NOTICE_DELETED_ENVIRONMENT` — resolve notices without a live placement
 
-**Blocked on `SESSION_AND_INBOX_LIFETIME`.** On 2026-12-05 both staging
-replicas logged `mailbox notices unavailable; retrying` every 5 s. A deleted
-Sandbox's Session still collected mail. Enqueue hit the UID fence on every scan.
-[Skipping deleted placements](../controlplane/session_dispatcher/dispatcher/SPEC.md#reachable-states)
-stopped the loop ([#22195](https://github.com/agentydragon/ducktape/pull/22195)).
-The operator requested a durable fix.
-
-Decide what status and delivery to promise during detachment, after handoff
-and after permanent loss. Preserve authorized collection, readable entries
-and order. Prove no repeated enqueue against a dead UID, including after
-restart. Remove the scan exclusion only when another rule guarantees this.
-An open detached Session may still accept recoverable input.
+**Blocked on `SESSION_AND_INBOX_LIFETIME`.** Decide notice status and delivery
+while detached, after handoff or after permanent loss. Preserve authorized
+collection, ordered reads and recoverable input. Keep the [scan exclusion](../controlplane/session_dispatcher/internal/sqlcdb/mailbox_notice.sql)
+from [#22195](https://github.com/agentydragon/ducktape/pull/22195) until another
+rule prevents repeated enqueue against a dead UID across restart. Regression
+case from staging, 2026-12-05 — both replicas retried every five seconds.
 
 ### `SANDBOX_DELETE_OPEN_SESSIONS` — what deleting a Sandbox does to its open Sessions
 
@@ -3685,24 +3370,17 @@ the live-use rule in `LINKED_DELETE_RULES`.
 
 ### `SESSION_HISTORY_PRESENTATION` — represent Sessions without a required Sandbox
 
-**Zero-Environment presentation follows `CENTRAL_SESSION_WITHOUT_ENVIRONMENT`; multiple-attachment
-presentation also needs `SESSION_ENV_ATTACHMENTS`.** History's direct Session reads already use
-Session ID. Retain exact Environment references as provenance, filters and access-control evidence.
-Adapt summary/projection, app Thread views, grouping, readiness controls and Environment-filtered
-lists for central Sessions without an Environment, then for multiple attachments. Historical reads
-must not depend on a live directory. `SESSION_ATTACHMENT_HISTORY` separately tracks time-qualified
-attachment transitions and their recoverable handoff; its completion does not gate the first UI.
-Preserve retained history, UX visibility and exact UID attribution. The
-[app's listing follow-up](../app/TODO.md#session-and-environment-listings) covers bounded pagination
-and archived counts under that model. [Address inventory](session_environment_model.md#session-address-inventory-and-follow-up-work).
+**After `CENTRAL_SESSION_WITHOUT_ENVIRONMENT`, then `SESSION_ENV_ATTACHMENTS`
+for multiple targets.** Adapt History summaries, Thread views, grouping,
+readiness and [filtered listings](../app/TODO.md#session-and-environment-listings).
+Test visibility and historical reads without a live directory. Retain exact UID
+provenance and access evidence. `SESSION_ATTACHMENT_HISTORY` can follow the UI.
 
 ### Service API transport tracks
 
-One track per service. Tracks are independent except where an edge is drawn, and graph position
-claims no priority. Each migration keeps its own caller inventory, authorization and
-behavior-preservation review, tests, rollout and rollback plan; none is a repo-wide migration. The
-contract is [browser facades](../docs/grpc_services.md#browser-facades); what is still open is in
-[Connect facades](grpc_http_facade.md). The order of the ports belongs to the Go rewrite.
+Use [browser facades](../docs/grpc_services.md#browser-facades).
+Review callers, authorization, behavior, tests, rollout and rollback
+per service. [Open migrations](grpc_http_facade.md) follow their Go ports.
 
 ```mermaid
 flowchart LR
@@ -3712,107 +3390,48 @@ flowchart LR
 
 ### `APP_API_GRPC_FACADE` — uniform app gRPC APIs with Connect facades
 
-**Selected by the operator, 2026-10-31; unscheduled.** Migrate the app-owned browser APIs from
-handwritten HTTP contracts to protobuf-defined gRPC services with Connect facades.
-Generate TypeScript request/response messages and codecs from the same protos; remove the replaced
-OpenAPI-derived contracts, mirrored wire types and handwritten route implementations as callers move.
-UI-specific view models and adapters may remain.
+**Selected, unscheduled (operator, 2026-10-31).** Inventory remaining app
+routes and review each wrapper. Keep the [Sandbox console WebSocket](../docs/grpc_services.md#browser-facades)
+as a protocol exception. Preserve the same-origin proxy and keep backend
+checks at their owners. Direct access and operator attribution are separate
+decisions. No service rename or History submission preflight required.
 
-[AppService](../app/app_service.proto) owns the typed contracts for frontend configuration, System
-status, Sandbox form reads, Thread metadata, command-notice acknowledgements and Session creation.
-Sandbox policy grant/revoke uses the Policy facade, and runner diagnostics use the Environment facade.
-Inventory the remaining app routes, including the Sandbox console stream. Login/OAuth redirects, static assets, health
-probes and OTLP telemetry use protocol-specific routes.
-
-Session-create follow-up: type the override map while preserving omitted, null and empty semantics.
-See [Connect facades](grpc_http_facade.md#open).
-
-**Prerequisites:** no dependency on a service rename.
-Before each independently reviewable migration, identify the owning service and preserve the app's
-client-only boundary; backend responsibilities still in the app belong with their backend authority.
-The app serves the human frontend; agents and services call owning backends through native gRPC.
-For each remaining wrapper, explicitly retain, move or remove its checks according to ownership.
-Historical outcome reconciliation does not require a History preflight on command submission.
-Preserve authorization, CSRF at the browser proxy,
-error semantics, client-chosen Session identity and unknown-outcome recovery, and stream
-retry/reconnect behavior. Keep the current same-origin app proxy; direct browser access and
-per-operator delegated attribution remain separate decisions.
-
-**Exit:** scoped application RPCs use generated gRPC/HTTP contracts and generated TypeScript codecs;
-replaced route/type-generation paths are removed, and remaining protocol-specific HTTP surfaces are
-listed with reasons. Focused API/browser tests cover ordinary calls, authorization denials,
-idempotency and ambiguous outcomes, and stream reconnects. Each migration records its rollout and
-rollback; update the app's contract documentation as behavior changes.
+Migrate browser contracts to protobuf, Connect and generated TypeScript
+codecs. [Type Session overrides](grpc_http_facade.md#open) without losing
+omitted, null or empty semantics. Remove replaced handwritten and OpenAPI
+paths. Document protocol exceptions for login, assets, probes and telemetry.
+Test ordinary calls, denials, CSRF, errors, client-chosen IDs, idempotency,
+ambiguous outcomes and stream reconnects.
 
 ### `WEB_PUSH_SERVICE` — Web Push as its own sender
 
-**Decision, unscheduled (operator, 2026-10-20 07:41 UTC: "eventually we might want to think about moving it out. It
-just so happens that right now agentplane only sends web push notifications about actions that need approval. But I
-can foresee wanting to send other web pushes").** Web Push delivery (operator subscriptions, VAPID settings, the sender)
-lives in the Action Service because an Action awaiting approval is the only message today. It does not belong to the
-Notification Service, which serves agent Session inboxes, a different system. If other messages come, a Web Push
-sender of its own would own the subscriptions and take messages from their producers. The sender touches only its
-own tables and the request event stream, so the move is clean. This remains a separate decision;
-the MCP edge extraction leaves Web Push in Actions.
+**Unscheduled decision (operator, 2026-10-20 07:41 UTC).** Keep [Web Push](../action_service/README.md#action-live-updates-and-approval-web-push)
+in Actions through MCP extraction. When another producer needs browser
+notifications, consider a separate sender owning subscriptions and VAPID
+settings. Keep agent Session inbox delivery independent.
 
 ### `HARNESS_IDENTITY_DESIGN` — decide private Session-to-store and native mapping
 
-**Current destination and process boundary (operator direction updated 2026-11-02).** Dispatcher
-command requests address a globally unique Session UUID and resolve placement; broker APIs may
-still carry an exact Sandbox target as an authorization precondition. Opening still names an exact
-Sandbox. See the [Session/environment model](session_environment_model.md). Runtime retains Session
-and native identity without exposing a store field; selecting a default store by requested harness
-kind remains a candidate policy.
-Process allocation/routing stays internal; there is no create-Session-on-process API or refusal.
-Process incarnations may be diagnostic objects, never durable addresses. Neither the number of
-stores/processes per Runner, at-most-one process per store nor shared-store concurrent safety is
-selected.
-
-**Remaining native mapping decision:** use the globally unique public Session UUID with an immutable
-required Sandbox placement for a native Session and a private selected harness store. Reserve the public ID durably before native creation. When native creation occurs, record the
-harness-chosen native ID before reporting native creation as complete; the earlier logical opening
-does not require native creation. An identical retry resolves by public ID, while reuse against a
-different destination/spec conflicts. A queued opening is not proof of native creation. If native
-creation succeeds but its ID is lost before mapping commits, inspect native store evidence or a
-proven harness idempotency mechanism; if identity cannot be proved, report unresolved creation and
-do not blindly create again. Specify how the reservation, mapping and native evidence survive
-Runner/process crashes. Native ID is scoped to the store and never substitutes for the public ID.
-
-Define runner-owned store create/reuse without ID recycling, Session reservation and internal
-resume, per-store versus per-Session options, store retirement and explicitly authorized data deletion.
-Persist store harness type and exact Sandbox UID
-binding; process death and Sandbox suspension do not delete data. Moving a store to another Sandbox
-requires a new binding and authorization. Until proven safe, prevent concurrent writes to one store.
-A reachable runner returns a terminal missing-target outcome for the public Session; offline
-queued acceptance cannot prove membership. Native child IDs are harness-chosen: if exposed, register
-stable runner-chosen public mappings with store and parent identity before publication, and separate visibility
-from independent control. Child projection remains [deferred](task_freezer.md#native_subagent_threads--as-linked-agentplane-threads); use the
-[merged child characterization](../native/docs/child_sessions.md) for process capability. The operator's private remote-control RE finding
-reports outbound HTTP session-start polling with one Claude process launched per Session speaking
-RemoteIO, characterized as essentially the existing stream-json stdio protocol. This is an
-attributed finding, not a runtime process-count test or proof that Claude can never multiplex by another
-route. Use one Claude process per root Session and Codex's demonstrated shared app-server as current
-adapter baselines, without exposing process routing or imposing one process per store. No
-one-versus-many store or shared-store safety decision is made here.
-
-Feed the reviewed process-diagnostic shape into
-[`RUNNER_HARNESS_OBJECTS_DESIGN`](#runner_harness_objects_design--decide-process-diagnostics-and-placement-policy).
-The current destination and authority contracts remain in force while their remaining questions are
-reviewed; private runner mapping can be implemented independently. Neither design node authorizes runtime changes.
+**Decision.** Keep public Session UUIDs and private process routing
+(operator, 2026-11-02 and 2026-11-03). Preserve [authorized native handoff](../controlplane/session_dispatcher/README.md#reattaching-a-native-session).
+Does the HarnessStore UID suffice for [private mapping](../docs/runner_delivery_and_harness_design.md#coherent-harness-ownership-alternatives)?
+Review allocation, settings scope, durable reservation, native creation
+proof, lost IDs, write fencing, retirement and authorized deletion.
+Keep [child projection](task_freezer.md#native_subagent_threads--as-linked-agentplane-threads)
+deferred. Feed diagnostics into [`RUNNER_HARNESS_OBJECTS_DESIGN`](#runner_harness_objects_design--decide-process-diagnostics-and-placement-policy).
 
 ### `RUNNER_STORE_SESSION_IDENTITY` — implement durable store and public Session mapping
 
-**Blocked on review of the private mapping contract (`HARNESS_IDENTITY_DESIGN`).** Extend the
-existing durable public Session reservations and persisted native IDs with runner-owned durable
-store IDs and exact Sandbox UID binding. Use a new migration rather than editing landed state formats.
-Implement adapter-internal process selection, restart/resume and store write fencing; a process
-incarnation must not enter a durable destination. Preserve the current per-Session state and authored
-native data through migration. Cover same-ID/same-spec retries, conflicting reuse, crashes before
-native creation, after native creation but before mapping, and after mapping but before response.
-Where the native create result cannot be reconstructed, expose unresolved creation and preserve
-orphaned native data for reconciliation instead of duplicating it. Exercise Codex and Claude adapter
-paths without assuming Claude multiplexing. Specify atomic caller/proto and pinned runner/VM image
-rollout before changing live addresses.
+**Blocked on `HARNESS_IDENTITY_DESIGN`.** Implement the reviewed private
+binding, process selection, resume and store write fences. Migrate retained
+state additively. Keep process incarnations out of durable addresses.
+Coordinate callers, protobufs and pinned Runner and VM images before
+changing live addresses.
+
+Test [both adapters](../docs/runner_delivery_and_harness_design.md#harness-capability-boundary)
+for exact and conflicting retries and crashes before native creation,
+before mapping commit and before reply. Preserve orphaned data and expose
+unresolved creation without duplicating conversations.
 
 ### `RUNNER_IDENTITY_LEGACY_CLEANUP` — retire only obsolete identity assumptions
 
