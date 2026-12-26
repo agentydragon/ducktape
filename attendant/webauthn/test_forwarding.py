@@ -203,7 +203,11 @@ def _exercise(local: BrowserContext, origin: str) -> None:
     viewer.get_by_role("button", name="Disable local key").click()
     # Opting out lasts for this desktop only. A new viewer attaches automatically.
     viewer.get_by_role("button", name="Enable local key").wait_for()
-    viewer.get_by_role("button", name="Exit desktop").click()
+    # Reload drops the transport. Reconnect during the grace period and
+    # complete another challenge in the same (unmanaged) sign-in tab.
+    viewer.reload()
+    viewer.locator('input[name="token"]').fill(_TOKEN)
+    viewer.get_by_role("button", name="Connect", exact=True).click()
     viewer.get_by_role("button", name="Open desktop").click()
     viewer.get_by_role("button", name="Disable local key").wait_for(timeout=10000)
     start()

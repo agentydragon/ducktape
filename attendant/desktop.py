@@ -10,7 +10,9 @@ from attendant.config import DesktopTimeout
 from attendant.webauthn.relay import KeyRelay
 
 
-async def serve_desktop(client: WebSocket, display: str, keys: KeyRelay, limits: DesktopTimeout) -> None:
+async def serve_desktop(client: WebSocket, display: str, keys: KeyRelay, limits: DesktopTimeout) -> bool:
+    """Return True on explicit exit or idle expiry. Allow reconnection on transport loss."""
+    finished = False
     parent, child = socket.socketpair()
     with parent, child:
         process = await asyncio.create_subprocess_exec(
@@ -36,6 +38,7 @@ async def serve_desktop(client: WebSocket, display: str, keys: KeyRelay, limits:
         confirmed = asyncio.Event()
 
         async def idle() -> None:
+            nonlocal finished
             while True:
                 activity.clear()
                 with suppress(TimeoutError):
@@ -48,9 +51,11 @@ async def serve_desktop(client: WebSocket, display: str, keys: KeyRelay, limits:
                         await client.send_json({"type": "idle", "seconds": limits.confirmation_seconds})
                         await confirmed.wait()
                 except TimeoutError:
+                    finished = True
                     return
 
         async def inbound() -> None:
+            nonlocal finished
             while True:
                 frame = await client.receive()
                 if frame["type"] == "websocket.disconnect":
@@ -58,6 +63,9 @@ async def serve_desktop(client: WebSocket, display: str, keys: KeyRelay, limits:
                 match frame.get("text"):
                     case None:
                         await loop.sock_sendall(parent, frame["bytes"])
+                    case "exit":
+                        finished = True
+                        return
                     case "activity":
                         activity.set()
                     case "stay":
@@ -81,3 +89,4 @@ async def serve_desktop(client: WebSocket, display: str, keys: KeyRelay, limits:
             with suppress(ProcessLookupError):
                 process.kill()
             await process.wait()
+    return finished

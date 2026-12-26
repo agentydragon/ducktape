@@ -82,7 +82,7 @@ chrome.tabs.onRemoved.addListener((id) => {
       report(entry, { state: "starting" });
       controls = controls
         .then(async () => {
-          if (managed.get(entry.name) === entry) await openTab(entry);
+          if (managed.get(entry.name) === entry && entry.id === id) await openTab(entry);
         })
         .catch(() => report(entry, { state: "integration_error" }));
     }
@@ -99,14 +99,34 @@ async function configure(entry) {
   const previous = managed.get(entry.name);
   managed.delete(entry.name);
   const id = previous?.id ?? (await chrome.storage.session.get(entry.name))[entry.name];
-  if (id !== undefined) {
-    // Only retire our own tab. Leave a redirected SSO window to the owner.
-    const tab = await chrome.tabs.get(id).catch(() => null);
-    if (tab && (tab.url === "about:blank" || (tab.url && new URL(tab.url).origin === new URL(entry.url).origin)))
-      await chrome.tabs.remove(id).catch(() => {});
-    await chrome.storage.session.remove(entry.name);
-  }
+  if (id !== undefined) await chrome.storage.session.remove(entry.name);
+  // Open the replacement first. Closing the last tab would quit Chrome.
   if (entry.enabled && allowed) await openTab(entry);
+  if (id === undefined) return;
+  const tabs = await chrome.tabs.query({});
+  const tab = tabs.find((tab) => tab.id === id);
+  // During desktop use leave redirected sign-in pages alone until handback.
+  if (!tab?.url || (tab.url !== "about:blank" && new URL(tab.url).origin !== new URL(entry.url).origin)) return;
+  if (tabs.length === 1) await chrome.tabs.update(id, { url: "about:blank" });
+  else await chrome.tabs.remove(id);
+}
+
+async function reconcile() {
+  // Ownership follows tab IDs, even when an owner and a provider visit the same site.
+  const tabs = await chrome.tabs.query({});
+  const keep = new Set();
+  for (const entry of managed.values()) {
+    // onRemoved can be queued behind this command.
+    if (!tabs.some((tab) => tab.id === entry.id)) await openTab(entry);
+    keep.add(entry.id);
+  }
+  // Without the tabs permission we cannot identify arbitrary blank tabs by URL.
+  // Make a known blank before closing the snapshot if no provider is running.
+  if (!keep.size) await chrome.tabs.create({ url: "about:blank" });
+  for (const tab of tabs) {
+    if (!keep.has(tab.id)) await chrome.tabs.remove(tab.id).catch(() => {});
+  }
+  await countTabs();
 }
 
 async function command(message) {
@@ -114,6 +134,9 @@ async function command(message) {
     case "configure":
       await configure(message);
       await countTabs();
+      break;
+    case "reconcile":
+      await reconcile();
       break;
     case "settings":
       await chrome.windows.create({ url: "chrome://extensions/?id=" + chrome.runtime.id, focused: true });
@@ -151,6 +174,10 @@ function dispatch(port, message) {
   const reply = (result) => {
     if (host === port) port.postMessage({ type: "result", id: message.id, result });
   };
+  if (message.action === "reconcile") {
+    task.catch((error) => console.error("Tab cleanup failed", error));
+    return;
+  }
   if (message.action === "configure") {
     // Configuration is a notification. Surface failures even before there is a tab.
     task.catch(() => {

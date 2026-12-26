@@ -28,8 +28,13 @@ See [rollout checks and open work](PLAN.md) and [provider boundaries](AGENTS.md)
 3. Choose **Enable** if the provider is disabled. If its tab still shows the
    previous session, choose **Retry**. Look for **ready** and check the identity
    in the **Details** column if the provider reports one.
-4. Choose **Exit desktop** or close the viewer tab. Only the [x11vnc bridge](desktop.py)
-   and any security key forwarding stop. Chrome and enabled providers keep running.
+4. Save any unfinished work before choosing **Exit desktop**. Attendant closes
+   all tabs except managed provider tabs, including login windows, popups and
+   extension settings. Chrome keeps running with your saved sign-ins.
+
+Closing the viewer tab or losing the connection stops [desktop access](desktop.py)
+and security key forwarding immediately. Choose **Open desktop** within 30 seconds
+to resume with the same tabs. After that, Attendant closes the extra tabs.
 
 While connected, select a provider above the desktop and choose **Open login
 page** to open its local link. **Focus tab** brings its managed tab forward.
@@ -40,7 +45,8 @@ After 10 minutes without input in the desktop or its controls, Attendant
 asks **Are you still there?** Choose **Stay connected** within one minute
 to keep the desktop open. Otherwise the server disconnects that viewer
 and stops forwarding security key requests, even if its tab is suspended.
-Chrome keeps running and dashboard and provider sessions stay signed in.
+The same tab cleanup as **Exit desktop** runs immediately. Dashboard and
+provider sessions stay signed in.
 
 ## Control a profile
 
@@ -162,6 +168,7 @@ full access to every profile, including deletion.
   second confirmation.** The desktop action returns a single-use ticket valid
   for 20 seconds. Present it as the WebSocket subprotocol on
   `/profiles/{profile}/desktop`. Only one viewer can connect per profile.
+  Send the text frame `exit` to release the desktop immediately.
 - `POST /connections/{name}/{enable,disable,retry,login,focus}` takes no body.
   The login action opens the local link in Chrome. The dashboard separately
   requests a desktop ticket when needed.
@@ -249,8 +256,12 @@ world so a provider can use the site's client. Treat page results as untrusted d
   prior observations. Owner windows and subframes receive no provider code.
   A different origin reports `sign_in_needed`.
 - Closing an enabled tab recreates it. Retry rebuilds that connection's tab.
-  A controller reconnect rebuilds enabled tabs. Owner windows and tabs
-  redirected to other origins survive.
+  A controller reconnect rebuilds enabled tabs.
+- At startup, after provider changes outside desktop use and when the desktop
+  returns to Attendant, the extension keeps one tab per enabled connection
+  with script permission. It tracks tab IDs so a login window on the same site
+  can close without reloading a managed document. With no managed tabs it
+  leaves one blank tab to keep Chrome running.
 
 ### Session observations
 

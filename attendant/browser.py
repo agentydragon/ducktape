@@ -20,6 +20,9 @@ from attendant.webauthn.relay import KeyRelay
 
 logger = logging.getLogger(__name__)
 
+_TICKET_SECONDS = 20
+_RECONNECT_SECONDS = 30
+
 
 @asynccontextmanager
 async def _process(
@@ -57,6 +60,7 @@ class Profile:
         self.directory = directory
         self.metrics = metrics
         self.viewing = False
+        self._handback: asyncio.TimerHandle | None = None
         self.keys = KeyRelay(self._event)
         self.ticket: tuple[str, float] | None = None
         self.busy = False
@@ -85,10 +89,48 @@ class Profile:
             case {"type": "permission" | "disconnected"}:
                 for connection in self.connections.values():
                     connection.configure()
+                self.reconcile_tabs()
             case {"type": "state", "name": str(name)} if name in self.connections and self.ready:
                 self.connections[name].observe(event)
             case {"type": "tabs", "count": int(count)}:
                 self.metrics.tabs.labels(self.name).set(count)
+
+    def reconcile_tabs(self) -> None:
+        # Queue this after all configure commands, including on extension reconnect.
+        if not self.viewing and self._handback is None and self.keys.scripts_allowed is not None:
+            self.keys.notify("reconcile")
+
+    def _cancel_handback(self) -> None:
+        if self._handback is not None:
+            self._handback.cancel()
+            self._handback = None
+        self.ticket = None
+
+    def reserve_desktop(self, ticket: str) -> None:
+        # Sign in can open a window before the WebSocket connects.
+        self._defer_handback(_TICKET_SECONDS)
+        self.ticket = ticket, time.monotonic() + _TICKET_SECONDS
+
+    def _defer_handback(self, seconds: int) -> None:
+        self._cancel_handback()
+        self._handback = asyncio.get_running_loop().call_later(seconds, self._hand_back)
+
+    def _hand_back(self) -> None:
+        self._handback = None
+        self.ticket = None
+        self.reconcile_tabs()
+
+    def attach_desktop(self) -> None:
+        self._cancel_handback()
+        self.viewing = True
+
+    def detach_desktop(self, *, finished: bool) -> None:
+        self.keys.disconnect()
+        self.viewing = False
+        if finished:
+            self._hand_back()
+        else:
+            self._defer_handback(_RECONNECT_SECONDS)
 
     def change(self, action: str) -> bool:
         if (
@@ -108,7 +150,7 @@ class Profile:
                 return True
             self.preferences.running = running
         self.preferences.save(self.preference_path)
-        self.ticket = None
+        self._cancel_handback()
         self.changed.set()
         return True
 
@@ -205,6 +247,6 @@ class Profile:
                             await asyncio.wait_for(self.changed.wait(), 1)
                 finally:
                     self.display = None
-                    self.ticket = None
+                    self._cancel_handback()
                     for gauge in (self.metrics.up, self.metrics.uptime, self.metrics.memory, self.metrics.tabs):
                         gauge.labels(self.name).set(0)

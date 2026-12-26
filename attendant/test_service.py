@@ -299,6 +299,43 @@ async def test_session_changes(tmp_path: Path, config: Config, expected: str | N
     assert not profile.preference_path.exists()
 
 
+async def test_desktop_handback(tmp_path: Path) -> None:
+    profile = Profile("main", tmp_path, Metrics())
+    profile.keys.scripts_allowed = True
+    loop = asyncio.get_running_loop()
+    with patch.object(profile.keys, "notify") as notify, patch.object(loop, "call_later") as schedule:
+        profile.reserve_desktop("first")
+        profile.reconcile_tabs()
+        notify.assert_not_called()
+        assert schedule.call_args.args[0] == 20
+        schedule.call_args.args[1]()  # Ticket expires without a viewer.
+        assert profile.ticket is None
+        notify.assert_called_once_with("reconcile")
+
+        notify.reset_mock()
+        profile.reserve_desktop("second")
+        profile.attach_desktop()
+        profile.reconcile_tabs()
+        profile.detach_desktop(finished=False)
+        profile.reconcile_tabs()
+        notify.assert_not_called()
+        assert schedule.call_args.args[0] == 30
+        schedule.call_args.args[1]()  # Transport lost, nobody returned.
+        notify.assert_called_once_with("reconcile")
+
+        notify.reset_mock()
+        profile.reserve_desktop("third")
+        profile.attach_desktop()
+        profile.detach_desktop(finished=False)
+        schedule.return_value.cancel.reset_mock()
+        profile.reserve_desktop("fourth")
+        schedule.return_value.cancel.assert_called_once()
+        profile.attach_desktop()
+        notify.assert_not_called()
+        profile.detach_desktop(finished=True)
+        notify.assert_called_once_with("reconcile")
+
+
 def test_profile_lock_recovery(tmp_path: Path) -> None:
     profile = Profile("main", tmp_path, Metrics())
     lock = tmp_path / "SingletonLock"
