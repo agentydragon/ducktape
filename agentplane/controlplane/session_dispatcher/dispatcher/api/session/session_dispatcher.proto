@@ -78,12 +78,11 @@ service SessionDispatcher {
   rpc UnarchiveSession(UnarchiveSessionRequest) returns (UnarchiveSessionResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // Stores the request and answers with the Session in waiting materialization; creation is delivered once the Sandbox is `Ready`, before any
-  // command for the Session. The selected placement must include its exact Sandbox UID; a missing Sandbox fails
-  // `NOT_FOUND`, and a different current UID fails `FAILED_PRECONDITION` before recording. `session_id` must be a
-  // canonical lowercase nonzero UUID and is the idempotency key: a retry with the same placement, exact execution target, named
-  // Identity and request answers with the same Session;
-  // conflicting requests under that ID fail `ALREADY_EXISTS`.
+  // Reserve the Session before owner admission. Native delivery waits for the Sandbox
+  // to be Ready. Central V1 still requires an exact executor but can open while suspended.
+  // A missing target fails NOT_FOUND and a different current UID fails FAILED_PRECONDITION
+  // before recording. An authorized retry with the same session_id and immutable request
+  // reads the receipt. Conflicting reuse fails ALREADY_EXISTS.
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
@@ -457,10 +456,10 @@ message CreateSessionRequest {
   optional string setup_script = 4;  // selected only at creation
   reserved 6, 7, 8;
   reserved "environment_hosted", "central_sampler", "initial_executor";
-  // The exact Identity incarnation (name and UID, both required) the Session is created with. Dispatcher checks it
-  // equals the Identity the Session will run as: the Identity the placement's Sandbox names now. A different
-  // Identity fails `FAILED_PRECONDITION`; a retry under the same `session_id` naming another Identity fails
-  // `ALREADY_EXISTS`. The caller still needs authority to create a Session as that Identity.
+  // Required Identity UID, optional name. Dispatcher fills the name from the target's live
+  // Identity on creation and the retained Identity on retry. A mismatch fails creation
+  // (FAILED_PRECONDITION) or conflicts with an authorized retry (ALREADY_EXISTS).
+  // Naming the Identity does not authorize creation.
   agentplane.proto.Identity identity = 9;
 }
 

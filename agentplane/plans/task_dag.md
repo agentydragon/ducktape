@@ -1383,28 +1383,19 @@ can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
   turn navigation on a long synthetic Session with tool output, removed ranges and
   settlements. Find operator requests and replies without scanning every delta or
   confusing automated inbox notices with user instructions. Preserve read authority.
-- **`SESSION_ATTACH_GUIDANCE` — find the right retained store.** The
-  [Thread picker](../app/frontend/sessions/page.tsx) offers ready same-Identity hosts;
-  the [Dispatcher](../controlplane/session_dispatcher/dispatcher/attach.go) still needs the original
-  HarnessStore and sealed continuation. Show authorized operators why no host qualifies,
-  how to mount the right store and which destinations are compatible. Cover two ready
-  hosts with different stores and no matching host. Keep native conversation IDs private.
-- **`SESSION_HANDOFF_RECOVERY` — recover an interrupted attach.** Reproduce losing
-  destination B after BeginHandoff, both before and after sealed History transfer.
-  [The handoff](../controlplane/session_dispatcher/internal/store/terminal.go) pins B for this generation;
-  [close and archive](../controlplane/session_dispatcher/internal/store/admission.go) reject unfinished
-  transfers. Surface the pinned destination and phase after reload, allow safe same-target
-  retry, and define recovery for permanently deleted B before permitting any retarget.
-  Verify one History writer, unchanged retained events and no duplicate queued delivery.
-- **`RETAINED_VOLUME_UI` — inspect and release retained storage.** Extend the
-  [creation form's inventory](../app/frontend/sandboxes/list.tsx) with a discoverable
-  operator view of Workspace and HarnessStore UIDs, purpose, size, attachment, backing
-  and deletion state. Link dependent Sessions. An unattached volume can still be the
-  only copy of a detached Session's continuation. Resolve those references authoritatively
-  before exposing [DeleteVolume](../controlplane/environments/internal/service/volumes.go), which
-  deletes the PVC. Require explicit confirmation and server-side protection against
-  attachment races, unresolved dependencies and replaced claims. Show pending deletion,
-  refresh and safe retry; verify denied access and preservation of unrelated volumes.
+- **`SESSION_ATTACH_GUIDANCE` — verify destination selection.** Exercise the
+  [Thread picker](../app/frontend/sessions/page.tsx) with two ready hosts of
+  the same Identity and different stores. Check that only the matching
+  HarnessStore is offered. With no match, check the mount guidance and absence
+  of native conversation IDs. Keep [restore checks](../controlplane/session_dispatcher/dispatcher/attach.go)
+  authoritative if the destination changes after selection.
+- **`SESSION_HANDOFF_RECOVERY` — recover an interrupted attach.** Test losing
+  destination B after [BeginHandoff](../controlplane/session_dispatcher/internal/store/terminal.go)
+  for a scoped store and before or after a legacy History transfer.
+  Show the pinned destination and phase after reload. Support safe same-target
+  retry. Define recovery for a permanently lost B before permitting any retarget.
+  Preserve the [close and archive fence](../controlplane/session_dispatcher/internal/store/admission.go).
+  Verify one History writer, unchanged retained events and no duplicate delivery.
 
 ### `SESSION_LAUNCH_FRICTION` — fewer clicks to start useful work
 
@@ -1443,64 +1434,25 @@ paused and is not a prerequisite; `LOCAL_BAZEL` independently proves the VM-base
 
 ### `SESSION_RUNTIME_MODEL_DESIGN` — Sessions, harness placement and execution attachments
 
-**Decision, unscheduled; operator requested future design work, 2026-10-28 PDT.**
-The [Session/environment model and discussion](session_environment_model.md) records selected
-direction and remaining decisions; current opening and recovery behavior is in the
-[Dispatcher SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md), [Runtime SPEC](../env/runtime/SPEC.md) and
-[central sampler SPEC](../sampler/SPEC.md). The earlier descriptions below are context where superseded by that direction.
-The [current component boundaries](session_environment_model.md#role-boundaries-and-routing) inform this
-broader object/API decision without making it a prerequisite for selected execution or delegation work.
+**Unscheduled decision** (operator, 2026-10-28 PDT). Review the
+[Session model](session_environment_model.md) across colocated native
+harnesses and the central sampler. Preserve [routing responsibilities](session_environment_model.md#role-boundaries-and-routing)
+and public UUIDs. Review independently of execution and delegation work.
 
-Represent Sandbox-local native harnesses/state and central Sessions whose optional Sandboxes supply
-execution in one shared domain vocabulary. A native harness's required local environment is a
-capability constraint of that harness, not a universal Session attachment requirement. Keep
-Session identity, durable harness stores, running hosts, placement and execution attachments distinct.
-The landed [SessionSpec placement contract](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-binding)
-makes the owner variant explicit: `environment_hosted` carries the exact native environment and
-harness, and `central_sampler_v1` carries one exact required executor environment. The Dispatcher
-retains the Session row when that required Environment is deleted, but central V1 still has no
-optional attachments, environment-free admission or alternate executor. The principal and
-harness-store contracts remain unresolved.
-The [Dispatcher outcome contract](../controlplane/session_dispatcher/dispatcher/SPEC.md#opening-outcomes-and-dependent-commands)
-also leaves unconfirmed native owner admission explicit: `UNKNOWN` outcomes hold dependent queued
-commands without forwarding or waking, and those commands remain cancellable. Automatic resolution
-is not provided; decide whether an authorized caller or operator can resolve the hold from durable
-owner evidence, without replaying uncertain native effects or discarding their outcomes.
-Preserve harness-specific constraints: Claude
-Code naturally runs in the environment it acts in; a shared vocabulary must not pretend every
-backend supports independent placement or executor replacement.
+- Decide how callers observe logical reservation, setup, owner admission,
+  harness readiness and uncertain creation. Can an authorized operator
+  resolve [held commands](../controlplane/session_dispatcher/dispatcher/SPEC.md#opening-outcomes-and-dependent-commands)
+  from durable evidence? Preserve cancellation and never replay uncertain effects.
+- Review [shared-store recovery](session_environment_model.md#moving-a-shared-harnessstore)
+  across host loss, partial handoff and concurrent wakes. Separate native
+  continuation from optional central execution targets.
+- Compare [actual backend capabilities](session_environment_model.md#one-model-different-constraints)
+  before preferring external execution. Include context and skill delivery,
+  partial output and recovery after JS host loss.
 
-Use the current environment `CreateSession` as a concrete design case: it reserves a Session, while
-setup and native harness or process startup may happen later, and the relationship between the RPC
-result and observable harness readiness/failure needs a clearer model. Decide how Session identity
-and reservation, harness placement, environment attachment, process start and status reporting fit
-together for both a Session independent of environments and a harness running inside one. Specify
-what each operation acknowledges and how callers observe progress or failure, without assuming every
-harness supports the same placement or creation order.
-
-Selected: distinguish Session identity/continuation authority, harness placement and execution
-attachments; Dispatcher PostgreSQL owns the Session directory, with History stored separately. Prefer
-external placement when capabilities are otherwise equal, for isolation and independent lifetimes.
-Characterize complete per-feature placement; OpenClaw's historical partial remote support is a
-counterexample to equating remote shell forwarding with a fully separated harness.
-Support Sandbox-first native CLI use and Session-first central use with 0..N environments and later
-attachment/detachment. Preserve central Session identity and continuation data after executor
-deletion; retained Dispatcher identity alone does not make V1 environment-independent. The 2026-10-30
-discussion adds durable harness stores versus running hosts, dispatcher/gateway role boundaries,
-caller-SA provisioning, agent-facing environment context and unresolved skills delivery, programmatic
-environment access, partial-output failures and recovery after JS host loss. Resource visibility,
-rightsizing and Claude workload placement are independent follow-ups in the brief. Decide concrete
-capabilities, lifecycle, authority and attribution; reuse the existing versioned Codex environment
-API evidence without claiming unsupported modes work.
-Operations on an existing Session should address the Session, without making callers choose or supply an
-environment just to send, observe or otherwise act on it. Resolve placement at the responsible
-boundary only when an operation actually needs it; environment lifecycle and execution operations
-still address their environment. Preserve backend-specific native placement constraints, explicit
-attachment authority and exact-incarnation fences.
-Exit: reviewed vocabulary and lifecycle/API examples that represent both a CLI inside its required
-environment and a central sampler with zero, one or multiple attached environments, including
-shared-host/multiple-Session operation, environment loss and host restart. Include a data-preserving
-transition proposal. Recording the broader model does not dispatch a worker or authorize a live migration.
+**Exit** — reviewed vocabulary, lifecycle and API examples for native CLI use,
+shared hosts, restarts and zero, one or multiple central targets. Specify a
+data-preserving transition. Implementation and live migration need separate review.
 
 ### `AUTHORED_THREAD_WINDOWED_STREAM` — stream an authored Thread's window like History
 
@@ -3452,9 +3404,9 @@ yet need to exist: `SESSION_ENV_ATTACHMENTS` must integrate and test this gate b
 **Blocked on `SESSION_IDENTITY_CONTRACT`, `CENTRAL_SESSION_CREATION_CONTRACT`,
 `SESSION_ATTACHMENT_CONTRACT`, `SESSION_ENVIRONMENT_SETUP_DESIGN` and
 `SESSION_AND_INBOX_LIFETIME`.** The central principal is the Session's `Identity`, named at
-`CreateSession`; Dispatcher currently derives a central Session's Identity from its executor
-Sandbox, and an environment-free Session needs a different authorized creation path. An SA-keyed
-principal here would undo the completed workload cutover. Whether the named Identity must exist or may be minted for the Session is
+`CreateSession`. [Dispatcher](../controlplane/session_dispatcher/dispatcher/SPEC.md#placement-and-creation)
+checks the requested Identity against the fixed executor’s live binding.
+Define how to authorize creation without that executor. Whether the named Identity must exist or may be minted for the Session is
 `SESSION_IDENTITY_PROVISIONING_DESIGN`. Before implementation, settle who can create,
 read or send to a central Session without an Environment; Dispatcher logical admission and owner materialization when no
 executor exists; whether optional zero-to-many attachments ship in this cutover or later; notification

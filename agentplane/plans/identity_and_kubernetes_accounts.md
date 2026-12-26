@@ -52,10 +52,11 @@ environments, is an operator goal (2026-11-10). The
 [creation review](task_dag.md#central_session_creation_contract--opening-a-central-session-without-an-environment)
 covers how a central Session names an existing Identity independently of placement.
 [Session-managed provisioning](task_dag.md#session_identity_provisioning_design--session-scoped-identities)
-is a separate decision. Today Dispatcher admits an Identity caller at `CreateSession` for
-`environment_hosted` placement with a current `bind_session` grant. Central placement stays
-restricted to configured service callers and derives its Identity from the required executor
-([Dispatcher SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-binding)).
+is a separate decision. [Dispatcher](../controlplane/session_dispatcher/dispatcher/SPEC.md#placement-and-creation)
+checks `create` on the Identity and `bind_session` on the Environment for
+Identity callers in both placements. The execution Identity UID must match the exact
+Environment’s live binding. Define the replacement authority check when
+there is no executor.
 
 The central sampler already delegates its History and service calls, including the code-mode Action
 `tools` namespace, for the central Session as that Identity, authenticating with its own service
