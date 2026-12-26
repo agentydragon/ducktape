@@ -24,9 +24,10 @@ pytestmark = pytest.mark.vm_sandboxes
 
 
 async def test_fresh_workspace_storage_survives_replacement(cluster: Cluster, executor: Executor) -> None:
-    await storage.fresh_workspace_storage_survives_replacement(
-        cluster, executor, vm_storage=storage.VmStorage(storage_class=STORAGE_CLASS, check_boot=guest_logs.check_boot)
+    stack = await storage.prepare_storage(
+        cluster, vm_storage=storage.VmStorage(storage_class=STORAGE_CLASS, check_boot=guest_logs.check_boot)
     )
+    await storage.fresh_workspace_storage_survives_replacement(stack, executor)
 
 
 @pytest.fixture

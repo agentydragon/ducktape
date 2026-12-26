@@ -59,13 +59,15 @@ async def test_storage_keeps_all_probes_after_controller_recovery(
             wait_started.set()
         return await original_kubectl(self, *args, **kwargs)
 
+    async def run_storage() -> None:
+        stack = await storage.prepare_storage(cluster)
+        await storage.fresh_workspace_storage_survives_replacement(
+            stack, Executor(template=POD_TEMPLATE, cwd="/state/workspaces/work")
+        )
+
     async with _stopped_controller(cluster), asyncio.TaskGroup() as tasks:
         monkeypatch.setattr(Cluster, "kubectl", observe_wait)
-        scenario = tasks.create_task(
-            storage.fresh_workspace_storage_survives_replacement(
-                cluster, Executor(template=POD_TEMPLATE, cwd="/state/workspaces/work"), vm_storage=None
-            )
-        )
+        scenario = tasks.create_task(run_storage())
         async with asyncio.timeout(10):
             await wait_started.wait()
         assert not scenario.done()
