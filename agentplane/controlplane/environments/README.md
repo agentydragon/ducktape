@@ -121,6 +121,36 @@ For integration tests, [`SandboxCluster`](testing/sandboxcluster/kubernetes.py) 
 Environments database and its Pod on an envtest API server.
 [Namespace helpers](testing/sandboxcluster/sandbox_namespace.py) provide shared Kubernetes fixture operations.
 
+## Rolling out EnvironmentTemplate fields
+
+During the `runtimeVolume` rollout, a CEL rule read a missing field and blocked status
+updates on existing declarations. Once the manifests supplied the field, older Sessions
+replicas rejected it as unknown. All four templates still showed `Ready=True` while
+`Synced=False`. A new start uses the saved spec for the pinned UID, so a failed update
+can leave it on an older image or mount layout.
+
+For a field that changes how a Sandbox starts, split the rollout at these checks:
+
+1. **Deploy readers first.** Teach [EnvironmentService](internal/service/templates.go)
+   and the record store to accept the new field and keep the current declarations usable.
+   Leave writers on the existing shape. Test both shapes through the template RPC and
+   readback. Wait for every Sessions replica to run the new reader.
+2. **Expand admission.** Ship the provider and generated CRD with the field optional.
+   Guard CEL access with `has()` and validate supplied values. In the
+   [admission test](templatespec/test_template_admission.py), install the previous
+   declaration before upgrading the CRD. Check a status update on that object, a valid
+   new spec and rejection of an invalid value. Verify the installed CRD and provider.
+3. **Update writers.** Publish any required guest images and launcher first. Change
+   the rendered declarations in place. For each UID, check `Synced=True` and
+   `Ready=True` after the change and compare the saved fields and image references
+   with the desired spec. For storage changes, check the effective mounts and a restart
+   on the retained volumes before requiring the field or retiring the old reader.
+
+If a check fails, stop advancing. While both forms work, revert declarations and paired
+image pins together and verify saved specs before rolling readers back. If the field is
+already required, restore compatible admission first. Recreating a template under the
+same name breaks existing Sandbox UID bindings.
+
 ## Running
 
 The cdk8s construct in `cluster/cdk8s/agentplane/sandbox_controller.py` owns the Environments
