@@ -59,8 +59,9 @@ with focused invariant tests. Preserve static Agent, grant and tool-call history
   and Props where identical. Migrate [Study Casino](../study_casino/store.py)
   from username authority to local UUID and verified issuer/subject.
 - **I1 · Authentik ownership.** Inventory providers, applications and
-  controllers. Give each shared mapping one owner and check drift. Document
-  preregistration/CIMD/DCR preference alongside [historical findings](../cluster/docs/mcp_oauth_authentik_notes.md).
+  controllers. Give each shared mapping one owner and check drift. Check each client's
+  [registration choice](../docs/mcp_remote_auth.md#client-identity) against
+  issuer metadata and allowed callbacks. [Kubernetes integration](../cluster/docs/mcp_oauth_authentik_notes.md).
 - **Airlock.** Migrate remaining grants separately. Keep [provider connections
   and token custody](../airlock/README.md) separate from MCP approval and execution.
   Test intended credential routes and reject anonymous provider initiation.
