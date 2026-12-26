@@ -1,28 +1,18 @@
 # Notification presentation and input metadata
 
-Status: open, unscheduled. The [task DAG](task_dag.md#notification_presentation--compact-notification-rendering)
-tracks the dependencies. The metadata's carriage (`SESSION_INPUT_METADATA`) is the operator's lean,
-not a settled decision: typed provenance travels through Session Dispatcher to the Session owner
-and is echoed into History. For native Sessions that owner is the Runner; for central Sessions the
-central sampler should similarly pass metadata through to History (operator direction, 2026-11-04)
-without requiring an Environment. The Dispatcher owns durable command records ([queue contract](../controlplane/session_dispatcher/dispatcher/README.md)).
+**Proposed** (operator preference, 2026-10-12 and 2026-11-04).
+Distinguish Dispatcher notices from human input without changing what the agent receives.
+[Dispatch order](task_dag.md#2-service-owned-command-admission-and-later-notification-presentation)
 
 ## Goal and boundaries
 
-Give user inputs typed metadata that the harness and model never see. Initially, identify
-Dispatcher mailbox notices so the frontend can render them compactly, with full text available
-on expansion. The agent continues receiving the existing actionable notice text.
+Carry typed annotations along the [durable command path](../controlplane/session_dispatcher/dispatcher/README.md).
+Dispatcher owns the mailbox and creates the notice. The native Runner would journal the annotations.
+For central Sessions, the sampler would forward them to History even without an Environment.
+Keep each owner's admission and confirmation evidence. No metadata reaches the model or harness.
 
-- Dispatcher owns subscriptions; the GitHub observation service owns source progress and delivers matched observations to the Dispatcher.
-- Dispatcher owns mailbox entries and creates the notice command. It can attach the inbox and covered cursor range when creating that command.
-- The native Runner journals the metadata with the input. For a central Session, the sampler passes
-  it through to History with the input. Each owner remains responsible for its own admission and
-  confirmation evidence. Metadata is not passed to the model or interpreted by Claude/Codex.
-- The integration app consumes authorized history and renders annotations. No backend depends on
-  app tables, availability or identity.
-
-This does not add native subsessions, change notice pacing, acknowledge inboxes through rendering,
-introduce another service, or provide notification-triggered startup/wake.
+Keep the app a client of authorized History. Leave pacing, acknowledgement, wake and native
+subsessions outside this change.
 
 ## Metadata content
 
@@ -66,14 +56,8 @@ human text using prefix heuristics. Initially render mixed messages normally wit
 
 ## Implementation sequence and acceptance
 
-The [DAG](task_dag.md#2-service-owned-command-admission-and-later-notification-presentation) owns
-status and edges:
-
-1. `SESSION_INPUT_METADATA`: add typed annotations and reserve notice provenance for Dispatcher-created commands.
-2. `SESSION_INPUT_METADATA_READ` and `NOTIFICATION_NOTICE_METADATA`: authorized annotation reads and
-   producer integration after the metadata extension exists. `CENTRAL_SESSION_INPUT_METADATA`
-   separately adds central-sampler passthrough after central Sessions without Environments exist.
-3. `NOTIFICATION_PRESENTATION`: compact rendering after metadata reads and producer integration.
+Implement native carriage first. Read and producer work can then proceed independently.
+Central passthrough also needs Environment-free Sessions. Rendering requires both reads and production.
 
 Tests cover ordinary input, restricted provenance, destination authorization, identical/conflicting
 retries (including concurrent requests), pending/rejected inputs, replay and mixed-origin
