@@ -16,7 +16,8 @@ open CoreJS (HostPromise HostPromises)
 structure HostSpec where
   /-- From `builtins`, `globals` and the `import_meta` entries that hold in every module alike. -/
   promises : HostPromises := {}
-  /-- `modules`: the specifiers that the host answers without a file of the graph (`Checker.discover`). -/
+  /-- `modules`: the specifiers that the host answers without a file of the graph (`Checker.discover`). An entry that
+  ends in `/` names all below it (`ModuleInput.coversHostModule`). -/
   modules : List String := []
   /-- `root_url`: the absolute URL path at which the graph root is served (`Checker.discover`). -/
   rootUrl : Option String := none

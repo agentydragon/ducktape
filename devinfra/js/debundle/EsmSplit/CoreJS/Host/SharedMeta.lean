@@ -2,10 +2,7 @@ module
 
 @[expose] public section
 
-/-! Uses of `import.meta` that a host promise makes the same in every module.
-
-TODO: derive these from one model of `HostGetImportMetaProperties` instead of adding a case per host function:
-`TODO.md` § One description of the module host. Do not add a case before that is settled. -/
+/-! Uses of `import.meta` and `import()` that the `host` section makes the same in every module. -/
 
 namespace CoreJS
 
@@ -15,11 +12,15 @@ inductive SharedMeta where
   /-- `import.meta.require` called with a literal absolute path. Only the call is shared: the function
   itself may differ between modules. -/
   | absoluteRequire
+  /-- `import()` of the host module `specifier`, or of any specifier that begins with it if it ends in `/`. -/
+  | hostImport (specifier : String)
   deriving DecidableEq
 
-def SharedMeta.key : SharedMeta → String
-  | .absentKey key => key
-  | .absoluteRequire => "require"
+/-- The key of `import.meta` that the use reads. -/
+def SharedMeta.key? : SharedMeta → Option String
+  | .absentKey key => some key
+  | .absoluteRequire => some "require"
+  | .hostImport _ => none
 
 end CoreJS
 

@@ -26,8 +26,8 @@ structure GraphInput where
   standIns : List String := []
   /-- `import()` and `import.meta` uses supplied by the stand-in summaries. -/
   standInUses : LocationUses := {}
-  /-- The uses of `import.meta` that the host promises make the same in every module (`HostPromise.sharedMeta`);
-  each module decodes with them if its own code cannot change them (`ModuleLocation.sealedMeta`). -/
+  /-- The uses of `import.meta` that the host promises make the same in every module (`HostPromise.sharedMeta`),
+  and `import()` of the host modules; each module decodes with them if its own code cannot change them (`ModuleLocation.sealedMeta`). -/
   sharedMeta : List SharedMeta := []
   emptyMap : Bool := false
   staticResolve : Bool := false

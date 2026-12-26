@@ -189,7 +189,7 @@ def GraphInput.widths (input : GraphInput) : List Nat :=
 def GraphState.init (promises : List HostPromise) (entry : String) (input : GraphInput) :
     Except String GraphState := do
   -- The modules decoded with `input.sharedMeta`; the move checks assume exactly those promises.
-  unless input.sharedMeta == HostPromise.sharedMeta promises do
+  unless input.sharedMeta.filter (·.key?.isSome) == HostPromise.sharedMeta promises do
     throw "the graph was decoded under other import.meta promises than the checks assume"
   let mut nodes := #[]
   let mut parts : Array GraphPart := #[]

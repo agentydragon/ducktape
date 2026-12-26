@@ -58,6 +58,11 @@ def hostSpecifier? (name : String) : Option String :=
   if !EsmSplit.hostModuleName name then none
   else some (((name.dropPrefix? "host:").map (·.toString)).getD name)
 
+/-- Whether an entry of the host section's `modules` names the module that `request` asks for. An entry that ends in
+`/` names every longer specifier that begins with it. -/
+def coversHostModule (entry request : String) : Bool :=
+  request == entry || (entry.endsWith "/" && request.startsWith entry)
+
 /-- The export of a host module that a namespace import binds. No JavaScript export is meant: a host module's
 own string-named `"*"` export is refused. -/
 def namespaceExport : Name := "*"
@@ -138,15 +143,36 @@ def absentImportMetaKey? (shared : List SharedMeta) : ESTree.Expr → Option Str
 /-- The path loaded by `import.meta.require("/<path>")`. -/
 def absoluteRequire? : ESTree.Expr → Option String
   | .call (.member { object, property := .identifier p, optional := false }) #[.expr (.literal l)] false => do
-    guard (isImportMeta object && p.name == SharedMeta.absoluteRequire.key)
+    guard (isImportMeta object && SharedMeta.absoluteRequire.key? == some p.name)
     let path ← (ESTreeName.stringLiteral l).toOption
     guard (path.startsWith "/")
     return path
   | _ => none
 
-/-- Whether `e` is a use of `import.meta` that `shared` makes the same in every module. -/
+/-- The argument of an `import()` without options that requests a module in `shared` wherever it runs: a string, or a
+template whose text before the first `${` lies below an entry that ends in `/`. The template substitutes only
+variables, so nothing else in the call depends on its module. -/
+def hostImport? (shared : List SharedMeta) : ESTree.Expr → Option ESTree.Expr
+  | .importCall source none => do
+    let covered := fun (accepts : String → Bool) => shared.any fun
+      | .hostImport entry => accepts entry
+      | _ => false
+    match source with
+    | .literal l =>
+      let request ← (ESTreeName.stringLiteral l).toOption
+      guard (covered (coversHostModule · request))
+    | .template t =>
+      let start ← (← t.quasis[0]?).cooked
+      guard (covered fun entry => entry.endsWith "/" && start.startsWith entry)
+      guard (t.expressions.all (· matches .identifier _))
+    | _ => none
+    return source
+  | _ => none
+
+/-- Whether `e` is a use of `import.meta` or `import()` that `shared` makes the same in every module. -/
 def isSharedMeta (shared : List SharedMeta) (e : ESTree.Expr) : Bool :=
-  (absentImportMetaKey? shared e).isSome || (shared.contains .absoluteRequire && (absoluteRequire? e).isSome)
+  (absentImportMetaKey? shared e).isSome || (shared.contains .absoluteRequire && (absoluteRequire? e).isSome) ||
+    (hostImport? shared e).isSome
 
 def noAttributes (attributes : Array ESTree.ImportAttribute) : Except String Unit := do
   unless attributes.isEmpty do
