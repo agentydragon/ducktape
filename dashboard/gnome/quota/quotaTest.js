@@ -9,9 +9,20 @@ function decodeBytes(bytes) {
 }
 
 export function exportQuotaShellTest(indicator, { setNow, tintClasses, quotaRowText }) {
+  function readingGroups(provider) {
+    const sections = indicator._providers.find(({ id }) => id === provider)?.readingSections ?? [];
+    return sections.map((section) => ({
+      header: section.header?.label.get_text() ?? "",
+      balance: section.balanceRow.visible ? section.balanceRow.label.get_text() : "",
+      grants: section.grantRows.map((row) => row.accessible_name).join("\n"),
+    }));
+  }
+
   function detailRow(provider, row) {
     const p = indicator._providers.find(({ id }) => id === provider);
     if (!p) return null;
+    if (row.startsWith("grant:"))
+      return p.readingSections.flatMap((section) => section.grantRows)[Number(row.slice(6))];
     return {
       header: p.header,
       meters: p.meterRow,
@@ -20,7 +31,6 @@ export function exportQuotaShellTest(indicator, { setNow, tintClasses, quotaRowT
       spend: p.spendRow,
       burn: p.burnRow,
       balance: p.readingSections[0].balanceRow,
-      grants: p.readingSections[0].grantRow,
     }[row];
   }
 
@@ -44,18 +54,17 @@ export function exportQuotaShellTest(indicator, { setNow, tintClasses, quotaRowT
       indicator._renderPanel();
       indicator._renderPopup();
     },
-    GetBalanceText: (provider) => indicator._readingText(provider, "balanceRow"),
-    GetGrantText: (provider) => indicator._readingText(provider, "grantRow"),
-    GetReadingGroups: (provider) =>
-      JSON.stringify(
-        indicator._providers
-          .find(({ id }) => id === provider)
-          ?.readingSections.map((section) => ({
-            header: section.header?.label.get_text() ?? "",
-            balance: section.balanceRow.visible ? section.balanceRow.label.get_text() : "",
-            grants: section.grantRow.visible ? section.grantRow._lines.join("\n") : "",
-          })) ?? []
-      ),
+    GetBalanceText: (provider) =>
+      readingGroups(provider)
+        .map((group) => group.balance)
+        .filter(Boolean)
+        .join("\n"),
+    GetGrantText: (provider) =>
+      readingGroups(provider)
+        .map((group) => group.grants)
+        .filter(Boolean)
+        .join("\n"),
+    GetReadingGroups: (provider) => JSON.stringify(readingGroups(provider)),
     GetStatusText: (provider) =>
       indicator._providers.find(({ id }) => id === provider)?.statusRow?.label.get_text() ?? "",
     GetBurnText: (provider) => indicator._providers.find(({ id }) => id === provider)?.burnRow?.label.get_text() ?? "",
@@ -107,7 +116,9 @@ export function exportQuotaShellTest(indicator, { setNow, tintClasses, quotaRowT
     GetDetailsOpen: (provider, row) => detailRow(provider, row)?.menu.isOpen ?? false,
     GetDetailsText: (provider, row) =>
       detailRow(provider, row)
-        ?._detailRows.map((detail) => detail.label.get_text())
+        ?._detailRows.map((detail) =>
+          detail._field ? `${detail._field.get_text()}: ${detail.label.get_text()}` : detail.label.get_text()
+        )
         .join("\n") ?? "",
     GetConnectionDetails: () =>
       indicator._connectionErrorRow.visible ? indicator._connectionErrorRow._summaryLabel.get_text() : "",
@@ -140,9 +151,10 @@ export function exportQuotaShellTest(indicator, { setNow, tintClasses, quotaRowT
       const sections = indicator._providers.find(({ id }) => id === provider)?.readingSections ?? [];
       return JSON.stringify(
         sections
-          .flatMap((section) => section.grantRow._grantRows)
+          .flatMap(({ grantHeader, grantRows }) => (grantHeader ? [grantHeader, ...grantRows] : []))
           .map((row) => ({
-            amount: row._amount.get_transformed_position()[0],
+            cells: [row._grantLabel, row._amount, row._context].map((cell) => cell.get_text()),
+            amountEnd: row._amount.get_transformed_position()[0] + row._amount.clutter_text.position_to_coords(-1)[1],
             context: row._context.get_transformed_position()[0],
           }))
       );

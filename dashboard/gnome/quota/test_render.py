@@ -355,6 +355,7 @@ def test_balance_disclosure_tracks_precision(session: GnomeSession, fixture_json
         assert session.call("GetDetailsOpen", popup.provider, "header") == b"(false,)\n"
         assert session.call("SetDetailsOpen", popup.provider, "header", "true") == b"(false,)\n"
         assert "Details" not in string_reply(session.call("GetMenuText"))
+        assert not session.actor_tree().with_style_class("quota-popup-grant-header")
         assert not any(arrow.visible for arrow in session.actor_tree().with_style_class("popup-menu-arrow"))
     finally:
         session.close_menu()
@@ -366,8 +367,8 @@ def test_disclosures_align_at_right_edge(session: GnomeSession) -> None:
     try:
         tree = session.actor_tree()
         arrows = [arrow for arrow in tree.with_style_class("popup-menu-arrow") if arrow.visible and arrow.width]
-        # Two meter stacks, Claude's inline balance, banked resets and two grant stacks.
-        assert len(arrows) == 6
+        # Two meter stacks, Claude's inline balance, banked resets and three grants.
+        assert len(arrows) == 7
         assert max(a.x for a in arrows) - min(a.x for a in arrows) <= 1
         assert all(a.x > tree.x + tree.width * 0.85 for a in arrows)
     finally:
@@ -425,9 +426,14 @@ def test_claude_reset_grants(session: GnomeSession) -> None:
     session.open_menu()
     try:
         rows = json.loads(string_reply(session.call("GetGrantColumnPositions", "claude")))
-        assert len(rows) == 2
-        for column in ("amount", "context"):
-            assert abs(rows[0][column] - rows[1][column]) <= 1
+        assert [row["cells"] for row in rows] == [
+            ["Type", "Left", "Expires"],
+            ["Fable resets", "2", "Jan 29, 12:00"],
+            ["Full resets", "1", "Feb 15 · paused"],
+        ]
+        for column in ("amountEnd", "context"):
+            positions = [row[column] for row in rows]
+            assert max(positions) - min(positions) <= 1, rows
     finally:
         session.close_menu()
 
@@ -557,6 +563,32 @@ def test_disconnected_view_drops_paid_signal_at_live_deadline(
     assert len(popup.windows) == 2
 
 
+def test_grant_disclosures_follow_individual_rows(session: GnomeSession, fixture_json_dir: Path) -> None:
+    _reload_fixture(session, "openai_platform_credits")
+    data = json.loads((fixture_json_dir / "openai_platform_credits.json").read_text())
+    (provider,) = data["providers"]
+    first, second = provider["grants"]
+    first["expires_at"] = None
+    session.call("SetViewForTest", json.dumps(data))
+    popup = _ProviderPopup(session, "openai_platform")
+    session.open_menu()
+    try:
+        rows = json.loads(string_reply(session.call("GetGrantColumnPositions", popup.provider)))
+        assert rows[1]["cells"] == ["Grant", "$100", "Unknown"]
+        assert not popup.details("grant:0")
+        assert session.call("SetDetailsOpen", popup.provider, "grant:0", "true") == b"(false,)\n"
+        assert session.call("SetDetailsOpen", popup.provider, "grant:1", "true") == b"(true,)\n"
+        assert session.call("GetDetailsOpen", popup.provider, "grant:0") == b"(false,)\n"
+        assert "Remaining: $25.75" in popup.details("grant:1")
+        provider["grants"] = [second]
+        session.call("SetViewForTest", json.dumps(data))
+        assert len(popup.grants.splitlines()) == 1
+        assert "Remaining: $25.75" in popup.details("grant:0")
+        assert not popup.details("grant:1")
+    finally:
+        session.close_menu()
+
+
 def test_openai_platform_credits(session: GnomeSession) -> None:
     _reload_fixture(session, "openai_platform_credits")
     popup = _ProviderPopup(session, "openai_platform")
@@ -566,8 +598,9 @@ def test_openai_platform_credits(session: GnomeSession) -> None:
     assert "Grant: $100 left" in grants
     assert "Grant: $26 left" in grants
     assert "expires" in grants
-    assert "original $100.00" not in popup.details("grants")
-    assert "original $30.00" in popup.details("grants")
+    assert "Original: $100.00" not in popup.details("grant:0")
+    assert "Original: $30.00" not in popup.details("grant:0")
+    assert "Original: $30.00" in popup.details("grant:1")
     assert string_reply(session.call("GetEmptyLabelText")) == "AI quota"
 
 
@@ -809,19 +842,30 @@ def test_observed_account_2026_11_04(session: GnomeSession, capture_menu: GnomeM
     assert re.findall(r"expires ([^·\n]+)", grants) == ["Jul 1, 2027", "Nov 25"]
     assert re.findall(r"expires ([^·\n]+)", openai_grants) == ["Dec 1", "Jan 1, 2027", "Feb 1, 2027"]
     assert "scope:" not in grants
-    assert "managed-agents-onprem" in anthropic.details("grants")
-    assert "Promo grant: $198 left" not in anthropic.details("grants")
-    assert "Promo grant: original" in anthropic.details("grants")
-    assert "exact remaining $197.93" in anthropic.details("grants")
+    ordinary = anthropic.details("grant:0")
+    promo = anthropic.details("grant:1")
+    assert "Remaining: $21.75" in ordinary
+    assert "managed-agents-onprem" not in ordinary
+    assert "Remaining: $21.75" not in promo
+    assert promo.splitlines() == [
+        "Original: $200.00",
+        "Remaining: $197.93",
+        "Expires: 2026-11-25 00:00 UTC",
+        "Scope: agent_sdk, api, batch, console, managed-agents, managed-agents-onprem",
+    ]
 
     geometry = session.open_menu()
     try:
         assert geometry[2] <= 480, f"account popup exceeds compact width: {geometry}"
-        session.call("SetDetailsOpen", "anthropic_platform", "grants", "true")
+        rows = json.loads(string_reply(session.call("GetGrantColumnPositions", openai.provider)))
+        ends = [row["amountEnd"] for row in rows]
+        assert max(ends) - min(ends) <= 1, rows
+        assert session.call("SetDetailsOpen", anthropic.provider, "grant:1", "true") == b"(true,)\n"
+        assert session.call("GetDetailsOpen", anthropic.provider, "grant:0") == b"(false,)\n"
         expanded = session.open_menu()
         assert expanded[2] <= 480, f"expanded scope widens account popup: {expanded}"
         capture_menu.capture(expanded, label="Observed account promo details", checkpoint="promo-details")
-        session.call("SetDetailsOpen", "anthropic_platform", "grants", "false")
+        session.call("SetDetailsOpen", anthropic.provider, "grant:1", "false")
     finally:
         session.close_menu()
 
@@ -837,7 +881,7 @@ def test_anthropic_organization_headers_and_group_transitions(session: GnomeSess
     assert "Promo grant: $25" in single["grants"]
     assert "scope: Claude API (Sonnet)" in single["grants"]
     assert "Shared org" not in single["grants"]
-    assert "Shared org" not in popup.details("grants")
+    assert all("Shared org" not in popup.details(f"grant:{index}") for index in range(2))
 
     _reload_fixture(session, "anthropic_platform_credits")
     assert popup.header == "Anthropic API"
