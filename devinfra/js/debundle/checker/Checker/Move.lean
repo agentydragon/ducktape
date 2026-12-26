@@ -1,5 +1,6 @@
 module
 
+public import Checker.PinnedUnit
 public import Request.Operation
 public import EsmSplit.CoreJS.Fragment
 public import EsmSplit.CoreJS.Modules.ModuleLocation
@@ -131,7 +132,8 @@ def _root_.Debundle.Request.MoveOperation.checkUnits (operation : MoveOperation)
     if row.any (·.defaultExpr) then
       throw s!"default export expression at unit {unit} must stay in its original module"
     if row.any (fun r => r.locationDependent && !(r.relocatable && !stmt matches .opaque ..)) then
-      throw s!"unit {unit} uses import() or import.meta and must stay in its original module"
+      let hint := (do let nodes ← sourceNodes; pinnedHint shared origin nodes (← nodes[unit]?)).getD ""
+      throw s!"unit {unit} uses import() or import.meta and must stay in its original module{hint}"
     let movable : Bool := if sourceNodes.isSome then movableDeclaration stmt || row.any (·.expression)
       else primitiveConst stmt
     unless movable do

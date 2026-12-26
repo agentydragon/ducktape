@@ -124,11 +124,12 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.ModuleAssignment
       for (id, stmt) in m.body do
         let some ordinal := GraphUnitId.localOrdinal (GraphUnitId.ofNat id) part.base part.file.nodes.size
           | throw s!"graph unit {id} is outside module base {part.base.toNat} and its {part.file.nodes.size} source units"
-        if part.file.nodes[ordinal.toNat]?.any fun node =>
+        if let some node := part.file.nodes[ordinal.toNat]?.filter fun node =>
             let n := ESTree.Node.ofModuleItem node.item
             ModuleLocation.dependent part.shared n &&
               !(ModuleLocation.relocatable part.shared part.location n && !stmt matches .opaque ..) then
-          throw s!"unit {ordinal.toNat} uses import() or import.meta and must stay in {part.file.name}"
+          throw s!"unit {ordinal.toNat} uses import() or import.meta and must stay in {part.file.name}\
+            {pinnedHint part.shared part.location part.file.nodes node}"
   return modules
 
 /-- The part's modules with local unit IDs, as the planner sees them. -/

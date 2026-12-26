@@ -59,9 +59,10 @@ for (const [i, reader] of ["path-absolute", "absolute", "scheme-relative", "defe
     );
     const result = split(operations, out);
     assert.equal(result.status, 1, result.stdout + result.stderr);
-    assert.equal(
-      JSON.parse(result.stdout).refusal.reason,
-      `move 1: unit ${unit} uses import() or import.meta and must stay in its original module`
+    assert.ok(
+      JSON.parse(result.stdout).refusal.reason.startsWith(
+        `move 1: unit ${unit} uses import() or import.meta and must stay in its original module`
+      )
     );
     assert.equal(existsSync(out), false);
   });
