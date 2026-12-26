@@ -1,10 +1,11 @@
 // A batch is checked once, after its last move.
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { runDebundle } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures/batch_moves");
 const entry = path.join(fixture, "entry.mjs");
@@ -22,9 +23,7 @@ function split(name, operations, input = entry, flags = []) {
   const file = path.join(tmp, `${name}.json`);
   writeFileSync(file, JSON.stringify(operations));
   const out = path.join(tmp, name);
-  const result = spawnSync(process.env.DEBUNDLE, [...flags, input, file, out], { encoding: "utf8" });
-  assert.ifError(result.error);
-  assert.equal(result.signal, null, result.stderr);
+  const result = runDebundle([...flags, input, file, out]);
   const verdict = JSON.parse(result.stdout);
   if (result.status === 1) {
     assert.equal(verdict.status, "rejected");

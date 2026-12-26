@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { debundle } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures/retained_alias");
 const source = "entry.mjs";
@@ -36,10 +36,7 @@ function split(ops, status, propagate = false) {
   const out = path.join(root, "out");
   const flags = status === 2 ? ["--keep-going"] : [];
   const args = ["--lower-all", ...flags, path.join(root, source), log, out];
-  const run = spawnSync(process.env.DEBUNDLE, args, { encoding: "utf8" });
-  assert.ifError(run.error);
-  assert.equal(run.status, status, run.stdout + run.stderr);
-  const verdict = JSON.parse(run.stdout);
+  const verdict = debundle(args, status);
   assert.equal(existsSync(out), status !== 1);
   if (status === 1) assert.equal(verdict.certificateStartup, undefined);
   else assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);

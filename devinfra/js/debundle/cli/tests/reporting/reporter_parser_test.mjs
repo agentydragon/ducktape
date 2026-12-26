@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { reporterParser } from "../../reporter_parser.mjs";
+import { debundle } from "../../check_move.mjs";
 
 const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "reporter-"));
 const source = path.join(root, "source");
@@ -62,9 +62,7 @@ for (const [round, worker] of ["owner.mjs", "nested/renamed-owner.mjs"].entries(
     ])
   );
   const out = path.join(root, "out-" + round);
-  const report = JSON.parse(
-    execFileSync(process.env.DEBUNDLE, ["--frame-map", path.join(dir, entry), operations, out], { encoding: "utf8" })
-  );
+  const report = debundle(["--frame-map", path.join(dir, entry), operations, out]);
   assert.equal(report.status, "accepted");
   // The nested owner must request the same sibling from its new directory.
   writeFileSync(path.join(out, "sibling.mjs"), readFileSync(path.join(dir, "sibling.mjs")));

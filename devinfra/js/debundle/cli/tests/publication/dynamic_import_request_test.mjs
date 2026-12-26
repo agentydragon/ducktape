@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { debundle, runDebundle } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures/dynamic_import_request");
 const tmp = process.env.TEST_TMPDIR;
@@ -31,9 +32,7 @@ function observe(tree, entry) {
 }
 
 function split(entry, operations, out) {
-  return spawnSync(process.env.DEBUNDLE, ["--placement-only", path.join(fixture, entry), operations, out], {
-    encoding: "utf8",
-  });
+  return runDebundle(["--placement-only", path.join(fixture, entry), operations, out]);
 }
 
 // The deployment serves the lazily loaded module beside the output, unchanged.
@@ -133,9 +132,8 @@ export {limit, LocationInfo};
     ])
   );
   const out = path.join(tmp, "pinned-class-output");
-  const result = spawnSync(process.env.DEBUNDLE, [entry, operations, out], { encoding: "utf8" });
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), ["entry.mjs", "limit.mjs"]);
+  const verdict = debundle([entry, operations, out]);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "limit.mjs"]);
   for (const file of [entry, path.join(out, "entry.mjs")]) {
     const url = pathToFileURL(file).href;
     const { LocationInfo, limit } = await import(url);
@@ -157,10 +155,8 @@ export {limit, LocationInfo};
     ])
   );
   const refused = path.join(tmp, "pinned-class-refusal");
-  const relocation = spawnSync(process.env.DEBUNDLE, [entry, operations, refused], { encoding: "utf8" });
-  assert.equal(relocation.status, 1, relocation.stdout + relocation.stderr);
-  assert.match(JSON.parse(relocation.stdout).reason, /unit 1 uses import\(\) or import\.meta and must stay/);
-  assert.equal(existsSync(refused), false);
+  const relocation = debundle([entry, operations, refused], 1);
+  assert.match(relocation.reason, /unit 1 uses import\(\) or import\.meta and must stay/);
 });
 
 test("move and rename a binding captured only by dynamic import options", async () => {
@@ -197,9 +193,8 @@ export function load() {
   assert.deepEqual(expected, { marker: "json payload" });
 
   const out = path.join(tmp, "import-options");
-  const result = spawnSync(process.env.DEBUNDLE, [entry, operations, out], { encoding: "utf8" });
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), ["entry.mjs", "options.mjs"]);
+  const verdict = debundle([entry, operations, out]);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "options.mjs"]);
   copyFileSync(payload, path.join(out, "payload.json"));
   const emitted = path.join(out, "entry.mjs");
   assert.match(readFileSync(emitted, "utf8"), /type: jsonType/);

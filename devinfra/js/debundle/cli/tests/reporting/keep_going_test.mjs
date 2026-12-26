@@ -1,11 +1,11 @@
 // `operations --keep-going`: refused operations are reported and skipped, and
 // the published split equals the run without them.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { runDebundle } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "keep_going");
 const entry = path.join(fixture, "entry.mjs");
@@ -14,12 +14,7 @@ const tmp = process.env.TEST_TMPDIR;
 
 function operations(args, { certified = false, profile = false } = {}) {
   const flags = certified ? [] : ["--placement-only"];
-  const run = spawnSync(process.env.DEBUNDLE, [...flags, ...args], {
-    encoding: "utf8",
-    env: { ...process.env, DEBUNDLE_PROFILE: profile ? "1" : "0" },
-  });
-  assert.ifError(run.error);
-  assert.equal(run.signal, null, run.stderr);
+  const run = runDebundle([...flags, ...args], { DEBUNDLE_PROFILE: profile ? "1" : "0" });
   if (profile) {
     for (const stage of [
       "parse",

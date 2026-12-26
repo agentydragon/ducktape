@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { parseModule } from "../../../native_js/parse_module.mjs";
+import { debundle } from "../../check_move.mjs";
 
 const fixtures = path.join(import.meta.dirname, "../../fixtures");
 const tmp = process.env.TEST_TMPDIR;
@@ -13,8 +13,7 @@ async function runSplit(name, operations) {
   const fixture = path.join(fixtures, name);
   const source = path.join(fixture, "entry.mjs");
   const out = path.join(tmp, name);
-  const result = execFileSync(process.env.DEBUNDLE, [source, path.join(fixture, operations), out]);
-  const verdict = JSON.parse(result);
+  const verdict = debundle([source, path.join(fixture, operations), out]);
   assert.equal(verdict.status, "accepted");
   assert.equal(verdict.guarantee, "all-outcomes");
 
@@ -57,12 +56,7 @@ test("an explicit move op is still accepted", () => {
       },
     ])
   );
-  const accepted = spawnSync(process.env.DEBUNDLE, [path.join(fixture, "entry.mjs"), operations, out], {
-    encoding: "utf8",
-  });
-  assert.equal(accepted.status, 0, accepted.stderr);
-  const verdict = JSON.parse(accepted.stdout);
-  assert.equal(verdict.status, "accepted");
+  const verdict = debundle([path.join(fixture, "entry.mjs"), operations, out]);
   assert.deepEqual(verdict.modules.toSorted(), ["elements.mjs", "entry.mjs"]);
 });
 
@@ -84,13 +78,8 @@ test("standalone moves keep two calls to a shared counter in order", async () =>
   const log = path.join(tmp, "second-first.json");
   const out = path.join(tmp, "second-first");
   writeFileSync(log, JSON.stringify(moves));
-  const run = spawnSync(process.env.DEBUNDLE, [path.join(fixture, "entry.mjs"), log, out], { encoding: "utf8" });
-  assert.ifError(run.error);
-  assert.equal(run.status, 1, run.stdout + run.stderr);
-  const verdict = JSON.parse(run.stdout);
-  assert.equal(verdict.status, "rejected");
+  const verdict = debundle([path.join(fixture, "entry.mjs"), log, out], 1);
   assert.equal(verdict.refusal.scheduleFailure.binding, "result");
-  assert.equal(existsSync(out), false);
 });
 
 test("refuse a stale second move before publishing any modules", () => {
@@ -100,14 +89,8 @@ test("refuse a stale second move before publishing any modules", () => {
   const invalid = path.join(tmp, "stale.json");
   writeFileSync(invalid, JSON.stringify(moves));
   const rejectedOut = path.join(tmp, "rejected");
-  const rejected = spawnSync(process.env.DEBUNDLE, [path.join(fixture, "entry.mjs"), invalid, rejectedOut], {
-    encoding: "utf8",
-  });
-  assert.equal(rejected.status, 1, rejected.stderr);
-  const refusal = JSON.parse(rejected.stdout);
-  assert.equal(refusal.status, "rejected");
+  const refusal = debundle([path.join(fixture, "entry.mjs"), invalid, rejectedOut], 1);
   assert.match(refusal.reason, /operation 2: move 1: source unit 0 belongs to `a.mjs`/);
-  assert.equal(existsSync(rejectedOut), false);
 });
 
 for (const [name, op] of [
@@ -134,14 +117,8 @@ for (const [name, op] of [
         },
       ])
     );
-    const rejected = spawnSync(process.env.DEBUNDLE, [path.join(fixture, "entry.mjs"), operations, out], {
-      encoding: "utf8",
-    });
-    assert.equal(rejected.status, 1, rejected.stderr);
-    const verdict = JSON.parse(rejected.stdout);
-    assert.equal(verdict.status, "rejected");
+    const verdict = debundle([path.join(fixture, "entry.mjs"), operations, out], 1);
     assert.match(verdict.reason, /^operation 1: operation `op` must be a string when present$/);
-    assert.equal(existsSync(out), false);
   });
 }
 
@@ -162,12 +139,6 @@ test("rejects an unknown string op instead of interpreting it as a move", () => 
       },
     ])
   );
-  const rejected = spawnSync(process.env.DEBUNDLE, [path.join(fixture, "entry.mjs"), operations, out], {
-    encoding: "utf8",
-  });
-  assert.equal(rejected.status, 1, rejected.stderr);
-  const verdict = JSON.parse(rejected.stdout);
-  assert.equal(verdict.status, "rejected");
+  const verdict = debundle([path.join(fixture, "entry.mjs"), operations, out], 1);
   assert.match(verdict.reason, /^operation 1: unknown operation `shuffle`$/);
-  assert.equal(existsSync(out), false);
 });

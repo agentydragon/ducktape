@@ -1,22 +1,15 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { copyFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { debundle } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "data_tables");
 
 test("allocation-only tables move to workers and keep their shared identities", () => {
   const out = path.join(process.env.TEST_TMPDIR, "tables-split");
-  const run = spawnSync(
-    process.env.DEBUNDLE,
-    [path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out],
-    { encoding: "utf8" }
-  );
-  assert.ifError(run.error);
-  assert.equal(run.status, 0, run.stdout + run.stderr);
-  const verdict = JSON.parse(run.stdout);
+  const verdict = debundle([path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out]);
   assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "index.mjs", "tables.mjs"]);
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);

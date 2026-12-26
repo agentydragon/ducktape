@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { runDebundle } from "../../check_move.mjs";
 
 const copiesLeaf = { target: "copies.mjs", importOrder: [], imports: { "entry.mjs": ["copies.mjs"] } };
 
@@ -24,8 +24,7 @@ async function split(source, units, layout, expected) {
       },
     ])
   );
-  const run = spawnSync(process.env.DEBUNDLE, ["--deployment", deployment, entry, moves, out], { encoding: "utf8" });
-  assert.ifError(run.error);
+  const run = runDebundle(["--deployment", deployment, entry, moves, out]);
   assert.equal(run.status, expected ? 0 : 1, run.stdout + run.stderr);
   const verdict = JSON.parse(run.stdout);
   assert.equal(existsSync(out), expected);

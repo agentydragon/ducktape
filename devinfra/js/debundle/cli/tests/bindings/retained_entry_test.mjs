@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
 import { parseModule } from "../../../native_js/parse_module.mjs";
-import { certify, previewAfterRefusal, strictRefusal } from "../../check_move.mjs";
+import { certify, previewAfterRefusal, runDebundle, strictRefusal } from "../../check_move.mjs";
 
 function paths(name, input) {
   const fixture = path.join(import.meta.dirname, "../../fixtures", name);
@@ -158,8 +157,7 @@ test("annotated AST mode distinguishes captured writes from shadowed writes insi
     }
     const ast = path.join(dir, "entry.json");
     writeFileSync(ast, JSON.stringify(program));
-    const run = spawnSync(process.env.DEBUNDLE, [ast, operations], { encoding: "utf8" });
-    assert.ifError(run.error);
+    const run = runDebundle([ast, operations]);
     const verdict = JSON.parse(run.stdout);
     assert.equal(verdict.mode, "certified-startup");
     assert.equal(verdict.status, status, run.stdout);

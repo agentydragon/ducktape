@@ -6,13 +6,10 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
 import { parseModule } from "../../../native_js/parse_module.mjs";
-import { standardBuiltins } from "../../check_move.mjs";
+import { debundle, standardBuiltins } from "../../check_move.mjs";
 
 function split(source, operations, out, expectedExit, flags = []) {
-  const run = spawnSync(process.env.DEBUNDLE, [...flags, source, operations, out], { encoding: "utf8" });
-  assert.ifError(run.error);
-  assert.equal(run.status, expectedExit, run.stdout + run.stderr);
-  return JSON.parse(run.stdout);
+  return debundle([...flags, source, operations, out], expectedExit);
 }
 
 const registrations = path.join(import.meta.dirname, "../../fixtures/factory_registration");

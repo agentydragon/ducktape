@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { runDebundle } from "../../check_move.mjs";
 
 const pins = [
   ["left", "a", "first"],
@@ -73,9 +73,7 @@ chunks:
   assert.deepEqual({ ...original }, { result: 14 });
   rmSync(out, { recursive: true, force: true });
   const args = ["--renames=on", "--spec-config", config, "--modules-root", modules, "--chunk", "main=main.mjs"];
-  const result = spawnSync(process.env.DEBUNDLE, [...flags, ...args, ...options, entry, out], { encoding: "utf8" });
-  assert.ifError(result.error);
-  assert.equal(result.signal, null, result.stderr);
+  const result = runDebundle([...flags, ...args, ...options, entry, out]);
   const verdict = JSON.parse(result.stdout);
   assert.equal(verdict.mode, "certified-startup");
   return { entry, out, status: result.status, verdict };
@@ -616,9 +614,7 @@ members:
   ];
   const imports = { "main.mjs": ["main/pair.mjs", "main/middle.mjs"] };
   writeFileSync(log, JSON.stringify([{ op: "phases", source: "main.mjs", phases, imports }]));
-  const result = spawnSync(process.env.DEBUNDLE, [entry, log, fixed], { encoding: "utf8" });
-  assert.ifError(result.error);
-  assert.equal(result.signal, null, result.stderr);
+  const result = runDebundle([entry, log, fixed]);
   rejected(
     { out: fixed, status: result.status, verdict: JSON.parse(result.stdout) },
     /phases change startup order at position 1: expected main\.mjs unit 1, found main\.mjs unit 2/
@@ -753,9 +749,7 @@ test("a nested move keeps the original ordinal of the authored binding", async (
     const out = path.join(path.dirname(entry), "move-" + ordinal);
     const log = out + ".json";
     writeFileSync(log, JSON.stringify(requests));
-    const result = spawnSync(process.env.DEBUNDLE, [entry, log, out], { encoding: "utf8" });
-    assert.ifError(result.error);
-    assert.equal(result.signal, null, result.stderr);
+    const result = runDebundle([entry, log, out]);
     const response = JSON.parse(result.stdout);
     assert.equal(response.mode, "certified-startup");
     if (ordinal === 0) {

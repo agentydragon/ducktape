@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { debundle } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures/staged_registration");
 
@@ -21,11 +21,8 @@ function split(declaration, expectedExit) {
   const log = path.join(dir, "operations.json");
   writeFileSync(log, JSON.stringify([{ op: "batch", moves, imports }]));
   const out = path.join(dir, "out");
-  const result = spawnSync(process.env.DEBUNDLE, ["--lower-all", entry, log, out], { encoding: "utf8" });
-  assert.ifError(result.error);
-  assert.equal(result.status, expectedExit, result.stdout + result.stderr);
-  assert.equal(existsSync(out), expectedExit === 0);
-  return { out, verdict: JSON.parse(result.stdout) };
+  const verdict = debundle(["--lower-all", entry, log, out], expectedExit);
+  return { out, verdict };
 }
 
 test("the callback writes through the writer before registration returns or throws", async () => {

@@ -4,6 +4,7 @@ import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
+import { runDebundle } from "../../check_move.mjs";
 
 const fixtures = path.join(import.meta.dirname, "../../fixtures", "import_cycles");
 const tmp = process.env.TEST_TMPDIR;
@@ -15,11 +16,7 @@ function split(name, run = name, edit = () => {}, source = "entry.mjs", flags = 
   cpSync(path.join(fixtures, "log.mjs"), path.join(input, "log.mjs"));
   edit(input);
   const out = path.join(tmp, `${run}-out`);
-  const result = spawnSync(
-    process.env.DEBUNDLE,
-    [...flags, path.join(input, source), path.join(input, "operations.json"), out],
-    { encoding: "utf8" }
-  );
+  const result = runDebundle([...flags, path.join(input, source), path.join(input, "operations.json"), out]);
   return { input, out, result };
 }
 

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { debundle } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures/callback_registration");
 const tmp = process.env.TEST_TMPDIR;
@@ -22,13 +22,8 @@ function transform(name, entry, operations, expectedExit) {
   const log = path.join(tmp, `${name}.json`);
   writeFileSync(log, JSON.stringify(operations));
   const out = path.join(tmp, name);
-  const result = spawnSync(process.env.DEBUNDLE, ["--lower-all", path.join(fixture, entry), log, out], {
-    encoding: "utf8",
-  });
-  assert.ifError(result.error);
-  assert.equal(result.status, expectedExit, result.stdout + result.stderr);
-  assert.equal(existsSync(out), expectedExit === 0);
-  return { out, verdict: JSON.parse(result.stdout) };
+  const verdict = debundle(["--lower-all", path.join(fixture, entry), log, out], expectedExit);
+  return { out, verdict };
 }
 
 async function fresh(tree, mode) {

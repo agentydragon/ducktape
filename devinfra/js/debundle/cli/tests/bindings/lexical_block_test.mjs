@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import { certifyMove, strictRefusal } from "../../check_move.mjs";
+import { certifyMove, debundle, strictRefusal } from "../../check_move.mjs";
 
 function stage(source, units) {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "block-"));
@@ -187,7 +186,7 @@ for (const [kind, body] of [
 
 test("a block var rename preserves an explicit function name", () => {
   const [entry, recipe, out] = stageRename("if (true) { var f = function fixed() {}; } export const result = f.name;");
-  const verdict = JSON.parse(execFileSync(process.env.DEBUNDLE, [entry, recipe, out]));
+  const verdict = debundle([entry, recipe, out]);
   assert.equal(verdict.mode, "certified-startup");
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.equal(verdict.reference.end, "normal");

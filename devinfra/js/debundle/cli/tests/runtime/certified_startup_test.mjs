@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { standardBuiltins } from "../../check_move.mjs";
+import { debundle, standardBuiltins } from "../../check_move.mjs";
 
 function run(source, { flags = [], units = [0], status, batch = false }) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "startup-"));
@@ -15,11 +15,7 @@ function run(source, { flags = [], units = [0], status, batch = false }) {
   const move = { source: "entry.mjs", target: "moved.mjs", units, importOrder: [] };
   const imports = { "entry.mjs": ["moved.mjs"] };
   writeFileSync(log, JSON.stringify(batch ? [{ op: "batch", moves: [move], imports }] : [{ ...move, imports }]));
-  const child = spawnSync(process.env.DEBUNDLE, [...flags, entry, log, out], { encoding: "utf8" });
-  assert.ifError(child.error);
-  assert.equal(child.status, status, child.stdout + child.stderr);
-  assert.equal(existsSync(out), status === 0);
-  return JSON.parse(child.stdout);
+  return debundle([...flags, entry, log, out], status);
 }
 
 const exact = "const x = 42; export { x };";

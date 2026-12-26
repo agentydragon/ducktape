@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import { hostFlags, pageBuiltins, standardBuiltins } from "../../check_move.mjs";
+import { hostFlags, pageBuiltins, runDebundle, standardBuiltins } from "../../check_move.mjs";
 
 const entry = `
   const marker = [1];
@@ -65,10 +65,7 @@ function split(deployment, flags = [], sourceText = entry) {
   );
   if (deployment) writeFileSync(config, JSON.stringify(deployment));
   const profile = deployment ? ["--deployment", config] : [];
-  const run = spawnSync(process.env.DEBUNDLE, [...flags, ...profile, source, ops, out], {
-    encoding: "utf8",
-  });
-  assert.ifError(run.error);
+  const run = runDebundle([...flags, ...profile, source, ops, out]);
   return { status: run.status, verdict: JSON.parse(run.stdout), out, source };
 }
 

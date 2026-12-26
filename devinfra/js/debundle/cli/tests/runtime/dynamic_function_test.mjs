@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { createContext, runInContext } from "node:vm";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import { standardBuiltins } from "../../check_move.mjs";
+import { debundle, runDebundle, standardBuiltins } from "../../check_move.mjs";
 
 function check(source, { refusal, error, compilation = true, flags: extra = [] } = {}) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "dynamic-function-"));
@@ -29,11 +28,7 @@ function check(source, { refusal, error, compilation = true, flags: extra = [] }
   assert.deepEqual(native, error ? { error, output: "" } : { exports: {}, output: "" });
   const flags = [...extra, ...standardBuiltins];
   if (compilation) flags.push("--reference-string-compilation");
-  const run = spawnSync(process.env.DEBUNDLE, [...flags, input, moves, out], { encoding: "utf8" });
-  assert.ifError(run.error);
-  assert.equal(run.status, refusal ? 1 : 0, run.stdout + run.stderr);
-  const verdict = JSON.parse(run.stdout);
-  assert.equal(existsSync(out), !refusal);
+  const verdict = debundle([...flags, input, moves, out], refusal ? 1 : 0);
   assert.equal(verdict.mode, "certified-startup");
   assert.equal(verdict.referenceStringCompilation, compilation || undefined);
   if (refusal) {
@@ -185,7 +180,7 @@ test("the accepted spelling selects the Function body but cannot grant compilati
       const out = path.join(root, permitted ? "permitted" : "denied");
       const flags = [...standardBuiltins, "--reference-error-realm", "node"];
       if (permitted) flags.push("--reference-string-compilation");
-      const run = spawnSync(process.env.DEBUNDLE, [...flags, input, log, out], { encoding: "utf8" });
+      const run = runDebundle([...flags, input, log, out]);
       const publish = permitted && !throws;
       assert.equal(run.status, publish ? 0 : 1, run.stdout + run.stderr);
       const verdict = JSON.parse(run.stdout);

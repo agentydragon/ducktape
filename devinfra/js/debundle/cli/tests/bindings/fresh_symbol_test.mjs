@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import { standardBuiltins } from "../../check_move.mjs";
+import { debundle, standardBuiltins } from "../../check_move.mjs";
 
 const earlyLeaf = { target: "early.mjs", importOrder: [], imports: { "entry.mjs": ["early.mjs"] } };
 
@@ -20,12 +19,8 @@ function split(flags, units, expectedExit, layout, source) {
   const operations = path.join(dir, "operations.json");
   writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", units, ...layout }]));
   const out = path.join(dir, "out");
-  const result = spawnSync(process.env.DEBUNDLE, ["--placement-only", ...flags, input, operations, out], {
-    encoding: "utf8",
-  });
-  assert.ifError(result.error);
-  assert.equal(result.status, expectedExit, result.stdout + result.stderr);
-  return { verdict: JSON.parse(result.stdout), out };
+  const verdict = debundle(["--placement-only", ...flags, input, operations, out], expectedExit);
+  return { verdict, out };
 }
 
 test("the fixture has two fresh identities and a registered identity for the same description", () => {

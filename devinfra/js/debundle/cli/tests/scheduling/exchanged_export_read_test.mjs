@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
-import { standardBuiltins } from "../../check_move.mjs";
+import { debundle, runDebundle, standardBuiltins } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "exchanged_export_read");
 
@@ -43,13 +43,8 @@ function observeLive(file) {
 }
 
 function check(entry, operations, out, status) {
-  const run = spawnSync(process.env.DEBUNDLE, [entry, operations, out], { encoding: "utf8" });
-  assert.ifError(run.error);
-  assert.equal(run.status, status, run.stdout + run.stderr);
-  const verdict = JSON.parse(run.stdout);
+  const verdict = debundle([entry, operations, out], status);
   assert.equal(verdict.mode, "certified-startup");
-  assert.equal(verdict.status, status === 0 ? "accepted" : "rejected");
-  assert.equal(existsSync(out), status === 0);
   return verdict;
 }
 
@@ -182,10 +177,7 @@ test("the strict CLI publishes only the normal staged graph from the readback tr
     writeFileSync(entry, graphReadbackTraceSource + (ending === "throw" ? " throw answer;" : ""));
     writeFileSync(operations, JSON.stringify(graphReadbackTraceOperations));
 
-    const run = spawnSync(process.env.DEBUNDLE, ["--keep-going", ...standardBuiltins, entry, operations, out], {
-      encoding: "utf8",
-    });
-    assert.ifError(run.error);
+    const run = runDebundle(["--keep-going", ...standardBuiltins, entry, operations, out]);
     const verdict = JSON.parse(run.stdout);
 
     if (ending === "throw") {
@@ -267,14 +259,8 @@ async function checkQueuedReaction(waitingSource, checkWaiting, afterObserved = 
     operations,
     JSON.stringify([graphReadbackTraceMove, { op: "rename", module: "entry.mjs", binding: "tag", to: "renamedTag" }])
   );
-  const run = spawnSync(process.env.DEBUNDLE, [...standardBuiltins, entry, operations, out], {
-    encoding: "utf8",
-  });
-  assert.ifError(run.error);
-  assert.equal(run.status, 0, run.stdout + run.stderr);
-  const verdict = JSON.parse(run.stdout);
+  const verdict = debundle([...standardBuiltins, entry, operations, out]);
   assert.equal(verdict.mode, "certified-startup");
-  assert.equal(verdict.status, "accepted");
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
@@ -393,14 +379,8 @@ for (const [layout, prefix, operand, move] of [
         operations,
         JSON.stringify([move, { op: "rename", module: owner, binding: "start", to: "renamedStart" }])
       );
-      const run = spawnSync(process.env.DEBUNDLE, [...standardBuiltins, entry, operations, out], {
-        encoding: "utf8",
-      });
-      assert.ifError(run.error);
-      assert.equal(run.status, 0, run.stdout + run.stderr);
-      const verdict = JSON.parse(run.stdout);
+      const verdict = debundle([...standardBuiltins, entry, operations, out]);
       assert.equal(verdict.mode, "certified-startup");
-      assert.equal(verdict.status, "accepted");
       assert.equal(verdict.reference.end, "normal");
       assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
       for (const file of [entry, path.join(out, "entry.mjs")]) {
@@ -493,14 +473,8 @@ test("an exchanged startup drains two successive expression awaits", async () =>
       { op: "rename", module: "entry.mjs", binding: "start", to: "renamedStart" },
     ])
   );
-  const stock = spawnSync(process.env.DEBUNDLE, [...standardBuiltins, entry, operations, out], {
-    encoding: "utf8",
-  });
-  assert.ifError(stock.error);
-  assert.equal(stock.status, 0, stock.stdout + stock.stderr);
-  const verdict = JSON.parse(stock.stdout);
+  const verdict = debundle([...standardBuiltins, entry, operations, out]);
   assert.equal(verdict.mode, "certified-startup");
-  assert.equal(verdict.status, "accepted");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   for (const file of [entry, path.join(out, "entry.mjs")]) {
@@ -529,15 +503,9 @@ test("a stop in a resumed activation prevents certified publication", () => {
     export const result = start();`
   );
   writeFileSync(operations, JSON.stringify([graphReadbackTraceMove]));
-  const run = spawnSync(process.env.DEBUNDLE, [...standardBuiltins, entry, operations, out], {
-    encoding: "utf8",
-  });
-  assert.ifError(run.error);
-  assert.equal(run.status, 1, run.stdout + run.stderr);
-  const verdict = JSON.parse(run.stdout);
+  const verdict = debundle([...standardBuiltins, entry, operations, out], 1);
   assert.equal(verdict.reference.end, "stopped");
   assert.equal(verdict.reference.phase, "jobs");
   assert.equal(verdict.reference.cause, "model");
   assert.equal(verdict.certificateStartup, undefined);
-  assert.equal(existsSync(out), false);
 });

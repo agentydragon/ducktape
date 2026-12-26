@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
 import { parseModule } from "../../../native_js/parse_module.mjs";
+import { debundle } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "named_exports");
 const source = path.join(fixture, "entry.mjs");
@@ -12,7 +12,7 @@ const source = path.join(fixture, "entry.mjs");
 test("both public aliases keep the moved helper across successive extractions", () => {
   const out = path.join(process.env.TEST_TMPDIR, "split");
   const ops = path.join(fixture, "operations.json");
-  const verdict = JSON.parse(execFileSync(process.env.DEBUNDLE, [source, ops, out]));
+  const verdict = debundle([source, ops, out]);
   assert.deepEqual(verdict.modules.toSorted(), ["base.mjs", "entry.mjs", "helper.mjs"]);
   const entry = path.join(out, "entry.mjs");
   const program = parseModule(entry).body;
@@ -47,11 +47,8 @@ test("a move cannot extract an export-list ordinal", () => {
       },
     ])
   );
-  const run = spawnSync(process.env.DEBUNDLE, [source, move, out], { encoding: "utf8" });
-  assert.ifError(run.error);
-  assert.equal(run.status, 1);
-  assert.match(JSON.parse(run.stdout).reason, /unit 0/);
-  assert.equal(existsSync(out), false);
+  const verdict = debundle([source, move, out], 1);
+  assert.match(verdict.reason, /unit 0/);
 });
 
 test("a trailing export list preserves the existing literal-only commuting move", () => {
@@ -72,7 +69,7 @@ test("a trailing export list preserves the existing literal-only commuting move"
       },
     ])
   );
-  execFileSync(process.env.DEBUNDLE, [input, move, out]);
+  debundle([input, move, out]);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), { output: "", exports: { first: 1 } });
 });
 
@@ -81,7 +78,7 @@ const defaults = path.join(import.meta.dirname, "../../fixtures", "default_expre
 test("the default snapshots the value between two named exports", () => {
   const out = path.join(process.env.TEST_TMPDIR, "default-snapshot");
   const entry = path.join(defaults, "entry.mjs");
-  const verdict = JSON.parse(execFileSync(process.env.DEBUNDLE, [entry, path.join(defaults, "operations.json"), out]));
+  const verdict = debundle([entry, path.join(defaults, "operations.json"), out]);
   assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "first.mjs"]);
   const original = observeModule(entry);
   assert.deepEqual(original, { output: "", exports: { current: 2, default: 1, first: 1 } });
@@ -104,9 +101,6 @@ test("the default expression stays in its original module", () => {
       },
     ])
   );
-  const run = spawnSync(process.env.DEBUNDLE, [path.join(defaults, "entry.mjs"), move, out], { encoding: "utf8" });
-  assert.ifError(run.error);
-  assert.equal(run.status, 1);
-  assert.match(JSON.parse(run.stdout).reason, /default export expression at unit 3/);
-  assert.equal(existsSync(out), false);
+  const verdict = debundle([path.join(defaults, "entry.mjs"), move, out], 1);
+  assert.match(verdict.reason, /default export expression at unit 3/);
 });

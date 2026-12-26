@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { runDebundle } from "../../check_move.mjs";
 
 function run(first, second, importOrder) {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "allocation-"));
@@ -17,7 +17,7 @@ function run(first, second, importOrder) {
       { source: "entry.mjs", target: "b.mjs", units: [1], importOrder, imports: { "entry.mjs": ["b.mjs"] } },
     ])
   );
-  const result = spawnSync(process.env.DEBUNDLE, [source, ops, out], { encoding: "utf8" });
+  const result = runDebundle([source, ops, out]);
   const v = JSON.parse(result.stdout);
   return { result, v, out, source };
 }

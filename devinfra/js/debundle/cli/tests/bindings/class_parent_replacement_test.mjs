@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { runDebundle } from "../../check_move.mjs";
 
 const tmp = process.env.TEST_TMPDIR;
 function write(name, source) {
@@ -49,8 +49,7 @@ function move(name, entry, units, status) {
     ])
   );
   const out = path.join(tmp, name);
-  const run = spawnSync(process.env.DEBUNDLE, ["--placement-only", entry, request, out], { encoding: "utf8" });
-  assert.ifError(run.error);
+  const run = runDebundle(["--placement-only", entry, request, out]);
   assert.equal(run.status, status, run.stdout + run.stderr);
   const verdict = JSON.parse(run.stdout);
   assert.equal(verdict.status, status === 0 ? "accepted" : "rejected", run.stdout);

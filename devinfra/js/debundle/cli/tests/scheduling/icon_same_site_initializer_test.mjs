@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { debundle } from "../../check_move.mjs";
 
 const tmp = process.env.TEST_TMPDIR;
 function write(name, source) {
@@ -46,8 +46,8 @@ const move = write(
   ])
 );
 const out = path.join(tmp, "out");
-const verdict = execFileSync(process.env.DEBUNDLE, ["--placement-only", entry, move, out], { encoding: "utf8" });
-assert.deepEqual(JSON.parse(verdict).modules.toSorted(), ["entry.mjs", "icons.mjs", "reader.mjs"]);
+const verdict = debundle(["--placement-only", entry, move, out]);
+assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "icons.mjs", "reader.mjs"]);
 
 function probe(dir, ...preloads) {
   const file = write(

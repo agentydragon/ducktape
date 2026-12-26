@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import vm from "node:vm";
-import { hostFlags, pageBuiltins, standardBuiltins } from "../../check_move.mjs";
+import { debundle, hostFlags, pageBuiltins, standardBuiltins } from "../../check_move.mjs";
 
 const valuesLeaf = { target: "values.mjs", importOrder: [], imports: { "entry.mjs": ["values.mjs"] } };
 
@@ -20,12 +20,8 @@ function runSplit(files, units, layout, flags, expectedStatus = 0) {
   for (const [name, source] of Object.entries(files)) writeFileSync(path.join(root, name), source);
   const ops = path.join(root, "operations.json");
   writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", units, ...layout }]));
-  const run = spawnSync(process.env.DEBUNDLE, [...flags, path.join(root, "entry.mjs"), ops, path.join(root, "out")], {
-    encoding: "utf8",
-  });
-  assert.ifError(run.error);
-  assert.equal(run.status, expectedStatus, run.stdout + run.stderr);
-  return { verdict: JSON.parse(run.stdout), root };
+  const verdict = debundle([...flags, path.join(root, "entry.mjs"), ops, path.join(root, "out")], expectedStatus);
+  return { verdict, root };
 }
 
 async function checkPublished({ verdict, root }, expected) {

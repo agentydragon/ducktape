@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import { standardBuiltins } from "../../check_move.mjs";
+import { debundle, standardBuiltins } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "tagged_templates");
 const operations = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));
@@ -15,12 +14,7 @@ function split(input, log, flags = []) {
   const moves = path.join(root, "operations.json");
   writeFileSync(moves, JSON.stringify(log));
   const out = path.join(root, "out");
-  const run = spawnSync(process.env.DEBUNDLE, [...flags, path.join(fixture, input), moves, out], {
-    encoding: "utf8",
-  });
-  assert.ifError(run.error);
-  assert.equal(run.status, 0, run.stdout + run.stderr);
-  const verdict = JSON.parse(run.stdout);
+  const verdict = debundle([...flags, path.join(fixture, input), moves, out]);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   return { out, modules: verdict.modules.toSorted() };
 }
