@@ -669,11 +669,16 @@ py_test(
     ],
 )
 
-# Storage mutates its own template and requires a stack with no other Sandboxes.
+# Run the two independent storage cases together, then stop History in the deletion case.
 py_test(
     name = "test_pod_storage",
     size = "enormous",
     srcs = ["test_pod_storage.py"],
+    args = [
+        "-o",
+        "junit_duration_report=call",
+        "--durations=0",
+    ],
     data = POD_STORAGE_FIXTURE.data,
     env = POD_STORAGE_FIXTURE.env,
     exec_properties = POD_EXEC_PROPERTIES,
@@ -683,6 +688,7 @@ py_test(
         "//agentplane/system_tests:conftest",
         "//agentplane/system_tests/deployment:pytest_plugin",
         "//agentplane/system_tests/deployment:stack",
+        "//agentplane/system_tests/driver:case_batch",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:executor",
         "//agentplane/system_tests/driver:sandbox",
@@ -690,6 +696,7 @@ py_test(
         "//agentplane/system_tests/scenarios:session_deletion",
         "//agentplane/system_tests/scenarios:storage",
         "@pypi//pytest",
+        "@pypi//pytest_asyncio",
         "@pypi//pytest_bazel",
     ],
 )

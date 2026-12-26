@@ -1,4 +1,4 @@
-"""Fresh storage fixtures on a deployment no one else is using; deterministic file probes, without model turns."""
+"""Storage fixtures with separate templates, identities and claims. File probes use no model turns."""
 
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, identity_ref, scenario_identity
 from agentplane.system_tests.driver.native_platform import (
     NativePlatformClients,
+    native_environment_client,
     native_platform_clients,
     template_writer_client,
 )
@@ -63,7 +64,7 @@ async def _ready_controller(cluster: Cluster, *, case: str) -> dict:
     try:
         with tracer.start_as_current_span("system_test.storage.controller_ready", attributes={"storage.case": case}):
             # Deployment availability during stack setup is a past observation: the
-            # controller may restart before this exclusive case begins. A CI restart
+            # controller may restart before the case begins. A CI restart
             # recovered in 11s; bound this precondition independently of storage work.
             controller = json.loads(
                 await cluster.kubectl(
@@ -348,14 +349,33 @@ async def _probe(
     return {"session": str(session), "stdout": stdout, "setup_exit_code": 0}
 
 
-async def fresh_workspace_storage_survives_replacement(
-    cluster: Cluster, executor: Executor, *, vm_storage: VmStorage | None
-) -> None:
+@dataclass(frozen=True)
+class StorageStack:
+    cluster: Cluster
+    controller_image: str
+    vm_storage: VmStorage | None
+    case: str
+
+
+async def prepare_storage(cluster: Cluster, *, vm_storage: VmStorage | None = None) -> StorageStack:
+    """Wait for the controller before querying it, then check isolation once per storage batch."""
+    case = "vm-raw" if vm_storage is not None else "pod-directory"
+    controller = await _ready_controller(cluster, case=case)
+    async with (
+        asyncio.timeout(30),
+        native_environment_client(cluster) as environment,
+        aclosing(environment.environment_snapshots()) as snapshots,
+    ):
+        assert not await anext(snapshots), "storage scenarios require a stack with no other Sandbox users"
+    return StorageStack(cluster, controller["spec"]["template"]["spec"]["containers"][0]["image"], vm_storage, case)
+
+
+async def fresh_workspace_storage_survives_replacement(storage: StorageStack, executor: Executor) -> None:
+    cluster = storage.cluster
+    vm_storage = storage.vm_storage
     vm = vm_storage is not None
     check_boot = vm_storage.check_boot if vm_storage is not None else None
-    case = "vm-raw" if vm else "pod-directory"
-    controller = await _ready_controller(cluster, case=case)
-    controller_image = controller["spec"]["template"]["spec"]["containers"][0]["image"]
+    case = storage.case
     async with template_writer_client(cluster) as templates:
         base = MessageToDict(await templates.get_template(executor.template))
     name = f"systest-storage-{case}-{uuid4().hex[:8]}"
@@ -371,7 +391,7 @@ async def fresh_workspace_storage_survives_replacement(
     evidence: dict = {
         "case": case,
         "namespace": cluster.namespace,
-        "controller_image": controller_image,
+        "controller_image": storage.controller_image,
         "base_template": base,
         "sandbox": name,
         "passed": False,
@@ -388,8 +408,6 @@ async def fresh_workspace_storage_survives_replacement(
         template_writer_client(cluster) as templates,
         AsyncExitStack() as stack,
     ):
-        async with asyncio.timeout(30), aclosing(platform.environment.environment_snapshots()) as snapshots:
-            assert not await anext(snapshots), "serialize this scenario with the deployment's other Sandbox users"
         with stage("create_template"):
             created_template = await templates.create_template(template, spec)
 
@@ -538,10 +556,10 @@ async def fresh_workspace_storage_survives_replacement(
     save()
 
 
-async def retained_volumes_survive_environment_deletion(cluster: Cluster, template: str) -> None:
+async def retained_volumes_survive_environment_deletion(storage: StorageStack, template: str) -> None:
+    cluster = storage.cluster
     name = f"systest-retained-{uuid4().hex[:8]}"
     marker = uuid4().hex
-    await _ready_controller(cluster, case="retained")
     async with (
         native_platform_clients(cluster) as platform,
         template_writer_client(cluster) as templates,
