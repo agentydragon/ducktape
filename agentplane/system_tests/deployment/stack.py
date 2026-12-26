@@ -306,6 +306,49 @@ def _baseline_evidence(
     }
 
 
+def _capture_container_restarts(k3s: K3s, namespace: str, output: Path) -> None:
+    """Keep termination evidence once a restarted Pod has become Ready again."""
+    try:
+        pods = json.loads(k3s.kubectl("get", "pods", "-n", namespace, "-o", "json", stdout_only=True, timeout=10))[
+            "items"
+        ]
+    except (RuntimeError, OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as error:
+        output.write_text(f"Could not read Pod status in {namespace}: {error}\n")
+        return
+
+    log_deadline = time.monotonic() + 10
+    entries = []
+    for pod in pods:
+        name = pod["metadata"]["name"]
+        status = pod.get("status", {})
+        for container in status.get("initContainerStatuses", []) + status.get("containerStatuses", []):
+            terminated = container.get("lastState", {}).get("terminated")
+            if terminated is None:
+                continue
+            container_name = container["name"]
+            remaining = log_deadline - time.monotonic()
+            previous = "Previous container log collection exceeded its deadline."
+            if remaining > 0:
+                try:
+                    previous = k3s.kubectl(
+                        "logs",
+                        name,
+                        "-n",
+                        namespace,
+                        "-c",
+                        container_name,
+                        "--previous",
+                        "--tail=40",
+                        check=False,
+                        timeout=remaining,
+                    )
+                except (OSError, subprocess.TimeoutExpired) as error:
+                    previous = f"Could not read previous container logs: {error}"
+            entries.append(f"--- pod/{name} container {container_name} previous\n{json.dumps(terminated)}\n{previous}")
+    if entries:
+        output.write_text("\n".join(entries) + "\n")
+
+
 @tracer.start_as_current_span("system_test.stack.baseline.clean")
 def _no_sandboxes_left(k3s: K3s, fixture: rendered_fixture.RenderedFixture) -> None:
     """Refuse to recycle a fixture whose Environments database still holds a Sandbox."""
@@ -810,7 +853,14 @@ def running_stack(
                 workspace_storage,
             )
             persistence_output.write_text(json.dumps(persistence_evidence))
-        yield Stack(k3s=k3s, cluster=cluster, base_url=fixture.app_origin, token=token)
+        try:
+            yield Stack(k3s=k3s, cluster=cluster, base_url=fixture.app_origin, token=token)
+        finally:
+            with tracer.start_as_current_span("system_test.stack.container_restarts"):
+                try:
+                    _capture_container_restarts(k3s, fixture.namespace, undeclared_outputs_dir() / "k3s-restarts.txt")
+                except OSError:
+                    logger.exception("Could not write k3s container restart evidence")
         with tracer.start_as_current_span("system_test.stack.diagnostics"):
             print(k3s.report(fixture.namespace))
             if guest is not None:
