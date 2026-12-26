@@ -220,11 +220,20 @@ lean_library(
 )
 
 lean_library(
+    name = "checker_pinned_unit",
+    testonly = False,
+    srcs = ["Checker/PinnedUnit.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle:corejs_module_location"],
+)
+
+lean_library(
     name = "checker_move",
     testonly = False,
     srcs = ["Checker/Move.lean"],
     module_system = True,
     deps = [
+        ":checker_pinned_unit",
         "//devinfra/js/debundle:corejs_fragment",
         "//devinfra/js/debundle:corejs_module_location",
         "//devinfra/js/debundle:corejs_primitive_rhs",

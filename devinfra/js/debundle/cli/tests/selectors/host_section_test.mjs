@@ -160,3 +160,29 @@ test("a refusal names the lines that would let the checker follow the statement"
     if (missing) certifyEquivalence([...hostFlags({ ...given, ...missing }), entry, operation, out]);
   }
 });
+
+test("the lines that a refusal names for import() and import.meta let the unit move", () => {
+  for (const [use, movable] of [
+    ["import.meta.env", true],
+    ['import.meta.require("/lib/native.node")', true],
+    ["import.meta.url", true],
+    ['import("node:fs")', true],
+    ['[import.meta.env, import("node:fs")]', true],
+    ["import.meta", false],
+    ["import(name)", false],
+  ]) {
+    const { entry, operation, out } = stageMove(`const load = (name) => ${use};\nexport { load };`, [0], {
+      target: "lib/moved.mjs",
+      importOrder: [],
+      imports: { "entry.mjs": ["lib/moved.mjs"] },
+    });
+    const { reason } = certifyEquivalence([entry, operation, out], 1);
+    const lines = [...reason.matchAll(/`((?:import_meta|modules): [^`]*)`/g)].map(([, line]) => line);
+    assert.equal(lines.length > 0, movable, reason);
+    if (movable) {
+      const host = path.join(path.dirname(entry), "host.yaml");
+      writeFileSync(host, `host:\n${lines.map((line) => `  ${line}\n`).join("")}`);
+      certifyEquivalence(["--host", host, entry, operation, out]);
+    }
+  }
+});
