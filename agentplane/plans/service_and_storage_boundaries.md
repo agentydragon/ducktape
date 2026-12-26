@@ -864,7 +864,9 @@ migration are still open.
   The operator's alternative: "a grant like "you may only delete environments bound to your own
   identity"". The existing `boundIdentity: {self: true}` selector expresses it once `delete` is an
   operation, but it replaces the exact-UID rule. Retained Volumes now hold the workspace and
-  harness data that rule protected, so Environment deletion loses only the Runtime volume.
+  harness data that rule protected, so Environment deletion loses only the Runtime volume. For MCP
+  clients the operator would "bind the new boxes to the calling identity and that would be the
+  most common case", so there the creator and the bound Identity coincide.
 - **Per-Identity quota.** The operator: "One option might be some kind of quota per identity or
   something". EnvironmentService could refuse `CreateEnvironment` past a configured count or
   resource total for the bound Identity. A quota bounds how much piles up; it does not decide who
