@@ -77,7 +77,7 @@ Not yet decided or built:
 Count limits do not replace spend controls: the operator's stated concern is provider usage cost.
 A future per-account spend budget belongs at LLM ingress and also covers message-triggered work.
 No new spend-budget implementation or general different-privilege delegation policy gates this
-caller-privilege slice. Broader launch/default/grant and cross-SA archive decisions remain in
+caller-privilege slice. Broader launch, grant and cross-Identity archive decisions remain in
 their existing DAG nodes, and existing `orchestration_v1` broker grants remain explicit until
 [`ORCHESTRATION_V1_BACKEND_GRANTS`](task_dag.md#orchestration_v1_backend_grants--orchestration_v1-operations-on-backend-grants)
 has a reviewed migration. Avoid a second general authorization owner in a new facade.
@@ -92,20 +92,17 @@ already has `ListEnvironmentTemplates` (runtime template names) and typed `Creat
 
 ### Accepted choices, 2026-10-31
 
-- **Full template catalogue:** return the complete deployment-published catalogue, with pagination
-  and no per-SA template filtering. Publication means offered for submission, not approved. Any
-  future per-template restriction needs an explicit policy owner, never inferred from catalogue
-  membership or a preset. Provide its backend read and CLI without an app dependency.
-- **Creation identity:** reuse the caller's existing SA and live permissions without owning or
-  changing that SA, adding PolicyBindings or manufacturing grants. Request extra access separately.
-- **Template lifetime:** pin the approved configuration across restarts; updating it is an explicit
-  operation. Mutable templates currently resolve again on every start, so a revision/snapshot
-  contract is new controller/provisioner work, as is controller support for a borrowed account with
-  pinned UID.
+- **Full template catalogue.** Provide a paginated backend read and CLI without the app. Show
+  every published template to every authenticated caller. Require separate creation approval.
+  Any future per-template restriction needs an explicit policy owner.
+- **Creation identity:** reuse the caller's live Identity and permissions. Never take ownership,
+  add bindings or grant extra access. Pin the caller UID. Refuse stale incarnations.
+- **Template lifetime:** pin the approved configuration across restarts. Require an explicit
+  update to change it.
 - **Approval:** creation is a dedicated `environments/create` Action with human approval initially,
   with no `orchestration_v1` dependency. Its request shows the concrete template/backend, resources,
-  execution account and workload mounts/security settings; approval covers those parameters, not
-  arbitrary future Session control or a different account. No blanket auto-approval rule for
+  execution Identity and workload mounts and security settings. Approval covers those parameters
+  alone. Keep Session control separate. No blanket auto-approval rule for
   environment management. Other lifecycle Actions (stop, delete, resize, edit) need their own
   reviewed scope and must account for every Session sharing the environment.
 
@@ -156,14 +153,15 @@ It does not exercise the proposed caller-owned provisioning interface.
 
 ### Sketch: tools and records
 
-| Tool / Action                  | Purpose                                                                                                       | Approval / authorization                                                                                            | Input                                                                                         | Output                                                    |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| `environments__list_templates` | Discover the full published Pod/VM catalogue, exact revision handles and what a creation approval covers.     | Authenticated read of the full catalogue; discovery is not creation approval.                                       | `{limit: integer (1..100), after?: OpaqueCursor}`                                             | `Page<TemplateDescriptor>`                                |
-| `environments__get_creation`   | Look up a creation by retained ID after a lost reply; neither repeats creation nor approves a pending Action. | Automatic for the creation's authenticated owner.                                                                   | `{creation_id: UUID}`                                                                         | `CreationObservation`                                     |
-| Action `environments/create`   | Create a managed environment under the caller's account from the reviewed revision; returns a receipt.        | Human approval initially, plus backend validation of the actual caller/account, namespace, revision, configuration. | `{creation_id: UUID, name: string (Kubernetes DNS subdomain, 1..253), template: TemplateRef}` | `CreationObservation` inside the ordinary Action envelope |
+| Tool / Action                  | Purpose                                                                                                       | Approval / authorization                                                                                        | Input                                                                                         | Output                                                    |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `environments__list_templates` | Discover the full published Pod/VM catalogue, exact revision handles and what a creation approval covers.     | Authenticated read of the full catalogue; discovery is not creation approval.                                   | `{limit: integer (1..100), after?: OpaqueCursor}`                                             | `Page<TemplateDescriptor>`                                |
+| `environments__get_creation`   | Look up a creation by retained ID after a lost reply; neither repeats creation nor approves a pending Action. | Automatic for the creation's authenticated owner.                                                               | `{creation_id: UUID}`                                                                         | `CreationObservation`                                     |
+| Action `environments/create`   | Create a managed environment under the caller's Identity from the reviewed revision; returns a receipt.       | Human approval initially, plus backend validation of the actual caller UID, namespace, revision, configuration. | `{creation_id: UUID, name: string (Kubernetes DNS subdomain, 1..253), template: TemplateRef}` | `CreationObservation` inside the ordinary Action envelope |
 
 ```typescript
-// EnvironmentDescriptor is the existing EnvironmentService message; AccountRef is namespace/name/uid;
+// EnvironmentDescriptor is the existing EnvironmentService message.
+type IdentityRef = { name: string; uid: OpaqueId };
 // ToolError is a structured error with code, source and effect (not_started, unknown, not_applicable).
 type TemplateRef = { namespace: string; name: string; uid: OpaqueId; revision: OpaqueId };
 type TemplateDescriptor = {
@@ -171,7 +169,7 @@ type TemplateDescriptor = {
   backend: "pod" | "vm";
   configuration: {
     workload: SandboxTemplateSpec; // existing public Pod/VM and volume schema
-    execution_account: AccountRef; // resolved with the verified caller's account
+    execution_identity: IdentityRef;
     bootstrap?: string;
     wake_on_send: boolean;
     idle_suspend_after_seconds?: integer; // >= 60; absent means no idle suspension
@@ -187,7 +185,7 @@ type CreationObservation = { creation_id: UUID; source: "environment" } & (
 
 `TemplateDescriptor` projects published `EnvironmentTemplate` configuration and launch defaults; it is
 not a new persisted entity. Its revision covers the complete resolved configuration, including the
-execution account. The creation schema has no arbitrary Pod spec, alternate-account or
+execution Identity. The creation schema has no arbitrary Pod spec, alternate-Identity or
 resource-override field; the configuration fixes the namespace, and `name` must be a valid Sandbox
 name there. The trusted approval view resolves the exact requested revision; a missing or stale
 revision never silently resolves to a newer one, and execution materializes that configuration or

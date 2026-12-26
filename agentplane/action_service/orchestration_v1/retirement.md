@@ -21,24 +21,21 @@ FROM action_request WHERE action_group = 'orchestration_v1'
 GROUP BY action_name, state;
 ```
 
-In the policy database, screen whole sets conservatively, including unbound sets.
-One set mentioned the group, with one referring binding. Neither the set nor any
-other set mentioning the group matched a legacy Session operation. Inspect any
-positive match before proceeding: unrelated rules can use the same operation names.
+Check the policy catalogue through [PolicyService watches](../../policy/SPEC.md#policy-resource-watches)
+with an authorized reader. [Migration 41](../../policy/internal/identitystore/migrations/00041_drop_policy_json.sql)
+removed the JSON column. The December snapshot found one set naming the group, one referring
+binding and no legacy Session grants.
 
-```sql
-WITH sets AS (
-  SELECT name, uid, object::text ~
-    '"(create_session|submit_input|interrupt_turn|change_model|change_reasoning_effort|get_session|list_sessions|read_turns|wait_for_turn)"'
-    AS legacy
-  FROM policy_object WHERE kind = 'PolicySet' AND object::text LIKE '%orchestration_v1%'
-), refs AS (
-  SELECT name, json_array_elements(object->'spec'->'policySetRefs')->>'name' AS ref
-  FROM policy_object WHERE kind = 'PolicyBinding'
-)
-SELECT legacy, count(DISTINCT sets.uid), count(DISTINCT refs.name)
-FROM sets LEFT JOIN refs ON sets.name = refs.ref GROUP BY legacy;
-```
+- Inspect `WatchPolicySets` through `caught_up`, including unbound sets. Inspect the group and
+  operation together. Operation names recur in unrelated groups.
+- Consume `WatchPolicyBindings` with `every_binding`. Match
+  [ordered set references](../../policy/SPEC.md#reference-resolution) by UID. Refresh both views
+  if they change during the check. The streams do not provide an atomic cross-kind snapshot.
+
+Inventory [staged tools](../../../cluster/cdk8s/agentplane/staging.py), direct clients, launcher
+grants and [Dispatcher](../../../cluster/cdk8s/agentplane/control_plane_workload.py) and
+[History roles](../../../cluster/cdk8s/agentplane/history_service.py). Preserve receipts,
+required inbox grants and roles used by replacement Actions.
 
 ## Rollout and rollback
 
