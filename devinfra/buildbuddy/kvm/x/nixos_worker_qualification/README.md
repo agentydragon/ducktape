@@ -1,8 +1,8 @@
 # NixOS KVM worker qualification
 
 Qualify a candidate in a disposable one-member pool in `buildbuddy-executor`.
-[render.py](render.py) reads the [production worker manifest](../../../../../cluster/k8s/buildbuddy-kvm-worker/buildbuddy-kvm-worker.k8s.yaml)
-from this checkout. The canary inherits its VM template, guest config, K3s registry mirrors,
+[render.py](render.py) builds the production worker from its [cdk8s chart](../../../../../cluster/cdk8s/buildbuddy_kvm_worker.py).
+The canary inherits its VM template, guest config, K3s registry mirrors,
 pull secret and executor readiness probe. Pass `--executor-config` to override the executor
 settings. The renderer requires an image digest and runtime API-key substitution.
 
