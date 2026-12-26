@@ -231,7 +231,9 @@ private def runOne (flagged : Flags) (args : List String)
         runAuthored host source (outDir.getD work) work tree chunkModules standIns
           flagged.maxImportDepth renameMembers kept refusal selectorFailure selectorSelection guarantees trial selectorsOnly
       match done with
-      | some result => return ← finish result []
+      | some result =>
+        Runtime.forget result
+        return ← finish result []
       | none =>
         emit (verdict "provisional" (← report [("scope", .str (if selectorsOnly then "selectors" else "layout"))]))
         return 0

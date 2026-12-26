@@ -143,17 +143,26 @@ private def early? (answers : Answers) (s : Probe) (u : LinkedUnit) (fuel : Nat)
       rw [M.bind_apply, Suspending.unitStep_fuel_of_le (Nat.le_of_lt_succ le) short]⟩
   | _ => none
 
-/-- The largest bound up to 64 steps. Most statements reach the host or finish
-within a few, so this doubles the bound until one fails, and then bisects. A
-lower bound than the exact one is sound, and at worst refuses a pair. -/
-def early (answers : Answers) (s : Probe) (u : LinkedUnit) : Early s u :=
-  double ⟨[], 0, fun _ _ _ _ _ _ less => absurd less (Nat.not_lt_zero _)⟩ 1 7
+/-- The largest bound up to 65, or 0 if it is at most `floor`, which the caller knows already. One run then
+settles most statements: they reach the host or finish within a few steps. The search doubles the fuel until
+the statement no longer runs out, and then bisects. A lower bound than the exact one is sound, and at worst
+refuses a pair. -/
+def early (answers : Answers) (s : Probe) (u : LinkedUnit) (floor : Nat) : Early s u :=
+  if 64 < floor then none else
+  match early? answers s u floor with
+  | .none => none
+  | some first => double first floor 7
 where
-  double (last : Early s u) (fuel : Nat) : Nat → Early s u
+  none : Early s u := ⟨[], 0, fun _ _ _ _ _ _ less => absurd less (Nat.not_lt_zero _)⟩
+  /-- `last` comes from a run with fuel `low`. -/
+  double (last : Early s u) (low : Nat) : Nat → Early s u
     | 0 => last
-    | n+1 => match early? answers s u fuel with
-      | some next => double next (2 * fuel) n
-      | none => bisect last (fuel/2) fuel 6
+    | n+1 =>
+      let fuel := min 64 (max 1 (2 * low))
+      if fuel ≤ low then last else
+      match early? answers s u fuel with
+      | some next => double next fuel n
+      | .none => bisect last low fuel 6
   bisect (last : Early s u) (low high : Nat) : Nat → Early s u
     | 0 => last
     | n+1 =>
@@ -161,7 +170,7 @@ where
       let mid := (low+high)/2
       match early? answers s u mid with
       | some next => bisect next mid high n
-      | none => bisect last low mid n
+      | .none => bisect last low mid n
 
 end Debundle.Checker.Relational
 end

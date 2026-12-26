@@ -277,12 +277,13 @@ def prepareAuthoredInput (source : EntryFile)
       (CoreJS.HostPromise.sharedMeta promises) host.modules host.rootUrl staticResolve collectConstructorOffsets
       profile
     let files := { files with repeatSelections := true }
+    -- Linking doesn't depend on the selectors, so it runs while the caller resolves them.
+    let linking := Task.spawn fun _ => match GraphState.init promises name files with
+      | .error why => Except.error why
+      | .ok init => .ok ⟨init, rfl⟩
     let input : TrialInput := {
       parsed, files, byFile := indexSources files, host, promises, name
-      initial := Thunk.mk fun _ =>
-        match GraphState.init promises name files with
-        | .error why => .error why
-        | .ok init => .ok ⟨init, rfl⟩
+      initial := Thunk.mk fun _ => linking.get
     }
     pure input
 
@@ -408,6 +409,8 @@ def runAuthored (host : AuthoredSpec.HostSpec) (source : EntryFile) (out work : 
       return rows
     selectorSelection.set (some (.arr rows.toArray))
     return none
+  -- The process ends soon after a publication, so freeing the original graph is wasted time.
+  if trial.isNone then Runtime.forget input
   applyResolved input root out work tree certified.reverse chunkModules
     maxImportDepth renameMembers report refusal guarantees trial.isSome
 

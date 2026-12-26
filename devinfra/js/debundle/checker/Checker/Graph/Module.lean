@@ -118,14 +118,16 @@ structure LocationUses where
 
 /-- `files` pairs each original module path with its units. -/
 def LocationUses.scan (baseUrl : Option String) (files : List (String × Array ESTree.TopLevel)) : Except String LocationUses := do
-  let mut uses : LocationUses := {}
-  for (name, nodes) in files do
+  let scanning := files.map fun (name, nodes) => Task.spawn fun _ => (do
+    let mut uses : LocationUses := {}
     for node in nodes do
       let node := ESTree.Node.ofModuleItem node.item
       if ModuleLocation.dependent [] node then
         uses := { dependent := true, targets := uses.targets ++ (← (literalDynamicTargets baseUrl name node).mapError
           fun why => s!"{name}: {why}") }
-  return uses
+    return uses : Except String LocationUses)
+  let found ← scanning.mapM Task.get
+  return { dependent := found.any (·.dependent), targets := found.flatMap (·.targets) }
 
 /-- `existing` lists the requested targets that already exist next to the
 input. An input that uses `import()` or `import.meta` may request them at run
