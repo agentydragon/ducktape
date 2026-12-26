@@ -274,10 +274,10 @@ example, after a restore, an open Session should still block deletion of its Ide
 - [ ] **MCP edge — `mcp_edge`.** _Discussed._ External Connections, enrollment and OAuth client, authorization and token records. Should the public listener and Connection authority share a process or database with Actions?
 - [ ] **Egress proxy — `egress`.** _Decision recorded._ Admission decision logs live here. Rules and grants come from policy, and upstream credential references resolve to secret material. Agentplane owns the [credential definitions](#where-does-an-egress-credential-get-its-value). The proxy writes and [serves its decision history](#what-happens-if-the-proxy-cannot-record-a-decision). [Proxy placement](#where-should-the-proxy-run)
 - [ ] **Sessions / Session Dispatcher — `session_dispatcher`.** _Discussed._ Session identity and placement, commands, delivery leases, subscriptions, mailbox and acknowledgements. Which of these must share the Session's creation and deletion transaction?
-- [ ] **Notifications — `notifications`.** _Direction recorded._ Dispatcher owns [subscription lifecycle](#who-matches-observations-and-who-delivers-them). Notifications keeps GitHub observations and provider checkpoints; Actions follows its own events.
+- [ ] **GitHub Observer — `notifications`.** _Direction recorded._ Dispatcher owns [subscription lifecycle](#who-matches-observations-and-who-delivers-them). Observer keeps GitHub observations and checkpoints. Actions and Threads publish their own events.
 - [ ] **History Service — `sandbox_service`.** _Discussed._ Retained events, settlements and derived Thread views. Which data needs durable retention, which can be rebuilt, and when should a deployment need History at all?
 - [ ] **Central sampler — `central_sampler`.** _Discussed._ Provider continuation, commands, leases and journal outbox. Which state must survive to resume sampling, and what belongs to the Session as a whole? Preserve the option to run native harnesses without the sampler.
-- [ ] **Integration app — `app`.** _Inventoried._ Thread titles and archive flags, operator browser sessions and UI acknowledgements. Launch presets come from app configuration. Which data is specific to the UI? If a backend needs a record, who should own it when the app is absent?
+- [ ] **Integration app — `app`.** _Inventoried._ Thread titles, draft revisions and replay data, operator browser sessions and UI acknowledgements. [Dispatcher owns archive state](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-admission-state). Launch presets come from app configuration. Which data is specific to the UI? If a backend needs a record, who should own it when the app is absent?
       The Sandbox launch form also has an open design question about how to show and edit the selected Identity’s grants. [Frontend TODO](../app/frontend/TODO.md#identity-grants-in-the-sandbox-launch-form)
 
 ### Environment execution, networking and provisioning
@@ -299,21 +299,17 @@ observation key, payload and matching subscription IDs. Dispatcher resolves the 
 checks the provider's authority and each subscription's current eligibility, and
 deduplicates delivery within each inbox.
 
-**Subscription acknowledgment.** A new subscription starts pending. The provider's
-first observation accepts or rejects it. Dispatcher records that decision and appends
-one inbox entry in the same transaction, before any updates for that subscription.
-Every acceptance gets an entry, even when the provider has no initial state to include.
-For example, a PR acknowledgment could summarize current checks and mergeability.
-A rejection explains why the provider cannot start watching.
-
-Use the subscription ID to deduplicate that first decision. Retrying after a lost reply
-must not append a second entry. A temporary provider outage leaves the request pending.
-If cancellation or expiry wins the race, a late acknowledgment cannot activate it.
+**Subscription acknowledgment.** A new subscription starts pending. The
+[provider](../controlplane/session_dispatcher/README.md#provider-subscriptions)
+accepts or rejects it with `DecideProviderSubscription`. Dispatcher commits the first
+decision and its inbox entry together. Retrying with the same subscription ID returns
+the recorded decision, even after closure. A transient outage leaves a pending request
+for retry. Observations use a separate RPC after acceptance.
 
 Suppose A and B watch comments on a PR and C watches only mergeability. GitHub's worker
 selects A and B for a comment. If B closes before delivery, Dispatcher can report delivery
-to A and cancellation for B. If Dispatcher's reply is lost, retrying the observation should
-leave one entry in A's inbox. The worker can share its view of the PR across authorized
+to A and cancellation for B. After a lost reply, [retrying the same key and bytes](../controlplane/session_dispatcher/dispatcher/provider_integration_test.go)
+keeps A's original cursor. The worker can share its view of the PR across authorized
 subscribers and track delivery progress separately.
 
 Keep staging's separate `session_dispatcher` and `notifications` databases on one
@@ -330,9 +326,10 @@ cannot reconstruct every edit or a comment deleted between scans. Describe the s
 being watched and the changes observed. Expose health and the last successful
 reconciliation time on the subscription; no separate outage notice is needed.
 
-[Closing a Session](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-admission-state) should work
-while the provider is down. The interface could be local or remote. The choice of storage
-for provider progress and the scope of any shared GitHub mirror remain open.
+[Closing a Session](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-admission-state)
+cancels subscriptions in the Dispatcher transaction without contacting providers.
+[GitHub Observer](../github_observer/README.md) rebuilds its assignments on stream
+reconnect. How much GitHub state to share across watches remains open.
 
 ### What should keep running during a service outage?
 
