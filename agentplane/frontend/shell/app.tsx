@@ -38,6 +38,7 @@ const ConnectionConsent = lazyScreen(
   "consent page",
   async () => (await import("../connections/consent")).ConnectionConsent
 );
+const DockView = lazyScreen("dockable workspace", async () => (await import("./dock")).DockView);
 const IdentityList = lazyScreen("Identities page", async () => (await import("../identities/list")).IdentityList);
 const IdentityPage = lazyScreen(
   "Identity page",
@@ -137,6 +138,7 @@ function AppRoutes(): JSX.Element {
   const location = useLocation();
   const threadRoute = useMatch("/threads/:threadId");
   const actionsRoute = useMatch("/actions/*");
+  const dockRoute = useMatch("/dock");
   // Not legacy-path compatibility: the MCP-linkage OAuth callback (agentplane/app/internal/httpapi/operator/routes.go)
   // redirects the browser here on completion, and it needs to land showing the result rather than the Sandboxes list.
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(() =>
@@ -175,7 +177,7 @@ function AppRoutes(): JSX.Element {
     [titleNode, actionsNode]
   );
   const authoredRoute = useMatch("/t/:id");
-  const fullBleed = threadRoute !== null || authoredRoute !== null;
+  const fullBleed = threadRoute !== null || authoredRoute !== null || dockRoute !== null;
   const routes = (
     <Routes>
       <Route path="/" element={<Home />} />
@@ -184,6 +186,7 @@ function AppRoutes(): JSX.Element {
       <Route path="/system" element={<SystemStatus />} />
       <Route path="/identities" element={<IdentityListRoute />} />
       <Route path="/identities/:name" element={<IdentityRoute />} />
+      <Route path="/dock" element={<DockView onOpenSettings={() => setSettingsTab("oauth-clients")} />} />
       <Route path="/actions" element={<ActionsPage />} />
       <Route path="/actions/:requestId" element={<ActionRequestRoute />} />
       <Route path="/connection-enrollments/:handle" element={<ConsentRoute />} />
@@ -198,21 +201,25 @@ function AppRoutes(): JSX.Element {
     <TopbarContext.Provider value={topbarSlots}>
       <ActionRequestsProvider>
         <div className="agentplane-shell">
-          <Sidebar
-            settingsOpen={settingsTab !== null}
-            onOpenSettings={() => setSettingsTab("oauth-clients")}
-            open={sidebarOpen}
-            onClose={() => setSidebarOpen(false)}
-          />
+          {dockRoute === null && (
+            <Sidebar
+              settingsOpen={settingsTab !== null}
+              onOpenSettings={() => setSettingsTab("oauth-clients")}
+              open={sidebarOpen}
+              onClose={() => setSidebarOpen(false)}
+            />
+          )}
           <div className={`agentplane-shell-main${fullBleed ? " agentplane-shell-fullbleed" : ""}`}>
             <div className="agentplane-topbar">
-              <ActionIcon
-                variant="subtle"
-                aria-label="Toggle navigation"
-                onClick={() => setSidebarOpen((open) => !open)}
-              >
-                <IconMenu2 />
-              </ActionIcon>
+              {dockRoute === null && (
+                <ActionIcon
+                  variant="subtle"
+                  aria-label="Toggle navigation"
+                  onClick={() => setSidebarOpen((open) => !open)}
+                >
+                  <IconMenu2 />
+                </ActionIcon>
+              )}
               <div className="agentplane-topbar-title" ref={titleRef} />
               <div className="agentplane-topbar-trailing">
                 <TopbarSpinner />
@@ -220,9 +227,12 @@ function AppRoutes(): JSX.Element {
               </div>
             </div>
             <NewVersionNotice />
-            {/* The sidebar carries the queue while it is open, and the Actions pages are the queue. */}
-            <ActionsAttentionBar visible={!sidebarOpen && actionsRoute === null} />
-            <div className={`agentplane-shell-main-content${fullBleed ? " agentplane-shell-fullbleed" : ""}`}>
+            {/* The sidebar carries the queue while it is open, the Actions pages are the queue, and
+                the dock shows it itself unless an Actions pane is open. */}
+            <ActionsAttentionBar visible={!sidebarOpen && actionsRoute === null && dockRoute === null} />
+            <div
+              className={`agentplane-shell-main-content${fullBleed ? " agentplane-shell-fullbleed" : ""}${dockRoute !== null ? " agentplane-shell-dock" : ""}`}
+            >
               <ScreenBoundary path={location.pathname}>
                 {routes}
                 {settingsLoaded && (
