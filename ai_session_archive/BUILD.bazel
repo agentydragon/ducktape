@@ -619,6 +619,7 @@ py_test(
         ":database",
         ":file_capture",
         ":file_publication",
+        ":file_staging",
         ":ingest",
         ":models",
         ":queries",

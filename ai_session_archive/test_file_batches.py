@@ -21,7 +21,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import QueuePool
 
-from ai_session_archive import file_capture, file_publication
+from ai_session_archive import file_capture, file_publication, file_staging
 from ai_session_archive.database import (
     FileVersionImportRecordRow,
     FileVersionImportRow,
@@ -36,7 +36,7 @@ from ai_session_archive.database import (
 from ai_session_archive.ingest import IngestReport, SnapshotIngestor
 from ai_session_archive.models import Harness
 from ai_session_archive.queries import list_sessions
-from ai_session_archive.record_payloads import PARSER_VERSION, ParsedRecord
+from ai_session_archive.record_payloads import PARSER_VERSION, ParsedRecord, store_payloads
 from ai_session_archive.restic import ResticSnapshot
 from ai_session_archive.source_paths import HarnessRoot
 from ai_session_archive.testing import TRANSCRIPT_PATH, MemoryResticRepository, new_ingestor
@@ -314,6 +314,26 @@ def test_large_checkpoint_and_growing_publication(postgres_engine: Engine) -> No
     profile.dump_stats(output / "publication-growing-50001.prof")
     with (output / "publication-growing-50001.txt").open("w") as stream:
         pstats.Stats(profile, stream=stream).strip_dirs().sort_stats("cumulative").print_stats(30)
+
+
+def test_grown_file_stores_only_records_its_parent_lacks(postgres_engine: Engine) -> None:
+    contents = b'{"type":"user","message":{"content":"original"}}\n' + b'{"type":"assistant"}\n' * 1000
+    importer = _ingestor(postgres_engine, contents)
+    assert importer.ingest().files_complete == 1
+    repository = importer._source.restic
+    assert isinstance(repository, MemoryResticRepository)
+    grown = replace(SNAPSHOT, id="grown", parent_id=SNAPSHOT.id, captured_at=SNAPSHOT.captured_at + timedelta(days=1))
+    new_record = b'{"type":"user","message":{"content":"new"}}\n'
+    repository.add_snapshot(grown, contents + new_record)
+    stored: list[bytes] = []
+
+    def record_stored(db: Any, records: list[ParsedRecord]) -> None:
+        stored.extend(record.raw_bytes for record in records)
+        store_payloads(db, records)
+
+    with patch.object(file_staging, "store_payloads", side_effect=record_stored):
+        assert importer.ingest().files_complete == 2
+    assert stored == [new_record]
 
 
 def test_prefix_retry_and_changed_parent_reconstruct_checkpoint(postgres_engine: Engine) -> None:
