@@ -60,7 +60,7 @@ host-to-switch control had 3,920 requests and 3,920 replies, all valid.
 
 ## Artifacts
 
-Local evidence is retained under `/tmp/home-netwatch-isolation/`:
+The original captures and analysis were temporary files under `/tmp/home-netwatch-isolation/`:
 
 - `results.jsonl`: phase transitions and raw completed-batch counters.
 - `optiplex.pcap`: receiver-side switch ICMP capture, including host control pings.
@@ -122,7 +122,7 @@ cover the first echo on TILE. This [CRS310 is ARM32](https://manual.mikrotik.com
 and the failure spans entire batches. Verify a candidate release at the
 receiver before restoring the probes.
 
-1. Reproduce the [probe settings](../../tf/gitops/home-switch/netwatch.tf) on
+1. Reproduce the [original probe settings](https://github.com/agentydragon/ducktape/blob/76ca89ee574265192b6b1be4ce66d7897bd86030/tf/gitops/home-switch/netwatch.tf) on
    one LAN peer, then two concurrently. Capture requests at both receivers
    and correlate each checksum residual with send order and per-target sequence.
 2. Change only the configured packet size from 84 to 64, then 100. Residuals

@@ -82,7 +82,7 @@ _ROUTERS: Mapping[str, Mapping[str, str]] = {
         "pool": "False",
         "firewall": "False",
         "public_ip": "False",
-        "netwatch": "True",
+        "netwatch": "False",
         "poe": "False",
         "wireless": "False",
         "wireless_clients": "False",
