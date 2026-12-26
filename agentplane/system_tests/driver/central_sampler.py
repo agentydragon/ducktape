@@ -39,10 +39,8 @@ from agentplane.system_tests.driver.sandbox_ownership import release_owned_sandb
 from agentplane.system_tests.driver.tls import service_svid_credentials
 from agentplane.system_tests.driver.tracing import tracer
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
-from model_catalog.catalog import GPT6_LUNA_RESPONSES
 
 SERVICE = "central-sampler"
-MODEL = GPT6_LUNA_RESPONSES.id
 
 
 @dataclass(frozen=True)

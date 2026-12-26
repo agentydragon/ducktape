@@ -14,6 +14,7 @@ import pytest_asyncio
 import pytest_bazel
 
 from agentplane.proto import session_pb2
+from agentplane.system_tests.deployment.stack import StackInputs
 from agentplane.system_tests.driver.case_batch import Case, CaseBatch, selected_items
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.native_platform import native_platform_clients
@@ -78,9 +79,12 @@ async def _wait_for_vm_process_trace_contract(sandbox_uids: set[str], *, require
 
 @pytest_asyncio.fixture(scope="module", loop_scope="module")
 async def vm_cases(
-    request: pytest.FixtureRequest, cluster: Cluster, scripted_listener: Listener
+    request: pytest.FixtureRequest, cluster: Cluster, scripted_listener: Listener, stack_inputs: StackInputs
 ) -> AsyncIterator[CaseBatch]:
     scripted = ScriptedUpstream()
+    selected_model_ids = stack_inputs.fixture.selected_model_ids
+    if selected_model_ids is None:
+        raise ValueError("VM fixture is missing its selected model IDs")
 
     async def turn(case: VmCase, _worker: None) -> None:
         async with (
@@ -88,7 +92,16 @@ async def vm_cases(
             native_platform_clients(cluster) as platform,
             native_sandbox_scope(cluster, platform) as sandboxes,
         ):
-            uid = await vm_sandbox.vm_sandbox_turn(cluster, platform, sandboxes, case.harness, scripted, case.template)
+            match case.harness:
+                case session_pb2.HARNESS_CLAUDE:
+                    model_id = selected_model_ids.claude
+                case session_pb2.HARNESS_CODEX:
+                    model_id = selected_model_ids.codex
+                case _:
+                    raise ValueError(f"unsupported VM harness: {case.harness}")
+            uid = await vm_sandbox.vm_sandbox_turn(
+                cluster, platform, sandboxes, case.harness, model_id, scripted, case.template
+            )
         # Assert only this case's identities, so harness selection and a failed peer do
         # not force the other case to wait for evidence it cannot produce.
         await _wait_for_vm_process_trace_contract({uid}, require_codex=case.harness == session_pb2.HARNESS_CODEX)

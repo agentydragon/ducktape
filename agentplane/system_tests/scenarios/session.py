@@ -11,7 +11,7 @@ from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.client import EVERY_SUMMARY_FIELD
 from agentplane.proto import event_log_pb2, event_pb2, session_pb2
-from agentplane.system_tests.driver.central_sampler import MODEL, CentralStack
+from agentplane.system_tests.driver.central_sampler import CentralStack
 from agentplane.system_tests.driver.tracing import tracer
 
 # gazelle:include_dep @pypi//protobuf
@@ -127,7 +127,7 @@ async def wait_for_history_fold(
 
 
 async def create_exact_codex_session(
-    deployed: CentralStack, session_id: str, *, cwd: str, setup_script: str
+    deployed: CentralStack, session_id: str, *, model_id: str, cwd: str, setup_script: str
 ) -> session_dispatcher_pb2.CreateSessionResponse:
     """Create a Session pinned to the expected Sandbox incarnation."""
     spec = session_pb2.SessionSpec(
@@ -137,7 +137,7 @@ async def create_exact_codex_session(
             )
         ),
         cwd=cwd,
-        model=MODEL,
+        model=model_id,
     )
     created: session_dispatcher_pb2.CreateSessionResponse = await deployed.dispatcher.CreateSession(
         session_dispatcher_pb2.CreateSessionRequest(

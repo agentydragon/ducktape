@@ -239,11 +239,24 @@ def test_mcp_edge_profiles_keep_real_connection_service(runfiles: Runfiles, loca
 def test_native_vm_fixture_runs_both_guest_templates_without_app(runfiles: Runfiles) -> None:
     fixture = _read_fixture(runfiles, "K3S_VM_NATIVE_FIXTURE_RLOCATION")
     assert fixture.runtime is rendered_fixture.SandboxRuntime.KUBEVIRT
+    assert fixture.selected_model_ids is not None
+    assert fixture.selected_model_ids.claude == fixture_chart.LOCAL_MODEL_ROUTES.claude[0].id
+    assert fixture.selected_model_ids.codex == fixture_chart.LOCAL_MODEL_ROUTES.codex[0].id
+    assert fixture.selected_model_ids.central_sampler is None
     deployments = {doc["metadata"]["name"] for doc in fixture.objects if doc["kind"] == "Deployment"}
     assert "app" not in deployments
     assert fixture_chart.NATIVE_TEST_CLIENT in deployments
     for template in ("environment-vm", SUPERVISION_TEMPLATE):
         assert "vm" in _template(fixture.objects, template)
+
+
+def test_native_central_sampler_fixture_exposes_its_selected_model(runfiles: Runfiles) -> None:
+    fixture = _read_fixture(runfiles, "K3S_CENTRAL_NATIVE_FIXTURE_RLOCATION")
+    assert fixture.selected_model_ids is not None
+    assert (
+        fixture.selected_model_ids.central_sampler
+        == fixture_chart.LOCAL_MODEL_ROUTES_WITH_SAMPLER.central_sampler[0].id
+    )
 
 
 @pytest.mark.parametrize("location", ["K3S_VM_FIXTURE_RLOCATION", "K3S_FIRECRACKER_FIXTURE_RLOCATION"])
@@ -901,6 +914,8 @@ def test_native_recovery_profile_uses_service_caller_without_app(
 def test_firecracker_fixture_uses_production_construct_and_discloses_cilium_boundary(runfiles: Runfiles) -> None:
     fixture = _read_fixture(runfiles, "K3S_FIRECRACKER_FIXTURE_RLOCATION")
     assert fixture.runtime is rendered_fixture.SandboxRuntime.FIRECRACKER
+    assert fixture.selected_model_ids is not None
+    assert fixture.selected_model_ids.codex == fixture_chart.LOCAL_MODEL_ROUTES.codex[0].id
     assert not any(doc["kind"] == "CiliumNetworkPolicy" for doc in fixture.objects)
 
     template = _template(fixture.objects, environment_firecracker.NAME)

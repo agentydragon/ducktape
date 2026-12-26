@@ -271,7 +271,6 @@ py_library(
         "//agentplane/history_service:client",
         "//agentplane/proto:identity_pb2",
         "//devinfra/testing:undeclared_outputs",
-        "//model_catalog:catalog",
         "@pypi//grpcio",
         "@pypi//kubernetes_asyncio",
         "@pypi//protobuf",

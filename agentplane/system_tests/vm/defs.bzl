@@ -89,6 +89,7 @@ def vm_test(
             "//agentplane/system_tests/driver:native_sandbox",
             "//agentplane/system_tests/driver:sandbox",
             "//agentplane/system_tests/driver:scripted_upstream",
+            "//agentplane/system_tests/deployment:stack",
             "//agentplane/system_tests/scenarios:vm_sandbox",
             "//agentplane/system_tests/vm:configuration",
             "//agentplane/system_tests/vm:pytest_plugin",

@@ -8,7 +8,7 @@ from agentplane.controlplane.environments.v1 import environment_service_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.native.codex.testing import responses_sse
 from agentplane.proto import event_pb2, identity_pb2, session_pb2
-from agentplane.system_tests.driver.central_sampler import MODEL, central_stack
+from agentplane.system_tests.driver.central_sampler import central_stack
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
 from agentplane.system_tests.driver.executor import Executor
@@ -29,7 +29,11 @@ from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 
 async def pod_exec_session_rebinds_after_sandbox_suspend_resume(
-    cluster: Cluster, environments: EnvironmentServiceClient, scripted: ScriptedUpstream, executor: Executor
+    cluster: Cluster,
+    environments: EnvironmentServiceClient,
+    scripted: ScriptedUpstream,
+    executor: Executor,
+    model_id: str,
 ) -> None:
     """A resident central Session continues its next requested exec on the resumed Pod."""
     session_id = str(uuid4())
@@ -41,7 +45,7 @@ async def pod_exec_session_rebinds_after_sandbox_suspend_resume(
         )
         model = scripted.session_model(session_id, session_pb2.HARNESS_CODEX)
         assert isinstance(model, CodexModel)
-        created = await create_exact_codex_session(deployed, session_id, cwd=cwd, setup_script=":\n")
+        created = await create_exact_codex_session(deployed, session_id, model_id=model_id, cwd=cwd, setup_script=":\n")
         assert created.session.placement.central_sampler_v1.executor_environment.uid == deployed.sandbox_uid
         submitted = await submit_exact_input(
             deployed,
@@ -72,7 +76,7 @@ async def pod_exec_session_rebinds_after_sandbox_suspend_resume(
                         ),
                         responses_sse.CustomToolCall("start-pre-resume-process", "exec", first_cell),
                     ],
-                    model=MODEL,
+                    model=model_id,
                 ).events
             )
         request = await model.request()
@@ -98,7 +102,7 @@ async def pod_exec_session_rebinds_after_sandbox_suspend_resume(
 
         # Central session admission must not require or wake an executor incarnation.
         suspended_session_id = str(uuid4())
-        await create_exact_codex_session(deployed, suspended_session_id, cwd=cwd, setup_script="")
+        await create_exact_codex_session(deployed, suspended_session_id, model_id=model_id, cwd=cwd, setup_script="")
         async with asyncio.timeout(30):
             while True:
                 opening = await deployed.dispatcher.GetSession(
@@ -149,7 +153,7 @@ async def pod_exec_session_rebinds_after_sandbox_suspend_resume(
                         ),
                         responses_sse.CustomToolCall("run-resumed-process", "exec", resumed_cell),
                     ],
-                    model=MODEL,
+                    model=model_id,
                 ).events
             )
         request = await model.request()

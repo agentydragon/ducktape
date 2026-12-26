@@ -20,7 +20,6 @@ py_library(
         "//agentplane/controlplane/environments/v1:environment_service_pb2",
         "//agentplane/grpc:calls",
         "//agentplane/proto:session_pb2",
-        "//agentplane/system_tests/deployment:local_models",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:environment_transport",
         "//agentplane/system_tests/driver:identity",
@@ -244,7 +243,6 @@ py_library(
     deps = [
         ":runner_identity",
         "//agentplane/proto:session_pb2",
-        "//agentplane/system_tests/deployment:local_models",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:identity",
         "//agentplane/system_tests/driver:native_platform",
