@@ -65,6 +65,52 @@ def test_firecracker_defers_container_images_but_keeps_guest_disks_before_deploy
     assert stack._firecracker_container_images([first, second]) == {"launcher", "relay"}
 
 
+def test_reports_previous_logs_after_container_recovers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    node = baseline.K3s(tmp_path, tmp_path / "unused-binary")
+    policy_exit = {"exitCode": 1, "reason": "Error", "finishedAt": "2026-12-26T02:13:41Z"}
+
+    def kubectl(*args: str, **kwargs: Any) -> str:
+        if args[:2] == ("get", "pods"):
+            return json.dumps(
+                {
+                    "items": [
+                        {
+                            "metadata": {"name": "policy-controller-fixture"},
+                            "status": {
+                                "conditions": [{"type": "Ready", "status": "True"}],
+                                "containerStatuses": [
+                                    {"name": "policy-controller", "lastState": {"terminated": policy_exit}},
+                                    {"name": "healthy-sidecar"},
+                                ],
+                            },
+                        }
+                    ]
+                }
+            )
+        assert args == (
+            "logs",
+            "policy-controller-fixture",
+            "-n",
+            NAMESPACE,
+            "-c",
+            "policy-controller",
+            "--previous",
+            "--tail=40",
+        )
+        assert kwargs["timeout"] == 10
+        return "controller failed: leader election lost"
+
+    monkeypatch.setattr(node, "kubectl", kubectl)
+    output = tmp_path / "k3s-restarts.txt"
+    stack._capture_container_restarts(node, NAMESPACE, output)
+
+    assert output.read_text().splitlines() == [
+        "--- pod/policy-controller-fixture container policy-controller previous",
+        json.dumps(policy_exit),
+        "controller failed: leader election lost",
+    ]
+
+
 @pytest.fixture
 def fixture() -> rendered_fixture.RenderedFixture:
     return rendered_fixture.RenderedFixture(
