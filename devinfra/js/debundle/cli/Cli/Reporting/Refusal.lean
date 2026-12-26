@@ -24,13 +24,8 @@ def _root_.Debundle.Checker.DependencyRow.toJson (row : DependencyRow) : Lean.Js
     [("readerUnits", Lean.toJson (row.readerUnits.map FileUnitOrdinal.toNat)), ("binding", .str row.binding)] ++
     (row.readable.map fun readable => [("readable", .str readable)]).getD [] ++
     [("chunk", .str row.chunk), ("module", .str row.module),
-     ("declaringUnit", Lean.toJson row.declaringUnit.toNat), ("status", .str row.standing.status)] ++
-    (match row.standing with
-      | .unclaimed => []
-      | .excluded owner | .refused owner _ | .owned owner => [("owner", .str owner)]) ++
-    (match row.standing with
-      | .refused _ reason => [("ownerRefusal", .str reason)]
-      | _ => [])
+     ("declaringUnit", Lean.toJson row.declaringUnit.toNat), ("status", .str (if row.owner.isSome then "owned" else "unclaimed"))] ++
+    (row.owner.map fun owner => [("owner", .str owner)]).getD []
 
 def _root_.Debundle.Checker.Refusal.fields (r : Refusal) : List (String × Lean.Json) :=
   let dependencies := r.missingDependencies.map (·.map DependencyRow.toJson) |>.getD (r.backEdges.map (·.toJson))

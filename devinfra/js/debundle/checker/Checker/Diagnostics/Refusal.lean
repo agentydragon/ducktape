@@ -23,33 +23,6 @@ structure BackEdge where
   /-- Each module that reads `binding`, with its reading units. -/
   readers : List (String × List FileUnitOrdinal)
 
-/-- Where an owner of a unit left in its chunk stands when a check finds a
-back edge to it. -/
-inductive Standing where
-  /-- No owner claims the unit: a spec gap. -/
-  | unclaimed
-  /-- Left in the chunk by `--exclude`. -/
-  | excluded (owner : String)
-  /-- The owner's own move was refused earlier, so this refusal cascades from it. -/
-  | refused (owner reason : String)
-  /-- The owner's move is in the checked layout. -/
-  | owned (owner : String)
-  deriving Repr, BEq
-
-def Standing.status : Standing → String
-  | .unclaimed => "unclaimed"
-  | .excluded _ => "excluded"
-  | .refused .. => "refused"
-  | .owned _ => "owned"
-
-def Standing.describe : Standing → String
-  | .unclaimed => "unclaimed"
-  | .excluded owner => s!"owned by {owner}, excluded"
-  | .refused owner reason =>
-    let reason := if reason.length ≤ 160 then reason else (reason.take 160).toString ++ "…"
-    s!"owned by {owner}, whose move was refused: {reason}"
-  | .owned owner => s!"owned by {owner}"
-
 /-- An authored owner within a source chunk. -/
 structure ChunkOwner where
   chunk : String
@@ -66,22 +39,19 @@ structure DependencyRow where
   chunk : String
   module : String
   declaringUnit : FileUnitOrdinal
-  standing : Standing
+  /-- The authored owner of the declaring unit; `none` when nothing claims it, a spec gap. -/
+  owner : Option String
   deriving Repr, BEq
 
 /-- Stable machine-readable summary of a refusal's primary cause. -/
 inductive PrimaryCause where
   | unclaimed
-  | dependencyRefused
-  | excludedDependency
   | ownedDependency
   | direct
   deriving Repr, BEq
 
 def PrimaryCause.label : PrimaryCause → String
   | .unclaimed => "unclaimed"
-  | .dependencyRefused => "dependency-refused"
-  | .excludedDependency => "excluded-dependency"
   | .ownedDependency => "owned-dependency"
   | .direct => "direct"
 
@@ -110,17 +80,14 @@ structure Refusal where
   /-- Which statements could not change places, and why. -/
   scheduleFailure : Option ScheduleFailure := none
 
-/-- Stable, machine-readable summary of the refusal's primary cause. When
-back-edge evidence exists, use the most upstream standing among dependencies;
-otherwise report a direct checker refusal. `scheduleFailure` keeps the statements that
-could not change places. -/
+/-- Stable, machine-readable summary of the refusal's primary cause. An unclaimed
+dependency comes before an owned one; without dependencies the checker refused directly.
+`scheduleFailure` keeps the statements that could not change places. -/
 def Refusal.primaryCause (refusal : Refusal) : PrimaryCause :=
   let rows := refusal.missingDependencies.getD []
-  if rows.any (fun row => match row.standing with | .unclaimed => true | _ => false) then .unclaimed
-  else if rows.any (fun row => match row.standing with | .refused .. => true | _ => false) then .dependencyRefused
-  else if rows.any (fun row => match row.standing with | .excluded .. => true | _ => false) then .excludedDependency
-  else if rows.any (fun row => match row.standing with | .owned .. => true | _ => false) then .ownedDependency
-  else .direct
+  if rows.isEmpty then .direct
+  else if rows.any (·.owner.isNone) then .unclaimed
+  else .ownedDependency
 
 def Refusal.ofReason (reason : String) : Refusal := { reason }
 
