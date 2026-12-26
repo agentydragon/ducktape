@@ -33,6 +33,12 @@ page** to open its local link. **Focus tab** brings its managed tab forward.
 **New window** opens a blank owner window. **Open desktop** reconnects to the
 profile without opening another login page.
 
+After 10 minutes without input in the desktop or its controls, Attendant
+asks **Are you still there?** Choose **Stay connected** within one minute
+to keep the desktop open. Otherwise the server disconnects that viewer
+and stops forwarding security key requests, even if its tab is suspended.
+Chrome keeps running and dashboard and provider sessions stay signed in.
+
 ## Control a profile
 
 | Control                                  | Effect                                                                                                      |
@@ -103,6 +109,10 @@ The login URL defaults to the app URL. Connections default to `enabled: true`
 and `timeout_seconds: 30`. Saved provider toggles take precedence over the
 configured default. The running preference and request pause also persist
 across service restarts.
+
+To change the idle and response times for one profile, set positive
+`desktop_timeout.idle_seconds` and `desktop_timeout.confirmation_seconds`
+on that profile. The defaults are 600 and 60 seconds.
 
 ### Optional Authentik login
 

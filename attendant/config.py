@@ -14,8 +14,16 @@ class _Settings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
 
+class DesktopTimeout(_Settings):
+    idle_seconds: int = Field(default=600, gt=0)
+    confirmation_seconds: int = Field(default=60, gt=0)
+
+
 class ProfileConfig(_Settings):
     """Each profile owns one persistent Chrome directory."""
+
+    # Older images reject unknown fields during a rolling upgrade.
+    desktop_timeout: DesktopTimeout = Field(default=DesktopTimeout(), exclude_if=lambda t: t == DesktopTimeout())
 
 
 class ProviderConfig(_Settings):

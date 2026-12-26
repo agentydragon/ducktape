@@ -6,10 +6,11 @@ from contextlib import suppress
 
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
+from attendant.config import DesktopTimeout
 from attendant.webauthn.relay import KeyRelay
 
 
-async def serve_desktop(client: WebSocket, display: str, keys: KeyRelay) -> None:
+async def serve_desktop(client: WebSocket, display: str, keys: KeyRelay, limits: DesktopTimeout) -> None:
     parent, child = socket.socketpair()
     with parent, child:
         process = await asyncio.create_subprocess_exec(
@@ -29,15 +30,40 @@ async def serve_desktop(client: WebSocket, display: str, keys: KeyRelay) -> None
         parent.setblocking(False)
         loop = asyncio.get_running_loop()
 
+        # RFB traffic includes automatic framebuffer requests even when nobody
+        # is present. Only the viewer's explicit input notifications count.
+        activity = asyncio.Event()
+        confirmed = asyncio.Event()
+
+        async def idle() -> None:
+            while True:
+                activity.clear()
+                with suppress(TimeoutError):
+                    await asyncio.wait_for(activity.wait(), limits.idle_seconds)
+                    continue
+                confirmed.clear()
+                try:
+                    # A stalled viewer must not block the timeout while sending the prompt.
+                    async with asyncio.timeout(limits.confirmation_seconds):
+                        await client.send_json({"type": "idle", "seconds": limits.confirmation_seconds})
+                        await confirmed.wait()
+                except TimeoutError:
+                    return
+
         async def inbound() -> None:
             while True:
                 frame = await client.receive()
                 if frame["type"] == "websocket.disconnect":
                     return
-                if frame.get("text") is not None:
-                    await keys.receive(client, frame["text"])
-                else:
-                    await loop.sock_sendall(parent, frame["bytes"])
+                match frame.get("text"):
+                    case None:
+                        await loop.sock_sendall(parent, frame["bytes"])
+                    case "activity":
+                        activity.set()
+                    case "stay":
+                        confirmed.set()
+                    case text:
+                        await keys.receive(client, text)
 
         async def outbound() -> None:
             while data := await loop.sock_recv(parent, 65536):
@@ -45,7 +71,7 @@ async def serve_desktop(client: WebSocket, display: str, keys: KeyRelay) -> None
 
         try:
             async with asyncio.TaskGroup() as group:
-                tasks = [group.create_task(inbound()), group.create_task(outbound())]
+                tasks = [group.create_task(inbound()), group.create_task(outbound()), group.create_task(idle())]
                 _, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
                 for task in pending:
                     task.cancel()
