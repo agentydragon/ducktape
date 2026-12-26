@@ -134,7 +134,10 @@ class SessionRow(Base):
 
 
 class CodexTitleObservationRow(Base):
-    """A snapshot's current Codex display title, retained independently of transcript versions."""
+    """A Codex display title as first captured, retained independently of transcript versions.
+
+    Later snapshots store a row only once the title, path or kind changes.
+    """
 
     __tablename__ = "codex_title_observations"
 
