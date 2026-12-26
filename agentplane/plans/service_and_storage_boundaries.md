@@ -866,7 +866,9 @@ migration are still open.
   operation, but it replaces the exact-UID rule. Retained Volumes now hold the workspace and
   harness data that rule protected, so Environment deletion loses only the Runtime volume. For MCP
   clients the operator would "bind the new boxes to the calling identity and that would be the
-  most common case", so there the creator and the bound Identity coincide.
+  most common case", so there the creator and the bound Identity coincide. Deferred: binding a new
+  box to an Identity with deliberately fewer permissions than the caller's is useful, but "difficult
+  ... to implement properly at this point ... in a auto approved workflow" (operator, 2026-12-26).
 - **Per-Identity quota.** The operator: "One option might be some kind of quota per identity or
   something". EnvironmentService could refuse `CreateEnvironment` past a configured count or
   resource total for the bound Identity. A quota bounds how much piles up; it does not decide who
