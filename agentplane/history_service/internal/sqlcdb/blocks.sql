@@ -5,14 +5,6 @@ SELECT cursor,payload FROM session_event WHERE session_event.session_id=$1 AND s
 SELECT first_cursor,last_cursor,kind,cursors,sizes,payload
             FROM session_event_block WHERE session_event_block.session_id=$1 AND session_event_block.first_cursor=ANY($2::bigint[]);
 
--- name: CountEventPayloads :one
-SELECT count(*),COALESCE(sum(size),0)::bigint AS total FROM (
-        SELECT octet_length(payload) AS size FROM session_event WHERE session_event.session_id=$1 AND cursor BETWEEN sqlc.arg(first_cursor) AND sqlc.arg(last_cursor)
-        UNION ALL
-        SELECT e.size FROM session_event_block b CROSS JOIN LATERAL (SELECT unnest(b.cursors) AS cursor, unnest(b.sizes) AS size) AS e
-        WHERE b.session_id=$1 AND b.first_cursor<=sqlc.arg(last_cursor) AND b.last_cursor>=sqlc.arg(first_cursor) AND e.cursor BETWEEN sqlc.arg(first_cursor) AND sqlc.arg(last_cursor)
-    ) events;
-
 -- name: DeleteEvents :exec
 DELETE FROM session_event e WHERE session_id=$1 AND EXISTS (
         SELECT FROM (SELECT unnest(sqlc.arg(firsts)::bigint[]) AS lo, unnest(sqlc.arg(lasts)::bigint[]) AS hi) AS r WHERE e.cursor BETWEEN r.lo AND r.hi);

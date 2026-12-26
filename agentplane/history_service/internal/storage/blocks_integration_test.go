@@ -2,19 +2,26 @@ package storage
 
 import (
 	"bytes"
+	"context"
+	"database/sql"
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	historytesting "github.com/agentydragon/ducktape/agentplane/history_service/testing"
 	"github.com/agentydragon/ducktape/agentplane/history_service/testing/spans"
 	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
+	dbpostgres "github.com/agentydragon/ducktape/agentplane/postgres"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -301,8 +308,12 @@ func TestReadVersionedSparseBlockOfPreviouslyUnpackedKind(t *testing.T) {
 	if err := deleteEventRangesObserved(t.Context(), tx, id, []*historypb.CursorRange{{First: 1, Last: 1}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	surviving, err := ReadEntry(t.Context(), tx, id, 3)
-	if err != nil || !proto.Equal(surviving, originals[2]) {
+	refs, err = eventReferences(t.Context(), tx, id, 2, 3, nil, 1, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	surviving, err := loadEntries(t.Context(), tx, id, refs)
+	if err != nil || len(surviving) != 1 || !proto.Equal(surviving[0], originals[2]) {
 		t.Fatalf("after removal: %v, %v", surviving, err)
 	}
 	var stored []byte
@@ -343,6 +354,153 @@ func TestVersionedWriterPacksLargeBoundaryOnCrossing(t *testing.T) {
 	for i, r := range got.Reads {
 		if !proto.Equal(r.NextEntry, original[i]) {
 			t.Fatalf("read differs at %d", i+1)
+		}
+	}
+}
+
+func repackTestPackers(t *testing.T) map[historypb.EventKind]*eventblock.Packer {
+	t.Helper()
+	return historytesting.EventPackers(t, 32)
+}
+
+func repackTestEntries(count int) []*eventlogpb.EventEntry {
+	entries := make([]*eventlogpb.EventEntry, 0, count)
+	for index := range count {
+		cursor := uint64(index + 1)
+		if index%2 == 0 {
+			entries = append(entries, nativeEntry(cursor, strings.Repeat("stable-payload-", 80)))
+		} else {
+			entries = append(entries, executionEvidenceEntry(cursor, index%4 == 1))
+		}
+	}
+	if len(entries) > 5 {
+		entries[5].ProtoReflect().SetUnknown([]byte{0xa0, 0x06, 0x01})
+	}
+	return entries
+}
+
+func nonCanonicalCursorWire(entry *eventlogpb.EventEntry) ([]byte, error) {
+	wire, err := proto.Marshal(entry)
+	if err != nil {
+		return nil, err
+	}
+	number, typ, tagSize := protowire.ConsumeTag(wire)
+	if tagSize < 0 {
+		return nil, protowire.ParseError(tagSize)
+	}
+	value, valueSize := protowire.ConsumeVarint(wire[tagSize:])
+	if valueSize < 0 {
+		return nil, protowire.ParseError(valueSize)
+	}
+	if number != 1 || typ != protowire.VarintType || value != entry.GetCursor() || value >= 128 {
+		return nil, errors.New("fixture cursor does not have the expected wire representation")
+	}
+	prefix := protowire.AppendTag(nil, 1, protowire.VarintType)
+	prefix = append(prefix, byte(value)|0x80, 0)
+	return append(prefix, wire[tagSize+valueSize:]...), nil
+}
+
+func seedBlockFromRows(t *testing.T, db *sql.DB, sessionID uuid.UUID, cursors []int64) {
+	t.Helper()
+	rows, err := db.QueryContext(t.Context(), `SELECT cursor,kind,payload FROM session_event
+		WHERE session_id=$1 AND cursor=ANY($2::bigint[]) ORDER BY cursor`, sessionID, pq.Array(cursors))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire [][]byte
+	var values, sizes []int64
+	var firstKind historypb.EventKind
+	for rows.Next() {
+		var cursor uint64
+		var kind historypb.EventKind
+		var payload []byte
+		if err := rows.Scan(&cursor, &kind, &payload); err != nil {
+			rows.Close()
+			t.Fatal(err)
+		}
+		entry, err := unmarshalRawEntry(payload)
+		if err != nil || entry.GetCursor() != cursor || historypb.EventKind(observationNumber(entry)) != kind {
+			rows.Close()
+			t.Fatalf("invalid fixture frame at %d: %v", cursor, err)
+		}
+		if len(wire) == 0 {
+			firstKind = kind
+		}
+		wire, values, sizes = append(wire, bytes.Clone(payload)), append(values, int64(cursor)), append(sizes, int64(proto.Size(entry)))
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		t.Fatal(err)
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if len(wire) != len(cursors) || len(wire) == 0 {
+		t.Fatalf("loaded %d fixture frames for %d cursors", len(wire), len(cursors))
+	}
+	packer, err := eventblock.NewPacker(eventblock.Profile{TargetBytes: eventblock.MaxBytes, TargetEntries: eventblock.MaxEntries, Level: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := packer.Encode(wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dbpostgres.Transaction(t.Context(), db, sql.TxOptions{}, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(t.Context(), `DELETE FROM session_event WHERE session_id=$1 AND cursor=ANY($2::bigint[])`, sessionID, pq.Array(values)); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(t.Context(), `INSERT INTO session_event_block
+			(session_id,first_cursor,last_cursor,kind,cursors,sizes,payload) VALUES($1,$2,$3,$4,$5,$6,$7)`,
+			sessionID, values[0], values[len(values)-1], firstKind, pq.Array(values), pq.Array(sizes), payload)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func waitForBackendPID(t *testing.T, ctx context.Context, db *sql.DB, query string, args ...any) int {
+	t.Helper()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var pid int
+		err := db.QueryRowContext(ctx, query, args...).Scan(&pid)
+		if err == nil {
+			return pid
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("query for PostgreSQL backend PID: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("waiting for PostgreSQL backend PID: %v", ctx.Err())
+		case <-ticker.C:
+		}
+	}
+}
+
+func TestSparseReadsAcrossBlockBatches(t *testing.T) {
+	store := testStore(t)
+	id := opened(t, store)
+	var sequences []uint64
+	for i := 1; i <= blockReadBatch+1; i++ {
+		cursor := uint64(i)
+		appendEntries(t, store, id, nativeEntry(cursor, "sparse"))
+		seedBlockFromRows(t, store.db, id, []int64{int64(i)})
+		sequences = append(sequences, blockReadBatch+2-cursor)
+	}
+	sequences = append(sequences, 1)
+	page, err := store.ReadSequences(t.Context(), id, sequences, len(sequences))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Reads) != len(sequences) {
+		t.Fatalf("got %d reads, want %d", len(page.Reads), len(sequences))
+	}
+	for i, want := range sequences {
+		if got := page.Reads[i].NextEntry.GetCursor(); got != want {
+			t.Fatalf("read %d: got cursor %d, want %d", i, got, want)
 		}
 	}
 }

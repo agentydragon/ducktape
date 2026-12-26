@@ -827,9 +827,7 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 		t.Fatalf("stored abandonment=%v due=%v", resultValue, due)
 	}
 	appendAPBTestJournalThrough(t, store, session.ID, 32)
-	if result, err := store.CompactJournal(t.Context(), session.ID, true); err != nil || result.Blocks == 0 {
-		t.Fatalf("pack provider evidence: result=%+v err=%v", result, err)
-	}
+	packJournalSuffix(t, store, session.ID)
 	events, err := store.Events(t.Context(), session.ID, 0, 256)
 	if err != nil {
 		t.Fatal(err)

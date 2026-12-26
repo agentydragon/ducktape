@@ -274,13 +274,6 @@ func main() {
 		}
 		return
 	}
-	if len(os.Args) > 1 && os.Args[1] == "compact-journal" {
-		if err := runCompactJournal(ctx, os.Args[2:]); err != nil {
-			slog.Error("central sampler journal compaction stopped", "error", err)
-			os.Exit(1)
-		}
-		return
-	}
 	if len(os.Args) > 1 && os.Args[1] == "verify-journal" {
 		if err := runVerifyJournal(ctx, os.Args[2:]); err != nil {
 			slog.Error("central sampler journal verification stopped", "error", err)
@@ -291,13 +284,6 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "bulk-reclaim-journal" {
 		if err := runBulkReclaimJournal(ctx, os.Args[2:]); err != nil {
 			slog.Error("central sampler bulk journal scan stopped", "error", err)
-			os.Exit(1)
-		}
-		return
-	}
-	if len(os.Args) > 1 && os.Args[1] == "prune-code-mode-frames" {
-		if err := runPruneCodeModeFrames(ctx, os.Args[2:]); err != nil {
-			slog.Error("central sampler Code Mode frame scan stopped", "error", err)
 			os.Exit(1)
 		}
 		return

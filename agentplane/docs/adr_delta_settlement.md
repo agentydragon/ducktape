@@ -52,10 +52,7 @@ settlement covers is accepted as already stored.
 
 ## Consequences
 
-- Historical settlement uses the same image's explicit
-  [`settle-history` maintenance command](../history_service/README.md#historical-settlement).
-  It preserves item bodies and coordinates projection evidence and late reader corrections;
-  recording settlements only when new completions arrive does not revisit retained items.
+- Settlement runs only when new completions arrive; it does not revisit retained items.
 - History stored before settlement was settled after the fact by a one-off Job, since deleted,
   with the operator's approval since it deletes stored history (2026-10-11, testing and
   staging; staging settled 45,785 items, 2.61 GB of payload). Deleting rows only frees space inside

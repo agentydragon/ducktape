@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
 
@@ -153,28 +152,16 @@ type Store struct {
 	nativeWriter *nativeBinding
 }
 
-// Options controls writes and online History repacking. Every reader supports packed entries regardless of these flags.
+// Options controls writes. Every reader supports packed entries regardless of these flags.
 type Options struct {
-	EventPackers       map[historypb.EventKind]*eventblock.Packer
-	AppendMetrics      *AppendMetrics
-	RepackBlocksPerTxn int
-	RepackBatchBudget  time.Duration
-	RepackLockWait     time.Duration
-	SettleDeltas       bool
+	EventPackers  map[historypb.EventKind]*eventblock.Packer
+	AppendMetrics *AppendMetrics
+	SettleDeltas  bool
 	// SamplerServiceActor is the exact writer allowed to protect journal entries.
 	SamplerServiceActor string
 }
 
 func NewStore(db *sql.DB, options Options) *Store {
-	if options.RepackBlocksPerTxn <= 0 {
-		options.RepackBlocksPerTxn = DefaultRepackBlocksPerTxn
-	}
-	if options.RepackLockWait == 0 {
-		options.RepackLockWait = DefaultRepackLockWait
-	}
-	if options.RepackBatchBudget <= 0 {
-		options.RepackBatchBudget = DefaultRepackBatchBudget
-	}
 	return &Store{db: db, options: options}
 }
 
@@ -1452,12 +1439,6 @@ func settlePending(ctx context.Context, tx *sql.Tx, id uuid.UUID, opening, prote
 	return nil
 }
 
-// SettlementForCompletion checks the stored span ending at completion without changing history.
-// Callers applying its result must serialize with the Session's append path in the same transaction.
-func SettlementForCompletion(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, completion *eventlogpb.EventEntry) (*historypb.SettledDeltas, error) {
-	return settlementForCompletion(ctx, tx, sessionID, completion, nil)
-}
-
 func settlementForCompletion(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, completion *eventlogpb.EventEntry, pending []pendingEvent) (*historypb.SettledDeltas, error) {
 	item := completionTarget(completion)
 	if item == nil {
@@ -1517,11 +1498,6 @@ func entriesBefore(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, cursor 
 // protected delta or its linked native frame. Partial settlements are invalid.
 func OverlapsProtection(settled *historypb.SettledDeltas, through uint64) bool {
 	return slices.ContainsFunc(settled.GetRanges(), func(r *historypb.CursorRange) bool { return r.First <= through })
-}
-
-// RecordSettlement stores settled and deletes the entries in its ranges.
-func RecordSettlement(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, settled *historypb.SettledDeltas) error {
-	return recordSettlement(ctx, tx, sessionID, settled, nil)
 }
 
 func recordSettlement(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, settled *historypb.SettledDeltas, measured *appendMeasurements) error {

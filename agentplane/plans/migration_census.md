@@ -76,8 +76,7 @@ is open. Use these counts for inventory only.
 
 On 2026-12-26 at 03:28 UTC, staging (Actions Goose 29) had 802 JSON results across
 four service groups. History had 310, Sessions 305, Environments 187 and Threads zero.
-The Threads [verifier](https://github.com/agentydragon/ducktape/pull/27304) and
-[backfill](https://github.com/agentydragon/ducktape/pull/27331) already landed.
+The Threads [backfill](https://github.com/agentydragon/ducktape/pull/27331) finished on 2026-12-22.
 The query also lists opaque tool results, which are outside this decision.
 
 ```sql
@@ -96,12 +95,7 @@ If conversion resumes, verify replay against each historical RPC type and field 
 including methods with no recent calls. Bound batches by bytes and rows because History
 can return large event lists.
 
-If Thread JSON reappears after a rollback or writer change, run `actions audit-thread-results` with
-`AGENTPLANE_ACTIONS_DATABASE_URL` set to the database under review. It streams JSON results from a
-read-only snapshot with a one-minute timeout, without starting the service or running migrations.
-It checks the original JSON against the binary result reader's output without executing Actions.
-Object order and whitespace may differ; values, field names and presence must match. Any
-`Unverified` result (including an unknown method) causes a nonzero exit.
+If Thread JSON reappears after a rollback or writer change, the query above counts it.
 
 ## Other retained data
 

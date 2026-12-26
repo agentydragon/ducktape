@@ -1,7 +1,7 @@
 # Verify new journal blocks after a writer rollout
 
-Use one active session per service, before starting its historical repack. The repacker and the
-live writer produce the same envelope, so a header alone cannot tell you which one wrote it.
+Use one active session per service. Block rewrites and the live writer produce the same envelope,
+so a header alone cannot tell you which one wrote it.
 
 1. Verify that all replicas can read both formats. Capture a committed cursor for the selected
    session from the service's primary database: `session_history.last_cursor` for History,
@@ -36,12 +36,8 @@ for events after the recorded cursor. An empty result is inconclusive: the sessi
 have sealed a new block, some events are stored standalone, or replication may be behind.
 A header check neither validates decoding nor estimates how much historical data remains.
 
-Before expanding the repack, use the service-specific inventory and dry run. Apply to one
-active session, compare ordered replay bytes through its opening cursor before and after,
-and verify that new appends still read back. Check write latency, replication lag and free
-space before increasing the scope. For an older backup with non-APB blocks, use the
-matching historical image to repack it before restoring it to a current reader. Verify
-the result by replay, accounting for any skipped ranges.
+For an older backup with non-APB blocks, use the matching historical image to repack it before
+restoring it to a current reader. Verify the result by replay, accounting for any skipped ranges.
 
 ### Inventory by format
 

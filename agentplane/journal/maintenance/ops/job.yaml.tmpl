@@ -33,16 +33,10 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       volumes:
-{{- if .HistoryImage}}
-        - name: history-config
-          configMap:
-            name: history-service-config
-{{- else}}
         - name: sampler-settings
           configMap:
             name: central-sampler-settings
-{{- end}}
-{{- if .Reclaims}}
+{{- if .Apply}}
         - name: workload-tls
           secret:
             secretName: central-sampler-workload-tls
@@ -105,62 +99,6 @@ spec:
               cpu: 200m
               memory: 128Mi
       containers:
-{{- if .CodeModeFrames}}
-        - name: {{if .HistoryImage}}history{{else}}sampler{{end}}
-          image: {{if .HistoryImage}}{{.HistoryImage}}{{else}}{{.Image}}{{end}}
-          args:
-            - prune-code-mode-frames
-{{- range .JournalScope.Sessions}}
-            - --session={{.}}
-{{- else}}
-            - --all
-{{- end}}
-            - --bytes-per-second={{.Rate}}
-            - --lock-wait=5s
-{{- if not .HistoryImage}}
-            - --lock-hold=250ms
-{{- end}}
-            - {{if .Apply}}--apply{{else}}--dry-run{{end}}
-            - --pause-file=/control/pause
-            - --guard-check-interval=5s
-            - --guard-max-age=30s
-            - --guard-file=/health/health.json
-            - --min-archive-free-bytes={{.ArchiveFloor}}
-          env:
-{{- if .HistoryImage}}
-            - name: AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE
-              value: /etc/agentplane-history-service/config.yaml
-            - name: AGENTPLANE_HISTORY_SERVICE_DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: postgres-sandbox-service
-                  key: uri
-{{- else}}
-            - name: AGENTPLANE_CENTRAL_SAMPLER_CONFIG
-              value: /settings/settings.json
-            - name: AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: postgres-central-sampler
-                  key: uri
-{{- end}}
-          volumeMounts:
-{{- if .HistoryImage}}
-            - name: history-config
-              mountPath: /etc/agentplane-history-service
-              readOnly: true
-{{- else}}
-            - name: sampler-settings
-              mountPath: /settings
-              readOnly: true
-{{- end}}
-            - name: health
-              mountPath: /health
-              readOnly: true
-            - name: control
-              mountPath: /control
-              readOnly: true
-{{- else}}
         - name: sampler
           image: {{.Image}}
           args:
@@ -215,14 +153,13 @@ spec:
             - name: control
               mountPath: /control
               readOnly: true
-{{- if .Reclaims}}
+{{- if .Apply}}
             - name: workload-tls
               mountPath: /run/agentplane/workload-tls
               readOnly: true
             - name: workload-trust
               mountPath: /run/agentplane/workload-trust
               readOnly: true
-{{- end}}
 {{- end}}
           resources:
             requests:

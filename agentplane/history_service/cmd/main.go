@@ -85,27 +85,6 @@ func openDatabase(ctx context.Context, databaseURL string, connections int) (*sq
 	return db, nil
 }
 
-// Inventory and settlement need only the database secret. Compaction also loads
-// the deployed packing profile and identifies itself as history-repack.
-func openMaintenanceDatabase(ctx context.Context) (*sql.DB, error) {
-	databaseURL, err := requiredDatabaseURL()
-	if err != nil {
-		return nil, err
-	}
-	return openDatabase(ctx, databaseURL, 2)
-}
-
-func openDatabaseWithApplicationName(ctx context.Context, databaseURL string, connections int, applicationName string) (*sql.DB, error) {
-	target, err := url.Parse(databaseURL)
-	if err != nil {
-		return nil, errors.New("database_url is not a URL")
-	}
-	query := target.Query()
-	query.Set("application_name", applicationName)
-	target.RawQuery = query.Encode()
-	return openDatabase(ctx, target.String(), connections)
-}
-
 // run serves on the configured addresses, authenticating workload certificates through PolicyService.
 func run(ctx context.Context, c config) error {
 	if err := migrate.Run(ctx, c.databaseURL, migrations.Schema(background.OptionsFromConfig(c.settings.GetBackgroundMigrations())).Up, migrate.WithMigrationTimeout(c.migrationTimeout())); err != nil {
@@ -362,34 +341,6 @@ func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	if len(os.Args) > 1 && os.Args[1] == "compact-history" {
-		if err := runCompactHistory(ctx, os.Args[2:]); err != nil {
-			slog.Error("History compaction stopped", "error", err)
-			os.Exit(1)
-		}
-		return
-	}
-	if len(os.Args) > 1 && os.Args[1] == "inventory-history" {
-		if err := runInventoryHistory(ctx, os.Args[2:]); err != nil {
-			slog.Error("History event block inventory failed", "error", err)
-			os.Exit(1)
-		}
-		return
-	}
-	if len(os.Args) > 1 && os.Args[1] == "prune-code-mode-frames" {
-		if err := runPruneCodeModeFrames(ctx, os.Args[2:]); err != nil {
-			slog.Error("History Code Mode frame scan stopped", "error", err)
-			os.Exit(1)
-		}
-		return
-	}
-	if len(os.Args) > 1 && os.Args[1] == "settle-history" {
-		if err := runSettleHistory(ctx, os.Args[2:]); err != nil {
-			slog.Error("History settlement backfill stopped", "error", err)
-			os.Exit(1)
-		}
-		return
-	}
 	c, err := loadConfig()
 	if err != nil {
 		slog.Error("invalid History Service configuration", "error", err)

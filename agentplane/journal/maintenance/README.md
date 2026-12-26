@@ -45,30 +45,3 @@ pauses. To pause manually, create `/control/pause` in the control container and 
 resume. An in-flight transaction may finish. There are no automatic retries. Save the Job UID,
 summary, skips and logs before removing a Job. Check that the Pod with that controller UID has
 also stopped. After a primary change, review fresh measurements and render a new preview.
-
-## Empty stored Code Mode host frames
-
-`prune-code-mode-frames` empties the payload of every `javascript` boundary record, the frames
-[`journal_code_mode_frames`](../../sampler/README.md#code-mode-host-frames) records. Each entry
-keeps its cursor and every other field, so source links, export and journal proof digests stay
-valid. Backups are disabled, so an applied rewrite cannot be undone.
-
-Run it only after a `central-sampler` image with the setting is live and no other `http-body-prune`
-Job exists. Run the Sampler pass first. Export resumes from the cursor History announces, so an
-entry that reaches History after the Sampler pass arrives already empty. The History pass then
-finds every remaining copy.
-
-```bash
-history_image=$(staging_kubectl get deployment history-service -o jsonpath='{.spec.template.spec.containers[0].image}')
-bb run //agentplane/journal/maintenance/ops -- render-code-mode-frames \
-  --sampler-image "$sampler_image" --all --dry-run > "$workdir/sampler-preview.yaml"
-bb run //agentplane/journal/maintenance/ops -- render-code-mode-frames \
-  --sampler-image "$sampler_image" --history-image "$history_image" --all --dry-run > "$workdir/history-preview.yaml"
-```
-
-Run each preview as above, one Job at a time. The worker container is `sampler` or `history`.
-Each Session logs its frame count and byte estimate. Review failures and skips, then render
-the same commands with `--apply` instead of `--dry-run`: Sampler first, History after the
-Sampler Job has stopped. A second dry run of each should find no frames. The monitor always
-uses the Sampler image. The History pass reads the `history-service-config` ConfigMap and the
-History database credential.

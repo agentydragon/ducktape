@@ -39,7 +39,7 @@ func (s *Source) Outbox() historyexport.Outbox { return s.store }
 // multiple transactions on the short fixture journal.
 func (s *Source) ReclaimJournal(ctx context.Context, historyDB *sql.DB, id, target string, client ingresspb.SamplerJournalRetentionClient) (uint64, error) {
 	options := sessionstore.JournalBulkOptions{
-		JournalProtectionOptions: sessionstore.JournalProtectionOptions{MaxEntries: 3, LockBudget: sessionstore.DefaultJournalCompactionOptions().LockBudget},
+		JournalProtectionOptions: sessionstore.JournalProtectionOptions{MaxEntries: 3, LockBudget: sessionstore.JournalLockBudget{Wait: sessionstore.DefaultJournalLockWait, Hold: sessionstore.DefaultJournalLockHold}},
 		Destination:              target, RecentTail: 1,
 		BeforeBatch: func(ctx context.Context, _ int64) error { return ctx.Err() },
 	}

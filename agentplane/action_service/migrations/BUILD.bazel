@@ -35,6 +35,7 @@ go_test(
     srcs = [
         "baseline_integration_test.go",
         "errors_test.go",
+        "thread_results_test.go",
     ],
     embed = [":migrations"],
     tags = ["requires_docker"],
