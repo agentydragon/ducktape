@@ -129,7 +129,10 @@ func TestLaunchPublishesHarnessStorePin(t *testing.T) {
 		t.Fatalf("launch: %v, %v", waiting, err)
 	}
 	cm, launch := getLaunch(t, c)
-	if cm == nil || launch.GetHarnessStoreUid() != box.Spec.HarnessStoreUID || cm.Data["launch.json.harness-store-uid"] != box.Spec.HarnessStoreUID {
-		t.Fatal("missing store pin")
+	if cm == nil || launch.GetHarnessStoreUid() != box.Spec.HarnessStoreUID {
+		t.Fatal("missing binary launch store pin")
+	}
+	if _, ok := cm.Data["launch.json.harness-store-uid"]; ok {
+		t.Fatal("launch ConfigMap still contains the redundant HarnessStore UID sidecar")
 	}
 }

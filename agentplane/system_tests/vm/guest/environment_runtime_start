@@ -24,4 +24,4 @@ else
 	exit 1
 fi
 
-exec /run/agentplane/environment/bin/agentplane-environment-runtime --config /run/agentplane/config/environment-runtime.json --launch-file /run/agentplane/sandbox/launch.json
+exec /run/agentplane/environment/bin/agentplane-environment-runtime --config /run/agentplane/config/environment-runtime.json --launch-file /run/agentplane/sandbox/launch.pb

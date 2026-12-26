@@ -14,7 +14,7 @@ EnvironmentFile=/run/agentplane/config/environment-runtime.env
 Environment=ANTHROPIC_AUTH_TOKEN=unused
 Environment=OPENAI_API_KEY=unused
 ExecStartPre=/usr/libexec/agentplane/apply-resource-limits
-ExecStart=/run/agentplane/environment/bin/agentplane-environment-runtime --config /run/agentplane/config/environment-runtime.json --launch-file /run/agentplane/sandbox/launch.json
+ExecStart=/run/agentplane/environment/bin/agentplane-environment-runtime --config /run/agentplane/config/environment-runtime.json --launch-file /run/agentplane/sandbox/launch.pb
 UMask=0007
 Restart=on-failure
 RestartSec=2s

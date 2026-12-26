@@ -9926,7 +9926,7 @@ spec:
               - --config
               - /run/agentplane/config/environment-runtime.json
               - --launch-file
-              - /run/agentplane/sandbox/launch.json
+              - /run/agentplane/sandbox/launch.pb
             command:
               - /run/agentplane/environment/bin/agentplane-environment-runtime
             env:
@@ -14893,7 +14893,7 @@ spec:
               - --config
               - /run/agentplane/config/environment-runtime.json
               - --launch-file
-              - /run/agentplane/sandbox/launch.json
+              - /run/agentplane/sandbox/launch.pb
             command:
               - /run/agentplane/environment/bin/agentplane-environment-runtime
             env:

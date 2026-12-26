@@ -372,8 +372,7 @@ func runtimeLogLevel(f *envconfig.Configuration) zapcore.Level {
 	return zapcore.InfoLevel
 }
 
-// Deployed Pod and guest commands still pass launch.json. Resolve that argument
-// to the binary sibling without ever opening the legacy JSON payload.
+// Keep accepting the former launch.json argument until every template rollout is complete.
 func binaryLaunchPath(path string) string {
 	if base, ok := strings.CutSuffix(path, ".json"); ok {
 		return base + ".pb"

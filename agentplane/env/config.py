@@ -3,6 +3,6 @@
 from pathlib import Path
 
 CONFIG_FILE = "/run/agentplane/config/environment-runtime.json"
-LAUNCH_FILE = "/run/agentplane/sandbox/launch.json"
+LAUNCH_FILE = "/run/agentplane/sandbox/launch.pb"
 CA_BUNDLE = Path("/run/agentplane/trust/ca-certificates.crt")
 JAVA_TRUST_STORE = "/run/agentplane/trust/ca-certificates.p12"
