@@ -3,7 +3,7 @@
 PolicyService owns Identity and policy records, including Kubernetes grant intent,
 in PostgreSQL. Its leader realizes Kubernetes access as native ServiceAccounts, RoleBindings
 and ClusterRoleBindings. See the [API and realization contract](SPEC.md) and the
-[staging cutover guide](../../cluster/k8s/agentplane-staging/kubernetes-account-cutover.md).
+[cluster RBAC and account model](../../cluster/docs/agent_rbac.md).
 
 ## Layout
 
