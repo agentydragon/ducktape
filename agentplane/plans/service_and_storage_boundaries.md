@@ -797,6 +797,16 @@ agentplane CLI, grpc to agentplane components etc". Today's pieces:
 | Inspect              | `sandbox/{list,get,get_template}`; `environments/{list,get}`                                                          | `ListEnvironments`, `GetEnvironment`, `ListEnvironmentTemplates`, `GetEnvironmentTemplate`                                                                                                                    |
 | Dispose and the rest | `sandbox/dispose`; `environments/resume`                                                                              | `DeleteEnvironment`, plus `Suspend`/`Resume`/`WakeEnvironment` and `SetEnvironmentIdentity` where they apply                                                                                                  |
 
+**Guiding principle (operator, 2026-12-26):** "if we design the API right, the agent can basically
+talk to agentplane services over grpc or their thin wrapper actions basically the same way eg the
+frontend and bff would operate agentplane for operations like sending messages to threads or
+inboxes, executing commands, making environments and volumes etc - it would just need from us a
+permission language jointly developed with the API and the shapes of the workflow so that they
+nicely fit". Today EnvironmentService admits the App as its only configured manager (create,
+delete, suspend, Volumes) by service SVID, with no Identity check. Actions is a launcher, and
+Identity callers have rules only for `read`, `resume` and `bind_session`. Commands share no
+surface: agents use box `pods/exec`, the central sampler uses the Executor.
+
 **Volumes and templates, 2026-12-26** (current thinking): with Volumes as objects, creation should
 "probably be a workflow that also explicitly creates the underlying volumes. (Or uses a template.
 But really we should probably not require following a template)". Today managers call
