@@ -116,14 +116,7 @@ func (w *DeliveryWorker) Run(ctx context.Context) error {
 	reconciles := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[SandboxKey]())
 	var workers sync.WaitGroup
 	defer func() { cancel(); w.queue.ShutDown(); reconciles.ShutDown(); workers.Wait() }()
-	changed, stopPayloads, err := w.Hub.SubscribePayload(store.NotifyChannel, func(id string) {
-		if id == "" {
-			// Pre-keyed replicas still send empty invalidations during a rolling deploy.
-			reconciles.Add(SandboxKey{})
-		} else {
-			w.enqueue(id)
-		}
-	})
+	changed, stopPayloads, err := w.Hub.SubscribePayload(store.NotifyChannel, w.enqueue)
 	if err != nil {
 		return err
 	}

@@ -26,7 +26,6 @@ func ProviderMethods(providerServices auth.Rule) auth.Methods {
 	return auth.Methods{
 		dispatcherpb.SessionDispatcher_ReportProviderStatus_FullMethodName:       providerServices,
 		dispatcherpb.SessionDispatcher_WatchProviderSubscriptions_FullMethodName: providerServices,
-		dispatcherpb.SessionDispatcher_ListProviderSubscriptions_FullMethodName:  providerServices,
 		dispatcherpb.SessionDispatcher_DecideProviderSubscription_FullMethodName: providerServices,
 		dispatcherpb.SessionDispatcher_DeliverProviderObservation_FullMethodName: providerServices,
 	}
@@ -91,41 +90,6 @@ func providerSubscriptionID(value string) (uuid.UUID, error) {
 		return uuid.Nil, status.Error(codes.InvalidArgument, "subscription ID must be a canonical UUID")
 	}
 	return id, nil
-}
-
-func (s *Service) ListProviderSubscriptions(ctx context.Context, request *dispatcherpb.ListProviderSubscriptionsRequest) (*dispatcherpb.ListProviderSubscriptionsResponse, error) {
-	caller, err := s.providerCaller(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if err := authorizeProvider(caller, request.GetProvider()); err != nil {
-		return nil, err
-	}
-	var after uuid.NullUUID
-	if request.GetAfterId() != "" {
-		after.UUID, err = providerSubscriptionID(request.GetAfterId())
-		if err != nil {
-			return nil, err
-		}
-		after.Valid = true
-	}
-	limit := int(request.GetLimit())
-	if limit == 0 {
-		limit = mailboxReadPage
-	}
-	if limit > mailboxReadPage {
-		return nil, status.Error(codes.InvalidArgument, "limit exceeds 100")
-	}
-	subs, err := s.Store.ListProviderSubscriptions(ctx, request.GetProvider(), after, limit+1, caller)
-	if err != nil {
-		return nil, apiError(err)
-	}
-	response := &dispatcherpb.ListProviderSubscriptionsResponse{Subscriptions: subs}
-	if len(subs) > limit {
-		response.Subscriptions = subs[:limit]
-		response.NextAfterId = subs[limit-1].GetSubscriptionId()
-	}
-	return response, nil
 }
 
 func (s *Service) DecideProviderSubscription(ctx context.Context, request *dispatcherpb.DecideProviderSubscriptionRequest) (*dispatcherpb.DecideProviderSubscriptionResponse, error) {
@@ -221,13 +185,13 @@ func (s *Service) WatchProviderSubscriptions(req *dispatcherpb.WatchProviderSubs
 		if s.Hub.Connected() {
 			current := make(map[string]*dispatcherpb.ProviderSubscription)
 			var earliest time.Time
-			page := &dispatcherpb.ListProviderSubscriptionsRequest{Provider: req.Provider}
+			var after uuid.NullUUID
 			for {
-				rows, err := s.ListProviderSubscriptions(lease, page)
+				rows, err := s.Store.ListProviderSubscriptions(lease, req.Provider, after, mailboxReadPage, caller)
 				if err != nil {
-					return watchEnd(ctx, lease, err)
+					return watchEnd(ctx, lease, apiError(err))
 				}
-				for _, row := range rows.Subscriptions {
+				for _, row := range rows {
 					current[row.SubscriptionId] = row
 					if until := row.ExpiresAt.AsTime(); earliest.IsZero() || until.Before(earliest) {
 						earliest = until
@@ -238,10 +202,10 @@ func (s *Service) WatchProviderSubscriptions(req *dispatcherpb.WatchProviderSubs
 						}
 					}
 				}
-				if rows.NextAfterId == "" {
+				if len(rows) < mailboxReadPage {
 					break
 				}
-				page.AfterId = rows.NextAfterId
+				after = uuid.NullUUID{UUID: uuid.MustParse(rows[len(rows)-1].SubscriptionId), Valid: true}
 			}
 			for id := range previous {
 				if current[id] == nil {
