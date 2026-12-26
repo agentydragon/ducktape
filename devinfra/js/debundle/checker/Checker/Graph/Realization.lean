@@ -112,6 +112,19 @@ private def checkEach {α : Type} {p : α → Prop} (f : ∀ a, Except String (P
       · exact head
       · exact tail b later⟩
 
+/-- `checkEach` with a task for each item. The first failure in list order is the one reported.
+The thunk holds only the waiting, so every task starts before the first wait. -/
+private def spawnEach {α : Type} {p : α → Prop} (f : ∀ a, Except String (PLift (p a))) :
+    (xs : List α) → Thunk (Except String (PLift (∀ a ∈ xs, p a)))
+  | [] => .pure (pure ⟨by simp⟩)
+  | a :: rest =>
+    let head := Task.spawn fun _ => f a
+    let tail := spawnEach f rest
+    .mk fun _ => do
+      let ⟨head⟩ ← head.get
+      let ⟨tail⟩ ← tail.get
+      return ⟨List.forall_mem_cons.mpr ⟨head, tail⟩⟩
+
 /-- Slot recovery uses the executable indices of the actual, still renamed
 file. Restoration must leave those indices intact. -/
 def Scanned (initial final : GraphState) (tree : Readback) (m : CoreJS.Module) : Prop :=
@@ -172,7 +185,7 @@ The decoded program and write certificate must belong to this exact tree. -/
 def checkSites (input : GraphInput) (initial final : GraphState) (tree : Readback)
     (_full : input.standIns = []) {actual} (read : FullDecode input final tree actual) :
     Except String (PLift (Checked input initial final tree)) := do
-  let ⟨sites⟩ ← checkEach (p := Scanned initial final tree) (scan initial final tree) final.checked.program.modules
+  let ⟨sites⟩ ← (spawnEach (p := Scanned initial final tree) (scan initial final tree) final.checked.program.modules).get
   return ⟨⟨read.finished.symm.trans read.decoded, read.writes, sites⟩⟩
 
 def check (input : GraphInput) (initial final : GraphState) (tree : Readback) :
