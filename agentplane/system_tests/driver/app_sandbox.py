@@ -310,9 +310,12 @@ async def suspend_and_delete(cluster: Cluster, client: Client, name: str, uid: s
                         continue
                     if view.uid != uid:
                         raise SandboxNotReadyError(f"{name} has been replaced: expected {uid}, observed {view.uid}")
+                    # Quiesce checks the Environment resource version before contacting the Runtime.
+                    # Deletion during that call changes the version and can cost a full retry interval.
                     if (
                         not delete_requested
                         and view.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_SUSPENDED
+                        and view.observed_state.stop_stage != "Quiescing"
                     ):
                         cleanup.add_event("suspended")
                         await client.delete_sandbox(target)
