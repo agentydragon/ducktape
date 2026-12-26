@@ -88,8 +88,16 @@ chrome.tabs.onRemoved.addListener((id) => {
     }
 });
 
+async function blankTab() {
+  // A different profile can keep Chrome alive after the owner closes this one's last window.
+  const [window] = await chrome.windows.getAll({ windowTypes: ["normal"] });
+  if (window) return chrome.tabs.create({ windowId: window.id, url: "about:blank", active: false });
+  const created = await chrome.windows.create({ url: "about:blank", focused: false });
+  return (await chrome.tabs.query({ windowId: created.id }))[0];
+}
+
 async function openTab(entry) {
-  const tab = await chrome.tabs.create({ url: "about:blank", active: false });
+  const tab = await blankTab();
   entry.id = tab.id;
   managed.set(entry.name, entry);
   await chrome.storage.session.set({ [entry.name]: entry.id });
@@ -122,7 +130,7 @@ async function reconcile() {
   }
   // Without the tabs permission we cannot identify arbitrary blank tabs by URL.
   // Make a known blank before closing the snapshot if no provider is running.
-  if (!keep.size) await chrome.tabs.create({ url: "about:blank" });
+  if (!keep.size) await blankTab();
   for (const tab of tabs) {
     if (!keep.has(tab.id)) await chrome.tabs.remove(tab.id).catch(() => {});
   }
@@ -139,7 +147,14 @@ async function command(message) {
       await reconcile();
       break;
     case "settings":
-      await chrome.windows.create({ url: "chrome://extensions/?id=" + chrome.runtime.id, focused: true });
+      await chrome.windows.create({
+        url: "chrome://extensions/?id=" + chrome.runtime.id,
+        focused: true,
+        left: 0,
+        top: 0,
+        width: 1260,
+        height: 760,
+      });
       break;
     case "window":
       await chrome.windows.create({

@@ -73,6 +73,41 @@ async def test_shared_socket() -> None:
         writer.close()
 
 
+async def test_same_request_id_on_two_profiles() -> None:
+    relays = {"first": KeyRelay(), "second": KeyRelay()}
+    viewer = AsyncMock(spec=WebSocket)
+    async with listen(relays) as path, asyncio.timeout(3):
+        ports = {}
+        sessions = {}
+        for name, relay in relays.items():
+            reader, writer = await asyncio.open_unix_connection(path)
+            assert await command(reader) == {"type": "identify"}
+            emit(writer, type="hello", profile=name)
+            await relay.connected.wait()
+            await relay.receive(viewer, '{"type":"enable"}')
+            attach = await command(reader)
+            sessions[name] = attach["session"]
+            ports[name] = reader, writer
+        assert sessions["first"] != sessions["second"]
+        # The shared desktop broadcasts viewer frames. Only the originating
+        # port may receive this response even if both used request ID 1.
+        for relay in relays.values():
+            await relay.receive(
+                viewer,
+                json.dumps({"type": "reply", "session": sessions["second"], "requestId": 1, "responseJson": "signed"}),
+            )
+            relay.disconnect()
+        assert (await command(ports["first"][0]))["type"] == "detach"
+        assert await command(ports["second"][0]) == {
+            "type": "reply",
+            "requestId": 1,
+            "session": sessions["second"],
+            "responseJson": "signed",
+        }
+        for _, writer in ports.values():
+            writer.close()
+
+
 async def test_desktop_lifetime() -> None:
     relay = KeyRelay()
     former = AsyncMock(spec=WebSocket)
@@ -107,7 +142,10 @@ async def test_desktop_lifetime() -> None:
         await writer.wait_closed()
         await disconnected.wait()
     former.send_json.assert_not_awaited()
-    assert [call.args[0] for call in current.send_json.await_args_list] == [{"type": "ready"}, {"type": "unavailable"}]
+    assert [call.args[0] for call in current.send_json.await_args_list] == [
+        {"type": "ready", "profile": "first", "session": second["session"]},
+        {"type": "unavailable"},
+    ]
 
 
 if __name__ == "__main__":

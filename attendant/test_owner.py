@@ -15,7 +15,7 @@ from starlette.applications import Starlette
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from attendant.browser import Profile
+from attendant.browser import Browser, Profile
 from attendant.config import Config, DesktopTimeout, load_config
 from attendant.metrics import Metrics
 from attendant.owner import owner_config
@@ -143,7 +143,7 @@ def test_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async def no_browsers(app: Starlette) -> AsyncIterator[None]:
         yield
 
-    async def desktop(client: WebSocket, display: str, keys: KeyRelay, limits: DesktopTimeout) -> None:
+    async def desktop(client: WebSocket, display: str, keys: list[KeyRelay], limits: DesktopTimeout) -> None:
         await client.send_bytes(b"RFB 003.008\n")
         await asyncio.Event().wait()
 
@@ -152,7 +152,9 @@ def test_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     state = tmp_path / "state"
     (state / "main").mkdir(parents=True)
     profile = Profile("main", state / "main", Metrics())
-    profile.display = ":1"
+    browser = Browser(state, {"main": profile}, Metrics())
+    browser.display = ":1"
+    monkeypatch.setattr("attendant.service.Browser", Mock(return_value=browser))
     profile.keys.connected.set()
     monkeypatch.setattr("attendant.service.Profile", Mock(return_value=profile))
     app = create_app(_shop_config(tmp_path), state, "o" * 32, sandbox=True, oidc=config)
@@ -189,8 +191,8 @@ def test_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         assert client.post("/owner/profiles/main/pause", headers={"Origin": "https://wrong.test"}).status_code == 403
         assert client.post("/owner/profiles/main/pause", headers=_HEADERS).status_code == 204
         assert client.post("/owner/connections/shop/disable", headers=_HEADERS).status_code == 204
-        ticket = client.post("/owner/profiles/main/desktop", headers=_HEADERS).json()["ticket"]
-        url = "wss://attendant.example.test/owner/profiles/main/desktop"
+        ticket = client.post("/owner/browser/desktop", headers=_HEADERS).json()["ticket"]
+        url = "wss://attendant.example.test/owner/browser/desktop"
         with (
             pytest.raises(WebSocketDisconnect),
             client.websocket_connect(url, subprotocols=[ticket], headers={"Origin": "https://wrong.test"}),
@@ -202,7 +204,7 @@ def test_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             other = TestClient(app, base_url=_ORIGIN, follow_redirects=False)
             assert other.get("/auth/callback").status_code == 303
             assert other.post("/auth/logout", headers=_HEADERS).status_code == 303
-            assert client.get("/owner/profiles").json()["main"]["viewing"]
+            assert client.get("/owner/browser").json()["viewing"]
             assert client.post("/auth/logout", headers=_HEADERS).headers["location"] == "/auth/signed-out"
             assert viewer.receive()["type"] == "websocket.close"
         assert client.get("/owner/profiles").status_code == 401

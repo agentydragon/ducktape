@@ -160,7 +160,7 @@ def test_profile_trial(tmp_path: Path) -> None:
             _wait(client, "extra", "ready")
             for name in _NAMES:
                 assert client.get(f"/proxy/{name}/me", headers=_FETCH).text == name
-                client.post(f"/profiles/{name}/stop", headers=_HEADERS).raise_for_status()
+            client.post("/browser/stop", headers=_HEADERS).raise_for_status()
             for name in _NAMES:
                 _wait(client, name, "stopped")
         Site.seeding = False
@@ -172,6 +172,19 @@ def test_profile_trial(tmp_path: Path) -> None:
         code, output = container.exec(["python3", "-u", "/config/trial.py"])
         (undeclared_outputs_dir() / "trial.txt").write_bytes(output)
         assert code == 0, output.decode()
+        # Reload the marker-free URLs. The final startup must use the
+        # staged roots and cannot sign in or rewrite the storage markers.
+        container.get_wrapped_container().restart(timeout=15)
+        host = f"{container.get_container_host_ip()}:{container.get_exposed_port(8080)}"
+        with httpx.Client(base_url=f"http://{host}", timeout=10) as client:
+            _wait(client, "alice", "stopped")
+            client.post("/browser/start", headers=_HEADERS).raise_for_status()
+            for name in (*_NAMES, "extra"):
+                _wait(client, name, "ready")
+                expected = "alice" if name == "extra" else name
+                status = client.get("/connections", headers=_HEADERS).raise_for_status().json()[name]
+                assert status["metadata"] == {"local": expected, "db": expected}
+                assert client.get(f"/proxy/{name}/me", headers=_FETCH).text == expected
 
 
 if __name__ == "__main__":

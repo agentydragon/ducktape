@@ -9,7 +9,7 @@ import re
 import secrets
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import ExitStack, asynccontextmanager, suppress
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 import uvicorn
@@ -24,7 +24,7 @@ from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Mount, Route, Router, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from attendant.browser import Profile
+from attendant.browser import Browser, Profile
 from attendant.config import Config, load_config
 from attendant.connection import Connection
 from attendant.desktop import serve_desktop
@@ -54,6 +54,7 @@ def create_app(
     metrics = Metrics()
     profiles = {name: Profile(name, state_dir / name, metrics) for name in config.profiles}
 
+    browser = Browser(state_dir, profiles, metrics)
     if fetch_token is not None and (fetch_token == owner_token or not re.fullmatch(r"[!-~]{32,}", fetch_token)):
         raise ValueError("Expected a distinct fetch token of at least 32 visible ASCII characters")
     read_locks = {name: asyncio.Lock() for name in profiles}
@@ -68,17 +69,13 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncIterator[None]:
-        # Fail startup before launching any browser if another writer owns a profile.
-        with ExitStack() as claims:
-            for profile in profiles.values():
-                claims.enter_context(profile.claim())
+        with browser.claim():
             async with asyncio.TaskGroup() as group:
-                workers = [group.create_task(p.supervise(sandbox=sandbox)) for p in profiles.values()]
+                worker = group.create_task(browser.supervise(sandbox=sandbox))
                 try:
                     yield
                 finally:
-                    for worker in workers:
-                        worker.cancel()
+                    worker.cancel()
 
     def denial(connection: HTTPConnection, token: str = owner_token) -> int | None:
         headers = connection.headers.getlist("authorization")
@@ -96,16 +93,19 @@ def create_app(
 
         return authorized
 
+    def browser_status() -> dict[str, bool]:
+        return {"ready": browser.ready, "running": browser.running, "viewing": browser.viewing}
+
+    async def browser_info(request: Request) -> Response:
+        return JSONResponse(browser_status())
+
     def profile_status() -> dict[str, dict[str, bool | str | int | None]]:
         return {
             name: {
-                "ready": p.ready,
-                "running": p.preferences.running,
                 "controllerConnected": p.keys.connected.is_set(),
                 "userScriptsAllowed": p.keys.scripts_allowed,
                 "resetting": p.preferences.reset_pending and not p.reset_failed,
                 "resetFailed": p.reset_failed,
-                "viewing": p.viewing,
                 "paused": p.preferences.paused,
                 "busy": p.busy,
             }
@@ -115,8 +115,7 @@ def create_app(
     def connection_status() -> dict[str, dict[str, object]]:
         result = {name: c.status() for name, c in connections.items()}
         for name, c in connections.items():
-            profile = profiles[c.config.profile]
-            if c.enabled and not profile.preferences.running:
+            if c.enabled and not browser.running:
                 result[name]["state"] = "stopped"
         return result
 
@@ -131,47 +130,52 @@ def create_app(
         if profile is None:
             return Response(status_code=404)
         action = request.path_params["action"]
-        if action in ("start", "stop", "reset"):
-            return Response(status_code=202 if profile.change(action) else 409)
+        if action == "reset":
+            return Response(status_code=202 if browser.change(action, profile) else 409)
         if profile.preferences.reset_pending:
             return Response(status_code=409)
         if action in ("pause", "resume"):
             profile.preferences.paused = action == "pause"
             profile.preferences.save(profile.preference_path)
         elif action in ("window", "settings"):
-            if not profile.ready:
+            if not browser.ready:
                 return Response(status_code=503)
             try:
                 await profile.keys.request(action)
             except ConnectionError, TimeoutError:
                 return Response(status_code=503)
-        elif action == "desktop":
-            if not profile.ready:
-                return Response(status_code=503)
-            if profile.viewing:
-                return Response(status_code=409)
-            ticket = secrets.token_urlsafe(32)
-            profile.reserve_desktop(ticket)
-            return JSONResponse({"ticket": ticket}, headers={"Cache-Control": "no-store"})
         else:
             return Response(status_code=404)
         return Response(status_code=204)
 
+    async def browser_action(request: Request) -> Response:
+        action = request.path_params["action"]
+        if action in ("start", "stop"):
+            return Response(status_code=202 if browser.change(action) else 409)
+        if action != "desktop":
+            return Response(status_code=404)
+        if not browser.ready:
+            return Response(status_code=503)
+        if browser.viewing or browser.ticket:
+            return Response(status_code=409)
+        ticket = secrets.token_urlsafe(32)
+        browser.reserve_desktop(ticket)
+        return JSONResponse({"ticket": ticket}, headers={"Cache-Control": "no-store"})
+
     async def desktop(client: WebSocket) -> None:
-        profile = profiles.get(client.path_params["profile"])
-        if not profile or not profile.ticket or not profile.display or profile.viewing:
+        if not browser.ticket or not browser.display or browser.viewing:
             return await client.close()
-        ticket, expiry = profile.ticket
+        ticket, expiry = browser.ticket
         if time.monotonic() >= expiry or ticket not in client.scope["subprotocols"]:
             return await client.close()
-        profile.attach_desktop()
+        browser.attach_desktop()
         finished = False
-        display = profile.display
+        display = browser.display
         try:
             await client.accept(subprotocol=ticket)
-            finished = await serve_desktop(client, display, profile.keys, config.profiles[profile.name].desktop_timeout)
+            finished = await serve_desktop(client, display, [p.keys for p in profiles.values()], config.desktop_timeout)
         finally:
-            profile.detach_desktop(finished=finished)
+            browser.detach_desktop(finished=finished)
             with suppress(WebSocketDisconnect):
                 await client.close()
 
@@ -182,7 +186,7 @@ def create_app(
             metrics.calls.labels(profile.name, connection.name, error).inc()
             return JSONResponse({"error": error}, status_code=status)
 
-        if not profile.preferences.running or profile.preferences.reset_pending or profile.changed.is_set():
+        if not browser.running or profile.preferences.reset_pending or browser.changed.is_set():
             return fail("not_ready", 409)
         if profile.preferences.paused:
             return fail("paused", 409)
@@ -244,7 +248,7 @@ def create_app(
             connection.control_provider(action)
             profile.reconcile_tabs()
         elif action in ("login", "focus"):
-            if not profile.ready:
+            if not browser.ready:
                 return Response(status_code=503)
             try:
                 if action == "login":
@@ -260,7 +264,7 @@ def create_app(
     async def health(request: Request) -> Response:
         return Response(
             status_code=200
-            if all(p.ready or not p.preferences.running or p.preferences.reset_pending for p in profiles.values())
+            if browser.ready or not browser.running or any(p.preferences.reset_pending for p in profiles.values())
             else 503
         )
 
@@ -280,7 +284,9 @@ def create_app(
             Route("/connections", bearer(connections_status)),
             Route("/connections/{name}/{action}", bearer(connection_action), methods=["POST"]),
             Route("/profiles/{profile}/{action}", bearer(profile_action), methods=["POST"]),
-            WebSocketRoute("/profiles/{profile}/desktop", desktop),
+            Route("/browser", bearer(browser_info)),
+            Route("/browser/{action}", bearer(browser_action), methods=["POST"]),
+            WebSocketRoute("/browser/desktop", desktop),
         ],
     )
     directory = Path(str(Runfiles.CreateOrRaise().root() / "ducktape/attendant/ui/dist"))
@@ -296,7 +302,9 @@ def create_app(
             raise ValueError("Missing dashboard placeholder in Attendant bundle")
 
         async def index(request: Request) -> Response:
-            snapshot = json.dumps({"profiles": profile_status(), "connections": connection_status()})
+            snapshot = json.dumps(
+                {"browser": browser_status(), "profiles": profile_status(), "connections": connection_status()}
+            )
             return HTMLResponse(template.replace(marker, f'data-dashboard="{html.escape(snapshot)}"'))
 
         dashboard = Router(
@@ -306,7 +314,9 @@ def create_app(
                 Route("/owner/connections", connections_status),
                 Route("/owner/connections/{name}/{action}", connection_action, methods=["POST"]),
                 Route("/owner/profiles/{profile}/{action}", profile_action, methods=["POST"]),
-                WebSocketRoute("/owner/profiles/{profile}/desktop", desktop),
+                Route("/owner/browser", browser_info),
+                Route("/owner/browser/{action}", browser_action, methods=["POST"]),
+                WebSocketRoute("/owner/browser/desktop", desktop),
                 Mount("/", files),
             ]
         )

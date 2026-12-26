@@ -9,7 +9,7 @@ import pytest
 import pytest_bazel
 from ruamel.yaml.error import YAMLError
 
-from attendant.browser import Profile
+from attendant.browser import Browser, Profile
 from attendant.config import Config, Preferences, load_config
 from attendant.connection import Connection
 from attendant.metrics import Metrics
@@ -98,10 +98,11 @@ async def test_owner_authority_and_saved_controls(tmp_path: Path, config: Config
     path = "/proxy/shop/items"
     async with client() as api:
         assert (await api.post("/connections/shop/evaluate", headers=owner)).status_code == 404
-        for action in ("stop", "start", "reset", "settings"):
+        for action in ("stop", "start", "desktop"):
+            assert (await api.post(f"/browser/{action}", headers=caller)).status_code == 403
+        for action in ("reset", "settings"):
             assert (await api.post(f"/profiles/main/{action}", headers=caller)).status_code == 403
         assert (await api.get("/connections", headers=caller)).status_code == 403
-        assert (await api.post("/profiles/main/desktop", headers=caller)).status_code == 403
         assert (await api.post("/connections/shop/disable", headers=caller)).status_code == 403
         assert (await api.post("/profiles/main/pause", headers=owner)).status_code == 204
         assert (await api.post("/connections/shop/disable", headers=owner)).status_code == 204
@@ -113,18 +114,17 @@ async def test_owner_authority_and_saved_controls(tmp_path: Path, config: Config
         assert (await api.post("/profiles/main/resume", headers=owner)).status_code == 204
         assert (await api.get(path, headers=caller)).json() == {"error": "not_ready"}
 
-        assert (await api.post("/profiles/main/stop", headers=owner)).status_code == 202
+        assert (await api.post("/browser/stop", headers=owner)).status_code == 202
     async with client() as api:
-        assert not (await api.get("/profiles", headers=owner)).json()["main"]["running"]
+        assert not (await api.get("/browser", headers=owner)).json()["running"]
         assert (await api.get("/connections", headers=owner)).json()["store"]["state"] == "stopped"
-        assert (await api.post("/profiles/main/start", headers=owner)).status_code == 202
+        assert (await api.post("/browser/start", headers=owner)).status_code == 202
 
     # A profile saved during an old manual login must not get stuck or lose owner preferences.
     saved = state / "main" / ".attendant.json"
     saved.write_text('{"manual_login":"shop","enabled":{"shop":false},"accounts":{"shop":"alice"}}')
     async with client() as api:
-        profile = (await api.get("/profiles", headers=owner)).json()["main"]
-        assert profile["running"]
+        assert (await api.get("/browser", headers=owner)).json()["running"]
         shop = (await api.get("/connections", headers=owner)).json()["shop"]
         assert shop["state"] == "disabled"
         assert shop["expected"] is None
@@ -301,22 +301,23 @@ async def test_session_changes(tmp_path: Path, config: Config, expected: str | N
 
 async def test_desktop_handback(tmp_path: Path) -> None:
     profile = Profile("main", tmp_path, Metrics())
+    browser = Browser(tmp_path, {"main": profile}, Metrics())
     profile.keys.scripts_allowed = True
     loop = asyncio.get_running_loop()
     with patch.object(profile.keys, "notify") as notify, patch.object(loop, "call_later") as schedule:
-        profile.reserve_desktop("first")
+        browser.reserve_desktop("first")
         profile.reconcile_tabs()
         notify.assert_not_called()
         assert schedule.call_args.args[0] == 20
         schedule.call_args.args[1]()  # Ticket expires without a viewer.
-        assert profile.ticket is None
+        assert browser.ticket is None
         notify.assert_called_once_with("reconcile")
 
         notify.reset_mock()
-        profile.reserve_desktop("second")
-        profile.attach_desktop()
+        browser.reserve_desktop("second")
+        browser.attach_desktop()
         profile.reconcile_tabs()
-        profile.detach_desktop(finished=False)
+        browser.detach_desktop(finished=False)
         profile.reconcile_tabs()
         notify.assert_not_called()
         assert schedule.call_args.args[0] == 30
@@ -324,55 +325,79 @@ async def test_desktop_handback(tmp_path: Path) -> None:
         notify.assert_called_once_with("reconcile")
 
         notify.reset_mock()
-        profile.reserve_desktop("third")
-        profile.attach_desktop()
-        profile.detach_desktop(finished=False)
+        browser.reserve_desktop("third")
+        browser.attach_desktop()
+        browser.detach_desktop(finished=False)
         schedule.return_value.cancel.reset_mock()
-        profile.reserve_desktop("fourth")
+        browser.reserve_desktop("fourth")
         schedule.return_value.cancel.assert_called_once()
-        profile.attach_desktop()
+        browser.attach_desktop()
         notify.assert_not_called()
-        profile.detach_desktop(finished=True)
+        browser.detach_desktop(finished=True)
         notify.assert_called_once_with("reconcile")
 
 
+def _browser(root: Path) -> Browser:
+    metrics = Metrics()
+    return Browser(root, {name: Profile(name, root / name, metrics) for name in ("main", "other")}, metrics)
+
+
 def test_profile_lock_recovery(tmp_path: Path) -> None:
-    profile = Profile("main", tmp_path, Metrics())
-    lock = tmp_path / "SingletonLock"
-    socket = tmp_path / "SingletonSocket"
+    browser = _browser(tmp_path)
+    browser.directory.mkdir()
+    lock = browser.directory / "SingletonLock"
+    socket = browser.directory / "SingletonSocket"
     target = tmp_path / "existing"
     lock.symlink_to("other-pod-42")
     target.touch()
     socket.symlink_to(target)
-    with profile.claim():
+    with browser.claim():
         assert lock.is_symlink()
         target.unlink()
-        with pytest.raises(TimeoutError), Profile("main", tmp_path, Metrics()).claim():
-            pytest.fail("Another supervisor acquired the profile")
+        with pytest.raises(TimeoutError), _browser(tmp_path).claim():
+            pytest.fail("Another supervisor acquired the browser")
         assert lock.is_symlink()
-    with profile.claim():
+    with browser.claim():
         assert not lock.is_symlink()
         assert socket.is_symlink()
 
 
+def test_legacy_directory_requires_staging(tmp_path: Path) -> None:
+    original = tmp_path / "main" / "Default"
+    original.mkdir(parents=True)
+    (original / "cookie").write_text("keep")
+    with pytest.raises(ValueError, match="offline"), _browser(tmp_path).claim():
+        pytest.fail("Opened legacy profile")
+    assert (original / "cookie").read_text() == "keep"
+
+
+def test_ambiguous_staging(tmp_path: Path) -> None:
+    browser = _browser(tmp_path)
+    profile = browser.profiles["main"]
+    profile.slot.mkdir(parents=True)
+    (profile.staging / "Default").mkdir(parents=True)
+    with pytest.raises(ValueError, match="Both shared and staged"), browser.claim():
+        pytest.fail("Ignored a second copy of the profile")
+
+
 async def test_interrupted_reset(tmp_path: Path) -> None:
-    directory = tmp_path / "profile"
-    directory.mkdir()
-    other = tmp_path / "other"
-    other.mkdir()
-    (other / "cookie").write_text("unchanged")
-    (directory / "link").symlink_to(other)
-    (directory / "Default").mkdir()
-    (directory / "Default" / "cookie").write_text("erase")
-    profile = Profile("main", directory, Metrics())
-    profile.busy = True
-    assert not profile.change("reset")
-    profile.busy = False
-    assert profile.change("stop")
-    assert profile.change("reset")
-    assert not profile.change("start")
-    # Service restart between persisting the request and clearing Chrome data.
-    recovered = Profile("main", directory, Metrics())
+    browser = _browser(tmp_path)
+    profile = browser.profiles["main"]
+    peer = browser.profiles["other"]
+    with browser.claim():
+        peer.slot.mkdir()
+        (peer.slot / "cookie").write_text("unchanged")
+        profile.slot.mkdir()
+        (profile.slot / "link").symlink_to(peer.slot)
+        (profile.slot / "cookie").write_text("erase")
+        peer.busy = True
+        assert not browser.change("reset", profile)
+        assert not browser.change("stop")
+        peer.busy = False
+        assert browser.change("stop")
+        assert browser.change("reset", profile)
+        assert not browser.change("start")
+    recovered = _browser(tmp_path)
     stopped = asyncio.Event()
 
     async def wait_stopped() -> bool:
@@ -384,12 +409,11 @@ async def test_interrupted_reset(tmp_path: Path) -> None:
         try:
             async with asyncio.timeout(5):
                 await stopped.wait()
-            assert not (directory / "Default").exists()
-            assert not (directory / "link").exists()
-            assert (other / "cookie").read_text() == "unchanged"
-            assert (directory / ".attendant.lock").exists()
-            saved = Preferences.load(recovered.preference_path)
-            assert not saved.running
+            assert not profile.slot.exists()
+            assert (peer.slot / "cookie").read_text() == "unchanged"
+            assert (tmp_path / ".attendant.lock").exists()
+            saved = Preferences.load(profile.preference_path)
+            assert not recovered.running
             assert not saved.reset_pending
         finally:
             task.cancel()

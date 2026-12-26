@@ -97,7 +97,7 @@ async def exercise(*, shared: bool, reverse: bool) -> None:
 
         async def launch(i: int, name: str) -> None:
             profile = profiles[name]
-            profile.display = screen or await display(stack)
+            screen_id = screen or await display(stack)
             for ident, cfg in CONFIG.connections.items():
                 if cfg.profile == name:
                     profile.connections[ident] = Connection(
@@ -109,7 +109,7 @@ async def exercise(*, shared: bool, reverse: bool) -> None:
                         profile.keys,
                     )
             socket = shared_socket or await stack.enter_async_context(listen({name: profile.keys}))
-            directory = ROOT / ("shared" if shared else name)
+            directory = ROOT / "shared" if shared else ROOT / ".enroll" / name
             slot = f"Profile {i}" if shared and i else "Default"
             process = await stack.enter_async_context(
                 _process(
@@ -122,7 +122,7 @@ async def exercise(*, shared: bool, reverse: bool) -> None:
                     "--disable-dev-shm-usage",
                     "--no-sandbox",
                     "about:blank",
-                    display=profile.display,
+                    display=screen_id,
                     key_socket=socket,
                 )
             )
@@ -192,15 +192,25 @@ async def main() -> None:
     else:
         raise RuntimeError(f"Browser processes still running: {sample()}")
     names = list(CONFIG.profiles)
+    # The service seeded the logins in its shared layout. Make the
+    # equivalent isolated roots for the control runs before recomposing.
+    isolated = ROOT / ".enroll"
+    for name in names:
+        (isolated / name).mkdir()
+        shutil.copyfile(ROOT / ".chrome" / "Local State", isolated / name / "Local State")
+        shutil.copytree(ROOT / ".chrome" / f"Profile {name}", isolated / name / "Default", symlinks=True)
     shared = ROOT / "shared"
     shared.mkdir()
-    shutil.copyfile(ROOT / names[0] / "Local State", shared / "Local State")
+    shutil.copyfile(isolated / names[0] / "Local State", shared / "Local State")
     for i, name in enumerate(names):
-        shutil.copytree(ROOT / name / "Default", shared / (f"Profile {i}" if i else "Default"), symlinks=True)
+        shutil.copytree(isolated / name / "Default", shared / (f"Profile {i}" if i else "Default"), symlinks=True)
     # Counterbalance launch order and re-open the original directories last.
     for reverse in (False, True):
         for combined in (True, False) if reverse else (False, True):
             await exercise(shared=combined, reverse=reverse)
+    # Leave the four closed, independent roots as enrollment inputs. Keep
+    # the previous browser offline so it cannot satisfy the final reads.
+    (ROOT / ".chrome").rename(ROOT / "original")
 
 
 if __name__ == "__main__":

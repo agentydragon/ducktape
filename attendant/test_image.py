@@ -125,8 +125,8 @@ def _sign_in(client: httpx.Client, desktop: Page) -> None:
     requests.get_by_role("button", name="Resume requests").click()
     requests.get_by_text("Requests enabled").wait_for()
     table.get_by_role("button", name="Sign in", exact=True).click()
-    viewer = desktop.get_by_role("region", name="primary desktop")
-    viewer.get_by_text("primary · Desktop connected").wait_for(timeout=15000)
+    viewer = desktop.get_by_role("region", name="Shared desktop")
+    viewer.get_by_text("Shared desktop · Desktop connected").wait_for(timeout=15000)
     controls = viewer.get_by_role("group", name="Browser controls")
     assert controls.get_by_role("combobox", name="Provider").input_value() == "example"
     profile = desktop.get_by_role("group", name="primary profile controls")
@@ -161,18 +161,21 @@ def _sign_in(client: httpx.Client, desktop: Page) -> None:
 
 def _idle_desktop(client: httpx.Client, page: Page) -> None:
     _connect(client, page)
-    controls = page.get_by_role("group", name="alternate desktop controls")
+    controls = page.get_by_role("group", name="Shared browser")
     with page.expect_websocket() as socket:
         controls.get_by_role("button", name="Open desktop").click()
-    viewer = page.get_by_role("region", name="alternate desktop")
-    viewer.get_by_text("alternate · Desktop connected").wait_for()
+    viewer = page.get_by_role("region", name="Shared desktop")
+    viewer.get_by_text("Shared desktop · Desktop connected").wait_for()
+    viewer.get_by_role("button", name="New window").click()
+    _tabs(client, "primary", 2)
+    viewer.get_by_role("combobox", name="Profile").select_option("alternate")
     viewer.get_by_role("button", name="New window").click()
     _tabs(client, "alternate", 3)
     dialog = page.get_by_role("dialog", name="Are you still there?")
     dialog.wait_for()
     dialog.get_by_role("button", name="Stay connected").click()
     dialog.wait_for(state="hidden")
-    assert client.get("/profiles", headers=_HEADERS).json()["alternate"]["viewing"]
+    assert client.get("/browser", headers=_HEADERS).json()["viewing"]
     with socket.value.expect_event("framesent", predicate=lambda frame: frame == "activity", timeout=5000):
         viewer.locator("canvas").hover()
     dialog.wait_for()
@@ -182,6 +185,7 @@ def _idle_desktop(client: httpx.Client, page: Page) -> None:
     viewer.wait_for(state="hidden")
     _ready(client)
     _tabs(client, "alternate", 2)
+    _tabs(client, "primary", 1)
     assert page.get_by_role("button", name="Disconnect", exact=True).is_visible()
     assert client.get("/proxy/example/me", headers=_FETCH).json() == {"id": "alice"}
     page.close()
@@ -309,15 +313,13 @@ class Site(BaseHTTPRequestHandler):
     retry=retry_if_exception_type((AssertionError, httpx.TransportError)),
     reraise=True,
 )
-def _ready(client: httpx.Client, *, alternate: bool = True) -> None:
+def _ready(client: httpx.Client, *, running: bool = True) -> None:
     assert client.get("/healthz").status_code == 200
+    assert client.get("/browser", headers=_HEADERS).json() == {"ready": running, "running": running, "viewing": False}
     expected = {
-        "ready": True,
-        "running": True,
-        "viewing": False,
         "busy": False,
         "paused": False,
-        "controllerConnected": True,
+        "controllerConnected": running,
         "resetting": False,
         "resetFailed": False,
     }
@@ -325,10 +327,7 @@ def _ready(client: httpx.Client, *, alternate: bool = True) -> None:
     for status in profiles.values():
         allowed = status.pop("userScriptsAllowed")
         assert isinstance(allowed, bool) if status["controllerConnected"] else allowed is None
-    assert profiles == {
-        "primary": expected,
-        "alternate": {**expected, "running": alternate, "ready": alternate, "controllerConnected": alternate},
-    }
+    assert profiles == {"primary": expected, "alternate": expected}
 
 
 def _value(client: httpx.Client, name: str, *, profile: str = "primary", **labels: str) -> float:
@@ -339,7 +338,8 @@ def _value(client: httpx.Client, name: str, *, profile: str = "primary", **label
         sample.value
         for family in text_string_to_metric_families(body)
         for sample in family.samples
-        if sample.name == f"attendant_{name}" and sample.labels == {"profile": profile, **labels}
+        if sample.name == f"attendant_{name}"
+        and sample.labels == ({} if name.startswith("browser_") else {"profile": profile, **labels})
     )
 
 
@@ -405,16 +405,16 @@ def test_persistent_profiles(tmp_path: Path) -> None:
             _sign_in(client, viewer.new_page())
             _exercise_provider(client)
             _sampled(client)
-            assert client.post("/profiles/alternate/stop", headers=_HEADERS).is_success
-            _ready(client, alternate=False)
-        # Reproduce a replaced pod's stale Chrome links in the stopped profile.
+            assert client.post("/browser/stop", headers=_HEADERS).is_success
+            _ready(client, running=False)
+        # Reproduce a replaced pod's stale Chrome links in the stopped browser.
         # Its saved stop must survive and the next explicit start must succeed.
         code, output = container.exec(
             [
                 "/bin/bash",
                 "-ec",
                 """
-cd /tmp/profiles/alternate
+cd /tmp/profiles/.chrome
 ln -sfn old-pod-123 SingletonLock
 ln -sfn /tmp/gone/SingletonSocket SingletonSocket
 """,
@@ -426,7 +426,7 @@ ln -sfn /tmp/gone/SingletonSocket SingletonSocket
         config = tmp_path / "attendant.yaml"
         config.write_text(
             config.read_text()
-            .replace("alternate: {}", "alternate: {desktop_timeout: {idle_seconds: 3, confirmation_seconds: 5}}")
+            .replace("profiles:", "desktop_timeout: {idle_seconds: 3, confirmation_seconds: 5}\nprofiles:")
             .replace("unbound: {url: http://site.test:", "unbound: {url: http://api.site.test:")
         )
         unbound = tmp_path / "unbound.js"
@@ -435,7 +435,7 @@ ln -sfn /tmp/gone/SingletonSocket SingletonSocket
         host = f"{container.get_container_host_ip()}:{container.get_exposed_port(8080)}"
         with httpx.Client(base_url=f"http://{host}", timeout=10) as restarted:
             try:
-                _ready(restarted, alternate=False)
+                _ready(restarted, running=False)
                 assert b"Application shutdown complete" in container.get_wrapped_container().logs()
             except AssertionError, httpx.TransportError:
                 # LoggedContainer follows the first process. Its stream ends at restart.
@@ -445,10 +445,10 @@ ln -sfn /tmp/gone/SingletonSocket SingletonSocket
                 (output / "processes.json").write_text(json.dumps(runtime.top(ps_args="-eo pid,ppid,state,comm")))
                 (output / "metrics.txt").write_text(restarted.get("/metrics").text)
                 raise
+            assert restarted.post("/browser/start", headers=_HEADERS).is_success
+            _ready(restarted)
             _state(restarted, "ready")
             assert restarted.get("/proxy/example/me", headers=_FETCH).json() == {"id": "alice"}
-            assert restarted.post("/profiles/alternate/start", headers=_HEADERS).is_success
-            _ready(restarted)
             _state(restarted, "sign_in_needed", name="other")
             _state(restarted, "ready", name="unbound")
             assert restarted.get("/connections", headers=_HEADERS).json()["unbound"]["metadata"]["game"]["level"] == 8
@@ -456,6 +456,7 @@ ln -sfn /tmp/gone/SingletonSocket SingletonSocket
             _tabs(restarted, "alternate", 2)
             _idle_desktop(restarted, viewer.new_page())
             _reset(restarted, viewer.new_page())
+            _state(restarted, "ready", name="unbound")
 
 
 if __name__ == "__main__":

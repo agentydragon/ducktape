@@ -10,7 +10,7 @@ from attendant.config import DesktopTimeout
 from attendant.webauthn.relay import KeyRelay
 
 
-async def serve_desktop(client: WebSocket, display: str, keys: KeyRelay, limits: DesktopTimeout) -> bool:
+async def serve_desktop(client: WebSocket, display: str, keys: list[KeyRelay], limits: DesktopTimeout) -> bool:
     """Return True on explicit exit or idle expiry. Allow reconnection on transport loss."""
     finished = False
     parent, child = socket.socketpair()
@@ -71,7 +71,8 @@ async def serve_desktop(client: WebSocket, display: str, keys: KeyRelay, limits:
                     case "stay":
                         confirmed.set()
                     case text:
-                        await keys.receive(client, text)
+                        for relay in keys:
+                            await relay.receive(client, text)
 
         async def outbound() -> None:
             while data := await loop.sock_recv(parent, 65536):

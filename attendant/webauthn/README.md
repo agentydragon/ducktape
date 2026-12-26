@@ -12,10 +12,10 @@ Choose **Sign in** beside the provider. The viewer starts forwarding when
 the desktop connects. Wait for **Disable local key** before following the
 **Continue to** link in remote Chrome. If a prompt was already open, restart
 that sign-in step. Check both the origin and relying party in each local
-prompt. Choose **Use local key** to continue with your browser or **Decline**
+prompt. The prompt names the requesting profile. Choose **Use local key** to continue with your browser or **Decline**
 if you didn't initiate the request.
 
-Forwarding covers sign-in requests from **any tab in that profile**, including
+Forwarding covers sign-in requests from **any tab in any configured profile**, including
 provider tabs. It excludes registration, cross-origin frames and optional
 authenticator extensions. Choose **Disable local key** to restore remote
 Chrome's normal WebAuthn handling. **Enable local key** resumes forwarding.
@@ -53,14 +53,17 @@ permissions. Attendant rejects missing, unexpected and duplicate identities.
 The name selects a relay within the trusted installation. Anyone with direct
 access to the socket could claim a name, so protect the socket like the profiles.
 
-The service still uses dedicated browsers. The [shared browser test](../profile_trial.py)
-uses the same extension and relay without enrollment after copying the profiles.
+The service starts a temporary dedicated browser only for new, staged or reset
+profiles. The shared browser uses one native socket and a distinct extension
+port per profile. Enrollment needs no user-script permission.
 
 The [WebAuthn proxy](https://developer.chrome.com/docs/extensions/reference/api/webAuthenticationProxy)
 attaches when the viewer sends its initial enable message. Text frames on
 the authenticated desktop WebSocket carry requests, cancellations and replies.
-Binary frames carry VNC. Each attachment has a fresh session ID. The extension
-accepts only the current request ID. The viewer passes Chrome's origin override to
+Binary frames carry VNC. Each profile attachment has a fresh session ID. Attendant routes
+replies by session, then the extension checks the request ID. This keeps
+identical request numbers in two profiles separate. The viewer declines
+a second simultaneous request while a prompt is active. The viewer passes Chrome's origin override to
 its own WebAuthn implementation after local confirmation. The remote site
 receives the resulting signed assertion. No USB device is exposed to the pod.
 

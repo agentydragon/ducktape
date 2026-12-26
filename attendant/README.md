@@ -4,8 +4,8 @@ Attendant runs Google Chrome Stable in a pod. Sign in through the remote desktop
 An enabled provider runs in its own tab, reports session health and serves
 authenticated GET requests through that page.
 
-A **profile** has its own Chrome process, Xvfb display and persistent browser
-directory. A **provider** supplies a site URL and JavaScript module. A
+All profiles share one Chrome instance and Xvfb desktop. Each **profile** has
+its own persistent directory, cookies, site storage and extension settings. A **provider** supplies a site URL and JavaScript module. A
 **connection** runs one provider in one profile. Connections in the same profile
 share cookies, origin storage and sign-out effects. Use separate profiles for
 separate logins to the same site.
@@ -15,7 +15,7 @@ See [rollout checks and open work](PLAN.md) and [provider boundaries](AGENTS.md)
 ## Sign in
 
 1. Open [Attendant](https://attendant.allegedly.works/) and sign in with Authentik.
-   Choose **Start** if the profile is stopped. Wait for **Chrome online** and
+   Choose **Start Chrome** if stopped. Wait for **Chrome online** and
    **Attendant connected**. If prompted, choose **Open extension settings**.
    In remote Chrome, switch on **Allow User Scripts** for **Attendant browser**.
    This covers all providers in that profile. Attendant starts enabled providers
@@ -36,10 +36,11 @@ Closing the viewer tab or losing the connection stops [desktop access](desktop.p
 and security key forwarding immediately. Choose **Open desktop** within 30 seconds
 to resume with the same tabs. After that, Attendant closes the extra tabs.
 
-While connected, select a provider above the desktop and choose **Open login
+While connected, select a profile and provider above the desktop and choose **Open login
 page** to open its local link. **Focus tab** brings its managed tab forward.
-**New window** opens a blank owner window. **Open desktop** reconnects to the
-profile without opening another login page.
+**New window** opens a blank window in the selected profile. **Open desktop**
+reconnects without opening a login page. Only one viewer can connect at a time.
+The profile selector targets commands. It does not hide other profiles' windows.
 
 After 10 minutes without input in the desktop or its controls, Attendant
 asks **Are you still there?** Choose **Stay connected** within one minute
@@ -48,22 +49,22 @@ and stops forwarding security key requests, even if its tab is suspended.
 The same tab cleanup as **Exit desktop** runs immediately. Dashboard and
 provider sessions stay signed in.
 
-## Control a profile
+## Browser and profile controls
 
 | Control                                  | Effect                                                                                                      |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| **Stop** / **Start**                     | Close or start Chrome for this profile. A restart preserves only browser state Chrome saved to disk.        |
+| **Stop Chrome** / **Start Chrome**       | Close or start Chrome for every profile. A restart preserves only browser state Chrome saved to disk.       |
 | **Pause requests** / **Resume requests** | Block or admit new proxy requests. Active reads can finish. The desktop and provider observations continue. |
 | **Enable** / **Disable**                 | Maintain or retire one connection's managed tab. You can change the preference while Chrome is stopped.     |
 | **Retry**                                | Replace the managed tab and install the provider again.                                                     |
 | **Delete profile data**                  | Erase the local Chrome directory and disable every connection in the profile. Keep the running preference.  |
 
-Start, stop and reset require an idle profile with no viewer. **Delete profile data**
+Start, stop and reset require all profiles to be idle with no viewer. **Delete profile data**
 lists the connections before confirmation. It erases cookies, saved logins and
 browsing history. The [supervisor](browser.py) saves the pending reset before
 deletion and resumes it on restart. A failed reset keeps Chrome offline. Retry
-from the same control. A running profile restarts empty. A stopped one stays
-stopped. Sign in again and enable the providers you want.
+from the same control. If running, Chrome restarts for every profile. Only the selected
+profile starts empty. If stopped, Chrome stays stopped. Sign in again and enable the providers you want.
 
 Pause requests and let active reads finish before switching accounts. Set
 `account_id` on a connection to require a particular ID. A missing or different
@@ -73,6 +74,8 @@ the next preferences save. When a provider reports an ID, changing it during
 a read invalidates that result.
 
 ## Run the image
+
+**Existing per-browser directories need an [offline cutover](PLAN.md#offline-cutover) before the first shared-browser rollout.**
 
 Build `//attendant:image` or load it with `bb run //attendant:load`. Mount a
 persistent state directory writable by UID 1000 and give each installation its
@@ -124,9 +127,9 @@ and `timeout_seconds: 30`. Saved provider toggles take precedence over the
 configured default. The running preference and request pause also persist
 across service restarts.
 
-To change the idle and response times for one profile, set positive
+To change the shared desktop's idle and response times, set positive
 `desktop_timeout.idle_seconds` and `desktop_timeout.confirmation_seconds`
-on that profile. The defaults are 600 and 60 seconds.
+at the top level of the YAML file. The defaults are 600 and 60 seconds.
 
 ### Optional Authentik login
 
@@ -161,29 +164,26 @@ Use the owner bearer on the private service. The Authentik dashboard uses
 the same controls under `/owner` with its session cookie. Protect both as
 full access to every profile, including deletion.
 
-- `GET /profiles` reports desired browser state (`running`), availability
-  (`ready`), extension connectivity (`controllerConnected`), user-script permission
-  (`userScriptsAllowed`, null until checked), desktop use
-  (`viewing`), request state (`paused`, `busy`) and reset progress
+- `GET /browser` reports desired state (`running`), availability (`ready`) and desktop use (`viewing`).
+- `POST /browser/{start,stop,desktop}` controls the shared browser. The desktop action returns a single-use ticket valid
+  for 20 seconds. Present it as the WebSocket subprotocol on `/browser/desktop`.
+  Send the text frame `exit` to release the desktop immediately.
+- `GET /profiles` reports each extension's connectivity (`controllerConnected`), user-script permission
+  (`userScriptsAllowed`, null until checked), request state (`paused`, `busy`) and reset progress
   (`resetting`, `resetFailed`).
 - `GET /connections` reports each connection's profile, enabled preference,
   session state, display metadata, observed account and expected account.
-- `POST /profiles/{profile}/{start,stop,pause,resume,window,settings,desktop,reset}`
-  takes no body. **A direct reset request erases the profile data without a
-  second confirmation.** The desktop action returns a single-use ticket valid
-  for 20 seconds. Present it as the WebSocket subprotocol on
-  `/profiles/{profile}/desktop`. Only one viewer can connect per profile.
-  Send the text frame `exit` to release the desktop immediately.
+- `POST /profiles/{profile}/{pause,resume,window,settings,reset}` takes no body.
+  **A direct reset request erases that profile's data without a second confirmation.**
 - `POST /connections/{name}/{enable,disable,retry,login,focus}` takes no body.
   The login action opens the local link in Chrome. The dashboard separately
   requests a desktop ticket when needed.
 
 Keep `GET /healthz` and `GET /metrics` private. Both are unauthenticated.
-A deliberately stopped profile does not make the service unhealthy. For
+A deliberately stopped browser does not make the service unhealthy. For
 individual sessions check `attendant_connection_ready` and for request
-outcomes check `attendant_reads_total`. Prometheus also exposes browser
-state, extension connectivity, tab counts, restarts, startup time, uptime,
-memory and CPU by profile. Summed process RSS counts shared pages more than
+outcomes check `attendant_reads_total`. Prometheus exposes extension connectivity and tab counts by profile.
+Browser state, restarts, startup time, uptime, memory and CPU are global. Summed process RSS counts shared pages more than
 once. CPU sampling can miss short-lived processes.
 
 ## Delegate reads through the managed page

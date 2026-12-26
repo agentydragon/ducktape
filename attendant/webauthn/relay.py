@@ -59,7 +59,7 @@ async def listen(profiles: Mapping[str, KeyRelay], *, enroll: bool = False) -> A
             if hello.get("type") != "hello" or not isinstance(name, str) or name not in profiles:
                 logger.warning("Rejected unenrolled or unexpected Chrome profile")
                 return
-            await profiles[name].connect(reader, host)
+            await profiles[name].connect(name, reader, host)
         except asyncio.IncompleteReadError, ConnectionError, TimeoutError, ValueError:
             pass
         finally:
@@ -88,7 +88,7 @@ class KeyRelay:
         self._viewer: WebSocket | None = None
         self._session: str | None = None
 
-    async def connect(self, reader: asyncio.StreamReader, host: asyncio.StreamWriter) -> None:
+    async def connect(self, name: str, reader: asyncio.StreamReader, host: asyncio.StreamWriter) -> None:
         if self._host:
             logger.warning("Rejected duplicate Chrome profile connection")
             return
@@ -116,9 +116,9 @@ class KeyRelay:
                         self.event(message)
                     continue
                 viewer = self._viewer
-                if viewer is not None and self._session and message.pop("session", None) == self._session:
+                if viewer is not None and self._session and message.get("session") == self._session:
                     try:
-                        await viewer.send_json(message)
+                        await viewer.send_json({**message, "profile": name})
                     except WebSocketDisconnect:
                         # The native port belongs to Chrome and outlives individual viewers.
                         if viewer is self._viewer:
@@ -179,8 +179,8 @@ class KeyRelay:
                 self._send({"type": "attach"})
             case {"type": "disable"}:
                 self.disconnect()
-            case {"type": "reply", "requestId": int(request_id), "responseJson": str() | None}:
-                if viewer is self._viewer:
+            case {"type": "reply", "session": str(session), "requestId": int(request_id), "responseJson": str() | None}:
+                if viewer is self._viewer and session == self._session:
                     self._send({"type": "reply", "requestId": request_id, "responseJson": message["responseJson"]})
 
     def disconnect(self) -> None:
