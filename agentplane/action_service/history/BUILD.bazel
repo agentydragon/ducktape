@@ -27,7 +27,7 @@ go_test(
     embed = [":history"],
     deps = [
         "//agentplane/action_service/api:action_service_go_proto",
-        "//agentplane/action_service/executionprofile",
+        "//agentplane/action_service/client/executionprofile",
         "//agentplane/action_service/history/contract",
         "//agentplane/action_service/internal/store",
         "//agentplane/action_service/testing/serviceexec",

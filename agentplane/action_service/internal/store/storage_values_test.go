@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/actionstate"
+	"github.com/agentydragon/ducktape/agentplane/action_service/client/actionstate"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"

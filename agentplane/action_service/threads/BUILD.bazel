@@ -21,7 +21,7 @@ go_test(
     srcs = ["executor_test.go"],
     embed = [":threads"],
     deps = [
-        "//agentplane/action_service/executionprofile",
+        "//agentplane/action_service/client/executionprofile",
         "//agentplane/action_service/internal/store",
         "//agentplane/action_service/testing/serviceexec",
         "//agentplane/thread_service/api:threads_go_proto",

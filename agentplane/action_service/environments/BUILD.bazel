@@ -25,8 +25,8 @@ go_test(
     embed = [":environments"],
     deps = [
         "//agentplane/action_service/api:action_service_go_proto",
+        "//agentplane/action_service/client/executionprofile",
         "//agentplane/action_service/environments/contract",
-        "//agentplane/action_service/executionprofile",
         "//agentplane/action_service/internal/store",
         "//agentplane/action_service/testing/serviceexec",
         "//agentplane/controlplane/environments/api:environment_service_go_proto",

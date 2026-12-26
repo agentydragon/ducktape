@@ -16,8 +16,8 @@ go_library(
         "//agentplane/mcp_edge:__subpackages__",
     ],
     deps = [
-        "//agentplane/action_service/actionresult",
         "//agentplane/action_service/api:action_service_go_proto",
+        "//agentplane/action_service/client/actionresult",
         "//agentplane/postgres/background",
         "//agentplane/postgres/migrate",
         "//agentplane/proto:environment_lifecycle_go_proto",

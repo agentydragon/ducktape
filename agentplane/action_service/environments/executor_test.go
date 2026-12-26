@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/environments"
 	envcontract "github.com/agentydragon/ducktape/agentplane/action_service/environments/contract"
-	"github.com/agentydragon/ducktape/agentplane/action_service/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	serviceexectest "github.com/agentydragon/ducktape/agentplane/action_service/testing/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"

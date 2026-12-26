@@ -30,7 +30,7 @@ The `home_assistant_entity_control` policy kind exists, but no factory or stagin
 
 ### One result shape for executors
 
-The MCP edge and sampler share an [Action result formatter](../actionresult/results.go), which preserves an upstream MCP `CallToolResult` and wraps the JSON results of Sandbox and service executors. The shared [task DAG](../../plans/task_dag.md#decisions-and-tracks) owns the cross-service question: remove per-executor formatting only if every executor stores and returns an MCP `CallToolResult` without losing typed service results or error behavior.
+The MCP edge and sampler share an [Action result formatter](../client/actionresult/results.go), which preserves an upstream MCP `CallToolResult` and wraps the JSON results of Sandbox and service executors. The shared [task DAG](../../plans/task_dag.md#decisions-and-tracks) owns the cross-service question: remove per-executor formatting only if every executor stores and returns an MCP `CallToolResult` without losing typed service results or error behavior.
 
 ### Select direct tools per Connection
 

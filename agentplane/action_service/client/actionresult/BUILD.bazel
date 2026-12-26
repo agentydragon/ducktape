@@ -6,7 +6,7 @@ go_library(
         "decoder.go",
         "results.go",
     ],
-    importpath = "github.com/agentydragon/ducktape/agentplane/action_service/actionresult",
+    importpath = "github.com/agentydragon/ducktape/agentplane/action_service/client/actionresult",
     visibility = ["//agentplane:__subpackages__"],
     deps = [
         "//agentplane/action_service/api:action_service_go_proto",

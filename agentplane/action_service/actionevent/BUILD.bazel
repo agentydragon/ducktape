@@ -6,7 +6,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/action_service/actionevent",
     visibility = ["//agentplane:__subpackages__"],
     deps = [
-        "//agentplane/action_service/actionstate",
         "//agentplane/action_service/api:action_service_go_proto",
+        "//agentplane/action_service/client/actionstate",
     ],
 )

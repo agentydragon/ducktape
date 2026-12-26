@@ -8,10 +8,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/actionresult"
+	"github.com/agentydragon/ducktape/agentplane/action_service/client/actionresult"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/action_service/executionprofile"
+	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/google/uuid"
 )
 
