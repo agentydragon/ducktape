@@ -50,6 +50,24 @@ For a filesystem PVC attached as a KubeVirt disk, KubeVirt creates or opens a ra
 See [Kubernetes volume modes](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#volume-mode)
 and [KubeVirt PVC disks](https://kubevirt.io/user-guide/storage/disks_and_volumes/#persistentvolumeclaim).
 
+## Agent paths in the templates
+
+All three backends mount the workspace inside `/state` at `/state/workspaces`.
+The [isolated Pod executor](../../cluster/cdk8s/agentplane/environment_sandbox.py)
+mounts the workspace there without mounting the state or Runtime claim.
+
+| Backend                                                      | Harness `HOME`                   | `/tmp`                        |
+| ------------------------------------------------------------ | -------------------------------- | ----------------------------- |
+| [Pod](../../cluster/cdk8s/agentplane/environment_sandbox.py) | `/home/runner`, 5 GiB `emptyDir` | 20 GiB `emptyDir` on the node |
+| [KubeVirt](../env/images/vm.nix)                             | `/state/home`                    | 1 GiB tmpfs                   |
+| [Firecracker](../env/images/firecracker-image.nix)           | `/state/home`                    | Guest root filesystem         |
+
+See [guest mounts](../env/images/README.md#vm-guest-mount-contracts) and
+[guest harness settings](../../cluster/cdk8s/agentplane/environment_guest.py).
+[Launch presets](../../cluster/cdk8s/agentplane/app_settings.py) default to a Session
+directory under the workspace. [Runtime](../env/runtime/internal/workspace/workspace.go)
+rejects working directories outside the configured root, including retained paths after a move.
+
 ## Template examples
 
 These are workspace excerpts; the surrounding template still declares its Pod or VM, state

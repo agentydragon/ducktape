@@ -31,22 +31,22 @@ Three artifacts have separate release boundaries:
   VMM, disk tooling and Go supervisor. It never exposes the Firecracker API socket over TCP. Its
   contract: [`agentplane/firecracker/SPEC.md`](../firecracker/SPEC.md).
 
-The guest device order is fixed by
-[`firecracker_guest_contract.json`](../env/images/firecracker_guest_contract.json): root, runner,
-state, workspace, public config, launch and egress trust. Firecracker's
-block serials depend on backing inodes, so the guest uses `/dev/vda` through `/dev/vdg` rather than
-KubeVirt serial names. The generated Runtime config identifies the workspace as `/dev/vdd`.
+Follow the [guest disk order](../env/images/README.md#vm-guest-mount-contracts).
+Firecracker derives serials from backing inodes, so the guest identifies disks by device.
+The read-only runner image on `/dev/vdb` and the writable Runtime disk on `/dev/vdh`
+serve different purposes. The workspace stays on `/dev/vdd`.
 
-State must use `RawDiskImage` on a Filesystem PVC. Workspace must use `RawDiskImage` on a
-Filesystem PVC or `BlockFilesystem` on a Block PVC, both ext4. There is no automatic conversion
-from a Pod's directory tree. Existing ext4 data is preserved; unknown signatures or unsigned
-nonzero block contents are refused. A new block workspace is formatted only after a full zero
-scan. New image files are created with
-2 GiB state and 8 GiB workspace defaults; these are launcher configuration values, independent of
-PVC capacity. The opt-in chart reserves 100 GiB for state because it also stores the root disk,
-runner disk and full memory/disk checkpoints. Size this PVC for the actual guest root, memory and
-workspace contents, including both old and new checkpoints during capture. Snapshots contain
-private keys and workload memory and need the same storage access controls as retained state.
+State and Runtime each use an ext4 `RawDiskImage` on a Filesystem PVC. Workspace accepts
+that layout or an ext4 `BlockFilesystem` on a Block PVC. The launcher preserves existing
+ext4, rejects unknown signatures and formats a new block workspace only after a full zero
+scan. [Layout changes](sandbox_storage.md#formatting-and-conversion) require explicit conversion.
+
+[Staging](../../cluster/cdk8s/agentplane/staging.py) sizes new state, Runtime and workspace
+images at 2, 1 and 8 GiB respectively. The [chart](../../cluster/cdk8s/agentplane/template_storage.py)
+requests 5 GiB for state and 100 GiB for Runtime. Size the Runtime claim for the guest Runtime
+disk, staged root and runner images, and two full generations of RAM and **all** backing
+disks during checkpoint replacement. Protect both generations like retained state. They
+contain private keys and workload memory.
 
 The launcher requests guest RAM plus 512 MiB for the VMM and supervisor. Its container
 limit adds another guest-sized allowance because a full checkpoint writes a new buffered
@@ -89,16 +89,10 @@ snapshot and waits for fresh Runtime state from the retained Pod before calling 
 [The controller test](../controlplane/environments/internal/controller/firecracker_test.go) checks that the
 launcher remains present while the controller waits and until it records the seal.
 
-The supervisor holds an exclusive host-side state-PVC `flock` for its lifetime. A checkpoint
-manifest binds the Sandbox UID, Pod UID, launcher configuration, VMM binary and complete disk set.
-An active-continuation marker fences uncertain failures; incomplete or mismatched snapshots fail
-closed. The controller does not authorize replay by replacing a failed launcher.
-
-Restore always copies backing disks from the committed generation. It checks file types and
-sizes before starting those copies, without scanning RAM or disk contents for hashes. Configuration
-and VMM digests reject incompatible restores. Silent, same-sized content corruption is outside this
-local checkpoint contract; the paused capture, owner lock, continuation fence and durable manifest
-publication establish the RAM/disk boundary. Earlier experimental manifests are rejected.
+The supervisor holds an exclusive `flock` on the Runtime claim throughout its lifetime.
+The [launcher contract](../firecracker/SPEC.md) defines the continuation fence, atomic
+manifest publication and full restore. A missing, incomplete or incompatible generation
+cannot authorize replay. File type and size checks cannot detect same-sized content corruption.
 
 **RAM recovery is limited to the same launcher Pod.** Pod deletion, node loss, launcher failure
 while running, CPU changes, image/config changes or storage exhaustion are failures requiring
