@@ -1779,6 +1779,7 @@ deleting rows or columns, including Session identities and History.
 flowchart TD
     SANDBOX_BOX_CONVERGENCE[Unify Action boxes and Environments] --> ACTION_BOX_IDLE_REAPER[Unscheduled: delete Action boxes nobody uses]
     HISTORY_SERVICE_RENAME[Unscheduled: rename History to the Journal service]
+    APP_SERVER_NAME[Low priority: a better name for the App server]
 ```
 
 ### `HISTORY_SERVICE_RENAME` — rename History to the Journal service
@@ -1786,6 +1787,15 @@ flowchart TD
 **Unscheduled, name decided 2026-11-14 UTC.** Apply [Journal](../docs/adr_journal_and_thread.md)
 to protos, token audiences, images, `agentplane/history_service`, docs and [tags](sandbox_tags.md#tags).
 Coordinate the [database rename](#history_database_rename--name-the-database-for-its-owner).
+
+### `APP_SERVER_NAME` — a better name for the App server
+
+**Low priority; operator, 2026-12-26: keep `app` for now, rename if a better name comes up.**
+Once the frontend leaves `agentplane/app/` for `agentplane/frontend/`, `app/` holds the browser's
+server: operator auth, the plain upstream proxies and frontend config, plus features without an
+owning service yet (drafts, thread titles, notice acknowledgements, system status, journal stats).
+`app` matches the Deployment; a rename covers the directory, Deployment, image and SVID together.
+Considered and not taken: `bff`, `web_edge`, `web_gateway`, `console` (already the VM console).
 
 ### `ACTION_BOX_IDLE_REAPER` — delete Action boxes nobody uses
 
@@ -2915,6 +2925,7 @@ flowchart LR
     PROTO_PACKAGE_ALIGNMENT[Future: align protobuf packages with their directories]
     RUNNER_LAYERING_VM[Paused: layered VM guest, section 7] --> K3S_TEST_GUEST_RETIRE[Blocked: delete the k3s test guest]
     HISTORY_SERVICE_RENAME[Unscheduled rename, section 8] -. takes its name .-> HISTORY_DATABASE_RENAME[Deferred: rename the sandbox_service database and role]
+    CONTROL_PLANE_MIGRATIONS_MERGE[Unscheduled: one migration history for the control plane]
 ```
 
 ### Unblocked
@@ -2931,6 +2942,19 @@ external Connections call, so renaming them is a wire change. Boxes and Sandboxe
 into one object type
 ([`SANDBOX_BOX_CONVERGENCE`](task_freezer.md#sandbox_box_convergence--sandboxes-and-action-boxes-as-one-object-type)),
 which would settle the name instead; check that before dispatch.
+
+#### `CONTROL_PLANE_MIGRATIONS_MERGE` — one migration history for the control plane
+
+**Unscheduled; operator, 2026-12-26.** The control plane's database still holds one Goose
+history per component, from when they were separate binaries: the Dispatcher's (`public.runner_gateway_dispatcher_goose_version`,
+[`session_dispatcher/migrations/`](../controlplane/session_dispatcher/migrations/migrations.go)) and
+the Environments record store's (`environment_records.environments_goose_version`,
+[`recordstore/migrations/`](../controlplane/environments/internal/recordstore/migrations.go)).
+Merge them into one history under `controlplane/migrations/`, the `<component>/migrations/` layout,
+with one baseline adopted at both recorded versions. Decide whether `environment_records` folds into
+`public`; reader grants name that schema ([`reader_tables.py`](../../cluster/cdk8s/agentplane/reader_tables.py)).
+Keep every row in place, and check that a fresh install and an adopted copy of staging end with the
+same schema.
 
 ### Awaiting operator review
 
