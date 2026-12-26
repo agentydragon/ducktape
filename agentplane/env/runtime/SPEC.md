@@ -220,13 +220,13 @@ retains five-second systemd stop grace. Standalone Execution retains its own sup
 
 ## Configuration
 
-`agentplane-environment-runtime --config <environment-runtime.json> --launch-file <launch.json>`
+`agentplane-environment-runtime --config <environment-runtime.json> --launch-file <launch.pb>`
 requires explicit supervision: `pid1` for a Pod PID namespace or `systemd` with a VM launcher. Runtime constructs per-incarnation Execution config
 in memory. The Pod execution companion retains its separate external ownership socket.
 
 VM service configuration is mounted at `/run/agentplane/config/environment-runtime.json`, with
-binary launch identity at `/run/agentplane/sandbox/launch.pb`. The legacy argument names the JSON
-path for older runners; the Runtime reads only its binary sibling. `--vm-resource-properties` remains the
+binary launch identity at `/run/agentplane/sandbox/launch.pb`. Older runner commands that pass
+`launch.json` still resolve it to the binary sibling during rollout. `--vm-resource-properties` remains the
 systemd prestart interface for calculating the resource envelope. Native protocol probing and the
 live Execution owner determine readiness independently of a previously published observation.
 

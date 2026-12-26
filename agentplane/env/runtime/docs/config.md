@@ -5,7 +5,7 @@ Pods and VMs start the same executable with the same configuration contract:
 ```sh
 /run/agentplane/environment/bin/agentplane-environment-runtime \
   --config /run/agentplane/config/environment-runtime.json \
-  --launch-file /run/agentplane/sandbox/launch.json
+  --launch-file /run/agentplane/sandbox/launch.pb
 ```
 
 Both arguments are required. Unknown flags, positional arguments and unsupported versions fail before
@@ -23,12 +23,11 @@ composes them into the runtime configuration. The [protocol contract](../SPEC.md
 2. The image supplies only explicitly inherited environment names. Provider `token_env` fields
    name Environment Runtime variables containing credential placeholders; tokens are not serialized in the file.
 3. The Sandbox Controller supplies `launch.pb`, a binary Launch protobuf containing the
-   namespace, name, UID and optional bootstrap source. Deployed Pod and guest commands pass
-   `--launch-file .../launch.json`; the Runtime resolves that argument to the sibling `launch.pb`.
-   A missing or invalid binary fails startup.
-   For a managed HarnessStore it also mounts `launch.json.harness-store-uid` alongside it.
-   The file contains the Volume UID, not the PVC or Environment UID. Older readers ignore it.
-   Deployment policy and platform instructions cannot be supplied by this file.
+   namespace, name, UID, optional bootstrap source, and optional HarnessStore Volume UID.
+   Pod and guest commands pass that file directly. A missing or invalid binary fails startup.
+   Runtime still reads the old `launch.json.harness-store-uid` sidecar when present during
+   rollout; the binary UID is authoritative and a disagreement fails startup. Deployment
+   policy and platform instructions cannot be supplied by this file.
 4. `SessionSpec.placement.environment_hosted` supplies the exact environment and native harness;
    the spec also supplies absolute working directory, model, optional reasoning effort, task
    instructions and Session setup. Central sampler V1 is admitted by the separate

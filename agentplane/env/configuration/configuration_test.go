@@ -871,17 +871,16 @@ func TestLaunchBinaryHarnessStorePin(t *testing.T) {
 	const uid = "00000000-0000-4000-8000-000000000001"
 	launch.HarnessStoreUid = proto.String(uid)
 	writeLaunchFixture(t, binary, &launch)
-	for _, arg := range []string{legacy, binary} {
-		config, _, _, err := load(path, arg)
-		if err != nil || config.HarnessStoreUID != uid {
-			t.Fatalf("binary pin via %s: %q, %v", arg, config.HarnessStoreUID, err)
-		}
+	config, _, _, err := load(path, binary)
+	if err != nil || config.HarnessStoreUID != uid {
+		t.Fatalf("binary pin without sidecar: %q, %v", config.HarnessStoreUID, err)
 	}
 	if err := os.WriteFile(legacy+".harness-store-uid", []byte(uid), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := load(path, binary); err != nil {
-		t.Fatal(err)
+	config, _, _, err = load(path, legacy)
+	if err != nil || config.HarnessStoreUID != uid {
+		t.Fatalf("legacy argument plus sidecar: %q, %v", config.HarnessStoreUID, err)
 	}
 	launch.HarnessStoreUid = proto.String("00000000-0000-4000-8000-000000000002")
 	writeLaunchFixture(t, binary, &launch)
