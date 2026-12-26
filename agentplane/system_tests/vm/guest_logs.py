@@ -134,7 +134,7 @@ def _copy(
             for pattern, log_destination in scopes.items():
                 for path in log_root.glob(pattern):
                     _retain(path, log_destination / path.parent.parent.name, opened, streams, files)
-            for path in storage_root.glob(f"pvc-*_{namespace}_*-state/firecracker/firecracker.log"):
+            for path in storage_root.glob(f"pvc-*_{namespace}_*-runtime/firecracker/firecracker.log"):
                 _retain(
                     path, destination / "firecracker" / path.parent.parent.name, opened, streams, files, suffix=".log"
                 )

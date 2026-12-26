@@ -243,10 +243,10 @@ def test_retains_native_journal_header_changes_after_unlink_on_failure(
 def test_retains_unlinked_firecracker_console_and_only_namespace_logs(
     storage: Path, logs: Path, outputs: Path, capture_logs: CaptureLogs
 ) -> None:
-    console = storage / "pvc-uid_systest_sandbox-state/firecracker/firecracker.log"
+    console = storage / "pvc-uid_systest_sandbox-runtime/firecracker/firecracker.log"
     console.parent.mkdir(parents=True)
     console.write_text("VMM_START\n")
-    foreign_console = storage / "pvc-uid_other_sandbox-state/firecracker/firecracker.log"
+    foreign_console = storage / "pvc-uid_other_sandbox-runtime/firecracker/firecracker.log"
     foreign_console.parent.mkdir(parents=True)
     foreign_console.write_text("FOREIGN_VMM\n")
 
