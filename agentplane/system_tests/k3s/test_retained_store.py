@@ -56,8 +56,10 @@ def _new_k3s(work: Path, binary: Path, data_dir: Path) -> K3s:
     return k3s
 
 
-def _start(k3s: K3s, *, preserve_image_store: bool) -> subprocess.Popen[bytes]:
-    process = k3s.start(layers_in_memory=False, preserve_image_store=preserve_image_store)
+def _start(k3s: K3s, *, preserve_image_store: bool, metadata_in_memory: bool = False) -> subprocess.Popen[bytes]:
+    process = k3s.start(
+        layers_in_memory=False, preserve_image_store=preserve_image_store, metadata_in_memory=metadata_in_memory
+    )
     return cast(subprocess.Popen[bytes], process)
 
 
@@ -204,6 +206,39 @@ def test_clean_image_store_reuse_and_rejected_reuse_paths(runfiles: Runfiles, k3
             "retained_source_digests": sorted(expected_digests & mismatch_stored),
         }
         stop_cleanly(mismatch, mismatch_process)
+
+        # The stopped KubeVirt runner keeps its Bolt database mounted across actions.
+        metadata = data_dir / baseline._CONTAINERD_METADATA
+        assert not metadata.is_mount()
+        memory = _new_k3s(work_root / "tmpfs-cold", k3s_binary, data_dir)
+        memory_process = _start(memory, preserve_image_store=False, metadata_in_memory=True)
+        active = (memory, memory_process)
+        assert metadata.is_mount()
+        memory.import_images({_IMAGE_REFERENCE: layout})
+        assert_image_present(memory)
+        stop_cleanly(memory, memory_process)
+
+        reused = _new_k3s(work_root / "tmpfs-warm", k3s_binary, data_dir)
+        assert reused.image_store_is_retainable()
+        reused_process = _start(reused, preserve_image_store=True, metadata_in_memory=True)
+        active = (reused, reused_process)
+        assert_image_present(reused)
+        stop_cleanly(reused, reused_process)
+
+        # Simulate mount loss with the clean marker and snapshots still on disk.
+        old_layers = data_dir / baseline._CONTAINERD_LAYERS / "before-mount-loss"
+        old_layers.touch()
+        baseline.unmount_image_store(data_dir)
+        assert not metadata.is_mount()
+        lost = _new_k3s(work_root / "lost-metadata", k3s_binary, data_dir)
+        assert lost.image_store_is_retainable()
+        lost_process = _start(lost, preserve_image_store=True, metadata_in_memory=True)
+        active = (lost, lost_process)
+        assert metadata.is_mount()
+        assert not old_layers.exists()
+        assert_image_absent(lost)
+        stop_cleanly(lost, lost_process)
+        proof["tmpfs_metadata"] = {"reused_without_reimport": True, "reset_after_mount_loss": True}
     finally:
         try:
             if active is not None:
@@ -214,6 +249,7 @@ def test_clean_image_store_reuse_and_rejected_reuse_paths(runfiles: Runfiles, k3
                 k3s.cleanup_stopped()
             if data_dir.exists():
                 baseline._reset_previous_stack(data_dir)
+                baseline.unmount_image_store(data_dir)
                 shutil.rmtree(data_dir)
         finally:
             artifact = undeclared_outputs_dir() / "retained-store-proof.json"

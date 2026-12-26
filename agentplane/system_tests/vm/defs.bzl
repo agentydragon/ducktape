@@ -31,7 +31,7 @@ def vm_test(
         recycling_properties = {
             "test.recycle-runner": "true",
             # Runners holding a running baseline and runners holding only images never trade places.
-            "test.runner-recycling-key": ("kvm-docker-spike-ext4-reclaim-v1-" if retain_k3s else "kvm-docker-images-v1-") + k3s_recycling_key(vm = True),
+            "test.runner-recycling-key": ("kvm-docker-spike-ext4-reclaim-v1-" if retain_k3s else "kvm-docker-images-bolt-tmpfs-v1-") + k3s_recycling_key(vm = True),
             "test.runner-recycling-max-wait": "5s",
             "test.env-overrides": "AGENTPLANE_K3S_EXECUTOR_PERSISTENCE=1,AGENTPLANE_K3S_DATA_DIR=/var/lib/k3s-recycled",
         }

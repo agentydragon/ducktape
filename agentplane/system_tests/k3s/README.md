@@ -15,6 +15,11 @@ missing, unhealthy, dirty or incompatible baseline rebuilds cold. Infrastructure
 include their actual helpers and pinned releases/images; per-action workload changes do not enter
 that compatibility boundary. Snapshot publication uses BuildBuddy's default save policy.
 
+For stopped, recycled KubeVirt fixtures, containerd keeps blobs and snapshots on disk and its Bolt
+metadata on a 64 MiB tmpfs inside the runner. A missing mount or database forces a cold rebuild of
+the whole store, even after a clean stop. The `system_test.image_store.prepare` span records reuse
+and storage choices. See `storage/*/filesystems.txt` for mount usage.
+
 A warm attach checks that the EndpointSlice controller can reconcile a new headless Service,
 then confirms that the probe objects are gone. Admin API reads alone can succeed after a runner
 resumes with expired controller credentials. A failed probe rebuilds the owned cluster and

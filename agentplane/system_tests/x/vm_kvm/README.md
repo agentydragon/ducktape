@@ -27,7 +27,9 @@ The required [`test_vm`](../../suites/BUILD.bazel) runs both scenarios with `ret
 Teardown stops K3s, PKI and KubeVirt controllers. A recycled runner keeps its image store, so
 the next action can skip importing unchanged images. Its K3s data lives at
 `/var/lib/k3s-recycled`, mounted from a private sparse ext4 file inside the retained Docker container.
-K3s's overlay snapshotter cannot use Docker's overlay filesystem directly. Bazel prepares the empty
+The [K3s fixture](../../k3s/README.md) mounts a separate tmpfs for containerd's Bolt metadata so
+synchronous commits avoid the loop disk. K3s's overlay snapshotter needs the ext4 filesystem because
+it cannot use Docker's overlay filesystem directly. Bazel prepares the empty
 32-GiB filesystem using its declared e2fsprogs closure and uploads a sparse archive; no bootstrap
 package installation is needed. The loop mapping uses AUTOCLEAR and is released after unmount or
 container removal. The worker-wide `/var/lib/k3s-env`

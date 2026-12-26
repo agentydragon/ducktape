@@ -39,7 +39,7 @@ def _reclaim_file_cache() -> int | None:
     # this cgroup, leaving the kernel's anonymous-memory policy and the pool cap unchanged.
     # Both suites share a 2 GiB paused-runner budget. Keep the running Firecracker
     # baseline's allowance, but leave only 512 MiB for a stopped KubeVirt fixture.
-    # The latter needs its on-disk image store, not a second copy in page cache.
+    # Reclaim page cache for the disk-backed layers. The small Bolt tmpfs stays resident.
     target = 1_500_000_000 if baseline.retain_running_baseline() else 512 * 1024**2
     amount = max(0, int((_CGROUP / "memory.current").read_text()) - target)
     if amount:
@@ -70,6 +70,7 @@ def _prepare_data_disk() -> None:
 def _stop_baseline() -> None:
     baseline.stop_previous()
     if _DATA.is_mount():
+        baseline.unmount_image_store(_DATA)
         # mount -o loop uses AUTOCLEAR: the mapping disappears when its last mount closes.
         subprocess.run(["umount", _DATA], check=True)
 
