@@ -201,6 +201,12 @@ Distinguish a VM's DataVolume disks from managed workspace PVCs. Block a templat
 that would discard a retained disk or reinterpret its contents. A workload spec change
 alone never authorizes disrupting a running Session.
 
+The current [delivery router](../controlplane/session_dispatcher/dispatcher/central_delivery.go)
+already sends a native placement guard with the Environment UID, generation and any
+continuation pin. The [execution gateway](../env/runtime/execution/executor.proto)
+reports the verified incarnation on a successful open or resume. Preserve both checks
+when separating routing from backend discovery.
+
 The backend emits a candidate address, incarnation and identity evidence. The control
 plane asks Policy to issue and accept the exact binding, including the VM/VMI/launcher
 chain where relevant. Only then may it publish a callable target. Keep credential bytes

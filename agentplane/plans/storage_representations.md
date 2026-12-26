@@ -30,7 +30,7 @@ Reduce physical bytes per retained event and per turn. Bring the operator a meas
 
 ## Verify provider evidence
 
-Count multi-fragment records left whole after the [summary migrations](../debug/storage/README.md#december-25). Measure their compressed block and intent costs against the [provider inventory](../debug/storage/2026_12_18_sampler.md#evidence-by-api). Keep failed, interrupted and unknown outcomes distinct.
+The [response summary passes](../debug/storage/README.md#december-25) finished in Sampler and History on December 24 with zero skipped rows. Count multi-fragment records separately because the counters do not identify objects deliberately left whole. Measure their compressed block and intent costs against the [provider inventory](../debug/storage/2026_12_18_sampler.md#evidence-by-api). Keep failed, interrupted and unknown outcomes distinct.
 
 - Test [commit readback](../sampler/internal/sessionstore/provider_recovery.go) after a lost reply. Distinguish settled and pending work. Check sampling and compaction separately, including retry ancestry, signed or encrypted items, crash recovery, partial streams, tool outcomes, aggregate usage and source links.
 - Check [transport](../sampler/internal/providerio/http.go), [overlapping reads](../sampler/internal/providerio/sse.go) and adapter errors with a credential-free raw-only marker, malformed streams and incomplete SSE tails. Verify marker absence from journals, results and projections under the [recording policy](../docs/adr_provider_recording.md). Replay a historical fragment against its digest and reject changed bytes at the same cursor.

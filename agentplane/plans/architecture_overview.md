@@ -34,8 +34,9 @@ workspace PVC "should be disposable without history disappearing", while its har
 "whose size is O(history)", and its metadata are parts "I do not really need to dispose
 independently, I think". So the lifetime axis is about what is left once the compute and the
 workspace are gone, which suspending and a [workspace drop](#right-under-every-direction) dispose of
-on their own. Only suspending exists today: the Sandbox owns its workspace PVC and a missing one
-blocks the next start, so deleting the Sandbox is the one way to free its storage.
+on their own. Suspension retains both volumes. Deletion releases reservations on
+[managed Volumes](../controlplane/environments/internal/recordstore/volumes.go), which can
+outlive the Environment. Dropping a workspace while keeping the same Environment is separate work.
 The four directions below compare storage and retention for Kubernetes-hosted Sandboxes.
 The [boundary review](service_and_storage_boundaries.md#what-agentplane-must-support) also considers
 workflows with no Kubernetes cluster.
@@ -45,6 +46,10 @@ database, whatever names a deleted Sandbox still dangles unless the store keeps 
 Sandbox, so lifetime is an axis of its own rather than a consequence of the store.
 
 ## Four directions
+
+These are the October design alternatives. The workflow and cost tables use the original
+Kubernetes deployment as their baseline. See [the current map](#the-map-today) for the
+implemented ownership and retention rules.
 
 - **D1. The Sandbox is the unit.** History dies with its Sandbox. A finished Sandbox is retired
   rather than deleted: stopped with `spec.wakeOnSend: false` (both fields exist today), its
@@ -277,8 +282,9 @@ Held until one is chosen:
   Operator: wants its history kept (2026-10-18 23:29), floated suspending instead of deleting,
   offered deleting the history with the Sandbox (2026-10-19 02:04), and wants the workspace
   disposable on its own while the state PVC and metadata stay with the history (09:42).
-- **Sandbox resources** (Pod or VM, state and workspace PVCs). The controller finds and deletes
-  them by Sandbox UID label; both PVCs survive suspension.
+- **Sandbox resources.** The controller tears down Pod, KubeVirt or Firecracker compute
+  and Sandbox-owned storage. A managed workspace or HarnessStore has its own Volume
+  record and lifetime. Suspension retains storage and reservations.
 - **Workload credentials.** Registrations and their issuer status live in PolicyService's
   PostgreSQL database (since 2026-12-05); the issuer realizes each as a cert-manager Certificate and
   Secret. Sandbox registrations may bind an accepted Pod or VMI; standing declarations can remain
@@ -307,19 +313,18 @@ Held until one is chosen:
   no Sandbox column. The app carries the recorded History UID in Thread views, filters Sandbox pages by
   UID, and sends Session commands to Dispatcher by Session ID; Dispatcher resolves and fences the
   recorded placement.
-- **Commands and Sessions.** The `session_dispatcher` database, served by the Session Dispatcher
-  (`dispatch`, `session`, `wake_attempt`, `session_delivery_lease`). Session records are
-  addressed by Session ID, retain their exact required Sandbox placement, and survive that
-  Sandbox's deletion marked `required_environment=DELETED`; dispatch rows do not
-  ([Dispatcher SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md#deletion-admission-fence)). Independent
-  Session-lifetime work is in the [Session/environment plan](session_environment_model.md).
+- **Commands and Sessions.** Dispatcher retains the Session, commands, receipts and
+  placement generation in `session_dispatcher`. Environment deletion fences delivery.
+  An eligible detached Session can queue input until an explicit
+  [native reattachment](../controlplane/session_dispatcher/README.md#reattaching-a-native-session).
+  [Session lifetime](session_environment_model.md) is a separate decision.
 - **Inbox entries, peer messages, notices and subscriptions** live in the Dispatcher database.
-  GitHub observations and provider processing state live in the Notification database.
+  GitHub Observer keeps GitHub observations and provider checkpoints in `notifications`.
 - **Action requests and Decisions** (Actions database), **Connections and external OAuth state**
-  (MCP edge database), **egress admission decisions** (egress database), **launch presets** (app configuration, with a label and a compact annotation on
-  the Sandbox). Nothing proposed.
-- **Runner journal.** One SQLite file per Session on the Sandbox's state volume; History is the
-  retained copy once the runner pushes it. Nothing proposed.
+  (MCP edge database), **egress admission decisions** (egress database), **launch presets** (app configuration).
+- **Runtime journal.** Each native Session has a local SQLite journal. History keeps the
+  exported evidence. A scoped HarnessStore can retain native state and local journals
+  across host replacement. See [handoff requirements](session_environment_model.md#moving-a-shared-harnessstore).
 
 ### Not stored yet
 
@@ -329,8 +334,8 @@ Held until one is chosen:
   `spec.inboxTags`.
 - **Broader History-read grants** (who may read another principal's Sessions). History's configured
   `reader_service_callers` provide backend-wide access; ordinary callers can read Sessions owned by their
-  exact retained execution principal. Sends are granted by `session_inbox_access` rules that the
-  Notification service enforces. Proposed: a rule type of their own for broader reads, in
+  exact retained execution principal. Dispatcher checks `session_inbox_access` for
+  [cross-Identity sends](../controlplane/session_dispatcher/dispatcher/mailbox.go). Proposed: a rule type of their own for broader reads, in
   `PolicySet`s, enforced by History
   ([plan](multiagent_communication.md#tentative-implementation-direction)). Operator: archive
   permissions maybe "in a possibly separate universe" from live objects (2026-10-18 22:31,
