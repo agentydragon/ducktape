@@ -430,11 +430,6 @@ func ApplyActionProfileOverrides(group *Group, actions map[string]ActionDefiniti
 		result[name] = definition
 	}
 	for name := range group.HiddenActions {
-		// Older orchestration replicas need this setting to keep the retired
-		// command closed to new submissions during rollout and rollback.
-		if _, broker := group.Executor.(OrchestrationBinding); broker && name == "submit_input" {
-			continue
-		}
 		if _, offered := result[name]; !offered {
 			return nil, fmt.Errorf("hidden_actions names Action %s that this executor does not offer", name)
 		}
