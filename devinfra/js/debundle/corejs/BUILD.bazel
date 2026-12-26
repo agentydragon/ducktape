@@ -910,6 +910,7 @@ lean_proof_test(
     name = "checked_links_axioms_test",
     modules = [
         "CoreJS.Modules.CheckedLink",
+        "CoreJS.Modules.LinkWorld",
         "CoreJS.Equivalence.UnitMatch",
     ],
     required_theorems = [
@@ -921,6 +922,8 @@ lean_proof_test(
     ],
     deps = [
         ":equivalence_unit_match",
+        ":modules_checked_link",
+        ":modules_link_world",
     ],
 )
 
