@@ -1,78 +1,34 @@
-# Hosted RBE k3s persistence (2026-11-01)
+# Hosted RBE k3s persistence · 2026-11-01
 
-## Expansion to every k3s application suite
+**Selected pairs.** Warm setup was 71–78% shorter across five non-VM suites. Retaining PostgreSQL showed no additional benefit.
+See [natural exposure](baseline_reuse_census_2026_11_12.md) for a separate
+sample. Neither measures fleet hit rate, eviction or end-to-end CI savings.
 
-Persistence on BuildBuddy executors is enabled explicitly on each ordinary `py_test` target: Pod, Dispatcher, all MCP suites,
-normal VM, manual VM, profile VM and real-model. Their standard targets use retained
-infrastructure directly; the separate manual comparison targets have been removed. Existing manual
-and live-model tags continue to control suite selection. Application fixtures remain fresh per action.
+These are historical hosted targets. For today's pools, retention and
+cleanup see [deployment](../../../deployment/README.md) and
+[k3s](../../README.md). In particular,
+[`test_vm`](../../../suites/BUILD.bazel) now retains only the image store.
 
-The retained baseline is k3s plus cert-manager/trust-manager, with KubeVirt and Kyverno added for VM
-suites. VM snapshots have a separate recycling key, disk-backed image layers and the existing 8-unit
-resource estimate. Their fingerprint includes the exact KubeVirt configuration, operator releases and
-OCI image descriptors, layer mode, and installation/cleanup helpers. Warm readiness checks remain;
-evidence requires all six virtualization resource UIDs and four PKI Deployment UIDs to match the seed.
+## Classifying a warm attach
 
-Applications and PostgreSQL remain fresh, as do MCP fixtures, model endpoints, roots/intermediates,
-collectors and workspace disks. Successful teardown stops the provisioner and validates guest logs,
-removes fixture namespaces and cluster resources, confirms no VM/VMI or owned PV survives, deletes the
-provisioner's StorageClass, and detaches every owned loop device before certifying the baseline clean.
-Failures leave the marker dirty for a cold rebuild.
+- Require matching boot ID, k3s PID/start, node and `kube-system` UIDs and
+  four PKI Deployment UIDs. VM trials also matched six KubeVirt/Kyverno
+  resource UIDs. Restoring a VM or retaining images alone counted as cold.
+- Require fresh application namespace, PostgreSQL Pod, root Certificate,
+  root Secret and collector namespace UIDs. Fresh model endpoints, MCP
+  fixtures and VM workspace storage. Check cleanup before certifying reuse.
+- Separate physical executions from logical tests. A passing result may
+  hide a lost runner. Fixtures and setup times below are per action.
 
-The current snapshot family prefix is `k3s-persistence-v7-`, followed by authoritative
-infrastructure pin digests; the additional KubeVirt and Kyverno pins distinguish VM families.
-Every application stack target declares the persistence executor properties and its pin-derived
-runner-recycling key in its BUILD rule. Historical commands and commit-pinned links below retain the
-comparison-target names used when those measurements were collected.
+## Non-VM pairs
 
-### Executor lifecycle boundary
-
-BuildBuddy's `test.env-overrides` property injects `AGENTPLANE_K3S_EXECUTOR_PERSISTENCE=1` into
-the remote test action. It is not a `py_test.env` setting and is not inherited from the developer's
-shell. [BuildBuddy's executor implementation](https://github.com/buildbuddy-io/buildbuddy/blob/acaf608b95780c2b0681b0205182c38bf5b6237d/enterprise/server/remote_execution/executorplatform/executorplatform.go#L343-L355)
-applies these overrides on the executor. A hosted `bb execute` probe confirmed the marker is injected
-with the property and absent without it. This is an explicit lifecycle permission, not a security
-attestation; deliberately exporting the marker can grant it too.
-
-Without the exact permission, ordinary suites use their original fresh-node lifecycle and stop k3s
-at teardown, including failure paths. The retained-baseline entry point also rejects callers before
-touching persistent state when permission is absent.
-BuildBuddy API credentials and generic CI variables do not grant permission. PostgreSQL and all other
-per-action application state remain fresh in either mode.
-
-An initial distinct fallback trial restored a retained snapshot despite a header override to its
-recycling key. The ordinary reset failed on a busy Pod cgroup because the retained kubelet was still
-running. The normal-start branch now stops the exact owner recorded in the marker, removes its Pods,
-and deletes the marker before resetting the fresh node. A diagnostic run exercised this transition,
-including the subsequent ordinary server shutdown; PID-reuse protection remains in force.
-
-### Default enablement validation
-
-PR head `0e453d3e5a7b1b6124481cf93b106ec9dadd061a` enabled persistence directly in every standard
-suite, removed the environment opt-in and deleted the parallel comparison targets.
-[The focused RBE build](https://app.buildbuddy.io/invocation/4fd95865-e48a-496b-b099-972f9935283a)
-passed all eight standard targets present on that branch plus the changed stack library and its
-lint/type aspects. [The naming/lifecycle run](https://app.buildbuddy.io/invocation/0e1d24b8-9d8e-483a-922f-c747862a32c5)
-also passed the then-existing real-k3s diagnostics and full 13-case Pod suite.
-
-[Ordinary merge CI](https://app.buildbuddy.io/invocation/5ca7fb3e-a586-5644-9092-692289673982)
-completed successfully at synthetic merge `4994d4f86a4f9c8b84eb7aeeae3d8a47211df6ab`, including
-seven standard k3s suites: Pod, Dispatcher, VM, MCP Actions, MCP Services, MCP Delegation and MCP Parent
-Delegation. The last two were added on devel during this work and inherited persistence through the
-shared macro. Their existing target names need no additional flags. All seven emitted
-`persistence-suite.json` with cleanup complete; VM cleanup released its three owned loop devices.
-The standard snapshot families rebuilt cold after the implementation fingerprint changed. This
-validates default activation, rather than a new warm-timing comparison. Required Bazel, import and
-pre-commit checks passed at that head. These results predate the executor-only lifecycle gate above.
-
-### Non-VM cold and warm results
-
-Source `4a190b1991a0748884e0431d84371901c1074f52` passed all five non-VM suites in both the
-[cold wave](https://app.buildbuddy.io/invocation/8752f1b1-ad4d-412f-a7f2-dccbe85a0f71) and repeats
-([Pod/Dispatcher/real-model](https://app.buildbuddy.io/invocation/e7fcb343-9437-495a-97fa-1815a9631a4b),
-[MCP](https://app.buildbuddy.io/invocation/544152d9-3e5f-4882-8c0a-6c0077aecc40)).
-The enclosing cold invocation failed because of the VM outcomes described below; its five non-VM
-suite results passed.
+`4a190b1991a0748884e0431d84371901c1074f52` · [Cold wave](https://app.buildbuddy.io/invocation/8752f1b1-ad4d-412f-a7f2-dccbe85a0f71)
+failed on VM. All five non-VM pairs passed identical JUnit cases without
+skips. [Pod, Dispatcher and real-model](https://app.buildbuddy.io/invocation/e7fcb343-9437-495a-97fa-1815a9631a4b) and [MCP](https://app.buildbuddy.io/invocation/544152d9-3e5f-4882-8c0a-6c0077aecc40)
+repeats matched cold seeds. Pod and Dispatcher reused an MCP Actions seed.
+The five fresh UID fields differed across all ten actions. Cleanup passed.
+TestRunner wall fell 32–40% in these pairs. Worker and cache differences
+limit causal attribution.
 
 | Suite        | Cases per action | Cold setup | Warm setup | Cold TestRunner wall | Warm TestRunner wall |
 | ------------ | ---------------: | ---------: | ---------: | -------------------: | -------------------: |
@@ -82,42 +38,22 @@ suite results passed.
 | MCP Actions  |                5 |    176.2 s |     39.1 s |              352.4 s |              212.3 s |
 | MCP Services |                5 |    196.1 s |     51.8 s |              349.9 s |              213.7 s |
 
-Each pair ran exactly the same JUnit case identities, with no skips or failures. All five repeats
-reported warm, matching a cold seed's complete k3s and PKI identities. Pod and Dispatcher restored
-an MCP Actions seed, demonstrating reuse across different application fixtures. The five fresh UID
-fields (application namespace, PostgreSQL Pod, root Certificate, root Secret and collector namespace)
-were pairwise distinct across all ten actions; every cleanup completed. Warm setup fell by 71–78%,
-while action time fell by 32–40% in these selected pairs. They are not a fleet hit-rate estimate,
-a controlled estimate of causal savings, or an end-to-end CI speedup.
+## VM teardown and final wave
 
-### VM cleanup repair and trials
+Profile and manual VM bodies passed, then teardown mistook Kyverno
+ClusterPolicy deprecation warnings for surviving resources.
+`4e5ce89345f5a547d158f6420666aa5c62ee55fc` checked stdout separately
+from stderr. Successful cleanup still logged the warnings.
 
-The initial profile and manual VM actions passed their scenario bodies but failed teardown's
-cluster-resource absence check. That check treated `kubectl` stdout plus stderr as resource names;
-the fixture uses the deprecated Kyverno ClusterPolicy API, which emits warnings. Source
-`4e5ce89345f5a547d158f6420666aa5c62ee55fc` separates resource stdout from diagnostic stderr and includes
-actual leftover names in any failure. No scenario assertion, timeout, shutdown or storage check changed.
-The initial normal VM action first reported native status 14, `error pausing VM` with an unavailable
-Firecracker socket and no JUnit. A later physical execution of the same action produced a passing
-scenario body but a boot-evidence teardown error: the selected guest lacked a monitor-readiness
-receipt. BuildBuddy exposed one logical test run/attempt despite the two physical executions. The
-stdout repair occurs after guest-log validation and does not explain this separate receipt failure;
-a later pass is not evidence that it was repaired.
+[Repaired wave](https://app.buildbuddy.io/invocation/fd9d3fc8-81f8-44af-a21c-2cf7d798a178) · normal/profile rebuilt cold on the new
+fingerprint with digest-addressed images retained. Setup 95.0/95.5 s,
+TestRunner 374.2/368.2 s. Each released three loop devices.
+Manual VM hit the PVC failure below.
 
-[The repaired VM wave](https://app.buildbuddy.io/invocation/fd9d3fc8-81f8-44af-a21c-2cf7d798a178)
-passed the normal and profile suites through cleanup. Both rebuilt cold after the source fingerprint
-change, retained the existing digest-addressed image store, and released three workspace loop devices.
-Normal VM setup was 95.0 s and TestRunner wall 374.2 s; profile setup was 95.5 s and wall 368.2 s.
-A cold baseline rebuild is not necessarily an empty image cache.
-
-### Final all-suite validation
-
-[The final all-suite invocation](https://app.buildbuddy.io/invocation/a690a9d1-34b8-4b9a-ada6-2689937e3f83)
-completed successfully at runtime source `4e5ce89345f5a547d158f6420666aa5c62ee55fc`: eight suites,
-35 JUnit cases, no failures/errors/skips, with cleanup complete in every action. The normal and profile
-VM targets each contain one batch case running three concurrent scenarios; manual VM has three cases.
-This explicit command includes manual/live targets that ordinary PR CI excludes, so its 863 s wall
-is not an ordinary CI latency measurement.
+[Final wave](https://app.buildbuddy.io/invocation/a690a9d1-34b8-4b9a-ada6-2689937e3f83) · same repair, 35 JUnit cases, no failures,
+errors or skips. 863 s includes manual and live targets. Each batch case
+ran three concurrent scenarios. Profile used its image defaults without
+`AGENTPLANE_VM_NATIVE_PROFILE=1`.
 
 | Suite        |   Cases | Baseline outcome                       |   Setup | Successful TestRunner wall |
 | ------------ | ------: | -------------------------------------- | ------: | -------------------------: |
@@ -130,127 +66,122 @@ is not an ordinary CI latency measurement.
 | VM manual    |       3 | Warm                                   |  41.6 s |                    857.7 s |
 | VM profile   | 1 batch | Cold fallback after a physical failure | 123.0 s |                    560.4 s |
 
-The five non-VM targets restored prior snapshots but rebuilt because the helper change invalidated
-their fingerprints. Their kernel boot IDs survived while k3s process/start, node, kube-system and PKI
-identities changed. They are not warm hits. The normal and manual VM actions instead retained the
-fixed-cold normal VM seed's complete k3s identity, four PKI Deployment UIDs and six virtualization
-resource UIDs. All five fresh application/database/certificate/collector UID fields changed from the
-seed and were pairwise distinct across all eight final actions. Each VM action also created a fresh
-workspace StorageClass, completed cleanup and detached all three owned loop devices.
+Non-VM boots survived but helper changes invalidated fingerprints and
+replaced k3s/PKI identities. Normal and manual VM matched the repaired
+normal seed. Profile passed cold after a separate physical failure, so
+warm profile reuse remains unproven. All eight cleanups passed with
+distinct fresh UID fields. Each VM used a new StorageClass and released
+three loop devices.
 
-Normal VM setup went from 95.0 to 38.6 s; action wall went from 374.2 to 303.8 s in this selected pair.
-The final profile action passed after a separate physical execution failed; its successful action was
-a cold fallback, so profile-specific warm reuse is not established. Final warning-level logs show the
-GET's Kyverno deprecation warning during successful teardown with no remaining resource names,
-confirming the stdout/stderr cleanup mechanism. The profile-image variant used its default native
-profiling setting; optional `AGENTPLANE_VM_NATIVE_PROFILE=1` was not added to these commands.
+### Failures hidden by later passes
 
-### Reliability findings retained from failed trials
+- **Manual VM.** A 10 s PVC-list read timeout killed the provisioner
+  after the first storage case. Two unbound claims hit 300 s readiness
+  waits. Teardown exposed the worker error and left the baseline dirty.
+  [Bounded list retries](../../../vm/block_storage.py) followed in
+  [#16201](https://github.com/agentydragon/ducktape/pull/16201). Surface
+  terminal failures promptly. Preserve claim UID checks and never replay
+  uncertain PV creation.
+- **Normal VM.** After a status-14 physical failure without JUnit, another
+  execution passed its scenarios but failed [boot evidence](../../../vm/guest_logs.py).
+  The monitor notified systemd, then exited 1 without a readiness receipt.
+  The reporter saw the failed unit. The console lacked the receipt itself.
+  Need guest command diagnostics for the gap. The later stdout fix runs
+  after boot validation.
+- **Original normal and final profile VM.** `serverLogs.vm_log_tail.txt`
+  showed Linux 5.15 scheduler faults, panic, then Firecracker exit.
+  `error pausing VM` and the refused socket followed during
+  [output sync](https://github.com/buildbuddy-io/buildbuddy/blob/acaf608b95780c2b0681b0205182c38bf5b6237d/enterprise/server/remote_execution/containers/firecracker/firecracker.go#L3307-L3355). Both actions later returned logical results.
+  No proof of a save failure or persistence cause. The
+  [kernel follow-up](../../../../../devinfra/buildbuddy/debug/2026_11_02_scheduler_kernel_panic.md) found two more crashes,
+  including a fresh boot. Faulting instructions match the vulnerable
+  implementation. Exact corruption and hosted rollout need provider evidence.
 
-The successful final run does not erase these earlier failures:
+### Reproduction and rollout evidence
 
-- The repaired-cold manual VM target passed its first storage case, then failed two 300 s Sandbox
-  readiness waits with unbound workspace PVs. Its background provisioner had exited on a 10 s
-  Kubernetes PVC-list read timeout, surfaced when teardown joined that worker. The fixture remained
-  dirty. The final warm manual run passed all three cases, but does not establish that this failure
-  was repaired. A concrete follow-up is bounded retry of that read-only list operation and prompt
-  propagation of terminal provisioner failures, preserving claim-UID ownership and avoiding replay
-  of uncertain PV creation.
-- The original normal VM's later physical execution passed its scenarios but failed its boot-evidence
-  assertion. Its selected console contains no monitor-readiness receipt. The guest monitor unit
-  reported ready to systemd, then exited status 1 before emitting the receipt; the reporter independently
-  recorded the failed unit. This is a guest-side failure rather than rejection of a present CRI marker.
-  The exact command failure between notification and receipt is not observable from retained logs.
-  The cleanup repair occurs later and does not address this issue; command-level guest diagnostics
-  are the next evidence needed.
-- Two physical VM actions (original normal VM and final profile VM) hit Linux 5.15 guest kernel
-  general-protection faults in scheduler load-average code, followed by kernel panic and Firecracker
-  exiting. The native `error pausing VM`/refused socket is downstream, during workspace output syncing
-  after guest execution. The matching public
-  [BuildBuddy callsite](https://github.com/buildbuddy-io/buildbuddy/blob/acaf608b95780c2b0681b0205182c38bf5b6237d/enterprise/server/remote_execution/containers/firecracker/firecracker.go#L3307-L3355)
-  is distinct from post-action snapshot recycling; the hosted code version is unconfirmed. Native
-  `serverLogs.vm_log_tail.txt` proves the panics and VMM exits, but not what corrupted the kernel
-  pointers. Provider crash capture and host/VMM logs are needed for that boundary. A later physical
-  execution produced the logical test result in each case; logical run/attempt counts alone hide
-  this physical work. No snapshot-save failure or causal link to persistence is established.
+Historical `bbr test --config=ci --test_tag_filters= --nocache_test_results`
+on `//agentplane/system_tests/suites:` targets `test_{pod,dispatcher,vm,vm_manual,vm_profile,real_model}`
+and `suites/mcp:test_{actions,services}`. Final wave added
+`--test_arg=--log-cli-level=WARNING`. Real-model needed `OPENAI_API_KEY`.
 
-  [The follow-up kernel investigation](../../../../../devinfra/buildbuddy/debug/2026_11_02_scheduler_kernel_panic.md)
-  found two further mainline crashes and matched the hosted kernel and faulting
-  instructions to the vulnerable implementation of CVE-2021-47209. A fresh-boot
-  crash rules out snapshot restore as a requirement. The provider kernel needs a
-  patched-rollout comparison; the exact corrupting race remains unconfirmed.
-
-Ordinary required CI checks passed at the measured runtime source. Persistence is now enabled in the
-standard suite targets. The recorded reliability issues remain unresolved; setup savings do not
-establish reliable fleet warm availability or an end-to-end 2x CI improvement.
-
-### Reproduction and limits
-
-Each command uses `bbr test --config=ci --test_tag_filters= --nocache_test_results` with the explicit
-standard suite labels. The final all-suite command additionally passes `--test_arg=--log-cli-level=WARNING`
-so successful cleanup's API warnings remain visible. The original eight suite labels are:
-
-- `//agentplane/system_tests/suites:test_pod`
-- `//agentplane/system_tests/suites:test_dispatcher`
-- `//agentplane/system_tests/suites:test_vm`
-- `//agentplane/system_tests/suites:test_vm_manual`
-- `//agentplane/system_tests/suites:test_vm_profile`
-- `//agentplane/system_tests/suites:test_real_model`
-- `//agentplane/system_tests/suites/mcp:test_actions`
-- `//agentplane/system_tests/suites/mcp:test_services`
-
-The real-model target still requests the existing `OPENAI_API_KEY` secret. Changed Python libraries
-were also named directly for lint/type aspects; repository hooks passed. Raw invocation, native action,
-JUnit, span and persistence identity artifacts remain under the task scratch directory's `all-k3s/`.
-The samples do not quantify snapshot-save cost, eviction rates or fleet warm availability across
-hardware partitions. Every standard suite now uses persistence.
+- `0e453d3e5a7b1b6124481cf93b106ec9dadd061a` · [Eight targets and library checks](https://app.buildbuddy.io/invocation/4fd95865-e48a-496b-b099-972f9935283a),
+  [lifecycle and 13 Pod cases](https://app.buildbuddy.io/invocation/0e1d24b8-9d8e-483a-922f-c747862a32c5).
+- `4994d4f86a4f9c8b84eb7aeeae3d8a47211df6ab` · [Merge CI](https://app.buildbuddy.io/invocation/5ca7fb3e-a586-5644-9092-692289673982)
+  rebuilt cold. Pod, Dispatcher, VM and MCP Actions, Services, Delegation
+  and Parent Delegation all recorded cleanup in `persistence-suite.json`.
+  VM released three loops. This predates the executor permission gate.
+- [Executor override](https://github.com/buildbuddy-io/buildbuddy/blob/acaf608b95780c2b0681b0205182c38bf5b6237d/enterprise/server/remote_execution/executorplatform/executorplatform.go#L343-L355) · hosted `bb execute` injected
+  `AGENTPLANE_K3S_EXECUTOR_PERSISTENCE=1` only with the property. Lifecycle
+  permission, no security attestation. One fallback restored a retained
+  snapshot despite a recycling-key header override. A live kubelet kept
+  a Pod cgroup busy. The diagnostic rerun stopped the exact marker owner,
+  removed its Pods and marker, then started and stopped a fresh server.
 
 ## PostgreSQL reuse: no measured benefit, removed
 
-Retaining PostgreSQL while recreating its seven service databases passed all 13 cases in each of
-five completed actions, but showed no overall timing benefit. The final warm pair took
-243.190/230.097 s, with setup 45.001/42.998 s, versus the k3s/PKI-only pair's 233.994/220.454 s
-and setup 42.572/39.954 s. PostgreSQL verification took about 1 s and database reset 3–4 s;
-LLM ingress readiness still took 23–25 s. These selected small samples do not establish a causal
-regression. The PostgreSQL reuse implementation was removed; PostgreSQL remains fresh per action.
+[Five actions](https://app.buildbuddy.io/invocation/7729cdcc-b174-488a-85ef-71c26683d01b) · 13 cases each passed at
+`59a66d10cad8e9f672a5471ced8de756e1af01cb`.
+Verifying the retained server took ~1 s, resetting seven databases 3–4 s,
+LLM ingress readiness 23–25 s. [Original experiment](https://github.com/agentydragon/ducktape/blob/c57ec9ebe9d81271c5a295c37407d6daa8f00ff0/agentplane/debug/k3s_persistence_spike.md).
 
-[Trial results](https://app.buildbuddy.io/invocation/7729cdcc-b174-488a-85ef-71c26683d01b) and
-[full historical evidence](https://github.com/agentydragon/ducktape/blob/c57ec9ebe9d81271c5a295c37407d6daa8f00ff0/agentplane/debug/k3s_persistence_spike.md)
-record the experiment at implementation source `59a66d10cad8e9f672a5471ced8de756e1af01cb`.
+| Retained        | Warm setup (s)  | Warm TestRunner (s) |
+| --------------- | --------------- | ------------------- |
+| k3s and PKI     | 42.572 / 39.954 | 233.994 / 220.454   |
+| Plus PostgreSQL | 45.001 / 42.998 | 243.190 / 230.097   |
 
-## Prior continuation: automatic baseline refresh
+Too few pairs to infer a causal regression. Keep this result scoped to
+the full Pod fixture.
 
-The manual full-Pod target now uses a v6 snapshot family. It retains the runtime input fingerprint
-and clean/dirty ownership marker, and adds `allow-remote-snapshots=true`,
-`remote-snapshot-save-policy=always`, and `snapshot-read-policy=newest` only to manual persistence actions.
-This lets a changed baseline rebuild cold and replace the prepared snapshot without a manual key
-bump. Concurrent revisions can replace each other's latest snapshot and cause cold rebuilds; the
-fingerprint prevents reuse of incompatible state. At that revision, ordinary targets did not opt in; the current default is described above.
+## Snapshot experiments
 
-BuildBuddy's public implementation rejects updates to a restored local-only test snapshot before
-applying its save policy, so `always` alone is insufficient. Remote snapshots are required for this
-refresh strategy. `newest` requests remote-master reads without caching that fetched master locally;
-an existing local manifest can still be used. It does not guarantee the globally latest completed
-test's seed; snapshot publication happens after action completion. This is based on
-[save gates](https://github.com/buildbuddy-io/buildbuddy/blob/acaf608b95780c2b0681b0205182c38bf5b6237d/enterprise/server/remote_execution/containers/firecracker/firecracker.go#L1439-L1527)
-and [manifest selection](https://github.com/buildbuddy-io/buildbuddy/blob/acaf608b95780c2b0681b0205182c38bf5b6237d/enterprise/server/remote_execution/snaploader/snaploader.go#L503-L566);
-the hosted deployment version is unconfirmed. The probes below verify the observed hosted behavior.
+### v1–v5 · process lifetime and cleanup
 
-The fingerprint now includes bootstrap, certificate-installation and iptables helper code as well
-as k3s, stack code, CRDs and PKI manifests/images. Retained API probes have HTTP and subprocess
-deadlines. A post-start failure stops the server until its ownership marker has been written; warm
-full-suite setup also requires the retained PKI Deployment identities to match the saved ones.
+- v1 restored an older seed twice. v2 advanced lineage with remote saves
+  but [Bazel 9.2 process-group cleanup](https://github.com/bazelbuild/bazel/blob/9.2.0/tools/test/test-setup.sh#L280-L283) killed k3s.
+  v3 detached the server and matched live identity across two bare API
+  actions under default policy (32.731/12.827 s).
+- v4 passed 13 Pod cases. Cert-manager GC raced explicit CertificateRequest
+  removal. Teardown failed and a local snapshot retained a dirty marker.
+  v5 used idempotent deletion and a new key.
 
-The real-k3s lifecycle test passed in
-[1d31b8ce](https://app.buildbuddy.io/invocation/1d31b8ce-0af9-424d-8708-de21087320de):
-post-start identity failure stopped the process and left no marker; the next open was cold; clean
-attachment retained the process/cluster identity; a dirty marker rebuilt and removed an actual
-leaked namespace; changed fingerprints and dead servers rebuilt; a forged reused-PID marker left
-the unrelated process alive. All cleanup completed. Its TestRunner took 67.698 s, with one pytest
-case exercising the sequence, not the 13 application cases.
+`de5f671002f516e952c3dfafcbf06659a4bc731b` · historical target only.
 
-The bare cross-action probe used the same code paths. A comment-only change to `certificates.py`
-changed its fingerprint without changing behavior, the recycling key or any execution properties:
+```sh
+bbr test --config=rbe --config=ci --test_tag_filters=-live_openai_api --nocache_test_results --test_output=all //agentplane/system_tests/suites:test_pod_persistence_spike
+```
+
+| Full Pod action | BuildBuddy invocation                  | Cases     | Stack setup span | TestRunner wall | TestRunner CPU | Peak memory |
+| --------------- | -------------------------------------- | --------- | ---------------: | --------------: | -------------: | ----------: |
+| Cold            | `7ef08fcc-d50a-402a-bef7-f54fb1e3f8c8` | 13 passed |         109.43 s |       285.051 s |      693.425 s |    4.934 GB |
+| Warm            | `182acac7-a360-4f2e-9818-2eb8860e209a` | 13 passed |          35.54 s |       214.168 s |      465.318 s |    4.991 GB |
+
+Both clean. Setup fell 73.89 s, wall 70.883 s. Queue 0.060/0.058 s,
+preparation 1.411/0.236 s. Warm `lastExecutedTask` named the cold seed.
+Same worker `891471c9-f4e0-4c51-8a39-87e493a92c02` and VM
+`4a52b958-2a4e-4a92-80c7-8de2fad63766`. Local-only seed, so changed
+inputs repeatedly rebuilt cold under the same key.
+
+### v6 · refreshing a changed fingerprint
+
+Manual trial only. `allow-remote-snapshots=true`,
+`remote-snapshot-save-policy=always`, `snapshot-read-policy=newest`.
+[Save gates](https://github.com/buildbuddy-io/buildbuddy/blob/acaf608b95780c2b0681b0205182c38bf5b6237d/enterprise/server/remote_execution/containers/firecracker/firecracker.go#L1439-L1527) reject restored local-only updates before
+policy evaluation. [Manifest selection](https://github.com/buildbuddy-io/buildbuddy/blob/acaf608b95780c2b0681b0205182c38bf5b6237d/enterprise/server/remote_execution/snaploader/snaploader.go#L503-L566) can still use a local
+manifest. Concurrent revisions can replace a seed. Compatibility still
+depends on the fingerprint. Public BuildBuddy source
+`acaf608b95780c2b0681b0205182c38bf5b6237d`, hosted revision unconfirmed.
+[Reuse is best effort](https://www.buildbuddy.io/docs/rbe-microvms/#preserving-microvm-state-across-actions).
+
+[Lifecycle probe](https://app.buildbuddy.io/invocation/1d31b8ce-0af9-424d-8708-de21087320de) · one case, 67.698 s. Post-start identity
+failure stopped the process without a marker. Clean attach preserved it.
+Dirty state with a leaked namespace, changed inputs and a dead server
+rebuilt cold. A forged PID marker spared the unrelated process.
+
+Bare cross-action probe · B changed only a comment in `certificates.py`.
+Same recycling key, VM and properties. B's actions shared an action digest.
+All three uncached executions passed one case each. Native lineage linked
+cold B to A, warm B to B. `savedRemoteSnapshot=true` didn't isolate save
+completion, duration or bytes.
 
 | Input | Invocation                                                                            | Result                                   | TestRunner wall |
 | ----- | ------------------------------------------------------------------------------------- | ---------------------------------------- | --------------: |
@@ -258,16 +189,7 @@ changed its fingerprint without changing behavior, the recycling key or any exec
 | B     | [18adc39c](https://app.buildbuddy.io/invocation/18adc39c-0100-4a1f-8ef7-f84217432df7) | Changed input rebuilt cold               |        31.122 s |
 | B     | [d91821fb](https://app.buildbuddy.io/invocation/d91821fb-d1ff-46e8-9e67-fea22f4d4942) | Warm, same process/cluster identity as B |        16.901 s |
 
-Every row was a fresh, uncached physical TestRunner with one passing pytest case. Native metadata
-reported `savedRemoteSnapshot=true`, without a separate upload-completion clock. B's two actions
-had the same action digest. Native metadata traced B's cold action
-to the A snapshot and its warm action to the B snapshot; VM ID and snapshot-key components matched.
-The temporary input comment was restored exactly after the experiment. Full raw evidence is under
-`/tmp/agents/2026_11_01/ci-refresh/continuation/`; these bare probes do not establish full-suite or
-production CI savings. Snapshot-write time and bytes are not isolated by the collected action
-metadata, so the remote policy's extra cost remains a production decision.
-
-The full Pod continuation passed all 13 existing case identities in each of three fresh actions:
+### v6 · hardware partitions
 
 | Full Pod action                 | Invocation                                                                            | Cases     | Setup span | TestRunner wall |
 | ------------------------------- | ------------------------------------------------------------------------------------- | --------- | ---------: | --------------: |
@@ -275,113 +197,31 @@ The full Pod continuation passed all 13 existing case identities in each of thre
 | Concurrent run 1, cold fallback | [7326cb8f](https://app.buildbuddy.io/invocation/7326cb8f-c6c8-4982-92d1-3038f41a4c92) | 13 passed |   171.84 s |       363.312 s |
 | Concurrent run 2, warm          | [7326cb8f](https://app.buildbuddy.io/invocation/7326cb8f-c6c8-4982-92d1-3038f41a4c92) | 13 passed |   24.994 s |       209.368 s |
 
-The concurrent command added `--runs_per_test=2` to the full-suite command below; these are separate
-runs, not retries. Native execution intervals overlapped for 209.368 s on distinct workers. All
-three application namespaces, PostgreSQL Pods, test-root Certificate/Secret pairs and collector
-namespaces had distinct UIDs, and all three cleanups completed. Run 2 retained the cold seed's
-exact k3s and four PKI Deployment identities on a different reported worker; its native
-`lastExecutedTask` names the cold seed's snapshot and execution.
+`--runs_per_test=2` gave distinct runs on different workers, overlapping
+209.368 s. Run 2 matched the seed's PKI and k3s identities and
+`lastExecutedTask`. Run 1 had no prior task, different VM ID and snapshot
+version. Fingerprint, platform hash and requested resources matched
+(4000 milliCPU, 10,000,000,000 bytes RAM, 53,687,091,200 bytes free disk).
 
-Run 1 safely fell back to cold startup. The baseline fingerprint and platform hash matched the
-other two actions, but its VM configuration hash was `b506fa68...` rather than `ee99195a...`; its
-snapshot version and VM ID also differed, with no previous task reported. All three requested
-4000 milliCPU, 10,000,000,000 bytes of memory and 53,687,091,200 bytes of free disk. The differing
-provider VM configuration partitions the snapshot cache; resource requests and our fingerprint do
-not alone identify that configuration.
+Read-only REAPI manifest comparison isolated `host_cpuid.family` as the
+only differing serialized `VMConfiguration` field. Recomputed hashes matched
+the workers. [Configuration](https://github.com/buildbuddy-io/buildbuddy/blob/acaf608b95780c2b0681b0205182c38bf5b6237d/proto/firecracker.proto#L31-L79) · [host identity](https://github.com/buildbuddy-io/buildbuddy/blob/acaf608b95780c2b0681b0205182c38bf5b6237d/enterprise/server/remote_execution/containers/firecracker/firecracker.go#L4469-L4475).
 
-Read-only REAPI `ActionCache.GetActionResult` reads of all three per-snapshot manifests resolved the
-difference: every serialized `VMConfiguration` field matched except `host_cpuid.family`. The seed
-and warm worker had family 26; the cold concurrent worker had family 25. The serialized configuration
-SHA-256 values exactly matched the native `configurationHash` values above. BuildBuddy intentionally
-includes host CPU vendor/family in snapshot compatibility
-([configuration contract](https://github.com/buildbuddy-io/buildbuddy/blob/acaf608b95780c2b0681b0205182c38bf5b6237d/proto/firecracker.proto#L31-L79),
-[host identity](https://github.com/buildbuddy-io/buildbuddy/blob/acaf608b95780c2b0681b0205182c38bf5b6237d/enterprise/server/remote_execution/containers/firecracker/firecracker.go#L4469-L4475)).
-The two families therefore need separate prepared seeds. Test execution properties cannot set this
-host identity. Decoded manifests, hash checks and raw responses are retained in
-`continuation/manifest-configs.json` and `continuation/manifest-*.response` under the scratch root.
-One warm and one cold result in this selected pair is not a fleet hit-rate estimate. Eviction
-behavior and stable production warm availability remain unproven.
+| Family                   | Configuration hash | [Repeat](https://app.buildbuddy.io/invocation/716dea8f-8867-4748-8d6d-4775ddc1dd6f) warm snapshot |    Setup | TestRunner |
+| ------------------------ | ------------------ | ------------------------------------------------------------------------------------------------- | -------: | ---------: |
+| 25 (cold run 1)          | `b506fa68...`      | `f91b6928...`                                                                                     | 42.572 s |    234.0 s |
+| 26 (seed and warm run 2) | `ee99195a...`      | `136f284c...`                                                                                     | 39.954 s |    220.5 s |
 
-One final two-run repetition after both observed CPU families had seeds passed 13/13 in each action
-([716dea8f](https://app.buildbuddy.io/invocation/716dea8f-8867-4748-8d6d-4775ddc1dd6f)). TestRunner walls
-were 234.0 s and 220.5 s; setup spans were 42.572 s and 39.954 s. Both reported warm with the same
-baseline fingerprint as the earlier actions. Run 1 restored family 25's `f91b6928...` snapshot;
-run 2 restored family 26's `136f284c...` snapshot, each retaining its seed's k3s/PKI identity.
-Their native execution intervals overlapped for 220.396 s. These selected actions validate reuse
-after both hardware families were seeded, not fleet-wide warm availability or a measured
-end-to-end CI reduction.
-The five fresh-resource UID fields were pairwise distinct across all five full-suite actions.
+After seeding both families, both repeats matched their respective seed,
+overlapping 220.396 s. Each of the five full actions passed 13 cases with
+distinct fresh-resource UIDs. The first three reported complete cleanup.
 
-The initial continuation actions tested source `64f78edc9865201457ef8f1d151252283042c690` plus reviewed source patch A
-SHA-256 `a9d9f47476535a045091080f02b31d7ba41e28f51c4a7d394f0a77a65014ee3f`; B's temporary input-change
-patch was `fa88f7044c840a1988f0e2bb01a935eb8381b6107d935a4fa3a4b206bd50d905`.
-Commit `27aa8b8733a975a079a3ad91bfe7515fcd841bfc` contains the tested Python/Starlark changes; its
-additional changes are the investigation note and README. Two earlier preflight invocations,
-`5bb3fa76-aa90-459d-a342-5abceab6a1c6` and `b983915a-b0ac-4c2a-8f92-4c61b50c04b0`, excluded manual
-tests through CI's tag filter and executed no TestRunners. They are not passing test evidence.
-The final pair ran directly from `27aa8b8733a975a079a3ad91bfe7515fcd841bfc` with only investigation
-Markdown changes; its Python/Starlark inputs match the initial continuation actions.
+### v6 provenance
 
-## Initial v5 full-suite experiment
-
-At source commit `de5f671002f516e952c3dfafcbf06659a4bc731b`, a manual BuildBuddy-hosted
-Firecracker test target retained a live k3s server and cert-manager/trust-manager controllers between
-two complete, independently executed `test_pod.py` actions. Both actions passed all 13 existing Pod
-cases. The second action reused the same k3s boot ID, PID and process start time, Kubernetes node and
-`kube-system` UIDs, and four PKI controller Deployment UIDs. Its `systest` namespace, PostgreSQL Pod,
-per-action root CA Certificate and Secret, monitoring namespace, and scripted-model listener were
-fresh. Both actions completed explicit cleanup before the VM was snapshotted.
-
-| Full Pod action | BuildBuddy invocation                  | Cases     | Stack setup span | TestRunner wall | TestRunner CPU | Peak memory |
-| --------------- | -------------------------------------- | --------- | ---------------: | --------------: | -------------: | ----------: |
-| Cold            | `7ef08fcc-d50a-402a-bef7-f54fb1e3f8c8` | 13 passed |         109.43 s |       285.051 s |      693.425 s |    4.934 GB |
-| Warm            | `182acac7-a360-4f2e-9818-2eb8860e209a` | 13 passed |          35.54 s |       214.168 s |      465.318 s |    4.991 GB |
-
-Both actions ran:
-
-```sh
-bbr test --config=rbe --config=ci --test_tag_filters=-live_openai_api --nocache_test_results --test_output=all //agentplane/system_tests/suites:test_pod_persistence_spike
-```
-
-The setup span fell by 73.89 s and TestRunner wall by 70.883 s in this one pair. Native execution
-metadata reports worker queue 0.060/0.058 s and worker preparation 1.411/0.236 s. The warm action's
-VM metadata names the cold action as `lastExecutedTask`; both used worker
-`891471c9-f4e0-4c51-8a39-87e493a92c02` and VM `4a52b958-2a4e-4a92-80c7-8de2fad63766`.
-The cold action saved a local snapshot; neither action proves cross-worker remote-snapshot availability.
-The native metadata does not isolate snapshot-write time from other post-test TestRunner overhead.
-This is one pair under concurrent CI load, not an estimate of production CI savings.
-
-The initial manual `test_pod_persistence_spike` target used a dedicated v5 recycling key. Its local-only
-prepared seed was immutable, so changed inputs rebuilt cold on every action until a new key was
-chosen. The v6 refresh experiment above addresses that limitation. The persistence implementation copies the k3s executable, kubeconfig,
-and logs outside action runfiles, launches k3s in its own process session, and verifies a fingerprint
-of the k3s binary, stack code, CRDs, PKI release YAML, and the PKI OCI index manifests. It checks
-the live API, process start time, node address, and cluster UIDs before attaching. A dirty marker
-prevents reuse after incomplete teardown; an owned stale server is stopped before rebuilding.
-Warm setup validates retained PKI Deployment readiness and issues fresh fixture certificates without
-reimporting or reapplying PKI controllers. Teardown waits for the two app namespaces, monitoring
-namespace, fixture-owned PVs, root CA resources, exact rendered cluster-scoped resources, and
-policy-controller-created ClusterRoleBindings to disappear before marking the state clean. Normal
-`running_stack` still stops k3s and removes all Pods.
-
-Earlier discriminating probes found two separate blockers. A v1 pair with the default snapshot
-policy restored the same older seed rather than each other's state, and both started k3s cold.
-A v2 pair with `allow-remote-snapshots=true`, save policy `always`, and read policy `newest` advanced
-the snapshot lineage, but k3s still restarted: it was a child of Bazel's test process group, which
-[Bazel 9.2 kills after the test exits](https://github.com/bazelbuild/bazel/blob/9.2.0/tools/test/test-setup.sh#L280-L283).
-The v3 detached-server probe with a fresh key and default policy proved live reuse across two bare
-API actions: the same boot ID, PID/start ticks, and Kubernetes UIDs, with cold/warm TestRunner walls
-32.731/12.827 s. [BuildBuddy's documented VM reuse](https://www.buildbuddy.io/docs/rbe-microvms/#preserving-microvm-state-across-actions)
-is best effort. Public BuildBuddy source at `acaf608b95780c2b0681b0205182c38bf5b6237d` describes
-default snapshot behavior, but may differ from the hosted deployment.
-
-The first full-suite v4 attempt passed all 13 cases but failed in teardown when cert-manager's
-garbage collector removed an already enumerated CertificateRequest before explicit deletion.
-That failed action saved a local VM snapshot while the marker was dirty. The v5 trial used a fresh
-key and idempotent deletion; both actions passed and completed cleanup. All raw BuildBuddy API
-responses, test logs, action identities, and a machine-readable reviewed summary are under
-`/tmp/agents/2026_11_01/ci-refresh/persist-spike/`. The upcoming
-[latency evidence publication](https://agentydragon.github.io/ducktape/latency/evidence.json)
-is pending. A production change still needs snapshot-cost and eviction evidence, more pairs,
-and a decision on whether keeping a live
-cluster in a recycled worker is worth its memory and storage cost.
+- Base `64f78edc9865201457ef8f1d151252283042c690`, patch A SHA-256
+  `a9d9f47476535a045091080f02b31d7ba41e28f51c4a7d394f0a77a65014ee3f`,
+  temporary patch B `fa88f7044c840a1988f0e2bb01a935eb8381b6107d935a4fa3a4b206bd50d905`.
+- Repeat `27aa8b8733a975a079a3ad91bfe7515fcd841bfc` had matching
+  Python/Starlark inputs. Preflights `5bb3fa76-aa90-459d-a342-5abceab6a1c6`
+  and `b983915a-b0ac-4c2a-8f92-4c61b50c04b0` excluded manual tests and
+  executed no TestRunners.

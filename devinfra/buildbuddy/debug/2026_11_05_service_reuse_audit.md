@@ -233,13 +233,9 @@ health/cleanliness checks. They do not prove the paused default-policy trial or
 the provider snapshot-volume issue is resolved. The earlier dead-retained-daemon
 observation remains a separate unresolved diagnosis.
 
-The historical live-PostgreSQL experiment retained a server while resetting
-seven service databases. Five actions passed, but a warm pair took
-243.2/230.1 s versus 234.0/220.5 s with K3s/PKI-only retention. Verification
-cost about 1 s and reset 3–4 s; LLM ingress still needed 23–25 s. That scoped
-negative result remains in [K3s persistence evidence](../../../agentplane/system_tests/k3s/debug/retained_baseline/k3s_persistence.md#postgresql-reuse-no-measured-benefit-removed).
-It does not measure standalone PostgreSQL fixtures, but it argues against
-reviving K3s PostgreSQL retention as the first optimization.
+The [K3s PostgreSQL trial](../../../agentplane/system_tests/k3s/debug/retained_baseline/k3s_persistence.md#postgresql-reuse-no-measured-benefit-removed)
+found no setup benefit from retaining the server across Pod actions.
+Standalone PostgreSQL fixtures still need separate measurement.
 
 ## Priority and implementation boundary
 
