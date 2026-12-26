@@ -215,9 +215,7 @@ reference-world assumption and imply no browser guarantee.
 
 [`cli:string_call_test`](../cli/tests/runtime/string_call_test.mjs) checks both
 the input and emitted modules in Node, including catch mutation, rethrow and
-distinct equal-message exceptions. [The allocator proof](../EsmSplit/CoreJS/Runtime/ECMAScript/Error/Identity.lean)
-checks freshness, preservation of earlier handles and the heap record visible
-to the existing throw observer.
+distinct equal-message exceptions.
 
 ### Async calls
 

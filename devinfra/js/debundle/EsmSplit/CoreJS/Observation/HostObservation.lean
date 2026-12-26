@@ -38,31 +38,6 @@ noncomputable def View (s : State W) (v : Val) (node : HeapNode) : Option (Obj �
   if Exposed s v node then content s node else none
 
 end LinkedBehavior
-
-namespace LinkedBehavior.JobObservation
-
-/-- State the host may inspect at an abrupt exit, including deferred work and
-the heap retained only by that work. -/
-structure Snapshot (W : World) where
-  out : Array String
-  world : Host W
-  visible : HeapNode → Option (Obj ⊕ Binding)
-  jobs : Array Job
-  retained : HeapNode → Option (Obj ⊕ Binding)
-
-/-- The same edges as the synchronous view, with each queued job as a root. -/
-inductive Retained (s : State W) : HeapNode → Prop where
-  | root {job node} : job ∈ s.jobs → node ∈ job.nodes → Retained s node
-  | edge {a b} : Retained s a → Edge s a b → Retained s b
-
-open Classical in
-noncomputable def retainedView (s : State W) (node : HeapNode) : Option (Obj ⊕ Binding) :=
-  if Retained s node then LinkedBehavior.content s node else none
-
-noncomputable def snapshot (s : State W) (v : Val) : Snapshot W :=
-  ⟨s.out, s.world, LinkedBehavior.View s v, s.jobs, retainedView s⟩
-
-end LinkedBehavior.JobObservation
 end CoreJS
 
 end
