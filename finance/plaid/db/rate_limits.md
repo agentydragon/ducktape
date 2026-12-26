@@ -1,11 +1,12 @@
-# Plaid rate limits — what you actually get on the free tier
+# Plaid Trial and rate limits
 
-Source: <https://plaid.com/docs/errors/rate-limit-exceeded/> + Plaid billing docs (fetched 2026-05-29).
+Checked against [Plaid's rate-limit reference](https://plaid.com/docs/errors/rate-limit-exceeded/)
+and [Trial plan billing docs](https://plaid.com/docs/account/billing/) on 2026-12-25.
 
 ## Free-tier shape
 
-- **Sandbox**: always free, no caps that matter. Fake banks (e.g. `ins_109508` "First Platypus Bank").
-- **Production Trial plan**: real banks. Hard cap of **10 Items** (i.e. 10 linked financial accounts at the institution-pair level). No documented monthly call quota — you're bounded by per-Item rate limits below, not a quota.
+- **Sandbox**: free and uses fake institutions, such as `ins_109508` ("First Platypus Bank"). Endpoint limits differ from Production.
+- **Production Trial plan**: real banks, capped at **10 created Items**. Removing an Item does not restore a slot. Per-endpoint limits below still apply to requests.
 - **Development env**: gone (removed 2024).
 - New-team eligibility for the Trial plan is US/Canada only and only for teams created on/after 2026-04-15.
 
@@ -29,7 +30,11 @@ Per-Item limits are what'll bite you when polling your own accounts. Per-client 
 
 ## Sandbox limits
 
-Generally 2–5× more permissive per-Item. Don't worry about them.
+Limits vary by endpoint rather than following one multiplier. For example,
+`/accounts/get` allows 100 per minute per Item, `/accounts/balance/get` allows
+25 per minute and 1,500 per hour per Item, and `/transactions/sync` remains 50
+per minute per Item. See the [current table](https://plaid.com/docs/errors/rate-limit-exceeded/)
+before designing a Sandbox load test.
 
 ## What this means for "polling my own accounts"
 
@@ -47,6 +52,6 @@ Realistic personal budget (10 Items, all in one daily run):
 
 Total: ~60–100 calls/day → ~1,800–3,000/month. Nowhere near any limit.
 
-If you want fresh balances every 15 minutes: 4×24=96 → exceeds `/accounts/balance/get` 30/h cap. Stay at 4×/hour max (every 15 min hits 4/h, fine; every 5 min = 12/h, fine; every 2 min = 30/h, at the cap).
+If you want fresh balances every 15 minutes, that is 4/hour and below the 30/hour per-Item cap. The maximum is 30/hour per Item (every 2 minutes), before considering institution-level limits.
 
 Plaid's docs explicitly say: "using the API as designed should typically not cause a rate limit to be encountered."

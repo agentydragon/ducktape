@@ -1,80 +1,64 @@
-# FIRE dashboard
+# FIRE dashboard plan
 
-A page a household opens on any day. It shows spending read fresh from the household's accounts,
-and beside it what that spending means for financial independence: the distribution of outcomes
-under named economy models, with sampling error. It is an application built from Augur's building
-blocks (<../augur/README.md> § Using Augur): its own code samples paths from the models it chooses,
-builds a `World` per path, runs the rollout loop and computes its figures. Augur gains only what is
-listed under [What it needs from Augur](#what-it-needs-from-augur).
+Build a household page that pairs recent account spending with the distribution
+of financial-independence outcomes under named economy models. It is an app
+composed from Augur building blocks (<../augur/README.md> § Using Augur), not a
+new Augur product surface.
 
-## Questions it answers
+## Report requirements
 
-- **Is recent spending sustainable?** Is the spending of the last N months sustainable, and by how
-  much is it over or under?
-- **How healthy is the plan this year?** The probability of staying on the current spending tier
-  at 10, 20 and 30 years, of stepping down to a cheaper fallback tier, and of exhausting the
-  fallback.
-- **What does a purchase cost?**
-  - It is answered in runway days and in the change to sustainable annual spend.
-  - A one-off of $1k–$10k moves a ruin probability by roughly 0.01–0.1 percentage points, which is
-    below what a Monte Carlo run resolves. So a probability delta is never the headline.
+- Show recent spending over a chosen number of months and how far it is above
+  or below the sustainable amount.
+- Show the probability of staying on the current spending tier at 10, 20 and
+  30 years, stepping down to a fallback tier, and exhausting that fallback.
+- Explain a one-off purchase in runway days and change to sustainable annual
+  spend. Keep a probability delta secondary and compare the paired estimate
+  with its uncertainty before interpreting it.
+- Name the model behind each figure and show its standard error. State the
+  important exclusions and the direction they may bias the result.
 
-**Every figure names the model that produced it and carries its standard error.** Beside it, the
-page states what the book leaves out and which way the omission biases the answer.
+The sustainable-spend curve reports the spend at which the probability of
+remaining on a tier at year 30 reaches selected targets such as 80%, 90% or
+95%. Compute it by bisection on common random numbers. Compute purchase effects
+as paired differences on those same paths. Precomputed bundles should answer
+common marginal questions in under a second, carry an as-of date and be refused
+when stale. Results should support a diff by model, spending basis and book.
 
-**Not goals:**
+## Ownership
 
-- static category budgets;
-- forecasting next month's bills inside Augur;
-- presentation inside Augur.
+| Data or behavior                                         | Owner                           |
+| -------------------------------------------------------- | ------------------------------- |
+| Balances, holdings and transactions                      | [Plaid sync](../plaid/)         |
+| Transaction classification                               | [Budget classifier](../budget/) |
+| Cash-flow forecast, including dated changes              | Dashboard                       |
+| Rollout loop, spending rules and report figures          | Dashboard                       |
+| Settlement, taxes, holdings and economy models           | [Augur](../augur/)              |
+| Household identities, data, configuration and deployment | Private downstream repository   |
 
-## Boundary
+Keep household numbers and identities out of this repository. Static category
+budgets, next-month bill forecasts inside Augur and presentation inside Augur
+are outside this plan. The dashboard's cash-flow forecast enters a world through
+`World.declare_flow`.
 
-| Layer                                                                    | Owner          | Where                                          |
-| ------------------------------------------------------------------------ | -------------- | ---------------------------------------------- |
-| Account data: balances, holdings, transactions                           | Plaid sync     | <../plaid/>; the data stays with the household |
-| Transaction classification                                               | the classifier | <../budget/>                                   |
-| Cash-flow forecast: recurring costs, dated changes such as a lease end   | the dashboard  | the app                                        |
-| The rollout loop, spending rules, and the figures computed from rollouts | the dashboard  | the app                                        |
-| Settlement, taxes, holdings and exogenous path models                    | Augur          | <../augur/>                                    |
-| Household configuration, pages carrying its numbers, deployment          | the household  | a private downstream repository                |
+## Delivery order
 
-Generic application code may live in this repository. Anything carrying a household's numbers or
-identity does not.
+1. Notebook: run the loop and plot outcome fans, per-path tiers and a drilled-
+   down path.
+2. Daily report: refresh accounts and classifications, load a current bundle
+   and publish a static page.
+3. Interactive page: add a purchase input answered from precomputed bundles.
 
-## What it needs from Augur
+## Decisions before implementation
 
-- **Any start month,** with year-to-date tax facts, not only January: `PLAN.md` MIDYEAR.
+- Host the page in an existing internal UI or as a separate app.
+- Choose the headline sustainability probability and horizon; the curve can
+  expose other targets.
+- Set bundle rebuild triggers and the wealth/spending thresholds. Model changes
+  and bundle age are also candidates. A full grid takes hours of CPU time, so
+  it should not rebuild daily by default.
+- Decide whether spending variance uses a distribution for fat-tailed
+  categories or fixed scenario levels.
 
-The dashboard's own cash-flow forecast enters each world through `World.declare_flow`.
-
-## What the dashboard computes itself
-
-1. **Sustainable spend as a curve over targets.** For example, the spend at which P(still on tier at
-   year 30) is 80, 90 or 95%. It is found by bisection on common random numbers.
-2. **The cost of a one-off,** as a paired difference on common random numbers. It is reported in
-   runway days and sustainable-spend dollars, with its standard error.
-3. **Precomputed bundles** that answer a marginal question in under a second without running a
-   simulation. Each is stamped with the book's as-of date and refused once stale.
-4. **A "what changed" diff between two results:** the book, the spend basis and the model.
-
-## Stages
-
-1. **Notebook.** A notebook runs the loop and plots the results: fans, per-path tiers, and one
-   drilled-down path.
-2. **Daily report.** A scheduled job refreshes the account data, classifies it, re-reads the latest
-   bundle and publishes a static page.
-3. **Interactive page.** The report plus a purchase box, answered from bundles.
-
-## Open questions
-
-- **Host:** a tab in an existing internal UI, or its own app.
-- **Sustainability reading:** which probability, at which horizon, counts as sustainable. The
-  sustainable-spend curve defers the choice to the reader, but the headline needs one.
-- **Rebuild policy.** A full grid is hours of CPU time, so bundles are rebuilt on triggers rather
-  than daily. The triggers:
-  - liquid wealth or the spend basis moving past a threshold;
-  - a model change;
-  - a bundle's age.
-- **Spending variance:** fat-tailed categories are either modelled as a distribution or bracketed
-  with fixed levels.
+Augur's remaining midyear-start requirement is tracked in its [calendar work](../augur/PLAN.md#calendar);
+the dashboard must supply year-to-date income, gains, loss carryover and tax
+payments when starting outside January.
