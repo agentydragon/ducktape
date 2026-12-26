@@ -36,12 +36,12 @@ diagnostics while suspended.
   Kubernetes bearer credentials are rejected, including mixed SVID/bearer requests. The receiver
   performs no TokenReview. Typed Actions service delegation is opted into by exact full method name;
   its effective Identity never inherits the actor's direct roles.
-- Identity inventory is limited to Sandboxes whose `spec.identity.name` names that Identity.
-  Read permission grants no Dispatcher write or Runtime proxy access; explicit resume requires
-  its separate lifecycle grant.
-- Identity access follows the Sandbox's name-based `spec.identity` binding: the current live
-  same-name Identity may act, while a credential naming an older UID is rejected at admission.
-  This read path does not infer or migrate retained Sessions, Connections, or grants.
+- [Identity inventory](service.go) includes the caller's own Environments and targets
+  covered by an explicit [`read` grant](../../lifecycle/policy.go). Self-read remains
+  available during policy outages. Inventory confers no Dispatcher write, Runtime
+  proxy or resume authority. [Grant tests](environment_grants_test.go)
+- A [bound Identity](../sandboxreader/reader.go) must still match its stored name and UID.
+  Recreating the name cannot restore access through the old binding.
 - Exact configured service readers may read the entire namespace, including creation and deletion
   before or after an execution account exists. This grant never crosses Identity delegation.
 - Resume independently checks the exact target and explicit authority through the lifecycle manager.
@@ -58,9 +58,9 @@ diagnostics while suspended.
   request cannot adopt its name. Create returns the persisted object's exact target handle. A
   successful write retains the UID assigned by the record store even if the name is later replaced;
   an uncertain write succeeds only after the same create intent is found in the live record.
-- Suspend, delete, and policy changes require a complete namespace/name/UID handle and fence writes
-  on the live record UID and resourceVersion. Delete requires reported suspension. Uncertain
-  outcomes stay uncertain; callers reconcile the same intent before deciding whether to retry.
+- Suspend, delete and policy changes [take an Environment UID](../../v1/environment_service.proto)
+  and fence writes on the live record UID and resourceVersion. Delete requires reported
+  suspension. Reconcile uncertain outcomes against the same intent before retrying.
 - A manager may change or clear `spec.identity` with an optimistic, UID/resourceVersion-fenced
   write. The current Sandbox must report `stopStage: Stopped` (or have no first status report);
   otherwise the change fails `FAILED_PRECONDITION`. Retained Sessions do not prevent rebinding and
@@ -71,11 +71,11 @@ diagnostics while suspended.
 - Workspace and state volumes carry over a rebind: the next Identity reads whatever the previous one
   left, including privileged files. Accepted risk (operator, 2026-11-10); the app warns when an
   identity change is requested (`app/frontend/sandboxes/identity.tsx`).
-- Get and watch require the complete Sandbox namespace/name/UID handle. Missing, replaced, deleting, or foreign targets are hidden as `NOT_FOUND` for Identity callers.
-  Broad readers may see a deleting target and targets whose execution account is not yet present.
-- Identity list filters the configured
-  namespace to current Sandboxes bound to that Identity and uses the last visible Sandbox name as a
-  lexical cursor; the cursor only skips entries and cannot widen visibility.
+- `GetEnvironment` and `WatchEnvironment` take the Environment UID. Identity
+  callers get `NOT_FOUND` for missing, replaced, deleting or unreadable targets.
+  Broad service readers may see targets during creation and deletion.
+- Identity list uses the last visible Sandbox name as a lexical cursor. A cursor
+  can skip items but cannot widen visibility.
   Identity descriptors omit execution-account and automatic-wake authority facts. Resume eligibility,
   generation and token are exposed only while an explicit grant currently authorizes resume. Broad direct readers
   may continue a page using the Kubernetes continuation token because their grant covers that
@@ -209,10 +209,10 @@ snapshots when descriptor facts change. Changes only to `observed_at` or unproje
 metadata do not emit a new snapshot. There is no readiness predicate or server-side readiness wait.
 
 Observation depends on the control plane, not on a connection to the environment Runtime;
-suspended targets remain observable. Target and namespace Pod watches are established before reading
-the initial snapshot. Broad direct readers also watch execution ServiceAccounts. Kubernetes
-collection resource versions bridge list/watch setup; notifications trigger uncached reads and the
-same live UID/ownership checks as get. The service rechecks target UID and Identity ownership after
+suspended targets remain observable. After authorizing the target,
+[WatchEnvironment](watch.go) subscribes to Sandbox record changes and
+watches Pods. Broad direct readers also watch execution ServiceAccounts.
+The service rechecks target UID and access after
 assembling a descriptor. An already admitted Identity stream never follows a replacement target or
 Identity. Credentials are reviewed before sends and periodically while idle; a valid credential
 keeps its stream open.
@@ -236,14 +236,15 @@ incomplete opening on disconnect. Afterwards, `upsert` replaces one descriptor a
 the given UID. A same-name
 replacement removes the prior UID before upserting the new one. Visibility loss also removes an item.
 Intermediate changes may be coalesced. Reconnecting opens a fresh set; there is no replay cursor
-or transition history. The assembled view draws from multiple Kubernetes resources and does not
-promise a globally atomic point-in-time read.
+or transition history. The view spans Sandbox records and Kubernetes objects.
+It has no globally atomic snapshot.
 
-The service starts Sandbox and Pod watches before reading the initial snapshot, and broad direct
-readers additionally start account watches. It rereads affected Sandboxes on notifications. It indexes current incarnation Pod names, including VM
-Pods; unrelated Pod events do not reread the inventory. Ordinary callers see only their exact live
-owned target; explicitly granted direct readers see all targets, including creation and deletion
-before or after the account exists. A missing or stale Pod is never substituted for the
+[Collection watches](collection.go) subscribe to record changes before listing
+Sandboxes. Reconnects require a fresh inventory. The service watches Pods and,
+for broad readers, execution accounts. It indexes current incarnation Pod names,
+including VM Pods. Unrelated Pod events do not reread the inventory.
+Visibility follows the same self, explicit read and service grants as list.
+A missing or stale Pod is never substituted for the
 controller-reported incarnation. Source loss ends the stream with `UNAVAILABLE`; the client
 reconnects for a fresh snapshot. The admitted credential is reviewed before each frame and
 periodically while idle, using the resolver's verdict cache. An expired or revoked credential ends
