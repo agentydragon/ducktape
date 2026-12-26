@@ -36,7 +36,7 @@ exhaustion or a successful prefix cannot witness normal startup. A timeout
 or missing evidence blocks publication. Startup certification makes no
 claim about calls or loads after the drain. They need their own evidence.
 
-`--placement-only` explicitly requests the exploratory contract described below. It checks the layout the same way but can publish it with an incomplete reference execution. The Bazel rule defaults to certified publication. [Certified startup](README.md#certified-startup)
+`--placement-only` explicitly requests the exploratory contract described below. It checks the layout the same way but can publish it with an incomplete reference execution. The Bazel rule defaults to certified publication. [Certified startup](STARTUP.md)
 
 ### Extending the guarantee
 

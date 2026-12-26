@@ -41,7 +41,7 @@ shows where each check lives.
    competing owners for the same input in the [diagnostics](#selector-outcome-diagnostics).
    Keep the interactive budget. The author chooses the fix.
 4. **Identify exhausted resources.** Carry the source site, operation and
-   limit through the [verdict](cli/README.md#certified-startup).
+   limit through the [verdict](cli/STARTUP.md).
    Start with [string expansion and Proxy dispatch](TODO.md#implementation-limits-that-can-block-a-certificate).
    Distinguish exhaustion, unsupported semantics and a real throw.
 5. **Measure scaling on changed orders.** Vary shared prefix length, crossings

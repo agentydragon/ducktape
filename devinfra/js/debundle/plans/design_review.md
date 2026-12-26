@@ -74,7 +74,7 @@ stable. Remove resolved items. Priorities live in the [work queue](../TODO.md#re
 ## E. Retire or retain with evidence
 
 - [ ] **E1. Replay.** Inventory sort plans, clocks, entropy and [deployment startup](../checker/Checker/Deployment/Startup.lean). Keep differential tests separate from the publication requirements.
-      Cover [configured replay](../cli/README.md#window-deployment-configuration)
+      Cover [configured replay](../cli/STARTUP.md#window-deployment-configuration)
       for `--placement-only --lower-all` too. Trace [startup selection](../cli/Cli/Application/Startup.lean)
       and the check against staged output.
 - [ ] **E2. Concrete worlds.** List CLI, model and integration consumers of the ECMAScript and Window worlds. Keep the implementations needed for diagnostics and comparisons.

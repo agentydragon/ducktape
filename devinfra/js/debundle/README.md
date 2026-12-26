@@ -178,7 +178,7 @@ The Lake manifest uses `hash-lakefile.toml` to compile the pinned `lean4-hash` d
 ## Frontend and printer
 
 Debundle uses the [Lean parser and resolver](native_js/README.md) for JavaScript inputs,
-including opaque stand-in summaries. It [prints the split](cli/README.md#output-printer)
+including opaque stand-in summaries. It prints the split
 and reparses the staged output in Lean before publication. The CLI needs no Node runtime.
 
 ## Further reading
