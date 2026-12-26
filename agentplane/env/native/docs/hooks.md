@@ -4,17 +4,17 @@ What each harness offers a driver of its JSON protocol when a hook fires, how fa
 has to answer, and what that fixes about a hook capability on the runner protocol. The findings
 come from reading the pinned Claude Code (2.1.252) and Codex at the runner-matched
 `rust-v0.157.0` tag, and from the capture probe's `hooks` and `hooks_deny` scenarios
-([capture README](../env/native/capture/README.md)) run against LiteLLM on the cheap-experiments key
+([capture README](../capture/README.md)) run against LiteLLM on the cheap-experiments key
 (Haiku 4.5 through the Anthropic messages route, `gpt-5.6-luna` through the responses route):
 one shell tool call per turn, every registered hook answered by the probe as it arrived. Live
 callback timings are probe observations, not protocol guarantees. The
-ordinary scripted tests run with hooks off ([roster § Deliberately unsupported](../env/native/docs/protocol_roster.md)),
+ordinary scripted tests run with hooks off ([roster § Deliberately unsupported](protocol_roster.md)),
 but `PreToolUse` allow/deny is now also pinned by scripted tests against a mocked model endpoint —
 `env/native/claude/test_hooks.py` and `env/native/codex/test_hooks.py` — reusing
-[`capture/codex_hook.py`](../env/native/capture/codex_hook.py) verbatim as Codex's spawned hook command. This
+[`capture/codex_hook.py`](../capture/codex_hook.py) verbatim as Codex's spawned hook command. This
 confirms live capture's finding in CI: a `PreToolUse` decision, allow or deny, supersedes Claude's
 `can_use_tool` permission prompt entirely. The runner itself still refuses the one callback it
-receives ([Runtime session protocol](../env/runtime/docs/session_protocol.md#what-the-harnesses-do-not-promise)); these tests pin native
+receives ([Runtime session protocol](../../runtime/docs/session_protocol.md#what-the-harnesses-do-not-promise)); these tests pin native
 harness behavior, not a runner capability.
 
 ## Claude Code: the driver is the hook
@@ -49,7 +49,7 @@ harness behavior, not a runner capability.
 - **`SessionStart` fires on compaction** (measured 2.1.233), with `source: "compact"`: for an
   `initialize` registration that is its only firing, mid-session, just after the context was
   discarded. `PreCompact` precedes it
-  ([older auto-compaction capture](../env/native/docs/claude_source_findings.md#auto-compaction-frames-live-capture-of-21233)).
+  ([older auto-compaction capture](claude_source_findings.md#auto-compaction-frames-live-capture-of-21233)).
 - **Deny, observed.** `permissionDecision: deny` with a reason: no `can_use_tool` followed, the
   model received a `tool_result` with `is_error: true` whose content is the reason verbatim,
   the turn continued, and the assistant reported the reason. Allow: no `can_use_tool` either,
@@ -109,7 +109,7 @@ its veto was decorative.
   600 s, so a slow client never falls into the harness's own timeout with its less useful
   default.
 - **Claude maps directly.** The runner registers the client's events at `initialize`, forwards
-  each `hook_callback` as a request on its [control stream](runner_control.md), and answers the
+  each `hook_callback` as a request on its [control stream](../../../docs/runner_control.md), and answers the
   harness with the client's decision.
 - **Codex needs the runner to be the shell hook.** A small command shipped in the runner image
   calls back into the runner over a local socket; the runner asks over its control stream the
@@ -119,7 +119,7 @@ its veto was decorative.
   written before the harness gets its answer, so the thread shows what was asked and decided.
 - **Webhooks sit above the runner.** HTTP callback registration belongs to the app, which holds
   the client side of the capability and fans out; the runner asks only the Environments Runtime
-  proxy, its one command caller ([runner control](runner_control.md); the Controller's peer is
+  proxy, its one command caller ([runner control](../../../docs/runner_control.md); the Controller's peer is
   observe-only).
 
 The first hook worth wiring is `PreToolUse` for credentialed egress: a deny with a reason is a

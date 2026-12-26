@@ -260,7 +260,7 @@ When enabling a hosted harness feature: isolate hosted configuration from determ
 ### `DT` — driver-provided declarations and background control
 
 Deferred pending a real consumer; preceded by `HARNESS_CONFIG_ISOLATION` and `INPUT_DELIVERY`.
-Harness behavior is in [driver tools](../docs/driver_tools.md) and
+Harness behavior is in [driver tools](../env/native/docs/driver_tools.md) and
 [background work](../docs/background_work.md). A driver-declared tool that works outside the Sandbox
 is an ordinary ActionRequest: its identity and schema come from the Action catalog, Decision and
 at-most-one Execution stay separate, configuration selects the Executor, and receipts and durable
@@ -470,7 +470,7 @@ Same prerequisite, unscoped composer. Do not implement durability as a browser-o
 
 ### `THREAD_ON_DEMAND_RUNTIME` — disposable Sandbox for a durable Thread
 
-After revival ([task DAG section 7](task_dag.md#7-our-own-sandbox-resource-sessions-that-outlive-their-pod)), plus reviewed wake authority/budget. Wakes on a user message or notification, never on a read, as the [control ADR](../docs/adr_sandbox_session_control.md) directs.
+After revival ([task DAG section 7](task_dag.md#7-our-own-sandbox-resource-sessions-that-outlive-their-pod)), plus reviewed wake authority/budget. Wakes on a user message or notification, never on a read, as the [control ADR](../controlplane/docs/adr_sandbox_session_control.md) directs.
 
 ### `AG` — hosted Agent and Thread model
 

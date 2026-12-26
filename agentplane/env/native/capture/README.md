@@ -27,7 +27,7 @@ headers on later attempts); a loss happens only after that packet reached the na
 at an arbitrary socket boundary. The hooks scenarios register a hook on every event in the
 scenarios' `HOOK_EVENTS` and run the shell prompt, so PreToolUse fires: `hooks` allows the call,
 `hooks_deny` denies it with a reason. Claude's hooks are answered by the probe over stdio;
-Codex's run `codex_hook.py` as a shell command. What each harness offers: <../../../docs/hooks.md>.
+Codex's run `codex_hook.py` as a shell command. What each harness offers: <../docs/hooks.md>.
 
 ## Output
 

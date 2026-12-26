@@ -1,5 +1,5 @@
 // The Session Dispatcher: the durable queue between senders and the runners' Sessions. Design in
-// agentplane/docs/adr_sandbox_session_control.md.
+// agentplane/controlplane/docs/adr_sandbox_session_control.md.
 syntax = "proto3";
 
 package agentplane.runner_gateway.dispatcher;

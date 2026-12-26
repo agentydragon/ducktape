@@ -141,7 +141,7 @@ Sandbox and makes its own nested BES, cache and Remote Execution requests, witho
 Pod's workload token or egress path, so a placeholder copied into `steps[].run` stays inert.
 
 For staging's projected BuildBuddy key, its exposure and the agent-container execution policy,
-see [Agentplane hosted-run authentication](../../../agentplane/docs/buildbuddy_remote_auth.md).
+see [Agentplane hosted-run authentication](../../../agentplane/egress/docs/buildbuddy_remote_auth.md).
 Choose the client using the [Bazel execution guide](../../docs/bazel_configuration.md#execution-environments-and-entry-points).
 
 ## Git state synchronization

@@ -5,7 +5,7 @@ reviewed Identity effective caller on the request, whether the actor is an agent
 or an external Connection. An actor's platform ServiceAccount authenticates the service call; it does
 not become the box's workload subject. A platform actor needs reviewed delegation to name an Identity.
 
-A box is not a Session Sandbox ([ADR](../../docs/adr_action_sandboxes.md)). The app requests a
+A box is not a Session Sandbox ([ADR](../docs/adr_action_sandboxes.md)). The app requests a
 Session Sandbox to _host an agent_: a runner and a state volume. This surface creates a box to _run
 commands in_, driven by an agent that lives elsewhere. They share the Pod recipe
 (`cluster/cdk8s/agentplane/sandbox_pod.py`) and nothing else.

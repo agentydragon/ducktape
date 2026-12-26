@@ -1,9 +1,9 @@
 # KubeVirt execution environments
 
-[VM contract](../docs/vm_sandboxes.md) · [Scheduling](task_dag.md#4-vm-environment-phases)
+[VM contract](../controlplane/environments/docs/vm_sandboxes.md) · [Scheduling](task_dag.md#4-vm-environment-phases)
 
 Warm pools, snapshots, live migration and arbitrary user VM specs remain out of scope.
-The operator [waived the complex live drills](../docs/vm_sandboxes.md#fresh-vm-trial-readiness)
+The operator [waived the complex live drills](../controlplane/environments/docs/vm_sandboxes.md#fresh-vm-trial-readiness)
 for the fresh VM trial. Keep the remaining qualification work separate from that trial.
 
 ## Open gates
@@ -53,7 +53,7 @@ guest under a large Bazel build. Check host pressure including helpers and guest
 - **Firecracker.** Compare [guest mounts](../env/images/README.md#vm-guest-mount-contracts)
   with the [Claude Web disks](../../devinfra/claude/web_env/docs/container_spec.md).
   Keep cross-Pod recovery, native execution parking with durable terminal release,
-  [checkpoint and network acceptance](../docs/firecracker_sandboxes.md#validation-boundaries)
+  [checkpoint and network acceptance](../controlplane/environments/docs/firecracker_sandboxes.md#validation-boundaries)
   and [KVM on wyrm2](https://github.com/agentydragon/ducktape/issues/14034) separate.
 
 Keep tools read-only, workspace and homes writable, and `/tmp` on tmpfs in the proposed child
@@ -61,5 +61,5 @@ root. Recheck tool calls and resume with child procfs, `/dev/null` and a working
 visible in the child ([Codex spike](https://github.com/agentydragon/ducktape/pull/10789)).
 Resolve Claude 2.1.252's `--version` SIGABRT in the uid-107 child mount namespace before
 relying on the [SquashFS spike](https://github.com/agentydragon/ducktape/pull/10741).
-Preserve [Sandbox isolation, 107:107 state ownership and guest budgets](../docs/vm_sandboxes.md#guest-resource-controls).
+Preserve [Sandbox isolation, 107:107 state ownership and guest budgets](../controlplane/environments/docs/vm_sandboxes.md#guest-resource-controls).
 Keep OS reserves and service caps in stage one. Preserve separate native and executor budgets.

@@ -86,7 +86,7 @@ Call `EnvironmentService.ResumeEnvironment` explicitly, then observe the same ta
 `REQUESTED` confirms acceptance of desired running state, not readiness; no Session or input is
 opened or replayed. Reconcile an uncertain reply before taking another action. The
 `agentplane environments` commands and their endpoint and credential selection are in the
-[Agent CLI](../../../../docs/agent_cli.md#commands).
+[Agent CLI](../../../../cli/SPEC.md#commands).
 
 For a child Session, choose a separate path under the configured root, such as
 `/state/workspaces/ci-latency-2026-10-31`. The Runner creates missing cwd directories while materializing

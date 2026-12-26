@@ -18,7 +18,7 @@ Proposed fields for `daily-ci-maintainer` — stable key, execution
 reference, required GitHub CI watches, cron `0 9 * * *` UTC, minimum notice
 interval `10m` and operator pause. Show bounded reconciliation conditions
 even when the app is down. Keep Session IDs, creation keys, delivery state,
-payloads, cursors and checkpoints in [service Postgres](../docs/adr_sandbox_session_control.md).
+payloads, cursors and checkpoints in [service Postgres](../controlplane/docs/adr_sandbox_session_control.md).
 
 ## Per-Session notice interval
 

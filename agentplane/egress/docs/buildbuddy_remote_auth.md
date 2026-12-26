@@ -2,7 +2,7 @@
 
 The staging direct-key stopgap and the limitations of placeholder-only authentication for
 BuildBuddy-hosted runs. The implemented proxy transport contract is
-[the egress specification](../egress/SPEC.md); request-body rewriting below is an unselected
+[the egress specification](../SPEC.md); request-body rewriting below is an unselected
 alternative, not a prerequisite for the staging stopgap.
 
 ## Staging-only direct-key stopgap

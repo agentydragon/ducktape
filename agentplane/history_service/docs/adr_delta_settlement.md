@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (operator, 2026-10-10 PDT) and implemented; on in staging
 - **Scope:** the History Service's raw log (`session_event`); the runner journal is unchanged
-- **Mechanism:** [History Service § Delta settlement](../history_service/README.md#delta-settlement)
+- **Mechanism:** [History Service § Delta settlement](../README.md#delta-settlement)
 
 ## Context
 

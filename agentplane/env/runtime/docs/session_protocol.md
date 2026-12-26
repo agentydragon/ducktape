@@ -356,7 +356,7 @@ what a client that reads `Native` has to work with differs by harness:
   and `hookPrompt` reach `UnknownItem` and are emitted as **tool calls** named after the item type,
   so they already appear in a conversation view, mislabelled.
 
-The [hook probes and scripted tests](../../../docs/hooks.md) exercise the native CLIs directly.
+The [hook probes and scripted tests](../../native/docs/hooks.md) exercise the native CLIs directly.
 The Runtime leaves hooks off, so its handling of these frames is inferred from the adapters.
 
 ## Not covered yet

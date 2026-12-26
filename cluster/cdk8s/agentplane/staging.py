@@ -321,7 +321,7 @@ _RUNTIME_CATALOG = runtime_catalog(
 )
 _ENVIRONMENT_TOOLS_IMAGE = f"{image_automation.GITLAB_REGISTRY}/environment-tools"
 # The canonical BuildBuddy key, projected into the Environment Runtime workload containers for real `bbr` runs and
-# named there for the harnesses it spawns (agentplane/docs/buildbuddy_remote_auth.md's stopgap). ESO
+# named there for the harnesses it spawns (agentplane/egress/docs/buildbuddy_remote_auth.md's stopgap). ESO
 # copies the secret below; the egress policy still bounds where the key can travel.
 _BUILDBUDDY_KEY = KeyFile(
     secret_name="buildbuddy-api-key",

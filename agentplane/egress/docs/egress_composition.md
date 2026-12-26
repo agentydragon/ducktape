@@ -2,15 +2,15 @@
 
 A Sandbox presents its workload credential to the egress proxy. The proxy resolves its Identity,
 reads that subject's live bindings and evaluates the egress rules in their PolicySets.
-PolicyService owns the [policy sets and bindings](../policy/api/policy_service.proto).
-[Egress contract](../egress/SPEC.md#decision) · [Policy sets](adr_policy_sets.md)
+PolicyService owns the [policy sets and bindings](../../policy/api/policy_service.proto).
+[Egress contract](../SPEC.md#decision) · [Policy sets](../../docs/adr_policy_sets.md)
 
 ## Worked examples
 
-[PolicyService](../policy/SPEC.md#reference-resolution) pins the subject
+[PolicyService](../../policy/SPEC.md#reference-resolution) pins the subject
 Identity and ordered PolicySets by UID. Sandboxes sharing that Identity
 share its grants. Multiple bindings can expire independently. For Kubernetes
-access grant the [account's use set](../policy/SPEC.md#kubernetes-access)
+access grant the [account's use set](../../policy/SPEC.md#kubernetes-access)
 to the Identity. GitOps owns the account's native roles.
 
 This Crossplane binding combines a GitHub credential with public access.
@@ -33,7 +33,7 @@ spec:
 
 `hosts: ["*"]` grants public HTTP(S), including potential data exfiltration.
 Review sensitive workloads before explicitly granting
-[`public-internet`](../../cluster/cdk8s/agentplane/egress.py). No staging default,
+[`public-internet`](../../../cluster/cdk8s/agentplane/egress.py). No staging default,
 preset or standing binding selects it. Identity, revocation, method, path,
 TLS and address checks still apply. The wildcard excludes private, loopback,
 metadata and other special-purpose addresses. It cannot set `credentialRef`
@@ -45,7 +45,7 @@ A known `agentplane-credential-<name>` placeholder requires a matching grant
 for that credential, host, method and path regardless of order. An unrelated
 blanket rule cannot authorize it. Without a known placeholder the first match
 determines `clusterInternal`. Put internal routes ahead of `public-internet`.
-[Decision order and substitution](../egress/SPEC.md#decision)
+[Decision order and substitution](../SPEC.md#decision)
 
 ### Rejected: a priority integer on the binding
 
@@ -55,19 +55,19 @@ Matching the requested credential resolves the conflict without grant priorities
 ### Rejected: a profile label selecting Sandboxes
 
 An egress-specific label has no owner across Action approval, Kubernetes access
-and egress. [Presets](launch_presets.md) select reusable sets across rule types.
+and egress. [Presets](../../app/docs/launch_presets.md) select reusable sets across rule types.
 
 ## A grant after launch is a new binding
 
-The [Identity page](../frontend/identities/identity_page.tsx) can add sets
+The [Identity page](../../frontend/identities/identity_page.tsx) can add sets
 with their own expiry to the current Identity. Check all workloads sharing it.
-[Grant and revocation checks](../policy/SPEC.md#grants)
+[Grant and revocation checks](../../policy/SPEC.md#grants)
 
 ## Where a binding came from, and what ends it
 
 Revoke by observed binding UID and exact owner. Identity-owned grants end with
 that Identity. Use the Sandbox operation for existing Sandbox-owned grants.
-Change Flux-managed grants at their source. [Revocation timing](../policy/SPEC.md#revocation-timing)
+Change Flux-managed grants at their source. [Revocation timing](../../policy/SPEC.md#revocation-timing)
 
 ### Rejected: the app renewing a grant like a lease
 
@@ -81,7 +81,7 @@ needs an operation boundary.
 
 ## Inference experiments
 
-[Staging defaults](../../cluster/cdk8s/agentplane/egress.py) select `basic`
+[Staging defaults](../../../cluster/cdk8s/agentplane/egress.py) select `basic`
 and `inference-experiments` separately. Reusing an Identity preserves its grants.
 The latter set grants LiteLLM's shared `cheap-experiments` key, subject to
 its model allowlist and spending budget. Check `agentplane egress rules` for

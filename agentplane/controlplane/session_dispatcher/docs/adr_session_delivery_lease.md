@@ -4,11 +4,11 @@
   dequeue") and implemented (#16852, #16858); the per-Sandbox ownership table and Lease RBAC are
   gone (#16865, #16867)
 - **Scope:** Dispatcher delivery ownership in the Sessions binary
-- **Contract:** [Dispatcher specification § Session delivery lease](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-delivery-lease)
+- **Contract:** [Dispatcher specification § Session delivery lease](../dispatcher/SPEC.md#session-delivery-lease)
 
 ## Decision
 
-A [`postgres/lease`](../postgres/lease/lease.go) per Session replaced the Dispatcher's per-Sandbox
+A [`postgres/lease`](../../../postgres/lease/lease.go) per Session replaced the Dispatcher's per-Sandbox
 Kubernetes ownership Lease and its database ownership generation. No replica owns a Sandbox or a
 queue. Any Sessions replica dequeues a Session whose head is runnable and takes that Session's
 lease, which covers the whole head step: waking the Sandbox, materializing the Session and

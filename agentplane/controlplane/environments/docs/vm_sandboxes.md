@@ -2,12 +2,12 @@
 
 A `SandboxTemplate` with `vm` runs its Sandbox's runner in a NixOS guest under KubeVirt instead of
 in a Pod. The Sandbox Controller owns the lifecycle
-([`SPEC.md` § VMs](../controlplane/environments/SPEC.md)); the guest is
-[`env/images/vm.nix`](../env/images/vm.nix) and its shared configuration schema is [`env/config.proto`](../env/config.proto);
-the template is [`environment_vm.py`](../../cluster/cdk8s/agentplane/environment_vm.py) and the egress relay is
-[`launcher_relay.py`](../../cluster/cdk8s/agentplane/launcher_relay.py). The traffic diagram is in
-[`agentplane/README.md`](../README.md). The Gateway dials the guest's private mTLS gRPC listener through KubeVirt's forwarded runner port
-([runner control](runner_control.md)).
+([`SPEC.md` § VMs](../SPEC.md)); the guest is
+[`env/images/vm.nix`](../../../env/images/vm.nix) and its shared configuration schema is [`env/config.proto`](../../../env/config.proto);
+the template is [`environment_vm.py`](../../../../cluster/cdk8s/agentplane/environment_vm.py) and the egress relay is
+[`launcher_relay.py`](../../../../cluster/cdk8s/agentplane/launcher_relay.py). The traffic diagram is in
+[`agentplane/README.md`](../../../README.md). The Gateway dials the guest's private mTLS gRPC listener through KubeVirt's forwarded runner port
+([runner control](../../../docs/runner_control.md)).
 
 This document holds the constraints that bite an editor of those files, and the alternatives that
 lost.
@@ -58,7 +58,7 @@ lost.
   `/run/agentplane`. A file keeps its ConfigMap's mode, which must stay world-readable: harnesses
   run as uid 107 and read the CA bundle.
 - The runner and the `agentplane` command are not in the guest image. They arrive on the runner disk,
-  a read-only erofs on a second `containerDisk` (`//agentplane/env/images:disk_image`, [`env/images/BUILD.bazel`](../env/images/BUILD.bazel)),
+  a read-only erofs on a second `containerDisk` (`//agentplane/env/images:disk_image`, [`env/images/BUILD.bazel`](../../../env/images/BUILD.bazel)),
   mounted at `/run/agentplane/environment`, and the harness `PATH` lists its `bin` after the system
   profile. The guest system profile also installs the same `preCommitPackages` and
   `repoBuildClients` as the `environment-tools` Pod image, so the repository hooks and build clients are available on either
@@ -107,7 +107,7 @@ and [two-harness suspend/resume](https://app.buildbuddy.io/invocation/a5c97980-3
 
 The operator authorized the next fresh VM trial with the complex live drills omitted: node loss,
 quorum/fencing, expansion, cross-node movement and recovery remain unqualified in the broader
-[Piraeus production plan](../../cluster/docs/plans/piraeus_production.md). This storage smoke check
+[Piraeus production plan](../../../../cluster/docs/plans/piraeus_production.md). This storage smoke check
 does not establish deployed cgroup OOM behavior or storage-service recovery guarantees.
 
 ## Guest resource controls
@@ -115,7 +115,7 @@ does not establish deployed cgroup OOM behavior or storage-service recovery guar
 The Sandbox is the security isolation boundary, not an individual Session or native harness. A VM
 places the Runner, its Sessions, native harnesses and tool children in one guest trust domain. The
 same boundary applies to Pod-backed Sandboxes: co-resident Sessions share the Sandbox filesystem,
-credentials and bound Identity authority ([contract](thread_layering.md#sandbox-isolation-boundary)).
+credentials and bound Identity authority ([contract](../../../docs/thread_layering.md#sandbox-isolation-boundary)).
 Use separate Sandboxes when workloads need different trust or credential boundaries.
 
 Within a VM, the Runner runs as guest root and native harnesses run as uid/gid 107. Virtiofs presents
@@ -126,7 +126,7 @@ protect storage ownership across Runner restart and ensure harness descendants a
 make Runner internals or sibling Session stores confidential from code in the same Sandbox.
 
 Systemd service cgroups provide resource containment and teardown within one Sandbox principal
-([supervision](../env/runtime/supervision/docs/supervision.md)).
+([supervision](../../../env/runtime/supervision/docs/supervision.md)).
 In isolated Codex mode, the exec-server and its descendants have a sibling budget separate from the
 app-server. Claude, local Codex mode, and app-server-owned helpers share their native harness budget.
 
@@ -157,7 +157,7 @@ The subsequent conversation-recovery failure is addressed separately in
 
   The sibling executor aggregate and its leaf each cap memory at 3072 MiB (3,221,225,472 bytes),
   CPU at one vCPU and PIDs at 512, with the same I/O caps. Its optional seed budget selects isolated
-  tools; see [Codex executor isolation](../env/runtime/execution/docs/codex_executor.md) for lifecycle and scope.
+  tools; see [Codex executor isolation](../../../env/runtime/execution/docs/codex_executor.md) for lifecycle and scope.
 
   Memory swap remains disabled. Aggregate and native-process cgroups use `memory.oom.group=0`,
   so a cgroup OOM selects individual process victims. A tool can be killed while its harness or
@@ -174,14 +174,14 @@ The subsequent conversation-recovery failure is addressed separately in
   to make selection of the tool deterministic. This covers the production Runner and pinned Codex
   inside the test guest, independently of further guest slimming. It does not exercise the
   production NixOS systemd caps, executor death/restart, or a breached outer service limit;
-  [fixture details and artifacts](../system_tests/deployment/README.md#vm-sandboxes) describe the scope.
+  [fixture details and artifacts](../../../system_tests/deployment/README.md#vm-sandboxes) describe the scope.
 
-- [Tool memory isolation](harness_tool_memory_isolation.md) records optional research on putting
+- [Tool memory isolation](../../../env/runtime/docs/harness_tool_memory_isolation.md) records optional research on putting
   tighter resource limits around a tool child. That would be a separate resource policy, not a change
   to the Sandbox security boundary.
 - Systemd owns native service cgroups and stops them when their owning service exits. After acquiring the state-owner
   lock, a replacement fences its prior owned services before opening Session stores and journals
-  ([runner supervision](../env/runtime/supervision/docs/supervision.md#invocation-and-scope-fencing)).
+  ([runner supervision](../../../env/runtime/supervision/docs/supervision.md#invocation-and-scope-fencing)).
 - Agent processes get no unrestricted guest root and no cgroup administration, so they cannot alter
   guest services or the configured resource budgets. This does not protect Runner-owned state from
   other code in the same Sandbox; the journal is not tamper-proof against agent code.

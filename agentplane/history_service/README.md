@@ -431,7 +431,7 @@ of otherwise redundant deltas. The dropped cursors are recorded as a
 them; the fold and the app's raw-history readers treat a settled cursor as absent. The runner
 journal keeps every entry. On by default; setting `ingress.settle_deltas` to false keeps every
 stored entry, for debugging. Why and what it drops:
-[delta settlement ADR](../docs/adr_delta_settlement.md).
+[delta settlement ADR](docs/adr_delta_settlement.md).
 
 ## Removed ranges
 

@@ -107,7 +107,7 @@ Pass `--workspace-volume-uid` and/or `--harness-store-uid` to
 `agentplane environments create NAME --identity-uid UID --template TEMPLATE`.
 
 A HarnessStore supplies the state volume at `/state`. The controller passes its Volume UID
-in `launch.pb`. The Environment owns a separate [Runtime volume](../../../../docs/sandbox_storage.md#roles-layouts-and-attachments)
+in `launch.pb`. The Environment owns a separate [Runtime volume](../../docs/sandbox_storage.md#roles-layouts-and-attachments)
 at `/runtime` for bootstrap selection and events. Suspending and resuming preserves both
 claims and the bootstrap outcome. Deleting the Environment removes its Runtime claim.
 A replacement can attach the retained HarnessStore and run its own `--bootstrap` script.
@@ -299,7 +299,7 @@ Malformed requests and nonempty cursors from ordinary callers fail `INVALID_ARGU
 ## CLI
 
 `agentplane environments list`, `get` and `resume` are documented in the
-[Agent CLI](../../../../docs/agent_cli.md#commands).
+[Agent CLI](../../../../cli/SPEC.md#commands).
 
 ## Resume and ownership
 

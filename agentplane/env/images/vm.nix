@@ -1,5 +1,5 @@
 # Shared KubeVirt and Firecracker guest. See README.md for the mount contracts and
-# release boundaries, and ../../docs/vm_sandboxes.md for KubeVirt storage ownership.
+# release boundaries, and ../../controlplane/environments/docs/vm_sandboxes.md for KubeVirt storage ownership.
 {
   config,
   lib,
