@@ -1,26 +1,12 @@
 # difftree
 
-Tree-style visualization of git diffs with progress bars.
+[CLI](cli.py) renders Git changes as a tree with progress bars. Nonempty
+piped or redirected patches take precedence over diff arguments. Empty
+input falls back to running `git diff`. Both accept ANSI-colored diffs.
 
-## Usage
-
-Run `difftree --help` for the supported diff arguments, columns, sorting options, and examples.
-
-### As a git pager
-
-You can use difftree as a custom pager for git diff:
-
-```bash
-# One-time use
-git diff | difftree
-
-# Configure globally
-git config --global pager.diff "difftree"
-
-# Configure for specific repository
-git config pager.diff "difftree"
+```sh
+git config pager.diff difftree
+difftree --cached --sort alpha --columns tree,counts
 ```
 
-## Development
-
-Uses syrupy snapshot tests. See <../devinfra/docs/syrupy_snapshots.md> for the workflow.
+[Rendering backlog](TODO.md) · [Syrupy snapshots](../devinfra/docs/syrupy_snapshots.md)

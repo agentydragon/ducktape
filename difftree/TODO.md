@@ -2,25 +2,18 @@
 
 ## Rendering
 
-- [ ] Custom Rich renderables (replace `Table.grid()` workarounds with `__rich_measure__`/`__rich_console__` for proper width distribution)
-- [ ] Compact large numbers (e.g., `+123k`)
-- [ ] Adaptive tree indent (1-3 spaces based on terminal width; coordinate with path collapsing and bar width)
+- Replace [tree grid](diff_tree.py) workarounds with Rich measurement and
+  rendering hooks. [Progress bars](progress_bar.py) already supply both.
+- Adapt indent (1–3 spaces) to terminal width, path collapsing and bars.
+  Compact large counts (`+123k`). Offer color schemes and ASCII/Unicode trees.
+- Explore proportional treemap view, interactive navigation (expand/collapse,
+  vi keys, search) and highlighted diff pass-through below the summary.
 
-## Features
+## Input and configuration
 
-- [ ] Color scheme customization
-- [ ] Tree style variants (ascii, unicode)
-- [ ] Interactive mode (expand/collapse nodes, vi-style keys, search)
-- [ ] Treemap/box view (like ncdu/WinDirStat, proportional to diff size)
-- [ ] Filtering: `--top N`, `--min-percent PERCENT`
-
-## Rename Support
-
-Currently renames show as separate add/delete. Use `git diff -M --numstat` to detect renames and display as `new.py <- old.py` at destination path. Edge case: renames crossing diff scope boundary.
-
-## Other
-
-- [ ] Colored diff pass-through mode (tree summary + syntax-highlighted diff)
-- [ ] Config file (`~/.config/difftree/config.toml`)
-- [ ] `difftree --install-alias` helper
-- [ ] Performance optimization for >1000 files
+- Show both names on renames at the destination (`new.py <- old.py`).
+  [Parser](parser.py) retains one path per patch. Cover scope crossings and
+  piped diffs before relying on `git diff -M --numstat`.
+- Add `--top N`, `--min-percent PERCENT`, `--install-alias` and
+  `~/.config/difftree/config.toml`.
+- Profile diffs over 1,000 files.
