@@ -56,6 +56,48 @@ separate profiles. After [desktop tab cleanup](README.md#managed-documents)
 rolls out, repeat the baseline with five managed tabs. Check that reads
 and session renewal still work.
 
+## Sharing one Chrome instance
+
+Sharing one browser and display saved **403–430 MiB** across four synthetic
+profiles with five managed tabs. The second trial reversed the window launch
+order on restart and checked that Chrome had exactly one or four browser
+processes as expected. About 151 MiB of the second trial's savings came from
+browser processes and 105 MiB from GPU processes. These small pages don't
+predict the percentage saved on live sites.
+
+| Trial                                                                                            | Four browsers (MiB) | Shared (MiB) | Saved (MiB) |
+| ------------------------------------------------------------------------------------------------ | ------------------: | -----------: | ----------: |
+| [Same order](https://app.buildbuddy.io/invocation/adc58e87-3df8-4344-8d1d-de254d4e0fa4)          |               1,162 |          759 |         403 |
+| [Reversed on restart](https://app.buildbuddy.io/invocation/4eb4b235-3438-4caa-9d59-21aacd1781cb) |               1,179 |          750 |         430 |
+
+Each trial ran separate, shared, shared, then separate browsers. For each
+start we waited four seconds after all five connections were ready, then took
+the median of three PSS totals one second apart. Each total includes Chrome,
+Xvfb and socat and excludes the Python service and test driver. We averaged
+the two starts for each layout and rounded after computing the difference.
+
+The [manual test](test_profile_trial.py) creates four different logins on
+one origin and a fifth tab on another origin. It grants **Allow User Scripts**
+through each desktop, stops Chrome, then disables sign-in. It copies the first
+browser's `Local State` and each `Default` directory into a distinct slot under
+one new user data directory. No cookie database is edited. All five tabs
+retained their expected HttpOnly cookie, local storage and IndexedDB markers
+on both shared starts. Provider scripts ran without another approval.
+Reopening the original directories also worked.
+
+Run `bbr test //attendant:test_profile_trial --nocache_test_results` and inspect
+`trial.txt` in the test outputs. The [driver](profile_trial.py) opens windows
+sequentially, reversing their order on restart. It checks the browser count,
+tab counts and authenticated reads before recording memory.
+
+**Before migration**, give each extension a durable profile binding and test
+concurrent startup and reconnects. The trial selects a native messaging
+socket by launch order. That would risk routing requests to the wrong
+account after a reconnect. A shared display also exposes all windows to the
+viewer, and restarting Chrome interrupts every profile. Real services may
+invalidate a copied session. Keep the original directories offline and
+verify each account before resuming traffic.
+
 ## Future work
 
 - Check whether useful API requests reveal expired sessions early enough to

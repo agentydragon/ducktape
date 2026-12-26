@@ -160,6 +160,16 @@ genrule(
     tools = ["@attendant_esbuild//:bin/esbuild"],
 )
 
+py_library(
+    name = "desktop_test_support",
+    testonly = True,
+    srcs = ["desktop_test_support.py"],
+    deps = [
+        "//devinfra/testing:undeclared_outputs",
+        "@pypi//playwright",
+    ],
+)
+
 py_test(
     name = "test_image",
     size = "medium",
@@ -167,6 +177,7 @@ py_test(
     data = [":example_bundle"],
     requires_docker = True,
     deps = [
+        ":desktop_test_support",
         "//:conftest",
         "//attendant:image_layout",
         "//devinfra/oci",
@@ -178,6 +189,31 @@ py_test(
         "@pypi//httpx",
         "@pypi//playwright",
         "@pypi//prometheus_client",
+        "@pypi//pytest_bazel",
+        "@pypi//tenacity",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_test(
+    name = "test_profile_trial",
+    size = "medium",
+    srcs = ["test_profile_trial.py"],
+    data = ["profile_trial.py"],
+    requires_docker = True,
+    tags = ["manual"],
+    deps = [
+        ":desktop_test_support",
+        "//:conftest",
+        "//attendant:image_layout",
+        "//devinfra/oci",
+        "//devinfra/testing:undeclared_outputs",
+        "//testing:container_logs",
+        "//testing:ryuk",
+        "//testing:threaded_http",
+        "//testing/browser:launcher",
+        "@pypi//httpx",
+        "@pypi//playwright",
         "@pypi//pytest_bazel",
         "@pypi//tenacity",
         "@rules_python//python/runfiles",
@@ -271,5 +307,18 @@ py_library(
         ":config",
         "//attendant/webauthn:relay",
         "@pypi//starlette",
+    ],
+)
+
+py_library(
+    name = "profile_trial",
+    testonly = True,
+    srcs = ["profile_trial.py"],
+    deps = [
+        ":browser",
+        ":config",
+        ":connection",
+        ":metrics",
+        "@pypi//psutil",
     ],
 )
