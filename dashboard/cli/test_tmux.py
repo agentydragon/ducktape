@@ -56,9 +56,10 @@ def test_render_provider_uses_shared_summary_window() -> None:
 
 
 def test_exhausted_without_reset_time_has_no_countdown() -> None:
-    window = QuotaWindow(used_percent=100, reset_seconds=0, window_seconds=18000)
-    known = QuotaWindow(used_percent=100, reset_seconds=1800, window_seconds=604800)
-    for windows in ([window], [window, known], [known, window]):
+    for short_reset, weekly_reset in ((0, None), (0, 1800), (1800, 0)):
+        windows = [QuotaWindow(used_percent=100, reset_seconds=short_reset, window_seconds=18000)]
+        if weekly_reset is not None:
+            windows.append(QuotaWindow(used_percent=100, reset_seconds=weekly_reset, window_seconds=604800))
         rendered = _render(_provider("codex", FetchSuccess(windows=windows)))
         assert "O:↻?" in rendered
 
