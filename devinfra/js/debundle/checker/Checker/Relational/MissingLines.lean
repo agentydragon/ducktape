@@ -36,11 +36,11 @@ def HostLines.toJson (lines : HostLines) : Lean.Json :=
 private inductive Walk where
   /-- Every target was followed. These globals were assumed absent. -/
   | done (absent : List Name)
-  | stuck (s : State World.probe) (us : List LinkedUnit) (targets : List Nat)
+  | stuck (s : Probe) (us : List LinkedUnit) (targets : List Nat)
   /-- The model throws, so no later statement runs. -/
   | threw
 
-private def walk (answers : Answers) (s : State World.probe) (us : List LinkedUnit) (targets : List Nat)
+private def walk (answers : Answers) (s : Probe) (us : List LinkedUnit) (targets : List Nat)
     (absent : List Name := []) : Walk :=
   match us with
   | [] => .done absent
@@ -50,7 +50,7 @@ private def walk (answers : Answers) (s : State World.probe) (us : List LinkedUn
     | none => .stuck s (u :: us) targets
     | some y =>
       if y.throws then .threw else
-        walk answers { runAll y.edits s with region := 0 } us (targets.filter (· != u.id))
+        walk answers ((s.runAll y.edits).enter 0) us (targets.filter (· != u.id))
           (y.needs.foldl (fun names => fun | .answer (.typeof x .undefined) => names.insert x | _ => names) absent)
 
 /-- Whether a listed built-in or the Window has a global `name`. -/
@@ -76,7 +76,7 @@ private def widerBuiltins (now : List String) : List (List String) :=
 the last of `targets`. -/
 def missingLines? (ps : List HostPromise) (ready : State World.probe) (us : List LinkedUnit) (targets : List Nat) :
     Option HostLines := do
-  let .stuck s us targets := walk (promisedAnswers ps) ready us targets | none
+  let .stuck s us targets := walk (promisedAnswers ps) (.of ready) us targets | none
   let given := givenBuiltins ps
   let absentNow := givenAbsent ps
   let others := ps.filter fun

@@ -13,7 +13,7 @@ namespace Debundle.Checker.Footprint
 
 open CoreJS HostFree
 
-variable {s : State World.probe}
+variable {s : Probe}
 
 /-- Set up an object the current operation allocated. -/
 def initialize? (a : Addr) (f : Obj → Obj) : Search (Run s (fun w => (initializeObj a f : M w Unit))) :=
@@ -119,7 +119,7 @@ def classParents? (n : Nat) (base : Val) :
   | _ => failure
 
 /-- An evaluator for the static initializers. -/
-abbrev Evals (n : Nat) := ∀ (s : State World.probe) (env : Env) (e : Expr),
+abbrev Evals (n : Nat) := ∀ (s : Probe) (env : Env) (e : Expr),
   Search (Run s (fun w => (Machine.hooks w n).expr env e))
 
 private def install? (key : Option PropertyKey) (target : Addr) (value : Val) (own : target.region ≠ 0) :
@@ -131,7 +131,7 @@ private def install? (key : Option PropertyKey) (target : Addr) (value : Val) (o
   | none => return .ret ()
 
 private def statics? (n : Nat) (eval : Evals n) (env : Env) (target : Addr) (own : target.region ≠ 0) :
-    (rows : List (Option PropertyKey × Expr)) → (s : State World.probe) →
+    (rows : List (Option PropertyKey × Expr)) → (s : Probe) →
     Search (Run s (fun w => (evalStaticInitializers ((Machine.hooks w n).expr env) target rows : M w Unit)))
   | [], _ => return .ret ()
   | (key, init) :: rest, s => do

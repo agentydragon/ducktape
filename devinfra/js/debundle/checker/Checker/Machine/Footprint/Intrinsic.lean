@@ -16,7 +16,7 @@ namespace Debundle.Checker.Footprint
 
 open CoreJS HostFree
 
-variable {s : State World.probe}
+variable {s : Probe}
 
 /-- The dispatcher reaches the intrinsic's own operation in every state. -/
 private theorem call_answered {w : World} {n : Nat} {name : String} {this : Val} {args : List Val} {m : M w Val}
@@ -124,7 +124,7 @@ private def arrayIsArray? (v : Val) : Search (Run s (fun w => (arrayIsArray v : 
     | some o =>
       if plain : o.proxy = none then
         return ⟨[.object a], [], .ok (.bool o.array), fun w t _ agree => ⟨trivial, fun _ => by
-          have here := (agree.object (a := a) (by simp)).trans found
+          have here := (agree.object (a := a) (by simp)).trans (s.state_objAt a ▸ found)
           simp only [arrayIsArray, arrayBrand, M.bind_apply, inspectProxy, State.proxyOf, here, Option.bind_some, plain,
             getNonProxyObj, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
           rfl⟩⟩

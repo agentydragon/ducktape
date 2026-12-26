@@ -26,12 +26,12 @@ private def factsOf (needs : List Point) : List HostFact :=
   needs.filterMap fun | .answer fact => some fact | _ => none
 
 /-- The answers that the comparison may ask for before it drops the promises. -/
-private def askedFacts (ps : List HostPromise) : State World.probe → List LinkedUnit → List HostFact
+private def askedFacts (ps : List HostPromise) : Probe → List LinkedUnit → List HostFact
   | _, [] => []
   | s, u :: us =>
     match summary? (promisedAnswers ps) s u with
     | none => factsOf (Relational.early (promisedAnswers ps) s u).needs
-    | some y => factsOf y.needs ++ if y.throws then [] else askedFacts ps { runAll y.edits s with region := 0 } us
+    | some y => factsOf y.needs ++ if y.throws then [] else askedFacts ps ((s.runAll y.edits).enter 0) us
 
 private partial def anyExpr (test : ESTree.Expr → Bool) (n : ESTree.Node) : Bool :=
   (match n with | .expr e => test e | _ => false) || n.children.any (anyExpr test)
@@ -44,7 +44,7 @@ def GraphState.hostEntries (state : GraphState) (host : AuthoredSpec.HostSpec) (
   let ps := state.promises
   let asked := if !state.layout.promised then [] else
     let from_ (link : List (Module × Env)) (ready : State World.probe) :=
-      askedFacts ps ready ((unitsOf link).filter (!·.stmt.inert))
+      askedFacts ps (.of ready) ((unitsOf link).filter (!·.stmt.inert))
     from_ state.originalLink.linked state.originalLink.ready ++ from_ state.layout.link.linked state.layout.link.ready
   let others := ps.filter fun
     | .observations .. | .intrinsic _ => false

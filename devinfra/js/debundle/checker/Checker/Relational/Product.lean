@@ -193,7 +193,7 @@ private theorem Equal.stopped {k : Known ps ready pre} (root : ready.region = 0)
 /-! ## The product -/
 
 private def Side.stop? {k : Known ps ready pre} (x : Side k us) : Option Stop :=
-  if x.effect.stop.isSome then none else x.rest.head?.map (stopAt x.effect.now)
+  if x.effect.stop.isSome then none else x.rest.head?.map (stopAt x.effect.now.state)
 
 /-- The first two statements of `x` that `order` runs the other way round and
 where one writes what the other uses. This only serves the explanation. -/
@@ -209,7 +209,7 @@ private def Side.swapped? {k : Known ps ready pre} (x : Side k us) (order : List
         if (writes || wrote) && place.getD v 0 > place.getD u.id 0 then return (v, u.id)
     for (p, writes) in touched do
       users := users.insert p ((u.id, writes) :: users.getD p [])
-    now := { runAll y.edits now with region := 0 }
+    now := (now.runAll y.edits).enter 0
   none
 
 private def refuse {k : Known ps ready pre} (x : Side k us) (y : Side k vs) (why : Why) : Refusal :=
@@ -228,9 +228,8 @@ private inductive Found (ps : List HostPromise) (ready : State World.probe) (pre
       (used : Bool) (lift : ∀ other, Equal ps other ready pre' floor' left right → Equal ps (used || other) ready pre floor us vs)
 
 private def synchronize (root : ready.region = 0) (k : Known ps ready pre) (still : k.state.region = 0) (floor : Nat)
-    (x : Side k us) (y : Side k vs) : Except Refusal (Found ps ready pre floor us vs) := do
-  let refuse := refuse x y
-  let m ← (coincide x.effect y.effect still).mapError (refuse ∘ .memory)
+    (x : Side k us) (y : Side k vs) : Except Why (Found ps ready pre floor us vs) := do
+  let m ← (coincide x.effect y.effect still).mapError .memory
   if held : k.covers m.needs = true then
     let same := max x.effect.threshold floor = max y.effect.threshold floor
     match hx : x.effect.stop, hy : y.effect.stop with
@@ -241,7 +240,7 @@ private def synchronize (root : ready.region = 0) (k : Known ps ready pre) (stil
         return .more k' floor' (Nat.le_max_left ..) x.rest y.rest (k.uses m.needs || false) fun _ rest =>
           .cast x.split y.split (.met root x.effect y.effect m held ⟨hx, hy⟩ (.inl steps) rest)
       else match rest : x.rest with
-        | [] => throw (refuse .steps)
+        | [] => throw .steps
         | u :: more =>
           let e := early k'.answers k'.state u
           if ok : k'.covers e.needs = true ∧ max x.effect.threshold y.effect.threshold ≤ e.bound then
@@ -250,14 +249,14 @@ private def synchronize (root : ready.region = 0) (k : Known ps ready pre) (stil
                 obtain ⟨_, _, first⟩ := reach
                 obtain ⟨σ, agree, host⟩ := k'.agree ok.1 hw first
                 exact e.runs w σ t agree host fuel (Nat.lt_of_lt_of_le le ok.2) more) tail)
-          else throw (refuse .steps)
+          else throw .steps
     | some e, some f =>
       if ok : e = f ∧ same then
         return .closed (k.uses m.needs)
           (.cast x.split y.split (.stopped root x.effect y.effect m held ⟨hx, ok.1 ▸ hy⟩ ok.2))
-      else throw (refuse .throws)
-    | _, _ => throw (refuse .throws)
-  else throw (refuse (.lost ((m.needs.find? fun p => !k.covers [p]).getD (.bindingCount 0))))
+      else throw .throws
+    | _, _ => throw .throws
+  else throw (.lost ((m.needs.find? fun p => !k.covers [p]).getD (.bindingCount 0)))
 
 /-- Follow both orders, the shorter side first, until they synchronize. They
 may do so once they have run the same statements; they must when neither can go
@@ -279,7 +278,8 @@ private def segment (root : ready.region = 0) (floor : Nat) : Nat → (k : Known
         else go
       if stuck.1 && stuck.2 then
         if count = (0, 0) then throw (refuse x y .order)
-        else (synchronize root k still floor x y).mapError fun refusal =>
+        else (synchronize root k still floor x y).mapError fun why =>
+          let refusal := refuse x y why
           if refusal.left.isNone && refusal.right.isNone then { refusal with swapped := x.swapped? y.done } else refusal
       else if !stuck.1 && (stuck.2 || count.1 ≤ count.2) then match x.next still with
         | .wait => segment root floor gas k x y (true, stuck.2) count pending

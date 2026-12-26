@@ -20,7 +20,7 @@ namespace Debundle.Checker.Footprint
 
 open CoreJS CoreJS.Machine HostFree
 
-variable {s : State World.probe}
+variable {s : Probe}
 
 /-! ## Transitions that ignore the state -/
 
@@ -205,7 +205,7 @@ theorem blind_result {w : World} (f : Flow) : Blind (w := w) (Flow.functionResul
 
 /-! ## The interpreter -/
 
-private abbrev Calls (n : Nat) := ∀ (s : State World.probe) (f this : Val) (args : List Val),
+private abbrev Calls (n : Nat) := ∀ (s : Probe) (f this : Val) (args : List Val),
   Search (Symbolic s (fun w _ => (Machine.call n f this args : M w Val)))
 
 private def selfScope? (env : Env) (self : Bool) (name : Name) :
@@ -240,18 +240,18 @@ private def unary? (op : UnOp) (v : Val) : Search (Run s (fun w => (do lift (uno
   else
     match op, v with
     | .typeof, .obj a =>
-      match value : unop s .typeof (.obj a) with
-      | .ok v => return ⟨[.object a], [], .ok v, fun w t _ agree => ⟨trivial, fun _ => by
-          have here := agree.object (a := a) (by simp)
-          have same : unop t .typeof (.obj a) = unop s .typeof (.obj a) := by
-            simp only [unop, typeOf, isCallable, here]; rfl
-          change lift (unop t .typeof (.obj a)) t = _
-          rw [same, value]; rfl⟩⟩
-      | _ => failure
+      let callable := (s.objAt a).any fun o => o.proxy.map (·.callable) |>.getD o.code.isSome
+      let tag := if callable then TypeofTag.function.text else TypeofTag.object.text
+      return ⟨[.object a], [], .ok (.str tag), fun w t _ agree => ⟨trivial, fun _ => by
+        have here := agree.object (a := a) (by simp)
+        have same : unop t .typeof (.obj a) = .ok (.str tag) := by
+          simp only [unop, typeOf, isCallable, here, s.state_objAt]; rfl
+        change lift (unop t .typeof (.obj a)) t = _
+        rw [same]; rfl⟩⟩
     | _, _ => failure
 
 /-- Expressions other than a variable, and statements. -/
-private def enterLiteral? (n : Nat) (c : Control) (s : State World.probe) :
+private def enterLiteral? (n : Nat) (c : Control) (s : Probe) :
     Search (Run s (fun w => enter (Machine.hooks w n) c)) :=
   if ok : quietEnter c then Run.ofBlind fun w => blind_enter ok _ (Machine.hooks w n)
   else
@@ -288,7 +288,7 @@ private def get? (answers : Answers) (n : Nat) (base key : Val) :
   | .host name => do (← getHost? answers n name key).lift?
   | base => getOwn? n base key
 
-private def enter? (n : Nat) (c : Control) (s : State World.probe) :
+private def enter? (n : Nat) (c : Control) (s : Probe) :
     Search (Symbolic s (fun w _ => enter (Machine.hooks w n) c)) :=
   match c with
   | .expr env (.var x) => do return (giveOpen (← readVar? env x)).cast fun _ _ _ _ _ => rfl
@@ -356,7 +356,7 @@ private def updated? (n : Nat) (env : Env) (ref : Ref) (inc pre : Bool) (v : Val
         done? _ (← store? n env (.num (if inc then old + 1.0 else old - 1.0)) ref)).cast fun _ _ _ _ => rfl
   | _ => failure
 
-private def resumeLiteral? (answers : Answers) (n : Nat) (eval : Evals n) (r : Ret) (f : Frame) (s : State World.probe) :
+private def resumeLiteral? (answers : Answers) (n : Nat) (eval : Evals n) (r : Ret) (f : Frame) (s : Probe) :
     Search (Run s (fun w => resume (Machine.hooks w n) r f)) :=
   if ok : quietResume r f then Run.ofBlind fun w => blind_resume ok _ (Machine.hooks w n)
   else
@@ -454,7 +454,7 @@ private def storeOpen? (env : Env) (kind : DeclKind) (x : Name) (v : Val) : Sear
 
 /-- Resume with literal data. Bindings, fields and the results of calls may
 still be symbols. -/
-private def resumeClosed? (answers : Answers) (n : Nat) (call : Calls n) (eval : Evals n) (r : Ret) (f : Frame) (s : State World.probe) :
+private def resumeClosed? (answers : Answers) (n : Nat) (call : Calls n) (eval : Evals n) (r : Ret) (f : Frame) (s : Probe) :
     Search (Symbolic s (fun w _ => resume (Machine.hooks w n) r f)) :=
   match f, r with
   | .callArgs callee this, .vals vs => do
@@ -470,7 +470,7 @@ private def resumeClosed? (answers : Answers) (n : Nat) (call : Calls n) (eval :
   | f, r => do (← resumeLiteral? answers n eval r f s).lift?
 
 /-- The resumptions that pass a symbol on. Every other one takes literal data. -/
-private def resume? (answers : Answers) (n : Nat) (call : Calls n) (eval : Evals n) (r : Ret) (f : Frame) (s : State World.probe) :
+private def resume? (answers : Answers) (n : Nat) (call : Calls n) (eval : Evals n) (r : Ret) (f : Frame) (s : Probe) :
     Search (Symbolic s (fun w σ => resume (Machine.hooks w n) (fill σ r) (fill σ f))) :=
   match f, r with
   | .exprStmt, .val _ => return (Symbolic.ret (.ret (.flow .normal), [])).cast fun _ _ _ _ _ => rfl
@@ -507,7 +507,7 @@ private def resume? (answers : Answers) (n : Nat) (call : Calls n) (eval : Evals
       return ran.cast fun _ σ _ _ _ => by rw [Fill.fixed plain.1 σ, Fill.fixed plain.2 σ]
     else failure
 
-private def unwind? (n : Nat) (v : Val) (f : Frame) (s : State World.probe) :
+private def unwind? (n : Nat) (v : Val) (f : Frame) (s : Probe) :
     Search (Run s (fun w => unwind (Machine.hooks w n) v f)) :=
   if ok : quietUnwind f then Run.ofBlind fun w => blind_unwind ok v _ (Machine.hooks w n)
   else
@@ -532,7 +532,7 @@ private def finish {m : ∀ w, Valuation → M w Next} (k : List Frame) (a : Sym
 private theorem fill_evaluates {c : Control} (h : evaluates c = true) (σ : Valuation) : fill σ c = c := by
   cases c <;> first | rfl | cases h
 
-private def step? (answers : Answers) (n : Nat) (call : Calls n) (eval : Evals n) (s : State World.probe) :
+private def step? (answers : Answers) (n : Nat) (call : Calls n) (eval : Evals n) (s : Probe) :
     (c : Config) → Search (Symbolic s (fun w σ => Machine.step (Machine.hooks w n) (fill σ c)))
   | (.ret r, f :: k) => do return (finish k (← resume? answers n call eval r f s)).cast fun _ _ _ _ _ => rfl
   | (.raise v, f :: k) =>
@@ -593,7 +593,7 @@ private def call? (answers : Answers) : (n : Nat) → Calls n
             (← ran.then_ fun r _ => blind_flow r).then_ fun r _ => blind_result r
           return ⟨merge body.reads [.object a], body.edits, body.outcome, fun w σ t region agree => by
             have here := agree.object (a := a) (mem_merge.mpr (.inr (by simp)))
-            rw [found] at here
+            rw [s.state_objAt, found] at here
             obtain ⟨fits, same⟩ := body.runs w σ t region (agree.mono fun p mem => mem_merge.mpr (.inl mem))
             refine ⟨fits, fun host => .trans ?_ (same (host.mono fun p mem => mem_merge.mpr (.inl mem)))⟩
             simp only [ordinary, Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at ok
@@ -606,7 +606,7 @@ private def call? (answers : Answers) : (n : Nat) → Calls n
     (← callIntrinsic? n name this args).lift?
   | _+1, _, _, _, _ => failure
 
-private def run? (answers : Answers) : (n : Nat) → (c : Config) → (s : State World.probe) →
+private def run? (answers : Answers) : (n : Nat) → (c : Config) → (s : Probe) →
     Search (Symbolic s (fun w σ => (Machine.run n (fill σ c) : M w Ret)))
   | 0, _, _ => return ⟨[], [], .fuel, fun _ _ _ _ _ => ⟨trivial, fun _ => rfl⟩⟩
   | _+1, (.ret r, []), _ => return ⟨[], [], .ok r, fun _ _ _ _ _ => ⟨trivial, fun _ => rfl⟩⟩
@@ -623,7 +623,7 @@ private def run? (answers : Answers) : (n : Nat) → (c : Config) → (s : State
 end
 
 /-- The footprint of one statement at one fuel bound. -/
-def statement? (answers : Answers) (fuel : Nat) (env : Env) (stmt : Stmt) (s : State World.probe) :
+def statement? (answers : Answers) (fuel : Nat) (env : Env) (stmt : Stmt) (s : Probe) :
     Search (Symbolic s (fun w _ => (Machine.execStmt fuel env stmt : M w Flow))) := do
   (← run? answers fuel (.stmt env stmt, []) s).then_ fun r _ => blind_flow r
 

@@ -58,6 +58,7 @@ Terms for checking a split by comparing its two statement orders. Where our code
 | Stand-in        | An unchanged module represented as one opaque unit, with its imports, exports and bindings.                                               | [`StandIn.ofSummary`](../EsmSplit/CoreJS/StandIn.lean)      |
 | World           | A host: it answers every read and call that leaves the model.                                                                             | [`World`](../EsmSplit/CoreJS/World.lean)                    |
 | Probe           | One concrete world. The checker links and follows statements in it. The proofs then hold for every admitted world.                        | `World.probe`                                               |
+| Probe state     | The state the checker has followed the statements to: the linked state and the rows written since.                                        | [`Probe`](../checker/Checker/Machine/Footprint/Probe.lean)  |
 | Display         | The names that functions and errors show. A rename changes only this.                                                                     | `Display`                                                   |
 
 The linked papers were looked up. The attributions without a link are the usual ones for these words and were not checked
