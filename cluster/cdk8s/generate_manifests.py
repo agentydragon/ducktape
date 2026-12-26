@@ -23,6 +23,7 @@ from cluster.cdk8s import (
     buildbuddy_executor,
     buildbuddy_kvm_worker,
     buildbuddy_provider,
+    buildbuddy_queue_observer,
     claude_sandbox_secrets,
     claude_session_sync,
     cpap_sync,
@@ -1713,6 +1714,18 @@ def generate_manifests(root: Path) -> None:
         write_directory(root, flux_image_automation_forgejo_artifact, gitlab_image_automation.chart),
         flux_image_automation_ghcr_kustomization,
     )
+    buildbuddy_queue_observer_artifact = artifact(
+        buildbuddy_queue_observer.NAME, buildbuddy_queue_observer.OUTPUT_DIR, buildbuddy_queue_observer.PINS_DIR
+    )
+    buildbuddy_queue_observer.flux_deployment(
+        flux_chart,
+        write_directory(
+            root, buildbuddy_queue_observer_artifact, buildbuddy_queue_observer.chart, include_copied_components=True
+        ),
+        buildbuddy_executor_kustomization,
+        monitoring_crds_kustomization,
+        forgejo_image_automation_kustomization,
+    )
     platform_sessions_remote_artifact = artifact("platform-sessions-remote", platform_sessions_remote.OUTPUT_DIR)
     platform_sessions_remote.platform_sessions_remote(
         flux_chart,
@@ -2173,6 +2186,7 @@ def generate_manifests(root: Path) -> None:
             monitoring_stack_artifact,
             buildbuddy_executor_artifact,
             buildbuddy_kvm_worker_artifact,
+            buildbuddy_queue_observer_artifact,
             buildbuddy_kvm_autoscaler_artifact,
             ntfy_artifact,
             claude_rbac_artifact,

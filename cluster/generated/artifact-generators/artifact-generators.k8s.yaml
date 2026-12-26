@@ -38,6 +38,13 @@ spec:
       name: buildbuddy-kvm-worker
       originRevision: "@repo"
     - copy:
+        - from: "@repo/cluster/generated/agents/buildbuddy-queue-observer/**"
+          to: "@artifact/cluster/generated/agents/buildbuddy-queue-observer/"
+        - from: "@repo/cluster/k8s/agents/buildbuddy-queue-observer-image-pins/**"
+          to: "@artifact/cluster/k8s/agents/buildbuddy-queue-observer-image-pins/"
+      name: buildbuddy-queue-observer
+      originRevision: "@repo"
+    - copy:
         - from: "@repo/cluster/generated/buildbuddy-kvm-worker-autoscaler/**"
           to: "@artifact/cluster/generated/buildbuddy-kvm-worker-autoscaler/"
       name: buildbuddy-kvm-worker-autoscaler
