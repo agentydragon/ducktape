@@ -1,4 +1,4 @@
-"""Dispatcher queue/Ready system test, independent of the app's HTTP surface."""
+"""Deployed Dispatcher wake, replica succession, and mid-delivery recovery scenarios."""
 
 import asyncio
 import json
@@ -325,8 +325,8 @@ async def _assert_running_identity_change_rejected(
         ) from last_unavailable
 
 
-async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
-    crictl_command: tuple[str, ...], cluster: Cluster, *, crash_mid_delivery: bool
+async def replica_dies_after_runtime_admission_and_peer_recovers_session(
+    crictl_command: tuple[str, ...], cluster: Cluster
 ) -> None:
     deployment = json.loads(await cluster.kubectl("get", "deployment", WORKLOAD, "-o", "json"))
     assert deployment["status"].get("readyReplicas") == 1, "the Dispatcher is not Ready"
@@ -360,18 +360,15 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
         )
         uid = target_handle.uid
         evidence["sandbox_uid"] = uid
-        cleaned = False
 
         async def cleanup(error: BaseException | None = None) -> None:
-            if not cleaned:
-                if isinstance(error, Exception):
-                    await capture_without_masking(
-                        error,
-                        lambda: capture_cleanup_diagnostics(crictl_command, cluster, sandbox, [session], [command]),
-                    )
-                await _cleanup_sandbox(
-                    crictl_command, cluster, environment, target_handle, session_ids=[session], command_ids=[command]
+            if isinstance(error, Exception):
+                await capture_without_masking(
+                    error, lambda: capture_cleanup_diagnostics(crictl_command, cluster, sandbox, [session], [command])
                 )
+            await _cleanup_sandbox(
+                crictl_command, cluster, environment, target_handle, session_ids=[session], command_ids=[command]
+            )
 
         async def cleanup_on_exit(
             _exception_type: type[BaseException] | None, error: BaseException | None, _traceback: object
@@ -444,48 +441,25 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
         caller_view = json.loads(await cluster.kubectl("get", "pod", caller, "-o", "json"))
         evidence["caller_phase"] = caller_view.get("status", {}).get("phase")
         path.write_text(json.dumps(evidence, indent=2) + "\n")
-        if not crash_mid_delivery:
-            # The stopped Sandbox leaves this command durably queued. Replacing the initial
-            # singleton then reading through its peer exercises queue recovery without an app HTTP call.
-            peer = await stack.enter_async_context(
-                _replace_original_with_peer(cluster, deployment["metadata"]["uid"], evidence)
-            )
-            peer_target = await stack.enter_async_context(forward(cluster, f"pod/{peer}"))
-            peer_channel = await stack.enter_async_context(
-                dial(
-                    peer_target,
-                    channel_credentials=server_credentials,
-                    server_name=f"sessions.{cluster.namespace}.svc.cluster.local",
-                )
-            )
-            stub = session_dispatcher_pb2_grpc.SessionDispatcherStub(peer_channel)
-            retained = await stub.GetDispatch(pb.GetDispatchRequest(command_id=command), timeout=15)
-            assert retained.dispatch.created_at == queued.dispatch.created_at
-            assert retained.dispatch.state == pb.DELIVERY_STATE_QUEUED_IN_DISPATCHER
-
         settlement_gate = AsyncExitStack()
         await stack.enter_async_context(settlement_gate)
-        if crash_mid_delivery:
-            await settlement_gate.enter_async_context(_held_delivery_settlement(cluster, command))
+        await settlement_gate.enter_async_context(_held_delivery_settlement(cluster, command))
         resumed = await environment.resume_environment(target_handle)
         assert resumed.wake_generation == 1
-        if crash_mid_delivery:
-            evidence["blocked_settlement"] = await _wait_for_blocked_settlement(cluster, command)
-            peer = await stack.enter_async_context(
-                _replace_original_with_peer(
-                    cluster, deployment["metadata"]["uid"], evidence, crictl_command=crictl_command
-                )
-            )
-            await settlement_gate.aclose()
-            # End the dead replica's delivery lease, activity lease and Sandbox claim instead of sitting them
-            # out. Each peer worker retries a held one only when it was due to expire, so wake them too: the
-            # delivery worker and Sandbox Controller listen for notifications (the claim is released as a
-            # clean drain does), and a Session write makes the activity observer rescan. `postgres/lease`
-            # tests cover a lease running out on its own.
-            await cluster.kubectl(
-                *psql_command(
-                    DATABASE,
-                    f"""
+        evidence["blocked_settlement"] = await _wait_for_blocked_settlement(cluster, command)
+        peer = await stack.enter_async_context(
+            _replace_original_with_peer(cluster, deployment["metadata"]["uid"], evidence, crictl_command=crictl_command)
+        )
+        await settlement_gate.aclose()
+        # End the dead replica's delivery lease, activity lease and Sandbox claim instead of sitting them
+        # out. Each peer worker retries a held one only when it was due to expire, so wake them too: the
+        # delivery worker and Sandbox Controller listen for notifications (the claim is released as a
+        # clean drain does), and a Session write makes the activity observer rescan. `postgres/lease`
+        # tests cover a lease running out on its own.
+        await cluster.kubectl(
+            *psql_command(
+                DATABASE,
+                f"""
 UPDATE session_delivery_lease SET expires_at=clock_timestamp() WHERE session_id='{UUID(session)!s}';
 UPDATE sandbox_activity_watch SET expires_at=clock_timestamp() WHERE sandbox_uid='{UUID(uid)!s}';
 UPDATE session SET updated_at=updated_at WHERE session_id='{UUID(session)!s}';
@@ -497,17 +471,17 @@ WITH released AS (
 )
 SELECT pg_notify('sandbox_record_changes', namespace || '/' || name) FROM released;
 """,
-                )
             )
-            peer_target = await stack.enter_async_context(forward(cluster, f"pod/{peer}"))
-            peer_channel = await stack.enter_async_context(
-                dial(
-                    peer_target,
-                    channel_credentials=server_credentials,
-                    server_name=f"sessions.{cluster.namespace}.svc.cluster.local",
-                )
+        )
+        peer_target = await stack.enter_async_context(forward(cluster, f"pod/{peer}"))
+        peer_channel = await stack.enter_async_context(
+            dial(
+                peer_target,
+                channel_credentials=server_credentials,
+                server_name=f"sessions.{cluster.namespace}.svc.cluster.local",
             )
-            stub = session_dispatcher_pb2_grpc.SessionDispatcherStub(peer_channel)
+        )
+        stub = session_dispatcher_pb2_grpc.SessionDispatcherStub(peer_channel)
 
         try:
             admitted = await _dispatch_until(stub, session, lambda row: row.state == pb.DELIVERY_STATE_RUNNER_ADMITTED)
@@ -523,6 +497,7 @@ SELECT pg_notify('sandbox_record_changes', namespace || '/' || name) FROM releas
             path.write_text(json.dumps(evidence, indent=2) + "\n")
             raise
         assert admitted.command_id == command
+        assert admitted.created_at == queued.dispatch.created_at
         assert admitted.environment_uid == uid
         assert admitted.admission.event.command_admitted.command.command_id == command
         assert admitted.admission.event.command_admitted.command.change_reasoning_effort.effort == "low"
@@ -536,190 +511,94 @@ SELECT pg_notify('sandbox_record_changes', namespace || '/' || name) FROM releas
         assert observed.status.HasField("harness_ready")
         assert not observed.status.activity.observed.environment_hosted.HasField("continuation")
         evidence["observed_activity"] = str(observed.status.activity)
-        if crash_mid_delivery:
-            # Runtime dedupe returns the original admission after the pre-crash reply was lost.
-            query = f"""
+        # Runtime dedupe returns the original admission after the pre-crash reply was lost.
+        query = f"""
 SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
     'reason',reason) FROM dispatch WHERE command_id='{UUID(command)!s}'
 """
-            receipt = json.loads(await cluster.kubectl(*psql_command(DATABASE, query)))
-            assert receipt["attempted"] is True
-            next_command = str(uuid4())
-            await stub.ChangeReasoningEffort(
-                pb.ChangeReasoningEffortRequest(session_id=session, command_id=next_command, effort="low"), timeout=15
-            )
-            next_admitted = await _dispatch_until(
-                stub,
-                session,
-                lambda row: row.command_id == next_command and row.state == pb.DELIVERY_STATE_RUNNER_ADMITTED,
-            )
-            assert next_admitted.admission.cursor > admitted.admission.cursor
-            # The real Runtime journal retains one reservation and one admission for the replayed ID.
-            archive_dir = undeclared_outputs_dir() / "dispatcher-crash-journal"
-            archive_dir.mkdir()
-            sources = await container_mount_sources(crictl_command, cluster, sandbox, archive_dir)
-            archive = await archive_runner_data(
-                crictl_command, cluster, sandbox, [session], archive_dir, mount_sources=sources
-            )
-            with closing(sqlite3.connect(f"file:{archive['backups'][session]['path']}?mode=ro", uri=True)) as journal:
-                admissions = read_entries(journal)
-            command_admissions = [
-                entry
-                for entry in admissions
-                if entry.event.HasField("command_admitted")
-                and entry.event.command_admitted.command.command_id == command
-            ]
-            assert len(command_admissions) == 1
-            assert command_admissions[0] == admitted.admission
-            evidence["next_command"] = next_command
-            evidence["replayed_admission_cursor"] = admitted.admission.cursor
-        if not crash_mid_delivery:
-            await environment.suspend_environment(target_handle)
-            await environment.wait_for_environment(target_handle, is_stopped, timeout_s=BOUND_SECONDS)
-            suspended = await session_until(
-                stub,
-                session,
-                lambda row: (
-                    row.status.activity.WhichOneof("kind") == "environment_down"
-                    and row.status.activity.environment_down.cause == pb.SessionActivity.EnvironmentDown.CAUSE_SUSPENDED
-                ),
-            )
-            assert not suspended.status.HasField("harness_ready")
-            evidence["suspended_activity"] = str(suspended.status.activity)
-            deletion_session = str(uuid4())
-            deletion_command = str(uuid4())
-            cleanup_sessions = [session, deletion_session]
-            cleanup_commands = [command, deletion_command]
-            await stub.CreateSession(
-                pb.CreateSessionRequest(session_id=deletion_session, spec=spec, identity=identity_ref(identity)),
-                timeout=15,
-            )
-            await stub.ChangeReasoningEffort(
-                pb.ChangeReasoningEffortRequest(session_id=deletion_session, command_id=deletion_command, effort="low"),
-                timeout=15,
-            )
-            live = await _wait_for_dispatcher_replicas(cluster, 2)
-            assert any(pod["metadata"]["uid"] == evidence["peer_dispatcher_pod_uid"] for pod in live)
-            streams = []
-            server_credentials = authentication.channel_credentials
-            for replica in live:
-                target = await stack.enter_async_context(forward(cluster, f"pod/{replica['metadata']['name']}"))
-                channel = await stack.enter_async_context(
-                    dial(
-                        target,
-                        channel_credentials=server_credentials,
-                        server_name=f"sessions.{cluster.namespace}.svc.cluster.local",
-                    )
-                )
-                reader = session_dispatcher_pb2_grpc.SessionDispatcherStub(channel)
-                stream = reader.WatchDispatches(
-                    pb.WatchDispatchesRequest(filter=pb.DispatchFilter(session_id=deletion_session)),
-                    timeout=BOUND_SECONDS,
-                )
-                stack.callback(stream.cancel)
-                first = await stream.read()
-                assert isinstance(first, pb.WatchDispatchesResponse), "Replica watch ended before its initial snapshot"
-                assert first.dispatch.command_id == deletion_command
-                assert first.dispatch.state == pb.DELIVERY_STATE_QUEUED_IN_DISPATCHER
-                streams.append(stream)
-            await _cleanup_sandbox(
-                crictl_command,
-                cluster,
-                environment,
-                target_handle,
-                session_ids=cleanup_sessions,
-                command_ids=cleanup_commands,
-            )
-            cleaned = True
-            deleted = await session_until(
-                stub,
-                session,
-                lambda row: (
-                    row.status.activity.WhichOneof("kind") == "environment_down"
-                    and row.status.activity.environment_down.cause == pb.SessionActivity.EnvironmentDown.CAUSE_DELETED
-                    and row.status.detached
-                ),
-            )
-            assert not deleted.status.HasField("harness_ready")
-            assert deleted.placement_generation == suspended.placement_generation
-            assert deleted.identity == suspended.identity
-            evidence["deleted_activity"] = str(deleted.status.activity)
-            held = pb.SubmitInputRequest(session_id=session, command_id=str(uuid4()), text="Wait for attachment.")
-            pending = await stub.SubmitInput(held, timeout=15)
-            assert pending.dispatch.state == pb.DELIVERY_STATE_QUEUED_IN_DISPATCHER
-            assert pending.dispatch.environment_uid == uid
-            retry = await stub.SubmitInput(held, timeout=15)
-            assert retry.dispatch == pending.dispatch
-            for stream in streams:
-                while True:
-                    response = await stream.read()
-                    if response == grpc.aio.EOF:
-                        raise AssertionError("Replica watch missed the Sandbox deletion outcome")
-                    assert isinstance(response, pb.WatchDispatchesResponse)
-                    if response.HasField("dispatch"):
-                        _normalize_delivery_state(response.dispatch)
-                    if response.HasField("dispatch") and response.dispatch.state == pb.DELIVERY_STATE_FAILED:
-                        assert response.dispatch.reason == "sandbox_deleted"
-                        assert response.dispatch.command_id == deletion_command
+        receipt = json.loads(await cluster.kubectl(*psql_command(DATABASE, query)))
+        assert receipt["attempted"] is True
+        next_command = str(uuid4())
+        await stub.ChangeReasoningEffort(
+            pb.ChangeReasoningEffortRequest(session_id=session, command_id=next_command, effort="low"), timeout=15
+        )
+        next_admitted = await _dispatch_until(
+            stub, session, lambda row: row.command_id == next_command and row.state == pb.DELIVERY_STATE_RUNNER_ADMITTED
+        )
+        assert next_admitted.admission.cursor > admitted.admission.cursor
+        # The real Runtime journal retains one reservation and one admission for the replayed ID.
+        archive_dir = undeclared_outputs_dir() / "dispatcher-crash-journal"
+        archive_dir.mkdir()
+        sources = await container_mount_sources(crictl_command, cluster, sandbox, archive_dir)
+        archive = await archive_runner_data(
+            crictl_command, cluster, sandbox, [session], archive_dir, mount_sources=sources
+        )
+        with closing(sqlite3.connect(f"file:{archive['backups'][session]['path']}?mode=ro", uri=True)) as journal:
+            admissions = read_entries(journal)
+        command_admissions = [
+            entry
+            for entry in admissions
+            if entry.event.HasField("command_admitted") and entry.event.command_admitted.command.command_id == command
+        ]
+        assert len(command_admissions) == 1
+        assert command_admissions[0] == admitted.admission
+        evidence["next_command"] = next_command
+        evidence["replayed_admission_cursor"] = admitted.admission.cursor
+        next_identity = await identities.enter_async_context(scenario_identity(cluster, f"{sandbox}-next", policies))
+        change = environments_pb.SetEnvironmentIdentityRequest(
+            environment_uid=target_handle.uid, acting_identity_uid=next_identity["uid"]
+        )
+        await _assert_running_identity_change_rejected(environment, target_handle, change, identity["name"])
+        await environment.suspend_environment(target_handle)
+        await environment.wait_for_environment(target_handle, is_stopped, timeout_s=BOUND_SECONDS)
+        suspended = await session_until(
+            stub,
+            session,
+            lambda row: (
+                row.status.activity.environment_down.cause == pb.SessionActivity.EnvironmentDown.CAUSE_SUSPENDED
+            ),
+        )
+        assert not suspended.status.HasField("harness_ready")
+        evidence["suspended_activity"] = str(suspended.status.activity)
+        await environment.stub.SetEnvironmentIdentity(change, timeout=15)
+        rebound = await environment.get_environment(target_handle)
+        assert rebound.identity_name == next_identity["name"]
+        assert rebound.identity_uid == next_identity["uid"]
+        retained_session = await stub.GetSession(pb.GetSessionRequest(session_id=session), timeout=15)
+        assert retained_session.session.identity == session_status.session.identity
+        assert retained_session.session.identity.name == identity["name"]
+        next_command = str(uuid4())
+        await stub.SubmitInput(
+            pb.SubmitInputRequest(
+                session_id=session, command_id=next_command, text="Input to a retained Session after rebinding."
+            ),
+            timeout=15,
+        )
+        stream = stub.WatchDispatches(
+            pb.WatchDispatchesRequest(filter=pb.DispatchFilter(session_id=session)), timeout=BOUND_SECONDS
+        )
+        try:
+            async for response in stream:
+                if response.HasField("dispatch") and response.dispatch.command_id == next_command:
+                    _normalize_delivery_state(response.dispatch)
+                    if response.dispatch.state == pb.DELIVERY_STATE_FAILED:
+                        assert response.dispatch.reason == "execution_identity_changed"
+                        assert not response.dispatch.HasField("admission")
                         break
-            retained = await stub.GetDispatch(pb.GetDispatchRequest(command_id=deletion_command), timeout=15)
-            assert retained.dispatch.state == pb.DELIVERY_STATE_FAILED
-            assert retained.dispatch.environment_uid == uid
-            listed = await stub.ListDispatches(
-                pb.ListDispatchesRequest(filter=pb.DispatchFilter(session_id=deletion_session)), timeout=15
-            )
-            assert [row.command_id for row in listed.dispatches] == [deletion_command]
-            assert listed.dispatches[0].state == retained.dispatch.state
-            evidence["deletion_observed_replicas"] = [item["metadata"]["uid"] for item in live]
-        else:
-            next_identity = await identities.enter_async_context(
-                scenario_identity(cluster, f"{sandbox}-next", policies)
-            )
-            change = environments_pb.SetEnvironmentIdentityRequest(
-                environment_uid=target_handle.uid, acting_identity_uid=next_identity["uid"]
-            )
-            await _assert_running_identity_change_rejected(environment, target_handle, change, identity["name"])
-            await environment.suspend_environment(target_handle)
-            await environment.wait_for_environment(target_handle, is_stopped, timeout_s=BOUND_SECONDS)
-            await environment.stub.SetEnvironmentIdentity(change, timeout=15)
-            rebound = await environment.get_environment(target_handle)
-            assert rebound.identity_name == next_identity["name"]
-            assert rebound.identity_uid == next_identity["uid"]
-            retained_session = await stub.GetSession(pb.GetSessionRequest(session_id=session), timeout=15)
-            assert retained_session.session.identity == session_status.session.identity
-            assert retained_session.session.identity.name == identity["name"]
-            next_command = str(uuid4())
-            await stub.SubmitInput(
-                pb.SubmitInputRequest(
-                    session_id=session, command_id=next_command, text="Input to a retained Session after rebinding."
-                ),
-                timeout=15,
-            )
-            stream = stub.WatchDispatches(
-                pb.WatchDispatchesRequest(filter=pb.DispatchFilter(session_id=session)), timeout=BOUND_SECONDS
-            )
-            try:
-                async for response in stream:
-                    if response.HasField("dispatch") and response.dispatch.command_id == next_command:
-                        _normalize_delivery_state(response.dispatch)
-                        if response.dispatch.state == pb.DELIVERY_STATE_FAILED:
-                            assert response.dispatch.reason == "execution_identity_changed"
-                            assert not response.dispatch.HasField("admission")
-                            break
-                        assert response.dispatch.state in (
-                            pb.DELIVERY_STATE_QUEUED_IN_DISPATCHER,
-                            pb.DELIVERY_STATE_DELIVERING_TO_RUNNER,
-                        )
-                else:
-                    raise AssertionError("Dispatch watch ended before the retained Session's input failed")
-            finally:
-                stream.cancel()
-            evidence["retained_session_after_rebind"] = {
-                "command": next_command,
-                "reason": "execution_identity_changed",
-                "old_identity": identity["name"],
-                "new_identity": next_identity["name"],
-            }
+                    assert response.dispatch.state in (
+                        pb.DELIVERY_STATE_QUEUED_IN_DISPATCHER,
+                        pb.DELIVERY_STATE_DELIVERING_TO_RUNNER,
+                    )
+            else:
+                raise AssertionError("Dispatch watch ended before the retained Session's input failed")
+        finally:
+            stream.cancel()
+        evidence["retained_session_after_rebind"] = {
+            "command": next_command,
+            "reason": "execution_identity_changed",
+            "old_identity": identity["name"],
+            "new_identity": next_identity["name"],
+        }
         await stub.CloseSession(pb.CloseSessionRequest(session_id=session), timeout=15)
         evidence.update(
             {

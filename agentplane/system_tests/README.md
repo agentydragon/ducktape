@@ -35,7 +35,7 @@ The fixture client presents the App service SVID for the Dispatcher RPCs.
 | `//agentplane/system_tests/suites:test_pod_storage`                    | Native Pod workspace replacement and Session deletion |
 | `//agentplane/system_tests/suites:test_pod_platform`                   | Native Pod workload trust, Egress and CLI routes      |
 | `//agentplane/system_tests/suites:test_dispatcher`                     | Dispatcher wake and controller succession             |
-| `//agentplane/system_tests/suites:test_dispatcher_crash`               | Peer recovery before and after Runtime admission      |
+| `//agentplane/system_tests/suites:test_dispatcher_crash`               | Peer recovery after Runtime admission                 |
 | `//agentplane/system_tests/suites/mcp:test_services_central`           | Native central-sampler service paths                  |
 | `//agentplane/system_tests/suites:test_vm`                             | Required Claude and Codex VM scenarios on hosted KVM  |
 | `//agentplane/system_tests/suites:test_vm_tcg`                         | Same VM cases on managed QEMU, manual comparison      |
@@ -116,9 +116,8 @@ keep a cluster case only for the part of the contract that crosses these boundar
   [test_a_standing_registration_authenticates_its_subject_without_a_pod](../egress/test_proxy.py).
   [Storage](suites/test_pod_storage.py) checks mounts across Pod replacement and volume retention across deletion.
 - [Deletion](scenarios/session_deletion.py), a case of the storage suite, uses admission policy to hold a quiesced Pod.
-- [Dispatcher](#dispatcher-queue-and-replicas): replace the owner before or after admission,
-  watch deletion from two replicas, rebind a stopped Sandbox and check opt-in wake with a
-  new incarnation. Ordinary admission belongs to
+- [Dispatcher](#dispatcher-queue-and-replicas): replace the owner after Runtime admission,
+  rebind a stopped Sandbox and check opt-in wake with a new incarnation. Ordinary admission belongs to
   [TestOnlyRunnerAdmissionRecordsAdmission](../controlplane/session_dispatcher/internal/store/store_integration_test.go).
 - [Orchestration](scenarios/orchestration.py): launch a Sandbox from a Pod and drive a Session in it
   through the workload CLI. Keep a subscribe/read/ack round trip there;
@@ -205,20 +204,24 @@ creator scope across Identities.
 
 ## Dispatcher queue and replicas
 
-Both failover cases first check that a queued command leaves a stopped Sandbox unchanged.
-The pre-admission case scales Sessions to two and
-waits for the second Pod to be ready before deleting the initial Pod by UID. It reads the durable
-queued command and its eventual admission through the second Pod. Both ready replicas must see
-the outcome of a later Sandbox deletion. Opted-in app and Notification submissions share a wake generation ([`dispatcher.py`](scenarios/dispatcher.py)).
-Shared Session polling lives in [`dispatcher_operations.py`](driver/dispatcher_operations.py), and
-runner mount inspection, archives and cleanup evidence capture live in
+The [Dispatcher PostgreSQL integration test](../controlplane/session_dispatcher/dispatcher/queue_recovery_integration_test.go)
+queues a command while the Environment is stopped, drains the accepting Dispatcher, and
+observes the original receipt and its eventual admission through a ready peer. Both replica
+watches must see the terminal receipt when the Environment is later deleted.
+
+The K3s mid-delivery crash case first verifies the queued command leaves a stopped Sandbox
+unchanged. After resuming it, the test gates database settlement after Runtime admission, kills
+the exact delivering process after kubelet observes Pod deletion, and observes recovery through
+the ready peer after expiring the Session's PostgreSQL lease. The test checks the retained
+attempt, one Runtime journal admission for that command ID, and a subsequent admitted command.
+The real Environment identity probe rejects mutation while running and checks that a stopped
+rebind cannot deliver commands using the retained Session's old Identity. The suite restores
+Sessions to one replica. The Dispatcher wake suite covers opted-in app and Notification
+submissions sharing a wake generation and graceful Pod replacement while a Runtime is live.
+
+Shared Session polling lives in [`dispatcher_operations.py`](driver/dispatcher_operations.py).
+Runner mount inspection, archives and cleanup evidence capture live in
 [`sandbox_diagnostics.py`](driver/sandbox_diagnostics.py).
-The mid-delivery crash case gates the real database settlement after Runtime admission, stops
-and kills the exact delivering process after kubelet observes Pod deletion, and observes
-recovery through the ready peer after the Session's PostgreSQL lease expires. The initial
-singleton identifies the delivering process. The test checks the retained attempt fact,
-one Runtime journal admission for the replayed command ID, and a subsequent admitted command.
-Both cases restore Sessions to one replica.
 
 The [Dispatcher guide](../controlplane/session_dispatcher/dispatcher/README.md) owns the command delivery contract.
 
