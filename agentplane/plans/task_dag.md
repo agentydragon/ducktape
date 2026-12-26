@@ -4423,8 +4423,8 @@ Dispatch reviewed migrations separately, rather than coupling them to package-di
   `ReadSessionObservations` and `ReadNativeFrames`, the debug UI): squash to "Event" if the operator
   agrees it is not a deliberate distinction. Source: [frontend TODO](../app/frontend/TODO.md#thread-view-ux).
 - **One result shape for executors:** the MCP edge and sampler share an [Action result formatter](../action_service/actionresult/results.go).
-  Remove its per-executor dispatch once all executors return MCP tool results. Source:
-  [Action Service TODO](../action_service/TODO.md#executors-that-answer-as-mcp-tools).
+  Remove its per-executor dispatch once all executors return MCP tool results. The conditions and retained rationale are in the
+  [Action Service follow-up plan](../action_service/plans/followups.md#one-result-shape-for-executors).
 
 #### Authentication: waiting on a decision
 
