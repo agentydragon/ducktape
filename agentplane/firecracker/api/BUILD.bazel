@@ -14,6 +14,6 @@ go_proto_library(
         "@io_bazel_rules_go//proto:go_proto",
         "@io_bazel_rules_go//proto:go_grpc_v2",
     ],
-    importpath = "github.com/agentydragon/ducktape/agentplane/env/firecracker/managementpb",
+    importpath = "github.com/agentydragon/ducktape/agentplane/firecracker/api/managementpb",
     proto = ":management_proto",
 )

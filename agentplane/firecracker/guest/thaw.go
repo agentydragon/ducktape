@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	managementpb "github.com/agentydragon/ducktape/agentplane/env/firecracker/managementpb"
+	"github.com/agentydragon/ducktape/agentplane/firecracker/api/managementpb"
 	"github.com/agentydragon/ducktape/agentplane/firecracker/vsock"
 	"github.com/agentydragon/ducktape/agentplane/firecracker/workloadidentity"
 	"github.com/coreos/go-systemd/v22/daemon"

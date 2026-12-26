@@ -6,7 +6,7 @@ import (
 	"net"
 	"time"
 
-	managementpb "github.com/agentydragon/ducktape/agentplane/env/firecracker/managementpb"
+	"github.com/agentydragon/ducktape/agentplane/firecracker/api/managementpb"
 	"github.com/mdlayher/vsock"
 	"golang.org/x/sys/unix"
 	"google.golang.org/grpc"
