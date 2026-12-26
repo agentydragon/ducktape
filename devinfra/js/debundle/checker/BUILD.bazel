@@ -34,8 +34,10 @@ lean_library(
     srcs = ["Compare/Effect.lean"],
     import_prefix = "Checker",
     module_system = True,
-    private_deps = ["//devinfra/js/debundle/corejs:fuel_suspending"],
-    deps = [":footprint_known"],
+    deps = [
+        ":footprint_known",
+        "//devinfra/js/debundle/corejs:fuel_suspending",
+    ],
 )
 
 lean_library(
@@ -44,7 +46,6 @@ lean_library(
     srcs = ["Compare/Product.lean"],
     import_prefix = "Checker",
     module_system = True,
-    private_deps = ["//devinfra/js/debundle/corejs:fuel_suspending"],
     deps = [
         ":compare_effect",
         ":compare_refusal",
@@ -85,7 +86,6 @@ lean_proof_test(
         "Debundle.Checker.Relational.Effect.append",
         "Debundle.Checker.Relational.certify",
         "Debundle.Checker.Relational.compare",
-        "Debundle.Checker.Relational.early",
         "Debundle.Checker.Relational.coincide",
     ],
     deps = [
@@ -967,11 +967,6 @@ lean_proof_test(
     modules = ["Checker.Ordered.Execution"],
     required_theorems = [
         "Debundle.Checker.OrderedMachine.arrayValues",
-        "Debundle.Checker.OrderedMachine.runUnits_from_two",
-        "Debundle.Checker.OrderedMachine.runUnits_lowFuel",
-        "Debundle.Checker.OrderedMachine.runUnits_small",
-        "Debundle.Checker.OrderedMachine.scopeOne_from_probe",
-        "Debundle.Checker.OrderedMachine.exhaustsOne?",
         "Debundle.Checker.OrderedMachine.filter_inert",
         "Debundle.Checker.OrderedMachine.literalHead",
     ],
@@ -985,6 +980,7 @@ lean_library(
     import_prefix = "Checker",
     module_system = True,
     deps = [
+        "//devinfra/js/debundle/corejs:fuel_suspending",
         "//devinfra/js/debundle/corejs:machine",
         "//devinfra/js/debundle/corejs:state_transition",
     ],
@@ -1194,7 +1190,6 @@ lean_library(
     module_system = True,
     deps = [
         ":footprint_summary",
-        ":statement_segments",
         "//devinfra/js/debundle/corejs:equivalence_state_match",
     ],
 )
@@ -1217,11 +1212,15 @@ lean_library(
     srcs = ["Footprint/Known.lean"],
     import_prefix = "Checker",
     module_system = True,
-    private_deps = ["//devinfra/js/debundle/corejs:machine_call_isolation"],
+    private_deps = [
+        "//devinfra/js/debundle/corejs:fuel_suspending",
+        "//devinfra/js/debundle/corejs:machine_call_isolation",
+    ],
     deps = [
         ":compare_promise_domain",
         ":footprint_trace",
         ":footprint_visible",
+        ":statement_segments",
     ],
 )
 
@@ -1230,21 +1229,17 @@ lean_proof_test(
     modules = [
         "Checker.Footprint.Known",
         "Checker.Footprint.Summary",
-        "Checker.Footprint.Trace",
         "Checker.Footprint.Visible",
     ],
     required_theorems = [
         "Debundle.Checker.Footprint.Closed.grow",
         "Debundle.Checker.Footprint.Known.step",
-        "Debundle.Checker.Footprint.Trace.append",
-        "Debundle.Checker.Footprint.Trace.same?",
         "Debundle.Checker.Footprint.keepsLayout",
         "Debundle.Checker.Footprint.summary?",
     ],
     deps = [
         ":footprint_known",
         ":footprint_summary",
-        ":footprint_trace",
         ":footprint_visible",
     ],
 )
@@ -1254,7 +1249,7 @@ executable_test(
     src = "Footprint/FootprintTest.lean",
     import_prefix = "Checker",
     module_system = True,
-    deps = [":footprint_known"],
+    deps = [":compare_product"],
 )
 
 # After an opaque statement, regions that it cannot reach are unchanged.

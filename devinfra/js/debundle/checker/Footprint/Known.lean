@@ -1,6 +1,8 @@
 module
 
 public import Checker.Footprint.Trace
+public import Checker.Statement.Segments
+import CoreJS.Fuel.Suspending
 public import Checker.Footprint.Visible
 public import Checker.Compare.PromiseDomain
 public import Std.Data.HashMap
@@ -297,10 +299,16 @@ theorem Known.agree (k : Known ps ready pre) {needs : List Point} (held : k.cove
 private theorem Summary.after {s : Probe} {u : LinkedUnit} (x : Summary s u) (completes : x.throws = false)
     {w : World} {σ : Valuation} {fuel : Nat} {mid t : State w} (agree : Agree σ x.needs s.state mid)
     (host : Answered x.needs mid) (ran : Machine.runUnits fuel [u] mid = .ok () t) : t = { runAll (fillAll σ x.edits) mid with region := 0 } := by
-  rw [x.runUnits completes agree host] at ran
-  split at ran
-  · contradiction
-  · cases ran; rfl
+  obtain ⟨n, step⟩ := (x.runs w σ mid agree).2 host
+  have done : Machine.runUnits n [u] mid = .ok () { runAll (fillAll σ x.edits) mid with region := 0 } := by
+    obtain ⟨id, stmt, env⟩ := u
+    change (CoreJS.inRegion id (Machine.execStmt n env stmt) >>= fun _ => Machine.runUnits n []) mid = _
+    change CoreJS.inRegion id (Machine.execStmt n env stmt) mid = _ at step
+    cases h : x.exit with
+    | ok f => simp only [M.bind_apply, step, h, ending]; rfl
+    | error v => simp [Summary.throws, h] at completes
+  have same := Suspending.UnitsEnd.unique ⟨fuel, ran, nofun⟩ ⟨n, done, nofun⟩
+  cases same; rfl
 
 private theorem view_region {w : World} (t : State w) (r : Nat) (p : Point) : p.view { t with region := r } = p.view t := by
   cases p <;> rfl
@@ -692,34 +700,6 @@ private def Known.extendFrom (pre : Unit → List LinkedUnit) (k : Known ps read
 
 def Known.extend {pre : List LinkedUnit} (k : Known ps ready pre) (us : List LinkedUnit) : Known ps ready (pre ++ us) :=
   k.extendFrom (fun _ => pre) us
-
-/-- The second order reuses each summary from the first whose needs are unchanged. -/
-private def sameOrders? (answers : Answers) (s : Probe) (us vs : List LinkedUnit) (reorder : List Row → List Row)
-    (same : ∀ rows, rows.map (·.unit) = us → (reorder rows).map (·.unit) = vs) : Option (Same s us vs) := do
-  let ⟨x, rows, kept⟩ ← trace? answers s us
-  let ⟨y, _, _⟩ ← traceRows? answers s (reorder rows)
-  return same rows kept ▸ (← x.same? y)
-
-private theorem Known.equal (k : Known ps ready pre) {us vs : List LinkedUnit} (x : Same k.state us vs)
-    (held : k.covers x.needs = true) (w : World) (hw : Domain ps (k.uses x.needs) w) (t : State w) (reached : Reaches ready pre t) (fuel : Nat) :
-    Machine.runUnits fuel us t = Machine.runUnits fuel vs t := by
-  obtain ⟨d, fuel', ran⟩ := reached
-  obtain ⟨σ, agree, host⟩ := k.agree held hw ran
-  exact x.equal w σ t agree host fuel
-
-/-- Compare two lists after a prefix that may have called the host. Every row
-that runs needs a summary, so a compared row consults the host only through a
-promised read. The flag records whether the result relies on a promise. -/
-def Known.compare? (k : Known ps ready pre) (us vs : List LinkedUnit) (reorder : List Row → List Row)
-    (same : ∀ rows, rows.map (·.unit) = us → (reorder rows).map (·.unit) = vs) :
-    Option ((used : Bool) × PLift (∀ w, Domain ps used w → ∀ t : State w, Reaches ready pre t → ∀ fuel,
-      Machine.runUnits fuel us t = Machine.runUnits fuel vs t)) := do
-  let x ← sameOrders? k.answers k.state us vs reorder same
-  if held : k.covers x.needs = true then return ⟨k.uses x.needs, ⟨k.equal x held⟩⟩
-  else
-    let k ← k.cover? x.needs
-    let x ← sameOrders? k.answers k.state us vs reorder same
-    if held : k.covers x.needs = true then return ⟨k.uses x.needs, ⟨k.equal x held⟩⟩ else none
 
 end Debundle.Checker.Footprint
 end

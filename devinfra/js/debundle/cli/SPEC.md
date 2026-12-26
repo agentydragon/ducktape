@@ -31,7 +31,7 @@ host behavior against native execution. The proof itself covers CoreJS.
 **Default publication gate.** Require machine `all_outcomes` and a normal
 source checkpoint followed by a successful FIFO drain at the final display
 and chosen budget in an admitted world. Transfer both states to the
-reinstalled output at those same parameters. Matching stops, throws,
+reinstalled output in the same world and display, at a bound of its own. Matching stops, throws,
 exhaustion or a successful prefix cannot witness normal startup. A timeout
 or missing evidence blocks publication. Startup certification makes no
 claim about calls or loads after the drain. They need their own evidence.
@@ -67,19 +67,21 @@ filtering for writes: every world admitted by the advertised promises
 must satisfy the effective premises used in the proof.
 
 **Machine `all_outcomes`.** For every such world `w`, every common display
-`d` and every original budget `n` (including zero and one), require both:
+`d` and every result `r` other than fuel exhaustion, require both:
 
 ```text
-beforeJobs w d n P = beforeJobs w d n Q
-Machine.runProgram w d n P = Machine.runProgram w d n Q
+StartupEnds w d P r ↔ StartupEnds w d Q r
+Ends w d P r ↔ Ends w d Q r
 ```
 
-Equality covers the whole result, including state where present. Keep
-effects, identities, pending jobs, throws, stops, promise violations and
-fuel exhaustion distinct. [Transfer](../checker/Statement/Checkpoint.lean)
-binds the equal pre-drain results to the same `Machine.drainJobs n n`.
-Only normal returns drain. Final equality alone can lose the checkpoint.
-Neither an offset nor the reference budget alone proves these equations.
+Each says that some step bound gives `r`. A larger bound never changes a
+result, so `r` is unique, and one program runs forever only if the other
+does. The number of steps is not compared. `r` covers the whole result,
+including state where present. Keep effects, identities, pending jobs,
+throws, stops and promise violations distinct.
+[Transfer](../checker/Statement/Checkpoint.lean) runs the same jobs from
+the equal pre-drain results. Only normal returns drain. Final equality
+alone can lose the checkpoint.
 
 `all_outcomes` is the only guarantee (owner decision, 2026-12-24). It compares
 the whole memory, so it can refuse a split whose only difference is state that
