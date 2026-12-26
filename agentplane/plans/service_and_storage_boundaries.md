@@ -797,6 +797,18 @@ agentplane CLI, grpc to agentplane components etc". Today's pieces:
 | Inspect              | `sandbox/{list,get,get_template}`; `environments/{list,get}`                                                          | `ListEnvironments`, `GetEnvironment`, `ListEnvironmentTemplates`, `GetEnvironmentTemplate`                                                                                                                    |
 | Dispose and the rest | `sandbox/dispose`; `environments/resume`                                                                              | `DeleteEnvironment`, plus `Suspend`/`Resume`/`WakeEnvironment` and `SetEnvironmentIdentity` where they apply                                                                                                  |
 
+**Volumes and templates, 2026-12-26** (current thinking): with Volumes as objects, creation should
+"probably be a workflow that also explicitly creates the underlying volumes. (Or uses a template.
+But really we should probably not require following a template)". Today managers call
+`CreateVolume`, `GetVolume`, `ListVolumes`, `WatchVolumes` and `DeleteVolume` for Workspace and
+HarnessStore Volumes ([independent Volumes](../controlplane/environments/internal/service/SPEC.md#independent-volumes)).
+`CreateEnvironment` requires a template and may attach a `workspace_volume_uid` and
+`harness_store_uid`, each matching its template slot; staging allocates a new retained Volume for
+each omitted slot. The Runtime volume is always a template-owned claim. A template-free create
+needs the request to carry what a template supplies: the Pod, VM or Firecracker workload, the
+Runtime volume and each slot's layout. Volumes outlive their Environment, so disposing of a
+box-style Environment must also delete the Volumes it created.
+
 The operator decided the split on 2026-12-26: "let's split it. we can do it incompatibly ... cause
 we wanted the harness stuff to be movable between environments". Every template now has two
 retained volumes ([template schema](../controlplane/environments/templatespec/types.go),
@@ -848,7 +860,7 @@ migration are still open.
   decided: the creation workflow writes a launcher grant with `delete` on exactly the Environment it
   created, pinned to the creator's Identity UID and approved with the create decision, as
   `launch_sandbox` does for its grants today. Other Identities need an explicit per-UID grant;
-  managers keep deletion.
+  managers keep deletion. Volume RPCs are manager-only today, so Volumes need the same answer.
 - **Per-Identity quota.** The operator: "One option might be some kind of quota per identity or
   something". EnvironmentService could refuse `CreateEnvironment` past a configured count or
   resource total for the bound Identity. A quota bounds how much piles up; it does not decide who
