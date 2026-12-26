@@ -1,6 +1,5 @@
 module
 
-import CoreJS.Frame.Machine.Argument
 public import Checker.Statement.Arguments
 
 @[expose] public section
@@ -11,6 +10,12 @@ open CoreJS CoreJS.Machine
 open OrderedGlobalRead (Returns)
 
 variable {w : World} {k l : List Frame} {f : Expr} {es : List Expr}
+
+private theorem run_newArgs (ctor : Val) (k : List Frame) (n : Nat) (vs : List Val) :
+    (run (n+1) (.ret (.vals vs), .newArgs ctor :: k) : M w Ret) =
+      (Next.over k <$> guarded (do give (.val (← construct n ctor ctor vs))) >>= run n) := by
+  match vs with
+  | [] | [_] | _ :: _ :: _ => rfl
 
 /-- [Call](https://tc39.es/ecma262/#sec-call) uses the callee and receiver
 saved before argument evaluation, with the state left by the arguments.

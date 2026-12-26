@@ -1,6 +1,6 @@
 module
 
-public import CoreJS.Frame.Heap.Node
+public import CoreJS.Heap.Node
 public import CoreJS.HostContract.Promise
 public import CoreJS.Equivalence.LinkedScheduleDifference
 

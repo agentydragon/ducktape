@@ -34,7 +34,7 @@ lean_library(
     srcs = ["Compare/Effect.lean"],
     import_prefix = "Checker",
     module_system = True,
-    private_deps = ["//devinfra/js/debundle/corejs:fuel_suspending"],
+    private_deps = ["//devinfra/js/debundle/corejs:preserve_fuel"],
     deps = [":footprint_known"],
 )
 
@@ -44,7 +44,7 @@ lean_library(
     srcs = ["Compare/Product.lean"],
     import_prefix = "Checker",
     module_system = True,
-    private_deps = ["//devinfra/js/debundle/corejs:fuel_suspending"],
+    private_deps = ["//devinfra/js/debundle/corejs:preserve_fuel"],
     deps = [
         ":compare_effect",
         ":compare_refusal",
@@ -218,7 +218,6 @@ lean_library(
     module_system = True,
     private_deps = [
         ":ownership_import_providers",
-        "//devinfra/js/debundle/corejs:frame_heap_reachability",
         "//devinfra/js/debundle/corejs:modules_module_location",
         "//devinfra/js/debundle/corejs:split_program",
         "//devinfra/js/debundle/split_plan:file_plan",
@@ -339,10 +338,7 @@ lean_library(
     srcs = ["Graph/Transition.lean"],
     import_prefix = "Checker",
     module_system = True,
-    private_deps = [
-        "//devinfra/js/debundle/corejs:frame_heap_reachability",
-        "//devinfra/js/debundle/corejs:split_program",
-    ],
+    private_deps = ["//devinfra/js/debundle/corejs:split_program"],
     deps = [
         ":compare_certify",
         ":graph_identity",
@@ -831,7 +827,6 @@ lean_library(
     srcs = ["Scope/Call.lean"],
     import_prefix = "Checker",
     module_system = True,
-    private_deps = ["//devinfra/js/debundle/corejs:frame_machine_argument"],
     deps = [":statement_arguments"],
 )
 
@@ -955,9 +950,9 @@ lean_library(
         ":statement_checkpoint",
         "//devinfra/js/debundle/corejs:equivalence_ordered_rows",
         "//devinfra/js/debundle/corejs:equivalence_unit_match",
-        "//devinfra/js/debundle/corejs:fuel_suspending",
         "//devinfra/js/debundle/corejs:machine_expression",
         "//devinfra/js/debundle/corejs:modules_ordered_links",
+        "//devinfra/js/debundle/corejs:preserve_fuel",
         "//devinfra/js/debundle/corejs:value_primitive_literal",
     ],
 )
@@ -1023,27 +1018,6 @@ executable_test(
     import_prefix = "Checker",
     module_system = True,
     deps = ["//devinfra/js/debundle/corejs:machine"],
-)
-
-lean_library(
-    name = "statement_isolated_initializer",
-    testonly = False,
-    srcs = ["Statement/IsolatedInitializer.lean"],
-    import_prefix = "Checker",
-    module_system = True,
-    deps = [
-        "//devinfra/js/debundle/corejs:frame_heap_region",
-        "//devinfra/js/debundle/corejs:machine",
-        "//devinfra/js/debundle/corejs:modules_link_world",
-    ],
-)
-
-lean_proof_test(
-    name = "isolated_initializer_axioms_test",
-    modules = ["Checker.Statement.IsolatedInitializer"],
-    required_theorems = [
-    ],
-    deps = [":statement_isolated_initializer"],
 )
 
 lean_proof_test(
@@ -1182,7 +1156,7 @@ lean_library(
     srcs = ["Footprint/Summary.lean"],
     import_prefix = "Checker",
     module_system = True,
-    private_deps = ["//devinfra/js/debundle/corejs:fuel_suspending"],
+    private_deps = ["//devinfra/js/debundle/corejs:preserve_fuel"],
     deps = [":footprint_interpreter"],
 )
 
@@ -1208,6 +1182,7 @@ lean_library(
     deps = [
         ":footprint_probe",
         ":statement_unreached",
+        "//devinfra/js/debundle/corejs:heap_targets",
     ],
 )
 
@@ -1217,7 +1192,6 @@ lean_library(
     srcs = ["Footprint/Known.lean"],
     import_prefix = "Checker",
     module_system = True,
-    private_deps = ["//devinfra/js/debundle/corejs:machine_call_isolation"],
     deps = [
         ":compare_promise_domain",
         ":footprint_trace",
@@ -1238,7 +1212,6 @@ lean_proof_test(
         "Debundle.Checker.Footprint.Known.step",
         "Debundle.Checker.Footprint.Trace.append",
         "Debundle.Checker.Footprint.Trace.same?",
-        "Debundle.Checker.Footprint.keepsLayout",
         "Debundle.Checker.Footprint.summary?",
     ],
     deps = [
@@ -1264,12 +1237,10 @@ lean_library(
     srcs = ["Statement/Unreached.lean"],
     import_prefix = "Checker",
     module_system = True,
-    private_deps = ["//devinfra/js/debundle/corejs:fuel_suspending"],
+    private_deps = ["//devinfra/js/debundle/corejs:preserve_fuel"],
     deps = [
         ":scope_check",
-        ":statement_isolated_initializer",
-        "//devinfra/js/debundle/corejs:frame_heap_reachability",
-        "//devinfra/js/debundle/corejs:machine_call_isolation",
+        "//devinfra/js/debundle/corejs:preserve_unit",
     ],
 )
 
@@ -1277,7 +1248,6 @@ lean_proof_test(
     name = "machine_unreached_axioms_test",
     modules = ["Checker.Statement.Unreached"],
     required_theorems = [
-        "Debundle.Checker.MachineUnreached.Covers.frame",
         "Debundle.Checker.MachineUnreached.Covers.kept",
     ],
     deps = [":statement_unreached"],

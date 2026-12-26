@@ -7,7 +7,7 @@ public import CoreJS.Machine.Expression
 public import CoreJS.Modules.OrderedLinks
 public import CoreJS.Value.PrimitiveLiteral
 public import CoreJS.Equivalence.OrderedRows
-public import CoreJS.Fuel.Suspending
+public import CoreJS.Preserve.Fuel
 public import CoreJS.Equivalence.UnitMatch
 
 @[expose] public section

@@ -585,7 +585,6 @@ test_runner(
     module_system = True,
     deps = [
         ":model_machine_expr",
-        "//devinfra/js/debundle/corejs:frame_operation_set_constructor",
         "//devinfra/js/debundle/corejs:runtime_ecmascript_collections_set_for_each",
     ],
 )

@@ -1,7 +1,7 @@
 module
 
 import CoreJS.Machine.Basic
-import CoreJS.Frame.Heap.Graph
+import CoreJS.Heap.Graph
 
 open CoreJS
 

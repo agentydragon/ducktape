@@ -8,7 +8,6 @@ public import Checker.Graph.Rename
 import Checker.Ownership.ImportProviders
 public import CoreJS.Modules.ModuleInput
 import CoreJS.Modules.ModuleLocation
-import CoreJS.Frame.Heap.Reachability
 public import ESTree.Units
 import SplitPlan.FilePlan
 import CoreJS.Split.Program
@@ -19,7 +18,7 @@ open Debundle.Request
 
 namespace Debundle.Checker
 
-open CoreJS CoreJS.LinkedBehavior
+open CoreJS
 
 /-- The planner's row for each node of `file`, inside the original lexical
 scope of `original`, whose unit IDs start at `base`. -/
