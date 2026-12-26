@@ -10,7 +10,7 @@ function verdictFor(args, status) {
   assert.equal(cmd.status, status, cmd.stdout + cmd.stderr);
   assert.equal(existsSync(args.at(-1)), status === 0);
   const verdict = JSON.parse(cmd.stdout);
-  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.mode, "certified_startup");
   return verdict;
 }
 
@@ -66,7 +66,7 @@ test("three owners preserve startup order and nested calls after a throw", async
   const { args, entry, out } = setup("ordered", ["base", "leading", "last"]);
   await client(entry);
   const verdict = verdictFor(args, 0);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.deepEqual(new Set(verdict.moves.map(({ owner }) => owner)), new Set(["base", "leading", "last"]));
   await client(path.join(out, "entry.mjs"));

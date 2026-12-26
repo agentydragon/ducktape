@@ -11,7 +11,7 @@ test("strings with isolated surrogates move and keep their exact code units", ()
   const out = path.join(process.env.TEST_TMPDIR, "lone-surrogate-split");
   const verdict = debundle([path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out]);
   assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "high.mjs", "patterns.mjs"]);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const original = observeModule(path.join(fixture, "consumer.mjs"));
   assert.deepEqual(original, {

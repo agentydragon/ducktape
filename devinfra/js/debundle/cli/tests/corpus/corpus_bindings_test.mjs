@@ -338,7 +338,7 @@ for (const file of ["direct.mjs", "guard.mjs", "entry.mjs"]) {
 test("leaving the private Math binding behind denies the readers their provider", () => {
   const { verdict } = runSpec("bindings_hoist", { config: "inline.yaml", expected: 1 });
   assert.equal(verdict.refusal.primaryCause, "unclaimed");
-  assert.equal(verdict.refusal.blocker, "export-mismatch");
+  assert.equal(verdict.refusal.blocker, "export_mismatch");
   assert.deepEqual(
     verdict.refusal.missingDependencies.map(({ readerModule, binding }) => [readerModule, binding]),
     [["main/readers.mjs", "Math"]]

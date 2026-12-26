@@ -53,22 +53,22 @@ namespace StableIntrinsic
 ECMAScript semantics (`intrinsicConstant?`); only the binding is a premise. In a
 browser `window.Math` is this global, so no separate browser descriptor exists. -/
 def standardMathPI : StableIntrinsic :=
-  ⟨"unreplaced-Math", ⟨"Math", .math⟩, ⟨"PI", mathPI⟩⟩
+  ⟨"unreplaced_Math", ⟨"Math", .math⟩, ⟨"PI", mathPI⟩⟩
 
 /-- The deployment explicitly promises both the Math binding and its writable method
 ([Math.min](https://tc39.es/ecma262/#sec-math.min)). -/
 def mathMin : StableIntrinsic :=
-  ⟨"native-math-min", ⟨"Math", .math⟩, ⟨"min", .identity IntrinsicIdentity.mathMin.handle⟩⟩
+  ⟨"native_math_min", ⟨"Math", .math⟩, ⟨"min", .identity IntrinsicIdentity.mathMin.handle⟩⟩
 
 /-- `Symbol.for` read through the unreplaced global `Symbol`. ECMAScript makes `%Symbol%.for` writable, so both reads
 are premised; what a call of the intrinsic returns is ECMAScript semantics (`symbolFor`). -/
 def unreplacedSymbol : StableIntrinsic :=
-  ⟨"unreplaced-Symbol", ⟨"Symbol", .symbol⟩, ⟨"for", .identity IntrinsicName.symbolFor⟩⟩
+  ⟨"unreplaced_Symbol", ⟨"Symbol", .symbol⟩, ⟨"for", .identity IntrinsicName.symbolFor⟩⟩
 
 /-- The writable Object.freeze method and the ambient Object binding both
 retain their intrinsic identities throughout initialization. -/
 def objectFreeze : StableIntrinsic :=
-  ⟨"native-object-freeze", ⟨"Object", .object⟩, ⟨"freeze", .identity Object.freezeHandle⟩⟩
+  ⟨"native_object_freeze", ⟨"Object", .object⟩, ⟨"freeze", .identity Object.freezeHandle⟩⟩
 
 def objectDefineProperty : StableIntrinsic :=
   ⟨"Object.defineProperty", ⟨"Object", .object⟩,

@@ -216,7 +216,7 @@ test("a host section before --repl applies to every trial and is listed", { time
   );
   for (const [flags, status, promises] of [
     [[], "rejected", undefined],
-    [standardBuiltins, "provisional", ["ecmascript", "native-object-freeze", "ecmascript-global"]],
+    [standardBuiltins, "provisional", ["ecmascript", "native_object_freeze", "ecmascript_global"]],
   ]) {
     const session = await startSession(t, flags, assumedEntry);
     const manifest = path.join(assumedRoot, "selectors.json");

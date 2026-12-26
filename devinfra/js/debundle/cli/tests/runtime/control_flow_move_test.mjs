@@ -71,7 +71,7 @@ for (const [kind, source, units, stop] of [
     assert.equal(run.status, 0, run.stdout + run.stderr);
     const verdict = JSON.parse(run.stdout);
     assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "worker.mjs"]);
-    assert.equal(verdict.guarantee, "all-outcomes");
+    assert.equal(verdict.guarantee, "all_outcomes");
     if (stop) assert.equal(verdict.reference.reason, stop);
     else assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));

@@ -125,7 +125,7 @@ a certificate nor files.
 ## Verification
 
 [Debundle accepts this layout](https://app.buildbuddy.io/invocation/371fa7c5-72aa-421e-a39b-f323278524f2)
-with ordinary certified-startup mode, an `all-outcomes` guarantee, and
+with ordinary certified-startup mode, an `all_outcomes` guarantee, and
 normal reference completion. The test uses the
 existing explicit Zod reference assumptions: ECMAScript globals and
 `Object.freeze`, a Node error realm and string compilation, absence of

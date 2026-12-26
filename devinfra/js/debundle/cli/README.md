@@ -295,7 +295,7 @@ Each line becomes one or more promises, the hypotheses of the proof
 - `hostPromises`: every promise in force, with `id`, the exact `text`, and `impliedBy`.
 - `hostPromisesUsed`: whether the proof needed any.
 - `hostEntries`: every line, with `used: false` if the check would have gone the same way without it. A
-  `host-lines-unused` warning names those. Without `--equivalence-only`, `builtins` and `globals` always count as used.
+  `host_lines_unused` warning names those. Without `--equivalence-only`, `builtins` and `globals` always count as used.
 
 **`ecmascript` is about the start.** No code that ran before the program, such as a polyfill or a browser extension,
 may have changed the built-in objects or the global names bound to them. The checker uses a promise only
@@ -358,7 +358,7 @@ every file ([test](tests/publication/unresolved_dynamic_import_test.mjs)).
 
 **`import_meta.resolve: by_path`** also promises that every original path keeps its exact URL, without redirects, query
 strings, import maps or custom loaders, and that `import.meta.resolve` returns the URL of each relative path
-synchronously, without throwing. The verdict records `staticImportMetaResolve: true`. The checker cannot test either.
+synchronously, without throwing. The verdict records `importMetaResolve: by_path`. The checker cannot test either.
 
 ## Import order
 
@@ -424,8 +424,8 @@ The verdict is one JSON object on stdout.
 | 2    | `partial`                   | published without the operations that `--keep-going` skipped |
 | 1    | `rejected`                  | nothing published; see `reason`                              |
 
-- `mode` is `equivalence-only`, `certified-startup` or `placement-only`. `scope` is `files`, `ast`, `layout` or
-  `selectors`. `guarantee` is always `all-outcomes`. `agreement` is `all-budget-runs` for files published without
+- `mode` is `equivalence_only`, `certified_startup` or `placement_only`. `scope` is `files`, `ast`, `layout` or
+  `selectors`. `guarantee` is always `all_outcomes`. `agreement` is `all_budget_runs` for files published without
   [certified startup](STARTUP.md).
 - With a spec, `moves[]` lists each owner's `units` and `members`, a map from unit to the original and readable names,
   and `renames[]` the renames. `checks[]` has the operations as they were checked.
@@ -435,8 +435,8 @@ A refusal has:
 
 | Field                         | Meaning                                                                                                               |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `refusal.primaryCause`        | `unclaimed` (a gap in the spec), `owned-dependency` (the binding belongs to another owner), or `direct`               |
-| `refusal.blocker`             | `export-mismatch` (public names or cells would change), `schedule-proof` (the orders are not proved equal), or absent |
+| `refusal.primaryCause`        | `unclaimed` (a gap in the spec), `owned_dependency` (the binding belongs to another owner), or `direct`               |
+| `refusal.blocker`             | `export_mismatch` (public names or cells would change), `schedule_proof` (the orders are not proved equal), or absent |
 | `refusal.missingDependencies` | [bindings left behind](#no-back-edges)                                                                                |
 | `refusal.scheduleFailure`     | [which statements swapped and how the programs could differ](ALGORITHM.md#refusals)                                   |
 | `refusal.implicated`          | positions from 1 of the batch's moves that the refusal names; a lead, not a complete list                             |

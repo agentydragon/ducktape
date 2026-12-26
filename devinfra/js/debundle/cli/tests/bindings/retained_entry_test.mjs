@@ -159,12 +159,12 @@ test("annotated AST mode distinguishes captured writes from shadowed writes insi
     writeFileSync(ast, JSON.stringify(program));
     const run = runDebundle([ast, operations]);
     const verdict = JSON.parse(run.stdout);
-    assert.equal(verdict.mode, "certified-startup");
+    assert.equal(verdict.mode, "certified_startup");
     assert.equal(verdict.status, status, run.stdout);
     assert.equal(run.status, status === "accepted" ? 0 : 1, run.stderr);
     if (status === "accepted") {
       assert.equal(verdict.scope, "ast");
-      assert.equal(verdict.agreement, "reference-checkpoint");
+      assert.equal(verdict.agreement, "reference_checkpoint");
     }
     // AST mode only checks. Run the same move on source to exercise emission.
     const out = path.join(dir, status);
@@ -178,7 +178,7 @@ test("annotated AST mode distinguishes captured writes from shadowed writes insi
       assert.deepEqual(original, { output: "", error: "TypeError" });
     } else {
       const emitted = certify(source, operations, out);
-      assert.equal(verdict.guarantee, "all-outcomes");
+      assert.equal(verdict.guarantee, "all_outcomes");
       assert.deepEqual(verdict.guarantees, emitted.guarantees);
       assert.equal(verdict.reference.end, "normal");
       assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);

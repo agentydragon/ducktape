@@ -2,7 +2,7 @@
 
 A split runs the same statements as the original program, in a different order. The checker runs both orders side by
 side and proves that they do the same. There is one algorithm, one pass over each order, and one guarantee,
-`all-outcomes`. No rule looks at the form of a statement. Terms: [glossary](../docs/glossary.md).
+`all_outcomes`. No rule looks at the form of a statement. Terms: [glossary](../docs/glossary.md).
 
 ## What an accepted split guarantees
 

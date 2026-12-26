@@ -96,7 +96,7 @@ test("moving and renaming an initializer preserves the first throw in another de
   const run = operations(entry, log, out, flags);
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const verdict = JSON.parse(run.stdout);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.equal(verdict.certificateStartup.world, "deployment");
   assert.match(readFileSync(path.join(out, "worker.mjs"), "utf8"), /const later =/);
@@ -267,7 +267,7 @@ test("a retained batch rename reaches the host and public callback-name export",
   assert.equal(strict.status, 1, strict.stdout + strict.stderr);
   const refusal = JSON.parse(strict.stdout);
   assert.equal(refusal.status, "rejected");
-  assert.equal(refusal.mode, "certified-startup");
+  assert.equal(refusal.mode, "certified_startup");
   assert.equal(refusal.reason, "reference startup stopped at schedule position 3: unsupported host reference register");
   assert.deepEqual(refusal.reference.unansweredHostRef, { kind: "binding", name: "register" });
   assert.equal(refusal.certificateStartup, undefined);
@@ -305,7 +305,7 @@ test("a renamed callback in a local registrar receives certified startup and liv
   const run = operations(entry, ops, out);
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const verdict = JSON.parse(run.stdout);
-  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.mode, "certified_startup");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.deepEqual(verdict.modules.toSorted(), ["callback.mjs", "entry.mjs", "saved.mjs"]);
@@ -344,8 +344,8 @@ test("an equivalent split retains a renamed live export for later callback write
   const run = operations(entry, ops, out, ["--equivalence-only"]);
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const verdict = JSON.parse(run.stdout);
-  assert.equal(verdict.mode, "equivalence-only");
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.mode, "equivalence_only");
+  assert.equal(verdict.guarantee, "all_outcomes");
   const emitted = ["callback.mjs", "entry.mjs"]
     .map((module) => readFileSync(path.join(out, module), "utf8"))
     .join("\n");

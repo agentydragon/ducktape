@@ -7,8 +7,8 @@ the split. It does not cover later calls, timers or the browser's event loop.
 Most real bundles stop early in such a run, because the model cannot answer for their host. Use
 [`--equivalence-only`](README.md#modes) for them.
 
-An accepted verdict has `mode: "certified-startup"`, `scope: "files"`, `agreement: "all-budget-checkpoints"` and
-`certificateStartup`. A check of an AST file has `agreement: "reference-checkpoint"` instead.
+An accepted verdict has `mode: "certified_startup"`, `scope: "files"`, `agreement: "all_budget_checkpoints"` and
+`certificateStartup`. A check of an AST file has `agreement: "reference_checkpoint"` instead.
 
 ## Reference run
 
@@ -19,22 +19,21 @@ queued job. A stop has a `cause`:
 | `cause`           | Meaning                                                                                                                                                                                           |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `model`           | CoreJS does not define this code. Every host that answers alike stops here.                                                                                                                       |
-| `reference-world` | The modeled host could not answer. `unansweredHostRef` names the read, and `missingHostLines` the [`host` lines](README.md#host-section) that would answer it. They may not be true of your host. |
+| `reference_world` | The modeled host could not answer. `unansweredHostRef` names the read, and `missingHostLines` the [`host` lines](README.md#host-section) that would answer it. They may not be true of your host. |
 | `fuel`            | The run used 1,000,000 steps.                                                                                                                                                                     |
-| `engine-error`    | An error that the engine raised was not caught. CoreJS does not know the engine's message.                                                                                                        |
+| `engine_error`    | An error that the engine raised was not caught. CoreJS does not know the engine's message.                                                                                                        |
 
 `startupBlocker` gives the reason for a refusal. A stop of the original is reported before a refused layout.
 
-| `startupBlocker`                                        | Meaning                                                             |
-| ------------------------------------------------------- | ------------------------------------------------------------------- |
-| `missing-semantics`, `reference-world`                  | The model lacks a rule, or its host could not answer.               |
-| `machine-fuel`, `reference-timeout`, `transfer-timeout` | Out of steps or time.                                               |
-| `source-throw`, `engine-error`, `promise-violated`      | The original threw, raised an engine error or broke a host promise. |
-| `world-admission`                                       | The modeled host does not keep the promises.                        |
-| `schedule-proof`, `startup-transfer`                    | The original ended normally, but the layout or the transfer failed. |
+| `startupBlocker`                                   | Meaning                                                             |
+| -------------------------------------------------- | ------------------------------------------------------------------- |
+| `missing_semantics`, `reference_world`             | The model lacks a rule, or its host could not answer.               |
+| `machine_fuel`, `reference_timeout`                | Out of steps or time.                                               |
+| `source_throw`, `engine_error`, `promise_violated` | The original threw, raised an engine error or broke a host promise. |
+| `world_admission`                                  | The modeled host does not keep the promises.                        |
 
-Each entry of `guarantees` has a `coverage` for its units: `covered`, `before-stop`, `after-stop`, `straddles-stop`,
-`unknown` or `not-applicable`. It is a lower bound. The modeled host declines [stand-ins](README.md#untouched-modules-as-opaque-stand-ins), so a
+Each entry of `guarantees` has a `coverage` for its units: `covered`, `before_stop`, `after_stop`, `straddles_stop`,
+`unknown` or `not_applicable`. It is a lower bound. The modeled host declines [stand-ins](README.md#untouched-modules-as-opaque-stand-ins), so a
 real one can get further.
 
 ## Configure the run
@@ -59,7 +58,7 @@ field is an error. The verdict repeats the file under `deployment`. Debundle can
 
 ### Standalone ECMAScript deployment
 
-`{ "version": 1, "profile": "standalone-ecmascript" }` is a fresh realm where `Array`, `String`, `Math`, `Uint8Array`,
+`{ "version": 1, "profile": "standalone_ecmascript" }` is a fresh realm where `Array`, `String`, `Math`, `Uint8Array`,
 `Uint16Array`, `Int32Array` and `Uint32Array` are writable globals that all modules share. A read of any other global
 stops the run. It takes no `builtins` or `globals` lines, and only the default mode.
 
@@ -69,14 +68,14 @@ Both record what [tests](../integration/library_splits/native_source_test.mjs) m
 `builtins: [ecmascript]`. The file must equal the pinned record
 ([`Request.lean`](../checker/Checker/Deployment/Request.lean)).
 
-- `node-native-source`: `Function.prototype.toString` returns the recorded text of
+- `node_native_source`: `Function.prototype.toString` returns the recorded text of
   `Object.prototype.hasOwnProperty`. Refuses `window` and `--reference-string-compilation`.
-- `node-isolated-vm`: the same in one fresh VM context, which also permits `Function` to compile strings.
+- `node_isolated_vm`: the same in one fresh VM context, which also permits `Function` to compile strings.
 
 ```json
 {
   "version": 1,
-  "profile": "node-isolated-vm",
+  "profile": "node_isolated_vm",
   "node": "22.23.5",
   "codeGeneration": { "strings": true },
   "callee": "%Function.prototype.toString%",
@@ -85,7 +84,7 @@ Both record what [tests](../integration/library_splits/native_source_test.mjs) m
 }
 ```
 
-`node-native-source` has no `codeGeneration`. Optional fields record more. Each covers only the built-in that it names,
+`node_native_source` has no `codeGeneration`. Optional fields record more. Each covers only the built-in that it names,
 even through an alias, and stands alone unless noted:
 
 | Field                                                                            | Records                                                                                                             | Profile       |

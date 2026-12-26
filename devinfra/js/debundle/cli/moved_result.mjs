@@ -23,8 +23,8 @@ export async function checkMovedResult({ provider, entry, move, observe, failure
   writeFileSync(input, entry);
   writeFileSync(log, JSON.stringify([move]));
   const verdict = debundle([...standardBuiltins, input, log, out], failure ? 1 : 0);
-  assert.equal(verdict.mode, "certified-startup");
-  assert.equal(verdict.guarantee, "all-outcomes", verdict.reason);
+  assert.equal(verdict.mode, "certified_startup");
+  assert.equal(verdict.guarantee, "all_outcomes", verdict.reason);
   await observe(pathToFileURL(input));
   if (failure) {
     assert.equal(verdict.status, "rejected");

@@ -149,9 +149,9 @@ private def runOne (flagged : Flags) (args : List String)
       ("referenceErrorRealm", Json.str (match snapshot with
         | .node => "node" | .standard => "standard" | .chromium => "chromium"))
     let fields := fields ++ deployment.json?.toList.map fun json => ("deployment", json)
-    let fields := if host.resolveByPath then fields ++ [("staticImportMetaResolve", .bool true)] else fields
+    let fields := if host.resolveByPath then fields ++ [("importMetaResolve", .str "by_path")] else fields
     let fields := if host.modules.isEmpty then fields else fields ++ [("hostModules", Lean.toJson host.modules)]
-    let fields := fields ++ host.rootUrl.toList.map fun url => ("baseUrl", .str url)
+    let fields := fields ++ host.rootUrl.toList.map fun url => ("rootUrl", .str url)
     let checked ← kept.get
     let refusalField (name : String) (refused : Option LogRefusal) : List (String × Json) :=
       (refused.map fun r => [(name, Json.mkObj (("operation", Lean.toJson r.operation) :: r.refusal.fields))]).getD []
@@ -169,7 +169,7 @@ private def runOne (flagged : Flags) (args : List String)
       | none => fields
       | some { proved, reference, entry, promised, hostEntries, startupBlocker } =>
         fields ++ startupBlocker.toList.map (fun b => ("startupBlocker", Json.str b)) ++
-          [("entry", .str entry), ("guarantee", .str "all-outcomes"), ("hostPromisesUsed", .bool promised),
+          [("entry", .str entry), ("guarantee", .str "all_outcomes"), ("hostPromisesUsed", .bool promised),
             ("guarantees", .arr (proved.map Proved.toJson).toArray)] ++
           (if hostEntries.isEmpty then [] else [("hostEntries", .arr (hostEntries.map (·.toJson)).toArray)]) ++ reference.toList.map (("reference", ·))
     return fields
@@ -177,12 +177,12 @@ private def runOne (flagged : Flags) (args : List String)
     let refusedAny := !(← kept.get).refused.isEmpty
     let scope := if physical then "files" else "ast"
     let agreement := if guarantees.goal.skipStartup then
-        if physical then "all-budget-runs" else "placement"
-      else if physical then "all-budget-checkpoints" else "reference-checkpoint"
+        if physical then "all_budget_runs" else "placement"
+      else if physical then "all_budget_checkpoints" else "reference_checkpoint"
     let fields := extra ++ [("modules", Lean.toJson ((done.program.modules.map (·.name)).filter fun name =>
         !EsmSplit.hostModuleName name)),
       ("scope", .str scope), ("agreement", .str agreement),
-      ("presentation", .str "common-display")]
+      ("presentation", .str "common_display")]
     let fields := if guarantees.goal == .equivalence then fields else
       fields ++ [("referenceFuel", Lean.toJson referenceFuel)]
     let evidence := if strict : guarantees.goal.skipStartup = false then
@@ -197,18 +197,18 @@ private def runOne (flagged : Flags) (args : List String)
       throw (IO.userError "`import_meta.resolve: by_path` in the `host` section requires --equivalence-only")
     if let .nodeVm _ := deployment then
       unless promises.contains .ecmascriptGlobal do
-        throw (IO.userError "node-isolated-vm requires `builtins: [ecmascript]` in the `host` section")
+        throw (IO.userError "node_isolated_vm requires `builtins: [ecmascript]` in the `host` section")
       if flagged.allowCompilation then
-        throw (IO.userError "node-isolated-vm conflicts with --reference-string-compilation")
+        throw (IO.userError "node_isolated_vm conflicts with --reference-string-compilation")
     if let .nodeNativeSource _ := deployment then
       if promises.contains .windowStartup then
-        throw (IO.userError "node-native-source conflicts with `window` in the `host` section's `builtins`")
+        throw (IO.userError "node_native_source conflicts with `window` in the `host` section's `builtins`")
       if flagged.allowCompilation then
-        throw (IO.userError "node-native-source conflicts with --reference-string-compilation")
+        throw (IO.userError "node_native_source conflicts with --reference-string-compilation")
     if let .standalone := deployment then
       unless promises.isEmpty do
-        throw (IO.userError "standalone-ecmascript has writable globals and does not accept host promises")
-      if flagged.goal.skipStartup then throw (IO.userError "standalone-ecmascript requires certified startup")
+        throw (IO.userError "standalone_ecmascript has writable globals and does not accept host promises")
+      if flagged.goal.skipStartup then throw (IO.userError "standalone_ecmascript requires certified startup")
     if flagged.allowCompilation && !promises.contains .ecmascriptGlobal then
       throw (IO.userError "--reference-string-compilation requires `builtins: [ecmascript]` in the `host` section")
     if let some authoredInput := input then

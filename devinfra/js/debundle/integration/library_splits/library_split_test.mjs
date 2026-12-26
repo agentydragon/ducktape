@@ -194,14 +194,14 @@ const lodashReference = [
 const flags = { lodash: lodashReference, zod: zodReference }[library] ?? [];
 const verdict = runSplit(flags, spec, input, out, { renames: library !== "zod" });
 assert.equal(verdict.status, library === "lodash" ? "rejected" : "accepted", verdict.reason);
-assert.equal(verdict.mode, "certified-startup");
-assert.equal(verdict.guarantee, "all-outcomes");
+assert.equal(verdict.mode, "certified_startup");
+assert.equal(verdict.guarantee, "all_outcomes");
 let emitted = out;
 if (library === "lodash") {
   // Builtin function source is implementation-defined. The reference world
   // cannot supply it; even an exact movement proof must leave no output.
   assert.equal(verdict.reference.end, "stopped");
-  assert.equal(verdict.reference.cause, "reference-world");
+  assert.equal(verdict.reference.cause, "reference_world");
   assert.deepEqual(verdict.referenceAbsentGlobals, lodashAbsent);
   assert.equal(verdict.referenceStringCompilation, true);
   assert.equal(verdict.certificateStartup, undefined);
@@ -221,7 +221,7 @@ if (library === "lodash") {
   emitted = path.join(process.env.TEST_TMPDIR, "lodash-preview");
   const preview = runSplit(["--placement-only"], spec, input, emitted);
   assert.equal(preview.status, "accepted", preview.reason);
-  assert.equal(preview.mode, "placement-only");
+  assert.equal(preview.mode, "placement_only");
   assert.equal(preview.certificateStartup, undefined);
 } else {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);

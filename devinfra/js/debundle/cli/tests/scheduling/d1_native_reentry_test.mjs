@@ -17,7 +17,7 @@ function split(text, mode) {
   writeFileSync(path.join(root, entry), text);
   const verdict = debundle(
     [
-      ...(mode === "placement-only" ? ["--placement-only"] : []),
+      ...(mode === "placement_only" ? ["--placement-only"] : []),
       "--lower-all",
       "--renames=on",
       "--spec-config",
@@ -41,13 +41,13 @@ function split(text, mode) {
     ]
   );
   assert.deepEqual(rename, { op: "rename", module: "main/slot.mjs", binding: "write", to: "publish" });
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   if (mode === "rejected") {
     assert.deepEqual(verdict.reference.unansweredHostRef, { kind: "binding", name: "register" });
   } else {
     assert.equal(verdict.mode, mode);
   }
-  if (mode === "certified-startup") assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  if (mode === "certified_startup") assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   else assert.equal(verdict.certificateStartup, undefined);
   return { root, out };
 }
@@ -67,7 +67,7 @@ export { saved, before, after };
 }
 for (const grant of [true, false])
   test("closed repeated writer, grant=" + grant, async () => {
-    const { root, out } = split(closed(grant), "certified-startup");
+    const { root, out } = split(closed(grant), "certified_startup");
     for (const dir of [root, out]) {
       const ns = await import(pathToFileURL(path.join(dir, entry)));
       assert.equal(await ns.watch, 7);
@@ -150,8 +150,8 @@ async function exercise(root, reply, faulty) {
 
 test("only a denial distinguishes the first report before reentry overwrites it", async () => {
   split(source, "rejected");
-  const good = split(source, "placement-only");
-  const bad = split(source.replace("write(denied)", "write(first)"), "placement-only");
+  const good = split(source, "placement_only");
+  const bad = split(source.replace("write(denied)", "write(first)"), "placement_only");
   for (const reply of ["grant", "deny", "refuse"]) {
     const left = await exercise(good.root, reply, false);
     assert.deepEqual(await exercise(good.out, reply, false), left);

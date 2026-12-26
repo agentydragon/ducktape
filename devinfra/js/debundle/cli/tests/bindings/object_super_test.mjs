@@ -13,7 +13,7 @@ function splitAndObserve(operations) {
   writeFileSync(log, JSON.stringify(operations));
   const out = path.join(root, "out");
   const verdict = debundle([...standardBuiltins, path.join(fixture, "entry.mjs"), log, out]);
-  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.mode, "certified_startup");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
   return {

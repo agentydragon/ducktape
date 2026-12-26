@@ -53,7 +53,7 @@ function split(text, units, status) {
   const config = path.join(root, "deployment.json");
   const log = path.join(root, "log.json");
   writeFileSync(file, text);
-  writeFileSync(config, JSON.stringify({ version: 1, profile: "standalone-ecmascript" }));
+  writeFileSync(config, JSON.stringify({ version: 1, profile: "standalone_ecmascript" }));
   writeFileSync(
     log,
     JSON.stringify([
@@ -70,8 +70,8 @@ function split(text, units, status) {
 }
 const units = [0, 1, 2, 3];
 const { file, out, verdict } = split(source, units, 0);
-assert.equal(verdict.mode, "certified-startup");
-assert.equal(verdict.guarantee, "all-outcomes");
+assert.equal(verdict.mode, "certified_startup");
+assert.equal(verdict.guarantee, "all_outcomes");
 assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 assert.match(readFileSync(path.join(out, "handles.mjs"), "utf8"), /byteConstructor/);
 const expected = [true, true, true, true, true, true, 11, 37, 99, 1, 2];

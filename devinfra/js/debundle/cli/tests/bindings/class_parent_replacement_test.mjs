@@ -82,7 +82,7 @@ assert.match(
 const early = write("early.mjs", [parent, replace, call, child, probe].join("\n"));
 const ordered = move("ordered", early, [0, 1], 0);
 assert.deepEqual(ordered.modules.toSorted(), ["classes.mjs", "early.mjs"]);
-assert.equal(ordered.reference.cause, "engine-error");
+assert.equal(ordered.reference.cause, "engine_error");
 assert.equal(ordered.reference.ordinal, 3);
 for (const file of [early, path.join(tmp, "ordered", "early.mjs")]) {
   assert.deepEqual(observeModule(file, host), throws);

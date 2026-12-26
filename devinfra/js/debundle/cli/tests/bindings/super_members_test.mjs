@@ -17,7 +17,7 @@ function splitAndObserve(operations) {
   writeFileSync(log, JSON.stringify(operations));
   const out = path.join(root, "out");
   const verdict = move(path.join(fixture, "entry.mjs"), log, out, 0);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
   return { modules: verdict.modules.toSorted(), observed: observeModule(path.join(out, "consumer.mjs")) };
@@ -162,7 +162,7 @@ test("a comma expression in a derived constructor throw runs after super", () =>
   );
 
   const verdict = move(source, log, out, 0);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   copyFileSync(consumer, path.join(out, "consumer.mjs"));
   assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), observeModule(consumer));
   assert.deepEqual(observeModule(consumer), { output: "TypeError blocked\n", exports: {} });

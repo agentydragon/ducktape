@@ -52,7 +52,7 @@ inductive PrimaryCause where
 
 def PrimaryCause.label : PrimaryCause → String
   | .unclaimed => "unclaimed"
-  | .ownedDependency => "owned-dependency"
+  | .ownedDependency => "owned_dependency"
   | .direct => "direct"
 
 /-- The refusing checker phase. Import-list failures already explain the request. -/

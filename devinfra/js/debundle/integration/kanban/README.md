@@ -6,7 +6,7 @@ package pinned in [MODULE.bazel](../../../../../MODULE.bazel); the spec quotes o
 
 - [`spec/`](spec/config.yaml) puts every top-level statement of both chunks into the module of the upstream file it came
   from, under its upstream name. Each statement has a [source selector](../../docs/selectors.md).
-- `:equivalence_test` requires `all-outcomes` for the whole spec, with no host promise.
+- `:equivalence_test` requires `all_outcomes` for the whole spec, with no host promise.
 - `:browser_test` renders the published client and the split in Chromium without a Kanban server. Both must end on the
   same "Disconnected" screen, and the page must load every split module. It does not cover the client with a server.
 

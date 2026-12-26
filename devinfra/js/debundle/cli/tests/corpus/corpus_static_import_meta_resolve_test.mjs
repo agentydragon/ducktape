@@ -59,9 +59,9 @@ async function observe(api) {
 
 test("opt-in relocation preserves nested literal import and original URL constructor argument", async () => {
   const { out, verdict } = run("entry.mjs", ["--renames=off"], 0);
-  assert.equal(verdict.staticImportMetaResolve, true);
-  assert.equal(verdict.guarantee, "all-outcomes");
-  assert.equal(verdict.agreement, "all-budget-runs");
+  assert.equal(verdict.importMetaResolve, "by_path");
+  assert.equal(verdict.guarantee, "all_outcomes");
+  assert.equal(verdict.agreement, "all_budget_runs");
   assert.ok(verdict.modules.includes("main/location.mjs"), JSON.stringify(verdict.modules));
   const moved = readFileSync(path.join(out, "main/location.mjs"), "utf8");
   assert.match(moved, /import\.meta\.resolve\(/);

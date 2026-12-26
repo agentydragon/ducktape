@@ -103,7 +103,7 @@ test("strict startup moves a stored Math.atan2 and calls it by identity", () => 
     `
   );
   const { verdict, out } = runOperations(standard, 0, angleLeaf, 0, source);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const before = observeModule(source);
   assert.deepEqual(before.exports, { quadrant: -Math.PI, negativeZero: true });

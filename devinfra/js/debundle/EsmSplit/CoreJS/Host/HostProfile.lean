@@ -18,8 +18,8 @@ inductive HostProfile where
 namespace HostProfile
 
 def label : HostProfile → String
-  | .standaloneECMAScript => "standalone-ecmascript"
-  | .openWorldReferences => "open-world-references"
+  | .standaloneECMAScript => "standalone_ecmascript"
+  | .openWorldReferences => "open_world_references"
 
 /-- These names have installed, writable data properties in the spec heap.
 Keep Object on the ambient path until Object.prototype.constructor

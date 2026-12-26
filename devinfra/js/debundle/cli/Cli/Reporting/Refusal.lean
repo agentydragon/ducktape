@@ -29,8 +29,8 @@ def _root_.Debundle.Checker.DependencyRow.toJson (row : DependencyRow) : Lean.Js
 
 def _root_.Debundle.Checker.Refusal.fields (r : Refusal) : List (String × Lean.Json) :=
   let dependencies := r.missingDependencies.map (·.map DependencyRow.toJson) |>.getD (r.backEdges.map (·.toJson))
-  let blocker := if r.kind == .publicExports then [("blocker", Lean.Json.str "export-mismatch")]
-    else if r.scheduleFailure.isSome then [("blocker", Lean.Json.str "schedule-proof")]
+  let blocker := if r.kind == .publicExports then [("blocker", Lean.Json.str "export_mismatch")]
+    else if r.scheduleFailure.isSome then [("blocker", Lean.Json.str "schedule_proof")]
     else []
   ("reason", .str r.reason) :: blocker ++
     (r.implicated.map fun moves => [("implicated", Lean.toJson moves)]).getD [] ++

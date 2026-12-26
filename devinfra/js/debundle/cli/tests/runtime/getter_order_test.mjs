@@ -28,8 +28,8 @@ async function observe(dir) {
 test("advancing Promise.resolve over a borrowed Array method preserves the answer but reorders getters", async () => {
   const { out, verdict } = split(order, 0);
   assert.equal(verdict.status, "accepted");
-  assert.equal(verdict.mode, "certified-startup");
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.mode, "certified_startup");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.deepEqual(verdict.guarantees, [{ operation: 1, coverage: "covered" }]);
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);

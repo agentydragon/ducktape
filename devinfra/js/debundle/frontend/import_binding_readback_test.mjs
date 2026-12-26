@@ -68,8 +68,8 @@ const valid = stage(
   "const update = (seed) => ++seed; record.count++; export const value = seed + update(2) + record.count;"
 );
 const { verdict, emitted } = valid.split(true);
-assert.equal(verdict.mode, "certified-startup");
-assert.equal(verdict.guarantee, "all-outcomes");
+assert.equal(verdict.mode, "certified_startup");
+assert.equal(verdict.guarantee, "all_outcomes");
 assert.deepEqual(verdict.guarantees, [{ operation: 1, coverage: "covered" }]);
 assert.equal(verdict.reference.end, "normal");
 assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);

@@ -22,7 +22,7 @@ test("move an if with its writer and the constants that retained if and try bloc
   assert.deepEqual(verdict.modules.toSorted(), ["counter.mjs", "entry.mjs", "values.mjs"]);
   assert.deepEqual(
     { end: verdict.reference.end, cause: verdict.reference.cause, reason: verdict.reference.reason },
-    { end: "stopped", cause: "reference-world", reason: "unsupported host reference JSON" }
+    { end: "stopped", cause: "reference_world", reason: "unsupported host reference JSON" }
   );
   copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
   assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);

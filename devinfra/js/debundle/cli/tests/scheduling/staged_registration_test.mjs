@@ -27,7 +27,7 @@ function split(declaration, expectedExit) {
 
 test("the callback writes through the writer before registration returns or throws", async () => {
   const { out, verdict } = split("var flag = undefined;", 0);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.match(readFileSync(path.join(out, "entry.mjs"), "utf8"), /var flag = undefined/);
   assert.match(readFileSync(path.join(out, "callback.mjs"), "utf8"), /saved\(reader\)/);
   // Strict startup uses the default host. The throw is a separate Node probe.

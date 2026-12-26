@@ -19,8 +19,8 @@ public def main : IO Unit := do
   -- `Symbol.for` of a string literal through the unreplaced `Symbol` is the registered symbol, without effects.
   let symbol := StableIntrinsic.unreplacedSymbol
   require (result? symbol (symbol.registryExpr "react.element")).isSome
-    "Symbol.for of a string literal is pure under unreplaced-Symbol"
-  require (result? d (symbol.registryExpr "react.element")).isNone "unreplaced-Math premises no Symbol.for"
+    "Symbol.for of a string literal is pure under unreplaced_Symbol"
+  require (result? d (symbol.registryExpr "react.element")).isNone "unreplaced_Math premises no Symbol.for"
   -- A key that is not a string literal may need user code to convert.
   require (result? symbol (.callMethod (.prim (.globalRef "Symbol") []) (.str "for") [.var "key"])).isNone
     "Symbol.for of a variable key is not pure"

@@ -32,8 +32,8 @@ async function checkMove(body, expected, stop) {
     ])
   );
   const verdict = debundle([...standardBuiltins, entry, log, out], stop ? 1 : 0);
-  assert.equal(verdict.mode, "certified-startup");
-  assert.equal(verdict.guarantee, "all-outcomes", verdict.reason);
+  assert.equal(verdict.mode, "certified_startup");
+  assert.equal(verdict.guarantee, "all_outcomes", verdict.reason);
   assert.equal((await import(pathToFileURL(entry))).result, expected);
   if (stop) {
     assert.equal(verdict.status, "rejected");
@@ -161,7 +161,7 @@ test("apply cannot guess the result of an unanswered call during conversion", as
     catch { return "caught"; }
   `,
     "caught",
-    { cause: "reference-world", reason: /unavailableLength/ }
+    { cause: "reference_world", reason: /unavailableLength/ }
   );
 });
 
@@ -198,7 +198,7 @@ test("borrowed every stops on an unanswered length call before callback rejectio
     try { receiver.check(null); } catch { return "caught"; }
     `,
     "caught",
-    { cause: "reference-world", reason: /unavailableLength/ }
+    { cause: "reference_world", reason: /unavailableLength/ }
   );
 });
 
@@ -291,6 +291,6 @@ test("an over-budget backing store stops before a JavaScript catch can run", asy
     catch (e) { return -1; }
   `,
     4194308,
-    { cause: "reference-world", reason: /4194308 bytes.*4194304-byte buffer budget/ }
+    { cause: "reference_world", reason: /4194308 bytes.*4194304-byte buffer budget/ }
   );
 });

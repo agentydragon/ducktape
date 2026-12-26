@@ -27,7 +27,7 @@ function split(suffix = "") {
   );
   const flags = standardBuiltins;
   const verdict = debundle([...flags, entry, ops, out], suffix ? 1 : 0);
-  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.mode, "certified_startup");
   return { entry, respelled, out, verdict };
 }
 
@@ -42,7 +42,7 @@ async function observe(file) {
 test("reflection follows the accepted spelling with the same public export", async () => {
   const { entry, respelled, out, verdict } = split();
   assert.equal(verdict.status, "accepted");
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "reader.mjs"]);

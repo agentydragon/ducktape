@@ -28,7 +28,7 @@ test("read absolute requests below the root URL as requests for graph files", ()
     { "middle.mjs": middle, "leaf.mjs": "const leaf = 7; export { leaf };\n" }
   );
   const verdict = certifyEquivalence([...base, entry, operation, out]);
-  assert.equal(verdict.baseUrl, "/$app/root/");
+  assert.equal(verdict.rootUrl, "/$app/root/");
   assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "leaf.mjs", "lib/moved.mjs", "middle.mjs"]);
   assert.match(readFileSync(path.join(out, "lib/moved.mjs"), "utf8"), /from "\.\.\/middle\.mjs"/);
   assert.equal(readFileSync(path.join(out, "middle.mjs"), "utf8"), middle);

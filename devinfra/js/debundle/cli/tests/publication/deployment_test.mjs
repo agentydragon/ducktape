@@ -77,9 +77,9 @@ test("Window startup preserves argument order and local effects across the split
     export const result = record(marker, ++index, ++index) === undefined;`;
   const { status, verdict, out, source } = split(first, [], program);
   assert.equal(status, 0, JSON.stringify(verdict));
-  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.mode, "certified_startup");
   assert.deepEqual(verdict.deployment, first);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.reference.world, "deployment");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
@@ -113,7 +113,7 @@ test("the same bundle completes in two configured Windows", () => {
   for (const deployment of [first, second]) {
     const { status, verdict, out } = split(deployment);
     assert.equal(status, 0, JSON.stringify(verdict));
-    assert.equal(verdict.guarantee, "all-outcomes");
+    assert.equal(verdict.guarantee, "all_outcomes");
     assert.equal(verdict.reference.world, "deployment");
     assert.equal(verdict.reference.end, "normal");
     assert.equal(verdict.certificateStartup.world, "deployment");
@@ -515,7 +515,7 @@ test("startup data and equivalence assumptions have distinct verdict fields", ()
   const { status, verdict } = split(first, hostFlags({ builtins: ["ecmascript", "window"] }));
   assert.equal(status, 0, JSON.stringify(verdict));
   assert.deepEqual(verdict.deployment, first);
-  assert.ok(verdict.hostPromises.some(({ id }) => id === "window-startup"));
+  assert.ok(verdict.hostPromises.some(({ id }) => id === "window_startup"));
   assert.ok(verdict.hostPromises.every(({ text }) => !text.includes("Agent A")));
 });
 
@@ -684,7 +684,7 @@ test("host promises cannot override deployment observations, even before a probe
     const { status, verdict } = split(deployment, picker, probe);
     assert.equal(status, 0, JSON.stringify(verdict));
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-    assert.ok(verdict.hostPromises.some(({ id }) => id === "typeof-undefined:showSaveFilePicker"));
+    assert.ok(verdict.hostPromises.some(({ id }) => id === "typeof_undefined:showSaveFilePicker"));
   }
 });
 

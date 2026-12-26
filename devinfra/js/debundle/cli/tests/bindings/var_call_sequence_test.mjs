@@ -48,7 +48,7 @@ function run(sourceText) {
   );
   const result = runDebundle([entry, operations, out]);
   const verdict = JSON.parse(result.stdout);
-  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.mode, "certified_startup");
   if (result.status === 1) {
     assert.equal(verdict.certificateStartup, undefined);
     assert.equal(existsSync(out), false);
@@ -90,7 +90,7 @@ test("strictly accept a var exchange across a three-call chain after an effectfu
   const { entry, out, result, verdict } = run(source());
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.equal(verdict.status, "accepted");
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.deepEqual(verdict.guarantees, [{ operation: 1, coverage: "covered" }]);
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
@@ -144,7 +144,7 @@ test("a var the middle callback reads can move only when its write changes nothi
   const { entry, result, verdict } = run(text);
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.equal(verdict.refusal.operation, 1);
-  assert.equal(verdict.refusal.blocker, "schedule-proof");
+  assert.equal(verdict.refusal.blocker, "schedule_proof");
   assert.equal(observe(entry).exports.middleResult, true);
   const reordered = movedBeforeCalls(text, path.dirname(entry));
   assert.equal(observe(reordered).exports.middleResult, false);

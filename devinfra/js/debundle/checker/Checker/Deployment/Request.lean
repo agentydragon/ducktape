@@ -48,9 +48,9 @@ private def optionalNodeTags (isolated : Bool) : List (String × CoreJS.NativeSo
 /-- Optional observations apply only within the selected Node realm. -/
 def nodeJson (observations : NodeObservations) (isolated : Bool) : Json :=
   let fields := if isolated then
-      header "node-isolated-vm" ++
+      header "node_isolated_vm" ++
         ("codeGeneration", Json.mkObj [("strings", .bool true)]) :: nodeSourceFields
-    else header "node-native-source" ++ nodeSourceFields
+    else header "node_native_source" ++ nodeSourceFields
   let fields := (optionalNodeSources isolated).foldl (fun fields (key, receiver) =>
     if observations.extraSources.contains receiver then
       let observation := Json.mkObj [("callee", .str CoreJS.IntrinsicName.functionPrototypeToString),
@@ -87,12 +87,12 @@ their canonical records, including all nested observations. -/
 def Deployment.parse (json : Json) : Except String Deployment := do
   let name ← Deployment.profileName json
   if name == "window" then return .window (← WindowDeployment.parse json)
-  if name == "node-native-source" || name == "node-isolated-vm" then
+  if name == "node_native_source" || name == "node_isolated_vm" then
     let methodTag (key : String) : Option MethodTag := do
       let tag ← (json.getObjVal? key).toOption
       let own ← (tag.getObjValAs? Bool "own").toOption
       return { own, ordinaryCallable := (tag.getObjValAs? Bool "ordinaryCallable").toOption.getD false : MethodTag }
-    let isolated := name == "node-isolated-vm"
+    let isolated := name == "node_isolated_vm"
     let observations : NodeObservations := {
       weakMapTag := (json.getObjVal? "tagLookup").isOk
       tags := (optionalNodeTags isolated).filterMap fun (key, receiver) =>
@@ -105,15 +105,15 @@ def Deployment.parse (json : Json) : Except String Deployment := do
       throw "weakMapToString requires the constructor's tagLookup observation"
     if isolated then
       unless json == nodeJson observations true do
-        throw "node-isolated-vm requires exact Node observations and codeGeneration.strings set to true"
+        throw "node_isolated_vm requires exact Node observations and codeGeneration.strings set to true"
       return .nodeVm observations
     unless json == nodeJson observations false do
-      throw "node-native-source requires the exact pinned Node source and prototype observations"
+      throw "node_native_source requires the exact pinned Node source and prototype observations"
     return .nodeNativeSource observations
   unless name == CoreJS.HostProfile.standaloneECMAScript.label do
-    throw s!"unsupported deployment.profile {repr name} (expected window, node-native-source, node-isolated-vm or standalone-ecmascript)"
+    throw s!"unsupported deployment.profile {repr name} (expected window, node_native_source, node_isolated_vm or standalone_ecmascript)"
   unless json == standaloneJson do
-    throw "standalone-ecmascript requires exactly version 1 and profile"
+    throw "standalone_ecmascript requires exactly version 1 and profile"
   return .standalone
 
 end Debundle.Checker

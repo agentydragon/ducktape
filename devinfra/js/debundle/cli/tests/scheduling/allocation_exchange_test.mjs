@@ -43,7 +43,7 @@ for (const [a, b] of [
   test(a + " / " + b, () => {
     const { result, v, out, source } = run(a, b, []);
     assert.equal(result.status, 0, JSON.stringify({ reason: v.reason, status: v.status, level: v.guarantee }));
-    assert.equal(v.guarantee, "all-outcomes");
+    assert.equal(v.guarantee, "all_outcomes");
     assert.equal(v.certificateStartup.candidateCertifiedNormal, true);
     assert.ok(existsSync(path.join(out, "b.mjs")));
     const original = observe(source);

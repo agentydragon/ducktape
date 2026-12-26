@@ -8,7 +8,7 @@ import { certifyMove, stageMove, strictRefusal } from "../../check_move.mjs";
 
 const toolsLeaf = { target: "tools.mjs", importOrder: [], imports: { "entry.mjs": ["tools.mjs"] } };
 
-const deployment = { version: 1, profile: "standalone-ecmascript" };
+const deployment = { version: 1, profile: "standalone_ecmascript" };
 
 function split(source, units, expected, expectedThrow) {
   const { entry, operation, out } = stageMove(source, units, toolsLeaf);

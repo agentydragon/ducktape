@@ -73,9 +73,9 @@ inductive PublicationGoal where
   | .preview | .equivalence => true
 
 def PublicationGoal.label : PublicationGoal → String
-  | .startup => "certified-startup"
-  | .preview => "placement-only"
-  | .equivalence => "equivalence-only"
+  | .startup => "certified_startup"
+  | .preview => "placement_only"
+  | .equivalence => "equivalence_only"
 
 /-- Leading flags. -/
 structure Flags where

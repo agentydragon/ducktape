@@ -8,8 +8,8 @@ test("lean_debundle publishes the requested split with a normal deployment witne
   const deployment = JSON.parse(read("fixtures/strict_action/deployment.json"));
   const verdict = JSON.parse(read("strict_split.json"));
   assert.equal(verdict.status, "accepted");
-  assert.equal(verdict.mode, "certified-startup");
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.mode, "certified_startup");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.deepEqual(verdict.deployment, deployment);
   assert.equal(verdict.reference.world, "deployment");
   assert.equal(verdict.reference.end, "normal");
@@ -32,9 +32,9 @@ test("lean_debundle publishes the requested split with a normal deployment witne
 
 test("equivalence publishes without a deployment and preserves a startup throw", async () => {
   const verdict = JSON.parse(read("equivalent_split.json"));
-  assert.equal(verdict.mode, "equivalence-only");
-  assert.equal(verdict.guarantee, "all-outcomes");
-  assert.equal(verdict.agreement, "all-budget-runs");
+  assert.equal(verdict.mode, "equivalence_only");
+  assert.equal(verdict.guarantee, "all_outcomes");
+  assert.equal(verdict.agreement, "all_budget_runs");
   assert.equal(verdict.reference, undefined);
   assert.equal(verdict.certificateStartup, undefined);
   assert.match(read("equivalent_split/entry.mjs"), /main\/math\/offset\.mjs/);

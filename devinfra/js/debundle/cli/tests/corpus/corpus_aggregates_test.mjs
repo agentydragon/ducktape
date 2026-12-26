@@ -73,5 +73,5 @@ for (const config of ["config.yaml", "reverse.yaml"]) {
 test("extracting the reader alone would initialize its alias before seed", () => {
   const { verdict } = runSpec("aggregates_shared", { config: "early.yaml", flags: ["--renames=off"], expected: 1 });
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
-  assert.equal(verdict.refusal.blocker, "schedule-proof");
+  assert.equal(verdict.refusal.blocker, "schedule_proof");
 });

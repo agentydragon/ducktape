@@ -63,7 +63,7 @@ test("a spec supplies its host facts, and its main chunk's path the graph root",
   assert.deepEqual(verdict.hostModules, ["node:path"]);
   assert.deepEqual(
     verdict.hostPromises.map(({ id }) => id),
-    ["import-meta-absent-env"]
+    ["import_meta_absent_env"]
   );
 });
 
@@ -189,7 +189,7 @@ test("a stopped reference run names the line that answers its last read", () => 
     const { entry, operation, out } = stageMove(`const five = 5;\n${statement}\nexport { five, it };`, [0], movedLeaf);
     const check = [entry, operation, out];
     const { reason, reference, startupBlocker } = strictRefusal([...hostFlags(given), ...check]);
-    assert.equal(startupBlocker, "reference-world", reason);
+    assert.equal(startupBlocker, "reference_world", reason);
     assert.deepEqual(reference.missingHostLines, missing, reason);
     assert.equal(reason.includes("`host` section"), missing !== undefined, reason);
     const preview = placement([...hostFlags(given), entry, operation, `${out}-preview`]);
@@ -241,7 +241,7 @@ test("the verdict says which entries of the section the check needed", () => {
     });
     const { hostEntries, warnings = [] } = certifyEquivalence([...hostFlags(section), entry, operation, out]);
     const unused = hostEntries.filter((row) => !row.used).map((row) => `${row.key}: ${row.entry}`);
-    assert.equal(warnings.filter(({ kind }) => kind === "host-lines-unused").length, unused.length > 0 ? 1 : 0);
+    assert.equal(warnings.filter(({ kind }) => kind === "host_lines_unused").length, unused.length > 0 ? 1 : 0);
     return unused;
   };
   assert.deepEqual(check(used), []);

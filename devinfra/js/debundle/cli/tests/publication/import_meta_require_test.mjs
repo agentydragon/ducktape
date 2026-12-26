@@ -35,10 +35,10 @@ function observe(entry) {
 
 test("calls with an absolute path move to another directory under the promise", () => {
   const { input, out, verdict } = move(source, [0, 1]);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.deepEqual(
     verdict.hostPromises.map(({ id }) => id),
-    ["import-meta-absolute-require"]
+    ["import_meta_absolute_require"]
   );
   assert.match(
     readFileSync(path.join(out, "lib/loads.mjs"), "utf8"),

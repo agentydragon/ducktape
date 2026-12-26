@@ -123,7 +123,7 @@ def ReportSink.warnLapse (sink : ReportSink) (initial : GraphState) : IO Unit :=
       | some { module, ordinal, range } => [("module", Json.str module), ("unit", Lean.toJson ordinal)] ++
           range.toList.map fun range => ("range", Lean.toJson range)
       | none => []
-    let warning := Json.mkObj ([("kind", Json.str "host-promises-dropped"), ("reason", .str lapse.reason)] ++ place)
+    let warning := Json.mkObj ([("kind", Json.str "host_promises_dropped"), ("reason", .str lapse.reason)] ++ place)
     sink.warnings.modify (· ++ [warning])
     sink.emitFinding "warning" warning
 
@@ -132,7 +132,7 @@ def ReportSink.warnUnused (sink : ReportSink) (entries : List HostEntry) : IO Un
   let unused := entries.filter (!·.used)
   unless unused.isEmpty do
     let names := ", ".intercalate (unused.map fun e => s!"`{e.key}: {e.entry}`")
-    let warning := Json.mkObj [("kind", .str "host-lines-unused"), ("reason", .str <|
+    let warning := Json.mkObj [("kind", .str "host_lines_unused"), ("reason", .str <|
       s!"The check did not need these entries of the `host` section: {names}. Without them the result holds for more hosts.")]
     sink.warnings.modify (· ++ [warning])
     sink.emitFinding "warning" warning
@@ -146,20 +146,20 @@ def CheckContext.normalStartup (context : CheckContext) : Json :=
 /-- Name what kept the original from certifying a normal startup. -/
 private def sourceBlocker {ps p d w} (run : ReferenceRun ps p d w referenceFuel) : String :=
   match run.ending with
-  | .normal => "world-admission"
-  | .budget => "reference-timeout"
-  | .threw .. => "source-throw"
+  | .normal => "world_admission"
+  | .budget => "reference_timeout"
+  | .threw .. => "source_throw"
   | .stopped stop .. | .drain stop =>
     match stop with
-    | .unknown (.model _) => "missing-semantics"
-    | .unknown (.world _) | .unknown (.unansweredHostRef _) | .unknown (.unansweredTypeof _) => "reference-world"
-    | .fuel => "machine-fuel"
-    | .violated _ => "promise-violated"
-    | .engineError _ => "engine-error"
+    | .unknown (.model _) => "missing_semantics"
+    | .unknown (.world _) | .unknown (.unansweredHostRef _) | .unknown (.unansweredTypeof _) => "reference_world"
+    | .fuel => "machine_fuel"
+    | .violated _ => "promise_violated"
+    | .engineError _ => "engine_error"
 
 private def ReportSink.failStartup (sink : ReportSink) (blocker reason : String) : IO α := do
   sink.report.modify fun current => current.map fun r => { r with startupBlocker := some blocker }
-  sink.emitFinding "startup-refusal" (Json.mkObj [
+  sink.emitFinding "startup_refusal" (Json.mkObj [
     ("blocker", .str blocker), ("reason", .str reason)])
   throw (IO.userError reason)
 

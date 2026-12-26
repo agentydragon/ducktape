@@ -74,7 +74,7 @@ function run(label, expected) {
     assert.equal(verdict.status, "rejected");
     assert.equal(existsSync(out), false);
   } else {
-    assert.equal(verdict.guarantee, "all-outcomes");
+    assert.equal(verdict.guarantee, "all_outcomes");
   }
   return { verdict, out };
 }

@@ -41,8 +41,8 @@ const declarations = fixture.replace('record("start");', "");
 
 function certified({ status, verdict }, expected = 0) {
   assert.equal(status, expected, JSON.stringify(verdict));
-  assert.equal(verdict.mode, "certified-startup");
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.mode, "certified_startup");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 }
@@ -56,7 +56,7 @@ writeFileSync(hostSource, hostFixture);
 // Moving text/describe hoists label past record("start").
 function refusedExchange({ status, verdict, out }) {
   assert.equal(status, 1, JSON.stringify(verdict));
-  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.mode, "certified_startup");
   assert.equal(verdict.status, "rejected");
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   assert.equal(verdict.certificateStartup, undefined);
@@ -465,8 +465,8 @@ chunks:
   ]) {
     const out = path.join(root, name);
     const verdict = debundle([...args, out]);
-    assert.equal(verdict.mode, "certified-startup");
-    assert.equal(verdict.guarantee, "all-outcomes");
+    assert.equal(verdict.mode, "certified_startup");
+    assert.equal(verdict.guarantee, "all_outcomes");
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     assert.deepEqual(verdict.modules.toSorted(), ["main.js", target]);
     assert.deepEqual({ ...(await load(out, "main.js")) }, { ...original });
@@ -477,7 +477,7 @@ test("the full authored layout moves as one batch when the crossed call is model
   const { out, status, verdict } = run("authored-preview", { flags: ["--placement-only"] });
   refusedExchange(run("authored", { entry: hostSource }));
   assert.equal(status, 0, JSON.stringify(verdict));
-  assert.equal(verdict.mode, "placement-only");
+  assert.equal(verdict.mode, "placement_only");
   assert.equal(verdict.certificateStartup, undefined);
   assert.deepEqual(
     verdict.moves.map(({ owner, target, units, importOrder }) => ({ owner, target, units, importOrder })),
@@ -505,7 +505,7 @@ test("an atomic rename collision reports the refusal without claiming the planne
   const { out, status, verdict } = run("atomic-collision", { flags: ["--renames=on"] });
   assert.equal(status, 1, JSON.stringify(verdict));
   assert.equal(verdict.status, "rejected");
-  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.mode, "certified_startup");
   assert.match(verdict.reason, /label/);
   assert.ok(verdict.refusal.operation > verdict.moves.length);
   assert.equal(existsSync(out), false);
@@ -521,7 +521,7 @@ test("Window preview reports machine coverage for the staged declarations", () =
   const flags = ["--lower-all", "--deployment", deployment, "--placement-only"];
   const { status, verdict, out } = run("ordered-window-preview", { entry, flags });
   assert.equal(status, 0, JSON.stringify(verdict));
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup, undefined);
   assert.deepEqual(observe(path.join(out, "main.js")), observe(entry));
 
@@ -643,7 +643,7 @@ test("a model stop blocks certified publication after successful placement", () 
   const { out, status, verdict } = run("stopped", { entry, flags: ["--renames=off"] });
   assert.equal(status, 1, JSON.stringify(verdict));
   assert.equal(verdict.status, "rejected");
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.reference.end, "stopped");
   assert.equal(verdict.reference.cause, "model");
   assert.match(verdict.reference.reason, /array length/);
@@ -737,7 +737,7 @@ chunks:
   const ordered = [before, providerOwner, provider];
   const accepted = runChunk("ordered-preview", ordered, { flags: ["--placement-only"] });
   assert.equal(accepted.status, 0, JSON.stringify(accepted.verdict));
-  assert.equal(accepted.verdict.mode, "placement-only");
+  assert.equal(accepted.verdict.mode, "placement_only");
   assert.equal(accepted.verdict.certificateStartup, undefined);
   assert.deepEqual(observe(path.join(accepted.out, "main.js")), original);
   const emitted = readFileSync(path.join(accepted.out, "main.js"), "utf8");
@@ -1395,8 +1395,8 @@ for (const [name, expression, expected] of [
   test(`move a class with static field ${expression} ahead of another class`, async () => {
     const { status, verdict, out } = movePolicy("static-" + name, expression, []);
     assert.equal(status, 0, JSON.stringify(verdict));
-    assert.equal(verdict.guarantee, "all-outcomes");
-    assert.equal(verdict.agreement, "all-budget-runs");
+    assert.equal(verdict.guarantee, "all_outcomes");
+    assert.equal(verdict.agreement, "all_budget_runs");
     assert.deepEqual(
       verdict.moves.map(({ units }) => units),
       [[1]]
@@ -1410,8 +1410,8 @@ for (const [name, expression, expected] of [
 test("a moved class reads the flag initialized before the crossed class", async () => {
   const { status, verdict, out } = movePolicy("static-live-read", "!flag", [], true);
   assert.equal(status, 0, JSON.stringify(verdict));
-  assert.equal(verdict.guarantee, "all-outcomes");
-  assert.equal(verdict.agreement, "all-budget-runs");
+  assert.equal(verdict.guarantee, "all_outcomes");
+  assert.equal(verdict.agreement, "all_budget_runs");
   assert.deepEqual(
     verdict.moves.flatMap(({ units }) => units),
     [0, 2]

@@ -101,7 +101,7 @@ test("an unanswered typeof is not an undefined reply, and a reply does not suppl
 
   const unknown = run([], move, 1, source);
   assert.equal(unknown.verdict.reference.end, "stopped");
-  assert.equal(unknown.verdict.reference.cause, "reference-world");
+  assert.equal(unknown.verdict.reference.cause, "reference_world");
   assert.equal(unknown.verdict.reference.unansweredHostRef, undefined);
   assert.match(unknown.verdict.reference.reason, /typeof deploymentFlag/);
   assert.equal(existsSync(unknown.out), false);
@@ -123,7 +123,7 @@ test("an unanswered typeof is not an undefined reply, and a reply does not suppl
   assert.equal(observeModule(source, defined).exports.result, true);
   const read = run(premise, move, 1, source);
   assert.equal(read.verdict.reference.end, "stopped");
-  assert.equal(read.verdict.reference.cause, "reference-world");
+  assert.equal(read.verdict.reference.cause, "reference_world");
   assert.deepEqual(read.verdict.reference.unansweredHostRef, { kind: "binding", name: "deploymentFlag" });
   assert.match(read.verdict.reference.reason, /unsupported host reference deploymentFlag/);
   assert.equal(existsSync(read.out), false);
@@ -149,7 +149,7 @@ test("moving a typeof initializer preserves the distinction between a name and a
   assert.equal(observeModule(source).error, "ReferenceError");
   const denied = run(premise, move, 1, source);
   assert.equal(denied.verdict.reference.end, "stopped");
-  assert.equal(denied.verdict.reference.cause, "reference-world");
+  assert.equal(denied.verdict.reference.cause, "reference_world");
   assert.equal(denied.verdict.reference.ordinal, 0);
   assert.match(denied.verdict.reference.reason, /unsupported host reference optionalService/);
   assert.equal(existsSync(denied.out), false);
@@ -168,7 +168,7 @@ for (const [present, reply] of [
     writeFileSync(source, 'if ("x" in window) throw "present"; export const result = "y" in window;');
     const move = operationsFile(0, guardLeaf);
     const strict = run([], move, 1, source);
-    assert.equal(strict.verdict.guarantee, "all-outcomes");
+    assert.equal(strict.verdict.guarantee, "all_outcomes");
     assert.equal(strict.verdict.reference.end, "stopped");
     assert.match(strict.verdict.reason, /unsupported host reference window/);
     assert.equal(existsSync(strict.out), false);
@@ -227,7 +227,7 @@ const compile = "--reference-string-compilation";
 const bareGlobal = [...standardBuiltins, compile];
 const absentGlobal = (name) => [...hostFlags({ builtins: ["ecmascript"], globals: { [name]: "absent" } }), compile];
 const absentService = absentGlobal("optionalService");
-const property = "global-property-undefined:optionalService";
+const property = "global_property_undefined:optionalService";
 
 test("an isolated global property needs its own observation, which does not supply the binding", () => {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "global-property-"));
@@ -291,7 +291,7 @@ test("installing an inherited value or getter invalidates the global observation
     writeFileSync(source, `const root = globalThis; ${setup} export const result = root.optionalService;`);
     assert.deepEqual(observeModule(source).exports, { result: 7 });
     const { verdict, out } = run(absentService, operationsFile(0, rootLeaf), 1, source);
-    assert.equal(verdict.reference.cause, "promise-violated");
+    assert.equal(verdict.reference.cause, "promise_violated");
     assert.equal(verdict.reference.reason, property);
     assert.equal(verdict.certificateStartup, undefined);
     assert.equal(existsSync(out), false);
@@ -330,7 +330,7 @@ test("an inherited getter installed inside a call invalidates even a temporary o
   );
   assert.deepEqual(observeModule(source).exports, { result: 7 });
   const { verdict, out } = run(absentService, operationsFile(0, rootLeaf), 1, source);
-  assert.equal(verdict.reference.cause, "promise-violated");
+  assert.equal(verdict.reference.cause, "promise_violated");
   assert.equal(verdict.reference.reason, property);
   assert.equal(verdict.certificateStartup, undefined);
   assert.equal(existsSync(out), false);
@@ -343,9 +343,9 @@ test("an unknown method can move into an imported leaf without a startup witness
   writeFileSync(source, "const result = document.fooBar(123); export const answer = result;");
   assert.equal(existsSync(run([], move, 1, source).out), false);
   const { verdict, out } = run(["--equivalence-only"], move, 0, source);
-  assert.equal(verdict.mode, "equivalence-only");
-  assert.equal(verdict.agreement, "all-budget-runs");
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.mode, "equivalence_only");
+  assert.equal(verdict.agreement, "all_budget_runs");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.reference, undefined);
   assert.equal(verdict.referenceFuel, undefined);
   assert.equal(verdict.certificateStartup, undefined);

@@ -15,7 +15,7 @@ assert.ifError(run.error);
 assert.equal(run.status, 0, run.stdout + run.stderr);
 const verdict = JSON.parse(run.stdout);
 assert.equal(verdict.status, "accepted");
-assert.equal(verdict.mode, "certified-startup");
+assert.equal(verdict.mode, "certified_startup");
 assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 assert.match(readFileSync(path.join(out, "balance.mjs"), "utf8"), /function deposit\(/);
 assert.match(readFileSync(path.join(out, "sales.mjs"), "utf8"), /function makeSale\(/);

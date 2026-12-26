@@ -25,12 +25,12 @@ test("an all-outcomes placement with a stand-in cannot certify startup", () => {
   const placed = split(input, preview, "entry.mjs", ["--placement-only", "--keep-going"]);
   assert.equal(placed.status, 0, placed.stdout + placed.stderr);
   const verdict = JSON.parse(placed.stdout);
-  assert.equal(verdict.mode, "placement-only");
+  assert.equal(verdict.mode, "placement_only");
   assert.deepEqual(verdict.accepted, [1]);
-  assert.equal(verdict.guarantee, "all-outcomes");
-  assert.equal(verdict.guarantees[0].coverage, "after-stop");
+  assert.equal(verdict.guarantee, "all_outcomes");
+  assert.equal(verdict.guarantees[0].coverage, "after_stop");
   assert.equal(verdict.reference.end, "stopped");
-  assert.equal(verdict.reference.cause, "reference-world");
+  assert.equal(verdict.reference.cause, "reference_world");
   assert.equal(verdict.reference.module, "dependency.mjs");
   assert.equal(verdict.reference.ordinal, 0);
   assert.equal(verdict.certificateStartup, undefined);
@@ -191,7 +191,7 @@ export function read() { return current; }
   const refused = move(["setup.mjs", "observer.mjs"], rejected);
   assert.equal(refused.status, 1, refused.stdout + refused.stderr);
   const { refusal } = JSON.parse(refused.stdout);
-  assert.deepEqual([refusal.operation, refusal.blocker], [1, "schedule-proof"]);
+  assert.deepEqual([refusal.operation, refusal.blocker], [1, "schedule_proof"]);
   assert.equal(existsSync(rejected), false);
 });
 

@@ -1,7 +1,7 @@
 # Checker steps not built yet
 
 The [algorithm](ALGORITHM.md) refuses to move anything past a statement it cannot follow. Tana needs no such move. This
-file describes how to lift the limit if a split we need runs into it. Each step keeps `all-outcomes`. A move past a call
+file describes how to lift the limit if a split we need runs into it. Each step keeps `all_outcomes`. A move past a call
 that can really throw changes what startup does, so it stays refused. Bring such a case to the owner instead of weakening
 the guarantee.
 
@@ -50,7 +50,7 @@ as now.
 ## Step 4: crossing an unknown statement
 
 Without a contract, a statement could pass an unknown one only if nothing can tell the orders apart when the unknown one
-throws or stops. That is observational equivalence, which is weaker than `all-outcomes`. The deleted checker had it as
+throws or stops. That is observational equivalence, which is weaker than `all_outcomes`. The deleted checker had it as
 `up-to-stop`. It takes:
 
 - a relation on memories that ignores objects no surviving code can reach. Built-ins, globals, queued jobs, the thrown
@@ -58,7 +58,7 @@ throws or stops. That is observational equivalence, which is weaker than `all-ou
 - a proof that the unknown statement cannot reach what differs. `Visible.lean` has the reachability part;
 - worlds that really call back. An unknown function may call any closure it was given, also after startup.
 
-The owner does not want this as a second level beside `all-outcomes`. Contracts come first.
+The owner does not want this as a second level beside `all_outcomes`. Contracts come first.
 
 ## Patches to built-ins
 
@@ -108,7 +108,7 @@ same. A theorem would have to state which clients it covers, including ones that
 
 ## Open decision
 
-Should the guarantee become observational equivalence? `all-outcomes` compares unreachable objects too, so it refuses to move
+Should the guarantee become observational equivalence? `all_outcomes` compares unreachable objects too, so it refuses to move
 a temporary object across an unknown call that might throw.
 
 ## Adding a step

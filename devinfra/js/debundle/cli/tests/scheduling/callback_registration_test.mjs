@@ -51,7 +51,7 @@ async function observe(tree, mode) {
 // with its live cells, and ends at the first model stop (../../SPEC.md).
 test("one successful startup misses a write moved ahead of callback registration", async () => {
   const { out, verdict } = split("split", inOrder, 0);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   const refused = split("refused", earlyWrite, 1);
   const { units } = refused.verdict.refusal.scheduleFailure;
   assert.deepEqual(units.map((unit) => unit.candidate.module).toSorted(), ["advance.mjs", "register.mjs"].toSorted());
@@ -84,7 +84,7 @@ test("reentry before let initialization throws through the same retained reader"
     imports: { "tdz.mjs": ["host.mjs", "reader.mjs"] },
   };
   const { out, verdict } = transform("tdz", "tdz.mjs", [move], 0);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   const refused = transform("early", "tdz.mjs", [{ ...move, units: [1, 3], importOrder: [] }], 1);
   const { units } = refused.verdict.refusal.scheduleFailure;
   assert.deepEqual(units.map((unit) => unit.candidate.module).toSorted(), ["reader.mjs", "tdz.mjs"].toSorted());
@@ -128,7 +128,7 @@ test("two retained slots expose the middle write even when every callback return
     return transform(name, "interleaved.mjs", [batch], status);
   }
   const { out, verdict } = build("interleaved", ["save-first.mjs", "save-second.mjs"], 0);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   const reversed = ["save-second.mjs", "save-first.mjs"];
   const refused = build("reversed", reversed, 1);
   const { units } = refused.verdict.refusal.scheduleFailure;

@@ -30,7 +30,7 @@ test("a subclass using super in private members moves after its parent", () => {
   const { out, status, verdict, log } = move(operations);
   assert.equal(status, 0, log);
   assert.deepEqual(verdict.modules.toSorted(), ["base.mjs", "child.mjs", "entry.mjs", "log.mjs"]);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
   assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);

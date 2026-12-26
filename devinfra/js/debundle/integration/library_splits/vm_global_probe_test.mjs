@@ -21,7 +21,7 @@ function observe(context, previous, requireAbsent = true) {
   const native = nativeSource(context, previous?.native);
   const getRoot = Reflect.apply(native.fn, undefined, ["return this"]);
   assert.ok(Reflect.apply(getRoot, undefined, []) === root);
-  const deployment = { ...native.deployment, profile: "node-isolated-vm", codeGeneration: { strings: true } };
+  const deployment = { ...native.deployment, profile: "node_isolated_vm", codeGeneration: { strings: true } };
   return { native, deployment };
 }
 
@@ -78,8 +78,8 @@ async function check(source, globals, expected, stop) {
   assert.ifError(run.error);
   const verdict = JSON.parse(run.stdout);
   assert.deepEqual(verdict.deployment, before.deployment);
-  assert.equal(verdict.mode, "certified-startup");
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.mode, "certified_startup");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.reference.world, "deployment");
   if (stop) {
     assert.equal(run.status, 1);
@@ -104,14 +104,14 @@ async function check(source, globals, expected, stop) {
 
 const probe =
   'export const result = typeof optionalService === "undefined" && globalThis.optionalService === undefined;';
-await check(probe, {}, true, { cause: "reference-world", reason: "typeof optionalService" });
+await check(probe, {}, true, { cause: "reference_world", reason: "typeof optionalService" });
 await check(probe, absent, true);
 await check(
   'let result; try { result = optionalService; } catch { result = "missing"; } export { result };',
   absent,
   "missing",
   {
-    cause: "reference-world",
+    cause: "reference_world",
     reason: "unsupported host reference optionalService",
     request: { kind: "binding", name: "optionalService" },
   }
@@ -124,7 +124,7 @@ await check(
   "Object.prototype.optionalService = 7; export const result = globalThis.optionalService; delete Object.prototype.optionalService;",
   absent,
   7,
-  { cause: "promise-violated", reason: "global-property-undefined:optionalService" }
+  { cause: "promise_violated", reason: "global_property_undefined:optionalService" }
 );
 
 // The reference fresh slot starts absent; the read occurs after installation.
@@ -168,11 +168,11 @@ for (const [name, units] of [
   const run = spawnSync(process.env.DEBUNDLE, args, { encoding: "utf8" });
   assert.ifError(run.error);
   const verdict = JSON.parse(run.stdout);
-  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.mode, "certified_startup");
   if (name === "ordered") {
     assert.equal(run.status, 0, verdict.reason);
     assert.equal(verdict.status, "accepted");
-    assert.equal(verdict.guarantee, "all-outcomes");
+    assert.equal(verdict.guarantee, "all_outcomes");
     assert.equal(verdict.reference.end, "normal");
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     assert.equal(verdict.certificateStartup.world, "reference");

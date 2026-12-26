@@ -6,7 +6,7 @@ The **strict run** currently checks a refusal. The move proves all outcomes, but
 reference world stops at `Function.prototype.toString`. Builtin source text
 is implementation-defined. The strict run produces no startup certificate or files.
 
-The strict run selects `ecmascript`, `ecmascript-global` and permission to compile
+The strict run selects `ecmascript`, `ecmascript_global` and permission to compile
 strings, so a Function constructor can recover the isolated global object.
 It explicitly requires `global`, `self` and the `__core-js_shared__` property
 to be absent. A fresh VM runs the original entry and checks these conditions

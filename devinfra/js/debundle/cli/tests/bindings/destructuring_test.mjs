@@ -84,7 +84,7 @@ for (const [name, source, units, flags = []] of [
     assert.equal(result.status, 0, result.stdout + result.stderr);
     const verdict = JSON.parse(result.stdout);
     assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "worker.mjs"]);
-    assert.equal(verdict.guarantee, "all-outcomes");
+    assert.equal(verdict.guarantee, "all_outcomes");
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
   });
@@ -117,7 +117,7 @@ test("object assignment patterns preserve getter order, RHS identity, and pre-su
   const { entry, out, result } = split(source, [0]);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const verdict = JSON.parse(result.stdout);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
   assert.deepEqual(observeModule(entry).exports.seen, [
     [1, 2, "if"],
@@ -145,7 +145,7 @@ test("a subclass constructor assigns an array pattern to members", () => {
   const { entry, out, result } = split(source, [0, 1, 2], ["--equivalence-only"]);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const verdict = JSON.parse(result.stdout);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
   assert.deepEqual(observeModule(entry).exports.seen, [
     ["one", "two", true],
@@ -169,7 +169,7 @@ test("object assignment pattern abrupt completion preserves earlier writes", () 
   const { entry, out, result } = split(source, [0]);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const verdict = JSON.parse(result.stdout);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
   assert.deepEqual(observeModule(entry).exports.seen, [7, 0, ["target", "a", "b"], "blocked"]);
 });
@@ -208,7 +208,7 @@ test("a consumer imports several names a moved pattern binds", () => {
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const verdict = JSON.parse(result.stdout);
   assert.deepEqual(verdict.modules.toSorted(), ["bindings.mjs", "consumer.mjs", "provider.mjs"]);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const original = observeModule(path.join(fixture, "consumer.mjs"));
   assert.deepEqual(original, { output: "", exports: { seen: [1, 2, 3, 11, "pair,first,provider done"] } });

@@ -78,7 +78,7 @@ console.log("unreachable");
   const verdict = JSON.parse(result.stdout);
   assert.deepEqual({ end: verdict.reference.end, cause: verdict.reference.cause }, { end: "stopped", cause: "model" });
   assert.match(verdict.reference.reason, /unresolved dynamic import .*outside\.mjs/);
-  assert.equal(verdict.guarantees[0].coverage, "before-stop");
+  assert.equal(verdict.guarantees[0].coverage, "before_stop");
 });
 
 const diagram = hostFlags({ modules: ["@fixture/diagram"] });
@@ -136,7 +136,7 @@ load();
   const verdict = JSON.parse(result.stdout);
   assert.equal(verdict.reference.end, "stopped");
   assert.match(verdict.reference.reason, /import\(\)/);
-  assert.equal(verdict.guarantees[0].coverage, "before-stop");
+  assert.equal(verdict.guarantees[0].coverage, "before_stop");
 });
 
 for (const [name, request, flags] of [
@@ -196,7 +196,7 @@ for (const [mode, operation] of [
       assert.equal(result.status, 1, result.stdout + result.stderr);
       const verdict = JSON.parse(result.stdout);
       assert.equal(verdict.status, "rejected");
-      assert.equal(verdict.mode, "certified-startup");
+      assert.equal(verdict.mode, "certified_startup");
       assert.match(verdict.reason, /requested by import/);
       assert.equal(verdict.certificateStartup, undefined);
       assert.equal(existsSync(out), false);
@@ -215,8 +215,8 @@ for (const [mode, operation] of [
       assert.equal(result.status, 0, result.stdout + result.stderr);
       const verdict = JSON.parse(result.stdout);
       assert.equal(verdict.status, "accepted");
-      assert.equal(verdict.mode, "certified-startup");
-      assert.equal(verdict.guarantee, "all-outcomes");
+      assert.equal(verdict.mode, "certified_startup");
+      assert.equal(verdict.guarantee, "all_outcomes");
       assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
       assert.equal((await import(path.join(out, "part.mjs"))).value, 6);
       for (const file of [entry, path.join(out, "entry.mjs")]) {
