@@ -71,12 +71,12 @@ structure Past (ps : List HostPromise) (ready : State World.probe) (pre us : Lis
   spent : ∀ w, Domain ps used w → ∀ t : State w, Reaches ready pre t → ∀ fuel t',
     Machine.runUnits fuel us t = .ok () t' → least ≤ fuel
 
-/-- `pre` is a function so that no run builds the list, which only the proofs read. -/
+/-- `pre` is a function for the reason in `snoc`. -/
 private def past (pre : Unit → List LinkedUnit) (k : Known ps ready (pre ())) : (us : List LinkedUnit) → Past ps ready (pre ()) us
   | [] => ⟨(List.append_nil _).symm ▸ k, false, 0, fun _ _ _ _ _ _ _ => Nat.zero_le _⟩
   | u :: us =>
     let e := early k.answers k.state u
-    let r := past (fun _ => pre () ++ [u]) (k.step u) us
+    let r := past (snoc pre u) (k.step u) us
     have later {w : World} (hw : Domain ps r.used w) {t : State w} (reach : Reaches ready (pre ()) t) {fuel : Nat} {t' : State w}
         (ran : Machine.runUnits fuel (u :: us) t = .ok () t') : r.least ≤ fuel := by
       rw [show u :: us = [u] ++ us from rfl, MachineExchange.append] at ran

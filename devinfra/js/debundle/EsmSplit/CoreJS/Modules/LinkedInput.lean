@@ -801,8 +801,8 @@ def installTemplates (p : Program) (sites : List TemplateSite) : Except String P
   let provider := templateProviderName
   if (p.find provider).isSome then
     throw "reserved template provider name"
-  let used :=
-    Std.HashSet.ofList (p.modules.flatMap fun m => m.body.flatMap fun (_, stmt) => stmt.free)
+  let free := p.modules.map fun m => (m, m.body.flatMap fun (_, stmt) => stmt.free)
+  let used := Std.HashSet.ofList (free.flatMap Prod.snd)
   let live :=
     (sites.filter fun site => used.contains site.binding).mergeSort fun a b =>
       decide (a.unit < b.unit || (a.unit == b.unit && a.part ≤ b.part))
@@ -810,6 +810,7 @@ def installTemplates (p : Program) (sites : List TemplateSite) : Except String P
     return p
   let names := live.map TemplateSite.binding
   let table := Std.HashSet.ofList names
+  let regions := p.regions
   let mut body := #[]
   for site in live do
     let segments := site.quasis
@@ -826,11 +827,11 @@ def installTemplates (p : Program) (sites : List TemplateSite) : Except String P
         | some text => .str text)
     let array :=
       Expr.prim (.templateArray true) (.prim (.templateArray false) raw.toList :: cooked.toList)
-    body := body.push (p.regions + body.size, Stmt.decl .const site.binding array)
+    body := body.push (regions + body.size, Stmt.decl .const site.binding array)
   let registry : Module := ⟨provider, [], body.toList, names.map fun name => (name, name)⟩
   let modules :=
-    p.modules.map fun m =>
-      let needs := (m.body.flatMap fun (_, stmt) => stmt.free.filter table.contains).eraseDups
+    free.map fun (m, free) =>
+      let needs := (free.filter table.contains).eraseDups
       if needs.isEmpty then m
       else
         { m with
