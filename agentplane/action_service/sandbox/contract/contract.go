@@ -95,7 +95,9 @@ func Bind(binding catalog.PodBinding, patternBudget time.Duration) (Inputs, erro
 		Description: fmt.Sprintf("Create or reach a sandbox that runs as your own ServiceAccount. Returns as soon as its "+
 			"Pod exists, before the box can run anything, so poll %s until its %q condition has status \"True\". "+
 			"Idempotent on the name, so polling with %s would also work but tells you nothing more. Templates: %s. "+
-			"%s shows one whole.", Get, ReadyCondition, Create, offered, GetTemplate),
+			"%s shows one whole. A box outlives the session or thread that created it and keeps its CPU, memory "+
+			"and disk on its node until it is disposed of, so %s each box once you are done with it.",
+			Get, ReadyCondition, Create, offered, GetTemplate, Dispose),
 		Title:       new("Create sandbox"),
 		Annotations: &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)},
 	})

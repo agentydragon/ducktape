@@ -2612,7 +2612,8 @@ name.
 **Blocked on [`SANDBOX_BOX_CONVERGENCE`](task_freezer.md#sandbox_box_convergence--sandboxes-and-action-boxes-as-one-object-type)
 (operator, 2026-12-12).** Unify Action boxes and Environments (Sandboxes) first. Implement
 automatic cleanup through the shared lifecycle once it owns workload deletion and credential
-revocation. A design alone does not unblock this work.
+revocation. A design alone does not unblock this work. Until then cleanup is manual (operator,
+2026-12-26): agents dispose of their own boxes, and the operator clears leftovers.
 
 Cover idle boxes (no `exec` for a configured interval), boxes whose caller Identity is gone,
 and orphaned `WorkloadCredential` registrations after a Pod disappears outside `dispose`.
