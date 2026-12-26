@@ -1,5 +1,4 @@
 # Local build and experiment artifacts.
-/.lake/
 /example/output/
 /lowering/bundles/
 /lowering/example.json

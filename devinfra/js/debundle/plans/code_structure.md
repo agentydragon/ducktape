@@ -11,8 +11,7 @@
 - Check Lean imports, Bazel reverse dependencies, fixtures and both repos'
   scripts. Keep [`Correct`](../EsmSplit/Correct.lean) with `Plan` and
   `Planner` under [`axioms_test`](../BUILD.bazel). Keep Node test oracles.
-- Move one module with its callers, labels, [Lake roots](../lakefile.toml)
-  and links. Compare `lean_proof_test` modules and required theorems.
+- Move one module with its callers, labels and links. Compare `lean_proof_test` modules and required theorems.
   Run affected tests and axiom audits. Separate proof changes.
 
 ## Revisit for a concrete dependency or naming conflict
@@ -27,7 +26,7 @@
 - Align `Checker.*` modules with `Debundle.Checker` declarations.
   Consider [Graph](../checker/Checker/Graph.lean) → `OperationLog` and
   [Resolved](../checker/Checker/Resolved.lean) → `ResolverPlacement`.
-  Preserve public refusal codes. Decide whether editors need Lake executables or just libraries.
+  Preserve public refusal codes.
 - Split [the manual](../cli/README.md) by topic under `cli/docs/`.
 - Only with owner approval, consider dropping the `EsmSplit/` prefix for
   `CoreJS` and `ESTree`. Account for all proof audits. [Translation validation](../x/translation_validation/)
