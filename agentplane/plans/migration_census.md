@@ -5,6 +5,16 @@ the time and active staging images with the results. Treat a timeout or a
 missing result as unknown. Recheck after a rollback or a change of writer. See
 [cutover tasks](task_dag.md#stored-data-cutovers).
 
+Current staging baseline, 2026-12-26 03:28 UTC (`postgres-3`): Environments Goose 32,
+Dispatcher Goose 59, Actions Goose 29, App migration 15 and Policy Goose 41. The Environment
+`sandbox_record.object` and `environment_template.spec` columns and the Policy `object` and
+`binding_projection_supplied` columns are gone. App has no null draft bodies and no legacy replay
+table. At 04:05 UTC, Dispatcher had reached Goose 60 on Sessions image `831b2e2`,
+with 355/355 mailboxes and zero Environments. Two Pod templates now use `launch.pb`; all four
+templates use `runner-disk` `831b2e2`, while the VM image remains `251c063`. The runtime rollout is
+incomplete. Use the remaining checks below before another conversion; the old pre-cutover checks
+are no longer valid for retired columns.
+
 ## Environments and Dispatcher (session_dispatcher)
 
 Check schema versions first. For [typed records](../controlplane/environments/README.md#typed-environment-fields)
@@ -50,13 +60,35 @@ WHERE r.object #> '{metadata,annotations,agentplane.allegedly.works/create-inten
 ROLLBACK;
 ```
 
+The 03:28 staging snapshot had 69,949 Dispatcher `dispatch` rows, each with a matching Session,
+zero `dispatch_tombstone` rows and a durable dispatch-watch cursor floor of 96,822. Deploy every
+reader against the durable coverage-floor contract first. Run this preflight on Goose 60 after that
+reader rollout and before Goose 61 removes `dispatch_tombstone`; an empty table alone is not enough
+to remove the old reader's data source.
+
+```sql
+BEGIN READ ONLY;
+SET LOCAL statement_timeout = '10s';
+SELECT count(*) AS dispatch_rows,
+       count(*) FILTER (WHERE s.session_id IS NOT NULL) AS matching_sessions,
+       count(*) FILTER (WHERE s.session_id IS NULL) AS missing_sessions,
+       (SELECT count(*) FROM public.dispatch_tombstone) AS tombstones,
+       (SELECT pruned_through FROM public.dispatch_watch_retention WHERE singleton) AS cursor_floor
+FROM public.dispatch d
+LEFT JOIN public.session s USING (session_id, sandbox_name, sandbox_uid);
+ROLLBACK;
+```
+
 ## Actions (actions)
 
-The 2026-12-22 staging replica census found 2,283 JSON results in four service groups:
-1,514 Threads, 305 Sessions, 277 History and 187 Environments. Only 1,518 were on
-methods with binary replies too. Check all four groups; counts alone cannot prove replay
-fidelity. Size batches by bytes as well as rows: History's 181 `read_session_events`
-results alone accounted for about 56 MB.
+**Paused by the operator on 2026-12-25 (Pacific time).** The [storage decision](task_dag.md#action-result-storage)
+is open. Use these counts for inventory only.
+
+On 2026-12-26 at 03:28 UTC, staging (Actions Goose 29) had 802 JSON results across
+four service groups. History had 310, Sessions 305, Environments 187 and Threads zero.
+The Threads [verifier](https://github.com/agentydragon/ducktape/pull/27304) and
+[backfill](https://github.com/agentydragon/ducktape/pull/27331) already landed.
+The query also lists opaque tool results, which are outside this decision.
 
 ```sql
 BEGIN READ ONLY;
@@ -70,29 +102,23 @@ GROUP BY r.action_group, r.action_name ORDER BY 1, 2;
 ROLLBACK;
 ```
 
-Match methods to the historical RPC bindings. Mixed storage identifies candidates;
-a method with no calls since the transition may still have typed JSON. Exclude
-opaque tool results. Verify replay with the original response type and field selection
-before converting any historical reply.
+If conversion resumes, verify replay against each historical RPC type and field selection,
+including methods with no recent calls. Bound batches by bytes and rows because History
+can return large event lists.
 
-For Threads, run `actions audit-thread-results` with `AGENTPLANE_ACTIONS_DATABASE_URL`
-set to the database under review. It streams JSON results from a read-only snapshot
-with a one-minute timeout, without starting the service or running migrations.
-It checks the original JSON against the binary result reader's output without
-executing Actions. Object order and whitespace may differ; values, field names
-and presence must match. Output contains only per-method counts. Any `Unverified`
-result (including an unknown method) causes a nonzero exit. Compare the totals
-with the query above: an empty report means there were no JSON replies to check.
+If Thread JSON reappears after a rollback or writer change, run `actions audit-thread-results` with
+`AGENTPLANE_ACTIONS_DATABASE_URL` set to the database under review. It streams JSON results from a
+read-only snapshot with a one-minute timeout, without starting the service or running migrations.
+It checks the original JSON against the binary result reader's output without executing Actions.
+Object order and whitespace may differ; values, field names and presence must match. Any
+`Unverified` result (including an unknown method) causes a nonzero exit.
 
 ## Other retained data
 
-- App: after migration 15, `SELECT count(*) FROM thread_draft_revision WHERE body IS NULL`
-  should return zero. Check that migration 14 removed the packed table with
-  `SELECT to_regclass('public.thread_draft_legacy_replay') IS NULL`. Visible drafts
-  can retain their original IDs until edited or discarded.
-- Policy: check serving and rollback revisions before upgrades. Goose 33 requires readers and
-  writers independent of `binding_projection_supplied`. [Goose 40](../policy/internal/identitystore/migrations/00040_stop_policy_json.sql)
-  requires binary readers. [Goose 41](../policy/internal/identitystore/migrations/00041_drop_policy_json.sql)
-  requires all replicas to work without `policy_object.object`.
+- App: migration 15 is deployed; the current census has no null draft bodies and migration 14's
+  `thread_draft_legacy_replay` table is absent. Visible drafts can retain their original IDs until
+  edited or discarded.
+- Policy: Goose 41 is deployed; the policy JSON object and `binding_projection_supplied` have been
+  removed. The old Goose 32/33 mixed-version rollout is complete.
 - GitHub Observer: trace `github_legacy_projection` in triggers and branch and fanout
   queries. Current webhook inputs can still require the function.
