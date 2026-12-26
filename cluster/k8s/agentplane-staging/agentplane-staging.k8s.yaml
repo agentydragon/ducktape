@@ -485,7 +485,7 @@ spec:
               GRANT USAGE ON SCHEMA public TO agentplane_reader;
               DO $grants$
               DECLARE
-                  allowed constant name[] := ARRAY['agentplane_app_goose_version', 'command_notice_acknowledgement', 'execution_failure_acknowledgement', 'thread', 'thread_draft_legacy_replay', 'thread_draft_replay', 'thread_draft_revision']::name[];
+                  allowed constant name[] := ARRAY['agentplane_app_goose_version', 'command_notice_acknowledgement', 'execution_failure_acknowledgement', 'thread', 'thread_draft_replay', 'thread_draft_revision']::name[];
                   relation_name name;
               BEGIN
                   FOREACH relation_name IN ARRAY allowed LOOP
