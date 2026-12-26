@@ -129,6 +129,11 @@ func TestAnOrchestrationGroupOffersItsActionsAndRunsThem(t *testing.T) {
 	}
 	groups = newCatalog(t, `{"test-orchestration": {"hidden_actions":["submit_input"], "title": "t", "description": "d", "direct_tools": ["launch_sandbox"],
 		"executor": {"executor_kind": "EXECUTOR_KIND_ORCHESTRATION_V1", "description": "e", "namespace": "test-agentplane"}}}`)
+	if _, err := orchestrationExecutors(groups, nil, nil, 30*time.Second, time.Second); err == nil || !strings.Contains(err.Error(), "hidden_actions names Action submit_input") {
+		t.Errorf("hiding a retired broker Action returned %v, want an unknown hidden Action error", err)
+	}
+	groups = newCatalog(t, `{"test-orchestration": {"hidden_actions":["list_launch_presets"], "title": "t", "description": "d", "direct_tools": ["launch_sandbox"],
+		"executor": {"executor_kind": "EXECUTOR_KIND_ORCHESTRATION_V1", "description": "e", "namespace": "test-agentplane"}}}`)
 	byGroup, err := orchestrationExecutors(groups, nil, nil, 30*time.Second, time.Second)
 	if err != nil {
 		t.Fatal(err)
