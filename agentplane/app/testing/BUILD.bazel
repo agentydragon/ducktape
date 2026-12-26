@@ -340,9 +340,12 @@ py_library(
     name = "thread_browser_backends",
     srcs = ["thread_browser_backends.py"],
     deps = [
+        ":history",
         ":replication_source",
         "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
         "//agentplane/history_service/testing:browser_postgres",
+        "//agentplane/history_service/testing:go_service",
+        "//agentplane/history_service/testing:history",
         "//agentplane/policy/testing:policy_controller_process",
         "//agentplane/testing:kubernetes_apiserver",
         "//devinfra/testing:output_writer",
