@@ -30,7 +30,6 @@ package(
 py_library(
     name = "postgres_url",
     srcs = ["postgres_url.py"],
-    visibility = _TEST_VISIBILITY + ["//agentplane/github_observer/testing:__pkg__"],
     deps = ["//util:db_url"],
 )
 
@@ -169,10 +168,7 @@ py_test(
 py_library(
     name = "tls",
     srcs = ["tls.py"],
-    visibility = _TEST_VISIBILITY + [
-        "//agentplane/github_observer/testing:__pkg__",
-        "//agentplane/native/claude/x/remote_io:__pkg__",
-    ],
+    visibility = _TEST_VISIBILITY + ["//agentplane/native/claude/x/remote_io:__pkg__"],
     deps = ["@pypi//cryptography"],
 )
 

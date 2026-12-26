@@ -29,7 +29,6 @@ const requiredFile = `rpc:
   tls:
     cert_file: /test/tls.crt
     key_file: /test/tls.key
-namespace: test-agentplane
 session_dispatcher:
   target: test-dispatcher.invalid:8080
   tls:
@@ -182,7 +181,6 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 		file    string
 		environ []string
 	}{
-		"no namespace":               {file: strings.Replace(requiredFile, "namespace: test-agentplane\n", "", 1)},
 		"no Dispatcher target":       {file: strings.Replace(requiredFile, "  target: test-dispatcher.invalid:8080\n", "", 1)},
 		"HTTP port out of range":     {file: requiredFile + "http_port: 70000\n"},
 		"GitHub App without secrets": {file: requiredFile + githubApp},
