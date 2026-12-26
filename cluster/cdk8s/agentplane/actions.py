@@ -508,7 +508,10 @@ class Actions(Construct):
         rules_by_namespace.setdefault(namespace, []).extend(
             [
                 RolePolicyRule(resources=[custom_resource("", "podtemplates")], verbs=["get"]),
-                RolePolicyRule(resources=[custom_resource("", "pods")], verbs=["create", "get", "list", "delete"]),
+                # `watch`: the operator's `WatchActionBoxes` follows the boxes' Pods.
+                RolePolicyRule(
+                    resources=[custom_resource("", "pods")], verbs=["create", "get", "list", "watch", "delete"]
+                ),
                 # Both verbs: a WebSocket exec is an HTTP GET upgrade, and the API server
                 # authorizes it as `create` too.
                 RolePolicyRule(resources=[custom_resource("", "pods/exec")], verbs=["get", "create"]),

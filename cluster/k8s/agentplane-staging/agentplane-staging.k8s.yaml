@@ -13817,6 +13817,7 @@ rules:
       - create
       - get
       - list
+      - watch
       - delete
   - apiGroups:
       - ""
