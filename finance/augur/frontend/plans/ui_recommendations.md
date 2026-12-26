@@ -1,42 +1,37 @@
-# Augur frontend UI recommendations
+# Augur frontend follow-ups
 
-Open UX follow-ups for the current scenario editor and results views.
+Open work in the scenario editor and results views. The scenario set already
+round-trips through the `scenarios` URL parameter; selecting a scenario is
+ephemeral and reloads on Base.
 
 ## Scenario editor
 
-- Consider default-collapsing advanced controls.
-- **Safer reset.** Add confirmation or undo for resetting the active scenario.
-- **Share scenario.** Add a Copy URL affordance near the scenario controls.
-- **Persisted scenarios.** Save scenarios to localStorage.
+- Start advanced groups collapsed while keeping the main scenario inputs
+  visible. Groups currently start expanded.
+- Add confirmation or undo for Reset, which replaces Base inputs with defaults
+  or drops the active variant's overrides.
+- Add a Copy link control for the current shared scenario URL.
+- Save named scenario sets locally. The current URL retains one scenario set,
+  but there is no library of saved sets.
+- Show estimated monthly property carrying cost, including mortgage, taxes,
+  insurance, HOA and maintenance, from the current inputs.
 
-## Results Pane
+## Results and inputs
 
-5. **Richer stat cards.** Show delta vs starting net worth and a compact
-   distribution hint alongside each headline statistic.
-6. **Explain failed rollouts.** The failed-rollouts card already lets the user select a
-   stopped seed and inspect its details. Make the causal failure or shortfall clear from
-   that entry point.
-7. **Implied carrying cost while editing.** The property panel collects enough
-   inputs to show estimated monthly PITI plus HOA and maintenance.
+- Add the change from starting net worth and a compact distribution cue beside
+  headline statistics.
+- When a stopped seed is selected, summarize its stop cause and shortfall in
+  the Failed rollouts card. It currently shows the count, seed, stop month and
+  selected metric value.
+- Accept shorthand currency values such as `1.4k`, `850k` and `1.2m` in amount
+  fields.
+- Add typical-range hints for annual insurance and maintenance percentages.
 
-## Inputs
+## Navigation and event details
 
-8. **More descriptions only where they reduce ambiguity.** Use the existing
-   `description=` pattern for fields that need context, but avoid adding bulk
-   where label and suffix are already clear.
-9. **Shorthand currency entry.** Accept `1.4k`, `850k`, and `1.2m` for spend and
-   amount inputs.
-10. **Reasonable-range hints.** Insurance and maintenance percentages allow
-    unrealistic values; add muted typical ranges or constrained sliders.
-
-## Lifecycle Events
-
-11. **Collapsed row summaries.** Render lifecycle events as one-line summaries
-    until focused, then expand for editing.
-
-## Header and Nav
-
-12. **Dark-mode override.** `MantineProvider defaultColorScheme="auto"` is set,
-    but there is no visible in-app override.
-13. **Keyboard shortcuts.** Add shortcuts for rerun, previous/next seed, and
-    metric selection.
+- Collapse lifecycle-event rows to one-line summaries until the user expands
+  them. The events view currently groups rows by month but shows every event.
+- Add an in-app color-scheme override; the provider currently follows the
+  browser preference.
+- Add shortcuts for rerun, previous/next stopped seed and metric selection.
+  The distribution chart already supports arrow-key percentile selection.

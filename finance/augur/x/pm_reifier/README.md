@@ -214,6 +214,8 @@ Next, in priority order:
    windowed rollout), with the **compact handoff** (carry only last levels + a regime note) to cut the
    stateful input tokens.
 
-**Infra.** The known-dated-model backtest wants a 7–8B model with reliable JSON; the cluster GPU Ollama
-(wyrm2) is the natural host but is **currently down** (CPU-local is workable but slow). z.ai `glm-4.5`
-(June-2024 cutoff) is what the current backtest uses — convenient and leakage-clean, but a short window.
+**Infra.** The known-dated-model backtest wants a 7–8B model with reliable JSON. The Wyrm2 Ollama
+service was retired in [#27817](https://github.com/agentydragon/ducktape/pull/27817); identify a
+suitable replacement endpoint before another local model run. CPU-local is workable but slow. z.ai
+`glm-4.5` (June-2024 cutoff) is what the recorded backtest used — convenient and leakage-clean, but
+a short window.
