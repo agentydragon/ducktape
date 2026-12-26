@@ -11,8 +11,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/observedstate"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"

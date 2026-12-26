@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"

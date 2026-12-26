@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/testscheme"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"

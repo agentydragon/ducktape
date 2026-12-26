@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/access"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"

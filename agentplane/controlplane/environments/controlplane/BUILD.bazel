@@ -73,6 +73,7 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
+        "//agentplane/controlplane/environments/client/reference",
         "//agentplane/controlplane/environments/internal/controller",
         "//agentplane/controlplane/environments/internal/recordstore",
         "//agentplane/controlplane/environments/internal/recordstore/testing",
@@ -80,7 +81,6 @@ go_test(
         "//agentplane/controlplane/environments/internal/sandboxclaims",
         "//agentplane/controlplane/environments/internal/service",
         "//agentplane/controlplane/environments/lifecycle",
-        "//agentplane/controlplane/environments/reference",
         "//agentplane/controlplane/environments/runtimeconfig",
         "//agentplane/controlplane/environments/sandboxapi",
         "//agentplane/controlplane/environments/testing/testscheme",

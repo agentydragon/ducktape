@@ -7,9 +7,9 @@ import (
 	"math"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/access"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxreader"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"

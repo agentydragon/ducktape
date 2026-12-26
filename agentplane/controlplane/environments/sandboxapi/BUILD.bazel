@@ -14,8 +14,8 @@ go_library(
     visibility = ["//agentplane/controlplane/environments:__subpackages__"],
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
-        "//agentplane/controlplane/environments/observedstate",
-        "//agentplane/controlplane/environments/reference",
+        "//agentplane/controlplane/environments/client/observedstate",
+        "//agentplane/controlplane/environments/client/reference",
         "//agentplane/controlplane/environments/templatespec",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@io_k8s_apimachinery//pkg/runtime",
@@ -34,7 +34,7 @@ go_library(
     visibility = ["//visibility:private"],
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
-        "//agentplane/controlplane/environments/observedstate",
+        "//agentplane/controlplane/environments/client/observedstate",
         "//agentplane/controlplane/environments/templatespec",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
     ],

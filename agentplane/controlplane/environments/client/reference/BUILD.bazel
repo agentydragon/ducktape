@@ -6,7 +6,7 @@ go_library(
         "sandbox.go",
         "sandbox_name.go",
     ],
-    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference",
+    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference",
     visibility = ["//agentplane:__subpackages__"],
     deps = ["@io_k8s_apimachinery//pkg/util/validation"],
 )

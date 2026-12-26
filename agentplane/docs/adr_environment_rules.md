@@ -22,7 +22,7 @@ The operator chose explicit lifecycle authority and Dispatcher-only Session
 creation on 2026-11-10, then settled selector, wake and self-read semantics
 on 2026-11-11.
 
-The [evaluator](../controlplane/environments/access/policy.go) matches any
+The [evaluator](../controlplane/environments/client/access/policy.go) matches any
 selector whose fields all match the current Environment.
 
 - `sandbox` requires the exact Sandbox UID at evaluation. A supplied

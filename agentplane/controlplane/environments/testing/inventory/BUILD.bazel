@@ -8,12 +8,12 @@ go_library(
     visibility = ["//agentplane/mcp_edge:__subpackages__"],
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
+        "//agentplane/controlplane/environments/client/observedstate",
         "//agentplane/controlplane/environments/internal/recordstore",
         "//agentplane/controlplane/environments/internal/resume",
         "//agentplane/controlplane/environments/internal/sandboxclaims",
         "//agentplane/controlplane/environments/internal/service",
         "//agentplane/controlplane/environments/lifecycle",
-        "//agentplane/controlplane/environments/observedstate",
         "//agentplane/controlplane/environments/runtimeconfig",
         "//agentplane/controlplane/environments/sandboxapi",
         "//agentplane/identity/auth",

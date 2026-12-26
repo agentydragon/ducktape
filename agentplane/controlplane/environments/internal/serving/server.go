@@ -13,8 +13,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/access"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/hostresources"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/resourcemetrics"

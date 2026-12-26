@@ -7,7 +7,7 @@ go_library(
     srcs = ["console.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/app/internal/sandboxes",
     deps = [
-        "//agentplane/controlplane/environments/reference",
+        "//agentplane/controlplane/environments/client/reference",
         "//agentplane/proto:identity_go_proto",
         "@io_k8s_apimachinery//pkg/api/errors",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",

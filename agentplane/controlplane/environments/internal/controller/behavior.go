@@ -1,7 +1,7 @@
 package sandboxcontroller
 
 import (
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"k8s.io/apimachinery/pkg/api/meta"
 )
