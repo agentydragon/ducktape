@@ -5,7 +5,9 @@ import { readDashboardProperties } from "./status.js";
 // each indicator still validates its own payload shape.
 export class DashboardViewLifecycle {
   constructor() {
-    this._awaitingView = false;
+    // The initial proxy can already have an owner and report live before
+    // GetView returns. Treat that interval like a daemon restart.
+    this._awaitingView = true;
     this._daemonStatus = "starting";
   }
 
@@ -21,10 +23,9 @@ export class DashboardViewLifecycle {
   readProperties(proxy, lastAttemptAt, nextRetryAt, { hasView, previousObservedAt = 0 }) {
     const properties = readDashboardProperties(proxy, lastAttemptAt, nextRetryAt, { hasView, previousObservedAt });
     this._daemonStatus = properties.status;
-    return {
-      ...properties,
-      status: this._awaitingView && properties.status === "live" ? "connecting" : properties.status,
-    };
+    // An unavailable source can report health without ever sending a view.
+    const pending = this._awaitingView && properties.status === "live" && properties.sourceHealth !== "unavailable";
+    return { ...properties, status: pending ? "connecting" : properties.status };
   }
 
   transportFailure(error, hasView) {

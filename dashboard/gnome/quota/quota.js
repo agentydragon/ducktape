@@ -397,6 +397,7 @@ export const QuotaIndicator = GObject.registerClass(
       this._statusRow._summaryLabel.set_text(
         dashboardStatusText({
           status: this._streamStatus,
+          hasView: this._providers.length > 0,
           sourceHealth: this._sourceHealth,
           sourceDetail: this._sourceDetail,
           freshness: this._freshness,
