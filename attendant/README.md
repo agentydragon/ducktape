@@ -114,9 +114,22 @@ client secret, session secret and exact owner subject using
 `/auth/callback` on that origin. Expose only the dashboard, its assets,
 `/auth` routes and `/owner` routes through the TLS gateway.
 
-Signing out, signing in again or reaching the identity expiry closes the
-dashboard session and any attached viewer. Platform logins remain in the
-persistent browsers.
+After Authentik verifies the owner, each browser gets a separate dashboard
+session for 30 days from sign-in. Activity does not extend it. Signing out
+or signing in again revokes that browser's previous session and closes its
+attached desktops. Other browsers stay signed in. A restart disconnects
+live desktops, but the dashboard session and platform logins survive.
+
+Attendant stores the issuer, owner subject, absolute expiry and a keyed
+digest of each random session cookie in `/data/owner-sessions.sqlite3`.
+Override `ATTENDANT_OWNER_SESSION_DB` to use a different path. Its parent
+directory must be persistent, writable by UID 1000 and outside every
+Chrome profile. Run a single server per database. It restores sessions at
+startup and checks them in memory.
+
+Authentik checks access at login. Signing out of Authentik or disabling the
+user there does not revoke an existing dashboard session. To revoke all
+devices, rotate `ATTENDANT_SESSION_SECRET` and restart Attendant.
 
 ## Owner API
 

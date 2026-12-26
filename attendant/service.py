@@ -29,9 +29,8 @@ from attendant.config import Config, load_config
 from attendant.connection import Connection
 from attendant.desktop import serve_desktop
 from attendant.metrics import Metrics
-from attendant.owner import OwnerPortal, owner_config
+from attendant.owner import OwnerConfig, OwnerPortal, owner_config
 from attendant.webauthn import extension
-from util.oidc_login import LoginConfig
 from util.vite_bundle_files import ViteBundleFiles
 
 
@@ -48,7 +47,7 @@ def create_app(
     *,
     sandbox: bool,
     fetch_token: str | None = None,
-    oidc: LoginConfig | None = None,
+    oidc: OwnerConfig | None = None,
 ) -> Starlette:
     if not re.fullmatch(r"[!-~]{32,}", owner_token):
         raise ValueError("Expected an owner token of at least 32 visible ASCII characters")
