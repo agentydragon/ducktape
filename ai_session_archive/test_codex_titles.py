@@ -213,5 +213,70 @@ def test_index_title_requires_unique_native_identity(tmp_path: Path, postgres_en
         assert [row.title for row in db.scalars(select(SessionRow))] == [None, None]
 
 
+def test_unchanged_titles_are_stored_once(tmp_path: Path, postgres_engine: Engine) -> None:
+    repository, env = new_repository(tmp_path)
+    home = Path(env["HOME"])
+    codex = home / ".codex"
+    _transcript(home)
+    (codex / "session_index.jsonl").write_text(_index_record("Stable name"))
+    _snapshot_sqlite(home, "Stable name")
+    factory = sessionmaker(postgres_engine, expire_on_commit=False)
+    ingestor = new_ingestor(factory, repository, HarnessRoot(Harness.CODEX, "/.codex"))
+    sources = (Path(".codex"), Path(".local/state/ducktape/ai-session-backup-sqlite"))
+    backup(env, *sources, cwd=home)
+    assert ingestor.ingest().snapshots_incomplete == 0
+    backup(env, *sources, force=True, cwd=home)
+    assert ingestor.ingest().snapshots_incomplete == 0
+    with (codex / "session_index.jsonl").open("a") as index:
+        index.write(_index_record("Renamed", timestamp="2026-01-02T00:00:00Z"))
+    backup(env, *sources, cwd=home)
+    assert ingestor.ingest().snapshots_incomplete == 0
+    first, unchanged, renamed = repository.list_snapshots()
+    with factory() as db:
+        assert db.get(CodexTitleObservationRow, ("host", first.id, "thread-one")) is not None
+        assert db.get(CodexTitleObservationRow, ("host", unchanged.id, "thread-one")) is None
+        observation = db.get(CodexTitleObservationRow, ("host", renamed.id, "thread-one"))
+        assert observation is not None
+        assert observation.title == "Renamed"
+        assert db.scalar(select(SessionRow.title)) == "Renamed"
+
+
+def test_unfinished_earlier_snapshot_forces_a_full_set(tmp_path: Path, postgres_engine: Engine) -> None:
+    repository, env = new_repository(tmp_path)
+    home = Path(env["HOME"])
+    codex = home / ".codex"
+    _transcript(home)
+    (codex / "session_index.jsonl").write_text(_index_record("Stable name"))
+    _snapshot_sqlite(home, "Stable name")
+    factory = sessionmaker(postgres_engine, expire_on_commit=False)
+    ingestor = new_ingestor(factory, repository, HarnessRoot(Harness.CODEX, "/.codex"))
+    sources = (Path(".codex"), Path(".local/state/ducktape/ai-session-backup-sqlite"))
+    backup(env, *sources, cwd=home)
+    backup(env, *sources, force=True, cwd=home)
+    failing, full = repository.list_snapshots()
+    original_dump = repository.dump_to
+
+    def fail_first(snapshot_id: str, path: str, destination: BinaryIO) -> None:
+        if snapshot_id == failing.id and path == "/.codex/session_index.jsonl":
+            raise ResticCommandError(("dump", snapshot_id, "--", path), 1, b"temporary read failure")
+        original_dump(snapshot_id, path, destination)
+
+    with patch.object(repository, "dump_to", side_effect=fail_first):
+        ingestor.ingest()
+    with factory() as db:
+        row = db.get(ResticSnapshotRow, ("host", failing.id))
+        assert row is not None
+        assert row.codex_metadata_status == "failed"
+        # The retry may still change the failed snapshot's observation, so this one cannot rely on it.
+        assert db.get(CodexTitleObservationRow, ("host", full.id, "thread-one")) is not None
+
+    backup(env, *sources, force=True, cwd=home)
+    assert ingestor.ingest().snapshots_incomplete == 0
+    after_full = repository.list_snapshots()[-1]
+    with factory() as db:
+        assert db.get(CodexTitleObservationRow, ("host", after_full.id, "thread-one")) is None
+        assert db.scalar(select(SessionRow.title)) == "Stable name"
+
+
 if __name__ == "__main__":
     pytest_bazel.main()

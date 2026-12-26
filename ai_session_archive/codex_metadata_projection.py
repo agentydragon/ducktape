@@ -7,10 +7,10 @@ from datetime import datetime
 from pathlib import PurePosixPath
 from uuid import UUID
 
-from sqlalchemy import exists, select
+from sqlalchemy import exists, select, tuple_
 from sqlalchemy.orm import Session as DbSession
 
-from ai_session_archive.codex_metadata import read_codex_titles
+from ai_session_archive.codex_metadata import CodexTitle, read_codex_titles
 from ai_session_archive.database import CodexTitleCandidateRow, CodexTitleObservationRow, ResticSnapshotRow, SessionRow
 from ai_session_archive.models import Harness, SessionKind
 from ai_session_archive.restic import ResticRepository, ResticSnapshot
@@ -80,9 +80,13 @@ class CodexMetadataProjector:
                     return
                 if row.codex_metadata_status in FINISHED_METADATA:
                     return
+                previous = self._previous_observations(db, row) if self._may_skip_unchanged(db, row) else {}
                 for item in observations:
                     existing_observation = existing_observations.get(item.native_session_id)
                     if existing_observation is None:
+                        prior = previous.get(item.native_session_id)
+                        if prior is not None and _observed(prior) == _item_observed(item):
+                            continue
                         db.add(
                             CodexTitleObservationRow(
                                 machine_id=self._machine_id,
@@ -116,6 +120,67 @@ class CodexMetadataProjector:
                 if row is not None and not refresh_kinds:
                     row.codex_metadata_status = CodexMetadataStatus.FAILED
                     row.codex_metadata_error = error_text(exc)
+
+    def _may_skip_unchanged(self, db: DbSession, row: ResticSnapshotRow) -> bool:
+        """Whether an observation equal to the native ID's previous one may be left out.
+
+        A left-out observation means "unchanged since the previous one". That holds only if no earlier
+        snapshot can still add an observation later. So skip only when every earlier snapshot has
+        finished metadata, or when a finished snapshot after the latest unfinished one stored a full set
+        (it did, because that unfinished snapshot preceded it). This assumes a snapshot is never
+        discovered after a newer one was processed; Restic records snapshot time at backup start, and the
+        importer lists every snapshot before processing any.
+        """
+        order = tuple_(ResticSnapshotRow.captured_at, ResticSnapshotRow.snapshot_id)
+        unfinished = db.execute(
+            select(ResticSnapshotRow.captured_at, ResticSnapshotRow.snapshot_id)
+            .where(
+                ResticSnapshotRow.machine_id == self._machine_id,
+                order < tuple_(row.captured_at, row.snapshot_id),
+                ResticSnapshotRow.codex_metadata_status.not_in(FINISHED_METADATA),
+            )
+            .order_by(ResticSnapshotRow.captured_at.desc(), ResticSnapshotRow.snapshot_id.desc())
+            .limit(1)
+        ).first()
+        if unfinished is None:
+            return True
+        return bool(
+            db.scalar(
+                select(
+                    exists().where(
+                        ResticSnapshotRow.machine_id == self._machine_id,
+                        order > tuple_(unfinished.captured_at, unfinished.snapshot_id),
+                        order < tuple_(row.captured_at, row.snapshot_id),
+                        ResticSnapshotRow.codex_metadata_status.in_(FINISHED_METADATA),
+                    )
+                )
+            )
+        )
+
+    def _previous_observations(self, db: DbSession, row: ResticSnapshotRow) -> dict[str, CodexTitleObservationRow]:
+        """Each native ID's latest observation captured before `row`."""
+        return {
+            observation.native_session_id: observation
+            for observation in db.scalars(
+                select(CodexTitleObservationRow)
+                .join(
+                    ResticSnapshotRow,
+                    (ResticSnapshotRow.machine_id == CodexTitleObservationRow.machine_id)
+                    & (ResticSnapshotRow.snapshot_id == CodexTitleObservationRow.snapshot_id),
+                )
+                .where(
+                    CodexTitleObservationRow.machine_id == self._machine_id,
+                    tuple_(ResticSnapshotRow.captured_at, ResticSnapshotRow.snapshot_id)
+                    < tuple_(row.captured_at, row.snapshot_id),
+                )
+                .order_by(
+                    CodexTitleObservationRow.native_session_id,
+                    ResticSnapshotRow.captured_at.desc(),
+                    ResticSnapshotRow.snapshot_id.desc(),
+                )
+                .distinct(CodexTitleObservationRow.native_session_id)
+            )
+        }
 
     def project_titles(self, *, allow_index_only: bool) -> None:
         with self._session_factory() as db, db.begin():
@@ -160,3 +225,12 @@ class CodexMetadataProjector:
                     row.codex_title_from_metadata = False
                 if row.id in latest_kinds:
                     row.session_kind = latest_kinds[row.id][2]
+
+
+# Migration 0007 compares the same columns when it drops unchanged history.
+def _observed(row: CodexTitleObservationRow) -> tuple[object, ...]:
+    return (row.source_path, row.title, row.title_source, row.updated_at, row.session_kind)
+
+
+def _item_observed(item: CodexTitle) -> tuple[object, ...]:
+    return (item.source_path, item.title, item.title_source, item.updated_at, item.session_kind.value)
