@@ -9,7 +9,8 @@ plans and evidence live here:
   into the limit.
 - <docs/selector_resolution.md> — how selectors resolve, and the measured reason
   the architecture is shaped that way.
-- <plans/selector_language.md> — the remaining selector-language work.
+- [Model and proof review](plans/design_review.md) — CoreJS, worlds and post-startup clients.
+- [Selector language](plans/selector_language.md) — proposals for owner review.
 
 Planning hygiene: keep active dispatch order here. When a plan's core work is
 complete, summarize only its remaining tail here instead of leaving the plan as

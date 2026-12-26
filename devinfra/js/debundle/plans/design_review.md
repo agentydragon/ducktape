@@ -1,47 +1,29 @@
 # Lean debundler design review
 
-IDs follow the [original review](https://github.com/agentydragon/ducktape/blob/0b14a9905b188d16e8c9c0aadca29c256cd14ba3/devinfra/js/debundle/lean/plans/design_review.md). Check off an item with its evidence. The checker itself follows [its own plan](../cli/PLAN.md); the items here concern the model and the proofs around it. Use the [feature ladder](../cli/FEATURE_LADDER.md) to choose which model changes come next.
+Keep [review IDs](https://github.com/agentydragon/ducktape/blob/0b14a9905b188d16e8c9c0aadca29c256cd14ba3/devinfra/js/debundle/lean/plans/design_review.md)
+stable. Remove resolved items. Priorities live in the [work queue](../TODO.md#remaining-dispatch-order).
+[Checker plan](../cli/PLAN.md) · [Feature ladder](../cli/FEATURE_LADDER.md).
 
-## Architecture and order of work
+## Constraints
 
-The [adopted branch](https://github.com/agentydragon/ducktape/pull/24229)
-describes a destination. Its deletions and single mode are proposals relative
-to `devel`. Two failures constrain the design:
-
-- [Trusted footprints](../docs/lessons_learned.md#the-footprint-analysis-is-the-weak-input)
-  let the proof succeed with incorrect inputs. A read of `obj.x` can invoke a
-  getter or a Proxy. A supposedly standard method can have been replaced.
-  Use summaries to flag conflicts in the requested split. Prove their premises on
-  the linked program or check the transformation independently.
-- [Recorded startup](../docs/lessons_learned.md#keep-recorded-startup-out-of-the-publication-proof)
-  required an exact sequence of clock values, random draws, browser properties
-  and sort decisions. A new API could block an unrelated move. A matching run
-  left the other branches unchecked. Keep browser recordings for differential
-  tests. A new API alone should never require a new field in a proof witness.
-
-Work across these boundaries in small steps:
-
-1. **Debundle checks an authored layout (D1, E3).** The
-   [publication gate](../ARCHITECTURE.md#follow-a-request) checks ownership, ordered requests,
-   public cells and the program read back from the staged files. Maintain
-   the [fixed layout contract](../SPEC.md#placement-planning-is-out-of-scope).
-2. **CoreJS defines JavaScript behavior (B1–B10).** The writable global
-   example below now covers saved and replaced constructors. Check the
-   corresponding property case under a stable-read assumption (C3).
-3. **The world supplies interactions (A1–A3, C1–C5).** Start from
-   [`World.respond`](../EsmSplit/CoreJS/World.lean) and
-   [`worldAnswer`](../EsmSplit/CoreJS/Runtime/Host/Interaction.lean).
-   Keep a declined request distinct from an absent property or a throw.
-   Audit callback reentry and ownership of escaped objects.
-4. **Extend proofs incrementally (D1–D4).** [Later calls](../cli/PLAN.md#later-calls)
-   need a theorem about clients. Try two concrete clients before a general one.
-
-Use recordings for diagnostics. Track replay consumers, older proof
-paths and the Rust comparison separately under E.
+- Check an [authored layout](../SPEC.md#placement-planning-is-out-of-scope).
+  Preserve [output readback](../ARCHITECTURE.md#follow-a-request).
+  Use [footprints](../docs/lessons_learned.md#the-footprint-analysis-is-the-weak-input)
+  for diagnostics unless their premises are proved or the rewrite is checked independently.
+- Test each model change against Node and expand the pinned
+  [Test262 subset](../model/README.md#test262-execution).
+  Preserve [synchronous module order](../EsmSplit/CoreJS/Modules/ProgramLink.lean),
+  live cells in cycles and uncaught throws. Top-level `await` stays out of scope.
+- Keep an effectful prefix in small specs. Require the proof to survive
+  host interactions. A [recording](../docs/lessons_learned.md#keep-recorded-startup-out-of-the-publication-proof)
+  covers one reply sequence. Avoid adding proof inputs for unrelated APIs.
+  [Design proposal](https://github.com/agentydragon/ducktape/pull/24229)
+  · [Closed prefix](https://github.com/agentydragon/ducktape/pull/23461)
+  · [Replay](https://github.com/agentydragon/ducktape/pull/23462).
 
 ## D. Proof
 
-- [ ] **D1. Later calls (research).** Prove that accepted CoreJS moves and renames also preserve what [clients do after startup](../cli/PLAN.md#later-calls). Neither startup equality nor the reference run proves it.
+- [ ] **D1. Later calls (research).** Prove that accepted CoreJS moves and renames also preserve what [clients do after startup](../cli/PLAN.md#later-calls). Start with two concrete clients. Neither startup equality nor the reference run proves it.
 - [ ] **D3. Frames.** Factor one repeated frame argument out of two consumers, e.g. iterator and constructor proofs. Measure the savings before generalizing.
 - [ ] **D4. Evaluator changes.** Give bind, abrupt completion and requests stable interface lemmas. Migrate a proof that currently splits on every [`Res`](../EsmSplit/CoreJS/State.lean) constructor.
 
@@ -54,38 +36,49 @@ paths and the Rust comparison separately under E.
 ## B. CoreJS and ECMAScript
 
 - [ ] **B1. Intrinsics.** Give a built-in a typed identity and a realm object. Test that lookup, replacement and invocation see the same object before removing string dispatch.
-- [x] **B2. Globals.** The [writable global fixture](../model/fixtures/writable_global/entry.mjs)
-      replaces `Uint8Array` inside a callback. The [Node and model comparison](../model/writable_global_test.mjs)
-      checks saved and fresh constructors, identity and throws. This tests a
-      binding replacement. Writes to properties have separate obligations (C3).
-- [ ] **B3. Errors.** Model error objects with identity, prototypes and properties. Test catching and rethrowing the same object.
-      Engine errors are `Val.error kind msg` with operand-free model text; an uncaught one ends a run as a stop (`StopsWith`), so no certificate equates two throws that engines print differently. Full modeling: allocate each engine error as a heap object with `%TypeError.prototype%` (etc.) at its throw site; make `message` a host-defined string keyed by site and operand spelling, read as a world observation; then let `e.message`, `e.code`, `instanceof` and spread continue instead of stopping. About 177 throw sites, and frame proofs that assume a throw doesn't allocate, need revisiting. Then retire the stop rule and `Val.error`.
-- [ ] **B4. Object slots.** Exercise object keys in Map, including distinct objects with equal contents. ([`ObjKind`](../EsmSplit/CoreJS/ObjectModel.lean) holds every exotic slot.)
+- [ ] **B3. Errors.** Extend [allocated error identities](../model/README.md#error-identities)
+      to the remaining engine throws. Model live realm prototypes and host-defined
+      messages via world observations by site and operand spelling. Test catch, mutation, rethrow,
+      `instanceof`, `message`, `code` and spread. Revisit frame proofs that
+      assume throws allocate nothing before retiring `Val.error` and the
+      [uncaught stop](../cli/README.md#uncaught-exceptions).
+- [ ] **B4. Object slots.** Test [Map keys](../EsmSplit/CoreJS/ObjectModel.lean)
+      with equal contents but distinct identities. The [primitive-key control](../model/primitive_map_differential_test.mjs)
+      also exercises objects as values.
 - [ ] **B5. Primitives.** Separate language operations, built-in calls, ambient access and replay helpers in [`Prim`](../EsmSplit/CoreJS/Syntax.lean). Start with one overlapping dispatch path (C5).
 - [ ] **B6. Logging.** Represent `console.log` as an interaction. Test argument order and a throwing replacement before retiring `State.out` users.
 - [ ] **B7. Jobs.** Specify where promise reactions and [Window microtasks](../EsmSplit/CoreJS/Runtime/Web/Startup.lean) share a queue. Compare interleaving and reentry with a browser.
-- [x] **B8. Module order.** [`Program.evalOrder`](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/Eval.lean) documents synchronous traversal, live cells in cycles, uncaught throw and the exclusion of top-level await.
-- [ ] **B9. Spec names.** Apply the [modeling rule](../README.md#modeling-an-ecmascript-algorithm) to `baseConstructorResult` and host property access. State each shortcut and its guard.
-- [x] **B10. Initial conformance subset.** The [model tests](../model/README.md#test262-execution) run pinned Test262 cases for Proxy get/set, catch/throw, errors, property definition and string code points. The diagnostics test distinguishes unsupported cases from mismatches. Expand with each model change and keep the Node comparisons.
+- [ ] **B9. Spec names.** Apply the [modeling rule](../README.md#modeling-an-ecmascript-algorithm)
+      to [host property access](../EsmSplit/CoreJS/Runtime/Host/Properties.lean).
+      Follow [`baseConstructorResult`](../EsmSplit/CoreJS/Runtime/ClassOps.lean)
+      for the spec operation and each shortcut's guard.
 
 ## C. World interface
 
-- [ ] **C1. Protocol.** Account for [`World`](../EsmSplit/CoreJS/World.lean)'s `step`, observation fields and `talk` in one interaction semantics. Migrate a property read and a reentrant call first.
-- [ ] **C2. Replies.** Specify legal replies per request and who must supply them. Show that a default `none` cannot silently certify a program.
-- [ ] **C3. Assumptions.** Separate restrictions on worlds (sealed properties, absent keys, error realm) from the operations they implement. Refuse a contradicted assumption.
-      A promise now lapses at the first statement the checker cannot follow. [Contracts](../cli/PLAN.md#step-1-contracts-for-outside-calls) would say what survives it.
-- [ ] **C4. Values.** The [boundary types](../README.md#builtins-and-web-apis)
-      are documented. Consolidate conversions while preserving object identity
-      and limiting access to handed handles.
+- [ ] **C1. Protocol.** Check [`World.respond`](../EsmSplit/CoreJS/World.lean)
+      and [`worldAnswer`](../EsmSplit/CoreJS/Runtime/Host/Interaction.lean)
+      across primitive calls, observations and conversations. Compare state
+      updates and ownership of handed objects through a reentrant callback.
+- [ ] **C2. Replies.** Extend the `readHostRef_success_has_reply` argument
+      to other requests. Specify who supplies each reply and when it is
+      legal. Prove a missing answer cannot silently certify a program.
+- [ ] **C3. Assumptions.** Separate world restrictions (sealed properties,
+      absent keys, error realm) from implementations. Test a property
+      replacement against a stable read. Compare [global binding replacement](../model/writable_global_test.mjs).
+      Reject contradicted premises. Specify [which promises survive unknown calls](../cli/PLAN.md#step-1-contracts-for-outside-calls).
+- [ ] **C4. Values.** Consolidate [boundary conversions](../README.md#builtins-and-web-apis)
+      while preserving object identity and limiting access to handed handles.
 - [ ] **C5. Built-ins.** Trace one built-in through CoreJS and [startup continuations](../EsmSplit/CoreJS/Runtime/ECMAScript/Startup.lean). Pick one implementation after checking callbacks, exceptions and observable property reads.
 - [ ] **C6. Web APIs.** Try Web IDL descriptors for one interface. Compare getter order, receiver checks and throws before expanding coverage.
 
 ## E. Retire or retain with evidence
 
 - [ ] **E1. Replay.** Inventory sort plans, clocks, entropy and [deployment startup](../checker/Checker/Deployment/Startup.lean). Keep differential tests separate from the publication requirements.
-      With deployment `checkStartup` enabled, [the CLI](../cli/Cli/Main.lean) requires a fully lowered atomic placement and checks the witness against output readback. [Deployment startup](../checker/Checker/Deployment/Startup.lean) still replays both programs, even with `--placement-only`.
+      Cover [configured replay](../cli/README.md#window-deployment-configuration)
+      for `--placement-only --lower-all` too. Trace [startup selection](../cli/Cli/Application/Startup.lean)
+      and the check against staged output.
 - [ ] **E2. Concrete worlds.** List CLI, model and integration consumers of the ECMAScript and Window worlds. Keep the implementations needed for diagnostics and comparisons.
 - [ ] **E3. Old paths.** Audit [stand-ins](../cli/README.md#untouched-modules-as-opaque-stand-ins) separately: account for opaque callbacks or require full lowering for D1.
-- [x] **E4. Closed prefixes.** [#23461](https://github.com/agentydragon/ducktape/pull/23461) and [#23462](https://github.com/agentydragon/ducktape/pull/23462) closed without landing. Keep an effectful prefix in the small specs. The proof must work after host interactions.
-- [ ] **E5. Reachability.** Recheck the archived inventory against binaries, tests and downstream users before moving or deleting modules. Start with effects, translation and initializer proofs. See [code structure](code_structure.md).
+- [ ] **E5. Reachability.** Check initializer proofs and [experimental tools](code_structure.md)
+      against binaries, tests and downstream users before retiring them.
 - [ ] **E6. Documentation.** Check historical proof and replay notes against the live CLI. Move obsolete examples out of the [Debundle manual](../cli/README.md) and test the remaining commands.
