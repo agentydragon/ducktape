@@ -366,10 +366,13 @@ check the pinned upstream cdk8s-plus source. Core kinds need no `cdk8s_import` b
   hand-written file's rule grouping won't survive conversion, only its permissions. Expect
   that diff; it is not a reason to go raw.
 
-## Image automation
+## `image-pins/kustomization.yaml` and the `:tag` Setters marker
 
-The writer-ownership split, Setters marker syntax and component exceptions are documented
-in [Live image automation](../docs/cdk8s.md#live-image-automation).
+Keep the [tag-only marker](../docs/container-images.md#adding-a-new-container-image)
+on `newTag`. A full image reference there once produced
+`repository:repository:tag` and took LiteLLM down with `InvalidImageName`.
+See [Live image automation](../docs/cdk8s.md#live-image-automation) for
+generated placeholders and additional tag consumers.
 
 ## Kustomization ownership changes
 

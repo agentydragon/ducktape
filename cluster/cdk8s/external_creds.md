@@ -48,9 +48,8 @@ credentials.
 
 ## Moving existing resources
 
-When moving live resources between Flux Kustomizations, follow
-[AGENTS.md](AGENTS.md#restructuring-which-kustomization-owns-an-object-land-it-in-two-steps)
-and [the stateful-migration procedure](../AGENTS.md#migrating-stateful-flux-kustomizations).
+Follow the [staged migration procedure](../AGENTS.md#migrating-stateful-flux-kustomizations)
+and the [cdk8s ownership settings](AGENTS.md#kustomization-ownership-changes).
 
 ## Scope
 
