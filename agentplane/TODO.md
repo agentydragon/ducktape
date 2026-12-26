@@ -56,10 +56,11 @@ protobuf results readable until we decide what agents should see on replay.
 - [ ] Remove remaining ProtoJSON persistence ([cutover tasks](plans/task_dag.md#stored-data-cutovers)). Track each writer together with its readers. Use
       [background migrations](postgres/background/README.md) for growing tables and keep old
       readers working until the backfill and rollout are complete.
-  - Runtime: [verify the launch rollout and retire the compatibility reader](plans/task_dag.md#runtime-launch-compatibility).
   - Sampler: decide how to encode Action receipts in BoundaryRecord evidence while retaining
     correlation and fragment ordering. See `recordActionReceipt` in
     `sampler/internal/residentruntime/session/codemode_actions.go` and `sampler/internal/sessionstore/evidence.go`.
+
+- [ ] [Verify the Runtime launch rollout](plans/task_dag.md#runtime-launch-compatibility) on the saved templates and a managed HarnessStore restart.
 
 - [ ] Finish renaming Sandbox to Environment. Reference an Environment by bare `environment_uid`;
       carry a name only for an explicit search by name. Agentplane has one namespace, so drop
