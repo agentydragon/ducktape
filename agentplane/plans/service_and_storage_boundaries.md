@@ -861,6 +861,10 @@ migration are still open.
   created, pinned to the creator's Identity UID and approved with the create decision, as
   `launch_sandbox` does for its grants today. Other Identities need an explicit per-UID grant;
   managers keep deletion. Volume RPCs are manager-only today, so Volumes need the same answer.
+  The operator's alternative: "a grant like "you may only delete environments bound to your own
+  identity"". The existing `boundIdentity: {self: true}` selector expresses it once `delete` is an
+  operation, but it replaces the exact-UID rule. Retained Volumes now hold the workspace and
+  harness data that rule protected, so Environment deletion loses only the Runtime volume.
 - **Per-Identity quota.** The operator: "One option might be some kind of quota per identity or
   something". EnvironmentService could refuse `CreateEnvironment` past a configured count or
   resource total for the bound Identity. A quota bounds how much piles up; it does not decide who
