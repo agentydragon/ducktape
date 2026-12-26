@@ -206,11 +206,16 @@ class Browser:
                 return False
         if action == "reset":
             assert target is not None
+            # A Chrome restart can process pending resets even if saving raised.
+            # Commit the request before publishing it to the supervisor and connections.
+            pending = target.preferences.model_copy(deep=True)
+            pending.reset_pending = True
+            for name in target.connections:
+                pending.enabled[name] = False
+            pending.save(target.preference_path)
+            target.preferences.enabled = pending.enabled
             target.preferences.reset_pending = True
             target.reset_failed = False
-            for name in target.connections:
-                target.preferences.enabled[name] = False
-            target.preferences.save(target.preference_path)
         else:
             running = action == "start"
             if running == self.running:

@@ -380,6 +380,46 @@ def test_ambiguous_staging(tmp_path: Path) -> None:
         pytest.fail("Ignored a second copy of the profile")
 
 
+async def test_failed_reset_write_does_not_queue_erasure(tmp_path: Path, config: Config) -> None:
+    browser = _browser(tmp_path)
+    profile = browser.profiles["main"]
+    shop = Connection(
+        "shop",
+        config.connections["shop"],
+        config.providers["site"],
+        profile.preferences,
+        profile.preference_path,
+        profile.keys,
+    )
+    profile.connections["shop"] = shop
+    with browser.claim():
+        profile.slot.mkdir()
+        cookie = profile.slot / "cookie"
+        cookie.write_text("keep")
+        profile.preferences.save(profile.preference_path)
+        with (
+            patch.object(Path, "replace", side_effect=OSError("save failed")),
+            pytest.raises(OSError, match="save failed"),
+        ):
+            browser.change("reset", profile)
+        assert not browser.changed.is_set()
+        assert not Preferences.load(profile.preference_path).reset_pending
+
+        # Chrome can exit without restarting Python. Exercise the same supervisor
+        # state through its next reset pass and stop at the browser launch.
+        with patch.object(browser, "_run", side_effect=asyncio.CancelledError), pytest.raises(asyncio.CancelledError):
+            await browser.supervise(sandbox=True)
+        assert cookie.read_text() == "keep"
+        assert shop.enabled
+        assert not profile.preferences.reset_pending
+
+        assert browser.change("reset", profile)
+        assert browser.changed.is_set()
+        assert not shop.enabled
+        assert profile.preferences.reset_pending
+        assert Preferences.load(profile.preference_path) == profile.preferences
+
+
 async def test_interrupted_reset(tmp_path: Path) -> None:
     browser = _browser(tmp_path)
     profile = browser.profiles["main"]
