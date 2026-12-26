@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 import pytest_bazel
+from tenacity import Retrying, stop_after_delay, wait_fixed
 
 from agentplane.system_tests.firecracker import runtime
 from agentplane.system_tests.k3s import baseline
@@ -64,6 +65,47 @@ def test_retained_cleanup_certifies_only_the_removed_device_plugin(
     assert receipt["daemonset_uid"] == "fake-daemonset"
     assert receipt["pod_uids"] == ["fake-plugin-pod"]
     assert receipt["cleanup"] == ("pending" if deletion_fails else "complete")
+
+
+def test_retains_unlinked_firecracker_console_and_only_namespace_logs(tmp_path: Path) -> None:
+    storage, logs, outputs = (tmp_path / name for name in ("storage", "pods", "outputs"))
+    console = storage / "pvc-uid_systest_sandbox-runtime/firecracker/firecracker.log"
+    console.parent.mkdir(parents=True)
+    console.write_text("VMM_START\n")
+    foreign_console = storage / "pvc-uid_other_sandbox-runtime/firecracker/firecracker.log"
+    foreign_console.parent.mkdir(parents=True)
+    foreign_console.write_text("FOREIGN_VMM\n")
+
+    runtime_log = logs / "systest_environment-runtime-abc_uid-one/environment-runtime/0.log"
+    runtime_log.parent.mkdir(parents=True)
+    runtime_log.write_text("CRI_RUNTIME\n")
+    foreign_runtime_log = logs / "other_environment-runtime-abc_uid-two/environment-runtime/0.log"
+    foreign_runtime_log.parent.mkdir(parents=True)
+    foreign_runtime_log.write_text("FOREIGN_RUNTIME\n")
+
+    def wait_for(text: str) -> None:
+        for attempt in Retrying(stop=stop_after_delay(5), wait=wait_fixed(0.01), reraise=True):
+            with attempt:
+                assert text in "".join(path.read_text() for path in outputs.rglob("*.log*"))
+
+    with (
+        runtime.capture_guest_logs(log_root=logs, storage_root=storage, namespace="systest", destination=outputs),
+        console.open("a") as original,
+    ):
+        wait_for("VMM_START")
+        wait_for("CRI_RUNTIME")
+        console.unlink()
+        original.write("VMM_AFTER_UNLINK\n")
+        original.flush()
+        wait_for("VMM_AFTER_UNLINK")
+
+    retained_console = list((outputs / "firecracker").rglob("*-firecracker.log.log"))
+    assert len(retained_console) == 1
+    assert retained_console[0].read_text() == "VMM_START\nVMM_AFTER_UNLINK\n"
+    assert [path.read_text() for path in (outputs / "runtimes").rglob("*.cri.log")] == ["CRI_RUNTIME\n"]
+    all_logs = "".join(path.read_text() for path in outputs.rglob("*.log*"))
+    assert "FOREIGN_VMM" not in all_logs
+    assert "FOREIGN_RUNTIME" not in all_logs
 
 
 if __name__ == "__main__":

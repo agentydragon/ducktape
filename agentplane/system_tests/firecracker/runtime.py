@@ -2,7 +2,7 @@
 
 import json
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any
@@ -11,10 +11,10 @@ import yaml
 from kubernetes.utils.quantity import parse_quantity
 from tenacity import Retrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
+from agentplane.system_tests.deployment import retained_logs
 from agentplane.system_tests.deployment.virtualization import RuntimeCapabilities
 from agentplane.system_tests.driver.environment_records import records_command
 from agentplane.system_tests.k3s.baseline import K3s
-from agentplane.system_tests.vm import guest_logs
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 
@@ -79,21 +79,29 @@ class KvmDevicePluginSetup:
                 ), "the KVM device plugin has not advertised its resource"
 
 
+def capture_guest_logs(
+    *, log_root: Path, storage_root: Path, namespace: str, destination: Path
+) -> AbstractContextManager[None]:
+    def logs() -> Iterator[retained_logs.LogFile]:
+        yield from retained_logs.runtime_logs(log_root, namespace, destination)
+        for path in storage_root.glob(f"pvc-*_{namespace}_*-runtime/firecracker/firecracker.log"):
+            yield retained_logs.LogFile(path, destination / "firecracker" / path.parent.parent.name, ".log")
+        yield from retained_logs.systemd_journals(storage_root, namespace, destination)
+
+    return retained_logs.capture(logs)
+
+
 class FirecrackerGuestLifecycle:
     def configure(self, objects: list[dict[str, Any]]) -> None:
         # The suite's image manifest selects the guest; no VM root/profile selection is needed.
         return None
 
     def capture(self, k3s: K3s, namespace: str, validate_shutdown: Callable[[], bool]) -> AbstractContextManager[None]:
-        return guest_logs.capture(
+        return capture_guest_logs(
             log_root=Path("/var/log/pods"),
-            pod_root=Path("/var/lib/kubelet/pods"),
             storage_root=k3s.data_dir / "storage",
             namespace=namespace,
-            kubevirt_namespace="kvm-device-plugin",
             destination=undeclared_outputs_dir() / "vm-artifacts",
-            validate_shutdown=validate_shutdown,
-            require_shutdown_marker=False,
         )
 
     def report(self, k3s: K3s, namespace: str) -> str:
