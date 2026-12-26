@@ -46,7 +46,7 @@ message Runner {
     (buf.validate.field).required = true,
     (buf.validate.field).int64.gt = 0
   ];
-  // How often a migration status watch (agentplane/proto/migrations.proto) rereads the status.
+  // How often a migration status watch (agentplane/postgres/migrationstatus/migrations.proto) rereads the status.
   google.protobuf.Duration status_interval = 7 [
     (buf.validate.field).required = true,
     (buf.validate.field).duration.gt = {}

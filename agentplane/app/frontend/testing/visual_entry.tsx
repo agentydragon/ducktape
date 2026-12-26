@@ -114,7 +114,7 @@ import {
 } from "../../app_service_pb";
 import { HeadlampSchema } from "../../public_config_pb";
 import { ItemKind, TurnStatus } from "../../../proto/event_pb";
-import { MigrationService } from "../../../proto/migrations_pb";
+import { MigrationService } from "../../../postgres/migrationstatus/migrations_pb";
 import { Harness, HarnessState, ProcessState, SetupState } from "../../../proto/session_pb";
 import {
   HistoryService,

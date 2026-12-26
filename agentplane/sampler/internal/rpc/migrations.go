@@ -5,7 +5,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrationstatus"
-	migrationspb "github.com/agentydragon/ducktape/agentplane/proto/migrationspb"
+	migrationspb "github.com/agentydragon/ducktape/agentplane/postgres/migrationstatus/migrationspb"
 	"google.golang.org/grpc"
 )
 

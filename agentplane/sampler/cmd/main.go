@@ -15,7 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/journal/maintenance"
 	"github.com/agentydragon/ducktape/agentplane/journal/stats"
 	statspb "github.com/agentydragon/ducktape/agentplane/journal/stats/journalstatspb"
-	migrationspb "github.com/agentydragon/ducktape/agentplane/proto/migrationspb"
+	migrationspb "github.com/agentydragon/ducktape/agentplane/postgres/migrationstatus/migrationspb"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"

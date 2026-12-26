@@ -11,7 +11,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/postgres/background"
 	"github.com/agentydragon/ducktape/agentplane/postgres/background/backgroundconfig"
-	pb "github.com/agentydragon/ducktape/agentplane/proto/migrationspb"
+	pb "github.com/agentydragon/ducktape/agentplane/postgres/migrationstatus/migrationspb"
 	"github.com/pressly/goose/v3"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"

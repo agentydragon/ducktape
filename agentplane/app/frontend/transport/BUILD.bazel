@@ -269,7 +269,7 @@ ts_library(
         ":connect",
         ":stream_reader",
         "//:node_modules/@connectrpc/connect",
-        "//agentplane/proto:migrations_pb",
+        "//agentplane/postgres/migrationstatus:migrations_pb",
     ],
 )
 
