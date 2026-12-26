@@ -810,18 +810,6 @@ lean_library(
     ],
 )
 
-lean_library(
-    name = "corejs_split_scopes",
-    srcs = ["EsmSplit/CoreJS/SplitScopes.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_key_lookup",
-        ":corejs_link_allocation",
-        ":corejs_scope_kernel",
-        ":corejs_split_footprints",
-    ],
-)
-
 executable_test(
     name = "corejs_host_dispatch_client_test",
     src = "EsmSplitTest/HostDispatchClientTest.lean",
@@ -850,13 +838,6 @@ lean_proof_test(
         "CoreJS.Sees.refl",
         "CoreJS.inRegion_of",
     ],
-    deps = [":corejs_region_local"],
-)
-
-lean_library(
-    name = "corejs_link_allocation",
-    srcs = ["EsmSplit/CoreJS/Modules/LinkAllocation.lean"],
-    module_system = True,
     deps = [":corejs_region_local"],
 )
 
@@ -3926,30 +3907,6 @@ lean_library(
     module_system = True,
 )
 
-lean_library(
-    name = "custom_move_example_modules",
-    testonly = True,
-    srcs = ["EsmSplitTest/CustomMoveExample.lean"],
-    module_system = True,
-    visibility = ["//visibility:private"],
-    deps = [
-        ":corejs_fragment",
-        ":corejs_machine",
-        ":corejs_split_scopes",
-    ],
-)
-
-lean_proof_test(
-    name = "custom_move_axioms_test",
-    allow_empty = True,
-    modules = ["EsmSplitTest.CustomMoveExample"],
-    required_theorems = [
-        "CoreJS.CustomMoveExample.syntax_refuses",
-        "CoreJS.CustomMoveExample.swapped",
-    ],
-    deps = [":custom_move_example_modules"],
-)
-
 lean_proof_test(
     name = "corejs_axioms_test",
     allow_empty = True,
@@ -3963,7 +3920,6 @@ lean_proof_test(
         "EsmSplit.CoreJS.Host.HostFrame",
         "EsmSplit.CoreJS.InvocationFrame",
         "EsmSplit.CoreJS.Modules.LinkWorld",
-        "EsmSplit.CoreJS.Modules.LinkAllocation",
         "EsmSplit.CoreJS.NativeRecord",
         "EsmSplit.CoreJS.ObjectFrame",
         "EsmSplit.CoreJS.OpaqueClosureFrame",
@@ -3983,12 +3939,9 @@ lean_proof_test(
         "EsmSplit.CoreJS.Equivalence.StateMatch",
         "EsmSplit.CoreJS.StatementFrame",
         "EsmSplit.CoreJS.Observation.HostObservation",
-        "EsmSplit.CoreJS.SplitScopes",
     ],
     required_theorems = [
         "CoreJS.State.cellAt_assign_self",
-        "CoreJS.split_import_alias",
-        "CoreJS.split_import_original_cell",
         "CoreJS.LinkedBehavior.CheckedProbePair.sameExports",
         "CoreJS.reachFrame_fromWorld",
         "CoreJS.reachFrame_allocSymbol",
@@ -4013,9 +3966,6 @@ lean_proof_test(
         "CoreJS.Machine.Suspending.fuel_mono",
         "CoreJS.Machine.Suspending.Ends.unique",
         "CoreJS.StateMatch.probe",
-        "CoreJS.split_holds_statements",
-        "CoreJS.split_scopes_agree",
-        "CoreJS.split_units_agree",
         "CoreJS.LinkedBehavior.link_from_probe",
         "CoreJS.Access.put",
         "CoreJS.Access.assign",
@@ -4077,7 +4027,6 @@ lean_proof_test(
         ":corejs_host_observation",
         ":corejs_invocation_frame",
         ":corejs_key_lookup",
-        ":corejs_link_allocation",
         ":corejs_link_world",
         ":corejs_native_record",
         ":corejs_object_frame",
@@ -4093,7 +4042,6 @@ lean_proof_test(
         ":corejs_request_property",
         ":corejs_runtime_ecmascript_array_snapshot",
         ":corejs_set_constructor_frame",
-        ":corejs_split_scopes",
         ":corejs_state_match",
         ":corejs_statement_frame",
         ":corejs_suspending_fuel",
@@ -4136,26 +4084,6 @@ lean_proof_test(
         "EsmSplit.LocalExportUnit.matched_local_use_and_public",
     ],
     deps = [":local_export_unit"],
-)
-
-lean_proof_test(
-    name = "linked_cells_allocation_axioms_test",
-    allow_empty = True,
-    modules = ["EsmSplit.CoreJS.Modules.LinkAllocation"],
-    required_theorems = [
-        "CoreJS.newCells_regions",
-        "CoreJS.declareTops_regions",
-    ],
-    deps = [
-        ":corejs_entry_exports",
-        ":corejs_frame",
-        ":corejs_link_allocation",
-        ":corejs_opaque_input",
-        ":corejs_reachability",
-        ":corejs_split_scopes",
-        ":corejs_stable_intrinsic_descriptor",
-        ":corejs_structural_refusal",
-    ],
 )
 
 lean_library(
