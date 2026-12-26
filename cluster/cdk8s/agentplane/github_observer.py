@@ -103,7 +103,6 @@ class GitHubObserver(Construct):
         )
         # Settings the service defaults are spelled out, so the file states every value the service runs with.
         settings_model = config_pb2.Settings(
-            namespace=env.namespace,
             # False is the default and stays unrendered.
             source_workers=4,
             database_max_open=16,

@@ -46,7 +46,7 @@ func violatedRules(t *testing.T, document string) []string {
 
 func TestRequestTimeoutsReadTheDurationOrDefaultTo15s(t *testing.T) {
 	for document, want := range map[string][2]time.Duration{
-		"namespace: test\n": {15 * time.Second, 15 * time.Second},
+		"source_workers: 4\n": {15 * time.Second, 15 * time.Second},
 		"request_timeout: 1.5s\nsession_dispatcher:\n  request_timeout: 2.5s\n": {1500 * time.Millisecond, 2500 * time.Millisecond},
 	} {
 		s := decode(t, document)

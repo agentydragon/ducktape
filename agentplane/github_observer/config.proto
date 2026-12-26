@@ -26,11 +26,8 @@ message Settings {
     expression: "!has(this.source_failure_retry) || !has(this.source_failure_retry.max_attempts)"
   };
 
-  // CLEANUP(added 2026-12-26): Nothing reads this. Once staging's github-observer image no longer requires it,
-  //   stop rendering it in cluster/cdk8s/agentplane/github_observer.py and reserve field 1.
-  string namespace = 1;
-  reserved 2, 3;
-  reserved discover_dispatcher_watches, dispatcher_subscriptions;
+  reserved 1, 2, 3;
+  reserved namespace, discover_dispatcher_watches, dispatcher_subscriptions;
   int32 source_workers = 4 [
     default = 4,
     (buf.validate.field).int32 = {

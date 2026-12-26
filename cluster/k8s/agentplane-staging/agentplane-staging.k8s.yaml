@@ -14673,7 +14673,6 @@ metadata:
   namespace: agentplane-staging
 data:
   settings.yaml: |
-    namespace: agentplane-staging
     source_workers: 4
     database_max_open: 16
     database_max_idle: 8

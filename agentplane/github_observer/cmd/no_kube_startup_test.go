@@ -51,7 +51,6 @@ func TestRunServesWithoutKubernetes(t *testing.T) {
 	sessionDispatcher := dispatcherPeer(t, ca, "127.0.0.1:1")
 	c := config{
 		settings: &observerconfig.Settings{
-			Namespace: proto.String(noKubeTestNamespace),
 			// Port 0: the HTTP listener takes any free port; the test only calls gRPC.
 			Host: proto.String("127.0.0.1"), HttpPort: proto.Int32(0),
 			Rpc:               spiffeListener(grpcAddressFD, serving),
