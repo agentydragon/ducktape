@@ -28,17 +28,14 @@ from uuid import uuid4
 
 from tenacity import Retrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
-from agentplane.egress.kubernetes_audience import KUBERNETES_AUDIENCE
 from agentplane.system_tests.driver.tracing import tracer
-from agentplane.system_tests.k3s import bootstrap, iptables_rule, pki_infrastructure, release_manifests
+from agentplane.system_tests.k3s import bootstrap, iptables_rule, release_manifests, server
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 logger = logging.getLogger(__name__)
 BOOTSTRAP_TIMEOUT_SECONDS = 180
 STOP_TIMEOUT_SECONDS = 60
-POD_CIDR = "10.42.0.0/16"
 CONTAINERD_SOCKET = "/run/k3s/containerd/containerd.sock"
-CONTAINERD_DEBUG_SOCKET = "/run/k3s/containerd/debug.sock"
 WORKING_SET_SAMPLE_SECONDS = 10
 # k3s/defs.bzl imports every fixture and guest image under these repositories with a fixture-local tag.
 FIXTURE_IMAGE_REPOSITORIES = (
@@ -371,63 +368,20 @@ class K3s:
             preserve=preserve_image_store, layers_in_memory=layers_in_memory, metadata_in_memory=metadata_in_memory
         )
         self.log_path = Path(os.environ.get("TEST_UNDECLARED_OUTPUTS_DIR", self.work)) / "k3s.log"
-        log = self.log_path.open("wb")
         # The image store survives runner recycling; a previous stack's daemon log need not.
         (self.data_dir / "agent/containerd/containerd.log").unlink(missing_ok=True)
-        # K3s's v3 template imports this directory. The root-owned Unix socket stays inside
-        # this isolated test action and exposes Go's standard CPU/runtime profilers.
-        diagnostics = self.data_dir / "agent/etc/containerd/config-v3.toml.d/diagnostics.toml"
-        diagnostics.parent.mkdir(parents=True, exist_ok=True)
-        diagnostics.write_text(f'[debug]\n  address = "{CONTAINERD_DEBUG_SOCKET}"\n')
         if not detached:
             with self.binary.open("rb") as binary:
                 self._image_store_binary_digest = hashlib.file_digest(binary, "sha256").hexdigest()
             self._write_image_store_state("dirty")
-        env = None
-        if detached:
-            # Containerd and its shims survive this Bazel action. Their exec
-            # helpers need a directory that remains available to later actions.
-            runtime_tmp = self.work / "tmp"
-            runtime_tmp.mkdir(mode=0o700, exist_ok=True)
-            env = os.environ | {"TMPDIR": str(runtime_tmp), "XDG_RUNTIME_DIR": str(runtime_tmp)}
-        process = subprocess.Popen(
-            [
-                str(self.binary),
-                "server",
-                "--data-dir",
-                str(self.data_dir),
-                "--write-kubeconfig",
-                str(self.kubeconfig),
-                "--write-kubeconfig-mode",
-                "644",
-                "--node-name",
-                "env",
-                "--disable",
-                "traefik,metrics-server,servicelb",
-                "--flannel-backend=host-gw",
-                "--disable-network-policy",
-                "--node-ip",
-                self.node_ip,
-                # The runner Pod mounts the runner disk image as an image volume (beta, off by default in 1.34).
-                "--kube-apiserver-arg",
-                "feature-gates=ImageVolume=true",
-                # K3s defaults to its issuer and the `k3s` audience. Production also accepts the
-                # projected Kubernetes workload audience; include it here so this fixture exercises
-                # the same token the egress proxy substitutes for a Sandbox.
-                "--kube-apiserver-arg",
-                f"api-audiences=https://kubernetes.default.svc.cluster.local,k3s,{KUBERNETES_AUDIENCE}",
-                "--kubelet-arg",
-                "feature-gates=ImageVolume=true",
-                # Kubelet refreshes mounted Secret volumes on its sync loop (1 min default). Renewal scenarios
-                # wait for the new certificate to appear in the running Pod; a short period keeps that wait
-                # on the real projection path without idling for most of a minute.
-                "--kubelet-arg",
-                "sync-frequency=5s",
-            ],
-            env=env,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            start_new_session=detached,
+        process = server.launch(
+            binary=self.binary,
+            work=self.work,
+            data_dir=self.data_dir,
+            kubeconfig=self.kubeconfig,
+            node_ip=self.node_ip,
+            log_path=self.log_path,
+            detached=detached,
         )
         readiness = bootstrap.Bootstrap(
             process=process,
@@ -440,11 +394,7 @@ class K3s:
             readiness.wait_for(
                 "get", "node/env", "-o", "jsonpath={.status.conditions[?(@.type=='Ready')].status}", expected="True"
             )
-            # host-gw routes Pod traffic but does not translate it: without this, Pods cannot reach the internet.
-            # A recycled runner already has the rule.
-            iptables = self.data_dir / "data/current/bin/aux/iptables"  # the copy k3s ships; the host has none
-            masquerade = ("POSTROUTING", "-s", POD_CIDR, "!", "-d", POD_CIDR, "-j", "MASQUERADE")
-            iptables_rule.ensure_rule(iptables, table="nat", chain=masquerade[0], rule=masquerade[1:])
+            server.ensure_pod_egress(self.data_dir)
         except BaseException:
             process.terminate()
             try:
@@ -662,7 +612,7 @@ class K3s:
             raise ValueError(f"unsupported containerd profile kind: {kind}")
         if seconds < 1 or max_output_bytes < 1:
             raise ValueError("containerd profile duration and output limit must be positive")
-        if not Path(CONTAINERD_DEBUG_SOCKET).is_socket():
+        if not Path(server.CONTAINERD_DEBUG_SOCKET).is_socket():
             raise RuntimeError("containerd debug socket is unavailable")
 
         log_path = destination.with_suffix(destination.suffix + ".log")
@@ -777,7 +727,7 @@ class K3s:
                         "ctr",
                         "pprof",
                         "--debug-socket",
-                        CONTAINERD_DEBUG_SOCKET,
+                        server.CONTAINERD_DEBUG_SOCKET,
                         kind,
                         f"--seconds={seconds}s",
                     ],
@@ -1222,14 +1172,17 @@ def fingerprint(
     layers_in_memory: bool,
     helpers: dict[str, Path],
 ) -> str:
-    digest = hashlib.sha256(b"k3s-persistence-v7\0")
+    # Hash the server launch and release application code, not per-action diagnostics,
+    # stopped-store preparation or PKI waits. Bump this version for incompatible changes
+    # to the retained lifecycle outside those helpers (the runner family can stay the same).
+    digest = hashlib.sha256(b"k3s-persistence-v8\0")
+    digest.update(server.API_AUDIENCES.encode() + b"\0")
     digest.update(b"tmpfs\0" if layers_in_memory else b"disk\0")
     digest.update(str(_data_directory()).encode() + b"\0")
     for name, path in [
         ("k3s", binary),
-        ("baseline.py", Path(__file__)),
+        ("server.py", Path(server.__file__)),
         ("bootstrap.py", Path(bootstrap.__file__)),
-        ("pki_infrastructure.py", Path(pki_infrastructure.__file__)),
         ("iptables_rule.py", Path(iptables_rule.__file__)),
         ("release_manifests.py", Path(release_manifests.__file__)),
         *sorted(helpers.items()),

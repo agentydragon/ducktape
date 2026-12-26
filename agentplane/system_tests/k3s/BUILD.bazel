@@ -172,6 +172,15 @@ py_library(
 )
 
 py_library(
+    name = "server",
+    srcs = ["server.py"],
+    deps = [
+        ":iptables_rule",
+        "//agentplane/egress:kubernetes_audience",
+    ],
+)
+
+py_library(
     name = "baseline",
     srcs = ["baseline.py"],
     visibility = [
@@ -184,9 +193,8 @@ py_library(
     deps = [
         ":bootstrap",
         ":iptables_rule",
-        ":pki_infrastructure",
         ":release_manifests",
-        "//agentplane/egress:kubernetes_audience",
+        ":server",
         "//agentplane/system_tests/driver:tracing",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//tenacity",
@@ -198,6 +206,8 @@ py_test(
     srcs = ["test_baseline.py"],
     deps = [
         ":baseline",
+        ":pki_infrastructure",
+        ":server",
         "//:conftest",
         "//agentplane/system_tests:conftest",
         "@pypi//pytest",

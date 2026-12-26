@@ -9,7 +9,7 @@ from tenacity import Retrying, retry_if_exception, stop_after_delay, wait_fixed
 
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.k3s.crds import wait_for_established
-from agentplane.system_tests.k3s.release_manifests import release_manifest
+from agentplane.system_tests.k3s.release_manifests import apply_release, release_manifest
 
 Kubectl = Callable[..., str]
 NAMESPACE = "cert-manager"
@@ -75,7 +75,7 @@ def _admission_probes() -> tuple[dict[str, Any], dict[str, Any]]:
 
 
 def _install(kubectl: Kubectl, objects: list[dict[str, Any]], probe: dict[str, Any]) -> None:
-    kubectl("apply", "--server-side", "-f", "-", input_text=yaml.safe_dump_all(objects))
+    apply_release(kubectl, objects)
     crds = [f"crd/{doc['metadata']['name']}" for doc in objects if doc["kind"] == "CustomResourceDefinition"]
     wait_for_established(kubectl, crds, timeout_seconds=READY_SECONDS)
     for doc in objects:
