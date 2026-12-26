@@ -1,10 +1,12 @@
 inputs: { root: ., js_list_path: js-files.txt }
 main_chunk_id: main
-module_roots: { lib: provider }
-unassigned_mode:
-  main: { kind: inline_in_entry }
-  provider: { kind: catchall_file, target: functions }
-import_order:
-  main: []
-  provider: [functions]
-chunk_imports: { main: [{ chunk: provider }], provider: [{ module: functions }] }
+chunks:
+  provider:
+    module_roots: [lib]
+    unassigned_mode: { kind: catchall_file, target: functions }
+    import_order: [functions]
+    imports: [{ module: functions }]
+  main:
+    unassigned_mode: { kind: inline_in_entry }
+    import_order: []
+    imports: [{ chunk: provider }]

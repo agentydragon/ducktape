@@ -1,9 +1,16 @@
 inputs: { root: ., js_list_path: js-files.txt }
 main_chunk_id: main
-module_roots: { write: provider }
-unassigned_mode:
-  main: { kind: inline_in_entry }
-  relay: { kind: inline_in_entry }
-  provider: { kind: inline_in_entry }
-import_order: { main: [], relay: [], provider: [owner] }
-chunk_imports: { main: [{ chunk: relay }], relay: [{ chunk: provider }], provider: [{ module: owner }] }
+chunks:
+  provider:
+    module_roots: [write]
+    unassigned_mode: { kind: inline_in_entry }
+    import_order: [owner]
+    imports: [{ module: owner }]
+  main:
+    unassigned_mode: { kind: inline_in_entry }
+    import_order: []
+    imports: [{ chunk: relay }]
+  relay:
+    unassigned_mode: { kind: inline_in_entry }
+    import_order: []
+    imports: [{ chunk: provider }]

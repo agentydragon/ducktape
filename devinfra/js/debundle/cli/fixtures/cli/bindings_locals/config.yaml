@@ -1,5 +1,7 @@
 inputs: { root: ., js_list_path: js-files.txt }
 main_chunk_id: main
-unassigned_mode: { main: { kind: catchall_file, target: helpers } }
-import_order: { main: [helpers, inner, outer] }
-chunk_imports: { main: [{ module: helpers }, { module: inner }, { module: outer }] }
+chunks:
+  main:
+    unassigned_mode: { kind: catchall_file, target: helpers }
+    import_order: [helpers, inner, outer]
+    imports: [{ module: helpers }, { module: inner }, { module: outer }]

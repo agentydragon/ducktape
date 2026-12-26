@@ -50,10 +50,12 @@ public def main : IO Unit := do
     ""]
   let configYaml := String.intercalate "\n" [
     "main_chunk_id: main",
-    "module_roots: {logic: main}",
     "inputs: {root: extracted, js_list_path: extracted/js-files.txt}",
-    "unassigned_mode: {main: {kind: inline_in_entry}}",
-    "import_order: {main: [logic]}",
+    "chunks:",
+    "  main:",
+    "    module_roots: [logic]",
+    "    unassigned_mode: {kind: inline_in_entry}",
+    "    import_order: [logic]",
     ""]
   let some tmp ← IO.getEnv "TEST_TMPDIR" | throw (IO.userError "missing TEST_TMPDIR")
   let root := System.FilePath.mk tmp / "selector-resolution-e2e"

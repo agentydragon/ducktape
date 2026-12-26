@@ -18,16 +18,15 @@ def authored_materialization(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     (modules / "main").mkdir(parents=True)
     config.write_text(
         """main_chunk_id: main
-module_roots:
-  main: main
 inputs:
   root: .
   js_list_path: js-files.txt
-unassigned_mode:
-  main: { kind: inline_in_entry }
-import_order:
-  main: [answer]
-chunk_imports: {main: [{module: answer}]}
+chunks:
+  main:
+    module_roots: [main]
+    unassigned_mode: { kind: inline_in_entry }
+    import_order: [answer]
+    imports: [{module: answer}]
 """
     )
     (modules / "main" / "answer.yaml").write_text(
@@ -123,7 +122,7 @@ def test_rejects_unconsumed_selectors(
     assert not report.exists()
 
 
-def test_chunk_imports_without_selectors(
+def test_entry_imports_without_selectors(
     authored_materialization: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     entry, out, report = authored_materialization
@@ -132,7 +131,7 @@ def test_chunk_imports_without_selectors(
     config = entry.with_name("config.yaml")
     config.write_text(
         "main_chunk_id: main\ninputs: { root: ., js_list_path: js-files.txt }\n"
-        "unassigned_mode: {}\nchunk_imports: { main: [{chunk: dep}] }\n"
+        "chunks: { main: { imports: [{chunk: dep}] } }\n"
     )
     entry.with_name("modules.json").write_text("[]")
     monkeypatch.setattr(sys, "argv", [*sys.argv, "--chunk", "dep", "dep.js"])

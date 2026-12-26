@@ -253,75 +253,67 @@ def AuthoringConfig.routingChunks (config : AuthoringConfig) : Array String :=
   config.unassignedMode.filterMap fun (chunk, mode) =>
     if mode.isInline then none else some chunk
 
-private def parseStringMap (value : Yaml) : Except String (Array (String × String)) := do
-  (← Yaml.entries value).mapM fun (key, item) => return (key, ← Yaml.string item)
-
-private def parseStringListMap (value : Yaml) : Except String (Array (String × Array String)) := do
-  (← Yaml.entries value).mapM fun (key, item) => do
-    let paths ← Yaml.strings item
-    return (key, ← paths.mapM canonicalModulePath)
-
-private def parseUnassignedModes (value : Yaml) : Except String (Array (String × UnassignedMode)) := do
-  (← Yaml.entries value).mapM fun (chunk, mode) => do
-    let kind ← Yaml.getString mode "kind"
-    match kind with
-    | "inline_in_entry" | "per_atomic_group" =>
-      knownKeys mode "unassigned_mode[]" ["kind"]
-      return (chunk, if kind == "inline_in_entry" then .inlineInEntry else .perAtomicGroup)
-    | "catchall_file" =>
-      knownKeys mode "unassigned_mode[]" ["kind", "target", "split_intervals"]
-      let target := (← optionalString mode "target").getD "residual/unhandled"
-      let owner ← (canonicalModulePath target).mapError fun why => s!"{chunk}: catchall_file target: {why}"
-      let split ← optionalBool mode "split_intervals" false
-      if split then throw s!"chunk {chunk}: replace split_intervals with named owners and explicit imports"
-      return (chunk, .catchallFile owner)
-    | "coarse_atomic_groups" =>
-      knownKeys mode "unassigned_mode[]" ["kind", "complete_partial_atomic_groups_for"]
-      let complete ← match ← Yaml.find? mode "complete_partial_atomic_groups_for" with
-        | none => pure #[]
-        | some owners => (← Yaml.valuesOrEmpty owners).mapM Yaml.string
-      return (chunk, .coarseAtomicGroups (← complete.mapM canonicalModulePath))
-    | _ => throw s!"unassigned_mode[]: unsupported kind {reprStr kind}"
+private def parseUnassignedMode (context : String) (mode : Yaml) : Except String UnassignedMode := do
+  let kind ← Yaml.getString mode "kind"
+  match kind with
+  | "inline_in_entry" | "per_atomic_group" =>
+    knownKeys mode context ["kind"]
+    return if kind == "inline_in_entry" then .inlineInEntry else .perAtomicGroup
+  | "catchall_file" =>
+    knownKeys mode context ["kind", "target", "split_intervals"]
+    let target := (← optionalString mode "target").getD "residual/unhandled"
+    let owner ← (canonicalModulePath target).mapError fun why => s!"{context}: catchall_file target: {why}"
+    if ← optionalBool mode "split_intervals" false then
+      throw s!"{context}: replace split_intervals with named owners and explicit imports"
+    return .catchallFile owner
+  | "coarse_atomic_groups" =>
+    knownKeys mode context ["kind", "complete_partial_atomic_groups_for"]
+    let complete ← match ← Yaml.find? mode "complete_partial_atomic_groups_for" with
+      | none => pure #[]
+      | some owners => (← Yaml.valuesOrEmpty owners).mapM Yaml.string
+    return .coarseAtomicGroups (← complete.mapM canonicalModulePath)
+  | _ => throw s!"{context}: unsupported kind {reprStr kind}"
 
 def parseAuthoringConfig (source : String) : Except String AuthoringConfig := do
   let raw ← Yaml.parse source
-  knownKeys raw "authoring config"
-    ["main_chunk_id", "module_roots", "inputs", "unassigned_mode", "chunk_renames", "import_order",
-      "chunk_imports", "chunk_files", "host"]
+  knownKeys raw "authoring config" ["main_chunk_id", "chunks", "inputs", "chunk_renames", "host"]
   let mainChunkId ← Yaml.getString raw "main_chunk_id"
-  let chunkFiles ← match ← Yaml.find? raw "chunk_files" with
-    | none => pure #[]
-    | some value => parseStringMap value
+  let mut chunkFiles := #[]
   let mut chunkOfFile : Std.HashMap String String := {}
-  for (chunk, file) in chunkFiles do
-    if let some other := chunkOfFile[file]? then
-      throw s!"chunk_files: `{other}` and `{chunk}` name the same file {file}"
-    chunkOfFile := chunkOfFile.insert file chunk
-  let moduleRoots ← match ← Yaml.find? raw "module_roots" with
-    | none => pure #[("", mainChunkId)]
-    | some (.mapping #[]) | some (.scalar "") | some (.scalar "null") | some (.scalar "~") =>
-      pure #[("", mainChunkId)]
-    | some value => do
-      let roots ← parseStringMap value
-      if roots.any (fun (root, _) => root.isEmpty) then
-        throw "module_roots: explicit root must not be empty"
-      pure roots
-  let importOrder ← match ← Yaml.find? raw "import_order" with
-    | none => pure #[]
-    | some value => parseStringListMap value
-  let chunkImports ← match ← Yaml.find? raw "chunk_imports" with
-    | none => pure #[]
-    | some value => (← Yaml.entries value).mapM fun (chunk, rows) => do
-      return (chunk, ← parseImportList s!"chunk_imports.{chunk}" rows)
+  let mut moduleRoots : Array (String × String) := #[]
+  let mut unassignedMode := #[]
+  let mut importOrder := #[]
+  let mut chunkImports := #[]
+  for (chunk, block) in ← Yaml.entries (← Yaml.find raw "chunks") do
+    let context := s!"chunks.{chunk}"
+    knownKeys block context ["file", "module_roots", "unassigned_mode", "import_order", "imports"]
+    if let some file ← optionalString block "file" then
+      if let some other := chunkOfFile[file]? then
+        throw s!"{context}.file: chunk `{other}` already names {file}"
+      chunkOfFile := chunkOfFile.insert file chunk
+      chunkFiles := chunkFiles.push (chunk, file)
+    if let some roots ← Yaml.find? block "module_roots" then
+      for root in ← Yaml.strings roots do
+        if root.isEmpty then throw s!"{context}.module_roots: a root must not be empty"
+        if let some (_, other) := moduleRoots.find? (·.1 == root) then
+          throw s!"{context}.module_roots: {root} already belongs to chunk `{other}`"
+        moduleRoots := moduleRoots.push (root, chunk)
+    if let some mode ← Yaml.find? block "unassigned_mode" then
+      unassignedMode := unassignedMode.push (chunk, ← parseUnassignedMode s!"{context}.unassigned_mode" mode)
+    if let some owners ← Yaml.find? block "import_order" then
+      importOrder := importOrder.push (chunk, ← (← Yaml.strings owners).mapM canonicalModulePath)
+    if let some rows ← Yaml.find? block "imports" then
+      chunkImports := chunkImports.push (chunk, ← parseImportList s!"{context}.imports" rows)
+  -- With no roots, the whole module tree belongs to the main chunk.
+  if moduleRoots.isEmpty then moduleRoots := #[("", mainChunkId)]
   let host ← (← Yaml.find? raw "host").mapM HostSpec.parse
   let inputs ← Yaml.find raw "inputs"
   knownKeys inputs "inputs" ["root", "js_list_path", "embedded_loaders_path"]
   let _root ← Yaml.getString inputs "root"
   let _jsListPath ← Yaml.getString inputs "js_list_path"
   let _embeddedLoadersPath ← optionalString inputs "embedded_loaders_path"
-  let unassignedMode ← parseUnassignedModes (← Yaml.find raw "unassigned_mode")
   let metadata := (← Yaml.entries raw).filter fun (key, _) =>
-    !["main_chunk_id", "module_roots", "import_order", "chunk_imports", "inputs", "unassigned_mode", "chunk_files", "host"].contains key
+    !["main_chunk_id", "chunks", "inputs", "host"].contains key
   pure { mainChunkId, chunkFiles, moduleRoots, importOrder, chunkImports, inputs, host, unassignedMode, metadata }
 
 def readModule (path : System.FilePath) : IO Module := do

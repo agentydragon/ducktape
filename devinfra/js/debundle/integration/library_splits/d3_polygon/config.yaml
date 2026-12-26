@@ -1,14 +1,17 @@
 main_chunk_id: main
-module_roots:
-  main: main
 inputs:
   root: .
   js_list_path: devinfra/js/debundle/integration/library_splits/d3_polygon/js-files.txt
 host:
   builtins: [ecmascript]
-unassigned_mode:
-  main: { kind: inline_in_entry }
-import_order:
-  main: [area, centroid, cross, hull, contains, length]
-chunk_imports:
-  main: [{ module: area }, { module: centroid }, { module: hull }, { module: contains }, { module: length }]
+chunks:
+  main:
+    module_roots: [main]
+    unassigned_mode: { kind: inline_in_entry }
+    import_order: [area, centroid, cross, hull, contains, length]
+    imports:
+      - module: area
+      - module: centroid
+      - module: hull
+      - module: contains
+      - module: length

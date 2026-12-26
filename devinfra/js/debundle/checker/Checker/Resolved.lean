@@ -117,7 +117,7 @@ def importPath (chunk file : String) (chunkModules : List ChunkModule) (entry : 
   | .module owner => return moduleTarget file chunk owner
   | .chunk id | .qualified id _ =>
     let some module := ChunkModule.lookup chunkModules id
-      | throw s!"chunk {chunk}: imports: chunk `{id}` has no file; add it to `chunk_files` or pass --chunk"
+      | throw s!"chunk {chunk}: imports: chunk `{id}` has no file; add `chunks.{id}.file` or pass --chunk"
     if let .qualified _ owner := entry then
       return moduleTarget module id owner
     return module
@@ -142,7 +142,7 @@ def complete (chunks : List ChunkPlacement) (bindings : List ChunkModule) : Exce
   chunks.mapM fun c => do
     let resolve := importPath c.chunk c.file bindings
     let some row := c.placement.chunkImports
-      | throw s!"missing chunk_imports.{c.chunk}; write [] for no requests"
+      | throw s!"missing chunks.{c.chunk}.imports; write [] for no requests"
     let requests ← row.mapM resolve
     let owners ← c.placement.ownership.owners.mapM fun owner => do
       let some entries := c.placement.imports.lookup owner

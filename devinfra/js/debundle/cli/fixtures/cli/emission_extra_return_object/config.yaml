@@ -1,10 +1,13 @@
 inputs: { root: ., js_list_path: js-files.txt }
 main_chunk_id: main
-module_roots: { main: main, provider: provider }
-unassigned_mode:
-  main: { kind: catchall_file, target: residual }
-  provider: { kind: inline_in_entry }
-import_order:
-  main: [result, residual]
-  provider: [values]
-chunk_imports: { main: [{ chunk: provider }, { module: residual }, { module: result }], provider: [{ module: values }] }
+chunks:
+  main:
+    module_roots: [main]
+    unassigned_mode: { kind: catchall_file, target: residual }
+    import_order: [result, residual]
+    imports: [{ chunk: provider }, { module: residual }, { module: result }]
+  provider:
+    module_roots: [provider]
+    unassigned_mode: { kind: inline_in_entry }
+    import_order: [values]
+    imports: [{ module: values }]

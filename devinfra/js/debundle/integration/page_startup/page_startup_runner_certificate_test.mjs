@@ -32,16 +32,15 @@ export { answer };`
     writeFileSync(
       config,
       `main_chunk_id: main
-module_roots:
-  main: main
 inputs:
   root: .
   js_list_path: js-files.txt
-unassigned_mode:
-  main: { kind: inline_in_entry }
-import_order:
-  main: [answer]
-chunk_imports: {main: [{module: answer}]}
+chunks:
+  main:
+    module_roots: [main]
+    unassigned_mode: { kind: inline_in_entry }
+    import_order: [answer]
+    imports: [{module: answer}]
 host: ${JSON.stringify({ builtins: ["ecmascript", "window"], globals, import_meta: { env: "absent" } })}
 `
     );

@@ -100,53 +100,45 @@ private def testConfig : IO Unit := do
   | .ok _ => throw (IO.userError "accepted a backslash in a logical module path")
   let configYaml := String.intercalate "\n" [
     "main_chunk_id: static/app",
-    "module_roots:",
-    "  chunks/entry: static/app",
-    "  chunks/vendor: vendor",
     "inputs: { root: snapshot, js_list_path: extracted/js-files.txt }",
-    "unassigned_mode:",
-    "  static/app: { kind: inline_in_entry }",
-    "  vendor: { kind: catchall_file, target: /Shared/Rest/ }",
-    "  extra: { kind: catchall_file }",
-    "import_order:",
-    "  static/app: [/Modules/Runtime/, Modules/Helpers]",
-    "chunk_imports:",
+    "chunks:",
     "  static/app:",
+    "    file: main-3f9c.js",
+    "    module_roots: [chunks/entry, chunks/shared]",
+    "    unassigned_mode: { kind: inline_in_entry }",
+    "    import_order: [/Modules/Runtime/, Modules/Helpers]",
+    "    imports:",
     "    - {chunk: vendor, module: /Helpers/Invoke/}",
     "    - {chunk: vendor}",
     "    - {module: Modules/Runtime}",
-    "  empty: []",
+    "  vendor:",
+    "    module_roots: [chunks/vendor]",
+    "    unassigned_mode: { kind: catchall_file, target: /Shared/Rest/ }",
+    "    import_order:",
+    "    - Packages/Excalidraw/Colors",
+    "    - packages/math/vector",
+    "  extra:",
+    "    unassigned_mode: { kind: catchall_file }",
+    "    imports: []",
+    "  library: { file: chunk-0a1b2c.js }",
     "chunk_renames:",
     "  static/app:",
     "    members: []"]
   let config ← IO.ofExcept (parseAuthoringConfig configYaml)
   check (config.mainChunkId == "static/app") "main_chunk_id was not read"
-  check (config.moduleRoots == #[("chunks/entry", "static/app"), ("chunks/vendor", "vendor")])
-    "module_roots chunk mapping was not read in authoring order"
-  check (config.importOrder == #[("static/app", #["modules/runtime", "modules/helpers"])])
+  check (config.moduleRoots ==
+      #[("chunks/entry", "static/app"), ("chunks/shared", "static/app"), ("chunks/vendor", "vendor")])
+    "module_roots were not read in authoring order"
+  check (config.chunkFiles == #[("static/app", "main-3f9c.js"), ("library", "chunk-0a1b2c.js")])
+    "chunk files were not read"
+  check (config.importOrder == #[
+      ("static/app", #["modules/runtime", "modules/helpers"]),
+      ("vendor", #["packages/excalidraw/colors", "packages/math/vector"])])
     "authored import_order paths were not canonicalized in order"
   check (config.chunkImports == #[
     ("static/app", #[.qualified "vendor" "helpers/invoke", .chunk "vendor", .module "modules/runtime"]),
-    ("empty", #[])])
-    "chunk_imports did not preserve order, qualification, and explicit empty lists"
-  let named ← IO.ofExcept (parseAuthoringConfig (configYaml ++ "\nchunk_files:\n  vendor: chunk-0a1b2c.js"))
-  check (named.chunkFiles == #[("vendor", "chunk-0a1b2c.js")]) "chunk_files was not read"
-  check (!(parseAuthoringConfig (configYaml ++ "\nchunk_files: {vendor: a.js, other: a.js}")).isOk)
-    "accepted two chunk names for one file"
-  let generatedConfig ← IO.ofExcept <| parseAuthoringConfig <| String.intercalate "\n" [
-    "main_chunk_id: main",
-    "inputs: { root: extracted, js_list_path: extracted/js-files.txt }",
-    "unassigned_mode: { main: { kind: inline_in_entry } }",
-    "import_order:",
-    "  editor:",
-    "  - Packages/Excalidraw/Colors",
-    "  - packages/math/vector",
-    "  main:",
-    "  - vendor/jotai/esm/vanilla"]
-  check (generatedConfig.importOrder == #[
-    ("editor", #["packages/excalidraw/colors", "packages/math/vector"]),
-    ("main", #["vendor/jotai/esm/vanilla"])])
-    "indentless import_order sequences from the generated config were not read"
+    ("extra", #[])])
+    "chunk imports did not preserve order, qualification, and explicit empty lists"
   check (config.inputs != .mapping #[] && config.unassignedMode[0]? == some ("static/app", .inlineInEntry))
     "inputs and unassigned mode were not retained"
   check (config.unassignedMode.filterMap (·.2.catchall) == #["shared/rest", "residual/unhandled"])
@@ -156,15 +148,9 @@ private def testConfig : IO Unit := do
   let defaultRootsYaml := String.intercalate "\n" [
     "main_chunk_id: main",
     "inputs: { root: snapshot, js_list_path: chunks.txt }",
-    "unassigned_mode: {}"]
+    "chunks: {}"]
   let defaultRoots ← IO.ofExcept <| parseAuthoringConfig defaultRootsYaml
   check (defaultRoots.moduleRoots == #[("", "main")]) "omitted module_roots default changed"
-  let emptyRoots ← IO.ofExcept <| parseAuthoringConfig <| String.intercalate "\n" [
-    "main_chunk_id: main",
-    "module_roots: {}",
-    "inputs: { root: snapshot, js_list_path: chunks.txt }",
-    "unassigned_mode: {}"]
-  check (emptyRoots.moduleRoots == #[("", "main")]) "empty module_roots default changed"
 
 private def testFailures : IO Unit := do
   match parseModule "source_matches:\n  - match: 'register();'\n    mystery: true\n" with
@@ -195,22 +181,22 @@ private def testFailures : IO Unit := do
   match parseModule "imports:\n  - module: helpers/../invoke\n" with
   | .error _ => pure ()
   | .ok _ => throw (IO.userError "accepted traversal in a declared module import")
-  match parseAuthoringConfig "main_chunk_id: main\nunknown_config: true\n" with
-  | .error _ => pure ()
-  | .ok _ => throw (IO.userError "accepted an unknown authoring config field")
-  match parseAuthoringConfig "main_chunk_id: main\nunassigned_mode: {}\n" with
-  | .error _ => pure ()
-  | .ok _ => throw (IO.userError "accepted an authoring config without inputs")
-  match parseAuthoringConfig "main_chunk_id: main\ninputs: {root: snapshot, js_list_path: list}\nunassigned_mode: {main: {kind: unknown}}\n" with
-  | .error _ => pure ()
-  | .ok _ => throw (IO.userError "accepted an unknown unassigned_mode kind")
-  match parseAuthoringConfig "main_chunk_id: main\ninputs: {root: snapshot, js_list_path: list}\nunassigned_mode: {main: {kind: catchall_file, target: ../rest}}\n" with
-  | .error _ => pure ()
-  | .ok _ => throw (IO.userError "accepted traversal in a catchall target")
-  match parseAuthoringConfig "main_chunk_id: main\ninputs: {root: snapshot, js_list_path: list}\nunassigned_mode: {}\nimport_order: {main: [helpers/../invoke]}\n" with
-  | .error _ => pure ()
-  | .ok _ => throw (IO.userError "accepted traversal in authored import_order")
-
+  let inputs := "main_chunk_id: main\ninputs: {root: snapshot, js_list_path: list}\n"
+  check (parseAuthoringConfig (inputs ++ "chunks: {main: {unassigned_mode: {kind: inline_in_entry}}}\n")).isOk
+    "rejected a minimal config"
+  for (yaml, what) in [
+      ("main_chunk_id: main\nchunks: {}\n", "a config without inputs"),
+      (inputs, "a config without chunks"),
+      (inputs ++ "chunks: {}\nunknown_config: true\n", "an unknown field"),
+      (inputs ++ "chunks: {main: {import: []}}\n", "an unknown chunk field"),
+      (inputs ++ "chunks: {main: {unassigned_mode: {kind: unknown}}}\n", "an unknown unassigned_mode kind"),
+      (inputs ++ "chunks: {main: {unassigned_mode: {kind: catchall_file, target: ../rest}}}\n",
+        "traversal in a catchall target"),
+      (inputs ++ "chunks: {main: {import_order: [helpers/../invoke]}}\n", "traversal in import_order"),
+      (inputs ++ "chunks: {main: {file: a.js}, other: {file: a.js}}\n", "two chunk names for one file"),
+      (inputs ++ "chunks: {main: {module_roots: [a]}, other: {module_roots: [a]}}\n",
+        "one module root for two chunks")] do
+    check (!(parseAuthoringConfig yaml).isOk) s!"accepted {what}"
 
 private def checkPath (kind path : String) : IO (Option String) := do
   try

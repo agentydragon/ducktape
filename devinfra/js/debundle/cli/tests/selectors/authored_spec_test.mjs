@@ -97,15 +97,17 @@ test("named owners preserve startup order across a two-statement interval", asyn
   const spec = path.join(root, "config.yaml");
   mkdirSync(path.join(owners, "main"), { recursive: true });
   const config = `main_chunk_id: main
-module_roots: {main: main}
 inputs: {root: ., js_list_path: js-files.txt}
+chunks:
+  main:
+    module_roots: [main]
 `;
   writeFileSync(
     spec,
     config +
-      `unassigned_mode: {main: {kind: inline_in_entry}}
-import_order: {main: [start, left, middle, right, finish]}
-chunk_imports: {main: [{module: start}, {module: left}, {module: middle}, {module: right}, {module: finish}]}
+      `    unassigned_mode: {kind: inline_in_entry}
+    import_order: [start, left, middle, right, finish]
+    imports: [{module: start}, {module: left}, {module: middle}, {module: right}, {module: finish}]
 `
   );
   function pin(owner, names, imports) {
@@ -152,10 +154,12 @@ test("split_intervals cannot create undeclared owners", () => {
   mkdirSync(path.join(owners, "main"), { recursive: true });
   const split = (name) => run(name, { entry, owners, spec });
   const config = `main_chunk_id: main
-module_roots: {main: main}
 inputs: {root: ., js_list_path: js-files.txt}
-unassigned_mode: {main: {kind: catchall_file, target: rest, split_intervals: true}}
-import_order: {main: [rest, left, right]}
+chunks:
+  main:
+    module_roots: [main]
+    unassigned_mode: {kind: catchall_file, target: rest, split_intervals: true}
+    import_order: [rest, left, right]
 `;
   for (const name of ["left", "right"]) {
     writeFileSync(
@@ -164,7 +168,7 @@ import_order: {main: [rest, left, right]}
     );
   }
   writeFileSync(entry, "const a = 7; const left = 7; const right = 7; export const end = 7;");
-  writeFileSync(spec, config + "chunk_imports: {main: []}\n");
+  writeFileSync(spec, config + "    imports: []\n");
   const explicit = split("explicit-interval-imports");
   assert.equal(explicit.status, 1);
   assert.match(explicit.verdict.reason, /replace split_intervals/);
@@ -190,11 +194,13 @@ test("explicit helper and public owners retain their own annotations", async () 
   writeFileSync(
     spec,
     `main_chunk_id: main
-module_roots: {main: main}
 inputs: {root: ., js_list_path: js-files.txt}
-unassigned_mode: {main: {kind: inline_in_entry}}
-import_order: {main: [helper, middle, quantile]}
-chunk_imports: {main: [{module: helper}, {module: middle}, {module: quantile}]}
+chunks:
+  main:
+    module_roots: [main]
+    unassigned_mode: {kind: inline_in_entry}
+    import_order: [helper, middle, quantile]
+    imports: [{module: helper}, {module: middle}, {module: quantile}]
 `
   );
   const helperSpec = path.join(owners, "main/helper.yaml");
@@ -277,12 +283,13 @@ function registrationCycle(label, order) {
     writeFileSync(
       spec,
       `main_chunk_id: main
-module_roots: {main: main}
 inputs: {root: ., js_list_path: js-files.txt}
-unassigned_mode: {main: {kind: catchall_file, target: body}}
-import_order: {main: [${order.join(", ")}]}
-chunk_imports:
-  main: ${moduleImports(imports)}
+chunks:
+  main:
+    module_roots: [main]
+    unassigned_mode: {kind: catchall_file, target: body}
+    import_order: [${order.join(", ")}]
+    imports: ${moduleImports(imports)}
 `
     );
     return run(name, { entry, spec, owners, host: ecmascript });
@@ -404,11 +411,13 @@ test("an import priority cannot silently lose a selector before resolution", asy
   writeFileSync(
     spec,
     `main_chunk_id: main
-module_roots: {input: main}
 inputs: {root: ., js_list_path: js-files.txt}
-unassigned_mode: {main: {kind: inline_in_entry}}
-import_order: {main: [left, right]}
-chunk_imports: {main: [{module: left}, {module: right}]}
+chunks:
+  main:
+    module_roots: [input]
+    unassigned_mode: {kind: inline_in_entry}
+    import_order: [left, right]
+    imports: [{module: left}, {module: right}]
 `
   );
   for (const name of ["missing", "right.yml", "wrong.yaml", "right.yaml"]) {
@@ -468,11 +477,13 @@ test("both graph routes certify a literal exchange beside a live tagged template
   writeFileSync(
     spec,
     `main_chunk_id: main
-module_roots: {main: main}
 inputs: {root: ., js_list_path: js-files.txt}
-unassigned_mode: {main: {kind: inline_in_entry}}
-import_order: {main: [right]}
-chunk_imports: {main: [{module: right}]}
+chunks:
+  main:
+    module_roots: [main]
+    unassigned_mode: {kind: inline_in_entry}
+    import_order: [right]
+    imports: [{module: right}]
 `
   );
   writeFileSync(path.join(root, "js-files.txt"), "main.js\n");
@@ -727,7 +738,19 @@ test("authored chunk imports preserve provider order and refuse missing or reord
     const spec = path.join(dir, `${name}.yaml`);
     writeFileSync(
       spec,
-      `main_chunk_id: main\nmodule_roots: {main: provider}\ninputs: {root: ., js_list_path: js-files.txt}\nunassigned_mode:\n  main: {kind: inline_in_entry}\n  provider: {kind: inline_in_entry}\nimport_order:\n  main: []\n  provider: [geometry/size, geometry/area, text/describe]\nchunk_imports:\n  main: ${JSON.stringify(imports)}\n  provider: ${JSON.stringify([{ chunk: "events" }, ...providerRow.map((module) => ({ module }))])}\n`
+      `main_chunk_id: main
+inputs: {root: ., js_list_path: js-files.txt}
+chunks:
+  main:
+    unassigned_mode: {kind: inline_in_entry}
+    import_order: []
+    imports: ${JSON.stringify(imports)}
+  provider:
+    module_roots: [main]
+    unassigned_mode: {kind: inline_in_entry}
+    import_order: [geometry/size, geometry/area, text/describe]
+    imports: ${JSON.stringify([{ chunk: "events" }, ...providerRow.map((module) => ({ module }))])}
+`
     );
     const out = path.join(dir, name);
     const result = spawnSync(
@@ -903,7 +926,7 @@ test("a written document expando supersedes its initial absence, even after writ
   assert.equal(existsSync(stale.out), false);
 });
 
-test("reject misnamed YAML selectors even without import_order and load the ordered .yaml split", async () => {
+test("reject misnamed YAML selectors even without `import_order` and load the ordered .yaml split", async () => {
   const root = path.join(tmp, "unordered-extension");
   const entry = path.join(root, "entry.mjs");
   const spec = path.join(root, "config.yaml");
@@ -911,14 +934,16 @@ test("reject misnamed YAML selectors even without import_order and load the orde
   writeFileSync(entry, "const a = 5; export const result = a + 1;");
   writeFileSync(path.join(root, "js-files.txt"), "entry.mjs\n");
   const settings = `main_chunk_id: main
-module_roots: {input: main}
 inputs: {root: ., js_list_path: js-files.txt}
-unassigned_mode: {main: {kind: inline_in_entry}}
+chunks:
+  main:
+    module_roots: [input]
+    unassigned_mode: {kind: inline_in_entry}
 `;
   for (const [index, name] of ["part.yml", "part.YML", "part.Yaml", "part.yaml"].entries()) {
     writeFileSync(
       spec,
-      settings + (name === "part.yaml" ? "import_order: {main: [part]}\nchunk_imports: {main: [{module: part}]}\n" : "")
+      settings + (name === "part.yaml" ? "    import_order: [part]\n    imports: [{module: part}]\n" : "")
     );
     const dir = path.join(root, String(index));
     const out = path.join(dir, "out");
@@ -957,9 +982,11 @@ test("authored targets cannot capture a deferred resource", async () => {
     spec,
     `main_chunk_id: main
 inputs: {root: ., js_list_path: js-files.txt}
-unassigned_mode: {main: {kind: inline_in_entry}}
-import_order: {main: [piece]}
-chunk_imports: {main: [{module: piece}]}
+chunks:
+  main:
+    unassigned_mode: {kind: inline_in_entry}
+    import_order: [piece]
+    imports: [{module: piece}]
 `
   );
   writeFileSync(
@@ -1022,10 +1049,12 @@ test("authored owner imports enter a retained dependency through its continuatio
   );
   writeFileSync(path.join(dir, "js-files.txt"), "entry.mjs\ndata.mjs\n");
   const config = `main_chunk_id: main
-module_roots: {input: data}
 inputs: {root: ., js_list_path: js-files.txt}
-unassigned_mode: {data: {kind: inline_in_entry}}
-import_order: {data: [copy]}
+chunks:
+  data:
+    module_roots: [input]
+    unassigned_mode: {kind: inline_in_entry}
+    import_order: [copy]
 `;
   function attempt(name, imports) {
     writeFileSync(
@@ -1057,15 +1086,15 @@ ${imports}`
   writeFileSync(spec, config);
   const missing = attempt("omitted", "imports: [{chunk: data}]\n");
   assert.equal(missing.status, 1);
-  assert.match(missing.verdict.reason, /missing chunk_imports/);
+  assert.match(missing.verdict.reason, /missing chunks\.\w+\.imports/);
   assert.equal(existsSync(missing.out), false);
 
   writeFileSync(
     spec,
     config +
-      `chunk_imports:
-  main: [{chunk: data, module: copy}, {chunk: data}]
-  data: [{module: copy}]
+      `    imports: [{module: copy}]
+  main:
+    imports: [{chunk: data, module: copy}, {chunk: data}]
 `
   );
   const absent = attempt("missing-owner-row", "");
@@ -1092,7 +1121,7 @@ ${imports}`
   assert.equal(existsSync(locked.out), false);
 });
 
-test("chunk_files gives bundle files the names that the spec uses", async () => {
+test("a chunk's `file` gives bundle files the names that the spec uses", async () => {
   const root = path.join(tmp, "chunk-files");
   const owners = path.join(root, "modules");
   mkdirSync(owners, { recursive: true });
@@ -1108,16 +1137,20 @@ test("chunk_files gives bundle files the names that the spec uses", async () => 
     path.join(owners, "show.yaml"),
     "imports: [{chunk: greeting}]\nmembers: [{selector: {binding: {name: show}}}]\n"
   );
-  function attempt(name, files, flags = []) {
+  function attempt(name, { main, ...others }, flags = []) {
     writeFileSync(
       spec,
       `main_chunk_id: main
-chunk_files: ${JSON.stringify(files)}
 inputs: {root: ., js_list_path: js-files.txt}
-unassigned_mode: {main: {kind: inline_in_entry}}
-import_order: {main: [show]}
-chunk_imports: {main: [{chunk: greeting}, {module: show}]}
-`
+chunks:
+  main:
+    file: ${main}
+    unassigned_mode: {kind: inline_in_entry}
+    import_order: [show]
+    imports: [{chunk: greeting}, {module: show}]
+${Object.entries(others)
+  .map(([chunk, file]) => `  ${chunk}: {file: ${file}}\n`)
+  .join("")}`
     );
     const out = path.join(root, name);
     const args = ["--lower-all", "--renames=on", "--spec-config", spec, "--modules-root", owners, ...flags, entry, out];
@@ -1136,7 +1169,7 @@ chunk_imports: {main: [{chunk: greeting}, {module: show}]}
   for (const [name, changed, flags, reason] of [
     ["unnamed", { main: files.main }, [], /`greeting` has no file/],
     ["twice", files, ["--chunk", `greeting=${files.greeting}`], /greeting is bound twice/],
-    ["same-file", { ...files, again: files.greeting }, [], /name the same file/],
+    ["same-file", { ...files, again: files.greeting }, [], /already names chunk-71ad\.js/],
   ]) {
     const refused = attempt(name, changed, flags);
     assert.equal(refused.status, 1, name);
@@ -1156,9 +1189,11 @@ test("an authored rename can reuse a vacated name unless a nested binding captur
     spec,
     `main_chunk_id: main
 inputs: {root: ., js_list_path: js-files.txt}
-unassigned_mode: {main: {kind: inline_in_entry}}
-import_order: {main: [owner]}
-chunk_imports: {main: [{module: owner}]}
+chunks:
+  main:
+    unassigned_mode: {kind: inline_in_entry}
+    import_order: [owner]
+    imports: [{module: owner}]
 `
   );
   function split(label, vacate, reader) {
@@ -1241,13 +1276,18 @@ test("a provider continuation reaches the entry's named owners regardless of chu
     writeFileSync(
       spec,
       `main_chunk_id: main
-module_roots: {main: main, provider: ${provider}}
 inputs: {root: ., js_list_path: js-files.txt}
-unassigned_mode: {main: {kind: inline_in_entry}, ${provider}: {kind: inline_in_entry}}
-import_order: {main: [a, named, end], ${provider}: [copy]}
-chunk_imports:
-  main: [{chunk: ${provider}, module: copy}, {chunk: ${provider}}, {module: a}, {module: named}, {module: end}]
-  ${provider}: [{module: copy}]
+chunks:
+  main:
+    module_roots: [main]
+    unassigned_mode: {kind: inline_in_entry}
+    import_order: [a, named, end]
+    imports: [{chunk: ${provider}, module: copy}, {chunk: ${provider}}, {module: a}, {module: named}, {module: end}]
+  ${provider}:
+    module_roots: [provider]
+    unassigned_mode: {kind: inline_in_entry}
+    import_order: [copy]
+    imports: [{module: copy}]
 `
     );
     const complete = readFileSync(spec, "utf8");
@@ -1268,7 +1308,7 @@ chunk_imports:
     assert.equal(emitted.end, (await load(result.out, "data.mjs")).state);
   }
   // An explicit empty row cannot omit the entry's provider.
-  writeFileSync(spec, readFileSync(spec, "utf8").replace(/^ {2}main: \[.*\]/m, "  main: []"));
+  writeFileSync(spec, readFileSync(spec, "utf8").replace(/^ {4}imports: \[\{chunk: .*\]/m, "    imports: []"));
   const fixed = split("zafter", "provider-fixed");
   assert.equal(fixed.status, 1, JSON.stringify(fixed.verdict));
   assert.match(fixed.verdict.reason, /imports: missing/);
@@ -1296,11 +1336,13 @@ members: [{selector: {export: first}}, {selector: {export: second}}]
     writeFileSync(
       spec,
       `main_chunk_id: main
-module_roots: {main: main}
 inputs: {root: ., js_list_path: js-files.txt}
-unassigned_mode: {main: {kind: inline_in_entry}}
-import_order: {main: [apply, picked, other, factories]}
-chunk_imports: {main: ${moduleImports(requests)}}
+chunks:
+  main:
+    module_roots: [main]
+    unassigned_mode: {kind: inline_in_entry}
+    import_order: [apply, picked, other, factories]
+    imports: ${moduleImports(requests)}
 `
     );
     writeFileSync(
@@ -1369,11 +1411,13 @@ function movePolicy(name, enabled, imports, withFlag = false) {
   writeFileSync(
     spec,
     `main_chunk_id: main
-module_roots: {main: main}
 inputs: {root: ., js_list_path: js-files.txt}
-unassigned_mode: {main: {kind: inline_in_entry}}
-import_order: {main: [policy]}
-chunk_imports: {main: [{module: policy}]}
+chunks:
+  main:
+    module_roots: [main]
+    unassigned_mode: {kind: inline_in_entry}
+    import_order: [policy]
+    imports: [{module: policy}]
 `
   );
   writeFileSync(
@@ -1475,7 +1519,7 @@ test("authored trials reuse discovery but isolate verdicts and never publish", (
   );
   writeFileSync(
     alternateConfig,
-    `main_chunk_id: main\nmodule_roots: {main: main}\ninputs: {root: ${path.dirname(source)}, js_list_path: ${path.join(path.dirname(source), "js-files.txt")}}\nunassigned_mode: {main: {kind: inline_in_entry}}\nimport_order: {main: [geometry/size]}\nchunk_imports: {main: [{module: geometry/size}]}\n`
+    `main_chunk_id: main\ninputs: {root: ${path.dirname(source)}, js_list_path: ${path.join(path.dirname(source), "js-files.txt")}}\nchunks:\n  main:\n    module_roots: [main]\n    unassigned_mode: {kind: inline_in_entry}\n    import_order: [geometry/size]\n    imports: [{module: geometry/size}]\n`
   );
   const alternateRow = ["--spec-config", alternateConfig, "--modules-root", alternateRoot, "--chunk", "main=main.js"];
   writeFileSync(batch, JSON.stringify([row, alternateRow]));
@@ -1626,11 +1670,18 @@ test("selector batches retain per-chunk bindings and anonymous claim units", () 
   writeFileSync(
     spec,
     `main_chunk_id: main
-module_roots: {main: main, side: side}
 inputs: {root: ., js_list_path: js-files.txt}
-unassigned_mode: {main: {kind: inline_in_entry}, side: {kind: inline_in_entry}}
-import_order: {main: [pair], side: [effect]}
-chunk_imports: {main: [{module: pair}], side: [{module: effect}]}
+chunks:
+  main:
+    module_roots: [main]
+    unassigned_mode: {kind: inline_in_entry}
+    import_order: [pair]
+    imports: [{module: pair}]
+  side:
+    module_roots: [side]
+    unassigned_mode: {kind: inline_in_entry}
+    import_order: [effect]
+    imports: [{module: effect}]
 `
   );
   writeFileSync(

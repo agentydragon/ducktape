@@ -1,64 +1,62 @@
 main_chunk_id: main
-module_roots:
-  main: main
 inputs:
   root: devinfra/js/debundle/integration/library_splits/real_bundles
   js_list_path: devinfra/js/debundle/integration/library_splits/acorn/js-files.txt
 host:
   builtins: [ecmascript]
-unassigned_mode:
-  main: { kind: inline_in_entry }
-import_order:
+chunks:
   main:
-    - acorn/src/generated/astralIdentifierCodes
-    - acorn/src/generated/astralIdentifierStartCodes
-    - acorn/src/generated/nonASCIIidentifierChars
-    - acorn/src/generated/nonASCIIidentifierStartChars
-    - acorn/src/identifier
-    - acorn/src/tokentype
-    - acorn/src/whitespace
-    - acorn/src/util
-    - acorn/src/locutil
-    - acorn/src/options
-    - acorn/src/scopeflags
-    - acorn/src/state
-    - acorn/src/parseutil
-    - acorn/src/statement
-    - acorn/src/lval
-    - acorn/src/tokencontext
-    - acorn/src/expression
-    - acorn/src/location
-    - acorn/src/scope
-    - acorn/src/node
-    - acorn/src/generated/scriptValuesAddedInUnicode
-    - acorn/src/unicode-property-data
-    - acorn/src/regexp
-    - acorn/src/tokenize
-    - acorn/src/index
-chunk_imports:
-  main:
-    - module: acorn/src/generated/astralIdentifierCodes
-    - module: acorn/src/generated/astralIdentifierStartCodes
-    - module: acorn/src/generated/nonASCIIidentifierChars
-    - module: acorn/src/generated/nonASCIIidentifierStartChars
-    - module: acorn/src/identifier
-    - module: acorn/src/tokentype
-    - module: acorn/src/whitespace
-    - module: acorn/src/util
-    - module: acorn/src/locutil
-    - module: acorn/src/options
-    - module: acorn/src/scopeflags
-    - module: acorn/src/state
-    - module: acorn/src/parseutil
-    - module: acorn/src/statement
-    - module: acorn/src/lval
-    - module: acorn/src/tokencontext
-    - module: acorn/src/expression
-    - module: acorn/src/location
-    - module: acorn/src/scope
-    - module: acorn/src/node
-    - module: acorn/src/generated/scriptValuesAddedInUnicode
-    - module: acorn/src/unicode-property-data
-    - module: acorn/src/regexp
-    - module: acorn/src/tokenize
-    - module: acorn/src/index
+    module_roots: [main]
+    unassigned_mode: { kind: inline_in_entry }
+    import_order:
+      - acorn/src/generated/astralIdentifierCodes
+      - acorn/src/generated/astralIdentifierStartCodes
+      - acorn/src/generated/nonASCIIidentifierChars
+      - acorn/src/generated/nonASCIIidentifierStartChars
+      - acorn/src/identifier
+      - acorn/src/tokentype
+      - acorn/src/whitespace
+      - acorn/src/util
+      - acorn/src/locutil
+      - acorn/src/options
+      - acorn/src/scopeflags
+      - acorn/src/state
+      - acorn/src/parseutil
+      - acorn/src/statement
+      - acorn/src/lval
+      - acorn/src/tokencontext
+      - acorn/src/expression
+      - acorn/src/location
+      - acorn/src/scope
+      - acorn/src/node
+      - acorn/src/generated/scriptValuesAddedInUnicode
+      - acorn/src/unicode-property-data
+      - acorn/src/regexp
+      - acorn/src/tokenize
+      - acorn/src/index
+    imports:
+      - module: acorn/src/generated/astralIdentifierCodes
+      - module: acorn/src/generated/astralIdentifierStartCodes
+      - module: acorn/src/generated/nonASCIIidentifierChars
+      - module: acorn/src/generated/nonASCIIidentifierStartChars
+      - module: acorn/src/identifier
+      - module: acorn/src/tokentype
+      - module: acorn/src/whitespace
+      - module: acorn/src/util
+      - module: acorn/src/locutil
+      - module: acorn/src/options
+      - module: acorn/src/scopeflags
+      - module: acorn/src/state
+      - module: acorn/src/parseutil
+      - module: acorn/src/statement
+      - module: acorn/src/lval
+      - module: acorn/src/tokencontext
+      - module: acorn/src/expression
+      - module: acorn/src/location
+      - module: acorn/src/scope
+      - module: acorn/src/node
+      - module: acorn/src/generated/scriptValuesAddedInUnicode
+      - module: acorn/src/unicode-property-data
+      - module: acorn/src/regexp
+      - module: acorn/src/tokenize
+      - module: acorn/src/index

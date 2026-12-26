@@ -10,28 +10,29 @@ example starts with three entry chunks and scopes two separate trees to `print`.
 
 ```yaml
 main_chunk_id: cli
-module_roots:
-  chunks/cli: cli
-  chunks/print: print
-  chunks/structured_io: structuredIO
-  shared/print_routing: print
-
 inputs:
   root: extracted
   js_list_path: js-files.txt
 
-unassigned_mode:
-  cli: { kind: inline_in_entry }
-  print: { kind: inline_in_entry }
-  structuredIO: { kind: inline_in_entry }
-
-import_order:
-  cli: []
-  print: []
-  structuredIO: []
+chunks:
+  cli:
+    module_roots: [chunks/cli]
+    unassigned_mode: { kind: inline_in_entry }
+    import_order: []
+    imports: [{ chunk: print }, { chunk: structuredIO }]
+  print:
+    module_roots: [chunks/print, shared/print_routing]
+    unassigned_mode: { kind: inline_in_entry }
+    import_order: []
+    imports: []
+  structuredIO:
+    module_roots: [chunks/structured_io]
+    unassigned_mode: { kind: inline_in_entry }
+    import_order: []
+    imports: []
 ```
 
-- With no `module_roots`, every module file below `--tree-modules` belongs to
+- With no `module_roots` in any block, every module file below `--tree-modules` belongs to
   `main_chunk_id`. With explicit roots, the compiler loads only those subtrees.
   Create each listed directory even when it is empty. Paths are normalized,
   relative to `--tree-modules`, and may not overlap.

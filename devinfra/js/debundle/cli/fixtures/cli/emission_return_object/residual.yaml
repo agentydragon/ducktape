@@ -1,6 +1,8 @@
 inputs: { root: ., js_list_path: js-files.txt }
 main_chunk_id: main
-module_roots: { residual: main }
-unassigned_mode: { main: { kind: catchall_file, target: residual } }
-import_order: { main: [result, residual] }
-chunk_imports: { main: [{ module: residual }, { module: result }] }
+chunks:
+  main:
+    module_roots: [residual]
+    unassigned_mode: { kind: catchall_file, target: residual }
+    import_order: [result, residual]
+    imports: [{ module: residual }, { module: result }]

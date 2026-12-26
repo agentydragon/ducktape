@@ -1,6 +1,8 @@
 main_chunk_id: main
 inputs: { root: ., js_list_path: js-files.txt }
-unassigned_mode: { main: { kind: inline_in_entry } }
-import_order: { main: [left, right] }
-module_roots: { cycle: main }
-chunk_imports: { main: [{ module: right }, { module: left }] }
+chunks:
+  main:
+    module_roots: [cycle]
+    unassigned_mode: { kind: inline_in_entry }
+    import_order: [left, right]
+    imports: [{ module: right }, { module: left }]

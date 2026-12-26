@@ -1,6 +1,8 @@
 main_chunk_id: main
 inputs: { root: ., js_list_path: js-files.txt }
-unassigned_mode: { main: { kind: inline_in_entry } }
-module_roots: { common: main, lift: main }
-import_order: { main: [reader, snapshot] }
-chunk_imports: { main: [{ module: reader }, { module: snapshot }] }
+chunks:
+  main:
+    module_roots: [common, lift]
+    unassigned_mode: { kind: inline_in_entry }
+    import_order: [reader, snapshot]
+    imports: [{ module: reader }, { module: snapshot }]
