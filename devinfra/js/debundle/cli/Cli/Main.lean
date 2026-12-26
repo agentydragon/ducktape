@@ -131,7 +131,7 @@ private def runOne (flagged : Flags) (args : List String)
   let guarantees : ReportSink :=
     { budgetMs := flagged.referenceBudgetMs, report := reported, warnings
       frameMap := if flagged.frameMap then some frameMap else none
-      goal := flagged.goal,
+      goal := flagged.goal, host,
       deployment,
       finding := emitFinding }
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
@@ -167,10 +167,11 @@ private def runOne (flagged : Flags) (args : List String)
         fields ++ [("renameMembers", .bool (flagged.renames.getD false))] else fields
     let fields := match ← reported.get with
       | none => fields
-      | some { proved, reference, entry, promised, startupBlocker } =>
+      | some { proved, reference, entry, promised, hostEntries, startupBlocker } =>
         fields ++ startupBlocker.toList.map (fun b => ("startupBlocker", Json.str b)) ++
           [("entry", .str entry), ("guarantee", .str "all-outcomes"), ("hostPromisesUsed", .bool promised),
-            ("guarantees", .arr (proved.map Proved.toJson).toArray)] ++ reference.toList.map (("reference", ·))
+            ("guarantees", .arr (proved.map Proved.toJson).toArray)] ++
+          (if hostEntries.isEmpty then [] else [("hostEntries", .arr (hostEntries.map (·.toJson)).toArray)]) ++ reference.toList.map (("reference", ·))
     return fields
   let finish {physical} (done : Completion guarantees.toCheckContext physical) (extra : List (String × Json)) : IO UInt32 := do
     let refusedAny := !(← kept.get).refused.isEmpty

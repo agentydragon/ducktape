@@ -186,3 +186,43 @@ test("the lines that a refusal names for import() and import.meta let the unit m
     }
   }
 });
+
+test("the verdict says which entries of the section the check needed", () => {
+  const source = `let calls = 0;
+    function start() { calls = 1; }
+    start();
+    const inNode = typeof process !== "undefined";
+    const mode = () => import.meta.env;
+    const load = () => import("node:os");
+    export { calls, inNode, mode, load };`;
+  const used = { globals: { process: "absent" }, import_meta: { env: "absent" }, modules: ["node:os"] };
+  const check = (section) => {
+    const { entry, operation, out } = stageMove(source, [3], {
+      target: "moved.mjs",
+      importOrder: [],
+      imports: { "entry.mjs": ["moved.mjs"] },
+    });
+    const { hostEntries, warnings = [] } = certifyEquivalence([...hostFlags(section), entry, operation, out]);
+    const unused = hostEntries.filter((row) => !row.used).map((row) => `${row.key}: ${row.entry}`);
+    assert.equal(warnings.filter(({ kind }) => kind === "host-lines-unused").length, unused.length > 0 ? 1 : 0);
+    return unused;
+  };
+  assert.deepEqual(check(used), []);
+  assert.deepEqual(
+    check({
+      builtins: ["ecmascript"],
+      globals: { ...used.globals, window: "absent" },
+      import_meta: { ...used.import_meta, dirname: "absent", resolve: "by_path" },
+      modules: ["node:os", "node:fs"],
+      root_url: "/app/",
+    }).toSorted(),
+    [
+      "builtins: ecmascript",
+      "globals: window",
+      "import_meta: dirname",
+      "import_meta: resolve",
+      "modules: node:fs",
+      "root_url: /app/",
+    ]
+  );
+});

@@ -5,6 +5,7 @@ public import Cli.Args
 public import Cli.Reporting.Guarantee
 public import Checker.Deployment.Basic
 public import Checker.Deployment.Request
+public import Checker.Graph.HostUse
 public import Checker.Graph.PromiseLapse
 public import Checker.Graph.Trace
 public import Checker.Deployment.Startup
@@ -103,6 +104,7 @@ structure CheckContext where
   deployment : Deployment
 
 structure ReportSink extends CheckContext where
+  host : AuthoredSpec.HostSpec
   budgetMs : UInt32
   report : IO.Ref (Option Report)
   frameMap : Option (IO.Ref (Option Json)) := none
@@ -121,6 +123,16 @@ def ReportSink.warnLapse (sink : ReportSink) (initial : GraphState) : IO Unit :=
           range.toList.map fun range => ("range", Lean.toJson range)
       | none => []
     let warning := Json.mkObj ([("kind", Json.str "host-promises-dropped"), ("reason", .str lapse.reason)] ++ place)
+    sink.warnings.modify (· ++ [warning])
+    sink.emitFinding "warning" warning
+
+/-- Name the entries of the `host` section that the check did not need. -/
+def ReportSink.warnUnused (sink : ReportSink) (entries : List HostEntry) : IO Unit := do
+  let unused := entries.filter (!·.used)
+  unless unused.isEmpty do
+    let names := ", ".intercalate (unused.map fun e => s!"`{e.key}: {e.entry}`")
+    let warning := Json.mkObj [("kind", .str "host-lines-unused"), ("reason", .str <|
+      s!"The check did not need these entries of the `host` section: {names}. Without them the result holds for more hosts.")]
     sink.warnings.modify (· ++ [warning])
     sink.emitFinding "warning" warning
 
@@ -173,8 +185,10 @@ def _root_.Debundle.Checker.GraphState.report (state : GraphState) (sink : Repor
     (accepted : List (Nat × Operation)) :
     IO (PLift (GraphReport sink.toCheckContext state) × Option (SourceRun sink.toCheckContext state)) := do
   let moved := movedOperations accepted
+  let hostEntries := state.hostEntries sink.host (sink.goal != .equivalence)
+  sink.warnUnused hostEntries
   let report : Report := {
-    entry := state.installed.entry, promised := state.layout.promised
+    entry := state.installed.entry, promised := state.layout.promised, hostEntries
     proved := moved.map fun (operation, _) => { operation, coverage := .unknown } }
   sink.report.set (some report)
   sink.emitFinding "proof" (Json.mkObj [("hostPromisesUsed", .bool state.layout.promised)])

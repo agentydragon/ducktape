@@ -1576,6 +1576,18 @@ assert_no_deps(
 )
 
 lean_library(
+    name = "checker_graph_host_use",
+    testonly = False,
+    srcs = ["Checker/Graph/HostUse.lean"],
+    module_system = True,
+    private_deps = [":checker_relational_effect"],
+    deps = [
+        ":checker_graph",
+        ":checker_selector_host",
+    ],
+)
+
+lean_library(
     name = "checker_graph_promise_lapse",
     testonly = False,
     srcs = ["Checker/Graph/PromiseLapse.lean"],

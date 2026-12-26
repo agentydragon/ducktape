@@ -2202,6 +2202,13 @@ needed them; `hostPromisesUsed` says whether the comparison needed any. The
 without `ecmascript`. A fact a bundle implies, such as `unreplaced-Math`, is
 listed in the verdict but cannot be given on its own.
 
+An accepted verdict also lists every entry of the [`host` section](#host-section)
+in `hostEntries`, as `key`, `entry` and `used`.
+`used: false` means that the check would have gone the same way without that one
+entry, so you can delete it. A `host-lines-unused` warning names those. Without
+`--equivalence-only` the reference run relies on `builtins` and `globals` too,
+so they always count as used. [Test](tests/selectors/host_section_test.mjs)
+
 The checker drops every host promise at the first statement it cannot follow.
 If other statements come after it, the verdict's `warnings` list and a
 `warning` event on stderr name it, with its `module`, `unit` and source

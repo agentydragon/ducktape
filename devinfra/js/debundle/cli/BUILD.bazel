@@ -1764,6 +1764,7 @@ lean_library(
     deps = [
         ":cli_reporting_refusal",
         "//devinfra/js/debundle:corejs_host_promise",
+        "//devinfra/js/debundle/checker:checker_graph_host_use",
         "//devinfra/js/debundle/checker:checker_reference",
         "//devinfra/js/debundle/request:request_operation",
     ],
@@ -1812,6 +1813,7 @@ lean_library(
         "//devinfra/js/debundle/checker:checker_deployment_startup",
         "//devinfra/js/debundle/checker:checker_fresh_global",
         "//devinfra/js/debundle/checker:checker_graph",
+        "//devinfra/js/debundle/checker:checker_graph_host_use",
         "//devinfra/js/debundle/checker:checker_graph_promise_lapse",
         "//devinfra/js/debundle/checker:checker_graph_trace",
         "//devinfra/js/debundle/checker:checker_move",
