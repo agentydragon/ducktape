@@ -57,11 +57,6 @@ shows where each check lives.
    State which [loader assumptions](docs/import_guarantees.md#deployment-realization)
    remain outside the proof.
 
-### Name the missing `host` line when the reference run stops
-
-A reference run that stops at a host read should print the missing line of the
-[`host` section](cli/README.md#host-section), as refusals do. Only certified startup and placement previews have this run.
-
 ### Maybe: let one row stand for the bundle-file imports
 
 A split file can import hundreds of other bundle files, and its spec names each one. The rows mostly repeat the

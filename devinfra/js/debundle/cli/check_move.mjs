@@ -150,7 +150,7 @@ export function previewAfterRefusal(args, { stop, reason = "unsupported host ref
   assert.equal(strict.reference.end, "stopped");
   assert.equal(strict.reference.reason, reason);
   assert.match(strict.reason, /^reference startup stopped at schedule position /);
-  assert.ok(strict.reason.endsWith(reason), strict.reason);
+  assert.ok(strict.reason.includes(`: ${reason}`), strict.reason);
   const verdict = placement(args);
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.deepEqual(verdict.guarantees, strict.guarantees);

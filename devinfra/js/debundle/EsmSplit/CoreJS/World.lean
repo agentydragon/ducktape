@@ -153,6 +153,8 @@ inductive UnknownReason where
   | model (message : String)
   | world (message : String)
   | unansweredHostRef (ref : HostRef)
+  /-- `typeof` of a global. -/
+  | unansweredTypeof (name : String)
   deriving BEq
 
 /-- One stateful interaction, indexed by the reply the evaluator can consume.
@@ -269,8 +271,7 @@ def World.respond (w : World) {α : Type} (op : HostInteraction α) (s : w.σ) :
   | .read ref => require (w.observeRef ref s) (.unansweredHostRef ref)
   | .metadata backing key => require (w.hostRef (.property backing key) s)
       (.model s!"unsupported typed array metadata {key}")
-  | .bindingType name classify => require (w.observeBindingType name classify s)
-      (.model s!"unsupported host typeof {name}")
+  | .bindingType name classify => require (w.observeBindingType name classify s) (.unansweredTypeof name)
   | .has owner key =>
     if w.hostInObject owner then
       require (w.hostIn owner key s) (.model s!"unsupported host in {key} in {owner}")

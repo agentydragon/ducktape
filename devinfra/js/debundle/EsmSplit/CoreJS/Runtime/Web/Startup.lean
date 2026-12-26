@@ -274,7 +274,7 @@ continuation stack, so calls can cross the boundary in either direction. -/
   globalTypeof := fun n s =>
     let tag := (DOM.globalTypeof config.dom n).orElse fun _ =>
       if config.undefinedGlobals.contains n then some "undefined" else none
-    some (tag.map (fun t => .ret (.str t)) |>.getD (.unknown s!"typeof {n}"), s)
+    tag.map fun t => (.ret (.str t), s)
   hostObject := fun name => (ECMAScriptStartup.hostObject name).orElse fun _ => windowObject config name
   hostTypeof := fun name => (ECMAScriptStartup.hostTypeof name).orElse fun _ => windowTypeof config name
   hostInObject := fun owner => DOM.canObserveIn owner || config.expandos.any (·.owner == owner)

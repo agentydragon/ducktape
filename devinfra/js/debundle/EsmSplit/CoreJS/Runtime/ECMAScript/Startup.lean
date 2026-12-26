@@ -466,7 +466,6 @@ the same driver. Neither model supplies the ambient binding premises. -/
   hostTypeof := fun name =>
     if allowCompilation && DynamicFunction.isIdentity name then some "function" else hostTypeof name
   integerElement := fun backing index s => integerElement backing index s.toState
-  globalTypeof := fun n s => some (.unknown s!"typeof {n}", s)
   step := fun fn self args s =>
     let (result, js, _) := step Services.empty fn self args s.toState ()
     (result, {s with toState := js})

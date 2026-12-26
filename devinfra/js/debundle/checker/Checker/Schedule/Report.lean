@@ -41,9 +41,7 @@ places although one writes what the other uses. -/
 def ScheduleFailure.toJson (failure : ScheduleFailure) : Lean.Json :=
   let { why, left, right, onlyLeft, onlyRight, name, swapped } := failure.refusal
   let stop (stop : Option Relational.Stop) := (stop.map (·.toJson)).getD .null
-  let missing := failure.missing.toList.map fun lines => ("missingHostLines", Lean.Json.mkObj <|
-    (if lines.builtins.isEmpty then [] else [("builtins", Lean.toJson lines.builtins)]) ++
-    if lines.absent.isEmpty then [] else [("globals", Lean.Json.mkObj (lines.absent.map (·, "absent")))])
+  let missing := failure.missing.toList.map fun lines => ("missingHostLines", lines.toJson)
   Lean.Json.mkObj <|
     [("why", .str why.label)] ++
     name.toList.map (fun name => ("binding", .str name)) ++

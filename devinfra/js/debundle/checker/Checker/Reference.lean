@@ -55,7 +55,7 @@ inductive Ending where
 private def Stop.report : Stop → String × String
   | .unknown reason =>
     let cause := match reason with
-      | .world _ | .unansweredHostRef _ => "reference-world"
+      | .world _ | .unansweredHostRef _ | .unansweredTypeof _ => "reference-world"
       | .model _ => "model"
     (cause, reason.message)
   | .fuel => ("fuel", "the evaluation bound ran out")
@@ -92,6 +92,11 @@ expressions and loop iterations. The timer separately limits total work. -/
 @[expose]
 def referenceFuel : Nat :=
   1_000_000
+
+/-- The question about the host that stopped the run, if its world had no answer. -/
+def Ending.unanswered? : Ending → Option UnknownReason
+  | .stopped (.unknown why) .. | .drain (.unknown why) => some why
+  | _ => none
 
 private def ReferenceRun.inWorld {p : Program} (link : CheckedLink p World.probe [])
     (promises : List HostPromise) (world : World)
