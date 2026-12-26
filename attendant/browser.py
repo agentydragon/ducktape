@@ -16,7 +16,7 @@ from filelock import FileLock
 from attendant.config import Preferences
 from attendant.connection import Connection
 from attendant.metrics import Metrics, Usage
-from attendant.webauthn.relay import KeyRelay
+from attendant.webauthn.relay import KeyRelay, listen
 
 logger = logging.getLogger(__name__)
 
@@ -219,7 +219,7 @@ class Profile:
             if not number.isdigit():
                 raise RuntimeError("Xvfb failed to allocate a display")
             async with (
-                self.keys.listen() as key_socket,
+                listen({self.name: self.keys}, enroll=True) as key_socket,
                 _process(
                     "/opt/google/chrome/chrome",
                     f"--user-data-dir={self.directory}",

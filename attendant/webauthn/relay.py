@@ -2,9 +2,10 @@
 
 import asyncio
 import json
+import logging
 import secrets
 import struct
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -17,6 +18,66 @@ _LIMIT = 1024 * 1024
 _RESPONSE_LIMIT = 5 * _LIMIT
 
 
+logger = logging.getLogger(__name__)
+
+
+def _write(host: asyncio.StreamWriter, message: dict[str, object]) -> None:
+    payload = json.dumps(message).encode()
+    host.write(_LENGTH.pack(len(payload)) + payload)
+
+
+async def _read(reader: asyncio.StreamReader, limit: int) -> dict[str, object]:
+    (size,) = _LENGTH.unpack(await reader.readexactly(_LENGTH.size))
+    if size > limit:
+        raise ValueError("Oversized native message")
+    message = json.loads(await reader.readexactly(size))
+    if not isinstance(message, dict):
+        raise ValueError("Invalid native message")
+    return message
+
+
+@asynccontextmanager
+async def listen(profiles: Mapping[str, KeyRelay], *, enroll: bool = False) -> AsyncIterator[str]:
+    """Only a dedicated Chrome process may bind a fresh extension to a profile."""
+    if enroll and len(profiles) != 1:
+        raise ValueError("Enrollment requires a dedicated browser")
+
+    # Uvicorn's uvloop lacks Server.close_clients(). Track ports even
+    # during the handshake so stopping a profile closes every connection.
+    clients: set[asyncio.StreamWriter] = set()
+    closing = False
+
+    async def accept(reader: asyncio.StreamReader, host: asyncio.StreamWriter) -> None:
+        clients.add(host)
+        try:
+            if closing:
+                return
+            _write(host, {"type": "enroll", "profile": next(iter(profiles))} if enroll else {"type": "identify"})
+            async with asyncio.timeout(10):
+                hello = await _read(reader, 1024)
+            name = hello.get("profile")
+            if hello.get("type") != "hello" or not isinstance(name, str) or name not in profiles:
+                logger.warning("Rejected unenrolled or unexpected Chrome profile")
+                return
+            await profiles[name].connect(reader, host)
+        except asyncio.IncompleteReadError, ConnectionError, TimeoutError, ValueError:
+            pass
+        finally:
+            clients.discard(host)
+            host.close()
+
+    with TemporaryDirectory() as directory:
+        path = str(Path(directory) / "host.sock")
+        async with await asyncio.start_unix_server(accept, path) as server:
+            try:
+                yield path
+            finally:
+                closing = True
+                server.close()
+                for host in clients:
+                    host.close()
+
+
 class KeyRelay:
     def __init__(self, event: Callable[[dict[str, object]], None] | None = None) -> None:
         self.event = event
@@ -27,40 +88,30 @@ class KeyRelay:
         self._viewer: WebSocket | None = None
         self._session: str | None = None
 
-    @asynccontextmanager
-    async def listen(self) -> AsyncIterator[str]:
-        with TemporaryDirectory() as directory:
-            path = str(Path(directory) / "host.sock")
-            async with await asyncio.start_unix_server(self._connect, path) as server:
-                try:
-                    yield path
-                finally:
-                    server.close()
-                    if self._host:
-                        self._host.close()
-
-    async def _connect(self, reader: asyncio.StreamReader, host: asyncio.StreamWriter) -> None:
+    async def connect(self, reader: asyncio.StreamReader, host: asyncio.StreamWriter) -> None:
         if self._host:
-            host.close()
+            logger.warning("Rejected duplicate Chrome profile connection")
             return
         self._host = host
         self.connected.set()
         try:
             while True:
-                (size,) = _LENGTH.unpack(await reader.readexactly(_LENGTH.size))
-                if size > _RESPONSE_LIMIT:
-                    break
-                message = json.loads(await reader.readexactly(size))
+                message = await _read(reader, _RESPONSE_LIMIT)
                 if message.get("type") == "result":
-                    future = self.pending.get(message.get("id"))
+                    key = message.get("id")
+                    future = self.pending.get(key) if isinstance(key, str) else None
                     if future and not future.done():
-                        future.set_result(message.get("result"))
+                        result = message.get("result")
+                        if isinstance(result, dict):
+                            future.set_result(result)
+                        else:
+                            future.set_exception(ConnectionError("Invalid extension result"))
                     continue
                 if message.get("type") in ("permission", "state", "tabs"):
                     if message["type"] == "permission":
-                        if not isinstance(message.get("allowed"), bool):
+                        if not isinstance(allowed := message.get("allowed"), bool):
                             continue
-                        self.scripts_allowed = message["allowed"]
+                        self.scripts_allowed = allowed
                     if self.event:
                         self.event(message)
                     continue
@@ -72,13 +123,10 @@ class KeyRelay:
                         # The native port belongs to Chrome and outlives individual viewers.
                         if viewer is self._viewer:
                             self.disconnect()
-        except asyncio.IncompleteReadError, ConnectionError:
-            pass
         finally:
             self.connected.clear()
             self.scripts_allowed = None
             self._host = None
-            host.close()
             for future in self.pending.values():
                 if not future.done():
                     future.set_exception(ConnectionError("Extension disconnected"))
@@ -112,8 +160,7 @@ class KeyRelay:
 
     def _send(self, message: dict[str, object]) -> None:
         if self._host and (self._session or message["type"] == "command"):
-            payload = json.dumps({**message, "session": self._session}).encode()
-            self._host.write(_LENGTH.pack(len(payload)) + payload)
+            _write(self._host, {**message, "session": self._session})
 
     async def receive(self, viewer: WebSocket, text: str) -> None:
         if len(text) > _LIMIT:

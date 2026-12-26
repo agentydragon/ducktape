@@ -76,9 +76,14 @@ a read invalidates that result.
 
 Build `//attendant:image` or load it with `bb run //attendant:load`. Mount a
 persistent state directory writable by UID 1000 and give each installation its
-own directory. Only Attendant may launch Chrome with these profiles. After
-taking its exclusive directory lock on startup, it removes a leftover Chrome
+own directory. Only Attendant may launch Chrome with these profiles.
+At startup, Attendant takes the directory lock and removes a leftover Chrome
 lock symlink if the linked socket disappeared with the previous pod.
+
+Keep profile names stable. The extension [remembers its name](webauthn/README.md#how-it-works)
+and refuses to change it when a directory moves. If you renamed a profile,
+restore its original name and directory before restarting.
+
 Mount the configuration, provider modules and token files
 read-only. Provide a writable `/tmp` for the extension and runtime files. Run
 with an init process to reap browser descendants and support Chrome's sandbox.

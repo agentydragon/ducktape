@@ -319,6 +319,7 @@ py_library(
         ":config",
         ":connection",
         ":metrics",
+        "//attendant/webauthn:relay",
         "@pypi//psutil",
     ],
 )

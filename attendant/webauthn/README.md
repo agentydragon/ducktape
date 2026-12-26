@@ -42,9 +42,20 @@ the packaged version. Otherwise Chrome can keep running an old controller
 after the native host has changed. The workstation needs only the viewer policy.
 
 Chrome launches the [native messaging host](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)
-for the extension. It connects to a private Unix socket unique to that browser.
-This port also carries tab commands, session observations and proxy reads.
-Those continue when the viewer disconnects.
+for the extension. The host connects to a private Unix socket. The port carries
+tab commands, session observations and proxy reads even without a viewer.
+
+On a dedicated browser socket, Attendant sends `enroll` with the configured
+profile name. The extension saves it in `chrome.storage.local` only if absent.
+On a shared socket, Attendant sends `identify` without a name. Either way,
+the extension replies with `hello` and its stored name before reporting
+permissions. Attendant rejects missing, unexpected and duplicate identities.
+The name selects a relay within the trusted installation. Anyone with direct
+access to the socket could claim a name, so protect the socket like the profiles.
+
+The service still uses dedicated browsers. The [shared browser test](../profile_trial.py)
+uses the same extension and relay without enrollment after copying the profiles.
+
 The [WebAuthn proxy](https://developer.chrome.com/docs/extensions/reference/api/webAuthenticationProxy)
 attaches when the viewer sends its initial enable message. Text frames on
 the authenticated desktop WebSocket carry requests, cancellations and replies.

@@ -15,6 +15,7 @@ from attendant.browser import Profile, _process
 from attendant.config import load_config
 from attendant.connection import Connection
 from attendant.metrics import Metrics
+from attendant.webauthn.relay import listen
 
 ROOT = Path("/tmp/trial")
 CHROME = "/opt/google/chrome/chrome"
@@ -60,9 +61,12 @@ class TrialProfile(Profile):
     def __init__(self, name: str, metrics: Metrics) -> None:
         super().__init__(name, ROOT / "control" / name, metrics)
         self.observed = asyncio.Event()
+        self.disconnected = asyncio.Event()
 
     def _event(self, event: dict[str, object]) -> None:
         super()._event(event)
+        if event["type"] == "disconnected":
+            self.disconnected.set()
         self.observed.set()
 
 
@@ -82,15 +86,17 @@ async def check(profile: TrialProfile) -> None:
 
 async def exercise(*, shared: bool, reverse: bool) -> None:
     metrics = Metrics()
-    profiles = []
+    profiles = {name: TrialProfile(name, metrics) for name in CONFIG.profiles}
     async with AsyncExitStack() as stack:
         screen = await display(stack) if shared else None
         order = list(enumerate(CONFIG.profiles))
         if reverse:
             order.reverse()
-        for i, name in order:
-            profile = TrialProfile(name, metrics)
-            profiles.append(profile)
+        relays = {name: profile.keys for name, profile in profiles.items()}
+        shared_socket = await stack.enter_async_context(listen(relays)) if shared else None
+
+        async def launch(i: int, name: str) -> None:
+            profile = profiles[name]
             profile.display = screen or await display(stack)
             for ident, cfg in CONFIG.connections.items():
                 if cfg.profile == name:
@@ -102,16 +108,9 @@ async def exercise(*, shared: bool, reverse: bool) -> None:
                         profile.preference_path,
                         profile.keys,
                     )
-            socket = await stack.enter_async_context(profile.keys.listen())
+            socket = shared_socket or await stack.enter_async_context(listen({name: profile.keys}))
             directory = ROOT / ("shared" if shared else name)
             slot = f"Profile {i}" if shared and i else "Default"
-            if shared:
-                # Test-only. Launch one window at a time, giving each new controller
-                # its own listener. This cannot route arbitrary reconnects.
-                link = ROOT / "next"
-                link.unlink(missing_ok=True)
-                link.symlink_to(socket)
-                socket = str(link)
             process = await stack.enter_async_context(
                 _process(
                     CHROME,
@@ -141,13 +140,20 @@ async def exercise(*, shared: bool, reverse: bool) -> None:
                     flush=True,
                 )
                 raise
-            if shared and len(profiles) > 1:
+            if shared and name != order[0][1]:
                 assert await asyncio.wait_for(process.wait(), 5) == 0
             print("verified", slot, name, flush=True)
+
+        # Start a browser before asking Chrome to open more profiles in it.
+        # The rest can connect in any order, including simultaneously.
+        await launch(*order[0])
+        async with asyncio.TaskGroup() as tasks:
+            for i, name in order[1:]:
+                tasks.create_task(launch(i, name))
         await asyncio.sleep(4)
         samples = []
         for _ in range(3):
-            for p in profiles:
+            for p in profiles.values():
                 await check(p)
                 assert metrics.registry.get_sample_value("attendant_tabs", {"profile": p.name}) == len(p.connections)
             samples.append(sample(1 if shared else len(profiles)))
@@ -163,6 +169,18 @@ async def exercise(*, shared: bool, reverse: bool) -> None:
             ),
             flush=True,
         )
+
+        if shared:
+            # Drop all native ports together. The same Chrome process must
+            # reconnect every extension without depending on window order.
+            for profile in profiles.values():
+                profile.disconnected.clear()
+                assert profile.keys._host
+                profile.keys._host.close()
+            async with asyncio.timeout(40):
+                await asyncio.gather(*(p.disconnected.wait() for p in profiles.values()))
+                await asyncio.gather(*(check(p) for p in profiles.values()))
+            print("verified simultaneous reconnects", flush=True)
 
 
 async def main() -> None:

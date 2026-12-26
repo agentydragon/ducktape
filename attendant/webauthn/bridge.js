@@ -1,15 +1,17 @@
-// Chrome authenticates the extension to the per-profile native host. A live
+// Chrome authenticates the extension to the native host. A live
 // native port also keeps this Manifest V3 service worker awake between requests.
 importScripts("page.js", "controller.js");
 const proxy = chrome.webAuthenticationProxy;
 const denied = { name: "NotAllowedError", message: "Local key request declined" };
+// Keep provider observations and permissions off the port until hello.
+let connecting;
 let host;
 let session;
 let pending;
 let commands = Promise.resolve();
 
 function send(message) {
-  host.postMessage({ session, ...message });
+  host?.postMessage({ session, ...message });
 }
 
 async function detach() {
@@ -60,13 +62,33 @@ async function checkPermission() {
 }
 setInterval(checkPermission, 2000);
 
-function connect() {
-  if (host) return;
-  host = chrome.runtime.connectNative("works.allegedly.attendant");
-  allowed = undefined;
+async function identify(port, message) {
+  let { profile } = await chrome.storage.local.get("profile");
+  // A shared socket never assigns names. A dedicated one can initialize a
+  // missing name, but must not overwrite a different, already enrolled name.
+  if (profile === undefined && message.type === "enroll") {
+    profile = message.profile;
+    await chrome.storage.local.set({ profile });
+  }
+  if (connecting !== port) return;
+  port.postMessage({ type: "hello", profile });
+  connecting = undefined;
+  host = port;
   void checkPermission();
-  host.onMessage.addListener((message) => {
-    if (message.type === "command") return dispatch(host, message);
+}
+
+function connect() {
+  if (connecting || host) return;
+  const port = chrome.runtime.connectNative("works.allegedly.attendant");
+  connecting = port;
+  allowed = undefined;
+  port.onMessage.addListener((message) => {
+    if (connecting === port) {
+      if (message.type === "identify" || message.type === "enroll")
+        void identify(port, message).catch((error) => console.error("Profile enrollment failed", error));
+      return;
+    }
+    if (message.type === "command") return dispatch(port, message);
     commands = commands
       .then(() => receive(message))
       .catch(async () => {
@@ -74,7 +96,8 @@ function connect() {
         await detach();
       });
   });
-  host.onDisconnect.addListener(() => {
+  port.onDisconnect.addListener(() => {
+    connecting = undefined;
     host = undefined;
     commands = commands.finally(detach);
     setTimeout(connect, 1000);
