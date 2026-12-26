@@ -212,13 +212,18 @@ def _retain(
         opened.add(identity)
 
 
-def _require_shutdown(consoles: Path) -> None:
+def _require_shutdown(destination: Path) -> None:
     # Log rotation/container restarts can split one launcher's evidence across several files.
     missing = sorted(
         incarnation.name
-        for incarnation in consoles.glob("*")
+        for incarnation in (destination / "consoles").glob("*")
         if incarnation.is_dir()
         and not any(_has_payload(path, shutdown_diagnostic.SHUTDOWN_COMPLETE) for path in incarnation.glob("*.cri.log"))
+        # The console forwarder can exit before flushing the final guest output. Require the
+        # full shutdown sequence in one QEMU serial file from this exact launcher Pod UID.
+        and not shutdown_diagnostic.ordered_shutdown_proof(
+            list((destination / "serial" / incarnation.name).glob("*/*.log"))
+        )
     )
     if missing:
         raise GuestShutdownError(f"Guest shutdown did not complete for launcher(s): {', '.join(missing)}")
@@ -277,6 +282,6 @@ def capture(
                 shutdown_diagnostic.require_orderly_shutdown(report)
         if validate_shutdown():
             if require_shutdown_marker:
-                _require_shutdown(destination / "consoles")
+                _require_shutdown(destination)
             if require_boot_evidence:
                 _require_boot_evidence(destination / "consoles")
