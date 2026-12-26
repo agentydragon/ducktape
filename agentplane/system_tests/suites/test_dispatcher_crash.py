@@ -1,4 +1,4 @@
-"""Executable dispatcher scenarios sharing one k3s stack."""
+"""Exercise Dispatcher peer recovery after actual Runtime admission."""
 
 from __future__ import annotations
 
@@ -19,21 +19,10 @@ def crictl_command(deployment: Stack) -> tuple[str, ...]:
 
 
 @pytest.mark.timeout(600)
-async def test_peer_recovers_queued_command_before_runtime_starts(
-    crictl_command: tuple[str, ...], cluster: Cluster
-) -> None:
-    await dispatcher.deployed_dispatcher_waits_for_ready_then_records_runner_admission(
-        crictl_command, cluster, crash_mid_delivery=False
-    )
-
-
-@pytest.mark.timeout(600)
 async def test_replica_dies_after_runtime_admission_and_peer_recovers_session(
     crictl_command: tuple[str, ...], cluster: Cluster
 ) -> None:
-    await dispatcher.deployed_dispatcher_waits_for_ready_then_records_runner_admission(
-        crictl_command, cluster, crash_mid_delivery=True
-    )
+    await dispatcher.replica_dies_after_runtime_admission_and_peer_recovers_session(crictl_command, cluster)
 
 
 if __name__ == "__main__":

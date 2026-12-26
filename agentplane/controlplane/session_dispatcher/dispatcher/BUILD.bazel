@@ -156,6 +156,7 @@ go_test(
         "mailbox_integration_test.go",
         "placement_test.go",
         "provider_integration_test.go",
+        "queue_recovery_integration_test.go",
         "service_admission_integration_test.go",
         "session_activity_integration_test.go",
         "session_claims_integration_test.go",

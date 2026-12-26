@@ -9,8 +9,9 @@ exact service grants and typed delegation policy. EnvironmentService has its own
 delivers through the standalone Runtime Gateway once the exact Sandbox is ready, with a
 per-Session PostgreSQL delivery lease.
 
-The queue, replica and wake probes run in the `test_dispatcher` system test, described in the
-[system tests guide](../../../system_tests/README.md#dispatcher-queue-and-replicas).
+[Queue recovery](queue_recovery_integration_test.go) uses two authenticated Dispatcher replicas and PostgreSQL.
+The [K3s Dispatcher tests](../../../system_tests/README.md#dispatcher-queue-and-replicas) cover Runtime admission,
+Pod replacement, and wake with deployed services.
 
 ## Contract
 
