@@ -17,14 +17,10 @@ namespace CoreJS.HostPremises
 /-- The ECMAScript bindings observed during initialization. Window aliases
 and host promises select from the same binding-to-value mapping. -/
 def ecmascriptBindings : List (String × String) :=
-  [("Object", IntrinsicName.object), ("Array", IntrinsicName.array), ("RegExp", IntrinsicName.regExp),
-   ("Symbol", IntrinsicName.symbol), ("Math", IntrinsicName.math), ("Reflect", IntrinsicName.reflect),
-   ("Function", IntrinsicName.function), ("Error", Error.identity), ("Promise", Promise.identity)] ++
-  CollectionKind.all.map (fun k => (k.global, k.identity)) ++
-  [("FinalizationRegistry", IntrinsicName.finalizationRegistry)] ++
-  ["Date", "String", "Number", "Proxy", "parseFloat", "parseInt", "encodeURIComponent"].map
-    (fun name => (name, IntrinsicName.ofPath name)) ++
-  IntegerViewKind.all.map (fun kind => (kind.name, kind.identity.handle))
+  (["Object", "Array", "RegExp", "Symbol", "Math", "Reflect", "Function", "Error", "Promise", "FinalizationRegistry",
+      "Date", "String", "Number", "Proxy", "parseFloat", "parseInt", "encodeURIComponent"] ++
+    CollectionKind.all.map (·.global) ++ IntegerViewKind.all.map (·.name)).map
+    fun name => (name, IntrinsicName.ofPath name)
 
 /-- The isolated realm exposes its global this value through the writable
 globalThis binding and its standard constructors through ordinary global

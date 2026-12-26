@@ -10,24 +10,6 @@ namespace CoreJS
 
 variable {W : World}
 
-/-- Initial string-keyed members for the host catalog. Primitive reads use
-the live realm prototype, which the program can change. -/
-def stringProtoNames : List String :=
-  ["length", "constructor", "anchor", "at", "big", "blink", "bold", "charAt", "charCodeAt",
-    "codePointAt", "concat", "endsWith", "fontcolor", "fontsize", "fixed", "includes", "indexOf",
-    "isWellFormed", "italics", "lastIndexOf", "link", "localeCompare", "match", "matchAll",
-    "normalize", "padEnd", "padStart", "repeat", "replace", "replaceAll", "search", "slice",
-    "small", "split", "strike", "sub", "substr", "substring", "sup", "startsWith", "toString",
-    "toWellFormed", "trim", "trimStart", "trimLeft", "trimEnd", "trimRight", "toLocaleLowerCase",
-    "toLocaleUpperCase", "toLowerCase", "toUpperCase", "valueOf"]
-
-def numberProtoNames : List String :=
-  ["constructor", "toExponential", "toFixed", "toPrecision", "toString", "valueOf",
-    "toLocaleString"]
-
-def booleanProtoNames : List String :=
-  ["constructor", "toString", "valueOf"]
-
 /-- The methods the world answers for, by prototype. Left out: `match`, `matchAll` and `split`, which return objects;
 the methods that depend on the locale of the host beyond `localeCompare`; the ones that write HTML. -/
 def worldMethodNames : List (String × List String) :=

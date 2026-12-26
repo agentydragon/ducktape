@@ -50,9 +50,9 @@ abbrev getPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α 
       else pure value
   | .bigint _ => sync (unknown "BigInt prototype lookup")
   | .num _ =>
-    protoPropWith sync call "Number.prototype" numberProtoNames base (← sync (toKey key))
+    protoPropWith sync call "Number.prototype" (SpecRealm.memberNames "%Number.prototype%") base (← sync (toKey key))
   | .bool _ =>
-    protoPropWith sync call "Boolean.prototype" booleanProtoNames base (← sync (toKey key))
+    protoPropWith sync call "Boolean.prototype" (SpecRealm.memberNames "%Boolean.prototype%") base (← sync (toKey key))
   | .symbol _ =>
     sync (unknown "a property of a symbol primitive")
   | .error .. =>

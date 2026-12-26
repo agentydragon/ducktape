@@ -17,24 +17,11 @@ def IntegerViewKind.ofHostHandle? (handle : String) : Option IntegerViewKind :=
   all.find? (·.identity.handle == handle)
 
 def integerViewBaseObject : Obj :=
-  { proto := some objectProto,
-    props := [constructorLink integerViewBaseConstructor] ++
-      ["buffer", "byteLength", "byteOffset", "length"].map (fun key =>
-        (PropertyKey.str key, Property.accessor (.host s!"get %TypedArray.prototype.{key}%") .undef false true)) ++
-      hostMembers "TypedArray.prototype"
-        ["at", "copyWithin", "entries", "every", "fill", "filter", "find", "findIndex",
-         "findLast", "findLastIndex", "forEach", "includes", "indexOf", "join", "keys",
-         "lastIndexOf", "map", "reduce", "reduceRight", "reverse", "set", "slice", "some",
-         "sort", "subarray", "toLocaleString", "toReversed", "toSorted", "values", "with"] ++
-      [((PropertyKey.str "toString"), .data (.host "%Array.prototype.toString%") true false true),
-       hostIterator "%TypedArray.prototype.values%",
-       (.symbol (.wellKnown .toStringTag), .accessor (.host "get %TypedArray.prototype[%Symbol.toStringTag%]%") .undef false true)] }
+  { proto := some objectProto, props := SpecRealm.properties "%TypedArray.prototype%" }
 
 def integerViewBaseConstructorObject : Obj :=
   { proto := some functionProto, code := some (.host "%TypedArray%"),
-    props := nativeFunctionProperties "TypedArray" 0 ++
-      [fixedProperty "prototype" (.obj integerViewBase)] ++
-      hostMembers "TypedArray" ["from", "of"] }
+    props := nativeFunctionProperties "TypedArray" 0 ++ SpecRealm.properties "%TypedArray%" }
 
 /-- [TypedArray constructors](https://tc39.es/ecma262/#sec-typedarray-constructors)
 and [their prototypes](https://tc39.es/ecma262/#sec-properties-of-the-typedarray-prototype-objects)

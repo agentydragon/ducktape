@@ -41,9 +41,6 @@ private def hostNames (o : Obj) : List String :=
 
 /-- Every ECMA-262 name the initial heap and the host premises use is an id of the generated table. -/
 private def checkNames : IO Unit := do
-  -- The model gives these two their own accessors where the spec has %ThrowTypeError%.
-  let own := ["arguments", "caller"].flatMap fun key =>
-    [s!"get %Function.prototype.{key}%", s!"set %Function.prototype.{key}%"]
   let premises := HostPremises.ecmascript.refs.flatMap fun (ref, value) =>
     (match ref with | .property owner _ => [owner] | _ => []) ++
       (match value with | .identity name => [name] | _ => [])
@@ -52,7 +49,7 @@ private def checkNames : IO Unit := do
     qualifiedMembers (fun owner key => (IntrinsicIdentity.member owner key).handle) worldMethodNames
   let symbols := WellKnownSymbol.all.map (·.identity)
   let wrong := (builtins.toList.flatMap hostNames ++ premises ++ types ++ world).filter fun name =>
-    if name.contains '%' then !(SpecRealm.isIntrinsic name || symbols.contains name || own.contains name)
+    if name.contains '%' then !(SpecRealm.isIntrinsic name || symbols.contains name)
     else SpecRealm.isIntrinsic (SpecRealm.hostName name)
   require wrong.isEmpty s!"intrinsic names that are not ids of the generated table: {wrong}"
 
