@@ -1,8 +1,4 @@
-"""Register the real-browser and app integration fixtures every browser suite here uses.
-
-`sandbox` and `service_history_db_url` come from `thread_browser_backends`, not the integration
-plugin, so the browser suites' Sandbox is the `ReplicationSource`'s and History's database is a clone
-of the shard's template."""
+"""Register the browser suites' real App, scripted Sandbox, and shard-local services."""
 
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -20,11 +16,9 @@ from agentplane.app.testing.integration_fixtures import (
     controller_enabled,
     db_url,
     engine,
-    event_logs,
     gateway_access,
     gateway_service,
     history,
-    history_writer_namespaces,
     http,
     kubernetes_auth,
     namespace,
@@ -44,7 +38,13 @@ from agentplane.app.testing.thread_browser import (
     thread_source,
     viewport,
 )
-from agentplane.app.testing.thread_browser_backends import review_view, sandbox, service_history_db_url
+from agentplane.app.testing.thread_browser_backends import (
+    event_logs,
+    history_writer_namespaces,
+    review_view,
+    sandbox,
+    service_history_db_url,
+)
 from agentplane.history_service.testing.browser_postgres import BrowserPostgres, browser_postgres_server
 from agentplane.history_service.testing.fixtures import (
     history_certificate_crd,
