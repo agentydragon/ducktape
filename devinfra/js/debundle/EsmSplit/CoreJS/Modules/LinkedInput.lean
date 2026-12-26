@@ -992,10 +992,10 @@ standalone export-unit identities. -/
 def decodeSingletonSource (source : ESTree.Program) (entry : String) : Except String Program :=
   Prod.fst <$> decodeSingletonSourceWithLocalExports source entry
 
-/-- Lower and link an unsplit graph for the recorded Node world, or under `profile`. Source ordinals
+/-- Lower and link an unsplit graph, by default as the `debundle` CLI does. Source ordinals
 include the entry's import and export syntax. Provider ordinals follow the entry. -/
 def program (source : ESTree.Program) (providers : ESTree.Files) (scripts : Std.HashSet (Nat × Nat))
-    (entry : String := "main") (profile : HostProfile := .nodeRecording) : Except String Program := do
+    (entry : String := "main") (profile : HostProfile := .openWorldReferences) : Except String Program := do
   let nodes ← (ESTreeUnits.nodes source).mapError id
   let format := BodyFormat.recorded scripts
   let original ← (parse format profile entry nodes).mapError StructuralRefusal.reason

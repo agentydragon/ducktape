@@ -7,6 +7,11 @@ The differential suite checks the empty queue on normal completion.
 Its `--suspend` group also checks resumed continuations and the queue
 left by a model stop during the drain.
 
+`corejs --ast` lowers with the profile of the `debundle` CLI (`HostProfile.openWorldReferences`): every
+global is a read of the world. [`NodeGlobals`](../EsmSplit/CoreJS/Host/NodeGlobals.lean) binds Node's globals
+in that world, prints `console.log`, and dispatches built-ins with `NativeCalls`, like the CLI's reference
+worlds. A read of an undeclared name stops the model.
+
 [`differential.mjs`](differential.mjs) runs JavaScript in Node and the Lean interpreter.
 It compares original programs, their output, endings and recorded host calls.
 Run the CI suites with
@@ -62,13 +67,13 @@ The intrinsic `Symbol` (host identity `%Symbol%`) gives its modeled well-known m
 without a host observation: ECMA-262 makes each a non-writable, non-configurable data property.
 Older realms lack explicit resource management's `Symbol.dispose` and `Symbol.asyncDispose`, so the
 host answers for those two. Node 22 has its own `nodejs.dispose` and `nodejs.asyncDispose`
-symbols there, so its recording does not confirm them and the model stops. Every profile that reads the `Symbol` binding, including the Node
-recording, takes members this way; `browser-page` still observes `Symbol.<member>` as one host
-reference (`Prim.wellKnownSymbol`).
+symbols there, so its recording does not confirm them and the model stops. Every profile that reads
+the `Symbol` binding takes members this way; `browser-page` still observes `Symbol.<member>` as one
+host reference (`Prim.wellKnownSymbol`).
 
 `Symbol.for` and `Symbol.keyFor` are writable members, so their reads are host observations
-(`%Symbol.for%`, `%Symbol.keyFor%`); the Node recording confirms them as
-`forRegistry` and `keyForRegistry`. Calls of those intrinsics follow ECMA-262. A registered symbol
+(`%Symbol.for%`, `%Symbol.keyFor%`). `HostPremises.ecmascript` answers the first, and the Node
+recording confirms the second as `keyForRegistry`. Calls of those intrinsics follow ECMA-262. A registered symbol
 is a function of its string key (`SymbolId.registered`), because the GlobalSymbolRegistry is
 shared by every module and never drops an entry. A key that needs user code to become a string,
 such as an object, ends the run.

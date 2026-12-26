@@ -981,11 +981,16 @@ export const cases = [
     `,
   },
   {
-    name: "an undeclared name: a read and an assignment throw",
-    source: `
-      try { missing = 1; } catch (e) { console.log("assignment"); }
-      missing;
-    `,
+    // `linkedRefusals` in `differential.mjs` has the refusal.
+    name: "an assignment to an undeclared name",
+    source: `try { missing = 1; } catch (e) { console.log("assignment"); }`,
+  },
+  {
+    // Lowering cannot tell an undeclared name from a global of the host, and a world cannot throw from a read.
+    name: "a read of an undeclared name is unknown code",
+    source: `console.log("before"); try { missing; } catch (e) { console.log("read"); }`,
+    end: "unknown",
+    expectedStop: { region: 2, detail: "unsupported host reference missing", left: 0, out: ["before"] },
   },
   {
     name: "assignment to a constant and to a function's own name",
@@ -1789,15 +1794,13 @@ export const cases = [
     end: "normal",
   },
   {
-    name: "a method of Object.prototype is host code",
-    source: `console.log("before"); ({}).hasOwnProperty("a");`,
-    end: "unknown",
-    expectedStop: {
-      region: 2,
-      detail: "host function Object.prototype.hasOwnProperty is called",
-      left: 0,
-      out: ["before"],
-    },
+    name: "Object.prototype.hasOwnProperty sees own properties only",
+    source: `
+      const o = Object.create({ inherited: 1 });
+      o.own = 2;
+      console.log(o.hasOwnProperty("own"), o.hasOwnProperty("inherited"), ({}).hasOwnProperty("a"));
+    `,
+    end: "normal",
   },
   {
     name: "object addition converts an object through valueOf",

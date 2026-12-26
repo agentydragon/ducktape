@@ -391,6 +391,7 @@ test_runner(
     deps = [
         "//devinfra/js/debundle:corejs_linked_input",
         "//devinfra/js/debundle:corejs_machine",
+        "//devinfra/js/debundle:corejs_node_globals",
         "//devinfra/js/debundle:corejs_runtime_ecmascript_function_apply",
         "//devinfra/js/debundle:corejs_runtime_ecmascript_object_assign",
         "//devinfra/js/debundle:estree_decode",
@@ -505,6 +506,7 @@ test_runner(
     deps = [
         "//devinfra/js/debundle:corejs_linked_input",
         "//devinfra/js/debundle:corejs_machine",
+        "//devinfra/js/debundle:corejs_node_globals",
         "//devinfra/js/debundle:corejs_runtime_ecmascript_function_bind",
         "//devinfra/js/debundle:estree_decode",
         "//devinfra/js/debundle:estree_units",
@@ -666,6 +668,7 @@ test_runner(
     deps = [
         "//devinfra/js/debundle:corejs_linked_input",
         "//devinfra/js/debundle:corejs_machine",
+        "//devinfra/js/debundle:corejs_node_globals",
         "//devinfra/js/debundle:corejs_runtime_ecmascript_object_own_enumeration",
         "//devinfra/js/debundle:estree_decode",
         "//devinfra/js/debundle:estree_units",
@@ -910,6 +913,7 @@ test_runner(
     deps = [
         "//devinfra/js/debundle:corejs_linked_input",
         "//devinfra/js/debundle:corejs_machine",
+        "//devinfra/js/debundle:corejs_node_globals",
         "//devinfra/js/debundle:corejs_runtime_ecmascript_object_assign",
         "//devinfra/js/debundle:estree_decode",
         "//devinfra/js/debundle:estree_units",

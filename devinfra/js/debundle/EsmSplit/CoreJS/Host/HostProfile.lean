@@ -19,8 +19,6 @@ inductive HostProfile where
   | worldReferences
   /-- Lower any mutable ambient binding as a read from the world. -/
   | openWorldReferences
-  /-- Test-only: the host the Node comparison harness records. It is not a deployment profile. -/
-  | nodeRecording
   deriving DecidableEq, Repr
 
 namespace HostProfile
@@ -32,49 +30,15 @@ def label : HostProfile → String
   | .standaloneECMAScript => "standalone-ecmascript"
   | .worldReferences => "world-references"
   | .openWorldReferences => "open-world-references"
-  | .nodeRecording => "node-recording"
 
 /-- Fresh `Symbol(…)` calls are host observations. -/
 def ambientSymbols (p : HostProfile) : Bool :=
-  p == .browserPage || p == .nodeRecording
+  p == .browserPage
 
 /-- `Symbol.<well-known member>` is one host observation of that member (`Prim.wellKnownSymbol`).
 Other profiles that read the `Symbol` binding take the member from the intrinsic (`symbolMember`). -/
 def observesSymbolMembers (p : HostProfile) : Bool :=
   p == .browserPage
-
-/-- Under the recorded host, the host catalog's globals and `eval` are opaque host values. The world
-answers calls of `hostFunctions` and of the members of `hostNamespaces`. -/
-def recordedHostValue (p : HostProfile) (name : String) : Bool :=
-  p == .nodeRecording &&
-    (name == "eval" || hostFunctions.contains name || (hostNamespaces.lookup name).isSome ||
-      BrowserGlobals.functions.contains name ||
-      BrowserGlobals.objects.contains name)
-
-/-- Under the recorded host, a name outside the host catalog is undeclared: reading it throws. -/
-def undeclaredGlobal (p : HostProfile) (name : String) : Bool :=
-  p == .nodeRecording && !p.recordedHostValue name
-
-/-- The recorded host's primitive calls: `console.log` and the `Object` functions the model defines. -/
-def recordedPrim (p : HostProfile) (owner key : String) : Option Prim := do
-  guard (p == .nodeRecording)
-  match owner, key with
-  | "console", "log" =>
-    some .log
-  | "Object", "defineProperties" =>
-    some .defineProperties
-  | "Object", "defineProperty" =>
-    some .defineProperty
-  | "Object", "getOwnPropertyDescriptor" =>
-    some .getOwnPropertyDescriptor
-  | "Object", "create" =>
-    some .create
-  | "Object", "getPrototypeOf" =>
-    some .getPrototypeOf
-  | "Object", "setPrototypeOf" =>
-    some .setPrototypeOf
-  | _, _ =>
-    none
 
 /-- Read a supported deployment profile. -/
 def read (j : Lean.Json) : Except String HostProfile := do
@@ -109,7 +73,6 @@ def observesAmbient (profile : HostProfile) (name : String) : Bool :=
   | .worldReferences => HostProfile.browserPage.recognizesBinding name
   | .standaloneECMAScript | .openWorldReferences =>
     !profile.writableGlobal name && !["undefined", "Infinity", "NaN"].contains name
-  | .nodeRecording => name == "Symbol"
   | _ => false
 
 /-- Lower the ambient identifier's `typeof` to a world observation.

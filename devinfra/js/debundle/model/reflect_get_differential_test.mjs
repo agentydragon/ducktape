@@ -48,8 +48,6 @@ function evaluateModel(source) {
       astFile,
       JSON.stringify({
         ...dump(source, { includeOpaqueCaptures: true }),
-        hostBindings: ["Reflect", "Proxy"],
-        hostMembers: [["Reflect", "get"]],
       }) + "\n"
     );
     return JSON.parse(execFileSync(process.env.COREJS, ["--ast", astFile], { encoding: "utf8" }));

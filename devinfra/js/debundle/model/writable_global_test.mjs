@@ -9,10 +9,10 @@ const source = readFileSync(fixture, "utf8");
 const entry = path.join(process.env.TEST_TMPDIR, "entry.mjs");
 const ast = path.join(process.env.TEST_TMPDIR, "program.jsonl");
 
-function evaluate(profile) {
+function evaluate(mode = "--ast-ecmascript") {
   const parsed = execFileSync(process.env.TEST262_NATIVE_JS, ["parse", entry], { encoding: "utf8" });
-  writeFileSync(ast, JSON.stringify({ ...JSON.parse(parsed), profile }) + "\n");
-  return JSON.parse(execFileSync(process.env.TEST262_COREJS, ["--ast-ecmascript", ast], { encoding: "utf8" }));
+  writeFileSync(ast, JSON.stringify(JSON.parse(parsed)) + "\n");
+  return JSON.parse(execFileSync(process.env.TEST262_COREJS, [mode, ast], { encoding: "utf8" }));
 }
 
 // Every module gets a fresh realm. Even a successful import can replace a Node global.
@@ -86,9 +86,9 @@ for (const name of ["Float32Array", "globalThis"]) {
   assert.equal(result.detail, "unsupported host reference " + name);
 }
 
-// The default CLI profile has no fresh-realm assumption.
+// The profile of the `debundle` CLI has no fresh-realm assumption.
 writeFileSync(entry, "Uint8Array = null;");
-const open = evaluate("open-world-references");
+const open = evaluate("--ast");
 assert.equal(open.end, "malformed", JSON.stringify(open));
 assert.match(open.detail, /expected a binding in linked assignment/);
 

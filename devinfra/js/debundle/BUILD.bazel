@@ -4305,6 +4305,20 @@ lean_library(
     deps = [":corejs_object_model"],
 )
 
+# Node's globals for worlds that compare the model with Node.
+lean_library(
+    name = "corejs_node_globals",
+    srcs = ["EsmSplit/CoreJS/Host/NodeGlobals.lean"],
+    module_system = True,
+    visibility = ["//devinfra/js/debundle/model:__pkg__"],
+    deps = [
+        ":corejs_runtime_ecmascript_native_calls",
+        ":corejs_runtime_ecmascript_premises",
+        ":corejs_runtime_host",
+        ":corejs_runtime_web_window_globals",
+    ],
+)
+
 lean_library(
     name = "corejs_run",
     srcs = ["EsmSplit/CoreJS/Run.lean"],
@@ -4312,7 +4326,7 @@ lean_library(
     deps = [
         ":corejs_from_estree",
         ":corejs_machine",
-        ":corejs_runtime_ecmascript_premises",
+        ":corejs_node_globals",
         ":corejs_show_val",
         ":estree_units",
     ],

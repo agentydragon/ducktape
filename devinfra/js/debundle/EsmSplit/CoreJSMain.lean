@@ -21,13 +21,7 @@ private def runAst (file : String) (runtime : Option CoreJS.World) : IO UInt32 :
           match j.getObjVal? "entry" with
           | .ok entry => entry.getStr?
           | .error _ => pure "main"
-        -- `"profile": "open-world-references"` lowers globals as the debundle CLI does: world reads.
-        let profile ←
-          match j.getObjVal? "profile" with
-          | .ok (.str "open-world-references") => pure CoreJS.HostProfile.openWorldReferences
-          | .ok other => throw s!"unsupported replay profile {other.compress}"
-          | .error _ =>
-            pure (if runtime.isSome then CoreJS.HostProfile.standaloneECMAScript else CoreJS.HostProfile.nodeRecording)
+        let profile := if runtime.isSome then CoreJS.HostProfile.standaloneECMAScript else .openWorldReferences
         CoreJS.LinkedInput.program (← ESTree.Decode.program j) providers
           (Std.HashSet.ofList (scripts.map Prod.fst)) entry profile)
   pure 0

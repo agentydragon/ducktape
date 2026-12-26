@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Host.NodeGlobals
 public import EsmSplit.CoreJS.Machine.Machine
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Bind
 public import EsmSplit.CoreJS.Modules.LinkedInput
@@ -48,10 +49,10 @@ private def world : World where
 private def run (input : Json) : Except String Json := do
   let source ← ESTree.Decode.program input
   let decoded ← LinkedInput.decodeSingletonSourceNodes (← ESTreeUnits.nodes source) "fixture.mjs"
-    (profile := .nodeRecording)
-  match Machine.runProgram world [] 400 decoded.program with
+    (profile := .openWorldReferences)
+  match Machine.runProgram (NodeGlobals.extend world) [] 400 decoded.program with
   | .ok _ state =>
-    unless state.world.state.pending.isEmpty do throw "unfinished bound function request"
+    unless state.world.state.1.pending.isEmpty do throw "unfinished bound function request"
     return Json.mkObj [("out", toJson state.out)]
   | .unknown reason _ => return Json.mkObj [("unknown", toJson reason.message)]
   | .throw _ _ => throw "unexpected throw in bound function fixture"

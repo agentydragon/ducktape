@@ -146,6 +146,7 @@ const unitCount = (source) =>
  * listed program that lowers.
  */
 const linkedRefusals = new Map([
+  ["case an assignment to an undeclared name", /expected a binding in linked assignment/],
   [
     "modules: var destructuring exports each binding and retains the original receiver",
     /repeated local or imported binding/,
@@ -179,8 +180,8 @@ const isPrimitive = (v) => v === null || ["undefined", "boolean", "number", "big
 const isWellFormed = String.prototype.isWellFormed;
 const charCodeAt = String.prototype.charCodeAt;
 const symbolConstructor = Symbol;
-// The registry's methods, recorded as `<member>Registry` while the intrinsic still holds them.
-const registryMethods = { for: Symbol.for, keyFor: Symbol.keyFor };
+// Recorded as `keyForRegistry` while the intrinsic still holds it.
+const keyFor = Symbol.keyFor;
 // Each is recorded as `<member>Symbol`, as `Run.hostRefs` reads it. Only the well-known symbol counts: Node 22
 // defines `Symbol.dispose` and `Symbol.asyncDispose` as its own `nodejs.dispose` and `nodejs.asyncDispose` symbols.
 const wellKnownSymbols = Object.fromEntries(
@@ -201,16 +202,10 @@ function symbolObservations() {
   };
   const stableConstructor = binding?.value === symbolConstructor;
   return {
-    symbolConstructor: stableConstructor,
     ...Object.fromEntries(
       host.wellKnownSymbols.map((key) => [`${key}Symbol`, stableSymbol(key, wellKnownSymbols[key])])
     ),
-    ...Object.fromEntries(
-      Object.entries(registryMethods).map(([key, method]) => [
-        `${key}Registry`,
-        stableConstructor && Object.getOwnPropertyDescriptor(symbolConstructor, key)?.value === method,
-      ])
-    ),
+    keyForRegistry: stableConstructor && Object.getOwnPropertyDescriptor(symbolConstructor, "keyFor")?.value === keyFor,
   };
 }
 /** A primitive as `Decode.recordedPrimitive` of `Run.lean` reads it. */
@@ -628,8 +623,6 @@ for (const c of broad ? hostRequestCases : []) {
     source: c.source,
     ast: {
       ...astOf(c.source),
-      profile: c.profile,
-      hostBindings: c.hostBindings,
       hostMembers: c.hostMembers,
       hostScripts: c.hostScripts,
       hostTypes: c.hostTypes,
