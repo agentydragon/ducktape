@@ -1,18 +1,28 @@
 # Dev-loop speed, 2026-12-04/05
 
-Status: open — owner decisions P1–P5, items D and nix-attic-push undiagnosed. Sample: 34 Bazel CI PR jobs of debundle/Lean PRs (#21494–#22063), 2026-12-04 10:29 → 2026-12-05 01:41 UTC; Nix check jobs and `bb remote` invocations over 2026-12-04 00:13 → 2026-12-05 02:18 UTC. Bazel CI job p50/p90 then: 267/557 s (Lean 208/302, Rust 323/699, full sweep 477/697, docs 176/273), down from p50 9.4 min on 2026-11-30.
+Sample of 34 debundle and Lean PR jobs (#21494–#22063), December 4
+10:29 to December 5 01:41 UTC. Nix and remote-call data span 00:13 to
+02:18 UTC over the same dates.
+Bazel CI p50/p90 was 267/557 s overall, 208/302 s for Lean, 323/699 s for
+Rust, 477/697 s for full sweeps and 176/273 s for docs.
 
 ## Open owner decisions
 
-| #   | Proposal                                                                                                                                                         | Why                                                                                                                                                                                                                                                       |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| P1  | Block Nixpkgs bumps whose Nix checks fail or exceed a cache-miss budget.                                                                                         | Bump #21355 made "Check generated command policies" compile codex-0.172.0 from source on hosted runners until #22031: 35 jobs, ~1,530 runner-min lost.                                                                                                    |
-| P2  | 10-minute step timeout on "Check generated command policies", or a `nix build --dry-run` guard failing when the closure needs a source build of a large package. | Same incident.                                                                                                                                                                                                                                            |
-| P3  | Size the `bb remote` runner pool to the agent peak, or cap concurrent agent `bbr` calls; measure `pre` p90 after.                                                | 3,514 hosted `bb remote` invocations: `pre` (runner wait + git sync) p50/p90/p99 7.0/87/810 s, 54 % of the median round trip; 464 calls (13 %) waited > 30 s, 37 h total.                                                                                 |
-| P4  | Narrow the `*.bzl` graph-wide fallback (`graph_wide_change_reason`, `devinfra/ci/bazel_ci.py`) to `.bzl` files that can reach the bazel-diff gaps.               | Any `.bzl` edit forces a full sweep (~270 s extra; 4 of 33 heads). Gaps: [bazel_diff_starlark.md](../../ci/debug/bazel_diff_starlark.md) (`.bzl` constants reaching rules through `package(features=…)`). Needs a probe set rerun on bazel-diff 81 first. |
-| P5  | Report the hung Execute stream to BuildBuddy support.                                                                                                            | See § E.                                                                                                                                                                                                                                                  |
-
-**Gotcha (Nix checks):** "Re-run failed jobs" reuses the old synthetic merge commit, so it rebuilds the same broken input. Push or rebase instead.
+- **P1–P2. Nix cache misses.** #21355 made hosted runners build Codex
+  0.172.0 from source until #22031, costing ~1,530 runner-minutes across 35
+  jobs. Decide whether to block Nixpkgs bumps over a cache-miss budget,
+  set a ten-minute [policy check](../../../.github/workflows/nix-wheel-check.yml)
+  timeout or detect large source builds with `nix build --dry-run`.
+  Retrying the same synthetic merge reuses the broken input.
+- **P3. Runner contention.** Of 3,514 hosted `bb remote` calls, 464 waited
+  over 30 s (37 h total). Runner wait plus Git sync had p50/p90/p99 of
+  7/87/810 s. Compare peak pool sizing with limiting concurrent agent
+  `bbr` calls. Measure the effect on `pre` p90.
+- **P4. Starlark selection.** Four of 33 heads incurred a full sweep
+  (~270 s extra). Before narrowing the [`.bzl` fallback](../../ci/bazel_ci.py),
+  rerun the [selection probes](../../ci/debug/bazel_diff_starlark.md)
+  including `package(features=…)` on the installed bazel-diff.
+- **P5. BuildBuddy.** Decide whether to send the December 4 stalls below to support.
 
 ## E. Hung Execute stream (BuildBuddy)
 
@@ -24,13 +34,10 @@ One incident, 2026-12-04 12:48–12:54 UTC; 3 stalled spawns of ~400k (`execute_
 
 No client fix: Bazel 9's `GrpcRemoteExecutor` has no per-stream deadline, `--remote_timeout` does not bound Execute/WaitExecution, and keepalive kept the connection up. Not the [action-merge hedge hang](../../buildbuddy/debug/ci_remote_cancellation/action_merge_hedge_hang.md). The resends recovered only because `build:ci --remote_retries=1` (`.bazelrc`).
 
-## Undiagnosed
+## Open investigations
 
-- **D. Base churn rebuilt Rust.** #21986 head `9c0ef3a2` touched no Rust but rebuilt 130 s of Rust crates (1 of 33 heads). Next: compare action keys of one rebuilt crate against the previous head's invocation.
-- **nix-attic-push** ("Nix Attic push") fails on every devel push since 2026-12-04 20:49 UTC, still on 2026-12-06. No latency cost yet, but devel stops populating Attic, so later Nix jobs lose cache hits.
-
-## Follow-ups
-
-- Re-time CI selection now that #22125 landed. If passes stay > 15 s, look at runner speed: per-command cost was ~2 s after 22:00 UTC vs ~0.55 s on the probe runner, unexplained. [bazel_diff_selection_latency.md](../../ci/debug/bazel_diff_selection_latency.md).
-- CI guard: fail when `bazel mod graph` exits non-zero, so a new failing extension cannot silently restore the bisection.
-- bazel-diff 81 `--partialGraph` + `--baseHashes` derive head hashes without `bazel query` when a diff edits only regular source files; worth one matched experiment ([bazel_diff_base_hash_cache.md](../../ci/debug/bazel_diff_base_hash_cache.md)).
+- **D. Rust rebuild.** #21986 head `9c0ef3a2` changed no Rust but rebuilt
+  130 s of crates. Compare a rebuilt crate's action key with the previous head's.
+- Evaluate a CI guard for failed `bazel mod graph` runs. A broken extension
+  can send bazel-diff back into bisection. The [selection measurements](../../ci/debug/bazel_diff_selection_latency.md)
+  cover the post-#22125 timings and December 22 base-hash reuse experiment.
