@@ -53,6 +53,12 @@ def compare(directory: Path, window: dict, targets: dict, lag: int) -> dict:
         return max(2, min(8, n))
 
     for t in ticks:
+        single, pair = series["single"][t], series["pair"][t]
+        if pair - single not in (0, 1):
+            raise ValueError(
+                f"at {t} the paired target {pair} differs from the single target {single} by more than its policy allows. "
+                "Collect fresh target samples together before comparing these expressions."
+            )
         instant = t - lag
         waiting = bisect_right(queued, instant) - bisect_right(started, instant)
         busy = bisect_right(started, instant) - bisect_right(completed, instant)
@@ -82,7 +88,7 @@ def compare(directory: Path, window: dict, targets: dict, lag: int) -> dict:
                     "detected_growth": int(reference > desired and target > desired),
                 }
             )
-        if series["single"][t] != series["pair"][t]:
+        if single != pair:
             different.update({"samples": 1, "waiting": int(waiting > 0), "need_growth": int(reference > desired)})
     return {
         "executions": len(work),

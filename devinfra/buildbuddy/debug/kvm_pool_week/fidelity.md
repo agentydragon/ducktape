@@ -10,6 +10,8 @@ same cluster access on first run. It saves the Prometheus expressions and sample
 The script evaluates the installed KEDA demand expression and both shadow **expressions** at
 identical timestamps. Before the pair rule is installed it doubles only the single rule's increment.
 Recording and scraping introduce delays, so these values can differ from a recorded target.
+The paired target must equal the single target or exceed it by one. If a capture violates this
+relation, repeat collection of the raw expressions together before interpreting the difference.
 
 ## Execution reference
 
