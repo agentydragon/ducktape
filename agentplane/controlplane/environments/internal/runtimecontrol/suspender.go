@@ -13,7 +13,7 @@ func (g *LifecycleGateway) Prepare(ctx context.Context, sb *sandboxapi.Sandbox, 
 	if _, err := drainingAssignment(sb); err != nil {
 		return err
 	}
-	req := g.fence(sb, environmentruntimepb.LifecycleFence_PREPARE)
+	req := g.fence(sb, environmentruntimepb.LifecycleFence_OPERATION_PREPARE)
 	req.SuspensionGeneration = generation
 	req.IfIdleSince = timestamppb.New(idle)
 	ctx, cancel := context.WithTimeout(ctx, quiesceTimeout)
@@ -26,7 +26,7 @@ func (g *LifecycleGateway) Resume(ctx context.Context, sb *sandboxapi.Sandbox, g
 	if _, err := drainingAssignment(sb); err != nil {
 		return err
 	}
-	req := g.fence(sb, environmentruntimepb.LifecycleFence_RESUME)
+	req := g.fence(sb, environmentruntimepb.LifecycleFence_OPERATION_RESUME)
 	req.SuspensionGeneration = generation
 	ctx, cancel := context.WithTimeout(ctx, quiesceTimeout)
 	defer cancel()
