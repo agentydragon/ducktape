@@ -36,8 +36,12 @@ def chart(app: App) -> Chart:
             "affinity": node_scheduling.one_per_host(
                 {"app.kubernetes.io/instance": NAME, "app.kubernetes.io/name": NAME}
             ),
-            # Talos-specific configuration
-            "args": ["--kubelet-insecure-tls", "--kubelet-preferred-address-types=InternalIP,ExternalIP,Hostname"],
+            "args": [
+                "--kubelet-insecure-tls",
+                "--kubelet-preferred-address-types=InternalIP,ExternalIP,Hostname",
+                # The roaming node controller labels only offline laptops. Keep scraping unlabeled nodes.
+                "--node-selector=roaming.allegedly.works/offline!=true",
+            ],
             "resources": {"limits": {"cpu": "100m", "memory": "128Mi"}, "requests": {"cpu": "10m", "memory": "32Mi"}},
         },
     )

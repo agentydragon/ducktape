@@ -23,6 +23,8 @@ const (
 	// The operational marker of a node expected to leave and rejoin (set by the laptops' NixOS
 	// `nodeTaints`); the same key the roaming alert exclusions match.
 	roamingTaintKey = "node-role.kubernetes.io/roaming"
+	// metrics-server selects Nodes by label, not taint (cluster/cdk8s/metrics_server.py).
+	offlineLabel = "roaming.allegedly.works/offline"
 	// Where each kubelet renews a Lease named after its Node.
 	nodeLeaseNamespace = "kube-node-lease"
 	// How long a roaming kubelet must be silent before its node is marked out of service. Longer
@@ -65,26 +67,50 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 	if err != nil {
 		return reconcile.Result{}, err
 	}
-	logger := log.FromContext(ctx).WithValues("node", node.Name, "silence", silence.String())
-	if hasTaint(node.Spec.Taints, outOfServiceTaint.Key) {
-		if silence >= leaseDuration {
-			// Still away; the next Lease renewal wakes us.
-			return reconcile.Result{}, nil
+	tainted := hasTaint(node.Spec.Taints, outOfServiceTaint.Key)
+	var result reconcile.Result
+	var offline bool
+	switch {
+	case tainted:
+		// A fresh renewal clears both markers. Otherwise backfill the label even on
+		// nodes tainted before the controller started managing it.
+		offline = silence >= leaseDuration
+	case silence < staleAfter:
+		result.RequeueAfter = staleAfter - silence
+	case isReady(&node):
+		result.RequeueAfter = readyRecheck
+	default:
+		offline = true
+	}
+
+	label, labeled := node.Labels[offlineLabel]
+	labelMatches := (offline && label == "true") || (!offline && !labeled)
+	if tainted == offline && labelMatches {
+		return result, nil
+	}
+
+	// One optimistic patch keeps the label and taint together. The node lifecycle
+	// controller also edits taints, and a merge patch replaces the whole list.
+	patch := client.MergeFromWithOptions(node.DeepCopy(), client.MergeFromWithOptimisticLock{})
+	if offline {
+		if node.Labels == nil {
+			node.Labels = make(map[string]string)
 		}
-		logger.Info("kubelet is back; removing out-of-service taint")
-		return reconcile.Result{}, r.setTaints(ctx, &node, withoutTaint(node.Spec.Taints, outOfServiceTaint.Key))
+		node.Labels[offlineLabel] = "true"
+		if !tainted {
+			taint := outOfServiceTaint
+			added := metav1.NewTime(r.Now())
+			taint.TimeAdded = &added
+			node.Spec.Taints = append(node.Spec.Taints, taint)
+		}
+	} else {
+		delete(node.Labels, offlineLabel)
+		if tainted {
+			node.Spec.Taints = withoutTaint(node.Spec.Taints, outOfServiceTaint.Key)
+		}
 	}
-	if silence < staleAfter {
-		return reconcile.Result{RequeueAfter: staleAfter - silence}, nil
-	}
-	if isReady(&node) {
-		return reconcile.Result{RequeueAfter: readyRecheck}, nil
-	}
-	logger.Info("kubelet silent; adding out-of-service taint")
-	taint := outOfServiceTaint
-	added := metav1.NewTime(r.Now())
-	taint.TimeAdded = &added
-	return reconcile.Result{}, r.setTaints(ctx, &node, append(append([]corev1.Taint{}, node.Spec.Taints...), taint))
+	log.FromContext(ctx).Info("updating roaming node markers", "node", node.Name, "silence", silence.String(), "offline", offline)
+	return result, r.Client.Patch(ctx, &node, patch)
 }
 
 // kubeletSilence is how long ago the node's kubelet last renewed its Lease. A missing Lease or
@@ -106,14 +132,6 @@ func (r *Reconciler) kubeletSilence(ctx context.Context, nodeName string) (time.
 		return neverRenewed, leaseDuration, nil
 	}
 	return r.Now().Sub(lease.Spec.RenewTime.Time), leaseDuration, nil
-}
-
-// setTaints patches with an optimistic lock: the node lifecycle controller edits taints on
-// these same nodes, and a merge patch replaces the whole list.
-func (r *Reconciler) setTaints(ctx context.Context, node *corev1.Node, taints []corev1.Taint) error {
-	patch := client.MergeFromWithOptions(node.DeepCopy(), client.MergeFromWithOptimisticLock{})
-	node.Spec.Taints = taints
-	return r.Client.Patch(ctx, node, patch)
 }
 
 func hasTaint(taints []corev1.Taint, key string) bool {

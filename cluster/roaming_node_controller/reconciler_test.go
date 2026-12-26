@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -93,6 +94,9 @@ func TestReconcile(t *testing.T) {
 			if tainted := hasTaint(got.Spec.Taints, outOfServiceTaint.Key); tainted != tc.wantTainted {
 				t.Errorf("out-of-service taint present = %v, want %v (taints %v)", tainted, tc.wantTainted, got.Spec.Taints)
 			}
+			if value, present := got.Labels[offlineLabel]; present != tc.wantTainted || (present && value != "true") {
+				t.Errorf("offline label = %q, present = %v, want offline = %v", value, present, tc.wantTainted)
+			}
 			if result.RequeueAfter != tc.wantRequeue {
 				t.Errorf("RequeueAfter = %v, want %v", result.RequeueAfter, tc.wantRequeue)
 			}
@@ -103,6 +107,7 @@ func TestReconcile(t *testing.T) {
 func TestOutOfServiceTaintAcrossLeaseRenewal(t *testing.T) {
 	unreachable := corev1.Taint{Key: corev1.TaintNodeUnreachable, Effect: corev1.TaintEffectNoExecute}
 	laptop := node("laptop", corev1.ConditionUnknown, roamingTaint, unreachable)
+	laptop.Labels = map[string]string{"kubernetes.io/hostname": laptop.Name}
 	heartbeat := lease(laptop.Name, time.Hour)
 	c := fake.NewClientBuilder().WithObjects(laptop, heartbeat).Build()
 
@@ -115,13 +120,57 @@ func TestOutOfServiceTaintAcrossLeaseRenewal(t *testing.T) {
 		t.Fatalf("stale node taint = %+v, requeue = %v", taint, result.RequeueAfter)
 	}
 
+	if !maps.Equal(got.Labels, map[string]string{"kubernetes.io/hostname": laptop.Name, offlineLabel: "true"}) {
+		t.Fatalf("stale node labels = %v", got.Labels)
+	}
+
 	renewed := metav1.NewMicroTime(now)
 	heartbeat.Spec.RenewTime = &renewed
 	if err := c.Update(context.Background(), heartbeat); err != nil {
 		t.Fatal(err)
 	}
 	got, result = reconcileNode(t, c, laptop.Name)
+	if !maps.Equal(got.Labels, laptop.Labels) {
+		t.Errorf("after renewal labels = %v, want %v", got.Labels, laptop.Labels)
+	}
 	if len(got.Spec.Taints) != 2 || !slices.Contains(got.Spec.Taints, roamingTaint) || !slices.Contains(got.Spec.Taints, unreachable) || result.RequeueAfter != 0 {
 		t.Errorf("after renewal taints = %v, requeue = %v", got.Spec.Taints, result.RequeueAfter)
+	}
+}
+
+func TestRepairOfflineLabel(t *testing.T) {
+	added := metav1.NewTime(now.Add(-time.Hour))
+	taint := outOfServiceTaint
+	taint.TimeAdded = &added
+	laptop := node("laptop", corev1.ConditionUnknown, roamingTaint, taint)
+	laptop.Labels = map[string]string{offlineLabel: "false"}
+	c := fake.NewClientBuilder().WithObjects(laptop).Build()
+
+	got, _ := reconcileNode(t, c, laptop.Name)
+	if got.Labels[offlineLabel] != "true" || len(got.Spec.Taints) != 2 || !got.Spec.Taints[1].TimeAdded.Equal(&added) {
+		t.Fatalf("repair changed taint or missed label: labels %v, taints %v", got.Labels, got.Spec.Taints)
+	}
+	again, _ := reconcileNode(t, c, laptop.Name)
+	if again.ResourceVersion != got.ResourceVersion {
+		t.Errorf("already marked node was patched again")
+	}
+}
+
+func TestRemoveOrphanedOfflineLabel(t *testing.T) {
+	laptop := node("laptop", corev1.ConditionTrue, roamingTaint)
+	laptop.Labels = map[string]string{offlineLabel: "true"}
+	c := fake.NewClientBuilder().WithObjects(laptop, lease(laptop.Name, time.Second)).Build()
+	got, result := reconcileNode(t, c, laptop.Name)
+	if _, present := got.Labels[offlineLabel]; present || result.RequeueAfter != staleAfter-time.Second {
+		t.Errorf("active node labels = %v, requeue = %v", got.Labels, result.RequeueAfter)
+	}
+}
+
+func TestDoNotLabelNonRoamingNodeUnderMaintenance(t *testing.T) {
+	server := node("server", corev1.ConditionUnknown, outOfServiceTaint)
+	c := fake.NewClientBuilder().WithObjects(server).Build()
+	got, _ := reconcileNode(t, c, server.Name)
+	if _, present := got.Labels[offlineLabel]; present || !slices.Equal(got.Spec.Taints, server.Spec.Taints) {
+		t.Errorf("non-roaming node changed: labels %v, taints %v", got.Labels, got.Spec.Taints)
 	}
 }
