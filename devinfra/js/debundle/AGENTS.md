@@ -170,7 +170,7 @@ it changes your own public `.olean`. Prefer a private import when only proofs ne
 
 Name a target `corejs_<module>` for `EsmSplit/CoreJS/…`, else `<module>` (snake case). Under `CoreJS/Runtime/`,
 include the API path, e.g. `corejs_runtime_ecmascript_array_slice` and `corejs_runtime_web_window_premises`. Module names follow file paths
-(`rules_lean` and Lake), so moving a file renames its module.
+(`rules_lean`), so moving a file renames its module.
 
 **Module system.** Use the Lean module system for every module, with `module` in the source and
 `module_system = True` on its `lean_library`. Ordinary imports use dependencies' public `.olean`, so a proof edit

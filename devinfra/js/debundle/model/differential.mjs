@@ -34,7 +34,7 @@
 // reached code the model does not define; what it printed before must be the start of what Node prints) or "fuel".
 // Fails on any disagreement, on "fuel", and on an "unknown" the model blames on itself.
 //
-// `COREJS` and `EVALORDER` are the executables (default: Lake's build).
+// `COREJS` and `EVALORDER` are the executables.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -97,10 +97,8 @@ const selectedCases = bindingOnly
     : suspend
       ? [...cases, ...suspendCases]
       : cases;
-const here = path.dirname(fileURLToPath(import.meta.url));
-const built = (name) => path.join(here, "../.lake/build/bin", name);
-const corejs = process.env.COREJS ?? built("corejs");
-const evalorder = process.env.EVALORDER ?? built("evalorder");
+const corejs = process.env.COREJS;
+const evalorder = process.env.EVALORDER;
 const work = mkdtempSync(path.join(process.env.TEST_TMPDIR ?? os.tmpdir(), "corejs_differential_"));
 
 // Record the active case or batch if a subprocess or imported program wedges.
