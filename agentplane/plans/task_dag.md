@@ -2000,11 +2000,8 @@ coordinate with `ACTION_BUILD_BOX_LIFECYCLE` without treating a larger limit as 
 
 ### Egress implementation follow-ups
 
-Unscheduled, each its own change: idle tunnel timeouts and metrics.
-
-These are bounded existing work, not dependencies on the broader multiagent model. Confirm current
-source/deployment state with the relevant owner when dispatching; old acceptance notes are not live
-observations. New database work follows the task-specific review and rollout requirements.
+**Unscheduled.** Handle idle tunnel timeouts and metrics separately. Verify the relevant source
+and deployment before dispatch. These checks can proceed independently of the multiagent model.
 
 ```mermaid
 flowchart LR
@@ -2024,46 +2021,30 @@ not ad hoc grants. Test an allowed and denied operation; do not add privileges a
 
 ### `AGENT_PERMISSION_REQUESTS` — an Action type and approval view for permission requests
 
-**Blocked on `ACTION_SURFACES_DESIGN`; operator, 2026-10-13 PDT:
-eventually.** A specific Action type for the request instead of the retired Kubernetes MCP grants
-escape hatch, with an approval view that shows the operator the account, the sets and the duration
-rather than a blob of Kubernetes YAML. It shares with the app's sandbox-page grants the one path
-that writes a `PolicyBinding` for the operator (PolicyService grant, #14796), so an approved request creates
-the same kind of binding. How the request renders is the Action surfaces' decision: the approval
-view is one Action type described once there.
-
-The operator also wants an agent to be able to request extra permissions without requiring a
-per-Session ServiceAccount. Existing guidance uses an approved Kubernetes Action to create a
-temporary PolicyBinding for the caller's current SA; approval, policy convergence and effective
-access are distinct. A dedicated request should make the target SA, PolicySets, duration and shared
-scope clear: every workload using that SA can acquire its grants. The same mechanism can grant an
-existing EgressCredential through an egress PolicySet, including the shared GitHub bot credential.
-For temporary Kubernetes access, the remaining option from the 2026-11-05 plan is an
-expiring `ServiceAccountGrant` on an existing account. Temporary account provisioning is
-[retired](service_and_storage_boundaries.md#who-owns-requests-for-kubernetes-accounts-and-access).
+**Blocked on `ACTION_SURFACES_DESIGN`** (operator, 2026-10-13 PDT). Add a permission-request
+Action and [approval card](identity_and_kubernetes_accounts.md#permission-requests). Use the app's
+[Identity grant path](../policy/SPEC.md#grants). Distinguish approval, propagation and effective access.
+Verify denial, expiry and revocation without giving each Session a ServiceAccount.
 
 ### `MANAGED_SA_RBAC` — grants for accounts without a Sandbox
 
-**Blocked on the caller review.** The claude.ai caller already has a Flux-owned
-`ServiceAccountGrant` (`agentplane-staging/claude-ai`) naming the `coinbase`,
-`plaid-diagnostics` and `claude-ai-static` role sets; the last reproduces its static footprint.
-Remaining: narrow those role sets to what `CLAUDE_AI_SA` approves, and decide whether the static
-per-namespace grants in `agent_access_profiles.py` (`STATIC_GRANTS["claude-ai"]`) go away. Its egress
-and Action rules stay a Flux-owned `PolicyBinding`. Static Group subjects (Haku OIDC) stay Flux
-RoleBindings. Test an allowed and a denied request. Static caller accounts' grants and bindings are
-Flux-owned, never Sandbox-owned.
+**Blocked on `CLAUDE_AI_SA`.** Narrow the [GitOps account profile](../../cluster/cdk8s/agentplane/staging.py)
+to the reviewed scope. Check `coinbase`, `plaid-diagnostics` and `claude-ai-static` separately from
+the [direct grants](../../cluster/cdk8s/agent_access_profiles.py) on the older
+`agentplane-staging/claude-ai` ServiceAccount. Decide which direct grants can go. Keep static Group
+bindings in GitOps and [Identity grants](../../cluster/cdk8s/agentplane/actions_staging_policies.py)
+independent of Sandbox lifetime. Test allowed and denied access.
 
 ### `SANDBOX_RBAC` — bounded deployed grant checks
 
-**Deferred by the operator; not dispatchable until selected.** Inspect the managed-Sandbox grant path as `PolicySet`s leave it
-and verify intended versus unrelated scope, including Role edits and credential-use boundaries,
-without recording credentials. Use [agent RBAC](../../cluster/docs/agent_rbac.md) and existing tests;
-only unresolved deployed wiring needs a live check, not a repeat of every already-covered operation.
-What no acceptance test covers yet, to check with the affected accounts' own credentials and not a production
-account: two Sandboxes sharing a set and a third with a one-off grant, adding and removing a namespace in the
-set, widening and narrowing a referenced Role, and revoking the one-off and the shared binding independently;
-deleting a Sandbox, recreating a ServiceAccount of the same name and restarting the controller; and a grant
-that fails partway, which shows in the binding's `KubernetesReady` condition while the rest still applies.
+**Deferred until the operator selects it.** Compare [agent RBAC](../../cluster/docs/agent_rbac.md#kubernetes-accounts)
+and [account use](../policy/SPEC.md#kubernetes-access) with existing tests. Check only unverified
+deployment wiring with nonproduction callers. Never record credentials.
+
+- Verify intended and unrelated scope across two holders of a shared account and a third with a
+  separate grant. Revoke each independently. Check expiry, Sandbox deletion and credential use.
+- Check namespace and Role changes, partial rollout and restart against effective access.
+  A binding can expire while native RBAC persists. Reusing an account name can restore permissions.
 
 ### `NOTIFICATION_INGRESS_BOUNDARY` — bounded public-route security check
 
@@ -3943,34 +3924,20 @@ names remain in lookups, display copies and Git declarations.
 
 ### `POLICY_DELETE_REFERENCED` — what deleting a policy record that others name does
 
-**Wanted by the operator (2026-12-05), not decided:** "leave a todo to consider if we should
-likewise refuse or cascade or something on the deletion you quoted". PolicyService currently deletes
-a PolicySet, EgressCredential or KubernetesRoleSet without checking its referrers; it refuses only
-an owned EgressCredential. Bindings and grants store ordered `{name, uid}` references for sets; the
-name remains for authoring and diagnostics, and matching uses the UID. Migration 23 removed the
-parallel legacy name lists and UID maps; its 2026-12-12 postflight found no legacy fields or
-incompatible rows. A same-name record does not satisfy a dangling UID pin. Keep `8eb639d` as the
-documented direct-reference rollback boundary until supported readers are confirmed. The delete
-policy for a dangling UID reference remains an open decision, with no recommendation yet:
+**Decision requested 2026-12-05.** No recommendation yet. For referenced
+[PolicySets](../policy/internal/rpc/policy_crud.go) and
+[egress credentials](../policy/internal/rpc/egress_credentials.go), choose a rule under
+`LINKED_DELETE_RULES` alongside `RECORD_COLOCATION_DESIGN` and `SANDBOX_DELETE_OPEN_SESSIONS`.
+Deletion of managed credentials already fails.
 
-- **Refuse:** the delete fails with `FAILED_PRECONDITION` naming the referrers. They live in the
-  same PolicyService database, so one transaction checks them, with no claims. A Git commit removing
-  a set and its binding together would converge as Crossplane retries the set's delete.
-- **Cascade:** the delete removes the record from its referrers, or deletes them. Crossplane would
-  restore a Git-declared referrer on its next reconcile.
-- **Allow:** the UID reference dangles. Recreating the record under the same name does not satisfy
-  the pin; each referrer must explicitly adopt the new UID. The remaining gate is the supported
-  direct-reference writer/reader rollback contract, not migration of the retired name-list/map
-  representation.
+- **Refuse.** Check referrers in the same transaction. Return `FAILED_PRECONDITION` naming them.
+  Crossplane retries once the binding is gone. A referenced name stays occupied.
+- **Cascade.** Edit or delete referrers. Account for Crossplane restoring Git declarations.
+- **Allow.** Leave [UID references](../policy/SPEC.md#where-names-still-matter) dangling.
+  A same-name replacement requires each referrer to adopt its new UID explicitly.
 
-This is the Identity question in `RECORD_COLOCATION_DESIGN` applied to policy records; decide it
-alongside that and `SANDBOX_DELETE_OPEN_SESSIONS`, under the configuration-reference rule of
-`LINKED_DELETE_RULES`. A refused delete also makes the Git resolve
-policy moot for these kinds, since a referenced name cannot be reused.
-[Policy deletion](../policy/internal/rpc/policy_crud.go) · [Review item](service_and_storage_boundaries.md#where-a-name-is-the-durable-reference)
-
-**Exit:** an operator decision, then PolicyService delete behavior and tests for deleting a
-referenced record.
+Implement and test the reviewed choice. Keep `8eb639d` as the direct-reference rollback floor until
+supported readers are confirmed. [Name resolution review](service_and_storage_boundaries.md#where-a-name-is-the-durable-reference)
 
 ### `LINKED_DELETE_RULES` — one deletion rule per kind of link
 
@@ -4188,8 +4155,8 @@ old checkpoint is never resumed as the replacement Identity.
 [Sandbox deletion and cleanup](../app/frontend/SPEC.md#sandbox-deletion-and-identity-cleanup)
 contracts. Remaining slices, each independent:
 
-- Give permission requests an approval card with choices to create a temporary account, widen the
-  shared account, or deny.
+- Track the [permission approval card](#agent_permission_requests--an-action-type-and-approval-view-for-permission-requests)
+  with its Action. It needs `ACTION_SURFACES_DESIGN`.
 - Offer Identity cleanup on Thread finish once `SESSION_AND_INBOX_LIFETIME` and
   `SESSION_LIFETIME_IMPLEMENTATION` define the backend operation. Default cleanup to selected
   only when creation evidence identifies the Identity the app minted for that launch. Today only

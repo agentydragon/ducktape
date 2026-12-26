@@ -1,40 +1,24 @@
 # Identities, workload authentication and Kubernetes accounts
 
-The decided model (one `Identity`, three credential forms, lifetime, isolation and the
-three-operation launch) is in the [Identities ADR](../docs/adr_identities.md). Status and
-dependencies are DAG section [14](task_dag.md#14-identity-and-kubernetes-accounts-cutover).
-
-The landed contracts are in the [Policy Controller SPEC](../policy/SPEC.md) (grants,
-expiry, `PolicyService` Identity watches and deletes), the [egress SPEC](../egress/SPEC.md) § Decision
-(impersonation), [workload authentication](../docs/workload_authentication.md) and
-[agent RBAC](../../cluster/docs/agent_rbac.md#kubernetes-accounts) (the accounts staging renders).
-What follows is what the cutover left open.
+[Identities ADR](../docs/adr_identities.md) · [DAG](task_dag.md#14-identity-and-kubernetes-accounts-cutover) ·
+[PolicyService](../policy/SPEC.md) · [Impersonation](../egress/SPEC.md) ·
+[Authentication](../docs/workload_authentication.md) · [Accounts](../../cluster/docs/agent_rbac.md#kubernetes-accounts)
 
 ## Identity lifetime
 
-The decided rules are in the [ADR](../docs/adr_identities.md#lifetime). A leaked identity costs
-nothing while nothing authenticates as it, but its bindings stay latent authority for whoever can
-later run as it.
+[Session-scoped Identities](task_dag.md#session_identity_provisioning_design--session-scoped-identities)
+are an operator request (2026-11-10). Decide who mints them (question 6), what follows the Session's
+lifetime, how cleanup works and whether any need their own Kubernetes account. A dormant Identity
+retains authority through its bindings. [Lifetime](../docs/adr_identities.md#lifetime) ·
+[Isolation](../docs/adr_identities.md#isolation)
 
-Identities that exist for a single Session stay wanted from the app (operator, 2026-11-10): "create
-a Session with a fresh identity just for it". Who creates one, how its lifetime follows the
-Session's, its cleanup, and whether it ever needs a Kubernetes account of its own are open under
-[`SESSION_IDENTITY_PROVISIONING_DESIGN`](task_dag.md#session_identity_provisioning_design--session-scoped-identities);
-open question 6 below is the creator half.
-
-**Acting as an Identity** is decided in the [ADR](../docs/adr_identities.md#isolation). Cross-Identity
-sends still require `session_inbox_access`, whose current targets are Sandboxes and their tags; the
-[permissions proposal](permissions.md) targets the Session's execution Identity instead.
-Review grouping and launcher lifetime under
-[`SESSION_ACCESS_GROUPING_DESIGN`](task_dag.md#session_access_grouping_design--access-groups-across-independent-sessions-and-environments).
-Broader History reads remain held by `THREAD_READ_POLICY_DESIGN`.
-
-- **Action boxes:** creating one is lifecycle. Today it is granted explicitly, through the Action
-  Service's `action_auto_approve` policy on the effective caller. **Open consideration** (operator,
-  not decided): an agent creating its own boxes with automatic approval is a deliberate path, so MCP
-  clients can run bash and use egress credentials; if needed it can stay a privileged component
-  (the MCP edge, acting for the Identity through delegation, under policy) rather than the
-  Identity's own SVID being allowed to create boxes directly.
+- Review [targeting execution Identities](permissions.md) alongside
+  [access grouping](task_dag.md#session_access_grouping_design--access-groups-across-independent-sessions-and-environments).
+  Preserve Sandbox and tag checks for cross-Identity sends. Broader History reads stay held
+  by `THREAD_READ_POLICY_DESIGN`.
+- **Action boxes.** Should creation stay behind a privileged component acting for the Identity,
+  or may its own SVID authorize direct creation? Preserve policy-controlled automatic approval
+  for MCP clients using shell commands and egress credentials.
 
 ## Changing an environment's identity
 
@@ -47,44 +31,38 @@ Deployed: [Environments SPEC § Identity](../controlplane/environments/SPEC.md#i
 
 ## Central Sessions with no environment
 
-Decoupling a central Session from any Sandbox, so it exists with none and attaches and detaches
-environments, is an operator goal (2026-11-10). The
-[creation review](task_dag.md#central_session_creation_contract--opening-a-central-session-without-an-environment)
-covers how a central Session names an existing Identity independently of placement.
-[Session-managed provisioning](task_dag.md#session_identity_provisioning_design--session-scoped-identities)
-is a separate decision. [Dispatcher](../controlplane/session_dispatcher/dispatcher/SPEC.md#placement-and-creation)
-checks `create` on the Identity and `bind_session` on the Environment for
-Identity callers in both placements. The execution Identity UID must match the exact
-Environment’s live binding. Define the replacement authority check when
-there is no executor.
+[Decide who can open a central Session](task_dag.md#central_session_creation_contract--opening-a-central-session-without-an-environment)
+under an existing Identity without an executor (operator, 2026-11-10).
+[Creating an Identity for the Session](task_dag.md#session_identity_provisioning_design--session-scoped-identities)
+is separate. What replaces the [placement check](../controlplane/session_dispatcher/dispatcher/SPEC.md#placement-and-creation)
+when there is no Environment? Require matching Identity UIDs on attachment. Preserve the distinction
+between [delegated Actions](../sampler/SPEC.md#action-tools), executor tools, sampler egress
+and account use by attached workloads.
 
-The central sampler already delegates its History and service calls, including the code-mode Action
-`tools` namespace, for the central Session as that Identity, authenticating with its own service
-SVID ([sampler SPEC](../sampler/SPEC.md#action-tools)); executor tools stay environment-bound. When
-an environment is attached, its Identity must match the Session's, and the Sandbox SVID resolves to
-the Environment's acting Identity; the Sandbox contract and accepted rollout are recorded in the
-[rollout evidence](../docs/sandbox_identity_cutover_2026_11_12/README.md). The sampler's egress
-stays its own, and a Kubernetes account grant is inert until an environment is attached.
+## Permission requests
+
+Show the operator the requesting Identity, PolicySets, duration and everyone sharing the authority.
+Grant or deny the request through [Identity bindings](../policy/SPEC.md#grants). For Kubernetes
+access, show the selected [account's full profile](../policy/SPEC.md#kubernetes-access).
+An expiring binding can grant use of an existing account. Changing its roles affects every holder.
+[Temporary account provisioning is retired](service_and_storage_boundaries.md#who-owns-requests-for-kubernetes-accounts-and-access).
+
+Include grants to use an existing egress credential such as the shared GitHub bot. Show which
+workloads can use the credential without displaying its value.
 
 ## Operator UI
 
-Nothing in Kubernetes owns an identity, so the app shows identities as first-class objects and lets
-the operator end them (operator, 2026-11-05):
+Follow the [remaining app tasks](task_dag.md#app_identities_ui--identities-in-the-app).
+Keep [launch](../app/frontend/SPEC.md#thread-creation) and [cleanup](../app/frontend/SPEC.md#sandbox-deletion-and-identity-cleanup)
+consistent across entry points.
 
-- **Identities list:** origin (git, app, Session), what references it (Sandboxes, Sessions,
-  Connections), bindings with expiry, the accounts it may present, last activity, and an
-  unreferenced filter so a leak is visible.
-- **Delete:** refused while referenced, naming the references; git-origin identities are
-  read-only. The UI preview can go stale. [PolicyService checks claims](../policy/SPEC.md#identity-claims)
-  in the delete transaction. A concurrent launch that loses the race cannot register a claim.
-- **Finish an agent:** the Thread's finish and a Sandbox delete offer to take the identity along when
-  nothing else names it, selected by default only for an identity the app minted for that launch
-  (an annotation records it at creation).
-- **Start a session** (operator, 2026-11-05): a new identity takes the picked sets as its launch
-  binding; an existing identity hides the set selector and shows its bindings read-only. Widening
-  is a deliberate grant with its own expiry on the identity's page. The same form chooses placement
-  (new environment, existing environment or none); an existing environment fixes the identity to its
-  own. One submit makes `CreateEnvironment` then `CreateSession`, or just the second.
+- Show origin (Git, app, Session), references including Connections, expiring bindings,
+  accounts and last activity. Make unreferenced Identities easy to find. Git owns its entries.
+- Require fresh checks on deletion and name blocking references. Offer cleanup on Thread finish.
+  Enable it by default only with evidence the app minted the Identity for that launch.
+- In the combined Session form, support new, existing and absent Environments as the contracts allow.
+  Existing placement fixes the Identity. Choose launch grants only for a new Identity. Show existing
+  grants read-only and handle expansion separately with expiry. Create any new Environment before the Session.
 
 ## Open questions and tricky bits
 
@@ -93,11 +71,12 @@ the operator end them (operator, 2026-11-05):
 2. **Credential descriptions as the only instructions.** Settle the convention for that prose,
    generated by cdk8s and the controller alike, and whether the rules endpoint carries a structured
    `howToUse` for every credential kind.
-3. **Stored principals.** Confirm that rewriting rows whose Sandbox still exists and marking the rest
-   historical is enough for the retained Sessions the operator wants readable, since same-principal
-   reads of historical rows are unavailable.
-4. **Who authors role sets.** Whether the app may author `KubernetesRoleSet`s, or only grants to
-   Flux-authored ones.
+3. **Stored principals.** Check whether recovering principal data for surviving Sandboxes
+   covers the retained Sessions the operator needs. Without a trusted recorded principal,
+   [History](../history_service/README.md#session-writer-and-execution-sandbox) cannot authorize
+   same-principal reads.
+4. **Profile ownership.** Should the app ever propose changes to GitOps account profiles,
+   or only grant use of predefined accounts?
 5. **An `IdentityGroup` kind** (operator asked 2026-11-09), only if many short-lived identities need
    one grant that cannot be their launch set. Label selection stays rejected: namespaces are named,
    never selected.
@@ -105,14 +84,7 @@ the operator end them (operator, 2026-11-05):
    non-Flux identity is Session-managed and the finish dialog deletes it through the Session; the
    launch form already calls `CreateSession`, and create-then-bind makes the Sandbox-first order
    unnecessary.
-7. **API groups by domain** (operator asked 2026-11-09). Environments, Agentplane identity and
-   affordances, and Kubernetes grants share one API group; the grant kinds' Go package sits in
-   `policy/api`. This remains a deferred API-design question; the workload cutover did not rewrite
-   these kinds or make a group move a prerequisite.
+7. **API groups by domain** (operator, 2026-11-09). Defer deciding whether Environment,
+   Identity, capability and grant APIs need separate groups.
 8. **Accounts per preset or per role set** (operator, 2026-11-09: per preset for now; reconsider).
    Per role set is finer-grained, but an agent then needs a different token per command.
-
-## Exit
-
-This plan owns the identity and lifecycle decisions until they graduate to maintained docs.
-Remaining automated acceptance and the cleanup reference decision are tracked in the DAG.
