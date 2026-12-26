@@ -99,65 +99,36 @@ Staging retired the source database and both legacy roles after the [record move
 `//agentplane/controlplane/session_dispatcher/migrations:test_migrations` covers fresh schema creation,
 idempotent application and concurrent migrations.
 
+### Dispatch retention
+
+[Migration 61](migrations/dispatcher/00061_retire_dispatch_tombstones.sql) requires
+every Sessions replica to have stopped reading and pruning deletion receipts and
+deleting standalone commands. Check the deployed images and confirm
+`SELECT count(*) FROM public.dispatch_tombstone` returns zero before rollout.
+If receipts reappear, investigate the writer. The migration refuses to drop a
+nonempty table and rolls back the trigger changes with it.
+
+Environment deletion retains the original commands. The migration leaves
+`dispatch_watch_retention.pruned_through` intact so existing watch and page
+cursors below that floor still require a fresh snapshot. Verify Session and command
+reads and advancing watch versions after rollout. Roll back only to a reader that
+runs without the tombstone table. The [upgrade test](migrations/upgrade_integration_test.go)
+covers the preceding Goose provider starting on the contracted schema.
+
 ### Service attribution rollout
 
-Migration 43 adds `service_spiffe_id` to both `dispatch` and `session`. Delegations also require
-`delegated_identity_name`, `delegated_identity_uid`, `action_request_id` and `action_execution_id`.
-The workload Identity and Pod columns stay empty for services. Older readers reject a service
-proof alongside those columns. The Session execution Identity remains independent.
-
-Migration 43 rejects malformed or lossy conversions with counts per table and rolls back its
-schema changes. Investigate the recorded proofs before retrying. Never reconstruct a historical
-Identity from a current name lookup. Migration 44 copies up to 500 proofs per transaction.
-Each batch briefly excludes writers while it suppresses watch updates. Restarting resumes
-with the remaining rows. The final constraints validate both the typed proofs and their exact
-legacy encoding.
-
-Migration 45 retires the JSON rollback representation after the rollback window. Before deploying
-it, ensure no running, restartable or supported rollback image predates the typed-proof reader and
-writer. Version 44 is the minimum supported image: its startup and typed reads are tested against
-the version 45 schema. Older JSON-only images cannot start after the columns are dropped. The
-migration preflight requires zero missing or divergent proofs and validated typed-proof constraints;
-it reports counts without printing proof values. It drops only the legacy columns, checks, triggers
-and conversion functions. The typed proof constraints and independent Session execution Identity
-remain. The migration performs no row updates, so it leaves dispatch and Session watch versions
-unchanged. After the scan, it requests both table locks with a 500 ms lock timeout; if active work
-keeps a lock busy, startup fails before the drops and can retry.
-
-Before rollout, run this attribution check and require both counts to be zero. The migration repeats
-the check under the schema migration lock:
-
-```sql
-WITH proofs AS (
-    SELECT service_attribution, service_spiffe_id, delegated_identity_name, delegated_identity_uid,
-        action_request_id, action_execution_id FROM dispatch
-    UNION ALL
-    SELECT service_attribution, service_spiffe_id, delegated_identity_name, delegated_identity_uid,
-        action_request_id, action_execution_id FROM session
-)
-SELECT count(*) FILTER (WHERE (service_attribution IS NULL) <> (service_spiffe_id IS NULL)) AS missing,
-    count(*) FILTER (WHERE service_attribution IS NOT NULL AND service_spiffe_id IS NOT NULL
-        AND service_attribution IS DISTINCT FROM dispatcher_legacy_proof(service_spiffe_id,
-            delegated_identity_name, delegated_identity_uid, action_request_id, action_execution_id)) AS divergent
-FROM proofs;
-```
-
-After rollout, check readiness, existing Session and command receipts, and advancing watch versions.
-Keep the version 44 startup/typed-read check and the earlier overlap test pinned to version 44.
+The [Dispatcher baseline](migrations/dispatcher/00056_baseline.sql) includes the
+typed service proofs from migrations 43–45. Sessions and dispatches store
+`service_spiffe_id` and, for delegated calls, the Identity and Action references.
+The workload Identity and Pod columns stay empty for services. The Session execution
+Identity remains independent. The old JSON proof columns and conversion functions
+are gone.
 
 ### Enum storage rollout
 
-The enum storage rollout is complete. Migrations 00031–00033 added and indexed the public protobuf
-enum numbers, with the numeric backfill gated before cutover; the Dispatcher now reads and writes
-those numeric columns.
-Migration 00034 validated and dropped the historical text columns and their compatibility
-functions. Migration 00035 removed the retired ServiceAccount, delegated-Identity and wake
-attribution columns.
-
-The current schema has no text representation to restore through Goose. A rollback to a
-text-dependent binary requires an isolated pre-00034 database backup and the matching older
-binary; restoring that backup over later writes would lose data. Historical migration tests
-retain the mixed-version coverage for the rollout.
+The same baseline includes the numeric protobuf enum columns and indexes from
+migrations 31–35. Use binaries that understand the numeric columns and typed proofs.
+Never restore a pre-cutover backup over later writes to support an older reader.
 
 ## Subscription management
 
