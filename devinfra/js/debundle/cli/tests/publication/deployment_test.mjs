@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { hostFlags } from "../../check_move.mjs";
 
 const entry = `
   const marker = [1];
@@ -522,7 +523,7 @@ test("an omitted navigator string leaves only that read unanswered", () => {
 });
 
 test("startup data and equivalence assumptions have distinct verdict fields", () => {
-  const { status, verdict } = split(first, ["--host-promise", "window-startup"]);
+  const { status, verdict } = split(first, hostFlags({ builtins: ["ecmascript", "window"] }));
   assert.equal(status, 0, JSON.stringify(verdict));
   assert.deepEqual(verdict.deployment, first);
   assert.ok(verdict.hostPromises.some(({ id }) => id === "window-startup"));

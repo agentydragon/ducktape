@@ -371,6 +371,7 @@ js_test(
 js_test(
     name = "deployment_test",
     data = [
+        "check_move.mjs",
         "//devinfra/js/debundle",
         "//devinfra/js/debundle:observe_module",
     ],

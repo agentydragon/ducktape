@@ -112,7 +112,7 @@ private def runOne (flagged : Flags) (args : List String)
       let deployment ← IO.ofExcept ((Deployment.parse json).mapError fun error => s!"{file}: {error}")
       if let .window window := deployment then
         if promises.contains CoreJS.HostPromise.ecmascriptGlobal then
-          throw (IO.userError "ecmascript-global conflicts with the Window deployment globalThis binding")
+          throw (IO.userError "ecmascript-global conflicts with the Window deployment globalThis binding; add `window` to `builtins` in the `host` section")
         let facts := CoreJS.HostPromise.premisesFor (host.promises.entries.map Prod.fst)
         IO.ofExcept (window.checkPromises facts)
       pure deployment

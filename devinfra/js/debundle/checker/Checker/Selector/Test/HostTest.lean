@@ -23,13 +23,16 @@ def main : IO Unit := do
     "  require: same_in_every_module",
     "modules: [node:fs, ws]",
     "root_url: /$bunfs/root/"]
-  check (full.promises.given == [.ecmascript, .ecmascriptGlobal, .intrinsic .objectFreeze, .typeofUndefined "process",
+  check (full.promises.given == [.ecmascript, .intrinsic .objectFreeze, .ecmascriptGlobal, .typeofUndefined "process",
     .globalPropertyUndefined "process", .importMetaAbsent "env", .importMetaAbsoluteRequire]) "changed the promises"
   check (full.modules == ["node:fs", "ws"] && full.rootUrl == some "/$bunfs/root/" && full.resolveByPath)
     "changed the module facts"
   -- Without `builtins`, no fact about the global object can be checked.
   let bare ← IO.ofExcept (parse "globals: { process: absent }")
   check (bare.promises.given == [.typeofUndefined "process"]) "assumed a fact that needs the built-ins"
+  let page ← IO.ofExcept (parse "builtins: [ecmascript, window]\nglobals: { process: absent }")
+  check (page.promises.given == [.ecmascript, .intrinsic .objectFreeze, .windowStartup, .typeofUndefined "process",
+    .windowPropertyUndefined "process"]) "changed the promises about a page"
   for source in [
       "presets: [bun]",
       "builtins: [node]",

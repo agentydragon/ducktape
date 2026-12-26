@@ -59,10 +59,12 @@ shows where each check lives.
 
 A spec's [`host` section](cli/README.md#host-section) states what the program may assume. Left to do:
 
-1. `builtins: [ecmascript, window]` should replace `window-startup`, which conflicts with `ecmascript-global`. Then
-   remove `--host-promise`; until then it is the only way to name `window-startup`.
-2. Refusals that a fact would lift should print the missing line.
-3. The verdict should list each line and whether the proof used it, and warn about unused ones. `hostPromisesUsed` is
+1. Remove `--host-promise`. It is still the only way to use `ecmascript` with the `node-native-source` deployment,
+   which conflicts with `ecmascript-global`.
+2. With `builtins: [ecmascript, window]`, let `typeof window` and `typeof document` move. The facts give the answer, but
+   the comparison of two statement orders uses only the `absent` ones for `typeof`.
+3. Refusals that a fact would lift should print the missing line.
+4. The verdict should list each line and whether the proof used it, and warn about unused ones. `hostPromisesUsed` is
    false for moves that needed `import_meta.require` or `import_meta.resolve`.
 
 ### Selector outcome diagnostics
