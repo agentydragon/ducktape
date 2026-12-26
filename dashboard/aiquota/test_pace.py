@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 import pytest_bazel
 
 from dashboard.aiquota.models import QuotaWindow
@@ -24,11 +26,19 @@ def test_compute_pace_ahead() -> None:
     assert pace.projected_at_reset > 100
 
 
-def test_compute_pace_at_reset() -> None:
-    w = QuotaWindow(used_percent=50.0, reset_seconds=0.0, window_seconds=18000.0)
+def test_no_pace_without_reset_timing() -> None:
+    w = QuotaWindow(used_percent=0, reset_seconds=0, window_seconds=18000)
+    assert compute_pace(w) is None
+
+
+def test_compute_pace_at_explicit_reset() -> None:
+    w = QuotaWindow(
+        used_percent=50, reset_seconds=0, window_seconds=18000, reset_at=datetime(2026, 1, 15, 12, tzinfo=UTC)
+    )
     pace = compute_pace(w)
     assert pace is not None
     assert pace.projected_at_reset == 50.0
+    assert not pace.forecast_stable
 
 
 def test_early_forecast_is_unstable() -> None:

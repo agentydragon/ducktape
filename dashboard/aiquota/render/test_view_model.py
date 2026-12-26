@@ -426,6 +426,17 @@ def test_anthropic_platform_expiries_filter_without_losing_provider_response() -
     assert later.display_anthropic_platform_credits.organizations[0].tranches == []
 
 
+def test_unknown_reset_keeps_usage_without_inventing_a_deadline_or_pace() -> None:
+    window = QuotaWindow(used_percent=0, reset_seconds=0, window_seconds=18000)
+    quotas = _quotas(_provider("zai", FetchSuccess(windows=[window])))
+    view = to_view(quotas, _NOW)
+    for snapshot in (view, refresh_view(view, _NOW + timedelta(minutes=1))):
+        (shown,) = snapshot.providers[0].display_windows
+        assert (shown.used, shown.reset_at, shown.reset_pending, shown.reset) == (0, None, False, "unknown")
+        assert (shown.pace, shown.forecast, shown.exhaustion_duration) == (None, None, None)
+        assert shown.tint == "ok"
+
+
 def test_reset_boundary_keeps_last_usage_without_predicting_renewal() -> None:
     window = QuotaWindow(used_percent=100, reset_seconds=60, window_seconds=18000, reset_at=_NOW + timedelta(minutes=1))
     quotas = _quotas(ProviderQuota(provider="codex", last_output=_fetch(short_window=window)))

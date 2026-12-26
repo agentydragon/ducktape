@@ -149,8 +149,10 @@ below 10. Exact details appear when rounding hides a difference at the currency'
 provider precision remains in the underlying response.
 
 Pace is the percentage of quota used minus the percentage of the window elapsed.
-It is available throughout a fresh, unexhausted window, including immediately after a
-new reading confirms a reset. A rounded delta of zero displays as `0 pp`.
+It is available throughout a fresh, unexhausted window with a known reset time,
+including immediately after a new reading confirms a reset. A rounded delta of zero
+displays as `0 pp`. If a provider omits the reset time, keep the usage and omit
+the elapsed tick, pace and projections.
 Forecasts extrapolate average usage since the window started and are suppressed
 during the first and last 5% of the window.
 The meter fill shows quota used and its tick shows elapsed window time.

@@ -29,7 +29,7 @@ import {
   formatPeakInterval,
   formatResetCreditSummary,
   formatKnownResetExpiries,
-  roundHalfToEven,
+  quotaMeterText,
 } from "./presentation.js";
 
 let fixtureNowMs = null;
@@ -800,7 +800,7 @@ export const QuotaIndicator = GObject.registerClass(
         forecast: w.forecast,
         exhaustionDuration: w.exhaustion_duration ?? null,
         tint: w.tint,
-        elapsed: w.elapsed,
+        elapsed: resetAtMs == null ? null : w.elapsed,
         exhausted: w.exhausted,
         resetPending: w.reset_pending === true,
       };
@@ -962,7 +962,9 @@ export const QuotaIndicator = GObject.registerClass(
       } else if (overPlan) {
         paceLabel.set_text(`${formatCompactDollars(state.extraSpend.used_usd)} ⚡${burning}`);
       } else if (exhaustedWindows.length > 0) {
-        const resetSeconds = Math.max(...exhaustedWindows.map((window) => window.resetSeconds));
+        const resetSeconds = exhaustedWindows.some((window) => window.resetAtMs == null)
+          ? null
+          : Math.max(...exhaustedWindows.map((window) => window.resetSeconds));
         paceLabel.set_text(`↻${formatDuration(resetSeconds)}${burning}`);
       } else {
         // A cached view can have usage without a pace estimate.
@@ -1159,10 +1161,9 @@ export const QuotaIndicator = GObject.registerClass(
       const liveState = withLiveReset(state, staleAgeSeconds != null);
       item._summaryLabel.set_text(`${state.label}:`);
       item._usageLabel.clutter_text.set_markup(`<b>${escapeMarkup(liveState.used)}%</b>`);
-      const reset =
-        liveState.reset === "awaiting update"
-          ? liveState.reset
-          : `↻ ${this._settings.get_boolean("popup-show-reset-in") ? "in " : ""}${liveState.reset}`;
+      const reset = liveState.resetPending
+        ? liveState.reset
+        : `↻ ${liveState.resetAtMs != null && this._settings.get_boolean("popup-show-reset-in") ? "in " : ""}${liveState.reset}`;
       item._resetLabel.set_text(reset);
       let forecast = staleAgeSeconds == null ? (liveState.forecast ?? "") : "";
       if (forecast && liveState.exhaustionDuration && this._settings.get_boolean("popup-use-exhaustion-icon"))
@@ -1174,8 +1175,9 @@ export const QuotaIndicator = GObject.registerClass(
       const bar = item._quotaBar;
       bar.track.accessible_name = `${state.label} quota usage`;
       const accessible = bar.track.get_accessible();
+      const description = quotaMeterText(state.used, state.elapsed);
       accessible.set_description(
-        `${state.used}% used, ${roundHalfToEven(state.elapsed * 100)}% of the window elapsed. Fill is quota used; tick is time elapsed.`
+        state.elapsed == null ? description : `${description}. Fill is quota used; tick is time elapsed.`
       );
       const accessibleUsage = Math.max(0, Math.min(100, state.used));
       if (bar.accessibleUsage !== accessibleUsage) {

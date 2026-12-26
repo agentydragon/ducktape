@@ -35,7 +35,11 @@ def _render_provider(pq: ProviderView, *, distinguish: bool = False) -> str:
         color = pq.summary_tint
     elif summary is not None and summary.exhausted:
         last_reset = max((window for window in windows if window.exhausted), key=lambda window: window.reset_seconds)
-        value = f"↻{last_reset.reset.replace(' ', '')}"
+        value = (
+            "↻?"
+            if any(window.exhausted and window.reset_at is None for window in windows)
+            else f"↻{last_reset.reset.replace(' ', '')}"
+        )
         color = summary.tint
     elif summary is not None:
         value = f"{summary.used}%"

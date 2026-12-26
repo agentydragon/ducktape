@@ -55,6 +55,15 @@ def test_render_provider_uses_shared_summary_window() -> None:
     assert "92%" not in rendered
 
 
+def test_exhausted_without_reset_time_has_no_countdown() -> None:
+    for short_reset, weekly_reset in ((0, None), (0, 1800), (1800, 0)):
+        windows = [QuotaWindow(used_percent=100, reset_seconds=short_reset, window_seconds=18000)]
+        if weekly_reset is not None:
+            windows.append(QuotaWindow(used_percent=100, reset_seconds=weekly_reset, window_seconds=604800))
+        rendered = _render(_provider("codex", FetchSuccess(windows=windows)))
+        assert "O:↻?" in rendered
+
+
 def test_paid_marker_is_hidden_when_reset_is_pending() -> None:
     quotas = AllQuotas(
         providers=[

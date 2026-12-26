@@ -787,6 +787,35 @@ def test_peak_burn_identifies_affected_models_in_compact_menu(session: GnomeSess
         session.close_menu()
 
 
+def test_unknown_reset_shows_usage_without_elapsed_time(session: GnomeSession) -> None:
+    _reload_fixture(session, "exhausted")
+    session.open_menu()
+    try:
+        assert "↻ unknown" in _ProviderPopup(session, "claude").windows[0]
+        meters = json.loads(string_reply(session.call("GetMeterAccessibility", "claude")))
+        assert meters[0]["description"] == "0% used"
+        ticks = session.actor_tree().with_style_class("quota-bar-tick")
+        assert sum(tick.visible for tick in ticks) == 4
+    finally:
+        session.close_menu()
+
+
+def test_unknown_reset_prevents_a_misleading_recovery_countdown(session: GnomeSession) -> None:
+    _reload_fixture(session, "exhausted")
+    quotas = quota_fixture("exhausted")
+    claude = next(provider for provider in quotas.providers if provider.provider == "claude")
+    result = claude.last_output.result
+    assert isinstance(result, FetchSuccess)
+    for window in result.windows:
+        window.used_percent = 100
+    session.call("SetViewForTest", to_view(quotas, quotas.fetched_at).model_dump_json())
+
+    popup = _ProviderPopup(session, "claude")
+    assert popup.panel == "↻?"
+    assert "↻ unknown" in popup.windows[0]
+    assert "↻ 3d 15h" in popup.windows[1]
+
+
 def test_reset_pending(session: GnomeSession) -> None:
     _reload_fixture(session, "reset_pending")
     codex = _ProviderPopup(session, "codex")
