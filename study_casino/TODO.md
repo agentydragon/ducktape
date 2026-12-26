@@ -1,29 +1,15 @@
-# Study Casino TODO
+# Study Casino follow-ups
 
-## After Postgres migration — possible refactors
+- [Milestones and break settlement](plans/credit_system_v2.md) before
+  [optional engagement ideas](plans/engagement_ideas.md).
+- [Rehearse database recovery](../cluster/k8s/TODO.md#study-casino-database-backups).
 
-These are not required, just nice-to-haves surfaced during the
-2026-05-16 SQLite→Postgres cutover and the server-authoritative casino cutover.
-Defer until there's a real need.
+## Deferred decisions
 
-- [ ] Reconsider whether the casino actually needs multi-tenancy. The
-      shared-schema refactor was driven by symmetry with other CNPG apps
-      in the cluster; if auragon stays the only user, the `user_id`
-      column adds friction without value and could be dropped.
-- [ ] The CNPG cluster is provisioned with `instances: 2` (VPS-HA) but
-      the app deployment is still `replicas: 1`. The DB can survive a
-      single VPS loss; the app cannot. Decide whether to bump the app
-      to `replicas: 2` with proper Postgres-backed session state, or
-      accept the asymmetry.
-- [ ] Consider migrating the `*_at_ms` columns from `BigInteger` (Unix
-      milliseconds) to Postgres `TIMESTAMP WITH TIME ZONE`. Today the
-      columns are bigints because the wire format (`/state` JSON,
-      frontend) uses ms-since-epoch integers, and changing the column
-      type would force either a JSON schema change or a model-layer
-      adapter (datetime in the DB, int on the wire). Defer until there's
-      a real reason — e.g. needing time-range queries that bigint
-      indexes don't serve well.
-
-## Notes
-
-- Database backup/restore work is tracked in <../cluster/k8s/TODO.md>.
+- Reconsider tenancy only if usage stays single-user. Account for
+  username-scoped state, admin access and existing data before removing `user_id`.
+- Decide whether two [CNPG instances and one app replica](../cluster/cdk8s/study_casino/app.py)
+  meet availability needs. Before adding an app replica, handle cross-replica
+  [WebSocket fan-out](web_support.py) and verify signed sessions across replicas.
+- Consider `timestamptz` only if indexed `*_at_ms` queries prove inadequate.
+  Preserve Unix milliseconds on the wire via an adapter or plan a schema change.
