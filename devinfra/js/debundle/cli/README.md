@@ -1942,6 +1942,10 @@ Other stops omit this field. An unanswered lookup does not establish that
 the binding is absent. For example, an answer of `"undefined"` to `typeof x`
 allows evaluation to continue but does not supply a value for a later read of `x`.
 
+If a line of the [`host` section](#host-section) would answer the read or `typeof` at which the run stopped, the
+reason names it and `reference.missingHostLines` holds it: `builtins`, `globals.X: absent`. The checker does not know
+whether it is true of your host. The run may stop again later. [Test](tests/selectors/host_section_test.mjs)
+
 The cost of a step varies and fuel is local to each unit and activation,
 so the run also has a wall-clock budget,
 `--reference-budget-ms N` (0 to 4294967295 inclusive, default 20000).

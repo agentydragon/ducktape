@@ -1,14 +1,16 @@
 module
 
 public import Checker.Machine.Footprint.Known
+public import Lean.Data.Json
 
 public section
 
 /-! Which lines of the spec's `host` section would let the checker follow the
-statements that a refusal names.
+statements that a refusal names, or answer the read at which the reference run
+stopped.
 
 This only serves the explanation. The lines are guesses about the host that the
-author has to confirm, and the move may still be refused for another reason. -/
+author has to confirm, and the check may still fail for another reason. -/
 
 namespace Debundle.Checker.Relational
 
@@ -25,6 +27,10 @@ def HostLines.text (lines : HostLines) : String :=
   " and ".intercalate <|
     (if lines.builtins.isEmpty then [] else [s!"`builtins: [{", ".intercalate lines.builtins}]`"]) ++
     if lines.absent.isEmpty then [] else [s!"`globals: \{ {", ".intercalate (lines.absent.map (· ++ ": absent"))} }`"]
+
+def HostLines.toJson (lines : HostLines) : Lean.Json :=
+  .mkObj <| (if lines.builtins.isEmpty then [] else [("builtins", Lean.toJson lines.builtins)]) ++
+    if lines.absent.isEmpty then [] else [("globals", .mkObj (lines.absent.map (·, "absent")))]
 
 /-- What running statements up to the last target takes. -/
 private inductive Walk where
@@ -53,21 +59,30 @@ private def present (ps : List HostPromise) (name : Name) : Bool :=
   (facts.refs.lookup (.binding name)).isSome || (facts.typeofBindings.lookup name).any (· != .undefined) ||
     (HostPromise.absentGlobalProperty name).toOption.isNone
 
+private def givenBuiltins (ps : List HostPromise) : List String :=
+  (if ps.contains .ecmascript then ["ecmascript"] else []) ++ if ps.contains .windowStartup then ["window"] else []
+
+private def givenAbsent (ps : List HostPromise) : List Name :=
+  ps.filterMap fun
+    | .observations _ { typeofBindings := [(name, .undefined)], .. } => some name
+    | _ => none
+
+/-- The `builtins` lists to try, starting with the given one. One line comes
+before two, and the built-ins of the language before those of a page. -/
+private def widerBuiltins (now : List String) : List (List String) :=
+  [now, ["ecmascript"], ["ecmascript", "window"]].filter (fun base => now.all base.contains) |>.eraseDups
+
 /-- The smallest addition that lets the checker follow the original order up to
 the last of `targets`. -/
 def missingLines? (ps : List HostPromise) (ready : State World.probe) (us : List LinkedUnit) (targets : List Nat) :
     Option HostLines := do
   let .stuck s us targets := walk (promisedAnswers ps) ready us targets | none
-  let given := (if ps.contains .ecmascript then ["ecmascript"] else []) ++
-    if ps.contains .windowStartup then ["window"] else []
-  let absentNow := ps.filterMap fun
-    | .observations _ { typeofBindings := [(name, .undefined)], .. } => some name
-    | _ => none
+  let given := givenBuiltins ps
+  let absentNow := givenAbsent ps
   let others := ps.filter fun
     | .observations .. | .intrinsic _ => false
     | _ => true
-  -- One line before two, and the built-ins of the language before those of a page.
-  let bases := [given, ["ecmascript"], ["ecmascript", "window"]].filter (fun base => given.all base.contains) |>.eraseDups
+  let bases := widerBuiltins given
   let try? (base : List String) (guess : Bool) : Option HostLines := do
     let builtins := if base = given then [] else base
     let start ← (HostPromise.startFacts base absentNow).toOption
@@ -77,6 +92,26 @@ def missingLines? (ps : List HostPromise) (ready : State World.probe) (us : List
     let .done absent := walk answers s us targets | none
     return { builtins, absent := absent.filter (!absentNow.contains ·) }
   (bases.findSome? (try? · false)) <|> bases.findSome? (try? · true)
+
+/-- The smallest addition that answers the read at which a run stopped. -/
+def answeringLines? (ps : List HostPromise) (unanswered : UnknownReason) : Option HostLines :=
+  let given := givenBuiltins ps
+  let absentNow := givenAbsent ps
+  let try? (builtins absent : List String) : Option HostLines := do
+    let answers := promisedAnswers (← (HostPromise.startFacts builtins (absentNow ++ absent)).toOption)
+    let answered : Bool := match unanswered with
+      | .unansweredHostRef ref => (answers.read ref).isSome
+      | .unansweredTypeof name => (answers.typeof name).isSome
+      | _ => false
+    guard answered
+    return { builtins := if builtins = given then [] else builtins, absent }
+  let absent? := match unanswered with
+    | .unansweredTypeof name | .unansweredHostRef (.property _ name) => some name
+    | _ => none
+  (widerBuiltins given).findSome? (try? · []) <|> do
+    let name ← absent?
+    guard !present ps name
+    try? given [name]
 
 end Debundle.Checker.Relational
 

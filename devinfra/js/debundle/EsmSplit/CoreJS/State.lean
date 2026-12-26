@@ -61,6 +61,7 @@ def UnknownReason.message : UnknownReason → String
       | .property receiver key => s!"{receiver}.{key}"
       | .importMeta key => s!"import.meta.{key}"
     s!"unsupported host reference {name}"
+  | .unansweredTypeof name => s!"typeof {name}"
 
 instance : ToString UnknownReason := ⟨UnknownReason.message⟩
 

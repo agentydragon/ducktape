@@ -14,6 +14,7 @@ public import Checker.FreshGlobal
 public import Checker.Move
 public import Checker.NodeVm
 public import Checker.Reference
+public import Checker.Relational.MissingLines
 
 public section
 
@@ -151,7 +152,7 @@ private def sourceBlocker {ps p d w} (run : ReferenceRun ps p d w referenceFuel)
   | .stopped stop .. | .drain stop =>
     match stop with
     | .unknown (.model _) => "missing-semantics"
-    | .unknown (.world _) | .unknown (.unansweredHostRef _) => "reference-world"
+    | .unknown (.world _) | .unknown (.unansweredHostRef _) | .unknown (.unansweredTypeof _) => "reference-world"
     | .fuel => "machine-fuel"
     | .violated _ => "promise-violated"
     | .engineError _ => "engine-error"
@@ -196,13 +197,20 @@ def _root_.Debundle.Checker.GraphState.report (state : GraphState) (sink : Repor
     return (⟨by simp [GraphReport, equivalence, PublicationGoal.skipStartup]⟩, none)
   let (run, execution) ← ReferenceRun.bounded state.originalLink sink.budgetMs state.promises
     (sink.deployment.world state.promises) state.startupDisplay
+  let missing := run.ending.unanswered?.bind (Relational.answeringLines? state.promises)
+  let reference := run.toJson state.locate sink.toCheckContext.worldName
   sink.report.set (some { report with
     proved := moved.map fun (operation, moves) => { operation, coverage := coverageOf run state.unitIds moves }
-    reference := some (run.toJson state.locate sink.toCheckContext.worldName) })
+    reference := some <| match missing with
+      | some lines => reference.setObjVal! "missingHostLines" lines.toJson
+      | none => reference })
   if preview : sink.goal.skipStartup = true then
     return (⟨by simp [GraphReport, preview]⟩, none)
   match run.certificate with
-  | .error why => sink.failStartup (sourceBlocker run) why
+  | .error why =>
+    let hint := (missing.map fun lines => s!". This read would have an answer if the spec's `host` section had {lines.text}. \
+      Add that only if it is true of every host that runs the program.").getD ""
+    sink.failStartup (sourceBlocker run) (why ++ hint)
   | .ok ⟨completed⟩ =>
     return (⟨fun _ => ⟨_, _, completed.transfer
       (state.layout.certified.before _ completed.1 state.startupDisplay referenceFuel)⟩⟩, execution)

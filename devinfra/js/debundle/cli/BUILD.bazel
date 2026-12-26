@@ -1819,6 +1819,7 @@ lean_library(
         "//devinfra/js/debundle/checker:checker_move",
         "//devinfra/js/debundle/checker:checker_node_vm",
         "//devinfra/js/debundle/checker:checker_reference",
+        "//devinfra/js/debundle/checker:checker_relational_missing_lines",
     ],
 )
 

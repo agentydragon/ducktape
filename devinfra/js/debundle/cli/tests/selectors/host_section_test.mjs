@@ -3,7 +3,15 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { certifyEquivalence, hostFlags, stageMove, strictRefusal } from "../../check_move.mjs";
+import {
+  certifyEquivalence,
+  certifyStartup,
+  hostFlags,
+  movedLeaf,
+  placement,
+  stageMove,
+  strictRefusal,
+} from "../../check_move.mjs";
 
 const section = { modules: ["node:path"], import_meta: { env: "absent" } };
 
@@ -165,6 +173,30 @@ test("a refusal names the lines that would let the checker follow the statement"
     assert.ok(refusal.scheduleFailure, reason);
     assert.deepEqual(refusal.scheduleFailure.missingHostLines, missing, reason);
     if (missing) certifyEquivalence([...hostFlags({ ...given, ...missing }), entry, operation, out]);
+  }
+});
+
+test("a stopped reference run names the line that answers its last read", () => {
+  for (const [statement, given, missing] of [
+    ["const it = Object.prototype.isPrototypeOf;", {}, { builtins: ["ecmascript"] }],
+    ["const it = window;", {}, { builtins: ["ecmascript", "window"] }],
+    ["const it = window;", { builtins: ["ecmascript"] }, { builtins: ["ecmascript", "window"] }],
+    ["const it = typeof document;", {}, { builtins: ["ecmascript", "window"] }],
+    ["const it = typeof process;", {}, { globals: { process: "absent" } }],
+    ["const it = globalThis.process;", { builtins: ["ecmascript"] }, { globals: { process: "absent" } }],
+    ["const it = window.process;", { builtins: ["ecmascript", "window"] }, { globals: { process: "absent" } }],
+    ["const it = mystery;", {}, undefined],
+    ["const it = window.document.mystery;", { builtins: ["ecmascript", "window"] }, undefined],
+  ]) {
+    const { entry, operation, out } = stageMove(`const five = 5;\n${statement}\nexport { five, it };`, [0], movedLeaf);
+    const check = [entry, operation, out];
+    const { reason, reference, startupBlocker } = strictRefusal([...hostFlags(given), ...check]);
+    assert.equal(startupBlocker, "reference-world", reason);
+    assert.deepEqual(reference.missingHostLines, missing, reason);
+    assert.equal(reason.includes("`host` section"), missing !== undefined, reason);
+    const preview = placement([...hostFlags(given), entry, operation, `${out}-preview`]);
+    assert.deepEqual(preview.reference.missingHostLines, missing);
+    if (missing) certifyStartup([...hostFlags({ ...given, ...missing }), ...check]);
   }
 });
 
