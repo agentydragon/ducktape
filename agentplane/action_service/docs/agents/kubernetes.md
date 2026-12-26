@@ -48,13 +48,26 @@ When authorized work needs an additional PolicySet, ask for the narrowest existi
 shortest useful duration. Ask in plain terms, then submit the grant once the operator agrees or
 the task plainly requires it. Do not retry a denied grant under another key or name.
 
-A PolicySet can contain Kubernetes, Action, or egress rules. A `PolicyBinding` attaches existing
-sets to one subject, and for egress and Action auto-approval that subject is your Identity: read its
-name and namespace from the `identity` line of `agentplane egress rules`. That namespace is the
-policy namespace, which holds both the sets and the binding. `kubectl auth whoami` names the
-Kubernetes account your credential acts as, which is not your Identity, so do not name a subject
-from it. Discover set names with `kubectl get policysets -n <policy-namespace>` if allowed;
-otherwise ask the operator instead of guessing or creating a set.
+For an existing account-use set named `k8s-account-<account>`, submit one request:
+
+```bash
+agentplane actions request-k8s-account <account> --namespace <policy-namespace> \
+  --duration 15m --reason 'Inspect the failing deployment'
+```
+
+The CLI reads your Identity UID from egress rules and submits a unique PolicyBinding through
+the Kubernetes Action. Expiry runs from submission, including approval time. Check
+`agentplane actions result <request-id>` and then `agentplane egress rules` for the placeholder.
+Use the binding name in the Action description for early revocation. Request only a known account;
+the command does not check which sets exist. The policy namespace is deployment-specific.
+
+If submission times out, recover the original request with `agentplane actions get --key KEY`
+using the key printed on stderr. Running the command again creates a new binding request.
+
+For other egress or Action sets, bind your Identity by UID from `agentplane egress rules`.
+Use the PolicySet's namespace. `kubectl auth whoami` identifies the impersonated Kubernetes
+account, not your Identity. Discover sets with `kubectl get policysets -n <policy-namespace>`
+if allowed; otherwise ask the operator.
 
 Apply the binding with `kubernetes_admin` `resources_create_or_update`, using its discovered
 argument schema. Identity, `PolicySet` and `PolicyBinding` are PolicyService records that Kubernetes
@@ -71,14 +84,10 @@ spec:
   forProvider:
     subject:
       identity:
-        name: <your-identity-name>
+        uid: <your-identity-uid>
     policySets: [<existing-policyset>]
     expiresAt: "<UTC-RFC3339-instant>"
 ```
-
-`spec.forProvider.subject` names a ServiceAccount as `{namespace, name}` instead, and only when the
-sets hold Kubernetes rules: Kubernetes rules selected for an Identity subject report
-`SubjectNotServiceAccount` ([Policy Controller](https://github.com/agentydragon/ducktape/blob/devel/agentplane/policy/SPEC.md)).
 
 Your kubectl access is an egress grant: a PolicySet whose egress rule names a credential that acts as
 a Kubernetes account. Other accounts with other roles may each have such a set. Find them among the
@@ -94,10 +103,8 @@ Use a binding name distinct from your standing binding: replacing that binding w
 existing grants. State the requested set and duration in the Action title; durations are usually
 under a few hours.
 
-Two requests look like they worked and grant nothing. A manifest with `subject`, `policySets` and
-`expiresAt` written flat under `spec` is refused, because the served schema declares only
-`spec.forProvider` and prunes the rest. A binding naming a ServiceAccount subject can be created and
-reconciled, and decides nothing about your egress or Action calls: both are decided by Identity.
+Keep the binding fields under `spec.forProvider`. Use an Identity subject; the policy service
+rejects ServiceAccount subjects.
 
 Approval is not a live grant. After execution succeeds, confirm effective access with
 `agentplane actions policy`, `agentplane egress rules`, or the exact `kubectl auth can-i` check.

@@ -3,9 +3,12 @@ package cli
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -170,5 +173,39 @@ func TestEgressGuidesAreAvailableWithoutServiceConfiguration(t *testing.T) {
 	code, _, _ := invoke(guideEnv(t), "guide", "/egress/unknown.md")
 	if code != 2 {
 		t.Errorf("unknown guide: exit %d, want 2", code)
+	}
+}
+
+func TestAccountRequestPinsCurrentIdentityWithDeadline(t *testing.T) {
+	e, endpoint := newEgressFake(t)
+	fake, actions := newActionFake(t)
+	env := actionsEnv(actions)
+	maps.Copy(env, egressEnv(endpoint))
+	account := strings.Repeat("a", 56) + "-reader"
+	args := []string{"actions", "request-k8s-account", account, "--namespace", "policies", "--duration", "15m", "--reason", "inspect logs", "--json"}
+	if code, _, _ := invoke(env, args...); code == 0 {
+		t.Fatal("missing identity accepted")
+	}
+	e.response.Caller = &egressrulespb.GetRulesResponse_Identity{Identity: &identitypb.Identity{Name: "agent", Uid: "test-uid"}}
+	before := time.Now().Add(15 * time.Minute).Truncate(time.Second)
+	fake.submit = func(_ context.Context, r *action_servicepb.SubmitActionRequestRequest) (*action_servicepb.SubmitActionRequestResponse, error) {
+		if r.Action.Group != "kubernetes_admin" || r.Action.Name != "resources_create_or_update" {
+			t.Errorf("wrong action %v", r.Action)
+		}
+		if len(r.Title) > 60 || !strings.Contains(r.GetDescription(), "k8s-account-"+account) || !strings.Contains(r.Title, "see details") {
+			t.Errorf("long account not identified clearly: %q %q", r.Title, r.GetDescription())
+		}
+		resource := decodeObject(t, r.Arguments.Fields["resource"].GetStringValue())
+		spec := resource["spec"].(map[string]any)["forProvider"].(map[string]any)
+		id := spec["subject"].(map[string]any)["identity"].(map[string]any)
+		sets := spec["policySets"].([]any)
+		expires, err := time.Parse(time.RFC3339, spec["expiresAt"].(string))
+		if resource["kind"] != "PolicyBinding" || resource["metadata"].(map[string]any)["namespace"] != "policies" || id["uid"] != "test-uid" || len(sets) != 1 || sets[0] != "k8s-account-"+account || err != nil || expires.Before(before) || expires.After(time.Now().Add(15*time.Minute)) {
+			t.Errorf("unexpected request %v", resource)
+		}
+		return &action_servicepb.SubmitActionRequestResponse{ActionRequest: submittedReceipt(r)}, nil
+	}
+	if code, _, stderr := invoke(env, args...); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
 	}
 }
