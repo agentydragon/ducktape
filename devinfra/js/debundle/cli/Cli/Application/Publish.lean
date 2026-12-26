@@ -39,10 +39,10 @@ def _root_.Debundle.Checker.OutputLayout.publish (layout : OutputLayout) (out wo
     (staticResolve : Bool) (frameMap : Option (IO.Ref (Option Json)))
     (post : Readback → Except String CoreJS.Program → Prop)
     (checkReadback : (tree : Readback) → (actual : Except String CoreJS.Program) →
-      GraphRealization.VerifiedDecode tree (layout.physical sharedMeta staticResolve (layout.restoredFiles tree))
-        layout.standIns layout.program layout.literalWriter actual →
+      GraphRealization.VerifiedDecode tree (layout.decode sharedMeta staticResolve (layout.restoredFiles tree))
+        layout.program actual →
       Except String (PLift (post tree actual))) :
-    IO (PLift (∃ tree, LiteralWriterRoute.Accounted tree.writtenImports (layout.physical sharedMeta staticResolve (layout.restoredFiles tree)) layout.program layout.literalWriter ∧ post tree
+    IO (PLift (∃ tree, CoreJS.ConstructedOutput.NoWrittenImports tree.writtenImports ∧ post tree
       (CoreJS.ConstructedOutput.decodeConstructedOutput (layout.restoredFiles tree) layout.program layout.profile
         (some layout.nodes) layout.pinned layout.standIns sharedMeta staticResolve))) := do
   let program := layout.program
@@ -50,13 +50,12 @@ def _root_.Debundle.Checker.OutputLayout.publish (layout : OutputLayout) (out wo
   let nodes := layout.nodes
   IO.ofExcept (checkImportDepth program maxImportDepth)
   let check (tree : Readback) (actual : Except String CoreJS.Program)
-      (read : GraphRealization.VerifiedDecode tree (layout.physical sharedMeta staticResolve (layout.restoredFiles tree))
-        layout.standIns program layout.literalWriter actual) :
-      Except String (PLift (∃ t, LiteralWriterRoute.Accounted t.writtenImports
-        (layout.physical sharedMeta staticResolve (layout.restoredFiles t)) program layout.literalWriter ∧
+      (read : GraphRealization.VerifiedDecode tree (layout.decode sharedMeta staticResolve (layout.restoredFiles tree))
+        program actual) :
+      Except String (PLift (∃ t, CoreJS.ConstructedOutput.NoWrittenImports t.writtenImports ∧
         post t (layout.decode sharedMeta staticResolve (layout.restoredFiles t)))) := do
     let ⟨evidence⟩ ← checkReadback tree actual read
-    return ⟨tree, read.writes, (congrArg (post tree) read.finished).mp evidence⟩
+    return ⟨tree, read.writes, (congrArg (post tree) read.source).mp evidence⟩
   let result ← layout.stage out work sharedMeta staticResolve check frameMap.isSome fun tree files => do
     if let some sink := frameMap then
       sink.set (some (← FrameMap.build parts nodes layout.pinned program tree files staticResolve))

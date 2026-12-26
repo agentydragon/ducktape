@@ -106,9 +106,9 @@ def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContex
     let ⟨both⟩ ← timedStage "publish" fun _ => layout.publish out work maxImportDepth sharedMeta staticResolve sink.frameMap
       (StageEvidence state sink.goal.skipStartup selection post)
       fun tree actual read => do
-        let ⟨agreed, verified⟩ ← selected tree actual read.decoded (fun full => by
-          simpa only [layout, output, graphOutput, state, OutputLayout.physical, sharedMeta, staticResolve,
-            GraphRealization.FullDecode, GraphRealization.physical, full, ↓reduceIte] using read) report
+        let ⟨agreed, verified⟩ ← selected tree actual read.accepted (fun full => by
+          simpa only [layout, output, graphOutput, state, OutputLayout.decode, sharedMeta, staticResolve,
+            GraphRealization.FullDecode, GraphRealization.decode, full, ↓reduceIte] using read) report
         return ⟨agreed, verified.publish, verify verified⟩
     return ⟨by
       obtain ⟨tree, _, evidence⟩ := both

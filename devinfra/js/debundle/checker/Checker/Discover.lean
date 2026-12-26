@@ -80,7 +80,7 @@ def discover (entry : GraphModule) (deps : List String) (root : System.FilePath)
         layer := layer.push file
   for name in hosts do
     result ← IO.ofExcept (result.pushHostModule name)
-  return result.finishLowering entry.name
+  return result
 
 end Debundle.Checker
 

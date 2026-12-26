@@ -88,10 +88,7 @@ Run each group with `bbr test //devinfra/js/debundle/cli:corpus_<group>_test`.
     Moving the same block ahead of an earlier read is refused: that snapshot
     would change from `undefined` to `10`.
 
-    Moving only [the literal writer](fixtures/bindings_initialized/literal.mjs)
-    keeps the initialized constant at 1 and the assignment throws `TypeError`.
-    The [original refusal](https://app.buildbuddy.io/invocation/9939976b-283e-437a-b1dd-3a4dc178d627)
-    treated the write as an assignment to an imported binding.
-    The [mutable control](fixtures/bindings_initialized/mutable.mjs) must
-    refuse: the original write succeeds. The [proof](SPEC.md#acceptance)
-    covers the isolated literal assignment, not an arbitrary right-hand side.
+    A function that assigns a binding cannot move without it, because an import
+    is read-only. This holds for [a constant](fixtures/bindings_initialized/literal.mjs)
+    as well as [a mutable binding](fixtures/bindings_initialized/mutable.mjs).
+    Move both to the same module.

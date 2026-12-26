@@ -3,18 +3,6 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { runSpec } from "../../cli_fixture.mjs";
 
-test("moving only the literal writer preserves the initialized const and the assignment error", async () => {
-  const split = runSpec("bindings_initialized", { entry: "literal.mjs", flags: ["--renames=off"] });
-  assert.ok(split.verdict.moves.length > 0);
-  const output = await split.importOutput();
-  const writer = await split.importOutput("main/writer.mjs");
-  assert.equal(output.write, writer.write);
-  for (const api of [await import(split.entry), output]) {
-    assert.throws(() => api.write(), TypeError);
-    assert.equal(api.initial, 1);
-  }
-});
-
 for (const entry of ["literal.mjs", "effect.mjs", "larger.mjs"]) {
   test(`moving a const and its writer together preserves assignment effects in ${entry}`, async () => {
     const split = runSpec("bindings_initialized", { entry, config: "together.yaml", flags: ["--renames=off"] });
@@ -61,6 +49,11 @@ test("a moved writer can assign its parameter even when it shadows a module cons
     assert.equal(api.write(2), 3);
     assert.equal(api.initial, 1);
   }
+});
+
+test("a constant's writer cannot move without the constant", () => {
+  const { verdict } = runSpec("bindings_initialized", { entry: "literal.mjs", expected: 1 });
+  assert.match(verdict.reason, /assignment to imported binding/);
 });
 
 test("a separated writer cannot preserve a successful assignment to a mutable cell", async () => {

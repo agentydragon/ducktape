@@ -4,7 +4,6 @@ public import Checker.Graph.Module
 public import Checker.Graph.Identity
 public import Request.Operation
 public import Checker.Move
-public import Checker.LiteralWriterRoute
 public import Checker.Rename
 import Checker.ImportProviders
 public import EsmSplit.CoreJS.Modules.ModuleInput
@@ -60,22 +59,10 @@ structure GraphPart where
   /-- The uses of `import.meta` here that a host promise makes the same in every module (`ModuleLocation.sealedMeta`). -/
   shared : List SharedMeta := []
   staticResolve : Bool := false
-  literalOrigin : Option LiteralWriterRoute.Origin := none
   selectionRows : Option (SelectionRows (some file.nodes) ⟨file.name, staticResolve⟩ shared) := none
 
 @[expose] def GraphPart.location (part : GraphPart) : ModuleInput.Location :=
   ⟨part.file.name, part.staticResolve⟩
-
-/-- The planner can recognize the checked source row while it is still using
-file-local ordinals. The final provider and raw linked capture are checked again
-after import order is settled. -/
-def GraphPart.literalRequest? (part : GraphPart) (m : CoreJS.Module) : Option LiteralWriterRoute.Request := do
-  let origin ← part.literalOrigin
-  let h := origin.localWriter.source
-  guard (!part.standIn && part.renames.isEmpty && m.name != part.file.name)
-  let _ ← SyntaxMatch.programEq origin.localWriter.program ⟨part.file.name, [part.original]⟩
-  guard (m.imports == [⟨part.file.name, [(h.x,h.x)]⟩])
-  return ⟨origin, m.name, part.file.name⟩
 
 /-- Plan `spec` inside the original lexical scope of `part` and build its
 modules. Standalone moves can supply a priority; declared batches defer all
@@ -107,10 +94,7 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.ModuleAssignment
     let imported := imports.flatMap fun req => req.names.map Prod.snd
     for (id, _) in m.body do
       if let some name := (rowsOf.getD id default).assigns.find? imported.contains then
-        let admitted := (part.literalRequest? { m with imports }).any fun r =>
-          let h := r.localWriter.source
-          name == h.x && (GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat id)).toNat == h.writerId
-        unless admitted do throw s!"unit {id} would introduce an assignment to imported binding {name}"
+        throw s!"unit {id} would introduce an assignment to imported binding {name}"
     return { m with imports, body := m.body.map fun (i, stmt) =>
       ((GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat i)).toNat, stmt) }
   -- Keep every other unit that uses `import()` or `import.meta` at its original module path.

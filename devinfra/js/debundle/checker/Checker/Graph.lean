@@ -8,7 +8,6 @@ public import Request.Operation
 public import Checker.Relational.Certify
 public import Checker.Schedule.Evidence
 public import Checker.Move
-public import Checker.LiteralWriterRoute
 public import Checker.PlacementIntent
 public import Checker.PublicExports
 public import Checker.Rename
@@ -155,11 +154,6 @@ private def GraphState.together (state : GraphState) (parts : Array GraphPart) :
 def GraphState.checked (state : GraphState) : CheckedGraph :=
   { program := state.together state.parts, parts := state.parts.toList, nodes := state.nodes }
 
-def literalSplit? (parts : Array GraphPart) : Option LiteralWriterRoute.Request := do
-  let [part] := parts.toList | none
-  let [a,b] := part.modules | none
-  part.literalRequest? (if a.name == part.file.name then b else a)
-
 theorem GraphState.checked_program (state : GraphState) :
     state.checked.program = ⟨state.entry, state.parts.toList.flatMap (·.modules)⟩ := by
   simp only [checked, together]
@@ -205,7 +199,6 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
     let location := ModuleLocation.ofModule input.sharedMeta file.name input.staticResolve file.nodes
     let part : GraphPart :=
       { file, base := GraphUnitId.ofNat nodes.size, original, modules := [original]
-        literalOrigin := input.literalOrigin
         standIn := input.standIns.contains file.name
         shared
         staticResolve := location.staticResolve
@@ -462,11 +455,6 @@ def unitRange (nodes : Array ESTree.TopLevel) (id : Nat) : Option (Nat × Nat) :
     | _ => node.span
   span.map fun s => (s.start, s.stop)
 
-private def checkLiteralRoute (parts : Array GraphPart) (after : Program) : Except String Unit := do
-  if let some req := literalSplit? parts then
-    unless (LiteralWriterRoute.route? req after).isSome do
-      throw "cannot verify the imported writer and provider cell"
-
 /-- One settled attempt. Its link says nothing yet about the order of its statements. -/
 private structure PreparedLayout (state : GraphState) where
   parts : Array GraphPart
@@ -479,7 +467,6 @@ private def GraphState.beforeMotion (state : GraphState) (parts : Array GraphPar
     Except Refused (PreparedLayout state) := do
   let after := state.together parts
   named (checkGraph after)
-  named (checkLiteralRoute parts after)
   let requested := state.layout.moves ++ moves
   let ⟨_⟩ ← named (PlacementIntent.check state.before state.widths requested after)
   let candidate ← named (LinkedInput.installTemplates after state.templates)
