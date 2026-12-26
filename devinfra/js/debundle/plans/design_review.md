@@ -8,8 +8,7 @@ stable. Remove resolved items. Priorities live in the [work queue](../TODO.md#re
 
 - Check an [authored layout](../SPEC.md#placement-planning-is-out-of-scope).
   Preserve [output readback](../ARCHITECTURE.md#follow-a-request).
-  Use [footprints](../docs/lessons_learned.md#the-footprint-analysis-is-the-weak-input)
-  for diagnostics unless their premises are proved or the rewrite is checked independently.
+  Never decide on an [unproved effect table](../docs/lessons_learned.md#do-not-trust-an-unproved-effect-table).
 - Test each model change against Node and expand the pinned
   [Test262 subset](../model/README.md#test262-execution).
   Preserve [synchronous module order](../EsmSplit/CoreJS/Modules/ProgramLink.lean),

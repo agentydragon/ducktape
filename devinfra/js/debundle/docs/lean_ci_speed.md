@@ -48,7 +48,7 @@ and `CoreJS.OperatorFrame`, compiled inside one action:
   touched. Touching 900 MB takes 9.3–10.5 s, a second pass 0.3–0.7 s, and six processes together 2.7–3.4 s.
   [Probe](https://app.buildbuddy.io/invocation/9c8381d0-0a4d-4af6-a591-93668dbc28c4),
   [parallel probe](https://app.buildbuddy.io/invocation/0411f58f-d00b-4994-8296-8523d13ba972). The delay itself happens on
-  the host, which we cannot observe; the [mechanism](#source-answers-buildbuddy-fb94bce2) is from the source.
+  the host, which we cannot observe; the [mechanism](#how-runners-are-reused) is from the source.
 - **Lean touches it on one thread.** A compile opens about 2,300 files and `finalizeImport` reads them page by page.
 - **Input staging is not the cost.** Actions with 0 to 1.1 GB of toolchain inputs all run in about 0.3 s.
 - **Slow hosts.** An action nearly always returns to the host its output path selects: 2,214 compiles in six rebuilds used 289
@@ -60,69 +60,19 @@ and `CoreJS.OperatorFrame`, compiled inside one action:
 Lean's own work, warm: `MachineFuel` 20–24 s (beside the longest chain), `MachineResumeFrame` 10–13 s,
 `LexicalRead` 6 s, `Checker.Graph` 5 s, `MachineEntryFrame` 4 s, `Request.Property` 4 s. Most others take about 1 s.
 
-## Runner recycling
+## How runners are reused
 
-Measured 2026-11-30/12-01, before the Lean module system, when each action carried the full 2.6 GB toolchain.
-BuildBuddy master `fb94bce2` (2026-11-30), managed executors, `workload-isolation-type=firecracker`,
-`recycle-runner=true`:
+From BuildBuddy's source at `fb94bce2` (2026-11-30) and `bbapi execution`, for managed Firecracker executors:
 
-- **Key.** `snaploader.SnapshotKeySet`: instance name, platform hash, VM configuration hash (host kernel,
-  Firecracker version, CPU/RAM/disk, `init-dockerd`; differs between `sjc-prod-*` and `gke-prod-*` hosts),
-  git ref (empty for RBE actions). Without `allow-remote-snapshots` the snapshot is local to its host.
-- **Save.** After a clean run the VM is paused into a local snapshot; RBE actions save only if none exists
-  for the key (`shouldSaveLocalSnapshot`), so a host keeps its first snapshot (hence the 16-day-old ones).
-- **Placement.** `task_router`: the affinity router keys by platform plus the action's first output path,
-  so only re-runs of the same action prefer the same host; the recyclable-runner router needs
-  `allow-remote-snapshots`. One CI run spread 261 actions over 210 hosts.
-- **Workspace.** `createWorkspaceImage` builds a new ext4 image from the action's inputs per task.
-  `preserve-workspace=true` copies the whole workspace back to the host after each task and does not ride
-  along in snapshots, so it adds work without warming inputs.
-- **Evidence.** `bbapi execution "$INV" --json` has `firecracker.VMMetadata` (`lastExecutedTask` set: resumed from a
-  snapshot; `savedLocalSnapshot`: cold boot saved one) and `ExecutionAuxiliaryMetadata` (`executorHostname`, `vmMetrics`,
-  `runnerMetadata`) under `executeResponse.result.executionMetadata.auxiliaryMetadata`.
-- **Slow resumed actions.** `IndexedInlinePlan` on a resumed VM: 8.5 s CPU / 14 s wall in a quiet run
-  (`a7a171ee`), 35.7 s CPU / 322 s wall in CI (`2ad4f6ce`, `sjc-prod-*` host, snapshot from 2026-11-14).
-  Across 524 `LeanCompile` executions in six runs, per target relative to its cheapest run: `sjc-prod-*`
-  (436 executions) CPU ×1.25, wall/CPU 2.6; `gke-prod-*` (64) CPU ×1.0, wall/CPU 1.8. Host class and
-  load, not recycling, dominate (below).
-
-### Source answers (BuildBuddy `fb94bce2`)
-
-- **Resume.** `firecracker.loadSnapshot` starts the VM with a UFFD memory backend; `uffd.Handler` resolves
-  each guest fault by copying from a `copy_on_write.COWStore` whose chunks are mmapped from the executor's
-  local filecache (`Mmap.fetch` → `snaputil.GetArtifact`; remote only with remote snapshots, which RBE
-  actions lack). Without remote snapshots a chunk evicted from the filecache cannot be fetched again (`Mmap.fetch` errors). Fault service runs in the executor process: it stalls vCPUs (wall) but is not VM CPU time, so it
-  does not explain ×4 CPU. Snapshot age is irrelevant while chunks stay in the filecache. Confidence: high
-  on mechanism, medium on attribution.
-- **CPU.** `vcpuCount` = max(1, milliCPU/1000) + `executor.firecracker_overprovision_cpus` (default 3):
-  3 CU → 6 vCPUs, 8 CU → 11. `tasksize.GetCgroupSettings`: `cpu.weight` from the estimate, quota 30
-  cores. `cpuset.CPULeaser.Acquire` pins each VM to the least-loaded host CPUs; leases are not exclusive,
-  so VMs share CPUs under weight-based scheduling. Contention therefore shows as wall > CPU and as
-  inflated CPU on SMT/shared cores. Whether `sjc-prod-*` executors are VMs (nested KVM), and their
-  overcommit, is infrastructure outside the source. Confidence: medium.
-- **Properties** (`server/util/platform/platform.go`):
-  - `recycle-runner`: enables local snapshot resume; `runner-recycling-key`, `runner-recycling-max-wait`:
-    keying and wait for CI runners.
-  - `allow-remote-snapshots`: remote chunk sharing; also enables the recyclable-runner router, but the
-    affinity router (first output path) is checked first and applies to every RBE action
-    (`task_router.New` strategy order), so routing does not change.
-  - `remote-snapshot-save-policy`, `min-time-between-snapshot-writes`, `skip-local-snapshot-save`,
-    `skip-remote-snapshot-save`, `snapshot-read-policy`, `snapshot-salt`, `allow-universal-snapshot`,
-    `max-stale-fallback-snapshot-age`: snapshot freshness and selection; none affects inputs.
-  - `preserve-workspace`, `clean-workspace-inputs`, `overlayfs-workspace`: workspace handling; overlayfs
-    is not used by Firecracker; `preserve-workspace` copies the whole workspace back per task.
-  - `enable-vfs`, `vfs-prefetch-mode`: lazy inputs over the VM's VFS server.
-  - `persistent-volumes`: OCI isolation only, behind `executor.oci.enable_persistent_volumes`.
-- **Warm read-only inputs.** Inputs are hardlinked from the host filecache into the action dir
-  (`server/cache/dirtools`), then
-  `createWorkspaceImage` runs `mke2fs -d` over the whole tree (`ext4.DirectoryToImage`) into a new image
-  per task: 2.6 GB / 15k files for every Lean action. Firecracker has no persistent volume or
-  input-reuse path; `enable-vfs` replaces the image with lazy reads. Measured, 3 copies each on
-  `IndexedInlinePlan`: CI platform 14–26 s wall / 8–17 s CPU; `enable-vfs` 55–146 s / 97–194 s CPU;
-  with `vfs-prefetch-mode=none` 30–79 s / 63–126 s (`a7a171ee`; new platform hash, so cold boots, but
-  the CPU gap rules it out). Only the container image rootfs is snapshot-backed and shared.
-
-For BuildBuddy: whether `sjc-prod-*` executors run nested and how hosts are overcommitted.
+- **Snapshots are local to a host.** A resumed VM loads each page from the host's file cache when it is first touched. The
+  wait counts as wall time, not CPU.
+- **Placement** follows the action's first output path, so only re-runs of one action return to a host. One CI run spread
+  261 actions over 210 hosts. `allow-remote-snapshots` does not change that.
+- **Inputs are copied into a new disk image for every action.** `preserve-workspace` adds a copy back. `enable-vfs` reads
+  them lazily and was slower: 55–146 s against 14–26 s for one large module (measured with 2.6 GB of inputs, before the
+  module system).
+- **The host matters more than reuse.** On `sjc-prod-*` hosts, CPU time was 1.25 times that on `gke-prod-*`, and wall time
+  2.6 times the CPU time instead of 1.8 (524 compiles). VMs share CPUs by weight.
 
 ## Ruled out
 

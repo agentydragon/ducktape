@@ -1,64 +1,20 @@
-# Import guarantees and publication boundaries
+# What a split guarantees to clients and deployments
 
-An import-preserving split has three proof obligations. It must preserve the resolved CoreJS graph's behavior, preserve the observations available to public clients, and run against the intended modules in the deployed runtime.
+The checker proves one thing: the split module graph [behaves like the original graph](../cli/ALGORITHM.md). Two more things
+must be true of a deployed split, and the checker does not prove them.
 
-## CoreJS graph boundary
+## Public clients
 
-The input at this boundary is a finite, already resolved module graph with a
-designated entry and ordered imports. The source and output may each contain
-multiple module records. A rule claiming this boundary must derive both graphs
-from the actual source, the authored ownership and import priority, and the
-independently reread output. It must retain the original public export names
-and their live cells, including aliases. The debundle CLI proves, in every
-modeled world that satisfies the host premises, `all-outcomes`: equal complete run
-results at every fuel, `unknown` endings and their states included.
-[How the check works](../cli/ALGORITHM.md)
+Name the public entry points, including subpaths. What clients see through them must stay the same: export names and
+aliases, calls, mutation, identity, effects before a throw, and evaluation order where they can observe it. A client that
+reads a public default before a reassignment gets a different function than one that reads it after.
 
-An unsupported or unknown operation does not become proved JavaScript behavior
-merely because both sides are unknown: nothing after a stop is claimed. Realistic
-runs stop early ([contract](../cli/SPEC.md#acceptance)), so effects after
-the first stop are not covered.
-
-The CoreJS model, parser and scope annotations, lowering, and host semantics are
-trusted or separately tested as described in [the target theorem and trusted
-parts](../cli/SPEC.md#target).
-
-## Public-client contract
-
-Declare the original public entry points, including each supported public
-subpath. A conforming transformation must preserve what clients can observe
-through those names: export names and aliases, calls, mutation, identity,
-side effects before throws, and evaluation order wherever it affects those
-observations. Preserve the meaning and identity of existing external
-dependencies, and choose fresh names for new modules. This contract includes
-observable properties on published values; it does not silently discard
-function names, descriptors, source text, or other observations merely because
-an implementation or model does not currently cover them.
-
-Generated paths are private to this contract. A client that detects, imports,
-or enumerates implementation files is outside this client boundary unless
-the deployment actually encapsulates those files so that the observation is
-unchanged. Privacy here describes the permitted observation boundary; placing
-a file on disk does not make it inaccessible. The condition is about what a
-client can observe or reach, including through calls and capabilities, not
-whether its own AST lacks a particular token or import expression. A checker
-may instead certify a specific narrower client, provided it states and proves
-that narrower context. Neither the public boundary nor a copied caller
-establishes such a theorem by itself.
-
-Public initialization order matters wherever a client can observe it. For example, capturing a public default before a reassignment and capturing it after that reassignment can expose two different functions. Checking a particular caller's observations covers only that caller.
+New files are private. A client that imports or lists them is outside the guarantee, unless the deployment hides them.
+Checking one caller says something about that caller only.
 
 ## Deployment realization
 
-A separate deployment obligation connects the graph theorem to a target
-runtime. Every admitted public specifier and internal static edge must resolve
-to the checked graph with the intended module instances, caching and effects.
-Existing external dependencies must resolve with their preserved meaning and
-identity. Format selection, package scope, resolution and instance identity
-are runtime facts, not consequences of comparing two CoreJS graphs.
-
-The CLI must distinguish checked facts from assumptions and facts guaranteed
-by an enclosing bundler or deployer. It must identify the graph and client
-context to which its claim applies. Copying a manifest and a caller's bytes
-alone does not establish arbitrary Node caller behavior or deployment
-realization. A graph receipt is not, by itself, a claim that Node will load it.
+The host must resolve every public specifier and every import between files to the checked modules, with one instance of
+each and with the same external dependencies. Module format, package scope, resolution and caching are facts about the
+host. Comparing two graphs does not establish them, and neither does copying a manifest. The
+[premises](../cli/README.md#host-section) name what the checker assumes.
