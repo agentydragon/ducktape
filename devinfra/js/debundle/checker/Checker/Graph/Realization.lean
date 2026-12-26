@@ -16,7 +16,7 @@ open CoreJS ModuleFiles
 /-- Restore the display table of the final owner, including imports from
 other generated modules in its source scope. The caller cannot supply a name map. -/
 def restore (final : GraphState) (owner : String) (physical : ESTree.Program) : ESTree.Program :=
-  match final.checked.parts.find? (·.modules.any (·.name == owner)) with
+  match final.parts.find? (·.modules.any (·.name == owner)) with
   | none => physical
   | some part =>
     restoreProgram part.renames.restore
@@ -30,7 +30,7 @@ def restoredFiles (final : GraphState) (tree : Readback) : ESTree.Files :=
 can restore to the original. Check the requested spelling independently,
 using the original source scope even after multiple moves. -/
 def displayed (final : GraphState) (original : GraphUnitSource) : ESTree.ModuleItem :=
-  match final.checked.parts.find? (·.file.name == original.module) with
+  match final.parts.find? (·.file.name == original.module) with
   | none => original.node.item
   | some part => ESTreeEmit.displayItem part.renames.display original.node.item
 

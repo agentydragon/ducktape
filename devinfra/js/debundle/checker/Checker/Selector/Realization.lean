@@ -199,7 +199,7 @@ private def indexSites (start final : GraphState) : Sites final :=
     | some key => sites.insert key item
 
 private def route (scan : Facts) (spelling : Move → String × String → String)
-    (start final : GraphState) (sites : Sites final) (m : Move) (unit : Nat) :
+    (start final : GraphState) (sites : Sites final) (parts : { ps // ps = final.checked.parts }) (m : Move) (unit : Nat) :
     Except String (PLift (RoutedAs scan spelling start final m unit)) := do
   let key := (m.operation.source, FileUnitOrdinal.ofNat unit)
   match sites[key]? with
@@ -207,7 +207,7 @@ private def route (scan : Facts) (spelling : Move → String × String → Strin
   | some ⟨(id, target), placed⟩ =>
     let .isTrue hit := (inferInstance : Decidable (target = m.operation.target ∧
       start.locateUnit (.ofNat id) = some key)) | throw "wrong owner of selected unit"
-    match scope : final.checked.parts.find? (·.file.name == m.operation.source) with
+    match scope : parts.val.find? (·.file.name == m.operation.source) with
     | none => throw "missing original scope"
     | some part =>
       let ⟨members⟩ ← each (α := String × String) (p := fun alias =>
@@ -216,14 +216,15 @@ private def route (scan : Facts) (spelling : Move → String × String → Strin
           if h : (scan part.file).resolved.contains alias.1 ∧ part.renames.display alias.1 = spelling m alias then
             return ⟨h⟩
           throw "accepted spelling differs from resolved alias") ((m.members.lookup unit).getD [])
-      return ⟨⟨⟨id, hit.2, by rw [← hit.1]; exact placed⟩, part, scope, members⟩⟩
+      return ⟨⟨⟨id, hit.2, by rw [← hit.1]; exact placed⟩, part, parts.property ▸ scope, members⟩⟩
 
 private def checkRoutes (scan : Facts) (display : Move → String × String → String)
     (start final : GraphState) (moves : List Move) :
     Except String (PLift (∀ m ∈ moves, ∀ u ∈ m.operation.units, RoutedAs scan display start final m u)) :=
   let sites := indexSites start final
+  let parts : { ps // ps = final.checked.parts } := ⟨final.checked.parts, rfl⟩
   each (α := Move) (p := fun m => ∀ u ∈ m.operation.units, RoutedAs scan display start final m u)
-    (fun m => each (route scan display start final sites m) m.operation.units) moves
+    (fun m => each (route scan display start final sites parts m) m.operation.units) moves
 
 private def checkFresh (state : GraphState) : Except String (PLift (Fresh state)) := do
   let ⟨clean⟩ ← each (α := GraphPart) (p := fun part => part.renames = [])
@@ -289,11 +290,16 @@ def planEdits (run : Selection initial existing) (scan : Facts) (enabled : Bool)
   applyEdits (unchanged run.state scan (renameClaims (requests enabled run.moves)))
     (requests enabled run.moves)
 
-def spelling (kept : List Rename) : Move → String × String → String :=
-  let keys := Std.HashSet.ofList (kept.map fun r =>
-    (r.chunk, r.owner, r.operation.module, r.operation.binding, r.operation.to))
-  fun m (binding, readable) =>
-    if keys.contains (m.chunk, m.owner, m.operation.target, binding, readable) then readable else binding
+private abbrev Spelled := Std.HashSet (String × String × String × String × String)
+
+private def spelled (kept : List Rename) : Spelled :=
+  .ofList (kept.map fun r => (r.chunk, r.owner, r.operation.module, r.operation.binding, r.operation.to))
+
+private def spellingIn (keys : Spelled) (m : Move) : String × String → String := fun (binding, readable) =>
+  if keys.contains (m.chunk, m.owner, m.operation.target, binding, readable) then readable else binding
+
+/-- Applying this builds the set again, so a loop uses `spellingIn` with one set. -/
+def spelling (kept : List Rename) : Move → String × String → String := spellingIn (spelled kept)
 
 /-- Evidence attached to the very same staged tree and decoder result
 used by the startup gate. An opaque preview earns only selector readback. -/
@@ -325,7 +331,8 @@ def stage {ps entry} (initialized : GraphState.init ps entry input = .ok initial
   if full : input.standIns = [] then
     let ⟨physical⟩ ← sites full
     let ⟨fresh⟩ ← checkFresh run.state
-    let ⟨routes⟩ ← checkRoutes scan (spelling plan.names.kept.toList) initial plan.names.state run.moves
+    let keys := spelled plan.names.kept.toList
+    let ⟨routes⟩ ← checkRoutes scan (spellingIn keys) initial plan.names.state run.moves
     have checked := evidence initialized covered agree kept physical fresh
     return ⟨⟨covered, intent, retained,
       fun _ => ⟨read.trans physical.decoded.symm, checked, routes⟩⟩⟩

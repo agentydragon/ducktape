@@ -143,16 +143,25 @@ private def early? (answers : Answers) (s : Probe) (u : LinkedUnit) (fuel : Nat)
       rw [M.bind_apply, Suspending.unitStep_fuel_of_le (Nat.le_of_lt_succ le) short]⟩
   | _ => none
 
-/-- Most statements reach the host or finish within a few steps. A lower bound
-than the exact one is sound, and at worst refuses a pair. -/
+/-- The largest bound up to 64 steps. Most statements reach the host or finish
+within a few, so this doubles the bound until one fails, and then bisects. A
+lower bound than the exact one is sound, and at worst refuses a pair. -/
 def early (answers : Answers) (s : Probe) (u : LinkedUnit) : Early s u :=
-  go ⟨[], 0, fun _ _ _ _ _ _ less => absurd less (Nat.not_lt_zero _)⟩ 64 1
+  double ⟨[], 0, fun _ _ _ _ _ _ less => absurd less (Nat.not_lt_zero _)⟩ 1 7
 where
-  go (last : Early s u) : Nat → Nat → Early s u
-    | 0, _ => last
-    | n+1, fuel => match early? answers s u fuel with
-      | some next => go next n (fuel+1)
-      | none => last
+  double (last : Early s u) (fuel : Nat) : Nat → Early s u
+    | 0 => last
+    | n+1 => match early? answers s u fuel with
+      | some next => double next (2 * fuel) n
+      | none => bisect last (fuel/2) fuel 6
+  bisect (last : Early s u) (low high : Nat) : Nat → Early s u
+    | 0 => last
+    | n+1 =>
+      if high ≤ low+1 then last else
+      let mid := (low+high)/2
+      match early? answers s u mid with
+      | some next => bisect next mid high n
+      | none => bisect last low mid n
 
 end Debundle.Checker.Relational
 end
