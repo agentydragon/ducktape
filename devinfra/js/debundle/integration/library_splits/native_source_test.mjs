@@ -213,7 +213,6 @@ test("the isolated VM requires its own permission, exact source and both ambient
     intrinsics,
     ["--host-promise", "ecmascript-global"],
     [...vmFlags, "--reference-string-compilation"],
-    [...vmFlags, "--browser-empty-import-map"],
   ]) {
     const { verdict } = move(combined, vmProfile, 1, flags);
     assert.match(verdict.reason, /node-isolated-vm/);

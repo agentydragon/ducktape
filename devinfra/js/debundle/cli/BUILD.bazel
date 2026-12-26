@@ -527,7 +527,10 @@ js_test(
 
 js_test(
     name = "unresolved_dynamic_import_test",
-    data = ["//devinfra/js/debundle"],
+    data = [
+        "check_move.mjs",
+        "//devinfra/js/debundle",
+    ],
     entry_point = "tests/publication/unresolved_dynamic_import_test.mjs",
     env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
 )

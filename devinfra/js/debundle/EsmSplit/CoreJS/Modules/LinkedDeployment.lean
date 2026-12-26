@@ -39,7 +39,7 @@ def checkSites (inputs : Input) (name : String) (linked : List String)
       match use with
       -- Resolution fails before fetching or acquiring a namespace. The retained
       -- opaque unit still performs ImportCall, including rejection and handlers.
-      | .rejectedImport _ | .metaUrl | .metadata =>
+      | .metaUrl | .metadata =>
         pure []
       | .dynamicImport _ target =>
         do

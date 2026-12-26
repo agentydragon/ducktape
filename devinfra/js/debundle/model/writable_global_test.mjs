@@ -249,7 +249,6 @@ for (const deployment of [
 }
 for (const [flags, reason] of [
   [["--host-promise", "ecmascript"], /writable globals.*host promises/],
-  [["--browser-empty-import-map"], /browser import map/],
   [["--host-promise", "typeof-undefined:Uint8Array"], /writable globals.*host promises/],
 ]) {
   assert.match(split(source, { flags, status: 1 }).reason, reason);

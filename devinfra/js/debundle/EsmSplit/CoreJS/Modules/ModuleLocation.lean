@@ -27,12 +27,10 @@ structure Resource where
 
 structure BrowserOptions where
   nativeRecord : Bool := false
-  emptyMap : Bool := false
 
 inductive Use where
   | metaUrl
   | metadata
-  | rejectedImport (request : String)
   | dynamicImport (request target : String)
   deriving Repr, BEq
 
@@ -99,9 +97,9 @@ def sealedMeta (shared : List SharedMeta) (nodes : Array ESTree.TopLevel) : List
 /-- The location of the module `path` made of `nodes`. The static resolver contract applies to it only if no code
 in it can change what `import.meta.url` reads (`importMetaSealed`). Reads of a key in `shared` are harmless: the
 host promises that they have no effect and that the runtime owns the function they return. -/
-def ofModule (shared : List SharedMeta) (path : String) (emptyMap staticResolve : Bool) (nodes : Array ESTree.TopLevel) :
+def ofModule (shared : List SharedMeta) (path : String) (staticResolve : Bool) (nodes : Array ESTree.TopLevel) :
     ModuleInput.Location :=
-  { path, emptyMap
+  { path
     staticResolve := staticResolve && nodes.all (importMetaSealed (shared.filterMap (·.key?)) ∘ ESTree.Node.ofModuleItem ∘ (·.item)) }
 
 /-- Whether a parsed node contains `import()` or `import.meta` outside the uses that `shared` lists.
@@ -117,7 +115,7 @@ partial def dependent (shared : List SharedMeta) (n : ESTree.Node) (includeFunct
   | _ => n.children.any below
 
 /-- Whether concrete lowering cannot resolve a location use. It resolves option-free relative literal
-requests against `location.path`, classifies bare requests the browser's empty import map rejects, and
+requests against `location.path` and
 lowers non-optional `import.meta.url` reads to the module's URL. With `stopAtUnresolvedLiterals := true`,
 any unresolved option-free literal request is deferred to its `import()` call. -/
 partial def unresolved (shared : List SharedMeta) (location : ModuleInput.Location) (n : ESTree.Node)
@@ -125,7 +123,6 @@ partial def unresolved (shared : List SharedMeta) (location : ModuleInput.Locati
   match n with
   | .expr e =>
     if (ModuleInput.literalImportTarget location.path e).isSome ||
-        (ModuleInput.literalImportSpecifier e).any location.rejects ||
         ModuleInput.isImportMetaUrl e ||
         (location.staticResolve && (ModuleInput.resolvedMetaTarget location.path e).isSome) ||
         (stopAtUnresolvedLiterals && (ModuleInput.literalImportSpecifier e).isSome) ||
@@ -141,8 +138,7 @@ partial def readsImportMeta (shared : List SharedMeta) (n : ESTree.Node) : Bool 
   | _ => n.children.any (readsImportMeta shared)
 
 /-- A unit whose location-sensitive uses are all literal `import()` requests without options. It can move
-when the emitter can rebase each request to the same path, or the browser's empty import map guarantees its
-rejection from any referrer. -/
+when the emitter can rebase each request to the same path. -/
 def relocatable (shared : List SharedMeta) (location : ModuleInput.Location) (n : ESTree.Node) : Bool :=
   dependent shared n &&
     (!readsImportMeta shared n || (location.staticResolve && importMetaUrlSealed n)) &&
@@ -168,8 +164,6 @@ partial def uses (entry : String) (n : ESTree.Node) (options : BrowserOptions :=
         throw "unsupported dynamic import options"
       let .literal l := source | throw "expected a string literal"
       let request ← ESTreeName.stringLiteral l
-      if options.emptyMap && ModuleInput.packageSpecifier request then
-        return #[.rejectedImport request]
       let target ← ModuleInput.resolve entry request
       return #[.dynamicImport request target]
   | _ => pure ()

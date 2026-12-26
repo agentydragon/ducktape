@@ -274,8 +274,7 @@ with a part-zero script and can script individual callable bodies. -/
 private inductive BodyFormat where
   | linked
   /-- A unit with only relocatable `import()` requests (`ModuleLocation.relocatable`) can move. Its requests
-  lower against `location.path`, or to a referrer-independent model stop for requests that the browser's
-  empty import map rejects. `pinned`: the module is an original one that keeps its path,
+  lower against `location.path`. `pinned`: the module is an original one that keeps its path,
   so other units using `import()` or `import.meta` may stay in it. A unit whose only location reads are in a
   deferred function may lower concretely at `path`, with any unresolved literal import stopping the model only
   if called. Other units retain their opaque unit fallback, or lower concretely at `path` when the fallback
@@ -725,8 +724,8 @@ the original unit at each ordinal. Only operations output may reference template
 sites, which keep their original bindings; the checker installs the registry. -/
 def parseLinkedModuleWithOrdinals (name : String) (nodes : Array ESTree.TopLevel) (ids : List Nat)
     (profile : HostProfile := .empty) (sourceNodes : Option OriginalUnits := none)
-    (pinned := false) (sharedMeta : List SharedMeta := []) (emptyMap := false) (staticResolve := false) : Except String Module := do
-  let location := ModuleLocation.ofModule sharedMeta name emptyMap staticResolve nodes
+    (pinned := false) (sharedMeta : List SharedMeta := []) (staticResolve := false) : Except String Module := do
+  let location := ModuleLocation.ofModule sharedMeta name staticResolve nodes
   let format :=
     if sourceNodes.isSome then BodyFormat.operations location pinned (ModuleLocation.sealedMeta sharedMeta nodes)
     else .linked
@@ -928,8 +927,8 @@ follow the preceding files in the graph-wide identity space. The graph checker
 pins units with nonrelocatable `import()` or `import.meta` uses (see `BodyFormat.operations`).
 The module's template sites are returned for `installTemplates`. -/
 def decodeOperationsModule (name : String) (nodes : Array ESTree.TopLevel) (base : Nat) (sharedMeta : List SharedMeta)
-    (emptyMap := false) (staticResolve := false) (profile : HostProfile := .openWorldReferences) : Except String (Module × List TemplateSite) := do
-  let parsed ← (parse (.operations (ModuleLocation.ofModule sharedMeta name emptyMap staticResolve nodes) true (ModuleLocation.sealedMeta sharedMeta nodes)) profile
+    (staticResolve := false) (profile : HostProfile := .openWorldReferences) : Except String (Module × List TemplateSite) := do
+  let parsed ← (parse (.operations (ModuleLocation.ofModule sharedMeta name staticResolve nodes) true (ModuleLocation.sealedMeta sharedMeta nodes)) profile
     name nodes base).mapError StructuralRefusal.reason
   return (parsed.numbered name base, parsed.templates)
 

@@ -59,13 +59,12 @@ structure GraphPart where
   declared : Std.HashMap String (List String) := {}
   /-- The uses of `import.meta` here that a host promise makes the same in every module (`ModuleLocation.sealedMeta`). -/
   shared : List SharedMeta := []
-  emptyMap : Bool := false
   staticResolve : Bool := false
   literalOrigin : Option LiteralWriterRoute.Origin := none
-  selectionRows : Option (SelectionRows (some file.nodes) ⟨file.name, emptyMap, staticResolve⟩ shared) := none
+  selectionRows : Option (SelectionRows (some file.nodes) ⟨file.name, staticResolve⟩ shared) := none
 
 @[expose] def GraphPart.location (part : GraphPart) : ModuleInput.Location :=
-  ⟨part.file.name, part.emptyMap, part.staticResolve⟩
+  ⟨part.file.name, part.staticResolve⟩
 
 /-- The planner can recognize the checked source row while it is still using
 file-local ordinals. The final provider and raw linked capture are checked again

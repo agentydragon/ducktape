@@ -4,6 +4,8 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
+import { hostFlags } from "../../check_move.mjs";
+
 const tmp = process.env.TEST_TMPDIR;
 
 function run(name, source, operations, { flags = [], provider } = {}) {
@@ -80,10 +82,10 @@ console.log("unreachable");
   assert.equal(verdict.guarantees[0].coverage, "before-stop");
 });
 
-const emptyMap = ["--browser-empty-import-map"];
+const diagram = hostFlags({ modules: ["@fixture/diagram"] });
 
 for (const graph of [false, true]) {
-  test(`move a bare import with an empty browser import map (${graph ? "graph" : "standalone"})`, () => {
+  test(`move an import() of a host module (${graph ? "graph" : "standalone"})`, () => {
     const source = `${graph ? 'import "./provider.mjs";' : ""}
 function load() { return import("@fixture/diagram"); }
 export const visible = 2;
@@ -101,18 +103,18 @@ export { load };
           imports: { "entry.mjs": graph ? ["provider.mjs", "loaders/loader.mjs"] : ["loaders/loader.mjs"] },
         },
       ],
-      { flags: emptyMap, provider: graph ? "export const dep = 1;" : undefined }
+      { flags: diagram, provider: graph ? "export const dep = 1;" : undefined }
     );
 
     assert.equal(result.status, 0, result.stdout + result.stderr);
     const verdict = JSON.parse(result.stdout);
-    assert.equal(verdict.browserEmptyImportMap, true);
+    assert.deepEqual(verdict.hostModules, ["@fixture/diagram"]);
     assert.match(readFileSync(path.join(out, "loaders/loader.mjs"), "utf8"), /import\("@fixture\/diagram"\)/);
     assert.doesNotMatch(readFileSync(path.join(out, "entry.mjs"), "utf8"), /import\(/);
   });
 }
 
-test("stop the reference run when it reaches a bare request in the empty browser import map", () => {
+test("stop the reference run when it reaches an import() of a host module", () => {
   const { result } = run(
     "reached-bare-import",
     `
@@ -128,22 +130,23 @@ load();
         imports: { "entry.mjs": ["loaders/loader.mjs"] },
       },
     ],
-    { flags: ["--placement-only", ...emptyMap] }
+    { flags: ["--placement-only", ...diagram] }
   );
 
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const verdict = JSON.parse(result.stdout);
   assert.equal(verdict.reference.end, "stopped");
-  assert.match(verdict.reference.reason, /browser rejects bare dynamic import @fixture\/diagram/);
+  assert.match(verdict.reference.reason, /import\(\)/);
   assert.equal(verdict.guarantees[0].coverage, "before-stop");
 });
 
 for (const [name, request, flags] of [
-  ["no deployment premise", 'import("@fixture/diagram")', []],
-  ["import options", 'import("@fixture/diagram", {})', emptyMap],
-  ["computed specifier", 'import("@fixture/" + "diagram")', emptyMap],
-  ["URL", 'import("https://example.test/diagram.mjs")', emptyMap],
-  ["relative path outside the input", 'import("../outside.mjs")', emptyMap],
+  ["no host section", 'import("@fixture/diagram")', []],
+  ["another host module", 'import("@fixture/other")', diagram],
+  ["import options", 'import("@fixture/diagram", {})', diagram],
+  ["computed specifier", 'import("@fixture/" + "diagram")', diagram],
+  ["URL", 'import("https://example.test/diagram.mjs")', diagram],
+  ["relative path outside the input", 'import("../outside.mjs")', diagram],
 ]) {
   test(`refuse moving a location-sensitive closure with ${name}`, () => {
     const { result, out } = run(

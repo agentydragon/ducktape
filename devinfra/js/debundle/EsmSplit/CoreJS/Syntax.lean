@@ -267,10 +267,9 @@ inductive Prim where
   /-- `Promise.prototype.then`'s PerformPromiseThen: arguments are the promise, the two handlers, and the derived
   promise's capability (promise, resolve, reject). Non-callable handlers become empty. -/
   | performPromiseThen
-  /-- A literal request the loader model cannot continue. With no `importer`, a native browser's
-  empty import map guarantees rejection independently of the referrer. Both cases stop modeling
-  at the call, before promise resolution or reactions. -/
-  | unresolvedImport (importer : Option String) (specifier : String)
+  /-- A literal request the loader model cannot continue. Modeling stops at the call, before promise
+  resolution or reactions. -/
+  | unresolvedImport (importer : String) (specifier : String)
   /-- An `await` statement of an async function body: its one argument reads the awaited value, which a
   statement before it computed. Only the async function's own body runner (`runAsyncBody`) suspends here;
   evaluating it anywhere else stops. -/

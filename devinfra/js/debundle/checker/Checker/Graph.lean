@@ -202,15 +202,15 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
   for (file, original, sites) in input.files do
     templates := templates ++ sites.toArray
     let shared := ModuleLocation.sealedMeta input.sharedMeta file.nodes
-    let location := ModuleLocation.ofModule input.sharedMeta file.name input.emptyMap input.staticResolve file.nodes
+    let location := ModuleLocation.ofModule input.sharedMeta file.name input.staticResolve file.nodes
     let part : GraphPart :=
       { file, base := GraphUnitId.ofNat nodes.size, original, modules := [original]
         literalOrigin := input.literalOrigin
         standIn := input.standIns.contains file.name
-        shared, emptyMap := location.emptyMap
+        shared
         staticResolve := location.staticResolve
         selectionRows := if input.repeatSelections then
-          some (SelectionRows.prepare file.nodes ⟨file.name, location.emptyMap, location.staticResolve⟩ shared) else none }
+          some (SelectionRows.prepare file.nodes ⟨file.name, location.staticResolve⟩ shared) else none }
     parts := parts.push part
     nodes := nodes ++ file.nodes
   let before : Program := ⟨entry, parts.toList.flatMap (·.modules)⟩
