@@ -33,6 +33,8 @@ import {
 import { historyArchive } from "./history_archive";
 import { fixtureThreadSync } from "./fixture_thread_sync";
 import { LiveThread } from "./live_thread";
+import { PAGED_TURN, pagedHistory } from "./paged_history";
+import { createThreadSync } from "../sessions/history_sync/sync";
 import { requiredThread, threadById, THREADS, THREADS_WITH_SANDBOXES } from "./threads";
 import {
   collapsibleCommandRows,
@@ -218,6 +220,7 @@ function withFailedTurn(thread: ThreadView): ThreadView {
 }
 
 let currentLiveThread: LiveThread | null = null;
+let currentPagedHistory: ReturnType<typeof pagedHistory> | null = null;
 
 const threadState: SandboxThreadFixtureState = {
   mapThread: (thread) => thread,
@@ -1139,7 +1142,8 @@ const visualHarness = {
   },
   mountApp(route: string): void {
     window.location.hash = route;
-    mount(<App threadSync={threadSync.sync} />);
+    const sync = currentPagedHistory === null ? threadSync.sync : createThreadSync(currentPagedHistory.reads);
+    mount(<App threadSync={sync} />);
   },
   /** This page runs one build while the server holds another, as in a tab left open over a rollout. */
   serveNewBuild(): void {
@@ -1367,6 +1371,17 @@ const visualHarness = {
   },
   shellCalls(): void {
     threadState.threadEntityRows = shellCallRows;
+  },
+  pagedHistory(earlier: string[], latest: string[]): void {
+    currentPagedHistory = pagedHistory(earlier, latest);
+    sessionActivityOverrides.set(
+      RUNNING_THREAD,
+      observedActivity(RUNNING_THREAD, { attached: true, activeTurnId: PAGED_TURN })
+    );
+  },
+  holdEarlierHistory(held: boolean): void {
+    if (currentPagedHistory === null) throw new Error("build the paged history before holding its reads");
+    currentPagedHistory.hold(held);
   },
   /** Serve the running thread from a `LiveThread`, empty and mid-turn, that `live()` extends. */
   liveThread(): void {

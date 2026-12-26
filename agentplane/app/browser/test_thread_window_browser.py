@@ -8,40 +8,17 @@ from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 import pytest_bazel
-from playwright.async_api import Page, Request, Route, TimeoutError as PlaywrightTimeoutError, expect
+from playwright.async_api import Page, Request, Route, expect
 
-from agentplane.app.frontend.testing.history_interactions import (
-    capture_reading_anchor,
-    expect_reading_anchor,
-    frames,
-    wheel_and_capture_anchor_at_scrollend,
-)
-from agentplane.app.testing import thread_view_marks
+from agentplane.app.frontend.testing.history_interactions import capture_reading_anchor, expect_reading_anchor, frames
 from agentplane.app.testing.history_requests import older_page_bound, window_read
-from agentplane.app.testing.thread_browser import ThreadBrowser, append_items, append_messages, message_composer
+from agentplane.app.testing.thread_browser import ThreadBrowser, append_items, message_composer
 from agentplane.history_service.api.history import history_service_pb2
-from agentplane.proto import event_log_pb2
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 # gazelle:include_dep @pypi//protobuf
 
 HISTORY = "**/upstream/history/agentplane.history_service.HistoryService/"
-
-
-def _append_uneven_items(thread_browser: ThreadBrowser, prefix: str, numbers: range) -> event_log_pb2.EventEntry:
-    """Alternates a one-line message with one many times taller, so a page of them diverges wildly
-    from VirtualizedHistory's fixed 180px `estimateSize` -- unlike append_items's mild 1x-4x
-    variance, this maximizes the gap scrollToIndex's estimate has to correct for an unmounted row."""
-    return append_messages(
-        thread_browser,
-        prefix,
-        numbers,
-        lambda number: (
-            f"Short {number:03d}"
-            if number % 3
-            else f"Tall message {number:03d}\n\n" + "A much longer measured paragraph of reading text. " * 20
-        ),
-    )
 
 
 def _follows(requests: list[Request]) -> list[history_service_pb2.FollowSessionRequest]:
@@ -194,121 +171,6 @@ async def test_a_growing_thread_stays_one_stream_and_scrolling_back_keeps_the_re
     assert after == sorted(after)
     assert [request for request in requests if older_page_bound(request) is not None]
     await page.screenshot(path=undeclared_outputs_dir() / "thread-window-retained-reader.png")
-
-
-async def test_an_older_page_landing_mid_gesture_does_not_move_the_reader(thread_browser: ThreadBrowser) -> None:
-    """test_a_growing_thread_stays_one_stream... releases the held older-page response only after
-    the scroll-up gesture has already settled (scrollend fired). A real fast scroll can instead
-    have that response land while the browser is still between the scroll and its later
-    scrollend -- the race a live report described as the view jumping while scrolling up to see
-    the loading-earlier banner."""
-    page = thread_browser.page
-    thread_browser.opened.replay.set()
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible(timeout=30_000)
-    latest = append_items(thread_browser, "window-item", range(130))
-    await expect(page.locator(f'[data-projection-cursor="{latest.cursor}"]')).to_have_count(1, timeout=30_000)
-    await open_without_saved_history(page)
-    await expect(page.locator(f'[data-projection-cursor="{latest.cursor}"]')).to_have_count(1, timeout=30_000)
-
-    history = page.get_by_role("region", name="Thread history", exact=True)
-    loading = history.get_by_role("status", name="Waiting for Earlier messages", exact=True)
-    await history.hover()
-    async with _holding_older_pages(page) as held:
-        gesture = await history.evaluate_handle("area => window.__threadPage.scrollEnded(area)")
-        await page.mouse.wheel(0, -10_000)
-        async with asyncio.timeout(30):
-            await held.asked.wait()
-        # Unlike test_a_growing_thread_stays_one_stream..., release before the gesture settles: the
-        # response lands while the browser is still between the scroll and its later scrollend.
-        anchor = await capture_reading_anchor(history)
-        held.release.set()
-        await expect(loading).to_have_count(0)
-        async with asyncio.timeout(30):
-            await gesture.evaluate("gesture => gesture.ended")
-        await gesture.dispose()
-        await frames(page)
-        await expect_reading_anchor(page, anchor)
-        await page.screenshot(path=undeclared_outputs_dir() / "thread-window-mid-gesture-prepend.png")
-
-
-async def test_scrolling_up_continuously_through_a_landing_older_page_does_not_jump_to_the_bottom(
-    thread_browser: ThreadBrowser,
-) -> None:
-    """A trackpad/touch scroll dispatches many small wheel events over time, not one big one --
-    unlike test_an_older_page_landing_mid_gesture_does_not_move_the_reader, several of them can
-    land while the older page's rows are still being measured one at a time (each starts at the
-    180px estimate and is re-measured as it mounts), not just before or after that process."""
-    page = thread_browser.page
-    thread_browser.opened.replay.set()
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible(timeout=30_000)
-    latest = append_items(thread_browser, "window-item", range(130))
-    await expect(page.locator(f'[data-projection-cursor="{latest.cursor}"]')).to_have_count(1, timeout=30_000)
-    await open_without_saved_history(page)
-    await expect(page.locator(f'[data-projection-cursor="{latest.cursor}"]')).to_have_count(1, timeout=30_000)
-
-    history = page.get_by_role("region", name="Thread history", exact=True)
-    await history.hover()
-    async with _holding_older_pages(page) as held:
-        # The opening holds the newest turns of about 90 rows: this far to scroll through to cross
-        # the top-of-loaded trigger.
-        await page.mouse.wheel(0, -9_000)
-        async with asyncio.timeout(30):
-            await held.asked.wait()
-        held.release.set()
-        for _ in range(20):
-            await page.mouse.wheel(0, -150)
-    await frames(page)
-    await frames(page)
-    await frames(page)
-    geometry = await history.evaluate(
-        "area => ({top: area.scrollTop, bottom: area.scrollHeight - area.clientHeight - area.scrollTop})"
-    )
-    # A reader scrolling up through the landing page must not end up at the tail.
-    assert geometry["bottom"] > 24, geometry
-
-
-async def test_repeated_pagination_through_wildly_uneven_row_heights_keeps_the_reader_s_place(
-    thread_browser: ThreadBrowser,
-) -> None:
-    """A live report described the jump as reliable across repeated reloads of one real thread --
-    not an occasional race, but something that keeps happening on that thread's actual content.
-    The old integration used a flat 180px estimate; a page of rows nowhere near that (a one-liner
-    next to a message twenty paragraphs long) made its estimate-based jump and subsequent
-    DOM correction wrong by a large and inconsistent margin each cycle --
-    unlike append_items's mild variance, which every existing pagination test here uses. Runs
-    several scroll-to-top cycles deep into that unevenness, each one fully settled before the
-    next, to isolate accumulated estimate error from any gesture-timing race."""
-    page = thread_browser.page
-    thread_browser.opened.replay.set()
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible(timeout=30_000)
-    # Generously larger than 6 cycles' worth of pages (300 entries, about 140 of these messages):
-    # loadOlderAtTop keeps fetching older pages until a full screen is buffered above the reader, so
-    # a taller viewport settles further into the backlog per cycle. Too small a backlog runs out
-    # mid-loop -- the last cycle's wheel then has nothing left to scroll into, so it never fires the
-    # scrollend this test waits on.
-    latest = _append_uneven_items(thread_browser, "uneven-item", range(900))
-    await expect(page.locator(f'[data-projection-cursor="{latest.cursor}"]')).to_have_count(1, timeout=30_000)
-    await open_without_saved_history(page)
-    await expect(page.locator(f'[data-projection-cursor="{latest.cursor}"]')).to_have_count(1, timeout=30_000)
-
-    history = page.get_by_role("region", name="Thread history", exact=True)
-    loading = history.get_by_role("status", name="Waiting for Earlier messages", exact=True)
-    await history.hover()
-
-    for cycle in range(6):
-        cycle_began = await page.evaluate("performance.now()")
-        anchor = await wheel_and_capture_anchor_at_scrollend(page, history, -20_000)
-        await expect(loading).to_have_count(0, timeout=30_000)
-        await frames(page)
-        await frames(page)
-        try:
-            await expect_reading_anchor(page, anchor)
-        except PlaywrightTimeoutError:
-            trace = thread_view_marks.as_json_lines(await thread_view_marks.events(page, since=cycle_began))
-            raise AssertionError(f"cycle {cycle} anchor={anchor}\n{trace}") from None
-        await page.screenshot(path=undeclared_outputs_dir() / f"thread-window-uneven-cycle-{cycle}.png")
-    # A passing run still parses all it recorded, so an event the typed trace lacks fails here, not only in a dump.
-    await thread_view_marks.events(page)
 
 
 async def test_a_thread_shorter_than_the_eager_load_shows_in_full_without_a_scroll(

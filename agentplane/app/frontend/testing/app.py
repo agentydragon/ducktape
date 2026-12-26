@@ -172,6 +172,15 @@ class AgentplaneFixture:
         await self.page.evaluate("() => window.agentplaneVisual.liveThread()")
         return LiveThread(self.page)
 
+    async def paged_history(self, earlier: list[str], latest: list[str]) -> None:
+        """Give the production window two turns of stored messages."""
+        await self.page.evaluate(
+            "([earlier, latest]) => window.agentplaneVisual.pagedHistory(earlier, latest)", [earlier, latest]
+        )
+
+    async def hold_earlier_history(self, held: bool) -> None:
+        await self.page.evaluate("held => window.agentplaneVisual.holdEarlierHistory(held)", held)
+
     async def add_session(self, session: dict[str, object]) -> None:
         await self.page.evaluate("session => window.agentplaneVisual.addSession(session)", session)
 
