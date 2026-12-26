@@ -10,7 +10,6 @@ on:
   push:
     branches: [devel]
     paths: &nix_image_paths # keep-sorted start
-      - ".github/actions/finish-attic-upload/action.yml"
       - ".github/actions/setup-nix-attic/action.yml"
       - ".github/workflows/nix-images.yml"
       - ".github/workflows/trusted-fork-pr-context.yml"
@@ -125,17 +124,20 @@ jobs:
         with:
           # Fork revisions (pull_request_target) never get the writer token.
           attic_token: ${{ secrets[github.event_name != 'pull_request_target' && 'ATTIC_TOKEN' || 'ATTIC_READ_TOKEN'] }}
-          upload: ${{ github.event_name != 'pull_request_target' }}
 
       - name: Build, smoke-test and mark verified
         if: steps.select.outputs.images != '[]'
         env:
           IMAGES: ${{ steps.select.outputs.images }}
-        run: python3 -m devinfra.ci.nix_images build --images "$IMAGES"
+        run: >-
+          python3 -m devinfra.ci.nix_images build --images "$IMAGES"
+          --upload-roots-file "$RUNNER_TEMP/nix-image-cache-roots.json"
 
-      - name: Finish Attic upload
+      - name: Upload Nix image cache roots
         if: always() && steps.select.outputs.images != '[]' && github.event_name != 'pull_request_target'
-        uses: ./.github/actions/finish-attic-upload
+        run: >-
+          python3 -m devinfra.ci.nix_images upload-cache
+          --roots-file "$RUNNER_TEMP/nix-image-cache-roots.json"
 
   publish:
     name: Publish ${{ matrix.image }}

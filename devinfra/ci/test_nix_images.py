@@ -153,9 +153,165 @@ if sys.argv[1] == "--eval":
     monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
 
     with pytest.raises(RuntimeError, match="broken: smoke test"):
-        nix_images.build(images, list(images))
+        nix_images.build(images, list(images), tmp_path / "upload-roots.json")
 
     assert (tmp_path / "markers").read_text() == "verified working /nix/store/working\n"
+    roots = json.loads((tmp_path / "upload-roots.json").read_text())
+    assert roots == {"archives": outs, "reusable": [], "markers": {"working": "/nix/store/marker"}}
+
+
+def test_stale_marker_does_not_skip_an_uncached_archive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    archive = "/nix/store/image-archive"
+    images = {"image": Image(attr="image", repository="image", paths=(), smoke=None, nixos_guest="guest")}
+    monkeypatch.setattr(nix_images, "out_paths", lambda _: {"image": archive})
+    monkeypatch.setattr(nix_images, "marker_path", lambda *_args, **_kwargs: "/nix/store/image-marker")
+    monkeypatch.setattr(nix_images, "in_cache", lambda path: path.endswith("image-marker"))
+    monkeypatch.setattr(nix_images, "_store_has", lambda _: True)
+    monkeypatch.setattr(
+        nix_images,
+        "guest_cache_paths",
+        lambda *_args: {"image": ["/nix/store/guest", "/nix/store/kernel", "/nix/store/kernel-dev"]},
+    )
+    commands: list[list[str]] = []
+
+    nix = tmp_path / "nix"
+    nix.write_text(
+        f"#!{sys.executable}\n"
+        "import json, sys\n"
+        "from pathlib import Path\n"
+        "Path('nix-args').write_text(json.dumps(sys.argv[1:]))\n"
+        "Path('roots-at-build').write_text(Path('upload-roots.json').read_text())\n"
+    )
+    nix.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
+
+    nix_images.build(images, ["image"], tmp_path / "upload-roots.json")
+    commands.append(json.loads((tmp_path / "nix-args").read_text()))
+
+    assert commands == [["build", "--keep-going", "--no-link", ".#image"]]
+    assert json.loads((tmp_path / "roots-at-build").read_text()) == {
+        "archives": {"image": archive},
+        "reusable": ["/nix/store/guest", "/nix/store/kernel", "/nix/store/kernel-dev"],
+        "markers": {},
+    }
+    roots = json.loads((tmp_path / "upload-roots.json").read_text())
+    assert roots == {
+        "archives": {"image": archive},
+        "reusable": ["/nix/store/guest", "/nix/store/kernel", "/nix/store/kernel-dev"],
+        "markers": {"image": "/nix/store/image-marker"},
+    }
+
+
+def test_guest_cache_paths_evaluate_multiple_guests_together(monkeypatch: pytest.MonkeyPatch) -> None:
+    images = {
+        "vm": Image(
+            attr="vm",
+            repository="vm",
+            paths=(),
+            smoke=None,
+            nixos_guest="agentplane-environment-vm",
+            nixos_image="qemu-efi",
+        ),
+        "plain": Image(attr="plain", repository="plain", paths=(), smoke=None),
+    }
+    calls: list[tuple[str, ...]] = []
+
+    def evaluate(*args: str) -> dict[str, dict[str, str]]:
+        calls.append(args)
+        return {
+            "vm": {"system": "/nix/store/system", "kernel": "/nix/store/kernel", "kernel_dev": "/nix/store/kernel-dev"}
+        }
+
+    monkeypatch.setattr(nix_images, "_json_output", evaluate)
+
+    assert nix_images.guest_cache_paths(images, ["vm", "plain"]) == {
+        "vm": ["/nix/store/system", "/nix/store/kernel", "/nix/store/kernel-dev"]
+    }
+    assert len(calls) == 1
+    assert calls[0][3] == ".#nixosConfigurations"
+    assert 'system.build.images."qemu-efi".passthru.config' in calls[0][-1]
+
+
+def test_verified_build_does_not_prepare_guest_roots(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    image = Image(attr="vm", repository="vm", paths=(), smoke=None, nixos_guest="guest")
+    monkeypatch.setattr(nix_images, "out_paths", lambda _: {"vm": "/nix/store/archive"})
+    monkeypatch.setattr(nix_images, "marker_path", lambda *_args, **_kwargs: "/nix/store/marker")
+    monkeypatch.setattr(nix_images, "in_cache", lambda _: True)
+    monkeypatch.setattr(
+        nix_images, "guest_cache_paths", lambda *_args: pytest.fail("verified image evaluated guest roots")
+    )
+
+    nix_images.build({"vm": image}, ["vm"], tmp_path / "upload-roots.json")
+
+    assert json.loads((tmp_path / "upload-roots.json").read_text()) == {"archives": {}, "reusable": [], "markers": {}}
+
+
+def test_upload_continues_after_one_archive_push_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    roots_file = tmp_path / "upload-roots.json"
+    roots_file.write_text(
+        json.dumps(
+            {
+                "archives": {
+                    "broken": "/nix/store/broken-archive",
+                    "tools": "/nix/store/tools-archive",
+                    "vm": "/nix/store/vm-archive",
+                },
+                "reusable": ["/nix/store/guest-system", "/nix/store/kernel", "/nix/store/missing"],
+                "markers": {
+                    "broken": "/nix/store/broken-marker",
+                    "tools": "/nix/store/tools-marker",
+                    "vm": "/nix/store/vm-marker",
+                },
+            }
+        )
+    )
+    local = {
+        "/nix/store/broken-archive",
+        "/nix/store/broken-marker",
+        "/nix/store/tools-archive",
+        "/nix/store/tools-marker",
+        "/nix/store/vm-archive",
+        "/nix/store/vm-marker",
+        "/nix/store/guest-system",
+        "/nix/store/kernel",
+    }
+    monkeypatch.setattr(nix_images, "_store_has", local.__contains__)
+    monkeypatch.setenv("ATTIC_TOKEN", "test-token")
+    pushed: list[str] = []
+
+    def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if args[:2] == ["attic", "push"]:
+            root = str(kwargs["input"]).strip()
+            pushed.append(root)
+            if root == "/nix/store/broken-archive":
+                raise subprocess.CalledProcessError(1, args)
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(nix_images.subprocess, "run", run)
+
+    with pytest.raises(RuntimeError, match="broken image archive"):
+        nix_images.upload_cache_roots(roots_file)
+
+    assert pushed == [
+        "/nix/store/broken-archive",
+        "/nix/store/tools-archive",
+        "/nix/store/tools-marker",
+        "/nix/store/vm-archive",
+        "/nix/store/vm-marker",
+        "/nix/store/guest-system\n/nix/store/kernel",
+    ]
+
+
+def test_empty_upload_roots_do_not_install_or_log_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    roots_file = tmp_path / "upload-roots.json"
+    roots_file.write_text(json.dumps({"archives": {}, "reusable": [], "markers": {}}))
+    monkeypatch.setattr(nix_images, "_store_has", lambda _: False)
+    monkeypatch.setattr(
+        nix_images.subprocess, "run", lambda *_args, **_kwargs: pytest.fail("empty roots invoked a subprocess")
+    )
+
+    nix_images.upload_cache_roots(roots_file)
 
 
 @pytest.fixture
