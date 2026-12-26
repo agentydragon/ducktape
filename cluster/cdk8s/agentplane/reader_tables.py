@@ -16,7 +16,6 @@ READER_TABLES = ReaderTables(
             "command_notice_acknowledgement",
             "execution_failure_acknowledgement",
             "thread",
-            "thread_draft_legacy_replay",
             "thread_draft_replay",
             "thread_draft_revision",
         ),
