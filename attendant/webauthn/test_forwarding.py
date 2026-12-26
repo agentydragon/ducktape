@@ -242,7 +242,7 @@ def test_forwarding(tmp_path: Path) -> None:
     (tmp_path / "owner").write_text(_TOKEN)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Shop)
     origin = f"http://localhost:{server.server_port}"
-    (tmp_path / "shop.js").write_text("export default async () => ({})")
+    (tmp_path / "shop.js").write_text("module.exports.default = async () => ({})")
     (tmp_path / "attendant.yaml").write_text(f"""\
 profiles: {{primary: {{}}}}
 providers:

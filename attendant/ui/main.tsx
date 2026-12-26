@@ -41,6 +41,7 @@ import { RFB } from "../../util/frontend/rfb";
 interface Profile {
   ready: boolean;
   controllerConnected: boolean;
+  userScriptsAllowed: boolean | null;
   running: boolean;
   resetting: boolean;
   resetFailed: boolean;
@@ -167,7 +168,7 @@ function Desktop({ viewer, close, providers, act, controllerConnected }: Desktop
                 leftSection={<IconFocus2 size={16} aria-hidden="true" />}
                 size="xs"
                 variant="default"
-                disabled={!controllerConnected || !selected[1].enabled}
+                disabled={!controllerConnected || !selected[1].enabled || selected[1].state === "permission_required"}
                 onClick={() => void act(`/connections/${selected[0]}/focus`)}
               >
                 Focus tab
@@ -480,6 +481,25 @@ function App({ initial }: { initial: Dashboard | null }) {
                       Profile data could not be fully erased. Choose Delete profile data to retry.
                     </Alert>
                   )}
+                  {controlled && p.userScriptsAllowed === false && providers.length > 0 && (
+                    <Alert color="orange" title={`Allow user scripts for ${name}`}>
+                      <Group gap="xs" role="group" aria-label={`${name} script permission`}>
+                        <Text size="sm">
+                          In remote Chrome, turn on <b>Allow User Scripts</b> for Attendant browser. Enabled providers
+                          start automatically.
+                        </Text>
+                        <Button
+                          size="xs"
+                          variant="light"
+                          leftSection={<IconWindow size={16} aria-hidden="true" />}
+                          disabled={p.viewing && !desktopOpen}
+                          onClick={() => void act(`/profiles/${name}/settings`, name)}
+                        >
+                          Open extension settings
+                        </Button>
+                      </Group>
+                    </Alert>
+                  )}
                   <Group role="group" aria-label={`${name} desktop controls`}>
                     {!desktopOpen && (
                       <Button
@@ -567,7 +587,7 @@ function App({ initial }: { initial: Dashboard | null }) {
                                   leftSection={<IconRefresh size={16} aria-hidden="true" />}
                                   size="xs"
                                   variant="default"
-                                  disabled={!c.enabled || !controlled}
+                                  disabled={!c.enabled || !controlled || !p.userScriptsAllowed}
                                   onClick={() => void act(path + "retry")}
                                 >
                                   Retry

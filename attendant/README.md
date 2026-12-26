@@ -16,7 +16,10 @@ See [rollout checks and open work](PLAN.md) and [provider boundaries](AGENTS.md)
 
 1. Open [Attendant](https://attendant.allegedly.works/) and sign in with Authentik.
    Choose **Start** if the profile is stopped. Wait for **Chrome online** and
-   **Attendant connected**.
+   **Attendant connected**. If prompted, choose **Open extension settings**.
+   In remote Chrome, switch on **Allow User Scripts** for **Attendant browser**.
+   This covers all providers in that profile. Attendant starts enabled providers
+   automatically. Repeat for each new or reset profile.
 2. Choose **Sign in** beside the connection, even if the provider is disabled.
    Attendant connects the desktop and opens a local page in a separate Chrome
    window. Check the destination, then click **Continue to** in that window
@@ -148,12 +151,13 @@ the same controls under `/owner` with its session cookie. Protect both as
 full access to every profile, including deletion.
 
 - `GET /profiles` reports desired browser state (`running`), availability
-  (`ready`), extension connectivity (`controllerConnected`), desktop use
+  (`ready`), extension connectivity (`controllerConnected`), user-script permission
+  (`userScriptsAllowed`, null until checked), desktop use
   (`viewing`), request state (`paused`, `busy`) and reset progress
   (`resetting`, `resetFailed`).
 - `GET /connections` reports each connection's profile, enabled preference,
   session state, display metadata, observed account and expected account.
-- `POST /profiles/{profile}/{start,stop,pause,resume,window,desktop,reset}`
+- `POST /profiles/{profile}/{start,stop,pause,resume,window,settings,desktop,reset}`
   takes no body. **A direct reset request erases the profile data without a
   second confirmation.** The desktop action returns a single-use ticket valid
   for 20 seconds. Present it as the WebSocket subprotocol on
@@ -219,15 +223,22 @@ trust boundary. A compromised renderer could access every profile.
 ## Write a provider
 
 Default-export an async `install({ signal })` matching [`Install`](provider.ts)
-from `//attendant:provider`. Supply one self-contained JavaScript ES module per
-provider. Compile TypeScript and bundle any imports before mounting the file.
+from `//attendant:provider`. Compile and type-check TypeScript at build time.
+Bundle each entry point as browser-targeted CommonJS with a default export
+(`esbuild provider.js --bundle --platform=browser --format=cjs`). Mount the
+self-contained result at the configured `module` path. Keep each serialized
+configuration message below Chrome's 1 MiB native messaging limit.
 Keep platform URLs in configuration, site-specific behavior in providers,
 caller grants at the gateway and response interpretation in consumers.
 
 ### Managed documents
 
-At startup [the packager](webauthn/extension.py) bundles each module with the
-[page adapter](webauthn/page.js) into the [shared extension](webauthn/README.md#how-it-works).
+Attendant sends the mounted bundle to the [shared extension](webauthn/README.md#how-it-works)
+over native messaging when it configures an enabled connection. Provider code
+stays outside the extension. Chrome's [userScripts.execute](https://developer.chrome.com/docs/extensions/reference/api/userScripts#method-execute)
+installs it with the [page adapter](webauthn/page.js). Turning off **Allow User Scripts**
+retires managed tabs and puts enabled connections in `permission_required`.
+The desktop, sign-in links and local security key remain available.
 The [controller](webauthn/controller.js) accepts commands only over Chrome's
 private native port. It targets the committed document ID in the page's `MAIN`
 world so a provider can use the site's client. Treat page results as untrusted data.

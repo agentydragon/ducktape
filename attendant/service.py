@@ -102,6 +102,7 @@ def create_app(
                 "ready": p.ready,
                 "running": p.preferences.running,
                 "controllerConnected": p.keys.connected.is_set(),
+                "userScriptsAllowed": p.keys.scripts_allowed,
                 "resetting": p.preferences.reset_pending and not p.reset_failed,
                 "resetFailed": p.reset_failed,
                 "viewing": p.viewing,
@@ -137,11 +138,11 @@ def create_app(
         if action in ("pause", "resume"):
             profile.preferences.paused = action == "pause"
             profile.preferences.save(profile.preference_path)
-        elif action == "window":
+        elif action in ("window", "settings"):
             if not profile.ready:
                 return Response(status_code=503)
             try:
-                await profile.keys.request("window")
+                await profile.keys.request(action)
             except ConnectionError, TimeoutError:
                 return Response(status_code=503)
         elif action == "desktop":
@@ -339,7 +340,7 @@ def main() -> None:
         oidc=owner_config(args.owner_origin, os.environ) if args.owner_origin else None,
         fetch_token=_token(args.fetch_token_file) if args.fetch_token_file else None,
     )
-    asyncio.run(extension.install(config, sandbox=not args.no_sandbox))
+    asyncio.run(extension.install(config, args.state_dir, sandbox=not args.no_sandbox))
     uvicorn.run(app, host=args.host, port=args.port, access_log=False)
 
 

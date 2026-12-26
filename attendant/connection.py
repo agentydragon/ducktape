@@ -1,5 +1,6 @@
 """One managed extension tab. Bind each read to the observed document and account."""
 
+import json
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -21,6 +22,11 @@ class Connection:
         self.name = name
         self.config = config
         self.provider = provider
+        self.source = provider.module.read_text()
+        # Refuse oversized inputs before launching Chrome. Exceeding its
+        # native port limit disconnects every connection on this profile.
+        if len(json.dumps([self.source, str(provider.url)])) > 1024 * 1024 - 1024:
+            raise ValueError(f"Provider {config.provider} exceeds the native messaging budget")
         self.preferences = preferences
         self.path = path
         self.relay = relay
@@ -53,12 +59,17 @@ class Connection:
         self.document = None
         self.account = None
         self.metadata = {}
+        if self.relay.scripts_allowed is None:
+            return
+        enabled = self.enabled and self.relay.scripts_allowed
+        if self.enabled and not enabled:
+            self.state = "permission_required"
         self.relay.notify(
             "configure",
             name=self.name,
-            provider=self.config.provider,
+            source=self.source if enabled else None,
             url=str(self.provider.url),
-            enabled=self.enabled,
+            enabled=enabled,
             generation=self.generation,
             timeout=self.config.timeout_seconds * 1000,
         )

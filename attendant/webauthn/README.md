@@ -25,12 +25,17 @@ desktop connection starts with forwarding enabled.
 ## How it works
 
 The [browser controller](../README.md#managed-documents)
-and security key forwarding share one Chrome extension. At service startup
-Attendant bundles the mounted providers with esbuild and packs the extension
-with a temporary signing key.
-The image links Chrome's install policy and native host manifest to two files
-in the container's writable temporary directory. Both specify the freshly
-generated extension ID. Chrome installs the CRX from the local filesystem.
+and security key forwarding share one Chrome extension. Attendant stores
+its signing key, version and signed package under `.extension/` in the persistent
+state directory, outside individual profiles. Protect that directory like the
+profiles. The key determines the extension ID that Chrome associates with the
+**Allow User Scripts** toggle. Losing the identity requires approval again.
+
+Attendant rebuilds the package when extension files, host permissions or local
+login links change. Provider scripts arrive over native messaging, so updating
+their code leaves the package unchanged. The Chrome install policy and native
+host manifest in the container's writable temporary directory both specify
+the stable ID. Chrome installs the CRX from the local filesystem.
 The workstation needs only the viewer policy.
 
 Chrome launches the [native messaging host](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)

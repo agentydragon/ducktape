@@ -34,7 +34,6 @@ pkg_tar(
     name = "native_layer",
     files = {
         "native.sh": "usr/local/bin/attendant-native",
-        "@attendant_esbuild//:bin/esbuild": "usr/local/bin/esbuild",
     },
     mode = "0755",
     symlinks = {
