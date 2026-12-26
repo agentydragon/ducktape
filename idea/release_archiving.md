@@ -1,25 +1,13 @@
-# Release Archiving
+# Release archiving
 
-Mirror upstream GitHub releases locally so assets survive upstream deletion.
+Preserve upstream GitHub release assets through deletion. Test recovery of
+a removed release and of two tags with identically named assets.
 
-## Options
-
-### Gitea / Forgejo mirror mode
-
-Set a repo as a "mirror" with a pull interval. Automatically syncs branches, tags, releases, and attached release assets. Provides a browseable web UI. Heaviest option but turnkey.
-
-### Cron + `gh release download`
-
-```bash
-gh release download --repo owner/repo --pattern '*.deb' -D /archive/repo/
-```
-
-Run on a timer. Lightest approach — just files on disk. No web UI, no metadata beyond what's in the filenames.
-
-### `github-backup` (Python)
-
-CLI tool that archives releases, issues, PRs, wikis, comments to disk. More metadata than raw `gh` but still cron-driven, no web UI.
-
-### Object storage + script
-
-Download release assets to S3/Garage on a schedule. Good if you already have object storage infrastructure.
+- **Files only.** Schedule `gh release download` into separate directories
+  per repository and tag, locally or with a subsequent S3/Garage upload.
+  Decide which tags and asset patterns to retain.
+- **Metadata.** Evaluate `github-backup` for descriptions and related
+  issues, PRs, wikis and comments.
+- **Web UI.** Before relying on Gitea/Forgejo pull mirroring, verify that
+  it copies release records and attached files and retains them after
+  upstream deletion. Git branches and tags alone cannot meet this goal.
