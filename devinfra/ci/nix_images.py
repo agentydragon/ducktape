@@ -45,6 +45,8 @@ class Image:
     repository: str
     paths: tuple[str, ...]
     smoke: str | None
+    nixos_guest: str | None = None
+    nixos_image: str | None = None
 
 
 def load_images() -> dict[str, Image]:
@@ -57,6 +59,8 @@ def load_images() -> dict[str, Image]:
             repository=repo_for(spec["name"], Registry.GITLAB),
             paths=(guest if spec.get("nixos_guest") else common) + tuple(spec["paths"]),
             smoke=spec["smoke"],
+            nixos_guest=spec.get("nixos_guest"),
+            nixos_image=spec.get("nixos_image"),
         )
         for attr, spec in config["images"].items()
     }
@@ -128,7 +132,7 @@ def wait_for_build(repository: str, sha: str, max_wait: datetime.timedelta) -> N
 
 
 def marker_path(attr: str, out_path: str, *, write: bool = False) -> str:
-    """Only materialize the marker after verification. Attic uploads new store paths."""
+    """Only materialize the marker after verification."""
     return subprocess.check_output(
         [
             "nix-instantiate",
@@ -164,18 +168,60 @@ def out_paths(attrs: list[str]) -> dict[str, str]:
     return _json_output("nix", "eval", "--json", f".#packages.{_SYSTEM}", "--apply", apply)
 
 
+def guest_cache_paths(images: dict[str, Image], attrs: list[str]) -> dict[str, list[str]]:
+    """Evaluate reusable guest roots together without realizing them."""
+    entries = []
+    for attr in attrs:
+        image = images[attr]
+        if image.nixos_guest is None:
+            continue
+        config = f'guests."{image.nixos_guest}".config'
+        if image.nixos_image is not None:
+            config += f'.system.build.images."{image.nixos_image}".passthru.config'
+        entries.append(
+            f'"{attr}" = let config = {config}; kernel = config.boot.kernelPackages.kernel; in {{ '
+            "system = config.system.build.toplevel.outPath; "
+            "kernel = kernel.outPath; kernel_dev = builtins.toString kernel.dev; };"
+        )
+    if not entries:
+        return {}
+    paths = _json_output(
+        "nix", "eval", "--json", ".#nixosConfigurations", "--apply", "guests: { " + " ".join(entries) + " }"
+    )
+    return {attr: [paths[attr][key] for key in ("system", "kernel", "kernel_dev")] for attr in paths}
+
+
 def _store_has(path: str) -> bool:
     return subprocess.run(["nix", "path-info", path], capture_output=True, check=False).returncode == 0
 
 
-def build(images: dict[str, Image], attrs: list[str]) -> None:
+def _write_upload_roots(path: Path, archives: dict[str, str], reusable: set[str], markers: dict[str, str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(f"{path.suffix}.tmp")
+    temporary.write_text(
+        json.dumps({"archives": archives, "reusable": sorted(reusable), "markers": markers}, indent=2) + "\n"
+    )
+    temporary.replace(path)
+
+
+def build(images: dict[str, Image], attrs: list[str], upload_roots_file: Path | None = None) -> None:
     """Build, smoke-test and mark every image in `attrs` not already verified; raise if any failed."""
+    markers: dict[str, str] = {}
+    if upload_roots_file is not None:
+        _write_upload_roots(upload_roots_file, {}, set(), markers)
     outs = out_paths(attrs)
-    todo = [a for a in attrs if not in_cache(marker_path(a, outs[a]))]
+    # A marker can outlive its image after an interrupted or failed cache upload. Require both
+    # roots to exist in Attic before skipping the build and its smoke test.
+    todo = [a for a in attrs if not (in_cache(marker_path(a, outs[a])) and in_cache(outs[a]))]
     for attr in sorted(set(attrs) - set(todo)):
         print(f"{attr}: {outs[attr]} already verified")
     if not todo:
         return
+    guest_paths = guest_cache_paths(images, todo)
+    archives = {attr: outs[attr] for attr in todo}
+    reusable = {path for roots in guest_paths.values() for path in roots}
+    if upload_roots_file is not None:
+        _write_upload_roots(upload_roots_file, archives, reusable, markers)
     # --keep-going: one broken image must not withhold the others from publishing. Nix reports
     # failure log tails by default; don't stream successful derivations' full compiler output.
     subprocess.run(["nix", "build", "--keep-going", "--no-link", *(f".#{a}" for a in todo)], check=False)
@@ -193,10 +239,71 @@ def build(images: dict[str, Image], attrs: list[str]) -> None:
             if subprocess.run(["bash", smoke], check=False).returncode != 0:
                 failed.append(f"{attr}: smoke test {smoke} failed")
                 continue
-        marker_path(attr, out, write=True)
+        marker = marker_path(attr, out, write=True)
+        if upload_roots_file is not None:
+            markers[attr] = marker
+            _write_upload_roots(upload_roots_file, archives, reusable, markers)
         print(f"{attr}: {out} verified")
     if failed:
         raise RuntimeError("; ".join(failed))
+
+
+def upload_cache_roots(upload_roots_file: Path) -> None:
+    """Upload available image archives and their markers, then reusable guest dependencies."""
+    if not upload_roots_file.is_file():
+        print("Nix image build did not prepare cache roots; nothing to upload")
+        return
+    roots = json.loads(upload_roots_file.read_text())
+    archives: dict[str, str] = roots["archives"]
+    markers: dict[str, str] = roots["markers"]
+    reusable: list[str] = roots["reusable"]
+
+    local_archives = {attr: path for attr, path in archives.items() if _store_has(path)}
+    local_markers = {attr: path for attr, path in markers.items() if attr in local_archives and _store_has(path)}
+    local_reusable = sorted({path for path in reusable if _store_has(path)})
+    omitted = (
+        len(archives) - len(local_archives) + len(markers) - len(local_markers) + len(reusable) - len(local_reusable)
+    )
+    if omitted:
+        print(f"{omitted} image cache roots are not present in the local store and will be skipped")
+    if not local_archives and not local_reusable:
+        print("No local Nix image cache roots to upload")
+        return
+
+    subprocess.run(["nix", "profile", "install", "nixpkgs#attic-client"], check=True)
+    login = subprocess.run(
+        ["attic", "login", "ducktape", "https://cache.allegedly.works", os.environ["ATTIC_TOKEN"]], check=False
+    )
+    if login.returncode:
+        raise RuntimeError(f"attic login failed with exit code {login.returncode}")
+
+    failures = []
+
+    def push(label: str, paths: list[str]) -> bool:
+        print(f"Uploading {label}")
+        try:
+            subprocess.run(
+                ["attic", "push", "--jobs", "1", "--stdin", "ducktape:main"],
+                input="".join(f"{path}\n" for path in paths),
+                text=True,
+                check=True,
+            )
+        except subprocess.CalledProcessError as error:
+            failures.append(f"{label}: attic push exited {error.returncode}")
+            return False
+        return True
+
+    for attr, archive in sorted(local_archives.items()):
+        if not push(f"{attr} image archive", [archive]):
+            continue
+        marker = local_markers.get(attr)
+        if marker is not None:
+            push(f"{attr} verification marker", [marker])
+
+    if local_reusable:
+        push("reusable NixOS guest and kernel closures", local_reusable)
+    if failures:
+        raise RuntimeError("; ".join(failures))
 
 
 def _identity(ref: str) -> tuple[str | None, str]:
@@ -254,6 +361,9 @@ def main(argv: list[str] | None = None) -> None:
     select.add_argument("--repository", required=True)
     build_cmd = sub.add_parser("build")
     build_cmd.add_argument("--images", required=True, type=json.loads, help="JSON list of flake attrs")
+    build_cmd.add_argument("--upload-roots-file", type=Path)
+    upload_cmd = sub.add_parser("upload-cache", help="upload locally available image cache roots")
+    upload_cmd.add_argument("--roots-file", required=True, type=Path)
     publish_cmd = sub.add_parser("publish")
     publish_cmd.add_argument("--image", required=True)
     publish_cmd.add_argument("--sha", required=True)
@@ -278,7 +388,9 @@ def main(argv: list[str] | None = None) -> None:
                     raise ValueError(f"unexpected {args.event=}")
             _write_output("images", changed_images(images, base, "HEAD"))
         case "build":
-            build(images, args.images)
+            build(images, args.images, args.upload_roots_file)
+        case "upload-cache":
+            upload_cache_roots(args.roots_file)
         case "publish":
             publish(images[args.image], args.sha)
         case "wait-build":

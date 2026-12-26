@@ -1,6 +1,5 @@
 {
   "common_paths": [
-    ".github/actions/finish-attic-upload/action.yml",
     ".github/actions/setup-nix-attic/action.yml",
     ".github/workflows/nix-images.yml",
     ".github/workflows/trusted-fork-pr-context.yml",
@@ -17,7 +16,7 @@
   "images": {
     "agentplane-environment-firecracker-image": {
       "name": "agentplane-environment-firecracker",
-      "nixos_guest": true,
+      "nixos_guest": "agentplane-environment-firecracker",
       "paths": [
         "agentplane/env/images/firecracker-image.nix",
         "agentplane/env/images/firecracker.nix",
@@ -36,7 +35,8 @@
     },
     "agentplane-environment-vm-container-disk": {
       "name": "agentplane-environment-vm",
-      "nixos_guest": true,
+      "nixos_guest": "agentplane-environment-vm",
+      "nixos_image": "qemu-efi",
       "paths": [
         "agentplane/env/images/container-disk.nix",
         "agentplane/env/images/home_prepare",
@@ -78,7 +78,8 @@
     },
     "buildbuddy-kvm-worker-spike-container-disk": {
       "name": "buildbuddy-kvm-worker-spike",
-      "nixos_guest": true,
+      "nixos_guest": "buildbuddy-kvm-worker-spike",
+      "nixos_image": "qemu-efi",
       "paths": [
         "devinfra/buildbuddy/kvm/worker/**",
         "devinfra/buildbuddy/kvm/x/nixos_worker/**",
@@ -88,7 +89,8 @@
     },
     "cpap-gateway-container-disk": {
       "name": "cpap-gateway",
-      "nixos_guest": true,
+      "nixos_guest": "cpap-gateway",
+      "nixos_image": "qemu-efi",
       "paths": ["cpap/gateway/**", "nix/artifact-pins.json", "nix/lib/kubevirt-container-disk.nix"],
       "smoke": null
     },
