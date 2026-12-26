@@ -85,7 +85,7 @@ are measured dead ends — reopen only with a new measurement.
   control where useful. Never mine a library for a convenient expression or mutate its
   output to test an individual rule.
 - For synthetic Debundle regressions, keep a shared source and its
-  handwritten specs in `cli/fixtures/cli/<group>_<case>/`.
+  handwritten specs in `cli/fixtures/<group>_<case>/`.
   Use `entry.mjs`, `js-files.txt`, `config.yaml` and `modules/<owner>.yaml`.
   Vary the config or flags on that source for nearby successes and refusals.
   Keep intentionally invalid parser inputs as `.mjs.txt` or `.js.txt`.

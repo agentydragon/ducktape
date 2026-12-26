@@ -5,7 +5,7 @@ js_test(
     name = "lowering_census",
     data = [
         "//devinfra/js/debundle:corejs",
-        "//devinfra/js/debundle/cli:cli_sources",
+        "//devinfra/js/debundle/cli:native_js_fixtures",
         "//devinfra/js/debundle/frontend:parser",
         "//devinfra/js/debundle/frontend:scope_metadata",
         "//devinfra/js/debundle/integration/kanban:web_ui",
@@ -13,12 +13,12 @@ js_test(
     ],
     entry_point = "lowering_census.mjs",
     env = {
-        "CLI_SOURCES": "$(rootpaths //devinfra/js/debundle/cli:cli_sources)",
+        "CLI_SOURCES": "$(rootpaths //devinfra/js/debundle/cli:native_js_fixtures)",
         "COREJS": "$(rootpath //devinfra/js/debundle:corejs)",
         "KANBAN_WEB_UI": "$(rootpath //devinfra/js/debundle/integration/kanban:web_ui)",
         "LIBRARY_PREPARE": "$(rootpath //devinfra/js/debundle/integration/library_splits:prepare)",
     },
-    no_copy_to_bin = ["//devinfra/js/debundle/cli:cli_sources"],
+    no_copy_to_bin = ["//devinfra/js/debundle/cli:native_js_fixtures"],
     shard_count = 4,
     tags = [
         "bench",

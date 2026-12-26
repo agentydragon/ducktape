@@ -27,11 +27,11 @@ Run each group with `bbr test //devinfra/js/debundle/cli:corpus_<group>_test`.
    advancing the call makes the second read throw.
 3. [arithmetic](tests/corpus/corpus_arithmetic_test.mjs): Move a mutable binding and its
    snapshot across an independent product. In the
-   [full layout](fixtures/cli/arithmetic_order/independent.yaml), the product
+   [full layout](fixtures/arithmetic_order/independent.yaml), the product
    stays 42, the snapshot stays 10, and the assignment and final balance are
    both 15. Moving the write ahead of the snapshot changes that read;
    extracting the binding without its writer leaves an assignment to an import.
-   The [primitive layouts](fixtures/cli/arithmetic_primitives/) exercise
+   The [primitive layouts](fixtures/arithmetic_primitives/) exercise
    signed zero, string assignment and calls with a computed NaN or a
    string. Advancing the write across a snapshot changes its value.
    An earlier argument, negation or captured read can hit the temporal
@@ -40,13 +40,13 @@ Run each group with `bbr test //devinfra/js/debundle/cli:corpus_<group>_test`.
    owners and run the caller from the entry or a third module. After
    `reverse()`, `run(4)` must change from 10 to 6. Calls can cross module
    boundaries, but a function and its writer must stay together here.
-   In the [startup replacement](fixtures/cli/functions_pipeline/startup.mjs)
+   In the [startup replacement](fixtures/functions_pipeline/startup.mjs)
    case, `saved(4)` returns 5 and `after(4)` returns 3. Moving the second
    snapshot before the replacement would make both return 5.
 5. [captures](tests/corpus/corpus_captures_test.mjs): A dispatcher follows replacements
    while saved functions retain earlier values. Separating the mutable
    binding from its writer would make the writer assign to an import.
-   In [startup calls](fixtures/cli/captures_startup/), moving `twice(21)`
+   In [startup calls](fixtures/captures_startup/), moving `twice(21)`
    past an independent marker preserves the result: 42 for doubling alone,
    45 when adding a captured 3. The two versions that increment `calls`
    (`twice()` and `twice(21)`) preserve `snapshot = 0`, `calls = 1` and
@@ -58,7 +58,7 @@ Run each group with `bbr test //devinfra/js/debundle/cli:corpus_<group>_test`.
 7. [aggregates](tests/corpus/corpus_aggregates_test.mjs): Replacing an array slot leaves
    other references to the old object intact. A constructor alias creates
    distinct instances. Neither the array nor the instance can move ahead
-   of the binding it reads. In [shared initialization](fixtures/cli/aggregates_shared/),
+   of the binding it reads. In [shared initialization](fixtures/aggregates_shared/),
    both orders of the reader and writer preserve one shared object.
    After mutation and replacement, the captured alias keeps the first
    object. Moving the reader alone would read the seed too early.
@@ -69,29 +69,29 @@ Run each group with `bbr test //devinfra/js/debundle/cli:corpus_<group>_test`.
    during startup keeps its private write even when a later call throws.
    A second counter shares only the live call count.
 10. [initialization](tests/corpus/corpus_initialization_test.mjs): Moving `later` into a
-    dependency is safe when a helper [returns the callback](fixtures/cli/initialization_early/forward.mjs).
+    dependency is safe when a helper [returns the callback](fixtures/initialization_early/forward.mjs).
     After startup, `early()` returns `"later"`. If the helper
-    [invokes it immediately](fixtures/cli/initialization_early/invoke.mjs),
+    [invokes it immediately](fixtures/initialization_early/invoke.mjs),
     the same move would suppress a `ReferenceError`.
-11. [bindings](tests/corpus/corpus_bindings_test.mjs): In [bindings_owners](fixtures/cli/bindings_owners/),
+11. [bindings](tests/corpus/corpus_bindings_test.mjs): In [bindings_owners](fixtures/bindings_owners/),
     `structural.yaml` gives `x` to `left` and `y` to `right` for both
     `export const x = 10, y = 20;` and separate declarations. The entry
     exports both values. Separate the declarators in a
-    [packed export](fixtures/cli/bindings_owners/dependent.mjs) without
-    reading `y` before initialization. With a [guarded initializer](fixtures/cli/bindings_hoist/guard.mjs),
+    [packed export](fixtures/bindings_owners/dependent.mjs) without
+    reading `y` before initialization. With a [guarded initializer](fixtures/bindings_hoist/guard.mjs),
     the eager reader keeps its snapshot and the lazy reader sees later writes.
 
     A whole top-level `try` can move with the module vars it initializes.
-    The [block owner](fixtures/cli/bindings_owners/block.mjs) exports both
-    `x = 10` and `y = 20`. In the [reader layouts](fixtures/cli/bindings_hoist/entry.mjs),
+    The [block owner](fixtures/bindings_owners/block.mjs) exports both
+    `x = 10` and `y = 20`. In the [reader layouts](fixtures/bindings_hoist/entry.mjs),
     `replace("changed")` updates `lazy()` while `eager` keeps `"primary-read"`.
     Moving the same block ahead of an earlier read is refused: that snapshot
     would change from `undefined` to `10`.
 
-    Moving only [the literal writer](fixtures/cli/bindings_initialized/literal.mjs)
+    Moving only [the literal writer](fixtures/bindings_initialized/literal.mjs)
     keeps the initialized constant at 1 and the assignment throws `TypeError`.
     The [original refusal](https://app.buildbuddy.io/invocation/9939976b-283e-437a-b1dd-3a4dc178d627)
     treated the write as an assignment to an imported binding.
-    The [mutable control](fixtures/cli/bindings_initialized/mutable.mjs) must
+    The [mutable control](fixtures/bindings_initialized/mutable.mjs) must
     refuse: the original write succeeds. The [proof](SPEC.md#acceptance)
     covers the isolated literal assignment, not an arbitrary right-hand side.

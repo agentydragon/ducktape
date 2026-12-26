@@ -10,7 +10,7 @@ function paths(name, input) {
   const fixture = path.join(import.meta.dirname, "../../fixtures", name);
   const source = path.join(fixture, input);
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, name + "-")), "out");
-  return { source, operations: path.join(fixture, "operation.json"), out };
+  return { source, operations: path.join(fixture, "operations.json"), out };
 }
 
 function previewHost(name, stop) {
@@ -211,7 +211,7 @@ test("refuse a deferred write to a moved binding inside a retained try", () => {
 test("a retained class cannot use direct eval to find an extracted name", () => {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "class-eval-"));
   const source = path.join(tmp, "entry.mjs");
-  const operations = path.join(import.meta.dirname, "../../fixtures", "computed_call", "operation.json");
+  const operations = path.join(import.meta.dirname, "../../fixtures", "computed_call", "operations.json");
   const out = path.join(tmp, "out");
   writeFileSync(source, 'const n = 7; class Reader { read() { return eval("n"); } } export { Reader };');
   const verdict = strictRefusal([source, operations, out]);
@@ -223,7 +223,7 @@ test("keep evaluating a provider in entry order after moving its last entry refe
   const fixture = path.join(import.meta.dirname, "../../fixtures", "retained_entry_import");
   const source = path.join(fixture, "entry.mjs");
   const out = path.join(process.env.TEST_TMPDIR, "ordered");
-  certify(source, path.join(fixture, "operation.json"), out);
+  certify(source, path.join(fixture, "operations.json"), out);
   const entry = path.join(out, "entry.mjs");
   const { body, sourceText } = parseModule(entry);
   const imports = body.filter((s) => s.type === "ImportDeclaration");

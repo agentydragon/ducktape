@@ -199,7 +199,7 @@ test("moving the try ahead of a snapshot would replace undefined with 10", async
   const { entry, verdict } = runSpec("bindings_owners", { entry: "snapshot.mjs", config: "one.yaml", expected: 1 });
   assert.deepEqual({ ...(await import(entry)) }, { snapshot: undefined, x: 10, y: 20 });
   // Native dependency evaluation runs the guarded writes before the importer takes its snapshot.
-  const advanced = await import("../../fixtures/cli/bindings_owners/advanced.mjs");
+  const advanced = await import("../../fixtures/bindings_owners/advanced.mjs");
   assert.deepEqual({ ...advanced }, { snapshot: 10, x: 10, y: 20 });
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });

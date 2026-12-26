@@ -26,7 +26,7 @@ test("move a factory call and a getter, preserving order, receiver, and object i
   const source = path.join(fixture, "entry.mjs");
   const host = path.join(fixture, "host.mjs");
   const out = path.join(process.env.TEST_TMPDIR, "opaque-initializer-split");
-  const verdict = previewAfterRefusal([source, path.join(fixture, "operation.json"), out], {
+  const verdict = previewAfterRefusal([source, path.join(fixture, "operations.json"), out], {
     stop: "registry",
   });
   assert.equal(verdict.status, "accepted");

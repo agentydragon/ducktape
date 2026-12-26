@@ -1058,15 +1058,15 @@ js_test(
     data = [
         "linked_async_fixture.mjs",
         ":linked_async_test_runner",
-        "//devinfra/js/debundle/cli:fixtures/cli/loaders_memo/entry.mjs",
+        "//devinfra/js/debundle/cli:fixtures/loaders_memo/entry.mjs",
         "//devinfra/js/debundle/frontend:parser",
     ],
     entry_point = "linked_async_differential_test.mjs",
     env = {
         "LINKED_ASYNC_TEST": "$(rootpath :linked_async_test_runner)",
-        "MEMO_SOURCE": "$(rootpath //devinfra/js/debundle/cli:fixtures/cli/loaders_memo/entry.mjs)",
+        "MEMO_SOURCE": "$(rootpath //devinfra/js/debundle/cli:fixtures/loaders_memo/entry.mjs)",
     },
-    no_copy_to_bin = ["//devinfra/js/debundle/cli:fixtures/cli/loaders_memo/entry.mjs"],
+    no_copy_to_bin = ["//devinfra/js/debundle/cli:fixtures/loaders_memo/entry.mjs"],
 )
 
 executable_test(

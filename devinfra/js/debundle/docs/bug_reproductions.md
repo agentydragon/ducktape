@@ -14,7 +14,7 @@ accepted split that behaves differently, include the verdict and the first value
 ## Fix a bug in Debundle
 
 1. Find the input shape, the stage and the wrong result.
-2. Reproduce it through the real CLI with a small synthetic fixture in [`cli/fixtures/cli/`](../cli/fixtures/cli/) and
+2. Reproduce it through the real CLI with a small synthetic fixture in [`cli/fixtures/`](../cli/fixtures/) and
    [`runSpec`](../cli/cli_fixture.mjs) in the [matching test group](../cli/FEATURE_LADDER.md#coverage). See it fail first.
 3. Choose the depth of the fix. A narrow rule can be right if its condition is sufficient and checked. Test a nearby case
    where the condition does not hold.

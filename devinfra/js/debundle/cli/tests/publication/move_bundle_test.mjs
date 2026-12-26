@@ -30,9 +30,9 @@ async function runSplit(name, operations) {
 }
 
 test("a move with omitted op moves helper into elements.mjs", async () => {
-  const operation = JSON.parse(readFileSync(path.join(fixtures, "simple_move", "operation.json"), "utf8"));
+  const operation = JSON.parse(readFileSync(path.join(fixtures, "simple_move", "operations.json"), "utf8"));
   assert.equal(Object.hasOwn(operation[0], "op"), false);
-  const { out, imports, entry } = await runSplit("simple_move", "operation.json");
+  const { out, imports, entry } = await runSplit("simple_move", "operations.json");
   assert.deepEqual(imports, { "entry.mjs": ["./elements.mjs"], "elements.mjs": [] });
   const elements = await import(pathToFileURL(path.join(out, "elements.mjs")));
   assert.deepEqual({ ...elements }, { helper: 7 });

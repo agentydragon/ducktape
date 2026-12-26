@@ -1613,7 +1613,7 @@ test("trial batches stream flushed proposal findings on stderr before completion
 });
 
 test("trial layouts start from the original live imports after a refused write", () => {
-  const root = path.join(import.meta.dirname, "../../fixtures/cli/bindings_class_relay");
+  const root = path.join(import.meta.dirname, "../../fixtures/bindings_class_relay");
   const entry = path.join(root, "entry.mjs");
   const rows = ["read", "write", "whole"].map((placement) => [
     "--spec-config",
@@ -1753,7 +1753,7 @@ source_matches:
 });
 
 test("selector batches do not report private helper units as selector indices", () => {
-  const root = path.join(import.meta.dirname, "../../fixtures/cli/bindings_private");
+  const root = path.join(import.meta.dirname, "../../fixtures/bindings_private");
   const batch = path.join(tmp, "selector-batch-private-helpers.json");
   const row = [
     "--spec-config",
