@@ -317,19 +317,6 @@ func compose(f *envconfig.Configuration, launchPath string) (Resolved, map[strin
 	if launch.HarnessStoreUid != nil && !canonicaluuid.Valid(harnessStoreUID) {
 		return Resolved{}, nil, errors.New("invalid launch HarnessStore Volume UID")
 	}
-	// The controller keeps the original sidecar key during the runner rollout.
-	storeUID, err := os.ReadFile(strings.TrimSuffix(binaryLaunchPath(launchPath), ".pb") + ".json.harness-store-uid")
-	if err == nil {
-		if !canonicaluuid.Valid(string(storeUID)) {
-			return Resolved{}, nil, errors.New("invalid HarnessStore Volume UID")
-		}
-		if harnessStoreUID != "" && harnessStoreUID != string(storeUID) {
-			return Resolved{}, nil, errors.New("HarnessStore Volume UID disagrees with launch file")
-		}
-		harnessStoreUID = string(storeUID)
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return Resolved{}, nil, err
-	}
 	config := Resolved{
 		LogLevel:                    runtimeLogLevel(f),
 		Control:                     f.GetControl(),
@@ -373,16 +360,8 @@ func runtimeLogLevel(f *envconfig.Configuration) zapcore.Level {
 	return zapcore.InfoLevel
 }
 
-// Keep accepting the former launch.json argument until every template rollout is complete.
-func binaryLaunchPath(path string) string {
-	if base, ok := strings.CutSuffix(path, ".json"); ok {
-		return base + ".pb"
-	}
-	return path
-}
-
 func loadLaunch(path string, launch *envconfig.Launch) error {
-	data, err := os.ReadFile(binaryLaunchPath(path))
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}

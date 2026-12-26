@@ -35,8 +35,8 @@ func writeLaunchFixture(t *testing.T, path string, launch *envconfig.Launch) {
 func configurationFixture(t *testing.T) (map[string]any, string, string) {
 	t.Helper()
 	directory := t.TempDir()
-	configPath, launchPath := filepath.Join(directory, "environment-runtime.json"), filepath.Join(directory, "launch.json")
-	writeLaunchFixture(t, filepath.Join(directory, "launch.pb"), &envconfig.Launch{
+	configPath, launchPath := filepath.Join(directory, "environment-runtime.json"), filepath.Join(directory, "launch.pb")
+	writeLaunchFixture(t, launchPath, &envconfig.Launch{
 		Sandbox:   &envconfig.Sandbox{Namespace: proto.String("test"), Name: proto.String("sandbox"), Uid: proto.String("sandbox-uid")},
 		Bootstrap: proto.String("echo initialized"),
 	})
@@ -729,7 +729,7 @@ func TestConfigurationRejectsLaunchFieldsOutsideControllerContract(t *testing.T)
 		{Sandbox: &envconfig.Sandbox{Namespace: proto.String("test"), Name: proto.String("sandbox")}},
 		{Sandbox: &envconfig.Sandbox{Namespace: proto.String("test"), Name: proto.String("sandbox"), Uid: proto.String("uid")}, Bootstrap: proto.String("")},
 	} {
-		writeLaunchFixture(t, filepath.Join(filepath.Dir(launchPath), "launch.pb"), launch)
+		writeLaunchFixture(t, launchPath, launch)
 		if _, _, _, err := load(path, launchPath); err == nil {
 			t.Fatalf("accepted invalid launch %v", launch)
 		}
@@ -844,59 +844,36 @@ func TestVMExecutionLimits(t *testing.T) {
 	}
 }
 
-func TestLaunchHarnessStorePin(t *testing.T) {
-	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
-	value, path, launch := configurationFixture(t)
-	writeJSONFixture(t, path, value)
-	for _, uid := range []string{"00000000-0000-4000-8000-000000000001", "", "replacement-name"} {
-		if err := os.WriteFile(launch+".harness-store-uid", []byte(uid), 0600); err != nil {
-			t.Fatal(err)
-		}
-		config, _, _, err := load(path, launch)
-		if len(uid) == 36 {
-			if err != nil || config.HarnessStoreUID != uid {
-				t.Fatalf("store UID %q, error %v", config.HarnessStoreUID, err)
-			}
-		} else if err == nil {
-			t.Fatalf("invalid store UID %q accepted", uid)
-		}
-	}
-}
-
 func TestLaunchBinaryHarnessStorePin(t *testing.T) {
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
-	value, path, legacy := configurationFixture(t)
+	value, path, launchPath := configurationFixture(t)
 	writeJSONFixture(t, path, value)
-	binary := binaryLaunchPath(legacy)
 	var launch envconfig.Launch
-	if err := loadLaunch(binary, &launch); err != nil {
+	if err := loadLaunch(launchPath, &launch); err != nil {
 		t.Fatal(err)
 	}
 	const uid = "00000000-0000-4000-8000-000000000001"
 	launch.HarnessStoreUid = proto.String(uid)
-	writeLaunchFixture(t, binary, &launch)
-	config, _, _, err := load(path, binary)
+	writeLaunchFixture(t, launchPath, &launch)
+	config, _, _, err := load(path, launchPath)
 	if err != nil || config.HarnessStoreUID != uid {
 		t.Fatalf("binary pin without sidecar: %q, %v", config.HarnessStoreUID, err)
 	}
-	if err := os.WriteFile(legacy+".harness-store-uid", []byte(uid), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(filepath.Dir(launchPath), "launch.json.harness-store-uid"), []byte("00000000-0000-4000-8000-000000000002"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	config, _, _, err = load(path, legacy)
+	config, _, _, err = load(path, launchPath)
 	if err != nil || config.HarnessStoreUID != uid {
-		t.Fatalf("legacy argument plus sidecar: %q, %v", config.HarnessStoreUID, err)
+		t.Fatalf("binary pin must remain authoritative when the retired sidecar exists: %q, %v", config.HarnessStoreUID, err)
 	}
 	launch.HarnessStoreUid = proto.String("00000000-0000-4000-8000-000000000002")
-	writeLaunchFixture(t, binary, &launch)
-	if _, _, _, err := load(path, binary); err == nil {
-		t.Fatal("accepted conflicting pins")
-	}
-	if err := os.Remove(legacy + ".harness-store-uid"); err != nil {
-		t.Fatal(err)
+	writeLaunchFixture(t, launchPath, &launch)
+	if _, _, _, err := load(path, launchPath); err != nil {
+		t.Fatalf("valid binary pin rejected with stale sidecar present: %v", err)
 	}
 	launch.HarnessStoreUid = proto.String("invalid")
-	writeLaunchFixture(t, binary, &launch)
-	if _, _, _, err := load(path, binary); err == nil {
+	writeLaunchFixture(t, launchPath, &launch)
+	if _, _, _, err := load(path, launchPath); err == nil {
 		t.Fatal("accepted malformed pin")
 	}
 }
@@ -922,23 +899,26 @@ func TestConfigurationReadsUnquoted64BitIntegers(t *testing.T) {
 }
 
 func TestLaunchRequiresBinaryPayload(t *testing.T) {
-	_, _, path := configurationFixture(t)
-	binary := filepath.Join(filepath.Dir(path), "launch.pb")
+	_, _, binary := configurationFixture(t)
 	launch := new(envconfig.Launch)
 	if err := loadLaunch(binary, launch); err != nil || launch.GetBootstrap() != "echo initialized" {
 		t.Fatalf("binary launch: %v %v", launch, err)
 	}
-	writeJSONFixture(t, path, map[string]any{"sandbox": map[string]string{"namespace": "test", "name": "sandbox", "uid": "uid"}})
+	legacy := strings.TrimSuffix(binary, ".pb") + ".json"
+	writeJSONFixture(t, legacy, map[string]any{"sandbox": map[string]string{"namespace": "test", "name": "sandbox", "uid": "uid"}})
+	if err := loadLaunch(legacy, launch); err == nil {
+		t.Fatal("accepted the retired launch.json path alias")
+	}
 	if err := os.WriteFile(binary, []byte{0xff}, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := loadLaunch(path, launch); err == nil {
-		t.Fatal("invalid launch.pb silently fell back to JSON")
+	if err := loadLaunch(binary, launch); err == nil {
+		t.Fatal("invalid launch.pb was accepted")
 	}
 	if err := os.Remove(binary); err != nil {
 		t.Fatal(err)
 	}
-	if err := loadLaunch(path, launch); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("missing binary should fail even with valid JSON: %v", err)
+	if err := loadLaunch(binary, launch); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing binary should fail: %v", err)
 	}
 }

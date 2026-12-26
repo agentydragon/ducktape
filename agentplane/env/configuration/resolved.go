@@ -25,7 +25,7 @@ type Resolved struct {
 	StateDir, RuntimeDir        string
 	SessionReconcileConcurrency int
 	Launch                      *envconfig.Launch
-	// HarnessStoreUID is the HarnessStore Volume UID beside the launch file; empty without one.
+	// HarnessStoreUID is the optional HarnessStore Volume UID in the binary launch file.
 	HarnessStoreUID string
 	// PlatformInstructions are the configured instructions, trimmed.
 	PlatformInstructions             string

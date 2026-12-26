@@ -25,9 +25,8 @@ composes them into the runtime configuration. The [protocol contract](../SPEC.md
 3. The Sandbox Controller supplies `launch.pb`, a binary Launch protobuf containing the
    namespace, name, UID, optional bootstrap source, and optional HarnessStore Volume UID.
    Pod and guest commands pass that file directly. A missing or invalid binary fails startup.
-   Runtime still reads the old `launch.json.harness-store-uid` sidecar when present during
-   rollout; the binary UID is authoritative and a disagreement fails startup. Deployment
-   policy and platform instructions cannot be supplied by this file.
+   Runtime validates the optional HarnessStore UID from this file. Deployment policy and
+   platform instructions cannot be supplied by it.
 4. `SessionSpec.placement.environment_hosted` supplies the exact environment and native harness;
    the spec also supplies absolute working directory, model, optional reasoning effort, task
    instructions and Session setup. Central sampler V1 is admitted by the separate
