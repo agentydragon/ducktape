@@ -44,8 +44,10 @@ not block the current documentation or delegation work.
 
 ### `SANDBOX_BOX_CONVERGENCE` — Sandboxes and Action boxes as one object type
 
-**Direction, not scheduled (operator, 2026-11-10).** Both offer "execute something here", in
-divergent ways. The shared shape: a workload acting as an Identity, a `WorkloadCredential`, SVID
+**Direction, not scheduled (operator, 2026-11-10; refined 2026-12-26).** Both offer "execute
+something here", in divergent ways. The 2026-12-26 direction builds boxes from the Environment
+machinery and runs their commands through the Runtime's Executor
+([boundary review](service_and_storage_boundaries.md#could-an-action-box-be-an-execution-only-environment)). The shared shape: a workload acting as an Identity, a `WorkloadCredential`, SVID
 egress, exec, a lifetime, and access grants. Today they diverge:
 
 - Identity reference: a Sandbox by name (`spec.identity`), a box by name and UID.

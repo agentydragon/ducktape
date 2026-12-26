@@ -782,6 +782,36 @@ in the same place." A box command then runs through the Environment's
 than through Kubernetes `pods/exec`. Quiesce would not make sense for a box-style Environment.
 Running one without a harness data volume would.
 
+**Operator direction on the tool surface, 2026-12-26** (current thinking, not a build go): "I
+think we would replace sandbox__\* tools with actions that would basically expose the set of tools
+that would basically reflect the grpc surface of an executor", "And a workflow for creating
+environments", "And disposing and such". The motivating use case, in the operator's words: "for
+use by external MCP clients I want them to have ability to make and dispose environments that they
+use to "wiggle their way" into an agentplane environment where they have our egress proxy,
+agentplane CLI, grpc to agentplane components etc". Today's pieces:
+
+| Need                 | Today                                                                                                                 | Would become                                                                                                                                                                                                  |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Run commands         | `sandbox/exec`: one bounded Bash script over `pods/exec`                                                              | Actions over [`Executor`](../env/api/executor.proto): `OpenSession`, `StartProcess`, `ReadProcess`, `WriteProcess`, `SignalProcess`, `TerminateProcess`, `GetFileMetadata`, `OpenFile`/`ReadFile`/`CloseFile` |
+| Create               | `sandbox/create`; `orchestration_v1/launch_sandbox` approves, then calls `CreateEnvironment` with Identity and grants | a creation workflow over [EnvironmentService](../controlplane/environments/api/environment_service.proto) `CreateEnvironment`                                                                                 |
+| Inspect              | `sandbox/{list,get,get_template}`; `environments/{list,get}`                                                          | `ListEnvironments`, `GetEnvironment`, `ListEnvironmentTemplates`, `GetEnvironmentTemplate`                                                                                                                    |
+| Dispose and the rest | `sandbox/dispose`; `environments/resume`                                                                              | `DeleteEnvironment`, plus `Suspend`/`Resume`/`WakeEnvironment` and `SetEnvironmentIdentity` where they apply                                                                                                  |
+
+**Volumes and templates, 2026-12-26** (current thinking): with Volumes as objects, creation should
+"probably be a workflow that also explicitly creates the underlying volumes. (Or uses a template.
+But really we should probably not require following a template)". Today managers call
+`CreateVolume`, `GetVolume`, `ListVolumes`, `WatchVolumes` and `DeleteVolume` for Workspace and
+HarnessStore Volumes ([independent Volumes](../controlplane/environments/internal/service/SPEC.md#independent-volumes)).
+`CreateEnvironment` requires a template and may attach a `workspace_volume_uid` and
+`harness_store_uid`, each matching its template slot; staging allocates a new retained Volume for
+each omitted slot. The Runtime volume is always a template-owned claim. A template-free create
+needs the request to carry what a template supplies: the Pod, VM or Firecracker workload, the
+Runtime volume and each slot's layout. Volumes outlive their Environment. The operator, 2026-12-26:
+"I think I might want at this point to not have agents deleting volumes they create or own
+automatically since there might be, say, info I might care about in there". So disposing of a
+box-style Environment leaves its Volumes, and they accumulate until an operator deletes them. A box
+that needs no retained data can avoid this by creating no Volumes.
+
 The operator decided the split on 2026-12-26: "let's split it. we can do it incompatibly ... cause
 we wanted the harness stuff to be movable between environments". Every template now has two
 retained volumes ([template schema](../controlplane/environments/templatespec/types.go),
@@ -809,14 +839,45 @@ migration are still open.
 
 **Open questions (not decided):**
 
-- **Executor access outside a Session.** The Executor proxy admits configured service peers,
-  such as the central sampler. How does a caller run a box command on an Environment's
-  Executor without a Session, under the
-  [acting Identity rule](#who-can-run-commands-in-an-environment)?
+- **Executor access from Actions.** The rule matches the
+  [acting Identity decision](#who-can-run-commands-in-an-environment); the operator, 2026-12-26: "an
+  identity is allowed to operate the executor of any environment that is bound to that identity",
+  in line with [an Identity as the isolation boundary](../docs/adr_identities.md#isolation).
+  The Executor proxy admits only the Sessions service and the central sampler; workload SVIDs and
+  delegation get nothing. How does the Action Service reach an Environment's Executor and check
+  the binding?
+- **Executor gaps for request/response Actions.** An execution session lives on a held
+  `OpenSession` stream: closing it releases file handles, and a detached session's processes are
+  terminated after an hour ([execution SPEC](../env/runtime/execution/SPEC.md#sessions-and-effects)).
+  The Executor has no file write, and no server-side timeout or output bound for a one-shot script.
+  `sandbox/exec` provides the last two today.
 - **Runtime state without a harness volume.** Every Environment template still requires a state
   volume, and the Runtime opens its Session store there before it starts supervision. Could a box
   run with only its Runtime volume?
 - **Suspend and resume.** Do they apply to a box?
+- **Lifecycle authorization.** The operator: "We would just need to think a bit about how the rbac
+  for them would work - how would we know whether a identity is allowed to delete an environment".
+  Today Environment rules grant Identity callers only `read`, `resume` and `bind_session`; deletion
+  is for configured managers. Delete grants are to name exact Environment UIDs (operator,
+  2026-11-11; [remaining permissions](environment_rules.md#remaining-operations)). Proposal, not
+  decided: the creation workflow writes a launcher grant with `delete` on exactly the Environment it
+  created, pinned to the creator's Identity UID and approved with the create decision, as
+  `launch_sandbox` does for its grants today. Other Identities need an explicit per-UID grant;
+  managers keep deletion. Volume RPCs stay manager-only (direction above).
+  The operator's alternative: "a grant like "you may only delete environments bound to your own
+  identity"". The existing `boundIdentity: {self: true}` selector expresses it once `delete` is an
+  operation, but it replaces the exact-UID rule. Retained Volumes now hold the workspace and
+  harness data that rule protected, so Environment deletion loses only the Runtime volume. For MCP
+  clients the operator would "bind the new boxes to the calling identity and that would be the
+  most common case", so there the creator and the bound Identity coincide. Deferred: binding a new
+  box to an Identity with deliberately fewer permissions than the caller's is useful, but "difficult
+  ... to implement properly at this point ... in a auto approved workflow" (operator, 2026-12-26).
+  It would need a parent and child relation between Identities, and a rule for the child's grants
+  when the parent "just lost permission A and gained permission B".
+- **Per-Identity quota.** The operator: "One option might be some kind of quota per identity or
+  something". EnvironmentService could refuse `CreateEnvironment` past a configured count or
+  resource total for the bound Identity. A quota bounds how much piles up; it does not decide who
+  may delete, so it complements the delete grant rather than replacing it.
 
 **Working preference.** When the last compute and storage resources are gone, avoid
 keeping an empty Environment just to hold a name and configuration. Revisit this if
