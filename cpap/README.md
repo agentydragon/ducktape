@@ -1,111 +1,70 @@
-# CPAP
+# CPAP sync
 
-Nightly sync of ResMed CPAP data from the ez Share WiFi SD card into the
-private GitLab repo `datasets/cpap-data`, plus the `cpap` analysis skill
-(`skill/`).
-
-For direct AirSense 11 Bluetooth access from wyrm2, see [Bluetooth pairing](bluetooth.md).
+Nightly AirSense 11 archive in private GitLab `datasets/cpap-data`.
+[Analysis and read access](skill/SKILL.md) · [Direct Bluetooth on wyrm2](bluetooth.md)
 
 ## Gateway and scheduled sync
 
-The CronJob runs on the always-on `optiplex` Talos worker. KubeVirt runs a small
-gateway VM there too, with the USB WiFi stick passed through from the host. The
-VM associates with the card AP and exposes a narrow HTTP bridge through the
-internal `cpap-card` Service; the sync job no longer needs host networking or
-WiFi capabilities.
+[Cluster resources](../cluster/cdk8s/cpap_sync.py) on `optiplex` pair the
+CronJob with a KubeVirt gateway. Only the VM needs the MT7921U USB adapter
+and card WiFi. Job egress covers DNS, the internal `cpap-card` HTTP bridge
+and GitLab via the cluster gateway. Cilium checks the translated bridge port.
 
-The gateway logs its kernel and journal to the serial console, which KubeVirt's
-`guest-console-log` container ships to Loki. A minute timer runs `cpap-gateway-health`
-(<gateway/health.py>, released as a wheel and pinned into the guest image). It keeps
-the card's NetworkManager profile (in memory, from the KubeVirt secret disk) and logs
-each change between `connected`, `card-away` (the radio sees other networks but not
-the card, which is normal while the CPAP travels), `card-visible`, and the two
-wedged-adapter states `no-wifi-device` and `radio-deaf` (a scan finds no networks at
-all). The card bridge listens only while `connected`, so a sync against an absent
-card is refused at once. In a wedged state the timer alternately reloads `mt7921u`
-and re-authorizes the USB adapter every five minutes.
+Check Loki for gateway state transitions.
 
-If the card's known WiFi MAC appears as the factory-default `ez Share` network,
-the health check reports `card-reset` and temporarily associates with that BSSID.
-It verifies the card's HTTP-reported identity before restoring the configured
-SSID and the WiFi/administrator passwords from the secret disk, preserves the
-card's channel, and reconnects normally. The bridge stays stopped during recovery;
-failed attempts retry every five checks. A different card advertising `ez Share`
-does not trigger recovery. MAC checks prevent accidental recovery of another
-card; they cannot authenticate hardware against deliberate MAC spoofing.
+```logql
+{namespace="cpap-sync", container="guest-console-log"} |= "cpap-gateway-health"
+```
 
-The first run against an empty repo re-seeds the card's full history (~17+ min over the
-card's WiFi).
+[Health timer](gateway/health.py) runs every minute. Only `connected` serves
+the bridge. Otherwise the sync sees connection refused.
 
-## Background
+- `card-visible` retries association. `card-away` sees other networks only,
+  expected during travel.
+- `no-wifi-device` or `radio-deaf` (empty scan) alternates `mt7921u` reload
+  and USB reauthorization every five failed checks.
+- `card-reset` requires the known BSSID advertising factory SSID `ez Share`.
+  [Recovery](gateway/restore.py) checks HTTP identity, restores configured
+  SSID and WiFi/admin passwords, preserves channel and reconnects. Retry every
+  five checks. MAC matching prevents accidental selection but permits spoofing.
 
-- ez Share WiFi SD card in ResMed AirSense 11 at home
-- Card AP: SSID `Rai CPAP ez Share`, IP `192.168.4.1`
-- Card firmware: `LZ1801EDPG:1.0.0`, XML API at `/client?command=...` + `/download?file=` (8.3 short filenames)
-- Data: `STR.EDF` (daily summary) + `DATALOG/<date>/*.edf` (~2.5 MB/night)
-- WiFi stick: MediaTek MT7921U passed through to the KubeVirt gateway VM on OptiPlex (2.4 GHz USB adapter)
-- The gateway's secret disk uses [the cluster's SOPS Secret](../cluster/k8s/cpap-sync/cpap-ezshare.sops.yaml).
-  The separate [wyrm2 NetworkManager profile](../nix/nixos/hosts/wyrm2/default.nix)
-  reads [the host's SOPS file](../secrets/shared/cpap-ezshare.yaml). Restart the gateway
-  VM after rotating its Secret so the guest reads the updated disk at boot.
-- The card has reverted to the factory SSID and password at least once (2026-10-28) with no
-  deliberate reset, and the cause was never established. The vendor manual (Q7) resets them by
-  deleting the root `ezshare.cfg`. A zero-byte `ezshare.cfg` with timestamp 1231858834 is normal on
-  this card, so it is not evidence of corruption.
-
-## Architecture
-
-- `card.py` — stdlib ez Share HTTP client: XML file listing (`GETFILELIST`),
-  recursive walk, downloads. The cluster uses the `cpap-card` Service; the
-  KubeVirt gateway forwards it to `192.168.4.1` over the card WiFi.
-- `gitstore.py` — partial-clone git plumbing (subprocess git CLI):
-  `clone --depth=1 --filter=blob:none --no-checkout` + `read-tree HEAD`, lazy
-  blob reads, stage/commit/push. Why not pygit2 like augur's evidence scraper:
-  the archive is ~1 GB/yr of binary EDFs and libgit2 has no partial clone, so a
-  full shallow clone would re-transfer everything nightly. The partial clone
-  keeps the nightly transfer at KBs + the new files.
-- `sync.py` — the policy: clone, read the committed `sync_meta.json` manifest
-  (path → size + card timestamp), download card entries that don't match their
-  manifest entry, then commit + push if anything changed. It never touches a
-  network interface: the cluster reaches the card through the gateway VM's
-  `cpap-card` Service, and a laptop run must already be on the card's WiFi. The manifest
-  replaces the PVC-era stat check (git discards mtimes); recording the _stored_ byte count
-  makes mid-write downloads self-heal on the next run.
-- Image: `registry-gitlab.allegedly.works/agentydragon/ducktape/cpap-sync` (`//cpap:image`,
-  `debian:trixie-slim` + `git` from the apt manifest), built by `push-images.yml`,
-  tagged `devel-*` for Flux image automation.
-- [Cluster resources](../cluster/cdk8s/cpap_sync.py) — CronJob and KubeVirt gateway
-  VM on `optiplex`, a selector-backed `cpap-card` Service, and a Cilium egress policy
-  that grants the sync workload only DNS, the card bridge, and HTTPS to
-  cluster nodes for the GitLab gateway. The WiFi credential is consumed only by the gateway VM's
-  NetworkManager bootstrap service.
+The card reset unexpectedly on 2026-10-28. Cause unresolved. Manual Q7 lists
+deletion of root `ezshare.cfg` as a reset mechanism. Zero bytes and timestamp
+1231858834 are normal for this file on this card.
 
 ## Credentials
 
-`tf/gitops/gitlab/` provisions the private GitLab project and rotates its project tokens.
-Reflector copies two Secrets into `cpap-sync`:
-
-- `cpap-data-gitlab-writer` — used by the CronJob (`GIT_USERNAME`/`GIT_PASSWORD` +
-  `repo_url`).
-- `cpap-data-gitlab-reader` — for analysis (Claude Code); reflected into
-  `claude-sandbox`. See `skill/SKILL.md` for clone recipes.
+- The guest reads the [cluster Secret](../cluster/k8s/cpap-sync/cpap-ezshare.sops.yaml)
+  at boot into an in-memory NetworkManager profile. Restart the VM after
+  rotation. The [wyrm2 profile](../nix/nixos/hosts/wyrm2/default.nix) uses
+  a [separate SOPS file](../secrets/shared/cpap-ezshare.yaml).
+- [GitLab project and token rotation](../tf/gitops/gitlab/main.tf) supply
+  `cpap-data-gitlab-writer` for the CronJob and `cpap-data-gitlab-reader`
+  for analysis in `cpap-sync`. The latter also reaches `claude-sandbox`.
 
 ## Manual sync or reseed
 
-Use a laptop with GitLab write access and routes to both the archive and the card.
-For a direct connection, join the card's WiFi before running the command. The CLI defaults
-to `http://192.168.4.1`. Set `--base-url` to use a different HTTP endpoint. Use the `username`, `password`, and `repo_url` values from the
-`cpap-sync/cpap-data-gitlab-writer` Secret through your existing authorized access.
+On a laptop with archive write access and routes to both endpoints, join
+`Rai CPAP ez Share` for direct access (default `http://192.168.4.1`) or pass
+`--base-url` for a bridge. Set `GIT_USERNAME`, `GIT_PASSWORD` and `GIT_REPO_URL`
+from the writer's `username`, `password` and `repo_url` via authorized access.
 
-```bash
-GIT_USERNAME=oauth2 GIT_PASSWORD=... bb run //cpap:sync_bin -- \
-  --git-url https://gitlab.allegedly.works/datasets/cpap-data.git
+```sh
+bb run //cpap:sync_bin -- --git-url "$GIT_REPO_URL"
 ```
 
-The manual run uses the same archive and manifest as the CronJob. It can seed an
-empty archive if the initial scheduled push fails.
+The same command seeds an empty archive (allow 17+ minutes over card WiFi).
 
-## Future work
+## Transfer and retry
 
-The card's `GETFILELIST` walk enumerates every directory on each run. If listing
-becomes slow, investigate using `FileEntry.date` to skip old DATALOG directories.
+- [Card client](card.py) walks `GETFILELIST` on firmware `LZ1801EDPG:1.0.0`
+  via `/client?command=…` and `/download?file=` with 8.3 names.
+  `STR.EDF` holds daily summaries, `DATALOG/<date>/*.edf` ~2.5 MB/night.
+- [Git store](gitstore.py) partially clones HEAD and loads the tree into
+  the index. Lazy blob fetch avoids retransferring ~1 GB/year of history.
+- [Sync](sync.py) compares card size and `create_time` with `sync_meta.json`.
+  Recording actual stored bytes catches short downloads on the next run.
+  Only changes trigger commit and push. [Image](BUILD.bazel) `//cpap:image`
+  follows [push-images](../.github/workflows/push-images.yml) into GitLab.
+- If full walks become costly, verify whether directory `FileEntry.create_time`
+  tracks later writes before skipping old DATALOG directories.
