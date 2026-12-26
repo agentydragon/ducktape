@@ -365,7 +365,7 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 			if err := j.take(body.Entry, size); err != nil {
 				return err
 			}
-			// Legacy Sampler streams end each page with a heartbeat.
+			// Sampler sends a heartbeat after each oversized entry.
 			// An empty receive queue mid-page is just a scheduling gap. Runners
 			// can wait for an ACK before sending more, so drain them immediately.
 			switch {

@@ -73,8 +73,7 @@ message Acknowledgement {
   bool sealed = 2;
   reserved 3;
   reserved "http_body_handoff";
-  // Initial Sampler acknowledgement only. Absence selects individual entries
-  // with a heartbeat at the end of each page for the lifetime of this call.
+  // Required on the initial Sampler acknowledgement only.
   BatchLimits batch_limits = 4;
 }
 

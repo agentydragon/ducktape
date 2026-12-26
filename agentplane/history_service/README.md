@@ -85,9 +85,9 @@ consecutive `EventBatch` frames that fit both limits. History commits and acknow
 batch as a unit. Sampler reads acknowledgements concurrently and waits for the page's final
 cursor before sending another page. A failed stream resumes from the durable cursor.
 
-Older receivers omit `batch_limits`, so Sampler sends individual entries followed by a page
-heartbeat. It also uses this framing for a single oversized entry. History accepts older
-senders and flushes their pending entries on a heartbeat, transaction limit, seal or clean EOF.
+Sampler requires positive entry and byte limits before sending a page. If one entry exceeds
+the batch byte budget, Sampler sends that entry alone and follows it with a heartbeat to
+flush the transaction. This keeps the original envelope near the gRPC size limit.
 
 History stores `provider_wire` / `received` boundaries only as SHA-256 references. It computes
 `http_body_sha256` from any payload an older producer still sends, drops those bytes before writing,

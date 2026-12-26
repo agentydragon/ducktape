@@ -161,7 +161,7 @@ func exportSession(ctx context.Context, outbox Outbox, sessionID, target string,
 				return exportTurn{}, err
 			}
 			// A restore can retain protection but lose the local suffix or its
-			// metadata. Older History replies omit snapshot_cursor and replay.
+			// metadata. Replay if the snapshot does not cover the journal.
 			if session.ProtectionOnly && snapshotCovered {
 				return exportTurn{caughtUp: true}, nil
 			}
@@ -270,10 +270,7 @@ func exportSession(ctx context.Context, outbox Outbox, sessionID, target string,
 }
 
 func sendExportPage(call grpc.BidiStreamingClient[ingresspb.PushRequest, ingresspb.Acknowledgement], entries []*eventlogpb.EventEntry, limits *ingresspb.BatchLimits) error {
-	if limits == nil {
-		return sendIndividualEntries(call, entries)
-	}
-	if limits.MaxEntries == 0 || limits.MaxEntryBytes == 0 {
+	if limits.GetMaxEntries() == 0 || limits.GetMaxEntryBytes() == 0 {
 		return errors.New("History advertised empty batch limits")
 	}
 	for len(entries) > 0 {
@@ -287,7 +284,10 @@ func sendExportPage(call grpc.BidiStreamingClient[ingresspb.PushRequest, ingress
 		}
 		if n == 0 {
 			// Keep the original wire envelope for entries near the gRPC size limit.
-			if err := sendIndividualEntries(call, entries[:1]); err != nil {
+			if err := call.Send(&ingresspb.PushRequest{Frame: &ingresspb.PushRequest_Entry{Entry: entries[0]}}); err != nil {
+				return err
+			}
+			if err := call.Send(&ingresspb.PushRequest{Frame: &ingresspb.PushRequest_Heartbeat{Heartbeat: &ingresspb.Heartbeat{}}}); err != nil {
 				return err
 			}
 			n = 1
@@ -300,15 +300,6 @@ func sendExportPage(call grpc.BidiStreamingClient[ingresspb.PushRequest, ingress
 		entries = entries[n:]
 	}
 	return nil
-}
-
-func sendIndividualEntries(call grpc.BidiStreamingClient[ingresspb.PushRequest, ingresspb.Acknowledgement], entries []*eventlogpb.EventEntry) error {
-	for _, entry := range entries {
-		if err := call.Send(&ingresspb.PushRequest{Frame: &ingresspb.PushRequest_Entry{Entry: entry}}); err != nil {
-			return err
-		}
-	}
-	return call.Send(&ingresspb.PushRequest{Frame: &ingresspb.PushRequest_Heartbeat{Heartbeat: &ingresspb.Heartbeat{}}})
 }
 
 func acknowledgeExportPage(ctx context.Context, outbox Outbox, sessionID string, call grpc.BidiStreamingClient[ingresspb.PushRequest, ingresspb.Acknowledgement], after, through, journalCursor uint64) (uint64, error) {
