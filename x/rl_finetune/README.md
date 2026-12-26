@@ -1,90 +1,53 @@
-# RL Fine-tuning Experiments
+# GRPO training experiments
 
-Fine-tune open-source LLMs with GRPO (Group Relative Policy Optimization) on
-agentic tasks.
+[`wordle_train.py`](wordle_train.py) trains Qwen3-1.7B with TRL's
+`environment_factory`. The [in-process environment](wordle_env.py) uses NLTK
+word lists and can download missing data on first use. Six tool iterations
+can contain more than six calls. Only valid guesses spend attempts.
 
-## Wordle (hello-world)
+## Training
 
-Train Qwen3-1.7B to play Wordle via multi-step tool calling. Uses TRL's
-`environment_factory` with the TextArena Wordle environment.
-
-### Two-GPU server mode (recommended)
-
-`trl` is not on `PATH` — `wordle_train.py` is a PEP 723 inline-deps script,
-so its `trl` install lives in a hash-named uv cache env. Spawn the server
-through `uv run --with` so we don't have to chase that path:
+From `x/rl_finetune/`, start vLLM on GPU 0. The trainer's inline dependencies
+don't install a global `trl`. The scripts follow Transformers `main`, so reruns
+can differ from the May 2026 measurements.
 
 ```bash
-# Terminal 1: vLLM inference on GPU 0
-CUDA_VISIBLE_DEVICES=0 uv run --no-project \
-    --with 'trl[vllm]' \
-    --with 'transformers @ git+https://github.com/huggingface/transformers.git@main' \
-    trl vllm-serve --model Qwen/Qwen3-1.7B
-
-# Terminal 2: GRPO training on GPU 1
-CUDA_VISIBLE_DEVICES=1 uv run wordle_train.py
+CUDA_VISIBLE_DEVICES=0 uv run --no-project --with 'trl[vllm]' \
+  --with 'transformers @ git+https://github.com/huggingface/transformers.git@main' \
+  trl vllm-serve --model Qwen/Qwen3-1.7B
 ```
 
-Health checks once the server is up: `curl http://localhost:8000/health/`
-returns `{"status":"ok"}`.
+Once `http://localhost:8000/health/` is ready, run
+`CUDA_VISIBLE_DEVICES=1 uv run wordle_train.py`. For one GPU, skip the server
+and use `uv run wordle_train.py --colocate`.
 
-### Single-GPU colocate mode
+- [Non-thinking sweep](runs/throughput_bench/results.md) ·
+  [640-step sample and plots](runs/wordle_2026_05_03/notes.md).
+- [Thinking probes](runs/reasoning_bench/results.md) ·
+  [two-GPU launch arguments and startup](runs/reasoning_train_2026_05_05/notes.md).
+  Match server and trainer context limits. `--max-completion-length` covers
+  the full rollout including thinking, tools and continuations.
+
+The trainer uses `/tmp/wordle_grpo_output/`. Watch `runs/` in TensorBoard
+and `completions/completions_*.parquet` for samples. Normal GRPO records
+`train/env/*` diagnostics with zero reward weights. Use the environment's
+win metric for wins. `--metrics-out` writes after training and
+`save_strategy="no"` disables periodic checkpoints.
+
+## Benchmarks
+
+**Use an isolated host for live probes.** [`bench.py`](bench.py) starts its
+own server and runs `pkill -f VLLM::EngineCore` during teardown. This can
+terminate unrelated engines. Probe names reuse files in `/tmp/wordle_bench/`.
+Save prior configs, logs and metrics before rerunning.
 
 ```bash
-uv run wordle_train.py --colocate
+uv run bench.py --suite thinking --probes think_8192_mem075 --max-steps 1
 ```
 
-### Reasoning mode
+`uv run bench.py --report-only` rebuilds `results.csv` from local metrics for
+all known probes, including historical entries. It starts no training.
 
-Qwen3 thinking mode is enabled with `--think`. In TRL, `--max-completion-length`
-is the total rollout budget across the multi-turn tool loop, not a per-guess
-budget, so thinking mode needs much more completion budget than non-reasoning
-mode.
-
-For a one-GPU vLLM server plus one-GPU trainer setup that gives Wordle enough
-room for six thinking/tool rounds:
-
-```bash
-# Terminal 1: vLLM inference on GPU 0
-CUDA_VISIBLE_DEVICES=0 uv run --no-project \
-    --with 'trl[vllm]' \
-    --with 'transformers @ git+https://github.com/huggingface/transformers.git@main' \
-    trl vllm-serve --model Qwen/Qwen3-1.7B \
-    --max-model-len 16384 \
-    --gpu-memory-utilization 0.75
-
-# Terminal 2: GRPO training on GPU 1
-CUDA_VISIBLE_DEVICES=1 uv run wordle_train.py \
-    --think \
-    --max-completion-length 8192 \
-    --vllm-max-model-length 16384 \
-    --batch-size 1 \
-    --grad-accum 64 \
-    --num-generations 8 \
-    --gradient-checkpointing
-```
-
-The reasoning benchmark suite captures the fit/speed tradeoff:
-
-```bash
-python bench.py --suite thinking --report-only
-python bench.py --suite thinking --probes think_8192_mem075 --max-steps 1
-```
-
-The current best measured probe is `think_8192_mem075`: 16k vLLM context,
-8192-token rollout budget, vLLM peak about 27.4 GiB, trainer peak about
-29.8 GiB, median six Wordle feedback rounds, and 14.1% clipped completions.
-See `runs/reasoning_bench/results.md` for the measured table and caveats.
-
-### Monitor
-
-```bash
-tensorboard --logdir wordle_grpo_output
-```
-
-## Related
-
-- [TRL GRPO docs](https://huggingface.co/docs/trl/main/en/grpo_trainer)
-- [TRL OpenEnv integration](https://huggingface.co/docs/trl/main/en/openenv)
-- [DeepSeek-R1 paper](https://arxiv.org/abs/2501.12948)
-- `x/cotrl/` — earlier experiment testing LLMs as RL agents at inference time
+[Open work](TODO.md) · [TRL GRPO](https://huggingface.co/docs/trl/main/en/grpo_trainer) ·
+[OpenEnv](https://huggingface.co/docs/trl/main/en/openenv) ·
+[DeepSeek-R1](https://arxiv.org/abs/2501.12948) · [Earlier inference experiment](../cotrl/)
