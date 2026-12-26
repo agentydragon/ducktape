@@ -133,9 +133,9 @@ A shared display exposes all windows to the viewer, and restarting Chrome interr
 copied session. Keep the original directories offline and verify each account
 before resuming traffic.
 
-### Startup depends on the first extension
+### Starting with a disconnected extension
 
-The [supervisor](browser.py) waits up to 30 seconds for the first profile's
+The [supervisor](browser.py) originally waited up to 30 seconds for the first profile's
 extension to connect before opening the other windows. A [disposable trial](https://app.buildbuddy.io/invocation/5c5b95a0-0ae0-4c8d-b806-b9e82f415b8b)
 rejected one enrolled profile's native handshake on each start. With the first
 profile disconnected, `/healthz` returned 503 and all five reads returned
@@ -147,9 +147,12 @@ The trial also waited for `SingletonLock` to name the launched PID and
 `SingletonSocket` to resolve to a socket instead of waiting for the extension.
 All healthy profiles served the correct accounts at 8 seconds on three starts
 (first profile disconnected twice, last once). Only the disconnected profile's
-reads returned 409. See `probe.jsonl` in the test outputs. Before changing
-startup, test stale sockets and Chrome exiting between the check and the
-next window launch.
+reads returned 409. See `probe.jsonl` in the test outputs.
+
+The supervisor now checks the listener PID with Linux `SO_PEERCRED` before
+opening more windows. The [profile trial](profile_trial.py) covers stale
+sockets, Chrome exiting before the next window opens, and reads with the
+first or last extension disconnected.
 
 ## Shared browser measurements on 2026-12-26 UTC
 

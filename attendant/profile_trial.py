@@ -3,15 +3,18 @@
 import asyncio
 import base64
 import json
+import os
 import shutil
+import socket
 from collections import Counter
 from contextlib import AsyncExitStack
 from pathlib import Path
 from statistics import median
+from unittest.mock import patch
 
 import psutil
 
-from attendant.browser import CHROME_FEATURE_ARGS, Profile, _process
+from attendant.browser import CHROME_FEATURE_ARGS, Browser, Profile, _owns_singleton, _process, _wait_for_singleton
 from attendant.config import load_config
 from attendant.connection import Connection
 from attendant.metrics import Metrics
@@ -62,6 +65,11 @@ async def display(stack: AsyncExitStack) -> str:
 class TrialProfile(Profile):
     def __init__(self, name: str, metrics: Metrics) -> None:
         super().__init__(name, ROOT / "control" / name, metrics)
+        for ident, cfg in CONFIG.connections.items():
+            if cfg.profile == name:
+                self.connections[ident] = Connection(
+                    ident, cfg, CONFIG.providers[cfg.provider], self.preferences, self.preference_path, self.keys
+                )
         self.observed = asyncio.Event()
         self.disconnected = asyncio.Event()
 
@@ -100,16 +108,6 @@ async def exercise(*, shared: bool, reverse: bool, disable_gpu: bool = False) ->
         async def launch(i: int, name: str) -> None:
             profile = profiles[name]
             screen_id = screen or await display(stack)
-            for ident, cfg in CONFIG.connections.items():
-                if cfg.profile == name:
-                    profile.connections[ident] = Connection(
-                        ident,
-                        cfg,
-                        CONFIG.providers[cfg.provider],
-                        profile.preferences,
-                        profile.preference_path,
-                        profile.keys,
-                    )
             socket = shared_socket or await stack.enter_async_context(listen({name: profile.keys}))
             directory = ROOT / "shared" if shared else ROOT / ".enroll" / name
             slot = f"Profile {i}" if shared and i else "Default"
@@ -188,6 +186,64 @@ async def exercise(*, shared: bool, reverse: bool, disable_gpu: bool = False) ->
             print("verified simultaneous reconnects", flush=True)
 
 
+def check_stale_socket() -> None:
+    directory = ROOT / "stale"
+    directory.mkdir()
+    target = directory / "socket"
+    (directory / "SingletonSocket").symlink_to(target)
+    pid = os.getpid()
+    assert not _owns_singleton(directory, pid)
+    with socket.socket(socket.AF_UNIX) as listener:
+        listener.bind(str(target))
+        listener.listen()
+        assert not _owns_singleton(directory, pid + 1)
+        assert _owns_singleton(directory, pid)
+    assert target.is_socket()
+    assert not _owns_singleton(directory, pid)
+
+
+async def check_early_exit(browser: Browser) -> None:
+    # Kill the real browser between socket readiness and the next window.
+    async def exit_after_listen(directory: Path, chrome: asyncio.subprocess.Process) -> None:
+        await _wait_for_singleton(directory, chrome)
+        chrome.terminate()
+        await asyncio.wait_for(chrome.wait(), 5)
+
+    with patch("attendant.browser._wait_for_singleton", exit_after_listen):
+        try:
+            await asyncio.wait_for(browser._run(sandbox=False), 35)
+        except RuntimeError as exc:
+            if "Shared Chrome exited" not in str(exc):
+                raise
+        else:
+            raise AssertionError("Accepted a dead browser")
+    assert not browser.ready
+
+
+async def check_missing_extension(missing: str) -> None:
+    metrics = Metrics()
+    profiles = {name: TrialProfile(name, metrics) for name in CONFIG.profiles}
+    browser = Browser(ROOT / "control", dict(profiles), metrics)
+    rejected = asyncio.Event()
+
+    async def reject(name: str, reader: asyncio.StreamReader, host: asyncio.StreamWriter) -> None:
+        rejected.set()
+
+    # Reject just one enrolled profile. All peers must keep their identities.
+    with browser.claim(), patch.object(profiles[missing].keys, "connect", reject):
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(browser._run(sandbox=False))
+            async with asyncio.timeout(35):
+                await rejected.wait()
+                await asyncio.gather(*(check(p) for name, p in profiles.items() if name != missing))
+                assert browser.ready
+            assert not profiles[missing].keys.connected.is_set()
+            for connection in profiles[missing].connections.values():
+                assert await connection.read("/me") == {"error": "not_ready"}
+            browser.changed.set()
+    print("verified peers without", missing, flush=True)
+
+
 async def main() -> None:
     # The API acknowledges stop before Chrome finishes flushing the profile.
     for _ in range(50):
@@ -218,7 +274,15 @@ async def main() -> None:
             await exercise(shared=shared_browser, reverse=reverse, disable_gpu=disable_gpu)
     # Leave the four closed, independent roots as enrollment inputs. Keep
     # the previous browser offline so it cannot satisfy the final reads.
-    (ROOT / ".chrome").rename(ROOT / "original")
+    (ROOT / "control").mkdir(exist_ok=True)
+    (ROOT / ".chrome").rename(ROOT / "control" / ".chrome")
+    check_stale_socket()
+    metrics = Metrics()
+    browser = Browser(ROOT / "control", {name: TrialProfile(name, metrics) for name in names}, metrics)
+    with browser.claim():
+        await check_early_exit(browser)
+    for missing in (names[0], names[-1]):
+        await check_missing_extension(missing)
 
 
 if __name__ == "__main__":
