@@ -191,6 +191,37 @@ theorem fuel_mono {p : Program} {d : Display} {r : Res W Unit}
       M.le_bind (runUnits_le le (unitsOf linked)) (fun _ => drainJobs_le le le)) (initialState W p.regions d)
   exact (more.resolve_left (fun e => nf (done.symm.trans e))).symm.trans done
 
+/-- The list ends with `r` once the bound is large enough. -/
+def UnitsEnd (us : List LinkedUnit) (s : State W) (r : Res W Unit) : Prop :=
+  ∃ n, runUnits n us s = r ∧ r ≠ .fuel
+
+theorem UnitsEnd.at_least {us : List LinkedUnit} {s : State W} {r : Res W Unit} (h : UnitsEnd us s r) :
+    ∃ N, ∀ n, N ≤ n → runUnits n us s = r := by
+  obtain ⟨N, ran, nf⟩ := h
+  exact ⟨N, fun n le => ((runUnits_le le us s).resolve_left fun e => nf (ran.symm.trans e)).symm.trans ran⟩
+
+theorem UnitsEnd.unique {us : List LinkedUnit} {s : State W} {r r' : Res W Unit}
+    (a : UnitsEnd us s r) (b : UnitsEnd us s r') : r = r' := by
+  obtain ⟨N, ha⟩ := a.at_least
+  obtain ⟨M, hb⟩ := b.at_least
+  rw [← ha _ (Nat.le_max_left N M), ← hb _ (Nat.le_max_right N M)]
+
+/-- Both lists end in the same way, and one runs forever only if the other does. -/
+def SameEnd (us vs : List LinkedUnit) (s : State W) : Prop := ∀ r, UnitsEnd us s r ↔ UnitsEnd vs s r
+
+theorem SameEnd.of_end {us vs : List LinkedUnit} {s : State W} {r : Res W Unit}
+    (a : UnitsEnd us s r) (b : UnitsEnd vs s r) : SameEnd us vs s :=
+  fun _ => ⟨fun h => h.unique a ▸ b, fun h => h.unique b ▸ a⟩
+
+theorem SameEnd.of_eventually {us vs : List LinkedUnit} {s : State W} (N : Nat)
+    (h : ∀ n, N ≤ n → runUnits n us s = runUnits n vs s) : SameEnd us vs s := by
+  have one {us vs : List LinkedUnit} (h : ∀ n, N ≤ n → runUnits n us s = runUnits n vs s) {r} :
+      UnitsEnd us s r → UnitsEnd vs s r := fun a => by
+    obtain ⟨M, ha⟩ := a.at_least
+    obtain ⟨_, _, nf⟩ := a
+    exact ⟨max N M, (h _ (Nat.le_max_left ..)).symm.trans (ha _ (Nat.le_max_right ..)), nf⟩
+  exact fun _ => ⟨one h, one fun n le => (h n le).symm⟩
+
 /-- An ending of the production runner includes the result of its job drain. -/
 def Ends (w : World) (d : Display) (p : Program) (r : Res w Unit) : Prop :=
   ∃ n, runProgram w d n p = r ∧ r ≠ .fuel

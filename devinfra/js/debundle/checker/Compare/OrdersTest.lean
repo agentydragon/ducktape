@@ -24,7 +24,6 @@ private inductive Verdict where
   | memory
   | lost
   | throws
-  | steps
   | other
   deriving BEq, Repr
 
@@ -43,7 +42,6 @@ private def verdict : Except Refusal Bool → Verdict
     | .memory _ => .memory
     | .lost _ => .lost
     | .throws => .throws
-    | .steps => .steps
     | .scope _ | .exports _ | .work => .other
 
 public def main : IO Unit := do
@@ -58,7 +56,7 @@ public def main : IO Unit := do
   let two := const "two" (.str "two")
   let counter := Stmt.decl .let_ "calls" (.num 0)
   let start := const "start" (host)
-  -- Stage 1: run both orders to the end and compare memory and fuel.
+  -- Stage 1: run both orders to the end and compare memory.
   check "two literals" .equal [one, two] [1, 0]
   check "unchanged order" .equal [one, two] [0, 1]
   check "reversed literals" .equal [one, two, const "three" .null, const "four" (.bool true)] [3, 2, 1, 0]
@@ -108,9 +106,9 @@ public def main : IO Unit := do
   check "write without effect" .equal [start, reset] [1, 0]
   check "write without effect after its use" .memory [reset, start, set "later" (.num 1)] [2, 1, 0]
   check "write the host may see" .memory [const "start" (host [arrow [] [set "later" (.num 1)]]), reset] [1, 0]
-  -- The moved statement changes nothing, but needs more fuel than reaching the host.
+  -- The moved statement changes nothing. It takes more steps than reaching the host, which no program can observe.
   let idle := run ((List.range 20).foldl (fun e _ => .binary .add (.num 1) e) (.num 1))
-  check "longer before the host" .steps [start, idle] [1, 0]
+  check "longer before the host" .equal [start, idle] [1, 0]
   check "longer beside a literal" .equal [start, idle, one] [0, 2, 1]
   -- What the host can reach is no longer known, but its value can be passed on.
   let leak := const "start" (host [.var "box", arrow [] [set "shared" (.num 3)]])

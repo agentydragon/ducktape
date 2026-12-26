@@ -7,14 +7,17 @@ side and proves that they do the same. There is one algorithm, one pass over eac
 ## What an accepted split guarantees
 
 `P` is the original linked program and `Q` the split one. For every host world `w` that keeps the promises named in the
-verdict, every display `d` and every step bound `n`:
+verdict, every display `d` and every result `r`:
 
 ```text
-beforeJobs w d n P         = beforeJobs w d n Q
-Machine.runProgram w d n P = Machine.runProgram w d n Q
+StartupEnds w d P r ↔ StartupEnds w d Q r
+Ends w d P r        ↔ Ends w d Q r
 ```
 
-The results include memory, output, pending jobs, throws, stops and running out of steps. Both entries export the same
+`StartupEnds` is about the moment before the first queued job runs, `Ends` about the whole run. The model runs a program
+with a bound on its steps, and a program ends with `r` if some bound gives `r`. So both programs have the same result, and
+one runs forever only if the other does. The result includes memory, output, pending jobs, throws and stops. How many
+steps each program takes is not part of it, and neither is what a program did before it ran forever. Both entries export the same
 cells. This is [`Certified`](../checker/Compare/Certify.lean). [SPEC](SPEC.md#acceptance) says what else must
 hold before files are published.
 
@@ -24,10 +27,10 @@ hold before files are published.
    memory, export the same cells, and run the same statements in the same scopes.
 2. **Follow.** Each order advances on its own through the statements the model can run without outside code. Each such
    statement gets a [summary](../checker/Footprint/Summary.lean): what it reads, what it writes,
-   whether it throws, and how many steps it needs. Summaries in a row compose into one
+   and whether it throws. Summaries in a row compose into one
    [`Effect`](../checker/Compare/Effect.lean).
 3. **Synchronize.** A statement that the model cannot run, such as a call to an unknown function, stops both orders.
-   Both must stop at the same statement, with equal memory and equal steps left. Then whatever it does, it does the same
+   Both must stop at the same statement, with equal memory. Then whatever it does, it does the same
    in both. [`Product.lean`](../checker/Compare/Product.lean) compares the composed effects there.
 4. **Forget.** An unknown statement may change everything it can reach.
    [`Known`](../checker/Footprint/Known.lean) keeps memory that has not
@@ -79,7 +82,6 @@ A refusal means that the checker cannot prove the orders equal. They may still b
 | `memory`  | An unknown statement would see different memory, or the final memory differs. |
 | `lost`    | The comparison needs content that an unknown statement may have changed.      |
 | `throws`  | The orders do not throw the same error at the same point.                     |
-| `steps`   | The memory is equal, but one order needs more steps.                          |
 | `scope`   | The programs do not run the same statements in the same scopes.               |
 | `exports` | The entry exports other names or other cells.                                 |
 | `work`    | The checker's own bound on work ran out.                                      |
@@ -117,6 +119,5 @@ comparison needs no change.
 
 - **The whole memory is compared,** including objects that nothing can reach any more. A temporary object therefore
   cannot cross an unknown call, although no code could tell.
-- **Steps are compared.** At an unknown statement both orders must have the same number of steps left.
 - **Startup only.** The guarantee covers module evaluation and the jobs it queued. It says nothing about calls that a
   client makes later. [Later calls](../plans/checker_steps.md#later-calls)

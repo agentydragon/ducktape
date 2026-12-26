@@ -1,6 +1,6 @@
 module
 
-import Checker.Footprint.Known
+import Checker.Compare.Product
 
 open CoreJS CoreJS.LinkedBehavior Debundle.Checker
 
@@ -32,17 +32,18 @@ private def linkUnits (body : List Stmt) : IO (State World.probe × List LinkedU
 private def decide (n : Nat) (body : List Stmt) (ps : List HostPromise := []) : IO Verdict := do
   let (ready, units) ← linkUnits body
   let window := units.drop (units.length-n)
-  let k := (Footprint.Known.start ps ready).extend (units.take (units.length-n))
-  if (k.compare? window window.reverse List.reverse fun rows same => by rw [List.map_reverse, same]).isSome then
+  let before := units.take (units.length-n)
+  let k := (Footprint.Known.start ps ready).extend before
+  if (Relational.compare ps ready units (before ++ window.reverse)) matches .ok _ then
     return .swap
   return if window.all fun u => (Footprint.summary? k.answers k.state u).isSome then .keep else .opaque
 
 /-- The summary of the last statement from the exactly known state. -/
-private def lastSummary (body : List Stmt) : IO (Option (Option (Nat × Bool))) := do
+private def lastSummary (body : List Stmt) : IO (Option (Option Bool)) := do
   let (ready, units) ← linkUnits body
   let some u := units.getLast? | throw (IO.userError "empty program")
   let k := (Footprint.Known.start [] ready).extend units.dropLast
-  return some ((Footprint.summary? k.answers k.state u).map fun x => (x.threshold, x.throws))
+  return some ((Footprint.summary? k.answers k.state u).map fun x => x.throws)
 
 public def main : IO Unit := do
   let check (name : String) (expected : Verdict) (body : List Stmt) (window := 2) (ps : List HostPromise := []) := do
@@ -137,7 +138,7 @@ public def main : IO Unit := do
   -- A throw stops the second statement of either order.
   check "throwing neighbor" .keep [start, .throw (.num 1), label]
   let threw ← lastSummary [box, .throw (read "box")]
-  unless threw matches some (some (_, true)) do throw (IO.userError "expected a summary that throws")
+  unless threw matches some (some true) do throw (IO.userError "expected a summary that throws")
   let opaqueCall ← lastSummary [start]
   unless opaqueCall matches some none do throw (IO.userError "summarized a host call")
   -- The host can write a hoisted binding, but not uninitialize it. A copy of its
@@ -301,8 +302,3 @@ public def main : IO Unit := do
       ("deletion", [.expr (.delete (global "Math") (.str "min"))])] do
     check s!"read after a {name}" .opaque (write ++ [const "seen" native, label]) (ps := promises)
     check s!"read beside a {name}" .opaque (write ++ [const "seen" native]) (ps := promises)
-  -- Exhaustion is part of the summary: this pair has different thresholds.
-  let some (some (short, false)) ← lastSummary [label] | throw (IO.userError "expected a literal summary")
-  let some (some (long, false)) ← lastSummary [twice, const "a" (call "twice" [.num 1])]
-    | throw (IO.userError "expected a call summary")
-  unless short < long do throw (IO.userError "expected a longer call")
