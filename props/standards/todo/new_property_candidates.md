@@ -1,45 +1,23 @@
-# Conversion candidates from STYLE.md instructions (prioritized)
+# Candidate properties
 
-Criteria
+Prefer outcomes a critic can check objectively. Recheck candidates against
+[STYLE.md](../../../STYLE.md) before adoption.
 
-- Prefer rules that are precise, objective, and easy to check; avoid wiggly/nuanced ones for now.
+- Avoid repeating exception text in logs that already include `exc_info`.
+- Check [test placement](../../../STYLE.md#testing). Allow the
+  [required Bazel entry point](../../../AGENTS.md#testing).
+- Prefer Hamcrest `has_item` for one item.
+- Catch specific exceptions. Account for cleanup followed by re-raising.
+- Consider `typing.Self` or postponed annotations for self-referential returns.
+- Mark short Markdown headings like “Purpose” and “Core concepts” with heading
+  syntax or bold.
 
-2. logging-no-exception-duplication
+## Lower priority
 
-- Rule: Don’t embed exception text into logger.error/exception messages; rely on exc_info.
-- Source: general/code/python.md
+- Define concrete cases for duplication, current-state documentation and
+  format-specific serialization. Generated vs handwritten ASCII art is hard
+  to assess reliably.
+- Keep LibCST, Semgrep and search-tool preferences in process guidance.
 
-3. tests-pytest-layout
-
-- Rule: Tests live in `test_*.py` files co-located with the code; no `__main__` test harnesses.
-- Source: general/code/python.md
-
-4. hamcrest-single-item
-
-- Rule: For single-element matching use has_item, not has_items.
-- Source: general/code/python.md
-
-5. avoid-broad-except
-
-- Rule: Do not catch broad Exception; catch specific, expected exceptions only.
-- Source: general/code/defensive.md
-
-6. typing-self-reference
-
-- Rule: Use typing.Self (or future annotations) for self-referential returns; do not use string class names.
-- Source: general/code/python.md
-
-Deprioritized for later (more nuanced)
-
-- aggressive-dry (principle-level)
-- document-current-state (judgment-heavy)
-- proper-serde-libs (better as decomposed sub-rules per format)
-
-Process, not outcome:
-
-- refactor-tools-libcst-semgrep (process/behavioral)
-- rg-over-grep (tooling/process, not code outcome)
-
-Probably skip:
-
-- ascii-art-prefer-generated (harder to detect reliably)
+[Pytest fixtures](../python/pytest_standard_fixtures.md) and
+[unused compatibility shims](../no_dead_code.md) already have definitions.
