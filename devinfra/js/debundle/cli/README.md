@@ -2059,8 +2059,9 @@ This covers the property read. Presence tests and ambient binding lookups
 have their own observations.
 
 `--host-promise typeof-undefined:<name>` supplies the effect-free ambient
-observation that `typeof <name>` returns `"undefined"` throughout initialization.
-Repeat the flag to name each such observation the deployment supports. Other
+observation that `typeof <name>` returns `"undefined"` throughout initialization,
+because the host has no binding of that name. Code that reads `typeof <name>`
+can then move ([test](tests/selectors/host_section_test.mjs)). Repeat the flag to name each such observation the deployment supports. Other
 ambient names, direct binding reads, and locally declared bindings keep their
 ordinary semantics. The fixed `--host-promise typeof-require-undefined` spelling
 supplies the same observation for `require`.

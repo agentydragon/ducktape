@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { certifyEquivalence, hostFlags, strictRefusal } from "../../check_move.mjs";
+import { certifyEquivalence, hostFlags, stageMove, strictRefusal } from "../../check_move.mjs";
 
 const section = { modules: ["node:path"], import_meta: { env: "absent" } };
 
@@ -92,4 +92,23 @@ test("trials on one graph need the same section", () => {
     ["provisional", "rejected", "provisional"]
   );
   assert.match(verdicts[1].reason, /another `host` section/);
+});
+
+test("a check for an absent global can pass a statement that writes elsewhere", () => {
+  const source = `let calls = 0;
+    function start() { calls = 1; }
+    start();
+    const inNode = typeof process !== "undefined";
+    export { calls, inNode };`;
+  for (const [flags, status] of [
+    [hostFlags({ globals: { process: "absent" } }), 0],
+    [[], 1],
+  ]) {
+    const { entry, operation, out } = stageMove(source, [3], {
+      target: "moved.mjs",
+      importOrder: [],
+      imports: { "entry.mjs": ["moved.mjs"] },
+    });
+    certifyEquivalence([...flags, entry, operation, out], status);
+  }
 });

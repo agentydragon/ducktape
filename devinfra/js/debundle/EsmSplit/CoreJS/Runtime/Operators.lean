@@ -393,6 +393,12 @@ def shortCircuits (op : LogOp) (v : Val) (hostObject : String → Option HostObj
 def observeGlobalTypeof (name : String) : M W Val :=
   worldAnswer (.bindingType name (·.typeof? W.hostTypeof)) fromWorld
 
+theorem observeGlobalTypeof_absent (s : State W) {name : String}
+    (unbound : W.hostRef (.binding name) s.world.state = none)
+    (answer : W.globalTypeof name s.world.state = some (.ret (.str TypeofTag.undefined.text), s.world.state)) :
+    observeGlobalTypeof name s = .ok (.str TypeofTag.undefined.text) s := by
+  simp [observeGlobalTypeof, worldAnswer, World.respond, World.observeBindingType, unbound, answer, fromWorld, Primitive.val]
+
 end CoreJS
 
 end
