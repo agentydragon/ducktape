@@ -33,7 +33,7 @@ var (
 			goose.NewGoMigration(1, &goose.GoFunc{RunTx: testSet.CreateTable}, nil),
 			goose.NewGoMigration(2, &goose.GoFunc{RunTx: testSet.Enqueue("test_copy")}, nil),
 		},
-		Files: fstest.MapFS{}, Dir: ".", Table: "test_goose_version", LockID: 1,
+		Files: fstest.MapFS{}, Table: "test_goose_version", LockID: 1,
 	}
 )
 

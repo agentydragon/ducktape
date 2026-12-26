@@ -19,6 +19,6 @@ sqlc_go_library(
         "thread_history_summary.attached": "[]byte",
         "thread_history_summary.end": "[]byte",
     },
-    schema = "//agentplane/history_service/internal/migrations:sql",
+    schema = "//agentplane/history_service/migrations:sql",
     visibility = ["//agentplane/history_service:__subpackages__"],
 )

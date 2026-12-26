@@ -9,11 +9,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 )
 
-//go:embed notifications/*.sql
+//go:embed *.sql
 var scripts embed.FS
 
 var schema = migrate.Schema{
-	Files: scripts, Dir: "notifications", Table: "notification_service_goose_version",
+	Files: scripts, Table: "notification_service_goose_version",
 	// Retain the advisory lock key shared with the previous Goose and Alembic migration paths.
 	LockID: 0x4E4F_5446,
 }

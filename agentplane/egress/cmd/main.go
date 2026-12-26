@@ -21,13 +21,13 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/admin"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/database"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/history"
-	historymigrations "github.com/agentydragon/ducktape/agentplane/egress/internal/history/migrations"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/informer"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/pgcancel"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/proxy"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/upstream"
+	"github.com/agentydragon/ducktape/agentplane/egress/migrations"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/kubeclient"
 	llmingress "github.com/agentydragon/ducktape/agentplane/llm_ingress/embed"
@@ -56,7 +56,7 @@ const (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	if handled, err := migrate.RunOnly(ctx, os.Args[1:], databaseURLEnv, historymigrations.Up); handled {
+	if handled, err := migrate.RunOnly(ctx, os.Args[1:], databaseURLEnv, migrations.Up); handled {
 		if err != nil {
 			slog.Error("Egress migration failed", "error", err)
 			os.Exit(1)
@@ -169,7 +169,7 @@ func run(ctx context.Context, c *config, inference *llmingress.Service) error {
 		}
 		return serveInferenceOnly(ctx, inference)
 	}
-	if err := migrate.Run(ctx, c.databaseURL, historymigrations.Up); err != nil {
+	if err := migrate.Run(ctx, c.databaseURL, migrations.Up); err != nil {
 		return err
 	}
 	proxyListener, err := openListener("proxy", c.settings.GetForward().GetListenAddress())

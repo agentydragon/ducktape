@@ -20,7 +20,7 @@ type gooseZapLogger struct{ logger *zap.SugaredLogger }
 func (l gooseZapLogger) Printf(format string, args ...any) { l.logger.Infof(format, args...) }
 func (l gooseZapLogger) Fatalf(format string, args ...any) { l.logger.Fatalf(format, args...) }
 
-//go:embed migrations/schema.sql
+//go:embed schema.sql
 var journalSchema string
 
 func migrateJournalSchema(ctx context.Context, db *sql.DB) error {

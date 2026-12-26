@@ -44,7 +44,7 @@ Keep the generated files out of Git.
 
 ## Check a schema
 
-Use `sqlc_migrations` in the [migration package](../../agentplane/egress/internal/history/migrations/BUILD.bazel).
+Use `sqlc_migrations` in the [migration package](../../agentplane/egress/migrations/BUILD.bazel).
 Its `:sql` filegroup feeds both the Go library's `embedsrcs` and sqlc. Use unique,
 zero-padded basenames: sqlc reads them in lexical order. Keep DDL at the top
 level. A procedural guard can precede it, but sqlc cannot see tables created
@@ -56,7 +56,7 @@ on analysis errors or if the table is missing. It does not execute SQL or
 check every column. Keep the PostgreSQL integration tests.
 
 ```sh
-bbr test //agentplane/egress/internal/history/migrations:sqlc_schema_test
+bbr test //agentplane/egress/migrations:sqlc_schema_test
 ```
 
 ## Adopt another service

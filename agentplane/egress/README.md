@@ -292,7 +292,7 @@ The Go implementation is split into public boundary packages and `internal/` run
 - `internal/decision` and `internal/history`: admission records, and their bounded best-effort write to the shared
   PostgreSQL history; `internal/admin` serves that history, its changes, the credential inventory and
   readiness as the gRPC `EgressAdmin` and standard health services.
-- `internal/history/migrations`: the Goose schema of that history (below), embedded in the proxy binary.
+- `migrations/`: the Goose schema of that history (below), embedded in the proxy binary.
 
 Also here:
 
@@ -513,7 +513,7 @@ The API's `at` field is the `decided_at` column; `ingested_at` is the row's inse
 `Store.Recent` takes the newest `decision_history_size` rows (200 by default, at most
 1,000) inside the retention window and returns them oldest first.
 
-[Baseline 5](internal/history/migrations/history/00005_baseline.sql) creates fresh history. Goose skips it
+[Baseline 5](migrations/00005_baseline.sql) creates fresh history. Goose skips it
 on v5. Finish older installations with the [previous migration](https://github.com/agentydragon/ducktape/blob/c687ba7c/agentplane/egress/internal/history/migrations/history/00005_baseline.sql) first. An Identity
 decision stores both `subject_identity` and `subject_identity_uid`; reads refuse a row with only the name.
 

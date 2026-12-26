@@ -24,7 +24,7 @@ on the keyed read path. On the staging primary at Goose 76 on 2026-12-26 UTC, `E
 selected `sampler_process_snapshot_idx` for this query. Between 03:45:36 and 03:45:55,
 `pg_stat_user_indexes.idx_scan` for that index rose from 57,363,222 to 57,363,560 while
 `pg_stat_user_tables.seq_scan` for `sampler_process` stayed at zero. The
-[baseline](../migrations/schema/00071_baseline.sql) includes the partial index.
+[baseline](../migrations/00071_baseline.sql) includes the partial index.
 
 ## Retire compatibility storage
 

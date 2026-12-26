@@ -1,6 +1,6 @@
 # Sampler effect JSON and recovery
 
-December 4 and 10, 2026 — a tool printed executable bytes containing NUL. PostgreSQL rejected the result in `sampler.finish_nested` with `22P05` after the command ran. The next owner abandoned the unresolved work without replay. [Incident](../../debug/2026_12_12_staging_wedges.md#december-4-and-10--a-completed-effect-could-not-be-saved) · [Current schema](../migrations/schema/00071_baseline.sql)
+December 4 and 10, 2026 — a tool printed executable bytes containing NUL. PostgreSQL rejected the result in `sampler.finish_nested` with `22P05` after the command ran. The next owner abandoned the unresolved work without replay. [Incident](../../debug/2026_12_12_staging_wedges.md#december-4-and-10--a-completed-effect-could-not-be-saved) · [Current schema](../migrations/00071_baseline.sql)
 
 ## What recovery needs
 

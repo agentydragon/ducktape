@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	migrations "github.com/agentydragon/ducktape/agentplane/egress/internal/history/migrations"
+	"github.com/agentydragon/ducktape/agentplane/egress/migrations"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 

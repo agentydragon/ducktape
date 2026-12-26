@@ -1,5 +1,4 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
-load("//devinfra/go:sqlc.bzl", "sqlc_migrations")
 
 go_library(
     name = "recordstore",
@@ -19,7 +18,6 @@ go_library(
         "volumes.go",
         "writes.go",
     ],
-    embedsrcs = [":sql"],
     importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore",
     visibility = ["//agentplane/controlplane/environments:__subpackages__"],
     deps = [
@@ -27,6 +25,7 @@ go_library(
         "//agentplane/controlplane/environments/internal/recordstore/details:details_go_proto",
         "//agentplane/controlplane/environments/internal/recordstore/legacy",
         "//agentplane/controlplane/environments/internal/sqlcdb",
+        "//agentplane/controlplane/environments/migrations",
         "//agentplane/controlplane/environments/observedstate",
         "//agentplane/controlplane/environments/reference",
         "//agentplane/controlplane/environments/sandboxapi",
@@ -86,20 +85,4 @@ go_test(
         "@io_kubevirt_api//core/v1:core",
         "@org_golang_google_protobuf//proto",
     ],
-)
-
-sqlc_migrations(
-    name = "sql",
-    srcs = glob(["migrations/*.sql"]),
-    probe_table = "environment_template",
-    visibility = ["//agentplane/controlplane/environments/internal/sqlcdb:__pkg__"],
-)
-
-filegroup(
-    name = "legacy_schema",
-    srcs = [
-        "migrations/00017_baseline.sql",
-        "migrations/00020_environment_fields.sql",
-    ],
-    visibility = ["//agentplane/controlplane/environments/internal/recordstore/legacy:__pkg__"],
 )

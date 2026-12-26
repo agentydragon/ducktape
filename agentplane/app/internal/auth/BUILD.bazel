@@ -52,7 +52,7 @@ go_test(
     deps = [
         "//agentplane/app/internal/auth/session",
         "//agentplane/app/internal/httpresponse",
-        "//agentplane/app/internal/migrations",
+        "//agentplane/app/migrations",
         "//agentplane/postgres/wakeups",
         "//agentplane/testing/channeltest",
         "//agentplane/testing/postgres",

@@ -203,11 +203,11 @@ may need intermediate binaries.
   Never infer retry authority from a count or an unrecognized annotation.
 - **Environment records.** [Goose 25 and 26](internal/recordstore/details.go) backfill and verify
   the reconstructed inventory against the original objects under lock. Repair gaps under those
-  locks in a new migration. Before [typed-only writes](internal/recordstore/migrations/00027_typed_writes.sql),
-  require compatible readers. Before [Goose 28](internal/recordstore/migrations/00028_drop_environment_object.sql),
+  locks in a new migration. Before [typed-only writes](migrations/00027_typed_writes.sql),
+  require compatible readers. Before [Goose 28](migrations/00028_drop_environment_object.sql),
   require every reader and writer to work without `sandbox_record.object`, including rollback images.
-- **Templates.** Require readers of `template_fields` before [Goose 30](internal/recordstore/migrations/00030_template_writes.sql).
-  Require typed writers before [Goose 31](internal/recordstore/migrations/00031_drop_template_spec.sql)
+- **Templates.** Require readers of `template_fields` before [Goose 30](migrations/00030_template_writes.sql).
+  Require typed writers before [Goose 31](migrations/00031_drop_template_spec.sql)
   drops `environment_template.spec` and the import trigger.
 
 Check Runtime observations separately. An old condition cannot establish current readiness.

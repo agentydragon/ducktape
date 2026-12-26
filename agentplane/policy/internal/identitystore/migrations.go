@@ -3,18 +3,15 @@ package identitystore
 import (
 	"context"
 	"database/sql"
-	"embed"
 
+	"github.com/agentydragon/ducktape/agentplane/policy/migrations"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/pressly/goose/v3"
 )
 
-//go:embed migrations/*.sql
-var scripts embed.FS
-
 // Table and LockID are part of the deployed database; see migrate.Schema.
 var schema = migrate.Schema{
-	Files: scripts, Dir: "migrations", Table: "policy_controller_goose_version", LockID: 0x5043_4944,
+	Files: migrations.Files, Table: "policy_controller_goose_version", LockID: 0x5043_4944,
 	GoMigrations: []*goose.Migration{recordBackfill},
 }
 

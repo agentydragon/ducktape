@@ -22,7 +22,7 @@ GROUP BY action_name, state;
 ```
 
 Check the policy catalogue through [PolicyService watches](../../policy/SPEC.md#policy-resource-watches)
-with an authorized reader. [Migration 41](../../policy/internal/identitystore/migrations/00041_drop_policy_json.sql)
+with an authorized reader. [Migration 41](../../policy/migrations/00041_drop_policy_json.sql)
 removed the JSON column. The December snapshot found one set naming the group, one referring
 binding and no legacy Session grants.
 

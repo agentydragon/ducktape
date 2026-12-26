@@ -9,5 +9,5 @@ sqlc_go_library(
         "workload_registration.observed_generation": "*int64",
         "workload_registration.ready": "*bool",
     },
-    schema = "//agentplane/policy/internal/identitystore:sql",
+    schema = "//agentplane/policy/migrations:sql",
 )

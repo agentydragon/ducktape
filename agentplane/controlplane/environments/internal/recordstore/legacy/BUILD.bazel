@@ -5,6 +5,6 @@ load("//devinfra/go:sqlc.bzl", "sqlc_go_library")
 sqlc_go_library(
     name = "legacy",
     db_types = {"uuid": "string"},
-    schema = "//agentplane/controlplane/environments/internal/recordstore:legacy_schema",
+    schema = "//agentplane/controlplane/environments/migrations:legacy_schema",
     visibility = ["//agentplane/controlplane/environments/internal/recordstore:__pkg__"],
 )

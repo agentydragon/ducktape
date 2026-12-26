@@ -7,5 +7,5 @@ sqlc_go_library(
         "operator_browser_session.access_token_expires_at": "*time.Time",
         "thread_draft_revision.revision_id": "github.com/google/uuid.UUID",
     },
-    schema = "//agentplane/app/internal/migrations:sql",
+    schema = "//agentplane/app/migrations:sql",
 )

@@ -22,7 +22,7 @@ go_test(
 
 sqlc_migrations(
     name = "sql",
-    srcs = glob(["mcp_edge/*.sql"]),
+    srcs = glob(["*.sql"]),
     probe_table = "external_connection",
     visibility = ["//agentplane/mcp_edge:__subpackages__"],
 )

@@ -88,7 +88,7 @@ Shared failure observations belong to their access/subject records, not copies o
 subscription or mailbox history. These are current-state records, not temporal versions. See
 [`state`](../internal/sources/github/state/state.go), [`coordinator.go`](../internal/sources/github/publication/fanout/coordinator.go),
 [`deliveries.go`](../internal/sources/github/publication/fanout/deliveries.go), and the
-[schema](../migrations/notifications/00063_baseline.sql).
+[schema](../migrations/00063_baseline.sql).
 
 PR and commit triggers derive typed fields from `payload_json` through
 `github_legacy_projection`. This lets PostgreSQL extract fields even when the document

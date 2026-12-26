@@ -1210,7 +1210,7 @@ transcript and active context using shared content records.
 
 For databases older than the [Sampler baseline](../postgres/migrate/README.md#postgresql-baselines),
 follow the previous migration chain, including the [recipe backfills and writer cutovers](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/sampler/SPEC.md#L1109-L1152).
-The [current schema](migrations/schema/00071_baseline.sql) requires
+The [current schema](migrations/00071_baseline.sql) requires
 provider-attempt metadata on sampling and compaction intents. A binary that omits it cannot
 write those intents. A schema rollback requires the matching database backup and service image.
 Preserve work accepted since the backup.

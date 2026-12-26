@@ -24,7 +24,7 @@ go_test(
     embed = [":threads"],
     tags = ["requires_docker"],
     deps = [
-        "//agentplane/app/internal/migrations",
+        "//agentplane/app/migrations",
         "//agentplane/testing/postgres",
         "//agentplane/testing/wakeups",
         "@com_github_google_uuid//:uuid",

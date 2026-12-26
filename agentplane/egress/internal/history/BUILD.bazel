@@ -53,7 +53,7 @@ go_test(
     deps = [
         "//agentplane/egress/internal/database",
         "//agentplane/egress/internal/decision",
-        "//agentplane/egress/internal/history/migrations:history_migrations",
+        "//agentplane/egress/migrations",
         "//agentplane/testing/channeltest",
         "//agentplane/testing/postgres",
         "@com_github_google_uuid//:uuid",

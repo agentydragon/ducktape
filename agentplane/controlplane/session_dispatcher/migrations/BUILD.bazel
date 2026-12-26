@@ -68,7 +68,7 @@ py_test(
 
 sqlc_migrations(
     name = "sql",
-    srcs = glob(["dispatcher/*.sql"]) + ["00057_harness_store.sql"],
+    srcs = glob(["*.sql"]),
     probe_table = "mailbox_content",
     visibility = [
         "//agentplane/controlplane/environments/internal/sqlcdb:__pkg__",

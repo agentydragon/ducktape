@@ -18,6 +18,6 @@ sqlc_go_library(
         "pg_catalog.varchar": "*string",
         "pg_catalog.int8": "*int",
     },
-    schema = "//agentplane/egress/internal/history/migrations:sql",
+    schema = "//agentplane/egress/migrations:sql",
     deps = ["//agentplane/egress/internal/decision"],
 )
