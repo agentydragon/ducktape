@@ -15,6 +15,7 @@ import dataclasses
 import datetime as dt
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -505,6 +506,23 @@ def persist_latest(paths: ProbePaths) -> None:
     tmp.rename(paths.latest)
 
 
+def previous_full_sweep(paths: ProbePaths) -> bool:
+    """Read the selection mode from the latest finalized run retained by the VM."""
+    try:
+        with tarfile.open(paths.latest / paths.archive.name, "r:gz") as archive:
+            label_file = archive.extractfile("selected-test-labels.json")
+            if label_file is None:
+                return False
+            record = json.load(label_file)
+    except (OSError, EOFError, tarfile.TarError, KeyError, ValueError, RecursionError) as exc:
+        logging.getLogger(__name__).debug("Previous CI selection unavailable: %s", exc)
+        return False
+    if not isinstance(record, dict) or record.get("schema") != "ducktape.bazel_ci_selected_test_labels.v1":
+        return False
+    selection = record.get("selection")
+    return isinstance(selection, dict) and selection.get("full_sweep") is True
+
+
 def upload_archive(archive: Path) -> dict[str, Any]:
     bb = shutil.which("bb")
     if bb is None:
@@ -558,6 +576,10 @@ def cmd_finalize(args: argparse.Namespace) -> None:
             print(f"CI_VM_PROBE_CAS unavailable={json.dumps(upload, sort_keys=True)}")
 
 
+def cmd_previous_full_sweep(args: argparse.Namespace) -> None:
+    print("true" if previous_full_sweep(probe_paths(Path(args.dir))) else "false")
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(required=True)
@@ -566,6 +588,10 @@ def parser() -> argparse.ArgumentParser:
     snap.add_argument("phase")
     snap.add_argument("--dir", default=str(DEFAULT_DIR))
     snap.set_defaults(func=cmd_snapshot)
+
+    previous = sub.add_parser("previous-full-sweep")
+    previous.add_argument("--dir", default=str(DEFAULT_DIR))
+    previous.set_defaults(func=cmd_previous_full_sweep)
 
     final = sub.add_parser("finalize")
     final.add_argument("--dir", default=str(DEFAULT_DIR))
