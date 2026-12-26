@@ -41,7 +41,7 @@ OPERATOR_CRDS: dict[str, set[str]] = {
     },
     "crossplane-provider-opentofu": {"Workspace.opentofu.upbound.io", "ProviderConfig.opentofu.upbound.io"},
     "keda": {"ScaledJob", "ScaledObject", "TriggerAuthentication"},
-    "kyverno": {"ClusterPolicy", "Policy", "MutatingPolicy", "NamespacedDeletingPolicy", "ValidatingPolicy"},
+    "kyverno": {"MutatingPolicy", "NamespacedDeletingPolicy", "ValidatingPolicy"},
     "tofu-controller": {"Terraform"},
     # The CRDs, not the HelmRelease: prometheus-operator's only admission webhooks
     # are failurePolicy: Ignore and cover prometheusrules/alertmanagerconfigs, so

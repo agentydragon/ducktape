@@ -122,6 +122,13 @@ spec:
     config:
       excludeKyvernoNamespace: true
     crds:
+      groups:
+        kyverno:
+          cleanuppolicies: false
+          clustercleanuppolicies: false
+          clusterpolicies: false
+          policies: false
+          policyexceptions: false
       install: true
     features:
       admissionReports:

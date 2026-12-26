@@ -171,7 +171,21 @@ def _values() -> dict[str, object]:
                 "requests": {"cpu": _REPORTS_CPU_REQUEST, "memory": _REPORTS_MEMORY_REQUEST},
             },
         },
-        "crds": {"install": True},
+        # Kyverno 1.20 no longer enforces these legacy APIs. Its inventory treats a missing
+        # CRD as zero objects, so the periodic lists no longer emit deprecation warnings.
+        # Keep the policies.kyverno.io APIs, GlobalContextEntry and UpdateRequest.
+        "crds": {
+            "install": True,
+            "groups": {
+                "kyverno": {
+                    "cleanuppolicies": False,
+                    "clustercleanuppolicies": False,
+                    "clusterpolicies": False,
+                    "policies": False,
+                    "policyexceptions": False,
+                }
+            },
+        },
         "features": {
             "logging": {"format": "text"},
             "admissionReports": {"enabled": True},
