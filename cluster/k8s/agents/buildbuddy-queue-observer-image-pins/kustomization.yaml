@@ -1,0 +1,5 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+images:
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/buildbuddy-queue-observer
+    newTag: devel-20261226065215-154bf22 # {"$imagepolicy": "flux-system:buildbuddy-queue-observer:tag"}

@@ -63,6 +63,7 @@ GITLAB_IMAGES = (
     "authentik-jwt-rotation",
     "aw-server",
     "basalt",
+    "buildbuddy-queue-observer",
     "claude-session-sync",
     "cli-proxy-api",
     "cpap-gateway",

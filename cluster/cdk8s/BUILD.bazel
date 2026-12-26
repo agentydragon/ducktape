@@ -171,6 +171,38 @@ py_library(
 )
 
 py_library(
+    name = "buildbuddy_queue_observer",
+    srcs = ["buildbuddy_queue_observer.py"],
+    deps = [
+        ":cilium",
+        ":container_resources",
+        ":flux",
+        ":manifest_roots",
+        ":secret_ref",
+        ":service_ref",
+        "//cluster/cdk8s/gitlab:image_automation",
+        "//cluster/cdk8s/providers/cilium:network_policy",
+        "//cluster/cdk8s/providers/flux:kustomization",
+        "//cluster/cdk8s/providers/prometheus_operator:servicemonitor",
+        "@pypi//cdk8s",
+        "@pypi//cdk8s_plus_34",
+    ],
+)
+
+py_test(
+    name = "test_buildbuddy_queue_observer",
+    srcs = ["test_buildbuddy_queue_observer.py"],
+    data = ["@nodejs_linux_amd64//:bin/node"],
+    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
+    deps = [
+        ":buildbuddy_queue_observer",
+        "//cluster/cdk8s/testing:manifests",
+        "@pypi//cdk8s",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
     name = "conftest",
     testonly = True,
     srcs = ["conftest.py"],
@@ -1730,6 +1762,7 @@ py_library(
         ":buildbuddy_executor",
         ":buildbuddy_kvm_worker",
         ":buildbuddy_provider",
+        ":buildbuddy_queue_observer",
         ":claude_sandbox_secrets",
         ":claude_session_sync",
         ":cpap_sync",
