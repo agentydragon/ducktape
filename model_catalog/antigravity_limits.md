@@ -4,7 +4,7 @@ Supporting evidence for the [model-roster design](design.md), using its
 [shared token vocabulary](design.md#token-limit-vocabulary). Observations are dated
 and version-scoped; they do not authorize configuration or client-budget changes.
 
-The values in our roster have provenance, not just client guesses. At CLIProxyAPI
+At CLIProxyAPI
 pin `7fac6b15bcfe5ea55c18c9eaec8e5b7e6457d974`, the
 [fetcher](https://github.com/router-for-me/CLIProxyAPI/blob/7fac6b15bcfe5ea55c18c9eaec8e5b7e6457d974/cmd/fetch_antigravity_models/main.go#L293-L298)
 reads Google's `fetchAvailableModels` response and maps `maxTokens` to
@@ -63,28 +63,18 @@ merely because they appear in this response.
 
 ## Adopted publication, 2026-10-05
 
-At the 2026-10-05 roster update, eight Gemini text routes published this response's
-pairs through ordinary LiteLLM configuration: `max_input_tokens`, `max_output_tokens`,
-and legacy `max_tokens` derived from that same output declaration. Flash Lite 3.5
-gained its previously missing pair. The 65535/65536 distinction was preserved,
-including where an Antigravity slug matched a direct-Gemini API slug with a different
-allowance.
+Eight Gemini text routes adopted the Google pairs above, including the missing
+3.5 Flash Lite pair. Preserve 65535 vs 65536 even where the direct-Gemini slug
+matches. [LiteLLM publication](litellm_metadata.md#publication-ownership) derives
+both output fields from one declaration.
 
-That adopted provider metadata uses the Gemini interpretation above; it was not eight
-new capacity measurements. These are historical roster and policy notes; current route
-configuration is described by the recheck below.
-
-Claude Opus/Sonnet now publish **250000 / 64000**, and GPT-OSS **131072 / 32768**,
-from the recorded response, following [CLIProxyAPI's declared mapping](https://github.com/router-for-me/CLIProxyAPI/blob/7fac6b15bcfe5ea55c18c9eaec8e5b7e6457d974/internal/registry/model_registry.go#L1451-L1476)
-of `ContextLength` to `max_input_tokens`. We expose these explicitly in LiteLLM:
-its [Anthropic discovery](https://github.com/BerriAI/litellm/blob/v1.100.1/litellm/llms/anthropic/common_utils.py#L847-L875)
-keeps model IDs, not backend limits. **TODO: boundary behavior and joint input/output
-capacity remain untested.** These are gateway declarations, not proof of independent
-budgets or simultaneous maxima. No output subtraction or client-budget change is implied.
-
-The pinned executor still drops request output caps for non-Claude models, including
-GPT-OSS; publishing metadata does not fix that separate issue. The image route still
-has no reported pair. Remaining work: [#9574](https://github.com/agentydragon/ducktape/issues/9574).
+Claude Opus/Sonnet used **250000 / 64000**, GPT-OSS **131072 / 32768**, following
+[CLIProxyAPI’s mapping](https://github.com/router-for-me/CLIProxyAPI/blob/7fac6b15bcfe5ea55c18c9eaec8e5b7e6457d974/internal/registry/model_registry.go#L1451-L1476)
+of `ContextLength` to `max_input_tokens`.
+[LiteLLM Anthropic discovery](https://github.com/BerriAI/litellm/blob/v1.100.1/litellm/llms/anthropic/common_utils.py#L847-L875)
+kept only IDs. The image route lacked a pair. Boundaries and simultaneous maxima
+remain unverified. The pinned executor dropped non-Claude request output caps,
+including GPT-OSS, independently of publication.
 
 ## Bounded serving-path check
 
@@ -133,37 +123,25 @@ No configuration, authorization, client budget or paused integration was changed
 
 ## Live model-availability recheck, 2026-10-15
 
-The deployed CLIProxyAPI pod returned one Antigravity auth record. Through its
-read-only management `api-call`, `POST /v1internal:fetchAvailableModels` on
-`cloudcode-pa.googleapis.com` returned **25 model entries**. The response included
-`gemini-3.8-flash-tiered` (1048576 / 65536), `gemini-3.5-flash-lite`,
-`gemini-3.6-flash-high`, `gemini-3-flash`, and `gemini-3.1-flash-lite`; it did not
-include the configured `gemini-3.8-flash-high` or `gemini-3.7-flash-high` IDs.
-`gemini-3.1-flash-lite` remains upstream-listed but is superseded in this roster by
-3.5 Flash Lite. The 2026-10-05 discovery above records 3.7 Flash and 3.1 Flash Lite
-as existing then, so their prior presence remains documented even though those
-older routes are no longer published. This is model-list evidence only, not a
-generation test or proof of future availability.
+The deployed CLIProxyAPI pod had one Antigravity auth record. Its management
+`api-call` to `POST cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels`
+returned 25 entries, including `gemini-3.8-flash-tiered` (1048576 / 65536),
+`gemini-3.6-flash-high`, `gemini-3-flash` and both 3.1 and 3.5 Flash Lite.
+The configured 3.7 and 3.8 Flash High IDs were absent.
 
-The configured CLIProxyAPI source did not register that live `gemini-3.8-flash-tiered`
-ID: its Antigravity model registry instead registered `gemini-3.8-flash-high`, which
-causes provider lookup to fail before the request reaches Google's generation API.
-The latest upstream release checked, v8.0.30, still registers `gemini-3.8-flash-high`
-and does not register `gemini-3.8-flash-tiered`. Keep 3.8 Flash out of our route
-registry until CLIProxyAPI upstream registers the live ID; then restore it and verify
-the end-to-end Messages route.
+- The deployed pin lacked `gemini-3.5-flash-lite`. Upstream v8.0.30 and the
+  [later registry](https://github.com/agentydragon/CLIProxyAPI/blob/0f5c54cd6a1393447484eee02149bf7fab2e4784/internal/registry/models/models.json)
+  included it. That registry listed 1048576 input for both `gemini-3-flash` and
+  `gemini-3.5-flash-lite`, with 65536 and 65535 output respectively.
+- Both the deployed registry and v8.0.30 knew `gemini-3.8-flash-high` only.
+  `-tiered` failed provider lookup before generation. [#10667](https://github.com/agentydragon/ducktape/pull/10667)
+  removed the unroutable entry.
+- **2026-10-19** — the account listed `gemini-3.8-flash-high` by its exact ID.
+  [#11087](https://github.com/agentydragon/ducktape/pull/11087) recorded HTTP 200
+  on CLIProxyAPI `/v1/messages` at low, medium and high effort and restored High.
+  This check covered neither `-tiered` nor token boundaries.
 
-The October 15 deployed image used the older source pin recorded above: it did not
-register the live `gemini-3.5-flash-lite` ID, even though CLIProxyAPI v8.0.30 did.
-The current repository pin is commit
-[`0f5c54cd6a1393447484eee02149bf7fab2e4784`](https://github.com/agentydragon/CLIProxyAPI/blob/0f5c54cd6a1393447484eee02149bf7fab2e4784/internal/registry/models/models.json).
-Its Antigravity registry includes `gemini-3-flash` and `gemini-3.5-flash-lite` with
-1,048,576 input tokens and 65,536 / 65,535 output tokens, respectively. The live
-`gemini-3.8-flash-tiered` ID still differs from the registered `gemini-3.8-flash-high`.
-
-That current registry no longer includes `gemini-pro-agent` or `gemini-3.1-pro-low`.
-Keep both out of LiteLLM and Agentplane until a later pinned CLIProxyAPI registry
-contains those exact IDs and the deployed image includes that revision. The old direct
-Gemini Flash-Lite route remains a separate account and wire. Registry membership is not
-a generation test; verify the deployed image and Messages path before enabling a newly
-registered model.
+See [`ANTIGRAVITY_ROUTES`](catalog.py) for the roster. Before adding
+`gemini-pro-agent`, `gemini-3.1-pro-low` or `-tiered`, match the exact ID in the
+account and deployed registry, then verify the Messages path. Direct Gemini
+uses a separate account and wire.
