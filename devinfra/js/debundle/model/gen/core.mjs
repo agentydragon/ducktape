@@ -14,7 +14,7 @@
 // `{ units: [{ tmpl, src, defs, uses }], exports, imports }`, where `src` marks module-scope names (`top`) and the unit's own
 // names (`local`) so that the splitter can rename and import them. `imports` are lines the splitter repeats in every module: the
 // names they bind are never marked, because a module imports them itself.
-import { seededRandom } from "../../seeded_random.mjs";
+import { seededRandom } from "../../test_support/seeded_random.mjs";
 
 export const top = (n) => `\u0001${n}\u0002`;
 export const local = (n) => `\u0003${n}\u0004`;

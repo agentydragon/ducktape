@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { hostFlags, runDebundle } from "../../check_move.mjs";
-import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { observeModule } from "../../../test_support/observe_module.mjs";
 
 // Certified startup by default. `typeof Inner` is the only ambient read, so
 // promising it lets the reference run reach the end of the module.

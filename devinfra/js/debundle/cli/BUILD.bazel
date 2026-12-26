@@ -105,9 +105,9 @@ js_library(
     deps = [
         ":check_move",
         ":reporter_parser",
-        "//devinfra/js/debundle:observe_module",
-        "//devinfra/js/debundle:seeded_random",
         "//devinfra/js/debundle/native_js:parse_module",
+        "//devinfra/js/debundle/test_support:observe_module",
+        "//devinfra/js/debundle/test_support:seeded_random",
     ],
 )
 

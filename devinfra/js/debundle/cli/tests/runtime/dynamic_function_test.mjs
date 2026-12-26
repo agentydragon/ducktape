@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { createContext, runInContext } from "node:vm";
-import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { observeModule } from "../../../test_support/observe_module.mjs";
 import { debundle, runDebundle, standardBuiltins } from "../../check_move.mjs";
 
 function check(source, { refusal, error, compilation = true, flags: extra = [] } = {}) {

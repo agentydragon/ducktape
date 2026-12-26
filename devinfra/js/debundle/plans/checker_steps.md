@@ -1,6 +1,6 @@
 # Checker steps not built yet
 
-The [algorithm](ALGORITHM.md) refuses to move anything past a statement it cannot follow. Tana needs no such move. This
+The [algorithm](../cli/ALGORITHM.md) refuses to move anything past a statement it cannot follow. Tana needs no such move. This
 file describes how to lift the limit if a split we need runs into it. Each step keeps `all_outcomes`. A move past a call
 that can really throw changes what startup does, so it stays refused. Bring such a case to the owner instead of weakening
 the guarantee.

@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } fr
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { observeModule } from "../../../test_support/observe_module.mjs";
 import { parseModule } from "../../../native_js/parse_module.mjs";
 import { debundle, standardBuiltins } from "../../check_move.mjs";
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { cpSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { observeModule } from "../../../test_support/observe_module.mjs";
 import { parseModule } from "../../../native_js/parse_module.mjs";
 import { certify, previewAfterRefusal, runDebundle, strictRefusal } from "../../check_move.mjs";
 

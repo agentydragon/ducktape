@@ -1,4 +1,4 @@
-import { lcg32, seededRandom } from "../seeded_random.mjs";
+import { lcg32, seededRandom } from "../test_support/seeded_random.mjs";
 
 /** Operators by the names of `UnOp`, `BinOp` and `LogOp` of `Syntax.lean`. */
 export const UNARY = { "-": "neg", "+": "pos", "!": "not", "~": "bitNot", typeof: "typeof", void: "void" };

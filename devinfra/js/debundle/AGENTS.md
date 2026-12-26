@@ -129,13 +129,13 @@ the boundary. Update downstream consumers when changing enum names.
 ## Checker and proofs
 
 Read [the algorithm](cli/ALGORITHM.md) before changing the checker and the
-[plan](cli/PLAN.md) before extending it. [SPEC.md](cli/SPEC.md) holds the contract.
+[plan](plans/checker_steps.md) before extending it. [SPEC.md](cli/SPEC.md) holds the contract.
 No rule may look at the form of a statement: extend the summary interpreter
 instead. Pair each new fact with a fixture and a nearby unsafe control.
 
 When the algorithm, a refusal or an assumption changes, update
 [cli/ALGORITHM.md](cli/ALGORITHM.md) in the same PR. When a step of the plan lands,
-remove it from [cli/PLAN.md](cli/PLAN.md).
+remove it from [plans/checker_steps.md](plans/checker_steps.md).
 
 For a JavaScript regression, identify the underlying [ECMAScript operation](docs/modeling.md#modeling-an-ecmascript-algorithm)
 and the other callers that share its law. Use the spec's vocabulary. Keep
@@ -155,6 +155,13 @@ result as an info message whenever Bazel compiles that module, which pollutes ro
 build output. When an axiom restriction is worth enforcing, use `lean_proof_test`
 targets in `BUILD.bazel` with `modules` and `required_theorems` instead of printing
 axioms; the test fails when declarations depend on disallowed axioms.
+
+## Directory layout
+
+- Each Bazel package is `snake_case`. Lean directories and files below it are `CamelCase`, starting with the package
+  name: `checker/Checker/Graph/Plan.lean` is `Checker.Graph.Plan`. Keep acronyms upper case (`ESTree`, `CoreJS`).
+- Plans go in `plans/` and investigations in `debug/`, both at the top of this project. Subdirectories have none.
+- A new top-level directory gets a row in the [README layout](README.md#layout).
 
 ## Lean targets
 

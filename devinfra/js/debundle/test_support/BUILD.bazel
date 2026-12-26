@@ -1,0 +1,23 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//devinfra/lint:linters.bzl", "eslint_test")
+
+js_library(
+    name = "observe_module",
+    testonly = True,
+    srcs = ["observe_module.mjs"],
+    visibility = ["//devinfra/js/debundle/cli:__pkg__"],
+)
+
+js_library(
+    name = "seeded_random",
+    srcs = ["seeded_random.mjs"],
+    visibility = ["//devinfra/js/debundle:__subpackages__"],
+)
+
+eslint_test(
+    name = "eslint_test",
+    srcs = [
+        ":observe_module",
+        ":seeded_random",
+    ],
+)

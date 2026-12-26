@@ -2,7 +2,7 @@
 
 Required contract for `//devinfra/js/debundle`. The
 [current CLI](README.md), proof audits and fixtures use the
-same suspending machine. The [plan](PLAN.md) describes steps not built yet.
+same suspending machine. The [plan](../plans/checker_steps.md) describes steps not built yet.
 
 ## Target
 
@@ -40,7 +40,7 @@ claim about calls or loads after the drain. They need their own evidence.
 
 ### Extending the guarantee
 
-Equivalence for [later calls](PLAN.md#later-calls) is a research objective. It does not gate certified startup. Extend coverage
+Equivalence for [later calls](../plans/checker_steps.md#later-calls) is a research objective. It does not gate certified startup. Extend coverage
 one claim at a time, stating which calls, replies and observations the
 proof covers. A stronger claim needs its own evidence on the installed
 output before the verdict can advertise it. Keep the existing checks for
@@ -54,7 +54,7 @@ Owner decision (2026-12-04): nothing in the splitter, the debundle CLI, the sele
 - Prefer designs that work for interleaved owners; where a shortcut only works for contiguous runs, keep the general path and make the shortcut an optimization.
 - A change that would make non-contiguous specs hard to support later (schema, selector semantics, checker premises) needs the owner's sign-off first.
 
-**Writable built-ins (target contract).** The deployment may specify that a global or method has its standard value at entry. A write in the supplied program is part of the execution: later reads through the same object must see the replacement, and a previously saved reference must still denote the old value. When preservation across a write or an intervening call cannot be established, refuse the move before publishing. The ECMAScript promise currently requires stable reads throughout initialization, which [falls short of this contract](PLAN.md#patches-to-built-ins). When comparing orders, the checker uses it only up to the first statement it cannot follow, such as an unmodeled store or a call ([regression and limits](fixtures/writable_intrinsic/README.md)).
+**Writable built-ins (target contract).** The deployment may specify that a global or method has its standard value at entry. A write in the supplied program is part of the execution: later reads through the same object must see the replacement, and a previously saved reference must still denote the old value. When preservation across a write or an intervening call cannot be established, refuse the move before publishing. The ECMAScript promise currently requires stable reads throughout initialization, which [falls short of this contract](../plans/checker_steps.md#patches-to-built-ins). When comparing orders, the checker uses it only up to the first statement it cannot follow, such as an unmodeled store or a call ([regression and limits](fixtures/writable_intrinsic/README.md)).
 
 ## Acceptance
 
@@ -83,7 +83,7 @@ Neither an offset nor the reference budget alone proves these equations.
 
 `all_outcomes` is the only guarantee (owner decision, 2026-12-24). It compares
 the whole memory, so it can refuse a split whose only difference is state that
-nothing can reach. [Open decision](PLAN.md#open-decision)
+nothing can reach. [Open decision](../plans/checker_steps.md#open-decision)
 
 **Equivalence without startup (`--equivalence-only`)** (owner decision,
 2026-12-23). This mode requires the same `all_outcomes` proof without a normal

@@ -26,7 +26,7 @@ _DIFFERENTIAL_DATA = [
     "host_request_cases.mjs",
     "module_cases.mjs",
     "opaque_cases.mjs",
-    "//devinfra/js/debundle:seeded_random",
+    "//devinfra/js/debundle/test_support:seeded_random",
     "//devinfra/js/debundle/frontend:parser",
     "//devinfra/js/debundle/model/gen:program_generator",
     "//devinfra/js/debundle:corejs",

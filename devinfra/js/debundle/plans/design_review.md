@@ -2,7 +2,7 @@
 
 Keep [review IDs](https://github.com/agentydragon/ducktape/blob/0b14a9905b188d16e8c9c0aadca29c256cd14ba3/devinfra/js/debundle/lean/plans/design_review.md)
 stable. Remove resolved items. Priorities live in the [work queue](../TODO.md#remaining-dispatch-order).
-[Checker plan](../cli/PLAN.md) · [Feature ladder](../cli/FEATURE_LADDER.md).
+[Checker plan](checker_steps.md) · [Feature ladder](../cli/FEATURE_LADDER.md).
 
 ## Constraints
 
@@ -22,7 +22,7 @@ stable. Remove resolved items. Priorities live in the [work queue](../TODO.md#re
 
 ## D. Proof
 
-- [ ] **D1. Later calls (research).** Prove that accepted CoreJS moves and renames also preserve what [clients do after startup](../cli/PLAN.md#later-calls). Start with two concrete clients. Neither startup equality nor the reference run proves it.
+- [ ] **D1. Later calls (research).** Prove that accepted CoreJS moves and renames also preserve what [clients do after startup](checker_steps.md#later-calls). Start with two concrete clients. Neither startup equality nor the reference run proves it.
 - [ ] **D3. Frames.** Factor one repeated frame argument out of two consumers, e.g. iterator and constructor proofs. Measure the savings before generalizing.
 - [ ] **D4. Evaluator changes.** Give bind, abrupt completion and requests stable interface lemmas. Migrate a proof that currently splits on every [`Res`](../EsmSplit/CoreJS/State.lean) constructor.
 
@@ -64,7 +64,7 @@ stable. Remove resolved items. Priorities live in the [work queue](../TODO.md#re
 - [ ] **C3. Assumptions.** Separate world restrictions (sealed properties,
       absent keys, error realm) from implementations. Test a property
       replacement against a stable read. Compare [global binding replacement](../model/writable_global_test.mjs).
-      Reject contradicted premises. Specify [which promises survive unknown calls](../cli/PLAN.md#step-1-contracts-for-outside-calls).
+      Reject contradicted premises. Specify [which promises survive unknown calls](checker_steps.md#step-1-contracts-for-outside-calls).
 - [ ] **C4. Values.** Consolidate [boundary conversions](../docs/modeling.md#builtins-and-web-apis)
       while preserving object identity and limiting access to handed handles.
 - [ ] **C5. Built-ins.** Trace one built-in through CoreJS and [startup continuations](../EsmSplit/CoreJS/Runtime/ECMAScript/Startup.lean). Pick one implementation after checking callbacks, exceptions and observable property reads.

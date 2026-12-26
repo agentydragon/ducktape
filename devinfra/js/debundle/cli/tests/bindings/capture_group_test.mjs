@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { movedLeaf, certifyMove, refuseMove, stageMove, strictRefusal, standardBuiltins } from "../../check_move.mjs";
-import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { observeModule } from "../../../test_support/observe_module.mjs";
 
 const readersLeaf = { target: "readers.mjs", importOrder: [], imports: { "entry.mjs": ["readers.mjs"] } };
 

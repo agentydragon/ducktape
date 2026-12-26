@@ -5,7 +5,7 @@
 This file is the dispatch queue, not a design record or changelog. Detailed
 plans and evidence live here:
 
-- [Checker steps not built yet](cli/PLAN.md). Take one only when a split we need runs
+- [Checker steps not built yet](plans/checker_steps.md). Take one only when a split we need runs
   into the limit.
 - <docs/selector_resolution.md> — how selectors resolve, and the measured reason
   the architecture is shaped that way.
@@ -24,7 +24,7 @@ success must certify the installed files. The [architecture](ARCHITECTURE.md)
 shows where each check lives.
 
 1. **Find wrong results on accepted splits.** Source and output share
-   [parsing, binding resolution and lowering](cli/debug/plain_trust/README.md).
+   [parsing, binding resolution and lowering](cli/examples/plain_trust/README.md).
    Compare them independently in fresh Node processes. Start with a saved
    closure that writes through an alias, throws and leaves a queued reader.
    Check identity, value and job order. Reduce the first difference to a
@@ -48,7 +48,7 @@ shows where each check lives.
    and live objects independently. Include a late refusal. Measure time and
    peak memory on [complete entries](debug/operations_perf/README.md#compare-two-builds).
    Optimize the dominant stage with identical verdicts and output.
-   [CLI experiments to try](cli/plans/performance.md) · [Profiling](debug/operations_perf/README.md)
+   [CLI experiments to try](plans/performance.md) · [Profiling](debug/operations_perf/README.md)
 6. **Check later loads in the deployed app.** Pick a public
    app that loads a chunk on demand (the [Kanban client](integration/kanban/README.md)
    does not). Trigger one such load. Compare the resolved URL, loaded module and

@@ -34,7 +34,7 @@ Terms for checking a split by comparing its two statement orders. Where our code
 | External call          | A call to code the model does not contain.                                                                                                                                                      |               |
 | Contract               | What we assume about an external: when it applies, what it reads and modifies, whether it throws, and how long the assumption holds. `HostPromise` is a first, fixed set.                       | `HostPromise` |
 | Environment model      | All contracts of one run together. It starts empty.                                                                                                                                             | `Domain`      |
-| Event trace            | The external calls and their arguments, in order, as in CompCert. Not in the code yet: [contracts](../cli/PLAN.md#step-1-contracts-for-outside-calls) add it.                                   |               |
+| Event trace            | The external calls and their arguments, in order, as in CompCert. Not in the code yet: [contracts](../plans/checker_steps.md#step-1-contracts-for-outside-calls) add it.                        |               |
 | Uninterpreted function | An external of which we assume only that equal inputs give equal results, as in regression verification by Godlin and Strichman. Not in the code yet: symbolic values name bindings, not calls. |               |
 
 ## Verdicts
