@@ -3,7 +3,7 @@
 Run `bbr test //devinfra/js/debundle/integration/library_splits:operations_yaml_test`.
 The [consumer](yaml_test.mjs) bundles the full ESM entry with esbuild 0.28.2
 and checks the minified bytes by digest. The [replay](../operations_ladder/replay.mjs)
-uses only `--host-promise ecmascript`. Both entries expose the same 30 names.
+assumes only `builtins: [ecmascript]`. Both entries expose the same 30 names.
 The consumer parses and stringifies a configuration with the named exports,
 then parses the result through the default namespace.
 

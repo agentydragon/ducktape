@@ -1258,6 +1258,7 @@ js_test(
 js_test(
     name = "import_meta_env_test",
     data = [
+        "check_move.mjs",
         "fixtures/import_meta_env/consumer.mjs",
         "fixtures/import_meta_env/entry.mjs",
         "host_promise_expectations.mjs",
@@ -1271,6 +1272,7 @@ js_test(
 js_test(
     name = "import_meta_require_test",
     data = [
+        "check_move.mjs",
         "fixtures/import_meta_require/entry.mjs",
         "fixtures/import_meta_require/run.mjs",
         "//devinfra/js/debundle",
@@ -1379,6 +1381,16 @@ js_test(
         "//devinfra/js/debundle:observe_module",
     ],
     entry_point = "tests/publication/graph_root_test.mjs",
+    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
+)
+
+js_test(
+    name = "host_section_test",
+    data = [
+        "check_move.mjs",
+        "//devinfra/js/debundle",
+    ],
+    entry_point = "tests/selectors/host_section_test.mjs",
     env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
 )
 
@@ -1684,8 +1696,8 @@ lean_library(
     srcs = ["Cli/Args.lean"],
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_module_input",
         "//devinfra/js/debundle/checker:checker_fresh_global",
+        "//devinfra/js/debundle/checker:checker_selector_host",
     ],
 )
 
@@ -1781,6 +1793,7 @@ lean_library(
         "//devinfra/js/debundle:estree_units",
         "//devinfra/js/debundle:module_files",
         "//devinfra/js/debundle/checker:checker_discover",
+        "//devinfra/js/debundle/checker:checker_selector_host",
         "//devinfra/js/debundle/request:operation_log",
     ],
 )

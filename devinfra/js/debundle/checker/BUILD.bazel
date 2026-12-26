@@ -1960,11 +1960,33 @@ assert_no_deps(
 )
 
 lean_library(
+    name = "checker_selector_host",
+    testonly = False,
+    srcs = ["Checker/Selector/Host.lean"],
+    module_system = True,
+    deps = [
+        ":checker_spec_yaml",
+        "//devinfra/js/debundle:corejs_host_promise",
+        "//devinfra/js/debundle:corejs_module_input",
+    ],
+)
+
+executable_test(
+    name = "checker_selector_host_test",
+    src = "Checker/Selector/Test/HostTest.lean",
+    module_system = True,
+    deps = [":checker_selector_host"],
+)
+
+lean_library(
     name = "checker_selector_spec",
     testonly = False,
     srcs = ["Checker/Selector/Spec.lean"],
     module_system = True,
-    deps = [":checker_spec_yaml"],
+    deps = [
+        ":checker_selector_host",
+        ":checker_spec_yaml",
+    ],
 )
 
 executable_test(

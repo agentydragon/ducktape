@@ -3,9 +3,9 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import { certifyEquivalence, stageMove, strictRefusal } from "../../check_move.mjs";
+import { certifyEquivalence, hostFlags, stageMove, strictRefusal } from "../../check_move.mjs";
 
-const hosts = (...names) => names.flatMap((name) => ["--host-module", name]);
+const hosts = (...names) => hostFlags({ modules: names });
 
 function refuse(source, units, layout, reason) {
   const { entry, operation, out } = stageMove(source, units, { target: "moved.mjs", ...layout });
@@ -40,13 +40,16 @@ test("move functions that use named, default and namespace imports of host modul
   }
 });
 
-test("refuse a host module that no flag names", () => {
+test("refuse a host module that the host section does not name", () => {
   const { entry, operation, out } = stageMove('import "node:path"; const a = 1; export { a };', [1], {
     target: "moved.mjs",
     importOrder: [],
     imports: { "entry.mjs": ["node:path", "moved.mjs"] },
   });
-  assert.match(strictRefusal([entry, operation, out]).reason, /pass --host-module node:path if/);
+  assert.match(
+    strictRefusal([entry, operation, out]).reason,
+    /`node:path` is not a file of the input graph; add it to `modules`/
+  );
   assert.equal(existsSync(out), false);
 });
 

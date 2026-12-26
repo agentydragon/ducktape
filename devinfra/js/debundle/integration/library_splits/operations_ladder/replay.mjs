@@ -38,7 +38,7 @@ export async function replay(output, name, source, expectedHash, observe, spec, 
   const input = await entryGraph(entry);
   const original = observe(input.api);
   const out = path.join(dir, "split");
-  const verdict = runSplit(["--host-promise", "ecmascript"], spec, entry, out, options);
+  const verdict = runSplit([], spec, entry, out, options);
   if (verdict.status === "rejected") return { verdict, out };
   assert.equal(verdict.status, "accepted");
   assert.equal(verdict.mode, "certified-startup");

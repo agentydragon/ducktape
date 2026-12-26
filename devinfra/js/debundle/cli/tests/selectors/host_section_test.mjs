@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { certifyEquivalence, hostFlags, strictRefusal } from "../../check_move.mjs";
+
+const section = { modules: ["node:path"], import_meta: { env: "absent" } };
+
+function stage(entry = "entry.mjs") {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "host-section-"));
+  const source = path.join(root, "graph", entry);
+  mkdirSync(path.dirname(source), { recursive: true });
+  writeFileSync(source, 'import "node:path";\nconst mode = import.meta.env;\nexport { mode };\n');
+  const modules = path.join(root, "modules");
+  mkdirSync(modules);
+  writeFileSync(
+    path.join(modules, "mode.yaml"),
+    "imports: []\nmembers: [{ selector: { binding: { name: mode, kind: variable_declarator } } }]\n"
+  );
+  const spec = (name, host) => {
+    const config = path.join(root, name);
+    writeFileSync(
+      config,
+      `main_chunk_id: main
+inputs: { root: ., js_list_path: js-files.txt }
+unassigned_mode: { main: { kind: inline_in_entry }, node_path: { kind: inline_in_entry } }
+import_order: { main: [mode] }
+chunk_imports: { main: [{ chunk: node_path }, { module: mode }], node_path: [] }
+${host ? `host: ${JSON.stringify(host)}\n` : ""}`
+    );
+    return [
+      "--spec-config",
+      config,
+      "--modules-root",
+      modules,
+      "--chunk",
+      `main=${entry}`,
+      "--chunk",
+      "node_path=node:path",
+    ];
+  };
+  return { source, spec, root, out: path.join(root, "out") };
+}
+
+test("a spec supplies its host facts, and its main chunk's path the graph root", () => {
+  const { source, spec, out } = stage("workers/entry.mjs");
+  const verdict = certifyEquivalence([...spec("spec.yaml", section), source, out]);
+  assert.equal(verdict.entry, "workers/entry.mjs");
+  assert.deepEqual(verdict.hostModules, ["node:path"]);
+  assert.deepEqual(
+    verdict.hostPromises.map(({ id }) => id),
+    ["import-meta-absent-env"]
+  );
+});
+
+test("a fact that the section leaves out is not assumed", () => {
+  for (const [host, reason] of [
+    [undefined, /`modules` in the `host` section/],
+    [{ modules: ["node:path"] }, /uses import\(\) or import\.meta and must stay/],
+  ]) {
+    const { source, spec, out } = stage();
+    assert.match(certifyEquivalence([...spec("spec.yaml", host), source, out], 1).reason, reason);
+  }
+});
+
+test("flags for an input without a spec are refused beside one", () => {
+  const { source, spec, root, out } = stage();
+  for (const [flags, reason] of [
+    [hostFlags(section), /--host is for an input without a spec/],
+    [["--graph-root", path.join(root, "graph")], /--graph-root is for an input without a spec/],
+  ]) {
+    assert.match(strictRefusal([...flags, ...spec("spec.yaml", section), source, out]).reason, reason);
+  }
+});
+
+test("trials on one graph need the same section", () => {
+  const { source, spec, root } = stage();
+  const batch = path.join(root, "batch.json");
+  const rows = [spec("a.yaml", section), spec("b.yaml", { modules: ["node:path"] }), spec("c.yaml", section)];
+  writeFileSync(batch, JSON.stringify(rows));
+  const run = spawnSync(process.env.DEBUNDLE, ["--equivalence-only", "--trial-batch", batch, source], {
+    encoding: "utf8",
+  });
+  assert.equal(run.status, 1, run.stderr);
+  const verdicts = run.stdout
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  assert.deepEqual(
+    verdicts.map(({ status }) => status),
+    ["provisional", "rejected", "provisional"]
+  );
+  assert.match(verdicts[1].reason, /another `host` section/);
+});

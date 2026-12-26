@@ -14,8 +14,8 @@ To try the [spec](config.yaml) directly, copy `lib/marked.esm.js` unchanged to
 
 ```sh
 s="$PWD/devinfra/js/debundle/integration/library_splits/marked"
-bb run //devinfra/js/debundle -- --host-promise ecmascript \
-  --renames=on --spec-config "$s/config.yaml" --modules-root "$s/modules" \
+bb run //devinfra/js/debundle -- --renames=on \
+  --spec-config "$s/config.yaml" --modules-root "$s/modules" \
   --chunk main=entry.mjs "$PWD/entry.mjs" "$PWD/split"
 ```
 

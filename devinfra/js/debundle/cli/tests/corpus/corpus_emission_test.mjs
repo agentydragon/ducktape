@@ -40,7 +40,6 @@ for (const placement of ["local", "residual", "sibling"]) {
 test("a claimed function keeps its import of node:path", async () => {
   const { entry, importOutput } = runSpec("emission_node_builtin", {
     equivalence: true,
-    flags: ["--host-module", "node:path"],
     chunks: ["node_path=node:path"],
   });
   for (const api of [await import(entry), await importOutput()]) {

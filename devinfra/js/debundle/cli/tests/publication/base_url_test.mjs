@@ -3,9 +3,9 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { certifyEquivalence, stageMove, strictRefusal } from "../../check_move.mjs";
+import { certifyEquivalence, hostFlags, stageMove, strictRefusal } from "../../check_move.mjs";
 
-const base = ["--base-url", "/$app/root/"];
+const base = hostFlags({ root_url: "/$app/root/" });
 
 function stage(source, units, layout, files = {}) {
   const staged = stageMove(source, units, { target: "moved.mjs", importOrder: [], ...layout });
@@ -13,7 +13,7 @@ function stage(source, units, layout, files = {}) {
   return staged;
 }
 
-test("read absolute requests below the base URL as requests for graph files", () => {
+test("read absolute requests below the root URL as requests for graph files", () => {
   const middle = 'import { leaf } from "/$app/root/leaf.mjs"; export { leaf };\n';
   const { entry, operation, out } = stage(
     `import { leaf } from "/$app/root/middle.mjs";
@@ -45,9 +45,9 @@ test("refuse an effect moved ahead of a file requested by its absolute path", ()
 });
 
 for (const [name, flags, request] of [
-  ["no base URL is given", [], "/$app/root/leaf.mjs"],
-  ["the request is outside the base URL", base, "/$other/leaf.mjs"],
-  ["the request leaves the base URL", base, "/$app/root/../leaf.mjs"],
+  ["no root URL is given", [], "/$app/root/leaf.mjs"],
+  ["the request is outside the root URL", base, "/$other/leaf.mjs"],
+  ["the request leaves the root URL", base, "/$app/root/../leaf.mjs"],
 ]) {
   test(`refuse an absolute request when ${name}`, () => {
     const { entry, operation, out } = stage(
@@ -61,7 +61,7 @@ for (const [name, flags, request] of [
   });
 }
 
-test("move an absolute import() below the base URL to another directory", async () => {
+test("move an absolute import() below the root URL to another directory", async () => {
   const { entry, operation, out } = stage(
     `const load = () => import("/$app/root/lazy.mjs");
     const elsewhere = () => import("/$other/lazy.mjs");
@@ -77,8 +77,8 @@ test("move an absolute import() below the base URL to another directory", async 
 });
 
 for (const [name, flags, request] of [
-  ["without a base URL", [], "/$app/root/lazy.mjs"],
-  ["outside the base URL", base, "/$other/lazy.mjs"],
+  ["without a root URL", [], "/$app/root/lazy.mjs"],
+  ["outside the root URL", base, "/$other/lazy.mjs"],
 ]) {
   test(`keep an absolute import() ${name} in its module`, () => {
     const { entry, operation, out } = stage(`const load = () => import("${request}"); export { load };`, [0], {

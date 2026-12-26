@@ -87,7 +87,7 @@ nothing can reach. [Open decision](PLAN.md#open-decision)
 
 **Equivalence without startup (`--equivalence-only`)** (owner decision,
 2026-12-23). This mode requires the same `all-outcomes` proof without a normal
-reference run. Without `--host-promise` the claim covers every world. Each named
+reference run. Without a [`host` section](README.md#host-section) or `--host-promise` the claim covers every world. Each named
 promise limits it to worlds that keep the promise, and the verdict lists them in
 `hostPromises`. Never add one implicitly. The claim is about clients of the
 original entry: code that imports a new module of the split directly after its

@@ -13,8 +13,8 @@ Compare `recovered-d3/d3_shape/entry.mjs` with the modules reachable from
 ```sh
 d="$PWD/recovered-d3/d3_shape"
 s="$PWD/devinfra/js/debundle/integration/library_splits/d3_shape"
-bb run //devinfra/js/debundle -- --host-promise ecmascript \
-  --renames=on --spec-config "$s/config.yaml" --modules-root "$s/modules" \
+bb run //devinfra/js/debundle -- --renames=on \
+  --spec-config "$s/config.yaml" --modules-root "$s/modules" \
   --chunk main=entry.mjs "$d/entry.mjs" "$d/replay"
 ```
 

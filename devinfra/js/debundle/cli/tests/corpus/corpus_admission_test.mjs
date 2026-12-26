@@ -42,7 +42,7 @@ test("moving a top-level import.meta.env read needs absence in every module", as
   const { importOutput } = runSpec("admission_context", {
     entry: "env.mjs",
     ecmascript: true,
-    flags: ["--host-promise", "import-meta-absent-env"],
+    config: "config-env.yaml",
   });
   // The namespace has the key even when its value is undefined.
   const ns = await importOutput();

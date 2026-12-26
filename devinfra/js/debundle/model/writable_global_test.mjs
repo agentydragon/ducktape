@@ -248,9 +248,9 @@ for (const deployment of [
   assert.match(split(source, { deployment, status: 1 }).reason, /requires exactly version 1 and profile/);
 }
 for (const [flags, reason] of [
-  [["--host-promise", "ecmascript"], /writable globals.*--host-promise/],
+  [["--host-promise", "ecmascript"], /writable globals.*host promises/],
   [["--browser-empty-import-map"], /browser import map/],
-  [["--host-promise", "typeof-undefined:Uint8Array"], /writable globals.*--host-promise/],
+  [["--host-promise", "typeof-undefined:Uint8Array"], /writable globals.*host promises/],
 ]) {
   assert.match(split(source, { flags, status: 1 }).reason, reason);
 }

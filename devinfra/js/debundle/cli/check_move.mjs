@@ -30,6 +30,13 @@ export function stageConsumer(entry, body) {
   return consumer;
 }
 
+// `section` is the `host` section of a spec root, for an input without a spec.
+export function hostFlags(section) {
+  const file = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "host-")), "host.yaml");
+  writeFileSync(file, `host: ${JSON.stringify(section)}\n`);
+  return ["--host", file];
+}
+
 function invoke(args, status) {
   const result = spawnSync(process.env.DEBUNDLE, args, { encoding: "utf8" });
   assert.ifError(result.error);

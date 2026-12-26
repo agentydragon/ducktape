@@ -3,3 +3,4 @@ main_chunk_id: main
 unassigned_mode: { main: { kind: catchall_file, target: residual } }
 import_order: { main: [paths, residual] }
 chunk_imports: { main: [{ chunk: node_path }, { module: paths }], node_path: [] }
+host: { modules: ["node:path"] }

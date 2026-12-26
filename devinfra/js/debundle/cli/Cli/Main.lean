@@ -23,6 +23,37 @@ namespace Debundle.Cli
 
 private def writeVerdict (value : Json) : IO Unit := IO.println value.compress
 
+private structure AuthoredInput where
+  options : ResolvedArgs
+  entry : String
+  out : Option String
+  tree : AuthoredSpec.Tree
+
+private def readAuthored (args : List String) (trial : Bool) : IO AuthoredInput := do
+  let (rawOptions, rest) ← IO.ofExcept (resolvedArgs {} args)
+  let (entry, out) ← match rest, trial with
+    | [entry, out], false => pure (entry, some out)
+    | [entry], true => pure (entry, none)
+    | _, _ => throw (IO.userError usage)
+  let options ← IO.ofExcept (ResolvedArgs.validate rawOptions)
+  return { options, entry, out, tree := ← AuthoredSpec.loadTree options.config options.modulesRoot options.modulesManifest }
+
+/-- The host that a run assumes. A REPL session loads its graph under the host on the command line, so there
+`runAuthored` compares a spec's section with that one. -/
+private def AuthoredInput.host (input : AuthoredInput) (flagged : Flags) (session : Bool) :
+    Except String AuthoredSpec.HostSpec := do
+  unless session || flagged.hostFile.isNone do throw "--host is for an input without a spec; use the spec's `host` section"
+  unless session || flagged.graphRoot.isNone do
+    throw "--graph-root is for an input without a spec; the main chunk's --chunk path fixes the root of a spec's graph"
+  match input.tree.config.host with
+  | none => return flagged.host
+  | some host => if session then return host else host.withPromises flagged.host.promises.given
+
+private def AuthoredInput.locate (input : AuthoredInput) (chunkModules : List Resolved.ChunkModule) : IO EntryFile :=
+  match chunkModules.find? (·.chunk == input.tree.config.mainChunkId) with
+  | some main => EntryFile.named input.entry main.module
+  | none => EntryFile.locate input.entry none
+
 /-- Certified mode requires exact equivalence and normal entry execution.
 Exit codes: 0 when every operation is accepted, 2 when `--keep-going`
 published the accepted operations and refused others, 1 when nothing was
@@ -33,7 +64,7 @@ normal startup and matching observations in that deployment before publication.
 Its evidence is reported only after the output passes readback. -/
 private def runOne (flagged : Flags) (args : List String)
     (trial : Option (IO.Ref (Option TrialInput))) (selectorsOnly : Bool := false)
-    (proposalIndex : Option Nat := none) (emit : Json → IO Unit := writeVerdict) : IO UInt32 := do
+    (proposalIndex : Option Nat := none) (session := false) (emit : Json → IO Unit := writeVerdict) : IO UInt32 := do
   let kept ← IO.mkRef ({} : Receipt.History)
   let refusal ← IO.mkRef (none : Option LogRefusal)
   let selectorFailure ← IO.mkRef (none : Option Json)
@@ -66,6 +97,13 @@ private def runOne (flagged : Flags) (args : List String)
   if flagged.errorRealm.isSome && flagged.deployment.isSome then
     emit (verdict "rejected" [("reason", .str "--reference-error-realm conflicts with --deployment")])
     return 1
+  let input ← if authored then some <$> (readAuthored args trial.isSome).toBaseIO else pure none
+  -- An error in the spec is reported below, after the errors in the flags.
+  let selected : Except String AuthoredSpec.HostSpec := match input with
+    | some (.ok input) => input.host flagged session
+    | _ => pure flagged.host
+  let host := selected.toOption.getD flagged.host
+  let promises := host.promises.given
   let deployment ← try
     match flagged.deployment with
     | none => pure (Deployment.reference flagged.errorRealm flagged.allowCompilation flagged.freshGlobals flagged.absentGlobals)
@@ -73,9 +111,9 @@ private def runOne (flagged : Flags) (args : List String)
       let json ← readJson file
       let deployment ← IO.ofExcept ((Deployment.parse json).mapError fun error => s!"{file}: {error}")
       if let .window window := deployment then
-        if flagged.host.given.contains CoreJS.HostPromise.ecmascriptGlobal then
+        if promises.contains CoreJS.HostPromise.ecmascriptGlobal then
           throw (IO.userError "ecmascript-global conflicts with the Window deployment globalThis binding")
-        let facts := CoreJS.HostPromise.premisesFor (flagged.host.entries.map Prod.fst)
+        let facts := CoreJS.HostPromise.premisesFor (host.promises.entries.map Prod.fst)
         IO.ofExcept (window.checkPromises facts)
       pure deployment
     catch e =>
@@ -83,10 +121,10 @@ private def runOne (flagged : Flags) (args : List String)
       return 1
   unless flagged.freshGlobals.isEmpty && flagged.absentGlobals.isEmpty do
     if flagged.deployment.isSome || !FreshGlobal.compatible
-        flagged.host.given (flagged.freshGlobals ++ flagged.absentGlobals) flagged.allowCompilation then
+        promises (flagged.freshGlobals ++ flagged.absentGlobals) flagged.allowCompilation then
       emit (verdict "rejected" [("reason", .str "global observations require an isolated reference world")])
       return 1
-  let { keepGoing, host, emptyMap, staticResolve, hostModules, baseUrl, .. } := flagged
+  let { keepGoing, emptyMap, .. } := flagged
   let standIns := flagged.goal == .preview && flagged.standIns
   let frameMap ← IO.mkRef (none : Option Json)
   let warnings ← IO.mkRef ([] : List Json)
@@ -96,14 +134,13 @@ private def runOne (flagged : Flags) (args : List String)
       goal := flagged.goal,
       deployment,
       finding := emitFinding }
-  let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := fields ++ [("mode", .str flagged.goal.label)]
     let fields := if flagged.absentGlobals.isEmpty then fields else
         fields ++ [("referenceAbsentGlobals", Lean.toJson flagged.absentGlobals)]
     let fields := if flagged.freshGlobals.isEmpty then fields else
         fields ++ [("referenceFreshGlobals", Lean.toJson flagged.freshGlobals)]
-    let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
+    let fields := if promises.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host.promises)]
     let warned ← warnings.get
     let fields := if warned.isEmpty then fields else fields ++ [("warnings", .arr warned.toArray)]
     let fields := if flagged.allowCompilation then
@@ -113,9 +150,9 @@ private def runOne (flagged : Flags) (args : List String)
         | .node => "node" | .standard => "standard" | .chromium => "chromium"))
     let fields := fields ++ deployment.json?.toList.map fun json => ("deployment", json)
     let fields := if emptyMap then fields ++ [("browserEmptyImportMap", .bool true)] else fields
-    let fields := if staticResolve then fields ++ [("staticImportMetaResolve", .bool true)] else fields
-    let fields := if hostModules.isEmpty then fields else fields ++ [("hostModules", Lean.toJson hostModules)]
-    let fields := fields ++ baseUrl.toList.map fun url => ("baseUrl", .str url)
+    let fields := if host.resolveByPath then fields ++ [("staticImportMetaResolve", .bool true)] else fields
+    let fields := if host.modules.isEmpty then fields else fields ++ [("hostModules", Lean.toJson host.modules)]
+    let fields := fields ++ host.rootUrl.toList.map fun url => ("baseUrl", .str url)
     let checked ← kept.get
     let refusalField (name : String) (refused : Option LogRefusal) : List (String × Json) :=
       (refused.map fun r => [(name, Json.mkObj (("operation", Lean.toJson r.operation) :: r.refusal.fields))]).getD []
@@ -155,8 +192,9 @@ private def runOne (flagged : Flags) (args : List String)
     emit (verdict (if refusedAny then "partial" else "accepted") (← report (fields ++ evidence)))
     return if refusedAny then 2 else 0
   try
-    if staticResolve && flagged.goal != .equivalence then
-      throw (IO.userError "--static-import-meta-resolve requires --equivalence-only")
+    discard <| IO.ofExcept selected
+    if host.resolveByPath && flagged.goal != .equivalence then
+      throw (IO.userError "`import_meta.resolve: by_path` in the `host` section requires --equivalence-only")
     if let .nodeVm _ := deployment then
       unless promises.contains .ecmascript && promises.contains .ecmascriptGlobal do
         throw (IO.userError "node-isolated-vm requires ecmascript and ecmascript-global")
@@ -168,8 +206,8 @@ private def runOne (flagged : Flags) (args : List String)
       if promises.contains .windowStartup then
         throw (IO.userError "node-native-source conflicts with the window-startup promise")
     if let .standalone := deployment then
-      unless host.entries.isEmpty do
-        throw (IO.userError "standalone-ecmascript has writable globals and does not accept --host-promise")
+      unless promises.isEmpty do
+        throw (IO.userError "standalone-ecmascript has writable globals and does not accept host promises")
       if emptyMap then throw (IO.userError "standalone-ecmascript does not assume a browser import map")
       if flagged.goal.skipStartup then throw (IO.userError "standalone-ecmascript requires certified startup")
     unless (CoreJS.HostPromise.globalAbsentRootKeys promises).isEmpty || promises.contains .ecmascriptGlobal do
@@ -178,14 +216,10 @@ private def runOne (flagged : Flags) (args : List String)
       throw (IO.userError "ecmascript-global requires --host-promise ecmascript")
     if flagged.allowCompilation && !promises.contains .ecmascriptGlobal then
       throw (IO.userError "--reference-string-compilation requires --host-promise ecmascript-global")
-    if args.head? == some "--spec-config" then
+    if let some authoredInput := input then
       if keepGoing then throw (IO.userError "--keep-going is only available for raw operation logs")
-      let (rawOptions, rest) ← IO.ofExcept (resolvedArgs {} args)
-      let (entry, out) ← match rest, trial with
-        | [entry, out], none => pure (entry, some out)
-        | [entry], some _ => pure (entry, none)
-        | _, _ => throw (IO.userError usage)
-      let options ← IO.ofExcept (ResolvedArgs.validate rawOptions)
+      let authoredInput ← IO.ofExcept authoredInput
+      let { options, entry, out, tree } := authoredInput
       if deployment.startup?.isSome && standIns then
         throw (IO.userError "deployment startup requires --lower-all and an atomic authored placement")
       let mut bound : Std.HashMap String String := {}
@@ -198,8 +232,8 @@ private def runOne (flagged : Flags) (args : List String)
       let outDir ← out.mapM fun dir => IO.ofExcept (outputDirectory dir)
       let renameMembers := flagged.renames.getD false
       let done ← IO.FS.withTempDir fun work => do
-        let tree ← AuthoredSpec.loadTree options.config options.modulesRoot options.modulesManifest
-        runAuthored promises hostModules baseUrl emptyMap staticResolve (← EntryFile.locate entry flagged.graphRoot) (outDir.getD work) work tree chunkModules standIns
+        let source ← if session then EntryFile.locate entry flagged.graphRoot else authoredInput.locate chunkModules
+        runAuthored host emptyMap source (outDir.getD work) work tree chunkModules standIns
           flagged.maxImportDepth renameMembers kept refusal selectorFailure selectorSelection guarantees trial selectorsOnly
       match done with
       | some result => return ← finish result []
@@ -245,7 +279,7 @@ private def runOne (flagged : Flags) (args : List String)
           ⟨guarantees.toCheckContext.normalStartup, .ast graph (graph.property strict)⟩⟩
       | some path => do
         let out ← IO.ofExcept (outputDirectory path)
-        runSource promises hostModules baseUrl emptyMap staticResolve (← EntryFile.locate sourcePath flagged.graphRoot) out work requests standIns keepGoing
+        runSource host emptyMap (← EntryFile.locate sourcePath flagged.graphRoot) out work requests standIns keepGoing
           flagged.maxImportDepth refusal guarantees record
     let single := match requests with
       | [.move request] => [("source", Json.str request.source), ("target", Json.str request.target)]
@@ -295,7 +329,7 @@ private def executeReplTry (flagged : Flags) (entry snapshot : String)
     (request.manifest.toList.flatMap fun path => ["--modules-manifest", path]) ++
     (request.chunks.toList.flatMap fun chunk => ["--chunk", chunk]) ++ [entry]
   let emitted ← IO.mkRef (none : Option Json)
-  let _ ← runOne flagged args (some cache) false none (fun result => emitted.set (some result))
+  let _ ← runOne flagged args (some cache) (session := true) (emit := fun result => emitted.set (some result))
   let some checkerVerdict ← emitted.get |
     return replResult request.id snapshot "error" [("reason", .str "checker returned no verdict")]
   let status := (checkerVerdict.getObjValAs? String "status").toOption.getD ""
@@ -306,12 +340,12 @@ private def executeReplTry (flagged : Flags) (entry snapshot : String)
 /-- Keep the loaded graph alive for one JSONL session. The ready event commits
 to the entry and all of its transitive dependencies. -/
 private def runRepl (flagged : Flags) (entry : String) : IO UInt32 := do
-  if flagged.staticResolve then
-    throw (IO.userError "--static-import-meta-resolve is unavailable with --repl")
+  if flagged.host.resolveByPath then
+    throw (IO.userError "`import_meta.resolve: by_path` is unavailable with --repl")
   unless replSettingsAllowed flagged do
     throw (IO.userError "--repl requires equivalence trials without deployment, reference or publication flags")
-  let load ← prepareAuthoredInput (← EntryFile.locate entry flagged.graphRoot) flagged.host.given .openWorldReferences
-    (renameMembers := flagged.renames.getD false) (hostModules := flagged.hostModules) (baseUrl := flagged.baseUrl)
+  let load ← prepareAuthoredInput (← EntryFile.locate entry flagged.graphRoot) flagged.host .openWorldReferences
+    (renameMembers := flagged.renames.getD false)
   let cache ← IO.mkRef (some (← load []))
   let nonce ← IO.monoNanosNow
   let snapshot := s!"snapshot-{nonce}"
@@ -340,7 +374,12 @@ private def runRepl (flagged : Flags) (entry : String) : IO UInt32 := do
 and gets its own receipt, candidate link and proof. -/
 def main (args : List String) : IO UInt32 := do
   try
-    let (options, rest) ← IO.ofExcept (flags {} args)
+    let (parsed, rest) ← IO.ofExcept (flags {} args)
+    let options ← match parsed.hostFile with
+      | none => pure parsed
+      | some file => do
+        let host ← AuthoredSpec.HostSpec.read file
+        pure { parsed with host := ← IO.ofExcept (host.withPromises parsed.host.promises.given) }
     match rest with
     | "--repl" :: tail =>
       try

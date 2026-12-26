@@ -5,7 +5,6 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
-const flag = "--static-import-meta-resolve";
 const fixture = path.resolve(import.meta.dirname, "../../fixtures/cli/static_import_meta_resolve");
 
 function run(entry, flags, expectedStatus, { config = "config.yaml", chunks = [] } = {}) {
@@ -63,7 +62,7 @@ async function observe(api) {
 }
 
 test("opt-in relocation preserves nested literal import and original URL constructor argument", async () => {
-  const { out, verdict } = run("entry.mjs", [flag, "--renames=off"], 0);
+  const { out, verdict } = run("entry.mjs", ["--renames=off"], 0);
   assert.equal(verdict.staticImportMetaResolve, true);
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.equal(verdict.agreement, "all-budget-runs");
@@ -98,12 +97,12 @@ test("opt-in relocation preserves nested literal import and original URL constru
 });
 
 test("without the opt-in, moving a direct import.meta.url read is refused", () => {
-  const { verdict } = run("entry.mjs", [], 1);
+  const { verdict } = run("entry.mjs", [], 1, { config: "config-without-host.yaml" });
   assert.equal(verdict.status, "rejected");
 });
 
 test("another module's use of import.meta does not stop a read from moving", async () => {
-  const { out } = run("entry-beside-leak.mjs", [flag, "--renames=off"], 0, {
+  const { out } = run("entry-beside-leak.mjs", ["--renames=off"], 0, {
     config: "config-beside-leak.yaml",
     chunks: ["metadata=leaks-metadata.mjs"],
   });
@@ -116,15 +115,14 @@ test("another module's use of import.meta does not stop a read from moving", asy
 });
 
 test("a promised import.meta.require beside the read does not stop it from moving", async () => {
-  const promise = ["--host-promise", "import-meta-absolute-require"];
-  const { out } = run("entry-beside-require.mjs", [flag, ...promise, "--renames=off"], 0);
+  const { out } = run("entry-beside-require.mjs", ["--renames=off"], 0, { config: "config-with-require.yaml" });
   assert.match(readFileSync(path.join(out, "main/location.mjs"), "utf8"), /import\.meta\.resolve\(/);
   copyFileSync(path.join(fixture, "child.mjs"), path.join(out, "child.mjs"));
   const entry = pathToFileURL(path.join(out, "entry-beside-require.mjs")).href;
   const { result, calls } = await observe(await import(entry));
   assert.deepEqual(calls, [["./child.mjs", entry]]);
   assert.deepEqual(result, [new URL("./child.mjs", entry).href, "child module"]);
-  const { verdict } = run("entry-beside-require.mjs", [flag, "--renames=off"], 1);
+  const { verdict } = run("entry-beside-require.mjs", ["--renames=off"], 1);
   assert.equal(verdict.status, "rejected");
 });
 
@@ -136,7 +134,7 @@ for (const entry of [
   "entry-invalid.mjs",
 ]) {
   test(`opt-in refuses unsealed or unsupported import.meta syntax in ${entry}`, () => {
-    const { verdict } = run(entry, [flag, "--renames=off"], 1);
+    const { verdict } = run(entry, ["--renames=off"], 1);
     assert.equal(verdict.status, "rejected");
     assert.doesNotMatch(verdict.reason, /equivalence-only requires atomic file output/);
   });
