@@ -173,7 +173,7 @@ constructed is correct and simpler.
 
 **This repo:**
 
-- `cluster/cdk8s/AGENTS.md` § "Typed constructs over raw dicts" — the tier table and the RBAC-rules subsection, standing policy this skill assumes.
+- `cluster/cdk8s/AGENTS.md` § "Typed constructs over raw dicts" — the order of preference for typed APIs and the RBAC rules.
 - Worked exemplars: search `cluster/cdk8s/` for other provider wrapper modules already following the shapes above, and imitate whichever one clears them most fully. Don't rely on this skill for which file or directory that is — this layer's own organization is still being reworked, so treat any specific path as likely stale, and treat an existing wrapper's use of free functions instead of classes as something to fix, not a precedent to copy.
 - The `cdk8s_import` declaration pattern (macro: `devinfra/js/cdk8s_import.bzl`) for generating a new CRD's Python bindings: search the repo for an existing `cdk8s_import(...)` call and follow its shape rather than assuming where it lives.
 
@@ -188,4 +188,5 @@ constructed is correct and simpler.
 
 - Run `//cluster/cdk8s:test_generate_manifests` — the snapshot is the only pin, and a wrapper that changes rendered output shows up as a diff there.
 - If the new kind needs a rule that should hold for every object of that kind in the fleet, add it to `fleet_rules.py` rather than a one-off assertion beside the wrapper.
-- If it's a stock-Kubernetes-adjacent kind that could plausibly gain a `cdk8s_plus_34` tier-1/tier-2 entry later, note it in `cluster/cdk8s/AGENTS.md`'s typed-affordances table so the next author doesn't re-derive the same `dir()` search.
+- If a core kind lacks a typed API, document the gap and the pinned version under
+  “Typed constructs over raw dicts” in `cluster/cdk8s/AGENTS.md`.

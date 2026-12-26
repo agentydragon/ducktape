@@ -169,20 +169,19 @@ committed bytes; whichever writes second silently wins.
 
 ### Live image automation
 
-Flux's `ImageUpdateAutomation` rewrites a `# {"$imagepolicy": ...}` marker comment in
-git. cdk8s's model is JSON-shaped data serialized to YAML last, with no node for a
-comment, and Flux's Setters strategy is the only one it ships, so the marker cannot
-live in a generated file. The carve-out is at field granularity: every generated
-Deployment carries the placeholder tag `unset`, and a hand-written
-`image-pins/kustomization.yaml` Kustomize `Component` (referenced by the generated
-`kustomization.yaml`'s `components:`) carries the marker and overrides the tag at
-`kustomize build` time. The marker form and its incident: <../cdk8s/AGENTS.md>
-§ `image-pins/kustomization.yaml`. Where a tag is also data a Pod reads (the console reports its own and its
-static shell's image tags), it lives in a hand-written sibling ConfigMap carrying the
-marker (`haku/console/{image,static}-metadata.yaml`), listed as a resource in the root
-Kustomization and referenced by name from the workload. A KubeVirt `VirtualMachine`'s
-`containerDisk` image is outside the `images:` transformer's default field specs, so its
-Component also lists a `kustomizeconfig` naming that path (`cpap-sync/image-pins`).
+Flux rewrites marker comments in Git. Synthesis drops comments, so
+cdk8s emits the placeholder tag `unset` and references a hand-written
+`image-pins/kustomization.yaml` Component. Kustomize applies its
+[`newTag` pin](container-images.md#adding-a-new-container-image) to matching
+images across the output.
+
+- [Airlock](../k8s/agents/airlock/image-pins/kustomization.yaml) copies the tag
+  into `AIRLOCK_IMAGE_TAG`. Within a Component, `images` runs before `replacements`.
+- Haku console reads tags from hand-written ConfigMaps with their own markers
+  for the [API](../k8s/haku/console/image-metadata.yaml) and
+  [static shell](../k8s/haku/console/static-metadata.yaml).
+- KubeVirt `containerDisk` images need an explicit transformer path.
+  See [cpap-sync](../k8s/cpap-sync/image-pins/kustomizeconfig).
 
 ## CRD bindings
 
