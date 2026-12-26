@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { observeModule } from "../../../test_support/observe_module.mjs";
 import { runDebundle } from "../../check_move.mjs";
 
 function run(first, second, importOrder) {

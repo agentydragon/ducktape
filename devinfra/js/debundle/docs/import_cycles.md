@@ -17,5 +17,5 @@ ESM evaluates an imported module before its importer unless it is already on the
 ## Depth
 
 - Evaluating `s₁` first in SCC `S` needs every later member of `S` on the DFS stack: depth ≥ |S|. Any realization: depth ≥ 1 + #owners reachable from the first SCC member that come later in the requested order.
-- Measured limits ([`debug/module_depth/`](../cli/debug/module_depth/)): table in [Import depth](../cli/README.md#import-depth). An acyclic chain hits the same Node limit (600 passes, 900 fails): it is link-time recursion depth (`ModuleJob.syncLink`), not cyclicity.
+- Measured limits ([`debug/module_depth/`](../debug/module_depth/)): table in [Import depth](../cli/README.md#import-depth). An acyclic chain hits the same Node limit (600 passes, 900 fails): it is link-time recursion depth (`ModuleJob.syncLink`), not cyclicity.
 - Tana web (2026-12-05): 734-owner SCC spanning owner positions 19–1763 of 1,836; a source-order chain is ~1,745 deep (> Node default, < Chromium 2,500).

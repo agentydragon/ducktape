@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFi
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { observeModule } from "../../../test_support/observe_module.mjs";
 import { debundle, runDebundle } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "rename_binding");

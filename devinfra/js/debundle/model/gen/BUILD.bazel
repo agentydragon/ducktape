@@ -7,5 +7,5 @@ js_library(
     visibility = [
         "//devinfra/js/debundle/model:__pkg__",
     ],
-    deps = ["//devinfra/js/debundle:seeded_random"],
+    deps = ["//devinfra/js/debundle/test_support:seeded_random"],
 )

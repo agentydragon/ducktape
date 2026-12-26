@@ -1,6 +1,6 @@
 # Debundle CLI profiling
 
-[Experiment plan](../../cli/plans/performance.md)
+[Experiment plan](../../plans/performance.md)
 
 For timings, use the default build and a fixed workload. Copy `debundle_core`
 out of the output base before a concurrent rebuild can replace it.

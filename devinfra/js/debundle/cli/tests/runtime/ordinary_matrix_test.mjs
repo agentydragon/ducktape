@@ -3,7 +3,7 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { seededRandom } from "../../../seeded_random.mjs";
+import { seededRandom } from "../../../test_support/seeded_random.mjs";
 import { movedLeaf, certify, stageMove, strictRefusal } from "../../check_move.mjs";
 
 // No ambient observations. Node loads independent files as a consumer, including

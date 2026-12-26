@@ -65,18 +65,25 @@ need, what could not be proved, and what the alternative would still guarantee.
 
 [Architecture](ARCHITECTURE.md) follows a request from decoding through replay and publication, with module ownership and dependency checks.
 
-| Path                                                                        | What                                                                                                      |
-| --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| [request/](request/Request/)                                                | Log decoding and validation for moves, renames and batches                                                |
-| [checker/](checker/Checker/)                                                | Graph transitions, schedule checks, replay and proofs                                                     |
-| [cli/Cli/](cli/Cli/)                                                        | Run an authored spec or operation log, publish checked output and report the verdict                      |
-| [`cli/`](cli/)                                                              | CLI docs and plan, [JavaScript tests](cli/tests/) and [fixtures](cli/fixtures/)                           |
-| [`EsmSplit/CoreJS/`](EsmSplit/CoreJS/)                                      | CoreJS: the JavaScript model, its linker and evaluator, and the schedule proofs the CLI checks moves with |
-| [`EsmSplit/ESTree/`](EsmSplit/ESTree/), [`native_js/`](native_js/README.md) | Typed ESTree and the Lean JavaScript parser                                                               |
-| [`frontend/`](frontend/README.md)                                           | Node tools for differential tests and standalone ESTree inspection                                        |
-| [`model/`](model/README.md)                                                 | Differential tests of CoreJS against Node                                                                 |
-| [`intrinsics/`](intrinsics/README.md)                                       | The ECMA-262 realm table, generated from the spec text and checked against Node                           |
-| [`integration/`](integration/)                                              | Kanban and public-library splits, page startup model, browser module checks                               |
+| Path                                                                      | What                                                                                                                                                                                   |
+| ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`cli/`](cli/)                                                            | The `debundle` command: [flags, runs and reports](cli/Cli/), the [Bazel rule](cli/materialize.bzl), docs, [tests](cli/tests/), [fixtures](cli/fixtures/) and [examples](cli/examples/) |
+| [`native_js/`](native_js/README.md)                                       | The Lean JavaScript parser                                                                                                                                                             |
+| [`EsmSplit/ESTree/`](EsmSplit/ESTree/)                                    | The typed syntax tree                                                                                                                                                                  |
+| [`EsmSplit/`](EsmSplit/)                                                  | Statement scan, split planning and module paths                                                                                                                                        |
+| [`request/`](request/Request/)                                            | Operation logs: decoding and validation of moves, renames and batches                                                                                                                  |
+| [`selectors/`](selectors/Selector/), [`selector_regex/`](selector_regex/) | Selector matching, independent of the checker                                                                                                                                          |
+| [`checker/`](checker/Checker/)                                            | Resolves a spec, plans the moves, compares the statement orders and checks the output                                                                                                  |
+| [`EsmSplit/CoreJS/`](EsmSplit/CoreJS/)                                    | CoreJS: the JavaScript model, its linker and evaluator, and the proofs the checker uses                                                                                                |
+| [`intrinsics/`](intrinsics/README.md)                                     | The ECMA-262 realm table, generated from the spec text and checked against Node                                                                                                        |
+| [`EsmSplitTest/`](EsmSplitTest/)                                          | Lean tests of the model and the split planner                                                                                                                                          |
+| [`model/`](model/README.md)                                               | Differential tests of CoreJS against Node                                                                                                                                              |
+| [`integration/`](integration/)                                            | Kanban and public-library splits, page startup model, browser module checks                                                                                                            |
+| [`frontend/`](frontend/README.md)                                         | Node tools for differential tests and standalone ESTree inspection                                                                                                                     |
+| [`module_system_test/`](module_system_test/)                              | Tests of the Lean build rules                                                                                                                                                          |
+| [`test_support/`](test_support/)                                          | JavaScript helpers that several test packages share                                                                                                                                    |
+| [`docs/`](docs/), [`plans/`](plans/), [`debug/`](debug/)                  | Reference docs, open plans, and investigations with their tools                                                                                                                        |
+| [`x/`](x/)                                                                | Experiments                                                                                                                                                                            |
 
 New language or builtin behavior follows the [modeling rules](docs/modeling.md).
 
@@ -101,7 +108,7 @@ For focused checks, with the same `p`:
 ## Further reading
 
 - [How the checker compares two statement orders](cli/ALGORITHM.md)
-- [Checker steps not built yet](cli/PLAN.md)
+- [Checker steps not built yet](plans/checker_steps.md)
 - [Glossary](docs/glossary.md)
 - [Results of earlier experiments](x/experiments/README.md)
 - [Lessons from earlier checkers](docs/lessons_learned.md)

@@ -97,7 +97,7 @@ What to do about one:
   addition of `builtins` and `globals.X: absent` (for `typeof X`) under which it can follow the original order to that
   statement. It does not know whether they are true of your host. The move can still be refused for another reason.
   [Test](tests/selectors/host_section_test.mjs)
-- If the obstacle is a call or an unsupported construct, see [the steps not built yet](PLAN.md).
+- If the obstacle is a call or an unsupported construct, see [the steps not built yet](../plans/checker_steps.md).
 
 ## Where the code is
 
@@ -119,4 +119,4 @@ comparison needs no change.
   cannot cross an unknown call, although no code could tell.
 - **Steps are compared.** At an unknown statement both orders must have the same number of steps left.
 - **Startup only.** The guarantee covers module evaluation and the jobs it queued. It says nothing about calls that a
-  client makes later. [Later calls](PLAN.md#later-calls)
+  client makes later. [Later calls](../plans/checker_steps.md#later-calls)

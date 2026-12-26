@@ -8,7 +8,7 @@ tool calls or needs debugging of Debundle itself. A worker with a narrow task ha
 Never treat the output of a failed or skipped check as verified.
 
 Give the command, what you expected, what happened, the exact message and the smallest input. Keep private source out of
-public reports. Keep the notes of an open bug in [`cli/debug/`](../cli/debug/), and delete them once a test covers it. For an
+public reports. Keep the notes of an open bug in [`debug/`](../debug/), and delete them once a test covers it. For an
 accepted split that behaves differently, include the verdict and the first value, error or effect that differs.
 
 ## Fix a bug in Debundle

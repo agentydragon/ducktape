@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
-import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { observeModule } from "../../../test_support/observe_module.mjs";
 import { ecmascriptPromises, reportedHostPromises } from "../../host_promise_expectations.mjs";
 import { debundle, hostFlags, pageBuiltins, standardBuiltins } from "../../check_move.mjs";
 

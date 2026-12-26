@@ -1,12 +1,10 @@
 # gazelle:exclude x/experiments
 
-load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@npm_split_proof//:defs.bzl", "npm_link_all_packages")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library", "lean_proof_test")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("//devinfra/deps:check.bzl", "assert_no_deps")
-load("//devinfra/lint:linters.bzl", "eslint_test")
 load(":executable_test.bzl", "executable_test", "test_runner")
 
 # Experiments under x/ build on the shared libraries here.
@@ -19,30 +17,6 @@ exports_files([
 ])
 
 npm_link_all_packages(name = "node_modules")
-
-js_library(
-    name = "observe_module",
-    testonly = True,
-    srcs = ["TestSupport/observe_module.mjs"],
-    visibility = [
-        "//devinfra/js/debundle/checker:__pkg__",
-        "//devinfra/js/debundle/cli:__pkg__",
-    ],
-)
-
-js_library(
-    name = "seeded_random",
-    srcs = ["seeded_random.mjs"],
-    visibility = ["//devinfra/js/debundle:__subpackages__"],
-)
-
-eslint_test(
-    name = "eslint_test",
-    srcs = [
-        ":observe_module",
-        ":seeded_random",
-    ],
-)
 
 lean_library(
     name = "module_order",
@@ -276,26 +250,6 @@ lean_library(
         "//devinfra/js/debundle/selectors:__pkg__",
     ],
     deps = [":estree_node"],
-)
-
-lean_library(
-    name = "location_order",
-    srcs = ["EsmSplit/LocationOrder.lean"],
-    module_system = True,
-    visibility = [
-        "//devinfra/js/debundle/checker:__pkg__",
-        "//devinfra/js/debundle/cli:__pkg__",
-    ],
-)
-
-lean_proof_test(
-    name = "location_order_axioms_test",
-    modules = ["EsmSplit.LocationOrder"],
-    required_theorems = [
-        "EsmSplit.LocationOrder.Frontier.record_coalesce",
-        "EsmSplit.LocationOrder.scan_iff_pairwise",
-    ],
-    deps = [":location_order"],
 )
 
 lean_proof_test(

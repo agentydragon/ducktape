@@ -301,7 +301,7 @@ Each line becomes one or more promises, the hypotheses of the proof
 may have changed the built-in objects or the global names bound to them. The checker uses a promise only
 [up to the first statement that it cannot follow](ALGORITHM.md#host-promises). If statements come after that one, a
 warning names it. Up to there the checker treats the promised reads as fixed, so it refuses or stops at a program's own
-write to one. It should follow the write instead: see [patches to built-ins](PLAN.md#patches-to-built-ins) and the
+write to one. It should follow the write instead: see [patches to built-ins](../plans/checker_steps.md#patches-to-built-ins) and the
 [example](fixtures/writable_intrinsic/README.md).
 
 Some facts need no promise, because ECMAScript fixes them: `Math.PI` is constant, and `Symbol.for` returns one symbol
@@ -383,7 +383,7 @@ on the linker's stack at once. A cycle of N modules in a chosen order
 [needs depth N or more](../docs/import_cycles.md#depth).
 
 `--max-import-depth N` refuses a deeper output and names the deepest chain. It is off by default. Measured for a cyclic
-chain ([probe](debug/module_depth/)):
+chain ([probe](../debug/module_depth/)):
 
 | Host                         | Passes | Throws `RangeError` |
 | ---------------------------- | ------ | ------------------- |
@@ -412,7 +412,7 @@ One refused rename refuses the whole run. A rename is refused if
 - `to` names a nested binding in a unit that declares or uses the renamed binding; or
 - syntax that the frontend does not model mentions either name.
 
-[Remaining work](plans/binding_identities.md)
+[Remaining work](../plans/binding_identities.md)
 
 ## Verdict
 

@@ -15,7 +15,7 @@ with indexed tables, then proved those algorithms equivalent to their simple
 specifications. Its measurements are archived in [the experiment results at
 commit `cc87e42`](https://github.com/agentydragon/ducktape/tree/cc87e424504d47d294eebf0541f431171deac525/devinfra/js/debundle/lean/experiments).
 They do not measure the current CLI. Current scaling work belongs in the
-[Debundle plan](../../cli/PLAN.md).
+[Debundle plan](../../plans/checker_steps.md).
 
 ## Library placement sweep
 

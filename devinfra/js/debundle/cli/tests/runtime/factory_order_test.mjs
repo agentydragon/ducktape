@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { observeModule } from "../../../test_support/observe_module.mjs";
 import { movedLeaf, certifyMove, refuseStagedSchedule, stageMove, strictRefusal } from "../../check_move.mjs";
 
 test("each factory call allocates both ends of a link and keeps the captured owner", () => {

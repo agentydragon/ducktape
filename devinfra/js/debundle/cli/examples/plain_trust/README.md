@@ -21,7 +21,7 @@ Applying the Lean result to JavaScript requires trusting the input paths and byt
 ## Reproduce
 
 ```sh
-bbr test //devinfra/js/debundle/cli/debug/plain_trust:all
+bbr test //devinfra/js/debundle/cli/examples/plain_trust:all
 ```
 
 The action moves `left` and `writeLeft` together. Acorn checks both declarations and the assignment in `provider/cell.mjs`. Node loads the original and emitted entry points separately. Reads go through a relay and setters come directly from the provider. The two live values must change independently while the startup snapshot stays zero.

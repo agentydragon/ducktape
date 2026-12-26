@@ -1,6 +1,6 @@
 load("//devinfra/python:defs.bzl", "py_test")
 
-# Probe Chromium import limits on demand (lean/docs/import_cycles.md § Depth).
+# Probe Chromium import limits on demand (docs/import_cycles.md § Depth).
 py_test(
     name = "test_browser_module_depth_probe",
     size = "large",
