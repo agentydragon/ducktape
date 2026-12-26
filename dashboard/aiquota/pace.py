@@ -1,6 +1,6 @@
 from dashboard.aiquota.models import PaceResult, QuotaWindow
 
-STABLE_FRACTION = 0.05
+FORECAST_MARGIN = 0.05
 EXHAUSTED_PERCENT = 100.0
 
 
@@ -19,9 +19,11 @@ def compute_pace(w: QuotaWindow) -> PaceResult | None:
         rate_per_sec = w.used_percent / elapsed_secs
         seconds_to_exhaust = (100 - w.used_percent) / rate_per_sec
         projected_at_reset = w.used_percent + rate_per_sec * w.reset_seconds
-    stable = STABLE_FRACTION < elapsed_frac < 1 - STABLE_FRACTION
     return PaceResult(
-        deviation=deviation, projected_at_reset=projected_at_reset, seconds_to_exhaust=seconds_to_exhaust, stable=stable
+        deviation=deviation,
+        projected_at_reset=projected_at_reset,
+        seconds_to_exhaust=seconds_to_exhaust,
+        forecast_stable=FORECAST_MARGIN < elapsed_frac < 1 - FORECAST_MARGIN,
     )
 
 
@@ -39,7 +41,7 @@ def tint_for(pace: PaceResult | None, used_percent: float | None, *, is_short: b
         return "unknown"
     if is_short and used_percent >= SHORT_WIN_HOT_PERCENT:
         return "hot"
-    if not pace or not pace.stable:
+    if pace is None:
         if used_percent >= 95:
             return "hot"
         if used_percent >= 80:

@@ -239,6 +239,24 @@ def test_status_keeps_only_distinct_current_extra_enablement() -> None:
     assert views["plain"].status is None
 
 
+def test_pace_and_tint_cover_the_full_window_even_when_forecasts_are_suppressed() -> None:
+    for remaining, used, delta, tint in (
+        (100, 0, "0 pp", "ok"),
+        (99, 25, "+24 pp", "hot"),
+        (95, 15, "+10 pp", "warn"),
+        (5, 75, "-20 pp", "cool"),
+        (1, 70, "-29 pp", "cool"),
+        (1, 98.8, "0 pp", "ok"),
+        (1, 99.2, "0 pp", "ok"),
+    ):
+        window = QuotaWindow(used_percent=used, reset_seconds=remaining, window_seconds=100)
+        quotas = _quotas(_provider("codex", FetchSuccess(windows=[window])))
+        view = to_view(quotas, _NOW).providers[0]
+        (shown,) = view.display_windows
+        assert (shown.pace, shown.tint, view.summary_tint) == (delta, tint, tint)
+        assert (shown.forecast, shown.exhaustion_duration) == (None, None)
+
+
 def test_window_presentation_updates_from_one_snapshot() -> None:
     window = QuotaWindow(
         used_percent=60, reset_seconds=9000, window_seconds=18000, reset_at=_NOW + timedelta(hours=2, minutes=30)

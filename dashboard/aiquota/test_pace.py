@@ -12,7 +12,7 @@ def test_compute_pace_on_track() -> None:
     pace = compute_pace(w)
     assert pace is not None
     assert pace.deviation == 0.0
-    assert pace.stable
+    assert pace.forecast_stable
 
 
 def test_compute_pace_ahead() -> None:
@@ -31,11 +31,11 @@ def test_compute_pace_at_reset() -> None:
     assert pace.projected_at_reset == 50.0
 
 
-def test_compute_pace_early_unstable() -> None:
+def test_early_forecast_is_unstable() -> None:
     w = QuotaWindow(used_percent=5.0, reset_seconds=17900.0, window_seconds=18000.0)
     pace = compute_pace(w)
     assert pace is not None
-    assert not pace.stable
+    assert not pace.forecast_stable
 
 
 def test_tint_for_hot_short() -> None:
