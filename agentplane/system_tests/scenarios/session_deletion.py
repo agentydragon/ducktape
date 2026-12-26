@@ -473,9 +473,17 @@ async def deployed_session_command_cannot_cross_deletion(
         assert retry.session == retained.session
         evidence["retained_session_after_environment_deletion"] = True
         persist()
-        replacement_target, replacement_identity = await stack.enter_async_context(
-            _sandbox(cluster, environment, name, list(LAUNCH_DEFAULT_POLICY_SETS))
-        )
+        # The old Pod has released the store. The same-name replacement has its own
+        # Identity and storage, so its startup can overlap the retained-store destination.
+        async with asyncio.TaskGroup() as tasks:
+            replacement_ready = tasks.create_task(
+                stack.enter_async_context(_sandbox(cluster, environment, name, list(LAUNCH_DEFAULT_POLICY_SETS)))
+            )
+            destination_ready = tasks.create_task(
+                stack.enter_async_context(_sandbox_as(environment, name + "-next", identity, store_uid=store_uid))
+            )
+        replacement_target, replacement_identity = replacement_ready.result()
+        destination = destination_ready.result()
         replacement = replacement_target.uid
         assert replacement != uid
         replacement_session = str(uuid4())
@@ -538,9 +546,6 @@ async def deployed_session_command_cannot_cross_deletion(
         with pytest.raises(grpc.aio.AioRpcError) as mismatch:
             await dispatcher.AttachSession(attach, timeout=15)
         assert mismatch.value.code() == grpc.StatusCode.FAILED_PRECONDITION
-        destination = await stack.enter_async_context(
-            _sandbox_as(environment, name + "-next", identity, store_uid=store_uid)
-        )
         attach.destination.name = destination.name
         attach.destination.uid = destination.uid
         for _ in range(2):
