@@ -66,15 +66,8 @@ The seed only changes the seven pinned images. Controller and other image
 startup varied across the runs. The second seed action also waited 361 s
 for the pinned executor, which the table excludes.
 
-## Next comparison
-
-Try a fast-compression seed for `virt-launcher` alone. Its 22.6 s control
-import was the longest of the seven. Keep the original OCI inputs and use
-the same image, snapshot and CRI validation. Compare with ordinary cold
-imports on two workers, with both archive miss and hit measurements. Charge
-the build and publish cost and use worker start to first case as the primary
-comparison. One resident hit establishes short-term reuse on that worker.
-Fleet residency and the net effect on required CI remain unmeasured.
+The [active comparison plan](../../../plans/vm_fixture_comparison.md#next-seed-comparison) owns
+the next experiment and the conditions for adopting a seed.
 
 ## Reproduction
 

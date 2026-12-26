@@ -3,8 +3,8 @@
 This package owns shared chart additions and rendering support, fresh application workloads, database and identity
 fixtures, per-action tracing, and the pytest deployment adapter. Retained node setup belongs to
 [`k3s/`](../k3s/README.md); VM runtime, storage and guest images belong to
-[`vm/`](../vm/README.md). The [VM fixture options](vm_fixture_architecture.md) cover the
-isolation boundary, measurements by cache state and alternatives to the current topology.
+[`vm/`](../vm/README.md). The [VM fixture comparison](vm_fixture_architecture.md) summarizes the
+required topology and links to the measured evidence and active comparison plan.
 
 The disposable stack used by the [CI system test suites](../README.md): the Agentplane services on a
 bare k3s inside the suite's own RBE action (no Cilium), which PR CI runs like any test.

@@ -3,13 +3,12 @@
 **Parked.** The prototype's node image is outside the CI roster and its chart is an inert
 reference under `agentplane/x/kube_in_kube/reference/`. See the
 [parking note](../../../x/kube_in_kube/README.md) and the archived
-[contract and rollout requirements](SPEC.md). Current CI and open alternatives are in the
-[VM fixture options](../../deployment/vm_fixture_architecture.md).
+[contract and rollout requirements](SPEC.md). The current route and measured trials are in the
+[VM fixture comparison](../../deployment/vm_fixture_architecture.md); any revival work is tracked in
+the [system-test comparison plan](../../plans/vm_fixture_comparison.md).
 
-**Operator direction, 2026-11-19.** Keep the persistent-cluster prototype under `x/` while the
-end-to-end test architecture is open. Explore moving suitable behavior tests off Kubernetes.
-For tests that need Kubernetes, explore sharing persistent infrastructure such as KubeVirt and
-cert-manager. The future suite may use both. Revisit retirement after the architecture decision.
+The [comparison plan](../../plans/vm_fixture_comparison.md) records the November 19 direction and
+conditions for revisiting this prototype. It is not part of the current CI route.
 
 ## Trusted per-run setup
 
