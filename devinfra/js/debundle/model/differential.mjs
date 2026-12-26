@@ -40,7 +40,7 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { format } from "node:util";
 import { kindOf } from "../translation/testing/gen/core.mjs";
 import { FAMILY_SAMPLES, generateProgram, renderProgram } from "../translation/testing/gen/index.mjs";
