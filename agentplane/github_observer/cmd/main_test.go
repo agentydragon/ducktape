@@ -135,7 +135,6 @@ func restart(t *testing.T, tune func(*config)) running {
 
 	c := config{
 		settings: &observerconfig.Settings{
-			Namespace:         proto.String(testNamespace),
 			SessionDispatcher: dispatcherPeer(t, peers, dispatcherAddress),
 		},
 		databaseURL: integrationDatabase.URL,

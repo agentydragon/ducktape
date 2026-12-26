@@ -18,15 +18,14 @@ def _svid(server_uri: str, client_uri: str = GITHUB_OBSERVER_URI) -> peertls_con
     return peertls_config_pb2.ClientTLS(
         ca_file=_CA,
         server_uri=server_uri,
-        cert_file="/test/notifications.crt",
-        key_file="/test/notifications.key",
+        cert_file="/test/observer.crt",
+        key_file="/test/observer.key",
         client_uri=client_uri,
     )
 
 
 def _settings(**overrides: object) -> config_pb2.Settings:
     settings = config_pb2.Settings(
-        namespace="test-agentplane",
         session_dispatcher=config_pb2.SessionDispatcher(
             target="dispatcher.test:8080", tls=_svid(SESSION_DISPATCHER_URI)
         ),

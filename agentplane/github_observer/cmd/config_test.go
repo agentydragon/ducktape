@@ -47,7 +47,6 @@ const deploymentFile = `rpc:
   tls:
     cert_file: /test/tls.crt
     key_file: /test/tls.key
-namespace: test-agentplane
 source_workers: 6
 database_max_open: 20
 database_max_idle: 0
@@ -100,7 +99,7 @@ func TestTheSettingsTheDeploymentManifestsSetLoadWithTheirSecretsFromTheEnvironm
 		t.Fatal(err)
 	}
 	s, github, app := c.settings, c.settings.GetGithub(), c.githubApp
-	if c.databaseURL == "" || s.GetNamespace() != "test-agentplane" ||
+	if c.databaseURL == "" ||
 		s.GetSourceWorkers() != 6 || s.GetDatabaseMaxOpen() != 20 || s.GetDatabaseMaxIdle() != 0 ||
 		app.GetWebhookQueueSize() != 16 || durations.AppWebhookQueueWait(app) != 175*time.Millisecond || durations.AppWebhookTimeout(app) != 9*time.Second ||
 		durations.FactRetention(github) != 85*time.Hour || durations.RawBodyRetention(github) != 3*time.Hour ||
@@ -366,7 +365,7 @@ func TestSettingsFilePathIsRequiredAndMustBeReadable(t *testing.T) {
 		}
 	})
 	t.Run("multiple documents", func(t *testing.T) {
-		_, err := loadTestConfig(t, requiredFile+"---\nnamespace: second\n")
+		_, err := loadTestConfig(t, requiredFile+"---\nsource_workers: 2\n")
 		if err == nil {
 			t.Fatal("accepted multiple YAML documents")
 		}
