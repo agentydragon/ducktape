@@ -576,7 +576,8 @@ export function OutstandingDispatchCommands({
       {rows.length > 0 &&
         (delivery.worksetStream ? (
           <LastSeen status={delivery.worksetStream}>
-            <Stack gap="xs">{rows}</Stack>
+            {/* Spaced like the Stack the caller renders the rows in, whose gap variable this inherits. */}
+            <div style={{ display: "flex", flexDirection: "column", gap: "var(--stack-gap)" }}>{rows}</div>
           </LastSeen>
         ) : (
           rows
