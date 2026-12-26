@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.Plan
+import SplitPlan.Plan
 import Lean.Data.Json
 
 public section
@@ -14,7 +14,7 @@ Prints `ModulePlan.evalOrder`, one module per line. `es_order/check.mjs` compare
 in which Node runs the module bodies of random import graphs, cycles included.
 -/
 
-open EsmSplit
+open SplitPlan
 
 private def graphOrder (j : Lean.Json) : IO (List String) := do
   let entry ← IO.ofExcept (j.getObjVal? "entry" >>= Lean.Json.getStr?)

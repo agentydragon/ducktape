@@ -1,8 +1,8 @@
 module
 
-import EsmSplit.CoreJS.SetConstructorFrame
+import CoreJS.SetConstructorFrame
 import ModelMachineExpr
-import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.SetForEach
+import CoreJS.Runtime.ECMAScript.Collections.SetForEach
 
 public section
 

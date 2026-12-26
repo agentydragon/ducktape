@@ -1,7 +1,7 @@
 module
 
-import EsmSplit.CoreJS.Machine.Machine
-import EsmSplit.CoreJS.Runtime.Web.MessageChannels
+import CoreJS.Machine.Machine
+import CoreJS.Runtime.Web.MessageChannels
 
 public section
 

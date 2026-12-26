@@ -8,12 +8,14 @@ lean_library(
     srcs = ["EvalOrder.lean"],
     module_system = True,
     visibility = ["//visibility:private"],
-    deps = ["//devinfra/js/debundle:plan"],
+    deps = ["//devinfra/js/debundle/split_plan:plan"],
 )
 
 lean_binary(
     name = "evalorder",
-    visibility = ["//devinfra/js/debundle/model:__pkg__"],
+    visibility = [
+        "//devinfra/js/debundle/model:__pkg__",
+    ],
     deps = [":evalorder_modules"],
 )
 

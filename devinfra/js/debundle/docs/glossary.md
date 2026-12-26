@@ -50,16 +50,16 @@ Terms for checking a split by comparing its two statement orders. Where our code
 
 ## Programs and statements
 
-| Term            | Meaning here                                                                                                                              | Code                                                        |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| Unit            | One top-level statement of the input, or one declarator of a list. Its ID is its position in the input graph.                             |                                                             |
-| Linked          | The linker has built the module scopes. A linked unit pairs a statement with its module's scope. `unitsOf` lists them in execution order. | [`LinkedUnit`](../EsmSplit/CoreJS/Modules/ProgramLink.lean) |
-| Opaque, unknown | A statement the model cannot run. It may do anything it can reach.                                                                        | `UnknownReason`                                             |
-| Stand-in        | An unchanged module represented as one opaque unit, with its imports, exports and bindings.                                               | [`StandIn.ofSummary`](../EsmSplit/CoreJS/StandIn.lean)      |
-| World           | A host: it answers every read and call that leaves the model.                                                                             | [`World`](../EsmSplit/CoreJS/World.lean)                    |
-| Probe           | One concrete world. The checker links and follows statements in it. The proofs then hold for every admitted world.                        | `World.probe`                                               |
-| Probe state     | The state the checker has followed the statements to: the linked state and the rows written since.                                        | [`Probe`](../checker/Checker/Machine/Footprint/Probe.lean)  |
-| Display         | The names that functions and errors show. A rename changes only this.                                                                     | `Display`                                                   |
+| Term            | Meaning here                                                                                                                              | Code                                                       |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Unit            | One top-level statement of the input, or one declarator of a list. Its ID is its position in the input graph.                             |                                                            |
+| Linked          | The linker has built the module scopes. A linked unit pairs a statement with its module's scope. `unitsOf` lists them in execution order. | [`LinkedUnit`](../corejs/Modules/ProgramLink.lean)         |
+| Opaque, unknown | A statement the model cannot run. It may do anything it can reach.                                                                        | `UnknownReason`                                            |
+| Stand-in        | An unchanged module represented as one opaque unit, with its imports, exports and bindings.                                               | [`StandIn.ofSummary`](../corejs/StandIn.lean)              |
+| World           | A host: it answers every read and call that leaves the model.                                                                             | [`World`](../corejs/World.lean)                            |
+| Probe           | One concrete world. The checker links and follows statements in it. The proofs then hold for every admitted world.                        | `World.probe`                                              |
+| Probe state     | The state the checker has followed the statements to: the linked state and the rows written since.                                        | [`Probe`](../checker/Checker/Machine/Footprint/Probe.lean) |
+| Display         | The names that functions and errors show. A rename changes only this.                                                                     | `Display`                                                  |
 
 The linked papers were looked up. The attributions without a link are the usual ones for these words and were not checked
 against a source.

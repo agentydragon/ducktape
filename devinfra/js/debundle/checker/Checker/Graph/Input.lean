@@ -2,9 +2,9 @@ module
 
 public import Checker.Graph.Identity
 public import Checker.Graph.Module
-public import EsmSplit.CoreJS.Modules.LinkedInput
-public import EsmSplit.CoreJS.StandIn
-public import EsmSplit.ESTree.StandInSummary
+public import CoreJS.Modules.LinkedInput
+public import CoreJS.StandIn
+public import ESTree.StandInSummary
 public import NativeJs.Input
 
 @[expose] public section

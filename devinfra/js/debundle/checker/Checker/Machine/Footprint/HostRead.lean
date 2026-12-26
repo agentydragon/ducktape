@@ -1,7 +1,7 @@
 module
 
 public import Checker.Machine.Footprint.Run
-import EsmSplit.CoreJS.StableIntrinsicDescriptor
+import CoreJS.StableIntrinsicDescriptor
 
 public section
 

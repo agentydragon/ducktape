@@ -1,12 +1,12 @@
 module
 
 public import Checker.Graph.Input
-public import EsmSplit.ModuleFiles
+public import SplitPlan.ModuleFiles
 
 public section
 
 
-open EsmSplit.ModuleFiles
+open SplitPlan.ModuleFiles
 
 namespace Debundle.Checker
 

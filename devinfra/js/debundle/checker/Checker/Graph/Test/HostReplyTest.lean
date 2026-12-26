@@ -2,8 +2,8 @@ module
 
 import Checker.Graph
 import Checker.Ordered.Execution
-import EsmSplit.CoreJS.Modules.LinkWorld
-import EsmSplit.CoreJS.Machine.Machine
+import CoreJS.Modules.LinkWorld
+import CoreJS.Machine.Machine
 import NativeJs.Input
 
 open Debundle.Request

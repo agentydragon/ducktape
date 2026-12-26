@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.Machine.Frame.MachineArgumentFrame
+import CoreJS.Machine.Frame.MachineArgumentFrame
 public import Checker.Machine.Arguments
 
 @[expose] public section

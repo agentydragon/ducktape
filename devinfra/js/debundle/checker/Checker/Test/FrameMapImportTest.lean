@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Modules.LinkedInput
+public import CoreJS.Modules.LinkedInput
 public import NativeJs.Parser
 
 private def loadOrThrow (specifier : String) : IO ESTree.ModuleItem := do

@@ -1,10 +1,10 @@
 module
 
-public meta import EsmSplit.Bundle
-meta import EsmSplit.Plan
-import EsmSplit.Plan
+public meta import SplitPlan.Bundle
+meta import SplitPlan.Plan
+import SplitPlan.Plan
 
-open EsmSplit
+open SplitPlan
 
 -- ModulePlan.evalOrder calls ModuleOrder.visitImports through an ordinary import.
 #guard (ModulePlan.mk "entry" []).evalOrder == ["entry"]

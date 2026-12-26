@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Syntax
+public import CoreJS.Syntax
 
 public section
 

@@ -1,7 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.Machine.Machine
-public import EsmSplit.CoreJS.Transition
+public import CoreJS.Machine.Machine
+public import CoreJS.Transition
 
 @[expose] public section
 

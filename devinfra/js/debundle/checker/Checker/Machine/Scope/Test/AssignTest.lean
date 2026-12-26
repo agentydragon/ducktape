@@ -2,7 +2,7 @@ module
 
 import Checker.Machine.Scope.Assign
 import Checker.Machine.Scope.Check
-import EsmSplit.CoreJS.Equivalence.UnitMatch
+import CoreJS.Equivalence.UnitMatch
 
 open CoreJS Debundle.Checker
 open MachineScope

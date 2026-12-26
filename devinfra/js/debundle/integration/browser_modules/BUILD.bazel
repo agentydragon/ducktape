@@ -5,7 +5,7 @@ py_test(
     size = "medium",
     srcs = ["browser_modules_test.py"],
     data = ["//devinfra/js/debundle"],
-    env = {"DEBUNDLE": "$(rlocationpath //devinfra/js/debundle:debundle)"},
+    env = {"DEBUNDLE": "$(rlocationpath //devinfra/js/debundle)"},
     deps = [
         "//:conftest",
         "//testing:asgi",

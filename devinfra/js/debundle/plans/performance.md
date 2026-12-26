@@ -29,7 +29,7 @@ readback and certification. Separate cold builds, spec-only edits and
   reuse pays, key prepared source and indexes by content, parser version,
   host and relevant options. Recheck source identity and import writes.
 - Measure [opaque dependencies](../cli/README.md#untouched-modules-as-opaque-stand-ins)
-  separately. [`startSummarizeModules`](../EsmSplit/ModuleFiles.lean)
+  separately. [`startSummarizeModules`](../split_plan/ModuleFiles.lean)
   only handles [untouched files](../checker/Checker/Discover.lean) in
   [previews](../cli/Cli/Main.lean). For a costly preview, test a declared Bazel
   summary per dependency. Include its path, bytes, base URL, frontend,

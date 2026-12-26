@@ -1,0 +1,199 @@
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_proof_test")
+load("//devinfra/js/debundle:executable_test.bzl", "executable_test")
+
+package(default_visibility = ["//devinfra/js/debundle:__subpackages__"])
+
+lean_library(
+    name = "module_order",
+    srcs = ["ModuleOrder.lean"],
+    import_prefix = "SplitPlan",
+    module_system = True,
+)
+
+lean_library(
+    name = "bundle",
+    srcs = ["Bundle.lean"],
+    import_prefix = "SplitPlan",
+    module_system = True,
+)
+
+lean_library(
+    name = "plan",
+    srcs = ["Plan.lean"],
+    import_prefix = "SplitPlan",
+    module_system = True,
+    deps = [
+        ":bundle",
+        ":module_order",
+    ],
+)
+
+lean_library(
+    name = "file_plan",
+    srcs = ["FilePlan.lean"],
+    import_prefix = "SplitPlan",
+    module_system = True,
+    private_deps = [":splitter"],
+    visibility = [
+        "//devinfra/js/debundle/checker:__pkg__",
+    ],
+    deps = [":plan"],
+)
+
+lean_library(
+    name = "module_path",
+    srcs = ["ModulePath.lean"],
+    import_prefix = "SplitPlan",
+    module_system = True,
+    visibility = [
+        "//devinfra/js/debundle/checker:__pkg__",
+        "//devinfra/js/debundle/corejs:__pkg__",
+    ],
+)
+
+executable_test(
+    name = "module_path_test",
+    src = "ModulePathTest.lean",
+    import_prefix = "SplitPlan",
+    module_system = True,
+    deps = [":module_path"],
+)
+
+lean_library(
+    name = "planner",
+    srcs = ["Planner.lean"],
+    import_prefix = "SplitPlan",
+    module_system = True,
+    deps = [":plan"],
+)
+
+lean_library(
+    name = "splitter",
+    srcs = ["Splitter.lean"],
+    import_prefix = "SplitPlan",
+    module_system = True,
+    visibility = [
+        "//devinfra/js/debundle/corejs:__pkg__",
+    ],
+    deps = [":planner"],
+)
+
+lean_library(
+    name = "resolver_export",
+    srcs = ["ResolverExport.lean"],
+    import_prefix = "SplitPlan",
+    module_system = True,
+    deps = [
+        ":module_path",
+        ":plan",
+    ],
+)
+
+lean_library(
+    name = "initializer_source",
+    srcs = ["InitializerSource.lean"],
+    import_prefix = "SplitPlan",
+    module_system = True,
+    deps = [
+        ":emit",
+        "//devinfra/js/debundle/estree:output_check",
+        "//devinfra/js/debundle/native_js:lexer",
+    ],
+)
+
+executable_test(
+    name = "initializer_source_test",
+    src = "InitializerSourceTest.lean",
+    import_prefix = "SplitPlan",
+    module_system = True,
+    deps = [
+        ":initializer_source",
+        "//devinfra/js/debundle/native_js:input",
+    ],
+)
+
+lean_proof_test(
+    name = "axioms_test",
+    modules = [
+        "SplitPlan.Bundle",
+        "SplitPlan.Plan",
+        "SplitPlan.Planner",
+    ],
+    required_theorems = [
+        "SplitPlan.UnitSummaries.conflict_symm",
+        "SplitPlan.faithfulB_iff",
+        "SplitPlan.inverted_conflict_rejected",
+    ],
+    deps = [
+        ":bundle",
+        ":module_path",
+        ":plan",
+        ":planner",
+        ":splitter",
+    ],
+)
+
+lean_library(
+    name = "emit",
+    srcs = ["Emit.lean"],
+    import_prefix = "SplitPlan",
+    module_system = True,
+    deps = [
+        ":module_path",
+        ":plan",
+        "//devinfra/js/debundle/corejs:modules_module_input",
+        "//devinfra/js/debundle/corejs:syntax",
+        "//devinfra/js/debundle/estree:class_self",
+        "//devinfra/js/debundle/estree:map",
+        "//devinfra/js/debundle/estree:scan",
+    ],
+)
+
+lean_library(
+    name = "module_files",
+    srcs = ["ModuleFiles.lean"],
+    import_prefix = "SplitPlan",
+    module_system = True,
+    private_deps = ["//devinfra/js/debundle/estree:map"],
+    deps = [
+        ":module_path",
+        "//devinfra/js/debundle/estree:decode",
+        "//devinfra/js/debundle/estree:output_check",
+        "//devinfra/js/debundle/estree:print",
+        "//devinfra/js/debundle/estree:stand_in_summary",
+        "//devinfra/js/debundle/estree:units",
+        "//devinfra/js/debundle/native_js:input",
+    ],
+)
+
+lean_library(
+    name = "local_export_unit",
+    srcs = ["LocalExportUnit.lean"],
+    import_prefix = "SplitPlan",
+    module_system = True,
+    deps = [":bundle"],
+)
+
+executable_test(
+    name = "local_export_unit_test",
+    src = "LocalExportUnitTest.lean",
+    import_prefix = "SplitPlan",
+    module_system = True,
+    deps = [
+        ":local_export_unit",
+        ":splitter",
+    ],
+)
+
+lean_proof_test(
+    name = "local_export_unit_axioms_test",
+    allow_empty = True,
+    modules = ["SplitPlan.LocalExportUnit"],
+    required_theorems = [
+        "SplitPlan.LocalExportUnit.exact_footprint",
+        "SplitPlan.LocalExportUnit.footprint_matches",
+        "SplitPlan.LocalExportUnit.local_use_and_public",
+        "SplitPlan.LocalExportUnit.matched_local_use_and_public",
+    ],
+    deps = [":local_export_unit"],
+)

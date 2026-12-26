@@ -45,7 +45,7 @@ def inventory(root: Path) -> Iterator[tuple[str, str, int]]:
     audit = set().union(
         *(
             audit_roots((package / "BUILD.bazel").read_text())
-            for package in (root, root / "checker", root / "cli", root / "request")
+            for package in (root / "checker", root / "cli", root / "request")
         )
     )
     fixtures = {

@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.ESTree.Print
+public import ESTree.Print
 
 public section
 

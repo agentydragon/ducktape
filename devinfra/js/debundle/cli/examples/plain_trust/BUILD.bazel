@@ -40,14 +40,14 @@ lean_library(
     name = "alias_resolution",
     srcs = ["AliasResolution.lean"],
     module_system = True,
-    deps = ["//devinfra/js/debundle:corejs_program_link"],
+    deps = ["//devinfra/js/debundle/corejs:modules_program_link"],
 )
 
 lean_proof_test(
     name = "alias_resolution_axioms_test",
     modules = [
         "AliasResolution",
-        "EsmSplit.CoreJS.Modules.ProgramLink",
+        "CoreJS.Modules.ProgramLink",
     ],
     required_theorems = [
         "AliasResolution.reaches_cell",
@@ -57,6 +57,6 @@ lean_proof_test(
     ],
     deps = [
         ":alias_resolution",
-        "//devinfra/js/debundle:corejs_program_link",
+        "//devinfra/js/debundle/corejs:modules_program_link",
     ],
 )

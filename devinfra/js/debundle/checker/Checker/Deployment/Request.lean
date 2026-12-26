@@ -2,8 +2,8 @@ module
 
 public import Checker.Deployment.Basic
 public import Checker.NodeVm
-import EsmSplit.CoreJS.Host.HostProfile
-import EsmSplit.CoreJS.Runtime.ECMAScript.Function.NativeSource
+import CoreJS.Host.HostProfile
+import CoreJS.Runtime.ECMAScript.Function.NativeSource
 
 public section
 

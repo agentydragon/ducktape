@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.ESTree.Syntax
+public import ESTree.Syntax
 
 import Std.Data.HashMap
 import Std.Data.HashSet

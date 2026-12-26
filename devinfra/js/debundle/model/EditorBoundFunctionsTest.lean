@@ -1,11 +1,11 @@
 module
 
-public import EsmSplit.CoreJS.Host.NodeGlobals
-public import EsmSplit.CoreJS.Machine.Machine
-public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Bind
-public import EsmSplit.CoreJS.Modules.LinkedInput
-public import EsmSplit.ESTree.Decode
-public import EsmSplit.ESTreeUnits
+public import CoreJS.Host.NodeGlobals
+public import CoreJS.Machine.Machine
+public import CoreJS.Runtime.ECMAScript.Function.Bind
+public import CoreJS.Modules.LinkedInput
+public import ESTree.Decode
+public import ESTree.Units
 
 public section
 
@@ -48,7 +48,7 @@ private def world : World where
 
 private def run (input : Json) : Except String Json := do
   let source ← ESTree.Decode.program input
-  let decoded ← LinkedInput.decodeSingletonSourceNodes (← ESTreeUnits.nodes source) "fixture.mjs"
+  let decoded ← LinkedInput.decodeSingletonSourceNodes (← ESTree.Units.nodes source) "fixture.mjs"
     (profile := .openWorldReferences)
   match Machine.runProgram (NodeGlobals.extend world) [] 400 decoded.program with
   | .ok _ state =>

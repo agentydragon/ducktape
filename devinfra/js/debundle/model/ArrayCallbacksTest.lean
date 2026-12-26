@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
+import CoreJS.Runtime.ECMAScript.Startup
 import ModelMachineExpr
 
 public section

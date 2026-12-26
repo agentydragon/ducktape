@@ -1,10 +1,10 @@
 module
 
-import EsmSplit.CoreJS.Machine.Machine
-import EsmSplit.CoreJS.Runtime.Operators
-import EsmSplit.CoreJS.Runtime.Web.Startup
-import EsmSplit.CoreJS.Runtime.Web.Window.Bindings
-import EsmSplit.CoreJS.Runtime.Web.Window.Environment
+import CoreJS.Machine.Machine
+import CoreJS.Runtime.Operators
+import CoreJS.Runtime.Web.Startup
+import CoreJS.Runtime.Web.Window.Bindings
+import CoreJS.Runtime.Web.Window.Environment
 
 public section
 open CoreJS

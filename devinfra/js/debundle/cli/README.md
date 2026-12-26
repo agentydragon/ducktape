@@ -228,7 +228,7 @@ unless `--graph-root DIR` names one above it ([test](tests/publication/graph_roo
 ### Untouched modules as opaque stand-ins
 
 In `--placement-only` mode, a dependency that no operation names is not lowered. It enters as one unknown statement with
-the cells that it declares and imports ([`StandIn.lean`](../EsmSplit/CoreJS/StandIn.lean)). Providers of esbuild's
+the cells that it declares and imports ([`StandIn.lean`](../corejs/StandIn.lean)). Providers of esbuild's
 public-field helper are an exception: the helper's initializers are lowered. A module with a direct `eval` is refused.
 
 **Premise.** Running the module and calling its functions reads and writes only its own bindings, its imports, and
@@ -290,7 +290,7 @@ refused beside a spec. [Parser](../checker/Checker/Selector/Host.lean),
 ### Host promises
 
 Each line becomes one or more promises, the hypotheses of the proof
-([`HostPromise.lean`](../EsmSplit/CoreJS/Host/HostPromise.lean)). The verdict reports:
+([`HostPromise.lean`](../corejs/Host/HostPromise.lean)). The verdict reports:
 
 - `hostPromises`: every promise in force, with `id`, the exact `text`, and `impliedBy`.
 - `hostPromisesUsed`: whether the proof needed any.

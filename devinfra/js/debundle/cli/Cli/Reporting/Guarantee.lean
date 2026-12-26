@@ -4,7 +4,7 @@ public import Cli.Reporting.Refusal
 public import Checker.Graph.HostUse
 public import Checker.Reference
 public import Request.Operation
-public import EsmSplit.CoreJS.Host.HostPromise
+public import CoreJS.Host.HostPromise
 
 public section
 

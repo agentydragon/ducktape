@@ -2,7 +2,7 @@ module
 
 import Checker.Graph
 import Checker.PlacementIntent
-import EsmSplit.CoreJS.Modules.ConstructedOutput
+import CoreJS.Modules.ConstructedOutput
 import NativeJs.Input
 
 open Debundle.Request

@@ -5,15 +5,15 @@ public import Cli.Application.PublishGraph
 public import Checker.Discover
 public import Checker.Selector.Host
 public import Request.Parse
-public import EsmSplit.ESTreeUnits
-public import EsmSplit.ModuleFiles
+public import ESTree.Units
+public import SplitPlan.ModuleFiles
 
 public section
 
 open Debundle.Request Debundle.Checker
 
 open Lean (Json)
-open EsmSplit.ModuleFiles
+open SplitPlan.ModuleFiles
 
 namespace Debundle.Cli
 
@@ -89,7 +89,7 @@ def runSource (host : AuthoredSpec.HostSpec) (source : EntryFile) (out work : Sy
   -- Without dependencies, the first operation's module names the input, as in annotated AST mode.
   let name ← if deps.isEmpty then IO.ofExcept (logicalEntry name entry.nodes requests) else pure name
   let entry := { entry with name }
-  IO.ofExcept (EsmSplit.validateModulePaths [name])
+  IO.ofExcept (SplitPlan.validateModulePaths [name])
   let files ← timedStage "discover" fun _ => discover entry deps root standIns (requests.flatMap (·.modules))
     sharedMeta host.modules host.rootUrl staticResolve guarantees.frameMap.isSome profile
   let ⟨initial, graph, refused, initialized, applied⟩ ←

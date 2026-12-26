@@ -1,8 +1,8 @@
 module
 
 public import Checker.SpecYaml
-public import EsmSplit.CoreJS.Host.HostPromise
-public import EsmSplit.CoreJS.Modules.ModuleInput
+public import CoreJS.Host.HostPromise
+public import CoreJS.Modules.ModuleInput
 
 public section
 

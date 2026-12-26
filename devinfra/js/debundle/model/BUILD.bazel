@@ -29,7 +29,7 @@ _DIFFERENTIAL_DATA = [
     "//devinfra/js/debundle/test_support:seeded_random",
     "//devinfra/js/debundle/frontend:parser",
     "//devinfra/js/debundle/model/gen:program_generator",
-    "//devinfra/js/debundle:corejs",
+    "//devinfra/js/debundle/corejs",
     "//devinfra/js/debundle/x/es_order:evalorder",
 ]
 
@@ -40,7 +40,7 @@ js_test(
 )
 
 _DIFFERENTIAL_ENV = {
-    "COREJS": "$(rootpath //devinfra/js/debundle:corejs)",
+    "COREJS": "$(rootpath //devinfra/js/debundle/corejs)",
     "EVALORDER": "$(rootpath //devinfra/js/debundle/x/es_order:evalorder)",
 }
 
@@ -131,13 +131,13 @@ write_file(
 
 _TEST262_COMMON_DATA = [
     ":test262_conformance",
-    "//devinfra/js/debundle:corejs",
+    "//devinfra/js/debundle/corejs",
     "//devinfra/js/debundle/native_js",
 ]
 
 _TEST262_COMMON_ENV = {
-    "TEST262_COREJS": "$(rootpath //devinfra/js/debundle:corejs)",
-    "TEST262_NATIVE_JS": "$(rootpath //devinfra/js/debundle/native_js:native_js)",
+    "TEST262_COREJS": "$(rootpath //devinfra/js/debundle/corejs)",
+    "TEST262_NATIVE_JS": "$(rootpath //devinfra/js/debundle/native_js)",
 }
 
 js_library(
@@ -211,7 +211,7 @@ js_test(
     ] + _TEST262_COMMON_DATA,
     entry_point = "writable_global_test.mjs",
     env = _TEST262_COMMON_ENV | {
-        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
+        "DEBUNDLE": "$(rootpath //devinfra/js/debundle)",
         "WRITABLE_GLOBAL_RUNNER": "$(rootpath //devinfra/js/debundle/checker:writable_global_runner)",
     },
 )
@@ -253,7 +253,7 @@ test_runner(
     name = "typed_arrays_test_runner",
     src = "TypedArraysTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle:corejs_runtime_ecmascript_typed_arrays"],
+    deps = ["//devinfra/js/debundle/corejs:runtime_ecmascript_typed_arrays_operations"],
 )
 
 js_test(
@@ -268,10 +268,10 @@ test_runner(
     src = "ThenableTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_linked_input",
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_startup",
-        "//devinfra/js/debundle:estree_decode",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:modules_linked_input",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_startup",
+        "//devinfra/js/debundle/estree:decode",
     ],
 )
 
@@ -290,8 +290,8 @@ executable_test(
     src = "PromiseResolveTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_startup",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_startup",
     ],
 )
 
@@ -300,8 +300,8 @@ executable_test(
     src = "TypedArrayMetadataStateTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_startup",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_startup",
     ],
 )
 
@@ -310,8 +310,8 @@ test_runner(
     src = "TypedArrayIndexedWriteTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_startup",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_startup",
     ],
 )
 
@@ -328,7 +328,7 @@ test_runner(
     module_system = True,
     deps = [
         ":model_machine_expr",
-        "//devinfra/js/debundle:corejs_machine",
+        "//devinfra/js/debundle/corejs:machine_machine",
     ],
 )
 
@@ -338,8 +338,8 @@ test_runner(
     module_system = True,
     deps = [
         ":model_machine_expr",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_array_prototype",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_startup",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_array_prototype",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_startup",
     ],
 )
 
@@ -353,21 +353,21 @@ js_test(
 js_test(
     name = "proxy_own_keys_differential_test",
     data = [
-        "//devinfra/js/debundle:corejs",
+        "//devinfra/js/debundle/corejs",
         "//devinfra/js/debundle/frontend:parser",
     ],
     entry_point = "proxy_own_keys_differential_test.mjs",
-    env = {"COREJS": "$(rootpath //devinfra/js/debundle:corejs)"},
+    env = {"COREJS": "$(rootpath //devinfra/js/debundle/corejs)"},
 )
 
 js_test(
     name = "reflect_get_differential_test",
     data = [
-        "//devinfra/js/debundle:corejs",
+        "//devinfra/js/debundle/corejs",
         "//devinfra/js/debundle/frontend:parser",
     ],
     entry_point = "reflect_get_differential_test.mjs",
-    env = {"COREJS": "$(rootpath //devinfra/js/debundle:corejs)"},
+    env = {"COREJS": "$(rootpath //devinfra/js/debundle/corejs)"},
 )
 
 js_test(
@@ -380,11 +380,11 @@ js_test(
 js_test(
     name = "reflect_set_differential_test",
     data = [
-        "//devinfra/js/debundle:corejs",
+        "//devinfra/js/debundle/corejs",
         "//devinfra/js/debundle/frontend:parser",
     ],
     entry_point = "reflect_set_differential_test.mjs",
-    env = {"COREJS": "$(rootpath //devinfra/js/debundle:corejs)"},
+    env = {"COREJS": "$(rootpath //devinfra/js/debundle/corejs)"},
 )
 
 test_runner(
@@ -392,13 +392,13 @@ test_runner(
     src = "ApplyArrayLikeTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_linked_input",
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_node_globals",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_function_apply",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_object_assign",
-        "//devinfra/js/debundle:estree_decode",
-        "//devinfra/js/debundle:estree_units",
+        "//devinfra/js/debundle/corejs:host_node_globals",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:modules_linked_input",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_function_apply",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_object_assign",
+        "//devinfra/js/debundle/estree:decode",
+        "//devinfra/js/debundle/estree:units",
     ],
 )
 
@@ -423,7 +423,7 @@ executable_test(
     name = "world_interaction_history_test",
     src = "WorldInteractionHistoryTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle:corejs_machine"],
+    deps = ["//devinfra/js/debundle/corejs:machine_machine"],
 )
 
 lean_proof_test(
@@ -444,7 +444,7 @@ test_runner(
     name = "regexp_constructor_test_runner",
     src = "RegExpConstructorTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle:corejs_machine"],
+    deps = ["//devinfra/js/debundle/corejs:machine_machine"],
 )
 
 js_test(
@@ -460,7 +460,7 @@ test_runner(
     module_system = True,
     deps = [
         ":model_machine_expr",
-        "//devinfra/js/debundle:corejs_machine",
+        "//devinfra/js/debundle/corejs:machine_machine",
     ],
 )
 
@@ -476,11 +476,11 @@ executable_test(
     src = "WindowEnvironmentTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_runtime_operators",
-        "//devinfra/js/debundle:corejs_runtime_web_startup",
-        "//devinfra/js/debundle:corejs_runtime_web_window_bindings",
-        "//devinfra/js/debundle:corejs_runtime_web_window_environment",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:runtime_operators",
+        "//devinfra/js/debundle/corejs:runtime_web_startup",
+        "//devinfra/js/debundle/corejs:runtime_web_window_bindings",
+        "//devinfra/js/debundle/corejs:runtime_web_window_environment",
     ],
 )
 
@@ -488,7 +488,7 @@ executable_test(
     name = "dom_test",
     src = "DOMTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle:corejs_runtime_web_dom"],
+    deps = ["//devinfra/js/debundle/corejs:runtime_web_dom"],
 )
 
 executable_test(
@@ -496,9 +496,9 @@ executable_test(
     src = "DetachedCanvasImageStartupTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_host_promise",
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_runtime_web_detached_canvas_image",
+        "//devinfra/js/debundle/corejs:host_host_promise",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:runtime_web_detached_canvas_image",
     ],
 )
 
@@ -507,12 +507,12 @@ test_runner(
     src = "EditorBoundFunctionsTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_linked_input",
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_node_globals",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_function_bind",
-        "//devinfra/js/debundle:estree_decode",
-        "//devinfra/js/debundle:estree_units",
+        "//devinfra/js/debundle/corejs:host_node_globals",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:modules_linked_input",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_function_bind",
+        "//devinfra/js/debundle/estree:decode",
+        "//devinfra/js/debundle/estree:units",
     ],
 )
 
@@ -531,8 +531,8 @@ test_runner(
     src = "HostInTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_program_link",
-        "//devinfra/js/debundle:corejs_runtime_object_access",
+        "//devinfra/js/debundle/corejs:modules_program_link",
+        "//devinfra/js/debundle/corejs:runtime_object_access",
     ],
 )
 
@@ -548,9 +548,9 @@ executable_test(
     src = "ObjectDefinePropertiesTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_premises",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_startup",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_premises",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_startup",
     ],
 )
 
@@ -559,8 +559,8 @@ test_runner(
     src = "InheritedTypedArrayWriteTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_startup",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_startup",
     ],
 )
 
@@ -576,9 +576,9 @@ executable_test(
     src = "ObjectIntegrityTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_program_link",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_object_integrity",
-        "//devinfra/js/debundle:corejs_runtime_object_properties",
+        "//devinfra/js/debundle/corejs:modules_program_link",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_object_integrity",
+        "//devinfra/js/debundle/corejs:runtime_object_properties",
     ],
 )
 
@@ -587,8 +587,8 @@ executable_test(
     src = "OrdinarySetTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_program_link",
-        "//devinfra/js/debundle:corejs_runtime_object_properties",
+        "//devinfra/js/debundle/corejs:modules_program_link",
+        "//devinfra/js/debundle/corejs:runtime_object_properties",
     ],
 )
 
@@ -597,8 +597,8 @@ executable_test(
     src = "OwnPropertyDescriptorsTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_premises",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_premises",
     ],
 )
 
@@ -608,7 +608,7 @@ executable_test(
     module_system = True,
     deps = [
         ":model_machine_expr",
-        "//devinfra/js/debundle:corejs_machine",
+        "//devinfra/js/debundle/corejs:machine_machine",
     ],
 )
 
@@ -616,7 +616,7 @@ executable_test(
     name = "host_interaction_order_test",
     src = "HostInteractionOrderTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle:corejs_machine"],
+    deps = ["//devinfra/js/debundle/corejs:machine_machine"],
 )
 
 executable_test(
@@ -625,8 +625,8 @@ executable_test(
     module_system = True,
     deps = [
         ":model_machine_expr",
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_premises",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_premises",
     ],
 )
 
@@ -634,14 +634,14 @@ executable_test(
     name = "event_target_test",
     src = "EventTargetTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle:corejs_runtime_web_event_target"],
+    deps = ["//devinfra/js/debundle/corejs:runtime_web_event_target"],
 )
 
 executable_test(
     name = "dense_spread_depth_test",
     src = "DenseSpreadDepthTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle:corejs_machine"],
+    deps = ["//devinfra/js/debundle/corejs:machine_machine"],
 )
 
 executable_test(
@@ -649,8 +649,8 @@ executable_test(
     src = "MessageChannelsTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_runtime_web_message_channels",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:runtime_web_message_channels",
     ],
 )
 
@@ -659,8 +659,8 @@ executable_test(
     src = "OwnPropertySymbolsTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_premises",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_premises",
     ],
 )
 
@@ -669,12 +669,12 @@ test_runner(
     src = "OwnEnumerationTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_linked_input",
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_node_globals",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_object_own_enumeration",
-        "//devinfra/js/debundle:estree_decode",
-        "//devinfra/js/debundle:estree_units",
+        "//devinfra/js/debundle/corejs:host_node_globals",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:modules_linked_input",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_object_own_enumeration",
+        "//devinfra/js/debundle/estree:decode",
+        "//devinfra/js/debundle/estree:units",
     ],
 )
 
@@ -692,7 +692,7 @@ test_runner(
     name = "bigint_conversion_test_runner",
     src = "BigIntConversionTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle:corejs_runtime_ecmascript_big_int"],
+    deps = ["//devinfra/js/debundle/corejs:runtime_ecmascript_bigint"],
 )
 
 js_test(
@@ -708,7 +708,7 @@ test_runner(
     module_system = True,
     deps = [
         ":model_machine_expr",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_startup",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_startup",
     ],
 )
 
@@ -724,7 +724,7 @@ lean_library(
     testonly = True,
     srcs = ["ModelMachineExpr.lean"],
     module_system = True,
-    deps = ["//devinfra/js/debundle:corejs_machine"],
+    deps = ["//devinfra/js/debundle/corejs:machine_machine"],
 )
 
 test_runner(
@@ -733,8 +733,8 @@ test_runner(
     module_system = True,
     deps = [
         ":model_machine_expr",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_set_for_each",
-        "//devinfra/js/debundle:corejs_set_constructor_frame",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_collections_set_for_each",
+        "//devinfra/js/debundle/corejs:set_constructor_frame",
     ],
 )
 
@@ -744,7 +744,7 @@ test_runner(
     module_system = True,
     deps = [
         ":model_machine_expr",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_startup",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_startup",
     ],
 )
 
@@ -761,8 +761,8 @@ test_runner(
     module_system = True,
     deps = [
         ":model_machine_expr",
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_array_includes",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_array_includes",
     ],
 )
 
@@ -779,8 +779,8 @@ test_runner(
     module_system = True,
     deps = [
         ":model_machine_expr",
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_array_push",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_array_push",
     ],
 )
 
@@ -797,8 +797,8 @@ test_runner(
     module_system = True,
     deps = [
         ":model_machine_expr",
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_array_flat",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_array_flat",
     ],
 )
 
@@ -815,8 +815,8 @@ test_runner(
     module_system = True,
     deps = [
         ":model_machine_expr",
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_array_concat",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_array_concat",
     ],
 )
 
@@ -838,7 +838,7 @@ test_runner(
     name = "primitive_map_test_runner",
     src = "PrimitiveMapTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle:corejs_machine"],
+    deps = ["//devinfra/js/debundle/corejs:machine_machine"],
 )
 
 js_test(
@@ -852,7 +852,7 @@ test_runner(
     name = "concat_spreadability_test_runner",
     src = "ConcatSpreadabilityTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle:corejs_machine"],
+    deps = ["//devinfra/js/debundle/corejs:machine_machine"],
 )
 
 js_test(
@@ -866,7 +866,7 @@ test_runner(
     name = "empty_weak_map_test_runner",
     src = "EmptyWeakMapTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle:corejs_machine"],
+    deps = ["//devinfra/js/debundle/corejs:machine_machine"],
 )
 
 js_test(
@@ -882,9 +882,9 @@ test_runner(
     module_system = True,
     deps = [
         ":model_machine_expr",
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_premises",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_startup",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_premises",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_startup",
     ],
 )
 
@@ -892,7 +892,7 @@ test_runner(
     name = "string_code_units_test_runner",
     src = "StringCodeUnitsTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle:corejs_runtime_ecmascript_primitive_calls"],
+    deps = ["//devinfra/js/debundle/corejs:runtime_ecmascript_primitive_calls"],
 )
 
 js_test(
@@ -914,12 +914,12 @@ test_runner(
     src = "ObjectAssignTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_linked_input",
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_node_globals",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_object_assign",
-        "//devinfra/js/debundle:estree_decode",
-        "//devinfra/js/debundle:estree_units",
+        "//devinfra/js/debundle/corejs:host_node_globals",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:modules_linked_input",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_object_assign",
+        "//devinfra/js/debundle/estree:decode",
+        "//devinfra/js/debundle/estree:units",
     ],
 )
 
@@ -939,8 +939,8 @@ test_runner(
     module_system = True,
     deps = [
         ":model_machine_expr",
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_runtime_web_window_bindings",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:runtime_web_window_bindings",
     ],
 )
 
@@ -986,14 +986,14 @@ js_test(
 js_test(
     name = "parameter_cells_test",
     data = [
-        "//devinfra/js/debundle:corejs",
+        "//devinfra/js/debundle/corejs",
         "//devinfra/js/debundle/frontend:parser",
         "//devinfra/js/debundle/native_js",
     ],
     entry_point = "parameter_cells_test.mjs",
     env = {
-        "COREJS": "$(rootpath //devinfra/js/debundle:corejs)",
-        "NATIVE_JS": "$(rootpath //devinfra/js/debundle/native_js:native_js)",
+        "COREJS": "$(rootpath //devinfra/js/debundle/corejs)",
+        "NATIVE_JS": "$(rootpath //devinfra/js/debundle/native_js)",
     },
 )
 
@@ -1031,8 +1031,8 @@ test_runner(
     src = "AsyncPrefixTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_async_prefix",
-        "//devinfra/js/debundle:corejs_machine",
+        "//devinfra/js/debundle/corejs:async_prefix",
+        "//devinfra/js/debundle/corejs:machine_machine",
     ],
 )
 
@@ -1048,11 +1048,11 @@ test_runner(
     src = "LinkedAsyncTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_checked_link",
-        "//devinfra/js/debundle:corejs_linked_input",
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:estree_decode",
         "//devinfra/js/debundle/checker:checker_machine_scope_check",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:modules_checked_link",
+        "//devinfra/js/debundle/corejs:modules_linked_input",
+        "//devinfra/js/debundle/estree:decode",
     ],
 )
 
@@ -1078,8 +1078,8 @@ executable_test(
     module_system = True,
     deps = [
         ":model_machine_expr",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_premises",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_startup",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_premises",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_startup",
     ],
 )
 
@@ -1088,9 +1088,9 @@ executable_test(
     src = "ProxyTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_premises",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_startup",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_premises",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_startup",
     ],
 )
 
@@ -1099,8 +1099,8 @@ executable_test(
     src = "ProxySetTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_premises",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_premises",
     ],
 )
 
@@ -1119,7 +1119,7 @@ js_test(
     name = "corejs_ast_lowering_test",
     timeout = "long",
     data = [
-        "//devinfra/js/debundle:corejs",
+        "//devinfra/js/debundle/corejs",
         "//devinfra/js/debundle/frontend:annotated_estree",
         "//devinfra/js/debundle/frontend:dump_ast",
         "//devinfra/js/debundle/frontend:parser",
@@ -1127,7 +1127,7 @@ js_test(
     ],
     entry_point = "corejs_ast_lowering_test.mjs",
     env = {
-        "COREJS": "$(rootpath //devinfra/js/debundle:corejs)",
+        "COREJS": "$(rootpath //devinfra/js/debundle/corejs)",
         "DUMP_AST": "$(rootpath //devinfra/js/debundle/frontend:dump_ast)",
     },
 )

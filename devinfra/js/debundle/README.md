@@ -69,14 +69,13 @@ need, what could not be proved, and what the alternative would still guarantee.
 | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`cli/`](cli/)                                                            | The `debundle` command: [flags, runs and reports](cli/Cli/), the [Bazel rule](cli/materialize.bzl), docs, [tests](cli/tests/), [fixtures](cli/fixtures/) and [examples](cli/examples/) |
 | [`native_js/`](native_js/README.md)                                       | The Lean JavaScript parser                                                                                                                                                             |
-| [`EsmSplit/ESTree/`](EsmSplit/ESTree/)                                    | The typed syntax tree                                                                                                                                                                  |
-| [`EsmSplit/`](EsmSplit/)                                                  | Statement scan, split planning and module paths                                                                                                                                        |
+| [`estree/`](estree/)                                                      | The typed syntax tree and the scan of its statements                                                                                                                                   |
+| [`split_plan/`](split_plan/)                                              | Split planning, module paths and the emitted files                                                                                                                                     |
 | [`request/`](request/Request/)                                            | Operation logs: decoding and validation of moves, renames and batches                                                                                                                  |
 | [`selectors/`](selectors/Selector/), [`selector_regex/`](selector_regex/) | Selector matching, independent of the checker                                                                                                                                          |
 | [`checker/`](checker/Checker/)                                            | Resolves a spec, plans the moves, compares the statement orders and checks the output                                                                                                  |
-| [`EsmSplit/CoreJS/`](EsmSplit/CoreJS/)                                    | CoreJS: the JavaScript model, its linker and evaluator, and the proofs the checker uses                                                                                                |
+| [`corejs/`](corejs/)                                                      | CoreJS: the JavaScript model, its linker and evaluator, and the proofs the checker uses                                                                                                |
 | [`intrinsics/`](intrinsics/README.md)                                     | The ECMA-262 realm table, generated from the spec text and checked against Node                                                                                                        |
-| [`EsmSplitTest/`](EsmSplitTest/)                                          | Lean tests of the model and the split planner                                                                                                                                          |
 | [`model/`](model/README.md)                                               | Differential tests of CoreJS against Node                                                                                                                                              |
 | [`integration/`](integration/)                                            | Kanban and public-library splits, page startup model, browser module checks                                                                                                            |
 | [`frontend/`](frontend/README.md)                                         | Node tools for differential tests and standalone ESTree inspection                                                                                                                     |
@@ -98,12 +97,12 @@ bbr test "$p/..." --config=ci
 
 For focused checks, with the same `p`:
 
-| Task                                              | Command                                                                      |
-| ------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Debundle CLI tests                                | `bbr test "$p/cli/..."`                                                      |
-| Audit the shared proofs                           | `bbr test "$p:axioms_test" "$p:corejs_axioms_test" "$p:checker_axioms_test"` |
-| Compare module evaluation order across 500 graphs | `bbr test "$p/x/es_order:es_order_sweep_test"`                               |
-| Run the broad CoreJS comparison                   | `bbr test "$p/model:corejs_differential_sweep_test"`                         |
+| Task                                              | Command                                                                                 |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Debundle CLI tests                                | `bbr test "$p/cli/..."`                                                                 |
+| Audit the shared proofs                           | `bbr test "$p/split_plan:axioms_test" "$p/corejs:axioms_test" "$p/checker:axioms_test"` |
+| Compare module evaluation order across 500 graphs | `bbr test "$p/x/es_order:es_order_sweep_test"`                                          |
+| Run the broad CoreJS comparison                   | `bbr test "$p/model:corejs_differential_sweep_test"`                                    |
 
 ## Further reading
 

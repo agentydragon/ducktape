@@ -1,7 +1,7 @@
 module
 
-import EsmSplit.CoreJS.Machine.Machine
-import EsmSplit.CoreJS.Equivalence.StateMatch
+import CoreJS.Machine.Machine
+import CoreJS.Equivalence.StateMatch
 
 open CoreJS
 

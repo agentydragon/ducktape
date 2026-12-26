@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.ESTree.OutputCheck
+import ESTree.OutputCheck
 import NativeJs.Input
 
 public section

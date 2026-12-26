@@ -3,8 +3,8 @@ module
 public import Checker.Machine.Checkpoint
 public import Checker.Machine.Initializer
 public import Checker.Machine.Segments
-public import EsmSplit.CoreJS.CellAssignment
-public import EsmSplit.CoreJS.Machine.MachineArgumentRead
+public import CoreJS.CellAssignment
+public import CoreJS.Machine.MachineArgumentRead
 
 @[expose] public section
 

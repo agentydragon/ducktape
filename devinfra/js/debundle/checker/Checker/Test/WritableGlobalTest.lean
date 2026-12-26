@@ -1,15 +1,15 @@
 module
 
-import EsmSplit.CoreJS.Modules.ConstructedOutput
-import EsmSplit.CoreJS.Modules.LinkedInput
-import EsmSplit.ESTreeUnits
+import CoreJS.Modules.ConstructedOutput
+import CoreJS.Modules.LinkedInput
+import ESTree.Units
 import NativeJs.Input
 import Checker.Graph
 import Checker.Reference
 
 open Debundle.Request
 
-open CoreJS CoreJS.LinkedBehavior EsmSplit Debundle.Checker
+open CoreJS CoreJS.LinkedBehavior SplitPlan Debundle.Checker
 
 private def readOutput (dir : String) : IO ESTree.Files := do
   let mut files : ESTree.Files := ∅

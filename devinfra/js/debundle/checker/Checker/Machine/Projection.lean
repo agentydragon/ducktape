@@ -1,14 +1,14 @@
 module
 
 public import Checker.Machine.Initializer
-public import EsmSplit.CoreJS.Footprint.CellsAgree
-public import EsmSplit.CoreJS.Footprint.PropertyReadFootprint
-public import EsmSplit.CoreJS.Host.HostPromise
-public import EsmSplit.CoreJS.Machine.MachineStableIntrinsic
-public import EsmSplit.CoreJS.OwnDataRead
-public import EsmSplit.CoreJS.PrimitiveLiteral
-import EsmSplit.CoreJS.Host.HostAdmission
-import EsmSplit.CoreJS.SuspendingFuel
+public import CoreJS.Footprint.CellsAgree
+public import CoreJS.Footprint.PropertyReadFootprint
+public import CoreJS.Host.HostPromise
+public import CoreJS.Machine.MachineStableIntrinsic
+public import CoreJS.OwnDataRead
+public import CoreJS.PrimitiveLiteral
+import CoreJS.Host.HostAdmission
+import CoreJS.SuspendingFuel
 
 public section
 

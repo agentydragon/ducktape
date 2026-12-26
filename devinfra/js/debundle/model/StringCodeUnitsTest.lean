@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.Runtime.ECMAScript.PrimitiveCalls
+import CoreJS.Runtime.ECMAScript.PrimitiveCalls
 
 public section
 

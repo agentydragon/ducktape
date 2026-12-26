@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Modules.LinkedInput
+public import CoreJS.Modules.LinkedInput
 public import Checker.Selector.Output
 public import Checker.Selector.Readback
 
@@ -26,7 +26,7 @@ def Pin.readable (pin : Pin) := pin.member.name.getD pin.binding
 def declaredNames (node : ESTree.TopLevel) : List String :=
   match node.item with
   | .import_ d => d.specifiers.toList.map Selector.Source.importName
-  | item => Lower.topDefs item
+  | item => ESTree.Scan.topDefs item
 
 /-- Read the split nodes used by the graph, independently of the candidate
 index. Keep every occurrence: two declarations of a single var binding
@@ -122,13 +122,13 @@ private def addHelpers (files : GraphInput) (file : String) (specs : Array Selec
   let mut blocked : Std.HashSet String := {}
   let mut candidates := #[]
   for (node, i) in source.nodes.zipIdx do
-    let facts := Lower.analyzeTop node.item
+    let facts := ESTree.Scan.analyzeTop node.item
     for name in facts.rawEager ++ facts.rawLazy do
       -- Nodes arrive in source order, so duplicate reads by this unit
       -- (including both eager and lazy uses) are contiguous per name.
       let uses := readers.getD name []
       if uses.head? != some i then readers := readers.insert name (i :: uses)
-    for name in Lower.exportedBindings node.item ++ facts.assignedEager.toList ++ facts.assignedLazy.toList do
+    for name in ESTree.Scan.exportedBindings node.item ++ facts.assignedEager.toList ++ facts.assignedLazy.toList do
       blocked := blocked.insert name
     if facts.hoisted && !taken.contains i then
       if let [name] := facts.defs then

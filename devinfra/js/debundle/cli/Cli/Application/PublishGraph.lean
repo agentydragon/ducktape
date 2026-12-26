@@ -11,7 +11,7 @@ public import Checker.UnitTrace
 
 public section
 
-open Debundle.Request Debundle.Checker EsmSplit
+open Debundle.Request Debundle.Checker SplitPlan
 
 open Lean (Json)
 

@@ -3,8 +3,8 @@ module
 public import Checker.Machine.Checkpoint
 public import Checker.Ordered.Execution
 public import Checker.Relational.Product
-import EsmSplit.CoreJS.Equivalence.StateMatch
-import EsmSplit.CoreJS.Modules.EntryExports
+import CoreJS.Equivalence.StateMatch
+import CoreJS.Modules.EntryExports
 
 public section
 

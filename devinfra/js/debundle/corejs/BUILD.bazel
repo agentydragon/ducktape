@@ -1,0 +1,3847 @@
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library", "lean_proof_test")
+load("//devinfra/js/debundle:executable_test.bzl", "executable_test")
+
+package(default_visibility = ["//devinfra/js/debundle:__subpackages__"])
+
+lean_library(
+    name = "modules_module_input",
+    srcs = ["Modules/ModuleInput.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":host_shared_meta",
+        ":lowering_estree_name",
+        "//devinfra/js/debundle/split_plan:module_path",
+    ],
+)
+
+lean_library(
+    name = "host_shared_meta",
+    srcs = ["Host/SharedMeta.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+)
+
+lean_library(
+    name = "lowering_estree_name",
+    srcs = ["Lowering/ESTreeName.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":syntax",
+        "//devinfra/js/debundle/estree:syntax",
+    ],
+)
+
+lean_library(
+    name = "stand_in",
+    srcs = ["StandIn.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":modules_module_input",
+        "//devinfra/js/debundle/estree:stand_in_summary",
+    ],
+)
+
+lean_library(
+    name = "modules_module_location",
+    srcs = ["Modules/ModuleLocation.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":modules_module_input",
+        "//devinfra/js/debundle/estree:scan",
+        "//devinfra/js/debundle/estree:units",
+        "//devinfra/js/debundle/split_plan:module_path",
+        "//devinfra/js/debundle/split_plan:plan",
+    ],
+)
+
+lean_library(
+    name = "dynamic_imports",
+    srcs = ["DynamicImports.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":modules_module_location"],
+)
+
+lean_library(
+    name = "modules_entry_exports",
+    srcs = ["Modules/EntryExports.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = [":key_lookup"],
+    deps = [":runtime"],
+)
+
+lean_library(
+    name = "footprint_frame",
+    srcs = ["Footprint/Frame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":fragment",
+        ":runtime_class_ops",
+    ],
+)
+
+lean_library(
+    name = "runtime_global_reference",
+    srcs = ["Runtime/GlobalReference.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_object_access",
+        ":runtime_operators",
+    ],
+)
+
+lean_library(
+    name = "global_resolution",
+    srcs = ["GlobalResolution.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime_global_reference"],
+)
+
+lean_proof_test(
+    name = "global_resolution_axioms_test",
+    modules = ["CoreJS.GlobalResolution"],
+    required_theorems = [
+        "CoreJS.GlobalResolution.absent",
+        "CoreJS.GlobalResolution.definedUndefined",
+        "CoreJS.GlobalResolution.readBinding_unresolvable",
+        "CoreJS.GlobalResolution.readBinding_unanswered",
+        "CoreJS.GlobalResolution.readBinding_undefined",
+    ],
+    deps = [":global_resolution"],
+)
+
+lean_library(
+    name = "runtime_web_window_bindings",
+    srcs = ["Runtime/Web/Window/Bindings.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":global_resolution"],
+)
+
+lean_proof_test(
+    name = "window_bindings_axioms_test",
+    modules = ["CoreJS.Runtime.Web.Window.Bindings"],
+    required_theorems = [
+        "CoreJS.Startup.Bindings.ambient_miss",
+        "CoreJS.Startup.Bindings.complete_miss",
+    ],
+    deps = [":runtime_web_window_bindings"],
+)
+
+lean_library(
+    name = "approx",
+    srcs = ["Approx.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":async_prefix",
+        ":iterator",
+        ":runtime_evaluator_ops",
+    ],
+)
+
+lean_library(
+    name = "operation_fuel",
+    srcs = ["OperationFuel.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":approx"],
+)
+
+lean_library(
+    name = "machine_machine_fuel",
+    srcs = ["Machine/MachineFuel.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":machine_machine",
+        ":operation_fuel",
+    ],
+)
+
+lean_library(
+    name = "transition",
+    srcs = ["Transition.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":state"],
+)
+
+lean_library(
+    name = "machine_machine_job",
+    srcs = ["Machine/MachineJob.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":machine_machine",
+        ":transition",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_job_axioms_test",
+    modules = [
+        "CoreJS.Machine.MachineJob",
+        "CoreJS.Transition",
+    ],
+    required_theorems = [
+        "CoreJS.Machine.runJob_reaction",
+        "CoreJS.Machine.stepJob_eq",
+        "CoreJS.Machine.stepJob_none_iff",
+        "CoreJS.Machine.stepJob_some_iff",
+        "CoreJS.Machine.stepJob_calls",
+        "CoreJS.Machine.stepJob_noCapability_iff",
+        "CoreJS.Machine.stepJob_noCapability",
+        "CoreJS.Machine.drainJobs_cons",
+        "CoreJS.Machine.drainJobs_of_empty",
+        "CoreJS.Machine.finishCheckpoint_ok_iff",
+        "CoreJS.Machine.drainJobs_of_stepJob",
+    ],
+    deps = [
+        ":machine_machine_job",
+        ":transition",
+    ],
+)
+
+executable_test(
+    name = "machine_test_machine_job_test",
+    src = "Machine/Test/MachineJobTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":machine_machine_job",
+        ":runtime_ecmascript_startup",
+    ],
+)
+
+executable_test(
+    name = "test_microtask_test",
+    src = "Test/MicrotaskTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":machine_machine",
+        ":runtime_web_startup",
+    ],
+)
+
+lean_library(
+    name = "suspending_fuel",
+    srcs = ["SuspendingFuel.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":machine_machine_fuel",
+        ":machine_machine_job",
+    ],
+)
+
+lean_proof_test(
+    name = "suspending_fuel_axioms_test",
+    modules = ["CoreJS.SuspendingFuel"],
+    required_theorems = [
+        "CoreJS.Machine.Suspending.mono",
+        "CoreJS.Machine.Suspending.unitStep_le",
+        "CoreJS.Machine.Suspending.unitStep_fuel_of_le",
+        "CoreJS.Machine.Suspending.runUnits_le",
+        "CoreJS.Machine.Suspending.resultAtBoundary",
+        "CoreJS.Machine.Suspending.executeJob_le",
+        "CoreJS.Machine.Suspending.runJob_le",
+        "CoreJS.Machine.Suspending.stepJob_le",
+        "CoreJS.Machine.Suspending.drainJobs_le",
+        "CoreJS.Machine.Suspending.drainJobs_clean",
+        "CoreJS.Machine.Suspending.drainJobs_empty",
+        "CoreJS.Machine.Suspending.normal_empty",
+        "CoreJS.Machine.Suspending.fuel_mono",
+        "CoreJS.Machine.Suspending.Ends.unique",
+    ],
+    deps = [":suspending_fuel"],
+)
+
+lean_library(
+    name = "machine_machine_call",
+    srcs = ["Machine/MachineCall.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":machine_machine"],
+)
+
+lean_proof_test(
+    name = "machine_call_axioms_test",
+    modules = ["CoreJS.Machine.MachineCall"],
+    required_theorems = ["CoreJS.Machine.call_local"],
+    deps = [":machine_machine_call"],
+)
+
+executable_test(
+    name = "machine_test_machine_call_test",
+    src = "Machine/Test/MachineCallTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":machine_machine_call"],
+)
+
+lean_library(
+    name = "machine_machine_compose",
+    srcs = ["Machine/MachineCompose.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":machine_machine"],
+)
+
+lean_proof_test(
+    name = "machine_compose_axioms_test",
+    modules = ["CoreJS.Machine.MachineCompose"],
+    required_theorems = [
+        "CoreJS.Machine.Config.finished_cases",
+        "CoreJS.Machine.Config.finished?_under",
+        "CoreJS.Machine.step_noThrow",
+        "CoreJS.Machine.step_under",
+    ],
+    deps = [":machine_machine_compose"],
+)
+
+lean_library(
+    name = "linked_schedule_difference",
+    srcs = ["LinkedScheduleDifference.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":syntax"],
+)
+
+lean_library(
+    name = "structural_refusal",
+    srcs = ["StructuralRefusal.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":footprint_heap_node",
+        ":host_host_promise",
+        ":linked_schedule_difference",
+    ],
+)
+
+lean_library(
+    name = "equivalence_unit_agreement",
+    srcs = ["Equivalence/UnitAgreement.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":modules_program_link"],
+)
+
+lean_library(
+    name = "scope_kernel",
+    srcs = ["ScopeKernel.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":equivalence_unit_agreement",
+        ":runtime_class_ops",
+        ":runtime_function_ops",
+    ],
+)
+
+lean_proof_test(
+    name = "scope_kernel_axioms_test",
+    modules = ["CoreJS.ScopeKernel"],
+    required_theorems = [
+        "CoreJS.M.bind_congr",
+        "CoreJS.copyBindings_congr",
+        "CoreJS.derivedCtorCode_agree",
+        "CoreJS.enterBlock_congr",
+        "CoreJS.getRef_agree",
+        "CoreJS.initClosures_agree",
+        "CoreJS.initVar_agree",
+        "CoreJS.makeClassMethod_agree",
+        "CoreJS.makeFunc_agree",
+        "CoreJS.makeSuperRef_names",
+        "CoreJS.opaqueCells_agree",
+        "CoreJS.putRef_agree",
+        "CoreJS.readVar_agree",
+        "CoreJS.writeVar_agree",
+    ],
+    deps = [":scope_kernel"],
+)
+
+lean_library(
+    name = "opaque_input",
+    srcs = ["OpaqueInput.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":lowering_from_estree",
+        ":opaque_context",
+        ":structural_refusal",
+        "//devinfra/js/debundle/estree:scan",
+    ],
+)
+
+lean_library(
+    name = "own_data_read",
+    srcs = ["OwnDataRead.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime_object_access"],
+)
+
+lean_library(
+    name = "machine_machine_expression",
+    srcs = ["Machine/MachineExpression.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":machine_machine",
+        ":primitive_literal",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_expression_axioms_test",
+    modules = ["CoreJS.Machine.MachineExpression"],
+    required_theorems = [
+        "CoreJS.Machine.Evaluates.assignMember",
+        "CoreJS.Machine.Evaluates.beforeArguments",
+        "CoreJS.Machine.Evaluates.binary",
+        "CoreJS.Machine.Evaluates.binaryResult",
+        "CoreJS.Machine.Evaluates.member",
+        "CoreJS.Machine.Evaluates.named",
+        "CoreJS.Machine.Evaluates.operands",
+        "CoreJS.Machine.literalStep",
+        "CoreJS.Machine.resumeValue",
+    ],
+    deps = [":machine_machine_expression"],
+)
+
+lean_library(
+    name = "machine_read_eval",
+    srcs = ["Machine/ReadEval.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":footprint_cells_agree",
+        ":machine_machine_expression",
+    ],
+)
+
+lean_library(
+    name = "machine_read_eval_test",
+    testonly = True,
+    srcs = ["Machine/ReadEvalTest.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":cell_assignment",
+        ":machine_read_eval",
+        ":modules_link_world",
+    ],
+)
+
+lean_proof_test(
+    name = "read_eval_axioms_test",
+    modules = [
+        "CoreJS.Machine.ReadEval",
+        "CoreJS.Machine.ReadEvalTest",
+    ],
+    required_theorems = [
+        "CoreJS.Machine.ExactEval.conditional",
+        "CoreJS.Machine.ExactEval.logicalRight",
+        "CoreJS.Machine.ExactEval.logicalStop",
+        "CoreJS.Machine.ReadEval.check?",
+        "CoreJS.Machine.ReadEval.transport",
+        "CoreJS.Machine.ReadEvalExamples.changed_input",
+        "CoreJS.Machine.ReadEvalExamples.hostDecision",
+        "CoreJS.Machine.ReadEvalExamples.inputs",
+        "CoreJS.Machine.ReadEvalExamples.logical",
+        "CoreJS.Machine.ReadEvalExamples.object_addition",
+        "CoreJS.Machine.ReadEvalExamples.replay",
+        "CoreJS.Machine.ReadEvalExamples.selectedTDZ",
+        "CoreJS.Machine.ReadEvalExamples.skipped",
+        "CoreJS.Machine.ReadEvalExamples.tdz",
+        "CoreJS.Machine.ReadEvalExamples.unavailable",
+    ],
+    deps = [
+        ":machine_read_eval",
+        ":machine_read_eval_test",
+    ],
+)
+
+lean_library(
+    name = "modules_checked_link",
+    srcs = ["Modules/CheckedLink.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":modules_entry_exports",
+        ":modules_program_link",
+    ],
+)
+
+lean_library(
+    name = "transformation_split_split_program",
+    srcs = ["Transformation/Split/SplitProgram.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":syntax",
+        "//devinfra/js/debundle/split_plan:plan",
+    ],
+)
+
+lean_proof_test(
+    name = "shared_summary_rows_axioms_test",
+    modules = [
+        "CoreJS.Transformation.Split.SplitProgram",
+        "SplitPlan.Splitter",
+    ],
+    required_theorems = [
+        "CoreJS.moduleOfIndexed_eq",
+        "SplitPlan.attachExports_eq",
+    ],
+    deps = [
+        ":transformation_split_split_program",
+        "//devinfra/js/debundle/split_plan:splitter",
+    ],
+)
+
+lean_library(
+    name = "key_lookup",
+    srcs = ["KeyLookup.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+)
+
+lean_library(
+    name = "split_footprints",
+    srcs = ["SplitFootprints.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":modules_program_link",
+        ":transformation_split_split_program",
+    ],
+)
+
+executable_test(
+    name = "host_dispatch_client_test",
+    src = "HostDispatchClientTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":equivalence_syntax_match",
+        ":machine_machine",
+        ":modules_link_world",
+        ":split_footprints",
+        "//devinfra/js/debundle/split_plan:splitter",
+    ],
+)
+
+lean_library(
+    name = "region_local",
+    srcs = ["RegionLocal.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":modules_program_link"],
+)
+
+lean_proof_test(
+    name = "region_local_axioms_test",
+    modules = ["CoreJS.RegionLocal"],
+    required_theorems = [
+        "CoreJS.Local.inRegion_put",
+        "CoreJS.Sees.refl",
+        "CoreJS.inRegion_of",
+    ],
+    deps = [":region_local"],
+)
+
+lean_library(
+    name = "footprint_property_read_footprint",
+    srcs = ["Footprint/PropertyReadFootprint.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":own_data_read",
+        ":region_local",
+    ],
+)
+
+lean_proof_test(
+    name = "property_read_footprint_axioms_test",
+    modules = ["CoreJS.Footprint.PropertyReadFootprint"],
+    required_theorems = [
+        "CoreJS.hasProp_own",
+    ],
+    deps = [":footprint_property_read_footprint"],
+)
+
+lean_library(
+    name = "footprint_region_frame",
+    srcs = ["Footprint/RegionFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":region_local",
+        ":runtime_host_conversation",
+    ],
+)
+
+lean_library(
+    name = "stable_intrinsic_descriptor",
+    srcs = ["StableIntrinsicDescriptor.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_ecmascript_object_prototype",
+        ":runtime_host_properties",
+        ":syntax",
+    ],
+)
+
+lean_library(
+    name = "footprint_heap_node",
+    srcs = ["Footprint/HeapNode.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":object_model"],
+)
+
+lean_library(
+    name = "footprint_heap_graph",
+    srcs = ["Footprint/HeapGraph.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":footprint_heap_node",
+        ":state",
+    ],
+)
+
+lean_library(
+    name = "cell_assignment",
+    srcs = ["CellAssignment.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":state"],
+)
+
+lean_library(
+    name = "binding_update",
+    srcs = ["BindingUpdate.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":cell_assignment",
+        ":footprint_cells_agree",
+        ":footprint_frame",
+        ":region_local",
+    ],
+)
+
+lean_proof_test(
+    name = "binding_update_axioms_test",
+    modules = ["CoreJS.BindingUpdate"],
+    required_theorems = [
+        "CoreJS.State.assign_put",
+        "CoreJS.State.cellAt_assign_other",
+    ],
+    deps = [":binding_update"],
+)
+
+lean_library(
+    name = "footprint_heap_access",
+    srcs = ["Footprint/HeapAccess.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":binding_update",
+        ":footprint_heap_graph",
+        ":observation_host_observation",
+    ],
+)
+
+lean_proof_test(
+    name = "heap_access_axioms_test",
+    modules = ["CoreJS.Footprint.HeapAccess"],
+    required_theorems = [
+        "CoreJS.Access.assign",
+        "CoreJS.Access.decode",
+        "CoreJS.Access.withCheckpoint",
+        "CoreJS.Access.world",
+        "CoreJS.existsUnusedRegion",
+    ],
+    deps = [":footprint_heap_access"],
+)
+
+lean_library(
+    name = "footprint_reachability",
+    srcs = ["Footprint/Reachability.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":footprint_heap_access",
+        ":footprint_region_frame",
+    ],
+)
+
+lean_library(
+    name = "footprint_cells_agree",
+    srcs = ["Footprint/CellsAgree.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":state"],
+)
+
+lean_library(
+    name = "native_record",
+    srcs = ["NativeRecord.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":machine_machine"],
+)
+
+lean_library(
+    name = "modules_linked_deployment",
+    srcs = ["Modules/LinkedDeployment.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":dynamic_imports",
+        ":native_record",
+    ],
+)
+
+lean_library(
+    name = "equivalence_state_match",
+    srcs = ["Equivalence/StateMatch.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":equivalence_syntax_match",
+        ":runtime",
+    ],
+)
+
+lean_library(
+    name = "modules_deployment_placement",
+    srcs = ["Modules/DeploymentPlacement.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":syntax",
+        "//devinfra/js/debundle/split_plan:module_path",
+    ],
+)
+
+lean_library(
+    name = "modules_linked_input",
+    srcs = ["Modules/LinkedInput.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = [
+        ":modules_module_location",
+        ":modules_program_link",
+        ":opaque_context",
+        ":structural_refusal",
+    ],
+    visibility = [
+        "//devinfra/js/debundle/checker:__pkg__",
+        "//devinfra/js/debundle/integration/library_splits:__pkg__",
+        "//devinfra/js/debundle/model:__pkg__",
+    ],
+    deps = [
+        ":lowering_from_estree",
+        ":modules_deployment_placement",
+        ":modules_entry_exports",
+        ":modules_linked_deployment",
+        ":modules_module_input",
+        ":opaque_input",
+        "//devinfra/js/debundle/estree:map",
+        "//devinfra/js/debundle/estree:scan",
+        "//devinfra/js/debundle/estree:units",
+        "//devinfra/js/debundle/split_plan:local_export_unit",
+        "//devinfra/js/debundle/split_plan:module_path",
+        "//devinfra/js/debundle/split_plan:plan",
+    ],
+)
+
+lean_library(
+    name = "modules_linked_input_census",
+    srcs = ["Modules/LinkedInputCensus.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":host_host_profile",
+        ":lowering_estree_name",
+        ":modules_linked_input",
+        ":structural_refusal",
+        "//devinfra/js/debundle/estree:decode",
+        "//devinfra/js/debundle/estree:units",
+    ],
+)
+
+lean_library(
+    name = "modules_constructed_output",
+    srcs = ["Modules/ConstructedOutput.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":equivalence_syntax_match",
+        ":modules_linked_input",
+        ":transformation_split_plan_placement",
+        "//devinfra/js/debundle/estree:units",
+    ],
+)
+
+lean_proof_test(
+    name = "constructed_output_axioms_test",
+    allow_empty = True,
+    modules = ["CoreJS.Modules.ConstructedOutput"],
+    required_theorems = [
+        "CoreJS.ConstructedOutput.checkConstructedOutput_sound",
+        "CoreJS.ConstructedOutput.checkDecodedOutput",
+        "CoreJS.ConstructedOutput.checkRealizedOutput_sound",
+    ],
+    deps = [":modules_constructed_output"],
+)
+
+lean_library(
+    name = "modules_link_world",
+    srcs = ["Modules/LinkWorld.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":modules_checked_link"],
+)
+
+lean_library(
+    name = "request_conversation_frame",
+    srcs = ["Request/ConversationFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":request_frame"],
+)
+
+lean_library(
+    name = "machine_frame_machine_conversation_frame",
+    srcs = ["Machine/Frame/MachineConversationFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":machine_frame_machine_construct_frame",
+        ":request_conversation_frame",
+        ":request_dispatch",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_conversation_frame_axioms_test",
+    modules = [
+        "CoreJS.Machine.Frame.MachineConversationFrame",
+        "CoreJS.Request.ConversationFrame",
+    ],
+    required_theorems = [
+        "CoreJS.Machine.reentry_succ",
+        "CoreJS.Machine.reentry_zero",
+        "CoreJS.conversationStep_reachFrame",
+    ],
+    deps = [
+        ":machine_frame_machine_conversation_frame",
+        ":request_conversation_frame",
+    ],
+)
+
+lean_library(
+    name = "request_frame",
+    srcs = ["Request/Frame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":checkpoint_roots",
+        ":footprint_reachability",
+    ],
+)
+
+lean_proof_test(
+    name = "frame_outcomes_axioms_test",
+    allow_empty = True,
+    modules = [
+        "CoreJS.Footprint.RegionFrame",
+        "CoreJS.Request.Frame",
+    ],
+    required_theorems = [
+        "CoreJS.Res.Abrupt",
+        "CoreJS.M.bind_abrupt",
+        "CoreJS.Res.Preserves.attempt",
+        "CoreJS.Res.Accessible.bind",
+        "CoreJS.Res.Accessible.attempt",
+        "CoreJS.ReachFrame.request",
+    ],
+    deps = [":request_frame"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_native_calls",
+    srcs = ["Runtime/ECMAScript/NativeCalls.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_ecmascript_object_prototype",
+        ":world",
+    ],
+)
+
+lean_library(
+    name = "runtime_ecmascript_bigint",
+    srcs = ["Runtime/ECMAScript/BigInt.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = [":number"],
+    deps = [":js_string"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_primitive_calls",
+    srcs = ["Runtime/ECMAScript/PrimitiveCalls.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_ecmascript_string_code_units",
+        ":runtime_operators",
+    ],
+)
+
+lean_library(
+    name = "runtime_ecmascript_string_code_units",
+    srcs = ["Runtime/ECMAScript/String/CodeUnits.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime_coercion"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_regexp_test",
+    srcs = ["Runtime/ECMAScript/RegExp/Test.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = [
+        ":runtime_ecmascript_regexp_anchored",
+        ":runtime_ecmascript_regexp_capture",
+        ":runtime_ecmascript_regexp_match",
+    ],
+    deps = [":runtime"],
+)
+
+lean_proof_test(
+    name = "regexp_test_axioms_test",
+    modules = ["CoreJS.Runtime.ECMAScript.RegExp.Test"],
+    required_theorems = ["CoreJS.RegExpTest.regexpSearch_lazy"],
+    deps = [":runtime_ecmascript_regexp_test"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_regexp_anchored",
+    srcs = ["Runtime/ECMAScript/RegExp/Anchored.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = [":number"],
+    deps = [":js_string"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_regexp_exec",
+    srcs = ["Runtime/ECMAScript/RegExp/Exec.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = [":runtime_ecmascript_regexp_anchored"],
+    deps = [":js_string"],
+)
+
+lean_proof_test(
+    name = "regexp_exec_axioms_test",
+    modules = [
+        "CoreJS.Runtime.ECMAScript.RegExp.Exec",
+        "CoreJS.Runtime.ECMAScript.RegExpMatch",
+    ],
+    required_theorems = [
+        "CoreJS.RegExpExec.run_position",
+        "CoreJS.RegExpMatch.lastIndex_write",
+    ],
+    deps = [
+        ":runtime_ecmascript_regexp_exec",
+        ":runtime_ecmascript_regexp_match",
+    ],
+)
+
+lean_library(
+    name = "runtime_ecmascript_regexp_match",
+    srcs = ["Runtime/ECMAScript/RegExpMatch.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = [":runtime_ecmascript_regexp_anchored"],
+    deps = [
+        ":number",
+        ":runtime_coercion",
+        ":runtime_ecmascript_regexp_exec",
+        ":world",
+    ],
+)
+
+lean_library(
+    name = "runtime_ecmascript_array_host_calls",
+    srcs = ["Runtime/ECMAScript/Array/HostCalls.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_ecmascript_array_callbacks",
+        ":runtime_ecmascript_array_concat",
+        ":runtime_ecmascript_array_flat",
+        ":runtime_ecmascript_array_includes",
+        ":runtime_ecmascript_array_push",
+        ":runtime_ecmascript_array_sequence",
+        ":runtime_ecmascript_array_slice",
+    ],
+)
+
+lean_library(
+    name = "runtime_ecmascript_array_push",
+    srcs = ["Runtime/ECMAScript/Array/Push.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_array_sequence",
+    srcs = ["Runtime/ECMAScript/Array/Sequence.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_array_flat",
+    srcs = ["Runtime/ECMAScript/Array/Flat.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_array_slice",
+    srcs = ["Runtime/ECMAScript/Array/Slice.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_array_concat",
+    srcs = ["Runtime/ECMAScript/Array/Concat.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_ecmascript_array_construction",
+        ":runtime_object_access",
+    ],
+)
+
+lean_library(
+    name = "stable_intrinsic_recognition",
+    srcs = ["StableIntrinsicRecognition.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":stable_intrinsic_descriptor"],
+)
+
+executable_test(
+    name = "test_stable_intrinsic_recognition_test",
+    src = "Test/StableIntrinsicRecognitionTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":stable_intrinsic_recognition"],
+)
+
+lean_library(
+    name = "machine_machine_stable_intrinsic",
+    srcs = ["Machine/MachineStableIntrinsic.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":machine_machine_expression",
+        ":stable_intrinsic_recognition",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_stable_intrinsic_axioms_test",
+    modules = ["CoreJS.Machine.MachineStableIntrinsic"],
+    required_theorems = [
+        "CoreJS.Machine.Evaluates.intrinsic",
+        "CoreJS.Machine.Evaluates.registry",
+        "CoreJS.Machine.Evaluates.stableBinding",
+        "CoreJS.StableIntrinsic.ValueShape.result",
+    ],
+    deps = [":machine_machine_stable_intrinsic"],
+)
+
+lean_library(
+    name = "primitive_literal",
+    srcs = ["PrimitiveLiteral.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":object_model"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_premises",
+    srcs = ["Runtime/ECMAScript/Premises.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":host_host_premises",
+        ":runtime_ecmascript_array_prototype",
+        ":runtime_ecmascript_collections_intrinsics",
+        ":runtime_ecmascript_error",
+        ":runtime_ecmascript_function_prototypes",
+        ":runtime_ecmascript_object_prototype",
+        ":runtime_ecmascript_promise_intrinsics",
+        ":runtime_ecmascript_symbol",
+        ":runtime_ecmascript_typed_arrays_prototypes",
+    ],
+)
+
+lean_library(
+    name = "runtime_web_window_environment",
+    srcs = ["Runtime/Web/Window/Environment.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":host_host_premises",
+        ":runtime_operators",
+    ],
+)
+
+lean_proof_test(
+    name = "window_presence_axioms_test",
+    modules = ["CoreJS.Runtime.Web.Window.Environment"],
+    required_theorems = [
+        "CoreJS.HostPremises.numericWindowGlobal",
+        "CoreJS.World.absentPropertyRead",
+    ],
+    deps = [":runtime_web_window_environment"],
+)
+
+lean_library(
+    name = "runtime_web_window_premises",
+    srcs = ["Runtime/Web/Window/Premises.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_ecmascript_premises",
+        ":runtime_web_dom_exception",
+        ":runtime_web_mutation_observer",
+        ":runtime_web_names",
+        ":runtime_web_window_standard",
+    ],
+)
+
+# The globals of a standard page, read from Web IDL (intrinsics/README.md).
+genrule(
+    name = "runtime_web_window_standard_source",
+    outs = ["Runtime/Web/Window/Standard.lean"],
+    cmd = "BAZEL_BINDIR=$(BINDIR) $(execpath //devinfra/js/debundle/intrinsics:window) > $@",
+    tools = ["//devinfra/js/debundle/intrinsics:window"],
+)
+
+lean_library(
+    name = "runtime_web_window_standard",
+    srcs = [":runtime_web_window_standard_source"],
+    import_prefix = "CoreJS",
+    module_system = True,
+)
+
+lean_library(
+    name = "runtime_web_window_storage",
+    srcs = ["Runtime/Web/Window/Storage.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":host_host_premises",
+        ":runtime_coercion",
+    ],
+)
+
+executable_test(
+    name = "runtime_web_window_storage_test",
+    src = "Runtime/Web/Window/StorageTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":machine_machine",
+        ":runtime_web_window_storage",
+    ],
+)
+
+lean_library(
+    name = "host_host_promise",
+    srcs = ["Host/HostPromise.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":host_shared_meta",
+        ":runtime_ecmascript_premises",
+        ":runtime_web_window_premises",
+        ":stable_intrinsic_descriptor",
+    ],
+)
+
+lean_library(
+    name = "host_host_admission",
+    srcs = ["Host/HostAdmission.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":host_host_promise"],
+)
+
+lean_proof_test(
+    name = "host_admission_axioms_test",
+    modules = ["CoreJS.Host.HostAdmission"],
+    required_theorems = [
+        "CoreJS.World.stableRead_iff_respond",
+        "CoreJS.HostPromise.observedBinding_after_write",
+        "CoreJS.HostPromise.intrinsic_after_write",
+        "CoreJS.HostPremises.satisfied_startupWorld",
+        "CoreJS.HostPremises.reject_alias_write",
+        "CoreJS.HostPremises.unguarded_write",
+    ],
+    deps = [":host_host_admission"],
+)
+
+executable_test(
+    name = "host_test_host_promise_test",
+    src = "Host/Test/HostPromiseTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":host_host_promise",
+        ":machine_machine",
+    ],
+)
+
+executable_test(
+    name = "machine_test_machine_stable_intrinsic_test",
+    src = "Machine/Test/MachineStableIntrinsicTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":machine_machine_stable_intrinsic"],
+)
+
+lean_library(
+    name = "binding_frame",
+    srcs = ["BindingFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = [":key_lookup"],
+    deps = [":request_frame"],
+)
+
+lean_library(
+    name = "host_host_frame",
+    srcs = ["Host/HostFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":binding_frame",
+        ":request_allocation",
+    ],
+)
+
+lean_library(
+    name = "request_allocation",
+    srcs = ["Request/Allocation.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":request_frame"],
+)
+
+lean_library(
+    name = "machine_frame_machine_argument_frame",
+    srcs = ["Machine/Frame/MachineArgumentFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":footprint_frame",
+        ":machine_machine",
+    ],
+)
+
+lean_library(
+    name = "set_constructor_frame",
+    srcs = ["SetConstructorFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = [
+        ":machine_machine_expression",
+        ":stable_intrinsic_descriptor",
+    ],
+    deps = [":machine_frame_machine_argument_frame"],
+)
+
+lean_proof_test(
+    name = "set_argument_frame_axioms_test",
+    modules = ["CoreJS.SetConstructorFrame"],
+    required_theorems = [
+        "CoreJS.Machine.KeepsArgs.cons",
+        "CoreJS.Machine.KeepsOperand.array",
+        "CoreJS.Machine.setArgs_keeps",
+    ],
+    deps = [":set_constructor_frame"],
+)
+
+lean_library(
+    name = "request_property",
+    srcs = ["Request/Property.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = [":key_lookup"],
+    deps = [":host_host_frame"],
+)
+
+lean_library(
+    name = "equivalence_unit_match",
+    srcs = ["Equivalence/UnitMatch.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":equivalence_syntax_match",
+        ":equivalence_unit_agreement",
+        ":linked_schedule_difference",
+    ],
+)
+
+lean_library(
+    name = "request_call",
+    srcs = ["Request/Call.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":request_frame"],
+)
+
+lean_library(
+    name = "operator_frame",
+    srcs = ["OperatorFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = [":request_property"],
+    deps = [
+        ":binding_frame",
+        ":request_call",
+    ],
+)
+
+lean_library(
+    name = "invocation_frame",
+    srcs = ["InvocationFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = [
+        ":key_lookup",
+        ":request_property",
+    ],
+    deps = [
+        ":async_prefix_frame",
+        ":binding_frame",
+        ":call_dispatch",
+        ":host_host_frame",
+        ":request_call",
+    ],
+)
+
+lean_proof_test(
+    name = "map_key_axioms_test",
+    modules = [
+        "CoreJS.CellAssignment",
+        "CoreJS.Host.HostFrame",
+        "CoreJS.InvocationFrame",
+        "CoreJS.Footprint.HeapAccess",
+        "CoreJS.Footprint.Reachability",
+        "CoreJS.Runtime.ECMAScript.Collections.Operations",
+    ],
+    required_theorems = [
+        "CoreJS.Obj.allNodes_eq",
+        "CoreJS.Obj.mapEntry_nodes",
+        "CoreJS.SetKey.engineError_unrepresented",
+        "CoreJS.SetKey.object_identity",
+        "CoreJS.insertMapEntry_safe",
+        "CoreJS.mapEntries_fold_safe",
+        "CoreJS.reachFrame_constructMap",
+        "CoreJS.reachFrame_mapSet",
+        "CoreJS.reachFrame_readMap",
+        "CoreJS.reachFrame_readMapPair",
+        "CoreJS.setKey_safe",
+    ],
+    deps = [
+        ":cell_assignment",
+        ":footprint_heap_access",
+        ":footprint_reachability",
+        ":host_host_frame",
+        ":invocation_frame",
+        ":runtime_ecmascript_collections_operations",
+    ],
+)
+
+lean_proof_test(
+    name = "primitive_conversion_axioms_test",
+    modules = [
+        "CoreJS.OperatorFrame",
+    ],
+    required_theorems = [
+        "CoreJS.reachFrame_applyBinary",
+        "CoreJS.reachFrame_defaultPrimitive",
+    ],
+    deps = [
+        ":operator_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_expression_frame_axioms_test",
+    modules = [
+        "CoreJS.ExpressionFrame",
+    ],
+    required_theorems = [
+        "CoreJS.reachFrame_getSuperProp",
+        "CoreJS.reachFrame_makeSuperRef_of",
+        "CoreJS.reachFrame_shortCircuits",
+    ],
+    deps = [":expression_frame"],
+)
+
+lean_library(
+    name = "expression_frame",
+    srcs = ["ExpressionFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = [":request_property"],
+    deps = [
+        ":invocation_frame",
+        ":operator_frame",
+        ":runtime_class_ops",
+    ],
+)
+
+lean_library(
+    name = "iterator_frame",
+    srcs = ["IteratorFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = [":request_property"],
+    deps = [
+        ":iterator",
+        ":request_call",
+    ],
+)
+
+lean_library(
+    name = "object_frame",
+    srcs = ["ObjectFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = [":request_property"],
+    deps = [
+        ":invocation_frame",
+        ":machine_machine",
+        ":request_allocation",
+        ":runtime_class_ops",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_object_frame_axioms_test",
+    modules = [
+        "CoreJS.ObjectFrame",
+    ],
+    required_theorems = [
+        "CoreJS.baseClassFinish_frame",
+        "CoreJS.baseClassStart_frame",
+        "CoreJS.derivedClassFinish_frame",
+        "CoreJS.derivedClassStart_frame",
+        "CoreJS.defineMethod_frame",
+        "CoreJS.reachFrame_makeClassMethod",
+        "CoreJS.reachFrame_copySpread",
+    ],
+    deps = [":object_frame"],
+)
+
+lean_library(
+    name = "machine_frame_machine_activation_frame",
+    srcs = ["Machine/Frame/MachineActivationFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":machine_machine",
+        ":request_dispatch",
+        ":statement_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_activation_frame_axioms_test",
+    modules = ["CoreJS.Machine.Frame.MachineActivationFrame"],
+    required_theorems = [
+        "CoreJS.Machine.asyncActivationInput_frame",
+        "CoreJS.Machine.awaitContinuation_nodes",
+    ],
+    deps = [":machine_frame_machine_activation_frame"],
+)
+
+lean_library(
+    name = "request_dispatch",
+    srcs = ["Request/Dispatch.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = [
+        ":iterator_frame",
+        ":operator_frame",
+        ":request_allocation",
+        ":request_property",
+    ],
+    deps = [
+        ":async_prefix_frame",
+        ":binding_frame",
+        ":request_call",
+        ":runtime_async_ops",
+    ],
+)
+
+lean_library(
+    name = "statement_frame",
+    srcs = ["StatementFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = [":binding_frame"],
+    deps = [
+        ":iterator_frame",
+        ":runtime_function_ops",
+    ],
+)
+
+lean_library(
+    name = "opaque_closure_frame",
+    srcs = ["OpaqueClosureFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":invocation_frame",
+        ":request_allocation",
+        ":runtime_function_ops",
+    ],
+)
+
+lean_library(
+    name = "machine_frame_machine_unwind_frame",
+    srcs = ["Machine/Frame/MachineUnwindFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":machine_frame_machine_exception_frame",
+        ":machine_frame_machine_for_of_frame",
+        ":machine_frame_machine_invocation_frame",
+    ],
+)
+
+lean_library(
+    name = "machine_frame_test_machine_unwind_frame_test",
+    testonly = True,
+    srcs = ["Machine/Frame/Test/MachineUnwindFrameTest.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":machine_frame_machine_unwind_frame"],
+)
+
+lean_proof_test(
+    name = "machine_unwind_frame_axioms_test",
+    modules = [
+        "CoreJS.Machine.Frame.MachineUnwindFrame",
+        "CoreJS.Machine.Frame.Test.MachineUnwindFrameTest",
+    ],
+    required_theorems = [
+        "CoreJS.Machine.cursorSafe_of_nodes",
+        "CoreJS.Machine.argTailSavesValues",
+        "CoreJS.Machine.assignmentSavesRef",
+        "CoreJS.Machine.exhaustedBindingCaught",
+        "CoreJS.Machine.exhaustedBindingRethrows",
+        "CoreJS.Machine.guardedOver_frame",
+        "CoreJS.Machine.machineFrames_of_enter_resume",
+        "CoreJS.Machine.stepRaise_config",
+        "CoreJS.Machine.stepRaise_frame",
+        "CoreJS.Machine.step_of_enter_resume",
+        "CoreJS.Machine.unwindBindElemGuard_frame",
+    ],
+    deps = [
+        ":machine_frame_machine_unwind_frame",
+        ":machine_frame_test_machine_unwind_frame_test",
+    ],
+)
+
+lean_library(
+    name = "machine_frame_machine_entry_frame",
+    srcs = ["Machine/Frame/MachineEntryFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = [
+        ":expression_frame",
+        ":machine_frame_machine_frame_rules",
+        ":machine_frame_machine_opaque_frame",
+        ":object_frame",
+    ],
+    deps = [":machine_frame_machine_invocation_frame"],
+)
+
+lean_proof_test(
+    name = "machine_entry_frame_axioms_test",
+    modules = ["CoreJS.Machine.Frame.MachineEntryFrame"],
+    required_theorems = ["CoreJS.Machine.enter_frame"],
+    deps = [":machine_frame_machine_entry_frame"],
+)
+
+lean_library(
+    name = "machine_frame_machine_loop_frame",
+    srcs = ["Machine/Frame/MachineLoopFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":machine_frame_machine_unwind_frame"],
+)
+
+lean_proof_test(
+    name = "machine_loop_frame_axioms_test",
+    modules = ["CoreJS.Machine.Frame.MachineLoopFrame"],
+    required_theorems = ["CoreJS.Machine.resumeLoop_frame"],
+    deps = [":machine_frame_machine_loop_frame"],
+)
+
+lean_library(
+    name = "machine_frame_machine_resume_frame",
+    srcs = ["Machine/Frame/MachineResumeFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = [
+        ":expression_frame",
+        ":machine_frame_machine_frame_rules",
+        ":machine_frame_machine_loop_frame",
+        ":object_frame",
+        ":request_property",
+    ],
+    deps = [":machine_frame_machine_invocation_frame"],
+)
+
+lean_proof_test(
+    name = "machine_resume_frame_axioms_test",
+    modules = ["CoreJS.Machine.Frame.MachineResumeFrame"],
+    required_theorems = ["CoreJS.Machine.resume_frame"],
+    deps = [":machine_frame_machine_resume_frame"],
+)
+
+lean_library(
+    name = "machine_frame_machine_for_of_frame",
+    srcs = ["Machine/Frame/MachineForOfFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":machine_machine",
+        ":statement_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_for_of_frame_axioms_test",
+    modules = [
+        "CoreJS.Machine.Frame.MachineForOfFrame",
+        "CoreJS.StatementFrame",
+    ],
+    required_theorems = [
+        "CoreJS.Machine.resumeForOfTurn_reachFrame",
+        "CoreJS.Machine.unwindForOfTurn_reachFrame",
+    ],
+    deps = [
+        ":machine_frame_machine_for_of_frame",
+        ":statement_frame",
+    ],
+)
+
+lean_library(
+    name = "machine_frame_machine_opaque_frame",
+    srcs = ["Machine/Frame/MachineOpaqueFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":machine_machine",
+        ":opaque_closure_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_opaque_frame_axioms_test",
+    modules = [
+        "CoreJS.Machine.Frame.MachineOpaqueFrame",
+        "CoreJS.OpaqueClosureFrame",
+    ],
+    required_theorems = [
+        "CoreJS.Machine.enterOpaque_reachFrame",
+        "CoreJS.opaque_reachFrame",
+    ],
+    deps = [
+        ":machine_frame_machine_opaque_frame",
+        ":opaque_closure_frame",
+    ],
+)
+
+lean_library(
+    name = "machine_machine_call_isolation",
+    srcs = ["Machine/MachineCallIsolation.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = [
+        ":machine_frame_machine_entry_frame",
+        ":machine_frame_machine_resume_frame",
+        ":machine_frame_machine_unwind_frame",
+    ],
+    deps = [
+        ":machine_frame_machine_frame_rules",
+        ":machine_frame_machine_invocation_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_call_isolation_axioms_test",
+    modules = ["CoreJS.Machine.MachineCallIsolation"],
+    required_theorems = [
+        "CoreJS.Machine.execStmt_preservesWritable",
+        "CoreJS.Machine.runUnits_preservesWritable",
+        "CoreJS.Machine.machineFrames",
+    ],
+    deps = [":machine_machine_call_isolation"],
+)
+
+lean_library(
+    name = "construct_frame",
+    srcs = ["ConstructFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = [":request_property"],
+    deps = [
+        ":construct_dispatch",
+        ":invocation_frame",
+    ],
+)
+
+lean_library(
+    name = "machine_frame_machine_construct_frame",
+    srcs = ["Machine/Frame/MachineConstructFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":construct_frame",
+        ":machine_machine",
+        ":statement_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_construct_frame_axioms_test",
+    modules = [
+        "CoreJS.ConstructFrame",
+        "CoreJS.Machine.Frame.MachineConstructFrame",
+    ],
+    required_theorems = [
+        "CoreJS.Machine.construct_frame",
+        "CoreJS.dispatchConstruct_reachFrame",
+    ],
+    deps = [
+        ":construct_frame",
+        ":machine_frame_machine_construct_frame",
+    ],
+)
+
+lean_library(
+    name = "machine_machine_argument_read",
+    srcs = ["Machine/MachineArgumentRead.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":machine_machine"],
+)
+
+lean_proof_test(
+    name = "machine_argument_read_axioms_test",
+    modules = ["CoreJS.Machine.MachineArgumentRead"],
+    required_theorems = ["CoreJS.Machine.captureArgument"],
+    deps = [":machine_machine_argument_read"],
+)
+
+executable_test(
+    name = "machine_test_machine_argument_read_test",
+    src = "Machine/Test/MachineArgumentReadTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":footprint_heap_graph",
+        ":machine_machine_argument_read",
+    ],
+)
+
+lean_library(
+    name = "exchange_script",
+    srcs = ["ExchangeScript.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":modules_program_link"],
+)
+
+lean_proof_test(
+    name = "exchange_script_axioms_test",
+    modules = ["CoreJS.ExchangeScript"],
+    required_theorems = [
+    ],
+    deps = [":exchange_script"],
+)
+
+executable_test(
+    name = "exchange_script_test",
+    src = "ExchangeScriptTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":exchange_script"],
+)
+
+lean_library(
+    name = "observation_host_observation",
+    srcs = ["Observation/HostObservation.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":footprint_heap_graph"],
+)
+
+executable_test(
+    name = "machine_self_fallback_window_test",
+    src = "Machine/SelfFallbackWindowTest.lean",
+    import_prefix = "CoreJS",
+    meta_deps = [":machine_machine"],
+    module_system = True,
+    deps = [":machine_machine"],
+)
+
+lean_library(
+    name = "await_reaction",
+    srcs = ["AwaitReaction.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":machine_machine_job"],
+)
+
+lean_proof_test(
+    name = "await_reaction_axioms_test",
+    modules = ["CoreJS.AwaitReaction"],
+    required_theorems = [
+        "CoreJS.AwaitReaction.call_saved",
+        "CoreJS.AwaitReaction.stepJob_iff",
+        "CoreJS.AwaitReaction.capability_blocks",
+        "CoreJS.AwaitReaction.Completed.activation",
+        "CoreJS.AwaitReaction.resume_head",
+        "CoreJS.AwaitReaction.stepJob_complete_iff",
+        "CoreJS.AwaitReaction.return_live",
+    ],
+    deps = [":await_reaction"],
+)
+
+executable_test(
+    name = "test_await_reaction_test",
+    src = "Test/AwaitReactionTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":await_reaction"],
+)
+
+lean_library(
+    name = "checkpoint_roots",
+    srcs = ["CheckpointRoots.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":footprint_heap_access",
+        ":observation_host_observation",
+    ],
+)
+
+lean_proof_test(
+    name = "checkpoint_roots_axioms_test",
+    modules = ["CoreJS.CheckpointRoots"],
+    required_theorems = [
+        "CoreJS.PromiseReaction.job_safe",
+        "CoreJS.CheckpointRoots.append",
+    ],
+    deps = [":checkpoint_roots"],
+)
+
+lean_library(
+    name = "guarded_property_write",
+    srcs = ["GuardedPropertyWrite.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":own_data_read"],
+)
+
+lean_proof_test(
+    name = "guarded_property_write_axioms_test",
+    modules = [
+        "CoreJS.GuardedPropertyWrite",
+    ],
+    required_theorems = [
+        "CoreJS.setProp_ownWritable",
+    ],
+    deps = [":guarded_property_write"],
+)
+
+lean_library(
+    name = "statement_summary",
+    srcs = ["StatementSummary.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":modules_program_link",
+        "//devinfra/js/debundle/split_plan:bundle",
+    ],
+)
+
+executable_test(
+    name = "ordered_region_test",
+    src = "OrderedRegionTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":equivalence_state_match",
+        ":machine_machine",
+        ":modules_checked_link",
+        ":split_footprints",
+        "//devinfra/js/debundle/split_plan:splitter",
+    ],
+)
+
+lean_library(
+    name = "modules_ordered_links",
+    srcs = ["Modules/OrderedLinks.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":equivalence_unit_agreement",
+        ":fragment",
+        ":modules_link_world",
+    ],
+)
+
+lean_proof_test(
+    name = "ordered_links_axioms_test",
+    modules = [
+        "CoreJS.Modules.CheckedLink",
+        "CoreJS.Modules.OrderedLinks",
+        "CoreJS.Equivalence.UnitAgreement",
+        "CoreJS.Equivalence.UnitMatch",
+    ],
+    required_theorems = [
+        "CoreJS.HoistedFunctionLink.OrderedLinks.sameExports",
+        "CoreJS.LinkedBehavior.CheckedProbePair.sameExports",
+        "CoreJS.LinkedBehavior.exportsMatch_from_checked",
+        "CoreJS.LinkedBehavior.link_from_probe",
+        "CoreJS.LinkedBehavior.sameUnits?",
+        "CoreJS.capture_agree",
+        "CoreJS.inRegion_ok_state",
+    ],
+    deps = [
+        ":equivalence_unit_match",
+        ":modules_ordered_links",
+    ],
+)
+
+lean_library(
+    name = "schedule_laws",
+    srcs = ["ScheduleLaws.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":equivalence_unit_agreement"],
+)
+
+lean_library(
+    name = "ordered_rows",
+    srcs = ["OrderedRows.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":fragment",
+        ":schedule_laws",
+    ],
+)
+
+lean_proof_test(
+    name = "ordered_run_axioms_test",
+    modules = [
+        "CoreJS.ScheduleLaws",
+    ],
+    required_theorems = [
+        "CoreJS.ScheduleLaws.filterIdle",
+        "CoreJS.ScheduleLaws.sameRows",
+    ],
+    deps = [
+        ":schedule_laws",
+    ],
+)
+
+executable_test(
+    name = "machine_equal_arguments_test",
+    src = "Machine/EqualArgumentsTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":machine_machine"],
+)
+
+lean_library(
+    name = "transformation_split_plan_placement",
+    srcs = ["Transformation/Split/PlanPlacement.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":modules_deployment_placement",
+        ":transformation_split_split_program",
+        "//devinfra/js/debundle/split_plan:splitter",
+    ],
+)
+
+executable_test(
+    name = "transformation_split_plan_placement_test",
+    src = "Transformation/Split/PlanPlacementTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":transformation_split_plan_placement"],
+)
+
+lean_proof_test(
+    name = "plan_placement_axioms_test",
+    allow_empty = True,
+    modules = ["CoreJS.Transformation.Split.PlanPlacement"],
+    required_theorems = [
+        "CoreJS.PlanPlacement.assignments",
+        "CoreJS.PlanPlacement.authored_owner",
+        "CoreJS.PlanPlacement.faithful_planned_places",
+        "CoreJS.PlanPlacement.output_assignments",
+        "CoreJS.PlanPlacement.planned_places",
+    ],
+    deps = [":transformation_split_plan_placement"],
+)
+
+executable_test(
+    name = "stand_in_test",
+    src = "StandInTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":stand_in",
+        "//devinfra/js/debundle/estree:stand_in_summary",
+        "//devinfra/js/debundle/native_js:input",
+    ],
+)
+
+lean_library(
+    name = "number",
+    srcs = ["Number.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    visibility = [
+        "//devinfra/js/debundle/native_js:__pkg__",
+    ],
+)
+
+lean_library(
+    name = "js_string",
+    srcs = ["JSString.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+)
+
+lean_library(
+    name = "syntax",
+    srcs = ["Syntax.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":js_string"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_regexp_capture",
+    srcs = ["Runtime/ECMAScript/RegExp/Capture.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = ["//devinfra/js/debundle/native_js:regexp"],
+    deps = [":runtime_ecmascript_regexp_substitution"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_regexp_capture_proof",
+    testonly = True,
+    srcs = ["Runtime/ECMAScript/RegExp/CaptureProof.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_ecmascript_regexp_capture",
+        ":runtime_ecmascript_regexp_substitution_proof",
+    ],
+)
+
+lean_proof_test(
+    name = "regexp_capture_axioms_test",
+    modules = ["CoreJS.Runtime.ECMAScript.RegExp.CaptureProof"],
+    required_theorems = [
+        "CoreJS.RegExpCapture.attempt_consumes",
+        "CoreJS.RegExpCapture.declined_ineligible",
+        "CoreJS.RegExpCapture.first_ordered",
+        "CoreJS.RegExpCapture.over_budget",
+        "CoreJS.RegExpCapture.replace_correct",
+        "CoreJS.RegExpCapture.seek_iff",
+    ],
+    deps = [":runtime_ecmascript_regexp_capture_proof"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_regexp_substitution",
+    srcs = ["Runtime/ECMAScript/RegExp/Substitution.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":js_string"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_regexp_substitution_proof",
+    testonly = True,
+    srcs = ["Runtime/ECMAScript/RegExp/SubstitutionProof.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_ecmascript_regexp_operations",
+        ":runtime_ecmascript_regexp_pattern",
+    ],
+)
+
+lean_proof_test(
+    name = "regexp_substitution_axioms_test",
+    modules = ["CoreJS.Runtime.ECMAScript.RegExp.SubstitutionProof"],
+    required_theorems = [
+        "CoreJS.RegExpSubstitution.expand_correct",
+        "CoreJS.RegExpSubstitution.guarded_correct",
+        "CoreJS.RegExpSubstitution.replace_correct",
+        "CoreJS.RegExpSubstitution.scan_correct",
+        "CoreJS.RegExpSubstitution.unsupported_ineligible",
+    ],
+    deps = [":runtime_ecmascript_regexp_substitution_proof"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_regexp_literal",
+    srcs = ["Runtime/ECMAScript/RegExp/Literal.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime_ecmascript_regexp_capture"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_regexp_literal_proof",
+    testonly = True,
+    srcs = ["Runtime/ECMAScript/RegExp/LiteralProof.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_ecmascript_regexp_literal",
+        ":runtime_ecmascript_regexp_substitution_proof",
+    ],
+)
+
+lean_proof_test(
+    name = "regexp_literal_axioms_test",
+    modules = ["CoreJS.Runtime.ECMAScript.RegExp.LiteralProof"],
+    required_theorems = [
+        "CoreJS.RegExpLiteral.declined_ineligible",
+        "CoreJS.RegExpLiteral.replace_correct",
+        "CoreJS.RegExpLiteral.scan_correct",
+    ],
+    deps = [":runtime_ecmascript_regexp_literal_proof"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_regexp_pattern",
+    srcs = ["Runtime/ECMAScript/RegExp/Pattern.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_ecmascript_regexp_capture",
+        ":runtime_ecmascript_regexp_literal",
+        ":runtime_ecmascript_regexp_substitution",
+        ":syntax",
+        "//devinfra/js/debundle/native_js:regexp",
+    ],
+)
+
+lean_proof_test(
+    name = "regexp_source_axioms_test",
+    modules = ["CoreJS.Runtime.ECMAScript.RegExp.Pattern"],
+    required_theorems = [
+        "CoreJS.RegExpWord.scan_erases",
+        "CoreJS.classSlash_validation",
+        "CoreJS.constructor_validation",
+        "CoreJS.outsideSlash_escaped",
+        "CoreJS.quoteDelimiters_idempotent",
+        "CoreJS.quotedEscape_preserved",
+    ],
+    deps = [":runtime_ecmascript_regexp_pattern"],
+)
+
+lean_library(
+    name = "primitive_rhs",
+    srcs = ["PrimitiveRhs.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":syntax"],
+)
+
+lean_library(
+    name = "fragment",
+    srcs = ["Fragment.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":syntax"],
+)
+
+lean_library(
+    name = "equivalence_syntax_match",
+    srcs = ["Equivalence/SyntaxMatch.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":syntax"],
+)
+
+lean_library(
+    name = "intrinsic_name",
+    srcs = ["IntrinsicName.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+)
+
+lean_library(
+    name = "object_model",
+    srcs = ["ObjectModel.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":intrinsic_name",
+        ":runtime_ecmascript_regexp_pattern",
+    ],
+)
+
+lean_library(
+    name = "runtime_ecmascript_promise_intrinsics",
+    srcs = ["Runtime/ECMAScript/Promise/Intrinsics.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime_ecmascript_spec_realm_heap"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_error",
+    srcs = ["Runtime/ECMAScript/Error.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":object_model"],
+)
+
+lean_library(
+    name = "runtime_web_dom_exception",
+    srcs = ["Runtime/Web/DOMException.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":object_model"],
+)
+
+lean_library(
+    name = "runtime_web_error",
+    srcs = ["Runtime/Web/Error.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime_ecmascript_error"],
+)
+
+lean_library(
+    name = "realm_layout",
+    srcs = ["RealmLayout.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":object_model",
+        ":runtime_ecmascript_error",
+        ":runtime_web_dom_exception",
+    ],
+)
+
+lean_library(
+    name = "runtime_ecmascript_array_prototype",
+    srcs = ["Runtime/ECMAScript/Array/Prototype.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime_ecmascript_spec_realm_heap"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_collections_intrinsics",
+    srcs = ["Runtime/ECMAScript/Collections/Intrinsics.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime_ecmascript_spec_realm_heap"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_function_native_source",
+    srcs = ["Runtime/ECMAScript/Function/NativeSource.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":host_host_premises",
+        ":runtime_ecmascript_collections_intrinsics",
+        ":runtime_ecmascript_object_prototype",
+        ":runtime_ecmascript_premises",
+        ":runtime_host_interaction",
+    ],
+)
+
+lean_proof_test(
+    name = "native_source_axioms_test",
+    modules = ["CoreJS.Runtime.ECMAScript.Function.NativeSource"],
+    required_theorems = [
+        "CoreJS.NativeSource.dispatch",
+        "CoreJS.NativeSource.recognizes_iff",
+        "CoreJS.NativeSource.talk_frame",
+        "CoreJS.NativeSource.withFunctionTag_changed",
+        "CoreJS.NativeSource.withToStringCall_changed",
+        "CoreJS.NativeSource.withWeakMapTag_changed",
+    ],
+    deps = [":runtime_ecmascript_function_native_source"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_function_prototypes",
+    srcs = ["Runtime/ECMAScript/Function/Prototypes.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime_ecmascript_spec_realm_heap"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_object_prototype",
+    srcs = ["Runtime/ECMAScript/Object/Prototype.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime_ecmascript_spec_realm_heap"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_regexp_prototype",
+    srcs = ["Runtime/ECMAScript/RegExp/Prototype.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime_ecmascript_spec_realm_heap"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_typed_arrays_prototypes",
+    srcs = ["Runtime/ECMAScript/TypedArrays/Prototypes.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime_ecmascript_spec_realm_heap"],
+)
+
+lean_library(
+    name = "runtime_web_realm",
+    srcs = ["Runtime/Web/Realm.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":realm_layout",
+        ":runtime_web_dom_exception",
+        ":runtime_web_error",
+    ],
+)
+
+lean_library(
+    name = "realm",
+    srcs = ["Realm.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_ecmascript_array_prototype",
+        ":runtime_ecmascript_collections_intrinsics",
+        ":runtime_ecmascript_error",
+        ":runtime_ecmascript_function_prototypes",
+        ":runtime_ecmascript_object_prototype",
+        ":runtime_ecmascript_promise_intrinsics",
+        ":runtime_ecmascript_regexp_prototype",
+        ":runtime_ecmascript_spec_realm_heap",
+        ":runtime_ecmascript_typed_arrays_prototypes",
+        ":runtime_web_realm",
+    ],
+)
+
+lean_library(
+    name = "world",
+    srcs = ["World.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime_ecmascript_error"],
+)
+
+lean_library(
+    name = "state",
+    srcs = ["State.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":realm_layout",
+        ":world",
+    ],
+)
+
+lean_library(
+    name = "runtime_coercion",
+    srcs = ["Runtime/Coercion.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":number",
+        ":state",
+    ],
+)
+
+lean_library(
+    name = "runtime_host_interaction",
+    srcs = ["Runtime/Host/Interaction.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":state"],
+)
+
+lean_proof_test(
+    name = "host_interaction_axioms_test",
+    modules = [
+        "CoreJS.Runtime.Host.Interaction",
+        "CoreJS.World",
+    ],
+    required_theorems = [
+        "CoreJS.World.observeRef_reply_iff",
+        "CoreJS.fromWorld_accepted_iff",
+        "CoreJS.readHostRef_direct",
+        "CoreJS.readHostRef_missing",
+        "CoreJS.readHostRef_success_has_reply",
+        "CoreJS.talk_apply",
+        "CoreJS.worldAnswer_return_iff",
+        "CoreJS.worldAnswer_success_iff",
+        "CoreJS.worldAnswer_unavailable",
+    ],
+    deps = [
+        ":runtime_host_interaction",
+        ":world",
+    ],
+)
+
+lean_library(
+    name = "runtime_operators",
+    srcs = ["Runtime/Operators.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_coercion",
+        ":runtime_ecmascript_array_prototype",
+        ":runtime_ecmascript_bigint",
+        ":runtime_ecmascript_collections_intrinsics",
+        ":runtime_ecmascript_error",
+        ":runtime_ecmascript_object_prototype",
+        ":runtime_ecmascript_promise_intrinsics",
+        ":runtime_host_interaction",
+    ],
+)
+
+lean_library(
+    name = "runtime_ecmascript_spec_realm",
+    srcs = ["Runtime/ECMAScript/SpecRealm.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+)
+
+# The rows of the spec realm, read from the pinned ECMA-262 text (intrinsics/README.md).
+genrule(
+    name = "runtime_ecmascript_spec_realm_table_source",
+    srcs = ["@ecma262_spec//file"],
+    outs = ["Runtime/ECMAScript/SpecRealm/Table.lean"],
+    # The js_binary launcher changes to the bin directory, so the spec path is absolute.
+    cmd = "BAZEL_BINDIR=$(BINDIR) $(execpath //devinfra/js/debundle/intrinsics:lean) \"$$PWD/$<\" > $@",
+    tools = ["//devinfra/js/debundle/intrinsics:lean"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_spec_realm_table",
+    srcs = [":runtime_ecmascript_spec_realm_table_source"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime_ecmascript_spec_realm"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_spec_realm_name",
+    srcs = ["Runtime/ECMAScript/SpecRealm/Name.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":intrinsic_name",
+        ":runtime_ecmascript_spec_realm_table",
+    ],
+)
+
+lean_library(
+    name = "runtime_ecmascript_spec_realm_heap",
+    srcs = ["Runtime/ECMAScript/SpecRealm/Heap.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":realm_layout",
+        ":runtime_ecmascript_spec_realm_table",
+    ],
+)
+
+lean_library(
+    name = "runtime_ecmascript_spec_realm_heap_map",
+    srcs = ["Runtime/ECMAScript/SpecRealm/HeapMap.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":modules_program_link"],
+)
+
+lean_proof_test(
+    name = "runtime_ecmascript_spec_realm_heap_map_axioms_test",
+    modules = ["CoreJS.Runtime.ECMAScript.SpecRealm.HeapMap"],
+    required_theorems = [
+        "CoreJS.SpecRealm.HeapMap.aliasSlot",
+        "CoreJS.SpecRealm.HeapMap.allocated",
+        "CoreJS.SpecRealm.HeapMap.correspondence",
+        "CoreJS.SpecRealm.HeapMap.freshSlot",
+        "CoreJS.SpecRealm.HeapMap.functionSlot",
+        "CoreJS.SpecRealm.HeapMap.injective",
+        "CoreJS.SpecRealm.HeapMap.integerViewSlots",
+        "CoreJS.SpecRealm.HeapMap.materialized",
+        "CoreJS.SpecRealm.HeapMap.placed",
+        "CoreJS.SpecRealm.HeapMap.reserved",
+        "CoreJS.SpecRealm.HeapMap.size",
+        "CoreJS.SpecRealm.HeapMap.stringPrototype_addr",
+    ],
+    deps = [":runtime_ecmascript_spec_realm_heap_map"],
+)
+
+executable_test(
+    name = "runtime_ecmascript_spec_realm_heap_test",
+    src = "Runtime/ECMAScript/SpecRealm/HeapTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_ecmascript_premises",
+        ":runtime_ecmascript_spec_realm_heap_map",
+        ":runtime_ecmascript_spec_realm_name",
+    ],
+)
+
+lean_library(
+    name = "runtime_ecmascript_symbol",
+    srcs = ["Runtime/ECMAScript/Symbol.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_coercion",
+        ":runtime_ecmascript_error_calls",
+    ],
+)
+
+lean_library(
+    name = "runtime_ecmascript_array_construction",
+    srcs = ["Runtime/ECMAScript/Array/Construction.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":number",
+        ":state",
+    ],
+)
+
+lean_library(
+    name = "runtime_ecmascript_regexp_operations",
+    srcs = ["Runtime/ECMAScript/RegExp/Operations.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_ecmascript_regexp_prototype",
+        ":runtime_object_access",
+    ],
+)
+
+lean_library(
+    name = "runtime_host_properties",
+    srcs = ["Runtime/Host/Properties.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_ecmascript_array_prototype",
+        ":runtime_ecmascript_collections_intrinsics",
+        ":runtime_ecmascript_function_prototypes",
+        ":runtime_ecmascript_object_prototype",
+        ":runtime_ecmascript_premises",
+        ":runtime_ecmascript_spec_realm_table",
+        ":runtime_ecmascript_symbol",
+        ":runtime_ecmascript_typed_arrays_prototypes",
+        ":runtime_host_interaction",
+        ":runtime_object_properties",
+        ":runtime_web_realm",
+    ],
+)
+
+lean_proof_test(
+    name = "runtime_host_properties_axioms_test",
+    modules = ["CoreJS.Runtime.Host.Properties"],
+    required_theorems = [
+        "CoreJS.readObservedRef_success_has_reply",
+        "CoreJS.snapshotConstructor_region",
+    ],
+    deps = [":runtime_host_properties"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_object_integrity",
+    srcs = ["Runtime/ECMAScript/Object/Integrity.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_ecmascript_error_calls",
+        ":runtime_ecmascript_object_prototype",
+        ":state",
+    ],
+)
+
+lean_library(
+    name = "runtime_ecmascript_object_reflection",
+    srcs = ["Runtime/ECMAScript/Object/Reflection.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_ecmascript_array_construction",
+        ":runtime_ecmascript_object_prototype",
+        ":runtime_object_properties",
+    ],
+)
+
+lean_library(
+    name = "runtime_object_for_in",
+    srcs = ["Runtime/Object/ForIn.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime_object_properties"],
+)
+
+lean_library(
+    name = "runtime_object_properties",
+    srcs = ["Runtime/Object/Properties.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime_operators"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_object_definition",
+    srcs = ["Runtime/ECMAScript/Object/Definition.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime_object_access"],
+)
+
+lean_library(
+    name = "runtime_object_access",
+    srcs = ["Runtime/Object/Access.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_ecmascript_spec_realm_heap",
+        ":runtime_host_properties",
+        ":runtime_object_properties",
+    ],
+)
+
+lean_library(
+    name = "runtime_ecmascript_array_snapshot",
+    srcs = ["Runtime/ECMAScript/Array/Snapshot.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_ecmascript_array_prototype",
+        ":runtime_object_properties",
+    ],
+)
+
+lean_library(
+    name = "runtime_ecmascript_array_sort",
+    srcs = ["Runtime/ECMAScript/Array/Sort.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime_ecmascript_array_snapshot"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_startup_array_sort",
+    srcs = ["Runtime/ECMAScript/Startup/ArraySort.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime_ecmascript_array_sort"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_string_iterator",
+    srcs = ["Runtime/ECMAScript/String/Iterator.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_ecmascript_spec_realm_heap",
+        ":runtime_object_properties",
+    ],
+)
+
+lean_library(
+    name = "runtime_ecmascript_collections_operations",
+    srcs = ["Runtime/ECMAScript/Collections/Operations.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_ecmascript_array_snapshot",
+        ":runtime_ecmascript_error_calls",
+        ":runtime_ecmascript_string_iterator",
+    ],
+)
+
+lean_library(
+    name = "runtime_ecmascript_function_instance",
+    srcs = ["Runtime/ECMAScript/Function/Instance.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime_object_access"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_string_operations",
+    srcs = ["Runtime/ECMAScript/String/Operations.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_ecmascript_array_construction",
+        ":runtime_ecmascript_regexp_prototype",
+        ":runtime_object_access",
+    ],
+)
+
+lean_library(
+    name = "runtime_ecmascript_string_replace",
+    srcs = ["Runtime/ECMAScript/String/Replace.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_ecmascript_spec_realm_heap",
+        ":runtime_ecmascript_string_code_units",
+        ":state",
+    ],
+)
+
+lean_library(
+    name = "runtime_ecmascript_string_replace_proof",
+    srcs = ["Runtime/ECMAScript/String/ReplaceProof.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":machine_machine"],
+)
+
+executable_test(
+    name = "runtime_ecmascript_string_replace_test",
+    src = "Runtime/ECMAScript/String/ReplaceTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":machine_machine"],
+)
+
+lean_proof_test(
+    name = "string_replace_axioms_test",
+    modules = [
+        "CoreJS.Host.HostFrame",
+        "CoreJS.Runtime.ECMAScript.String.ReplaceProof",
+    ],
+    required_theorems = [
+        "CoreJS.StringReplace.direct",
+        "CoreJS.StringReplace.exact_result",
+        "CoreJS.StringReplace.regexp_dispatch",
+        "CoreJS.StringReplace.unhooked_iff",
+        "CoreJS.reachFrame_stringReplace",
+    ],
+    deps = [
+        ":host_host_frame",
+        ":runtime_ecmascript_string_replace_proof",
+    ],
+)
+
+lean_library(
+    name = "runtime",
+    srcs = ["Runtime.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":number",
+        ":realm",
+        ":runtime_ecmascript_array_concat",
+        ":runtime_ecmascript_array_construction",
+        ":runtime_ecmascript_array_sort",
+        ":runtime_ecmascript_collections_operations",
+        ":runtime_ecmascript_function_instance",
+        ":runtime_ecmascript_object_definition",
+        ":runtime_ecmascript_object_integrity",
+        ":runtime_ecmascript_object_reflection",
+        ":runtime_ecmascript_regexp_operations",
+        ":runtime_ecmascript_startup_array_sort",
+        ":runtime_ecmascript_string_operations",
+        ":runtime_ecmascript_string_replace",
+        ":runtime_ecmascript_symbol",
+        ":runtime_ecmascript_typed_arrays_operations",
+        ":runtime_host_properties",
+        ":runtime_object_access",
+        ":runtime_object_for_in",
+        ":runtime_operators",
+        ":state",
+    ],
+)
+
+lean_library(
+    name = "runtime_web_event_target",
+    srcs = ["Runtime/Web/EventTarget.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime"],
+)
+
+lean_library(
+    name = "runtime_web_message_channels",
+    srcs = ["Runtime/Web/MessageChannels.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime",
+        ":runtime_web_names",
+    ],
+)
+
+lean_library(
+    name = "runtime_ecmascript_promise_setup",
+    srcs = ["Runtime/ECMAScript/Promise/Setup.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_ecmascript_promise_intrinsics",
+        ":world",
+    ],
+)
+
+lean_library(
+    name = "runtime_ecmascript_error_calls",
+    srcs = ["Runtime/ECMAScript/Error/Calls.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":state"],
+)
+
+executable_test(
+    name = "runtime_ecmascript_object_definition_test",
+    src = "Runtime/ECMAScript/Object/DefinitionTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":machine_machine"],
+)
+
+executable_test(
+    name = "runtime_ecmascript_error_failure_test",
+    src = "Runtime/ECMAScript/Error/FailureTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":modules_program_link",
+        ":runtime_ecmascript_object_definition",
+        ":runtime_ecmascript_object_reflection",
+    ],
+)
+
+lean_library(
+    name = "runtime_ecmascript_collections_set_for_each",
+    srcs = ["Runtime/ECMAScript/Collections/SetForEach.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_length_of_array_like",
+    srcs = ["Runtime/ECMAScript/LengthOfArrayLike.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_array_callbacks",
+    srcs = ["Runtime/ECMAScript/Array/Callbacks.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime_ecmascript_length_of_array_like"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_array_includes",
+    srcs = ["Runtime/ECMAScript/Array/Includes.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_object_own_enumeration",
+    srcs = ["Runtime/ECMAScript/Object/OwnEnumeration.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":world"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_typed_arrays_operations",
+    srcs = ["Runtime/ECMAScript/TypedArrays/Operations.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_ecmascript_error_calls",
+        ":runtime_ecmascript_typed_arrays_prototypes",
+        ":runtime_host_interaction",
+        ":runtime_operators",
+    ],
+)
+
+lean_library(
+    name = "runtime_ecmascript_object_assign",
+    srcs = ["Runtime/ECMAScript/Object/Assign.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":world"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_finalization_registry",
+    srcs = ["Runtime/ECMAScript/FinalizationRegistry.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":world"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_function_bind",
+    srcs = ["Runtime/ECMAScript/Function/Bind.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime"],
+)
+
+lean_library(
+    name = "runtime_ecmascript_function_dynamic",
+    srcs = ["Runtime/ECMAScript/Function/Dynamic.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = ["//devinfra/js/debundle/native_js:lexer"],
+    deps = [":world"],
+)
+
+lean_proof_test(
+    name = "dynamic_function_empty_axioms_test",
+    modules = ["CoreJS.Runtime.ECMAScript.Function.Dynamic"],
+    required_theorems = [
+        "CoreJS.DynamicFunction.empty_call",
+        "CoreJS.DynamicFunction.empty_compile",
+    ],
+    deps = [":runtime_ecmascript_function_dynamic"],
+)
+
+lean_proof_test(
+    name = "dynamic_function_axioms_test",
+    modules = [
+        "CoreJS.Runtime.ECMAScript.Function.Dynamic",
+        "CoreJS.Runtime.ECMAScript.Startup",
+    ],
+    required_theorems = [
+        "CoreJS.DynamicFunction.call_result",
+        "CoreJS.ECMAScriptStartup.function_disabled",
+    ],
+    deps = [
+        ":runtime_ecmascript_function_dynamic",
+        ":runtime_ecmascript_startup",
+    ],
+)
+
+lean_library(
+    name = "runtime_ecmascript_function_apply",
+    srcs = ["Runtime/ECMAScript/Function/Apply.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime_ecmascript_length_of_array_like"],
+)
+
+lean_library(
+    name = "runtime_host_dispatch",
+    srcs = ["Runtime/Host/Dispatch.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":world",
+    ],
+)
+
+lean_library(
+    name = "runtime_ecmascript_startup",
+    srcs = ["Runtime/ECMAScript/Startup.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_ecmascript_array_host_calls",
+        ":runtime_ecmascript_bigint",
+        ":runtime_ecmascript_collections_set_for_each",
+        ":runtime_ecmascript_error_calls",
+        ":runtime_ecmascript_finalization_registry",
+        ":runtime_ecmascript_function_apply",
+        ":runtime_ecmascript_function_bind",
+        ":runtime_ecmascript_function_dynamic",
+        ":runtime_ecmascript_native_calls",
+        ":runtime_ecmascript_object_assign",
+        ":runtime_ecmascript_object_own_enumeration",
+        ":runtime_ecmascript_premises",
+        ":runtime_ecmascript_primitive_calls",
+        ":runtime_ecmascript_promise_setup",
+        ":runtime_ecmascript_regexp_match",
+        ":runtime_ecmascript_regexp_prototype",
+        ":runtime_ecmascript_regexp_test",
+        ":runtime_ecmascript_typed_arrays_operations",
+        ":runtime_host_dispatch",
+    ],
+)
+
+lean_proof_test(
+    name = "member_write_axioms_test",
+    modules = ["CoreJS.Runtime.ECMAScript.Startup"],
+    required_theorems = ["CoreJS.ECMAScriptStartup.observe_member_write"],
+    deps = [":runtime_ecmascript_startup"],
+)
+
+lean_proof_test(
+    name = "bigint_dispatch_axioms_test",
+    modules = ["CoreJS.Runtime.ECMAScript.Startup"],
+    required_theorems = [
+        "CoreJS.ECMAScriptStartup.bigint_from_string",
+        "CoreJS.ECMAScriptStartup.bigint_not_constructor",
+        "CoreJS.ECMAScriptStartup.bigint_null_throws",
+        "CoreJS.ECMAScriptStartup.bigint_object_refused",
+    ],
+    deps = [":runtime_ecmascript_startup"],
+)
+
+lean_proof_test(
+    name = "error_dispatch_axioms_test",
+    modules = ["CoreJS.Runtime.ECMAScript.Startup"],
+    required_theorems = [
+        "CoreJS.ECMAScriptStartup.error_alternate_target",
+        "CoreJS.ECMAScriptStartup.error_call_receiver",
+        "CoreJS.ECMAScriptStartup.typeError_message",
+    ],
+    deps = [":runtime_ecmascript_startup"],
+)
+
+lean_library(
+    name = "runtime_web_names",
+    srcs = ["Runtime/Web/Names.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+)
+
+lean_library(
+    name = "runtime_web_startup",
+    srcs = ["Runtime/Web/Startup.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_ecmascript_startup",
+        ":runtime_web_dom",
+        ":runtime_web_event_target",
+        ":runtime_web_message_channels",
+        ":runtime_web_mutation_observer",
+        ":runtime_web_names",
+        ":runtime_web_window_premises",
+    ],
+)
+
+lean_library(
+    name = "runtime_web_dom",
+    srcs = ["Runtime/Web/DOM.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime",
+        ":runtime_web_detached_canvas_image",
+        ":runtime_web_names",
+        ":runtime_web_text_nodes",
+    ],
+)
+
+lean_library(
+    name = "runtime_web_detached_canvas_image",
+    srcs = ["Runtime/Web/DetachedCanvasImage.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime",
+        ":runtime_web_names",
+    ],
+)
+
+lean_library(
+    name = "runtime_web_mutation_observer",
+    srcs = ["Runtime/Web/MutationObserver.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":world"],
+)
+
+lean_library(
+    name = "runtime_web_text_nodes",
+    srcs = ["Runtime/Web/TextNodes.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime"],
+)
+
+lean_library(
+    name = "host_host_premises",
+    srcs = ["Host/HostPremises.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":world"],
+)
+
+lean_library(
+    name = "host_host_profile",
+    srcs = ["Host/HostProfile.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_host_interaction",
+    ],
+)
+
+lean_library(
+    name = "iterator",
+    srcs = ["Iterator.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime"],
+)
+
+lean_library(
+    name = "opaque_context",
+    srcs = ["OpaqueContext.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = [":lowering_estree_name"],
+    deps = [
+        ":modules_module_input",
+        "//devinfra/js/debundle/estree:node",
+    ],
+)
+
+lean_library(
+    name = "lowering_from_estree",
+    srcs = ["Lowering/FromESTree.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":fragment",
+        ":host_host_profile",
+        ":lowering_estree_name",
+        ":modules_module_input",
+        ":number",
+        ":opaque_context",
+        ":runtime_ecmascript_spec_realm_name",
+        ":structural_refusal",
+        "//devinfra/js/debundle/estree:node",
+    ],
+)
+
+lean_library(
+    name = "call_dispatch",
+    srcs = ["CallDispatch.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime"],
+)
+
+lean_library(
+    name = "construct_dispatch",
+    srcs = ["ConstructDispatch.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":call_dispatch",
+        ":runtime_class_ops",
+        ":runtime_function_ops",
+    ],
+)
+
+lean_library(
+    name = "runtime_eval_ops",
+    srcs = ["Runtime/EvalOps.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime"],
+)
+
+lean_library(
+    name = "runtime_function_ops",
+    srcs = ["Runtime/FunctionOps.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime_eval_ops"],
+)
+
+lean_library(
+    name = "runtime_class_ops",
+    srcs = ["Runtime/ClassOps.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime_eval_ops"],
+)
+
+lean_library(
+    name = "runtime_host_conversation",
+    srcs = ["Runtime/Host/Conversation.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":iterator",
+        ":runtime_ecmascript_error_calls",
+        ":runtime_function_ops",
+    ],
+)
+
+lean_library(
+    name = "runtime_async_ops",
+    srcs = ["Runtime/AsyncOps.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":async_prefix",
+        ":runtime_function_ops",
+    ],
+)
+
+lean_library(
+    name = "runtime_evaluator_ops",
+    srcs = ["Runtime/EvaluatorOps.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_async_ops",
+        ":runtime_class_ops",
+        ":runtime_eval_ops",
+        ":runtime_function_ops",
+        ":runtime_host_conversation",
+    ],
+)
+
+lean_library(
+    name = "modules_program_link",
+    srcs = ["Modules/ProgramLink.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":runtime_function_ops",
+        "//devinfra/js/debundle/split_plan:module_order",
+    ],
+)
+
+lean_library(
+    name = "callback_callback_handle",
+    srcs = ["Callback/CallbackHandle.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":runtime_host_interaction"],
+)
+
+lean_proof_test(
+    name = "callback_handle_axioms_test",
+    modules = ["CoreJS.Callback.CallbackHandle"],
+    required_theorems = [
+        "CoreJS.CallbackHandle.send",
+        "CoreJS.CallbackHandle.Sent.kept",
+        "CoreJS.CallbackHandle.Sent.keptLookup",
+        "CoreJS.CallbackHandle.Sent.holds",
+        "CoreJS.CallbackHandle.Sent.resolve",
+        "CoreJS.CallbackHandle.handoff",
+        "CoreJS.CallbackHandle.Holds.lookup",
+        "CoreJS.CallbackHandle.Holds.resolve",
+        "CoreJS.CallbackHandle.Holds.after_handoff",
+        "CoreJS.CallbackHandle.Holds.sameSlot_iff",
+        "CoreJS.CallbackHandle.Holds.distinct",
+    ],
+    deps = [":callback_callback_handle"],
+)
+
+executable_test(
+    name = "callback_callback_handle_test",
+    src = "Callback/CallbackHandleTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":callback_callback_handle",
+        ":machine_machine",
+    ],
+)
+
+executable_test(
+    name = "test_sealed_test",
+    src = "Test/SealedTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":machine_machine"],
+)
+
+lean_library(
+    name = "machine_frame_machine_frame_rules",
+    srcs = ["Machine/Frame/MachineFrameRules.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":machine_frame_machine_run_frame",
+        ":operator_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_frame_rules_axioms_test",
+    modules = ["CoreJS.Machine.Frame.MachineFrameRules"],
+    required_theorems = [
+        "CoreJS.Machine.ResultSafe.flow_frame",
+        "CoreJS.Machine.ResultSafe.keys_frame",
+        "CoreJS.Machine.ResultSafe.ref_frame",
+        "CoreJS.Machine.ResultSafe.safeRef_frame",
+        "CoreJS.Machine.ResultSafe.unit_frame",
+        "CoreJS.Machine.ResultSafe.val_frame",
+        "CoreJS.Machine.ResultSafe.vals_frame",
+        "CoreJS.Machine.afterFinallyNodes_safe",
+        "CoreJS.Machine.cursorNodes_safe",
+        "CoreJS.Machine.flowNodes_safe",
+        "CoreJS.Machine.optionalCursorNodes_safe",
+        "CoreJS.Machine.refNodes_safe",
+        "CoreJS.Machine.guardedOverCases_frame",
+        "CoreJS.Machine.hooksExpr_frame",
+        "CoreJS.Machine.pureNext_frame",
+        "CoreJS.Machine.savedRoots_cons",
+        "CoreJS.Machine.savedRoots_nil",
+        "CoreJS.Machine.valuesNodes_safe",
+        "CoreJS.Machine.weakenFrame",
+    ],
+    deps = [":machine_frame_machine_frame_rules"],
+)
+
+lean_library(
+    name = "machine_frame_machine_invocation_frame",
+    srcs = ["Machine/Frame/MachineInvocationFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = [
+        ":machine_frame_machine_continuation_frame",
+        ":machine_frame_machine_frame_rules",
+    ],
+    deps = [
+        ":machine_frame_machine_activation_frame",
+        ":machine_frame_machine_conversation_frame",
+        ":machine_frame_machine_run_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_invocation_frame_axioms_test",
+    modules = ["CoreJS.Machine.Frame.MachineInvocationFrame"],
+    required_theorems = [
+        "CoreJS.Machine.invocationRuns_of_run",
+        "CoreJS.Machine.invocations_succ",
+        "CoreJS.Machine.invocations_zero",
+        "CoreJS.Machine.machineFrames_of_steps",
+    ],
+    deps = [":machine_frame_machine_invocation_frame"],
+)
+
+lean_library(
+    name = "machine_frame_machine_continuation_frame",
+    srcs = ["Machine/Frame/MachineContinuationFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    private_deps = [":request_property"],
+    deps = [
+        ":invocation_frame",
+        ":machine_frame_machine_activation_frame",
+        ":machine_frame_machine_stop_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_continuation_frame_axioms_test",
+    modules = ["CoreJS.Machine.Frame.MachineContinuationFrame"],
+    required_theorems = [
+        "CoreJS.Machine.call_frame",
+        "CoreJS.Machine.continuation_frame",
+        "CoreJS.Machine.dispatch_frame",
+        "CoreJS.Machine.suspendingLocalCall_frame",
+    ],
+    deps = [":machine_frame_machine_continuation_frame"],
+)
+
+lean_library(
+    name = "machine_frame_machine_exception_frame",
+    srcs = ["Machine/Frame/MachineExceptionFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":machine_frame_machine_frame_rules"],
+)
+
+lean_library(
+    name = "machine_frame_test_machine_exception_frame_test",
+    testonly = True,
+    srcs = ["Machine/Frame/Test/MachineExceptionFrameTest.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":machine_frame_machine_exception_frame"],
+)
+
+lean_proof_test(
+    name = "machine_exception_frame_axioms_test",
+    modules = [
+        "CoreJS.Machine.Frame.MachineExceptionFrame",
+        "CoreJS.Machine.Frame.Test.MachineExceptionFrameTest",
+    ],
+    required_theorems = [
+        "CoreJS.Machine.afterFinally_roots",
+        "CoreJS.Machine.finallyOverridesThrow",
+        "CoreJS.Machine.finallyRestoresThrow",
+        "CoreJS.Machine.stepCatch_frame",
+        "CoreJS.Machine.stepFinally_frame",
+        "CoreJS.Machine.unwindCatch_frame",
+    ],
+    deps = [
+        ":machine_frame_machine_exception_frame",
+        ":machine_frame_test_machine_exception_frame_test",
+    ],
+)
+
+lean_library(
+    name = "machine_frame_machine_run_frame",
+    srcs = ["Machine/Frame/MachineRunFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":machine_frame_machine_stop_frame",
+        ":statement_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_run_frame_axioms_test",
+    modules = ["CoreJS.Machine.Frame.MachineRunFrame"],
+    required_theorems = [
+        "CoreJS.Machine.stop_frame",
+    ],
+    deps = [":machine_frame_machine_run_frame"],
+)
+
+lean_library(
+    name = "machine_frame_machine_stop_frame",
+    srcs = ["Machine/Frame/MachineStopFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":binding_frame",
+        ":machine_machine",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_stop_frame_axioms_test",
+    modules = ["CoreJS.Machine.Frame.MachineStopFrame"],
+    required_theorems = [
+        "CoreJS.Machine.savedTarget_roots",
+    ],
+    deps = [":machine_frame_machine_stop_frame"],
+)
+
+lean_library(
+    name = "machine_machine",
+    srcs = ["Machine/Machine.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":async_prefix",
+        ":call_dispatch",
+        ":construct_dispatch",
+        ":iterator",
+        ":modules_program_link",
+        ":runtime_evaluator_ops",
+    ],
+)
+
+lean_library(
+    name = "show_val",
+    srcs = ["ShowVal.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":object_model"],
+)
+
+# Node's globals for worlds that compare the model with Node.
+lean_library(
+    name = "host_node_globals",
+    srcs = ["Host/NodeGlobals.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    visibility = [
+        "//devinfra/js/debundle/model:__pkg__",
+    ],
+    deps = [
+        ":runtime_ecmascript_native_calls",
+        ":runtime_ecmascript_premises",
+        ":runtime_ecmascript_spec_realm_name",
+        ":runtime_ecmascript_spec_realm_table",
+        ":runtime_web_window_standard",
+    ],
+)
+
+lean_library(
+    name = "run",
+    srcs = ["Run.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":host_node_globals",
+        ":lowering_from_estree",
+        ":machine_machine",
+        ":show_val",
+        "//devinfra/js/debundle/estree:units",
+    ],
+)
+
+lean_library(
+    name = "primitive_rhs_test",
+    testonly = True,
+    srcs = ["PrimitiveRhsTest.lean"],
+    import_prefix = "CoreJS",
+    meta_deps = [":primitive_rhs"],
+    module_system = True,
+    deps = [
+        ":machine_machine",
+        ":primitive_rhs",
+    ],
+)
+
+lean_proof_test(
+    name = "primitive_rhs_axioms_test",
+    modules = [
+        "CoreJS.PrimitiveRhs",
+        "CoreJS.PrimitiveRhsTest",
+    ],
+    required_theorems = [
+        "CoreJS.PrimitiveRhs.Examples.and_short_circuit",
+        "CoreJS.PrimitiveRhs.Examples.cond_skip",
+        "CoreJS.PrimitiveRhs.Examples.cond_throw",
+        "CoreJS.PrimitiveRhs.Examples.object_coercion",
+        "CoreJS.PrimitiveRhs.Examples.read_no_fuel",
+        "CoreJS.PrimitiveRhs.Examples.typeof_missing",
+        "CoreJS.PrimitiveRhs.Examples.typeof_uninitialized",
+        "CoreJS.PrimitiveRhs.check",
+        "CoreJS.PrimitiveRhs.free_allowed",
+        "CoreJS.PrimitiveRhs.policy_iff",
+        "CoreJS.PrimitiveRhs.restrict",
+        "CoreJS.PrimitiveRhs.weaken",
+    ],
+    deps = [
+        ":primitive_rhs",
+        ":primitive_rhs_test",
+    ],
+)
+
+# The CoreJS model. `model/differential.mjs` runs it against Node.
+lean_library(
+    name = "exe_main",
+    srcs = ["Exe/Main.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    visibility = ["//visibility:private"],
+    deps = [
+        ":modules_linked_input",
+        ":modules_linked_input_census",
+        ":run",
+        ":runtime_ecmascript_startup",
+        "//devinfra/js/debundle/estree:decode",
+    ],
+)
+
+lean_binary(
+    name = "corejs",
+    visibility = [
+        "//devinfra/js/debundle/integration/lowering_census:__pkg__",
+        "//devinfra/js/debundle/model:__pkg__",
+    ],
+    deps = [":exe_main"],
+)
+
+lean_proof_test(
+    name = "cell_footprint_axioms_test",
+    modules = [
+        "CoreJS.Modules.ProgramLink",
+    ],
+    required_theorems = [
+        "CoreJS.inRegion_result",
+        "CoreJS.inRegion_ok_state",
+        "CoreJS.initFunction_unhoisted",
+        "CoreJS.initFunctions_eq_indexed",
+    ],
+    deps = [":modules_program_link"],
+)
+
+lean_library(
+    name = "uint8_test",
+    testonly = True,
+    srcs = ["Uint8Test.lean"],
+    import_prefix = "CoreJS",
+    meta_deps = [":number"],
+    module_system = True,
+)
+
+lean_proof_test(
+    name = "axioms_test",
+    allow_empty = True,
+    modules = [
+        "CoreJS.SuspendingFuel",
+        "CoreJS.CellAssignment",
+        "CoreJS.BindingFrame",
+        "CoreJS.Footprint.CellsAgree",
+        "CoreJS.ExpressionFrame",
+        "CoreJS.Footprint.Frame",
+        "CoreJS.Host.HostFrame",
+        "CoreJS.InvocationFrame",
+        "CoreJS.Modules.LinkWorld",
+        "CoreJS.NativeRecord",
+        "CoreJS.ObjectFrame",
+        "CoreJS.OpaqueClosureFrame",
+        "CoreJS.OperatorFrame",
+        "CoreJS.OwnDataRead",
+        "CoreJS.Footprint.HeapAccess",
+        "CoreJS.Footprint.Reachability",
+        "CoreJS.Footprint.RegionFrame",
+        "CoreJS.Request.Allocation",
+        "CoreJS.Request.Call",
+        "CoreJS.Request.Dispatch",
+        "CoreJS.Request.Frame",
+        "CoreJS.Request.Property",
+        "CoreJS.Runtime.ECMAScript.Array.Snapshot",
+        "CoreJS.SetConstructorFrame",
+        "CoreJS.KeyLookup",
+        "CoreJS.Equivalence.StateMatch",
+        "CoreJS.StatementFrame",
+        "CoreJS.Observation.HostObservation",
+    ],
+    required_theorems = [
+        "CoreJS.State.cellAt_assign_self",
+        "CoreJS.LinkedBehavior.CheckedProbePair.sameExports",
+        "CoreJS.reachFrame_fromWorld",
+        "CoreJS.reachFrame_allocSymbol",
+        "CoreJS.reachFrame_hostCall",
+        "CoreJS.reachFrame_objectHasOwn",
+        "CoreJS.reachFrame_makeSuperRef",
+        "CoreJS.reachFrame_readSet",
+        "CoreJS.denseArrayIndices_bounded",
+        "CoreJS.reachFrame_collectionCall",
+        "CoreJS.reachFrame_fromWList",
+        "CoreJS.reachFrame_toWList",
+        "CoreJS.reachFrame_replayArraySort",
+        "CoreJS.reachFrame_sortDistinctStringRecords",
+        "CoreJS.reachFrame_sortNumericTuples",
+        "CoreJS.reachFrame_observeGlobalTypeof",
+        "CoreJS.reachFrame_readHostRef",
+        "CoreJS.NativeRecord.initial_heap",
+        "CoreJS.State.objectCount_pos_of_objAt",
+        "CoreJS.getProp_ownData",
+        "CoreJS.Machine.constructSet_keeps",
+        "CoreJS.binop_ne_strings",
+        "CoreJS.Machine.Suspending.fuel_mono",
+        "CoreJS.Machine.Suspending.Ends.unique",
+        "CoreJS.StateMatch.probe",
+        "CoreJS.LinkedBehavior.link_from_probe",
+        "CoreJS.Access.put",
+        "CoreJS.Access.assign",
+        "CoreJS.reachFrame_alloc",
+        "CoreJS.reachFrame_objectCreate",
+        "CoreJS.perform_newObject",
+        "CoreJS.perform_newFunction",
+        "CoreJS.reachFrame_getForKeyOrder",
+        "CoreJS.perform_bindingOrKeys",
+        "CoreJS.reachFrame_newCell",
+        "CoreJS.reachFrame_declare",
+        "CoreJS.Env.Safe.capture",
+        "CoreJS.reachFrame_initSelf",
+        "CoreJS.reachFrame_resolvedReadVar",
+        "CoreJS.reachFrame_readVar",
+        "CoreJS.reachFrame_writeVar",
+        "CoreJS.reachFrame_copyBindings",
+        "CoreJS.reachFrame_makeFunc",
+        "CoreJS.reachFrame_enterFunction",
+        "CoreJS.reachFrame_copySpread",
+        "CoreJS.reachFrame_lookupProp",
+        "CoreJS.perform_has",
+        "CoreJS.perform_get",
+        "CoreJS.perform_set",
+        "CoreJS.perform_delete",
+        "CoreJS.perform_call",
+        "CoreJS.perform_construct",
+        "CoreJS.perform_reachFrame",
+        "CoreJS.dispatchCall_reachFrame",
+        "CoreJS.errorPrototype_accessible",
+        "CoreJS.nativeErrorsFramed",
+        "CoreJS.reachFrame_reflectedGetWith",
+        "CoreJS.reachFrame_defineOwnWith",
+        "CoreJS.reachFrame_prim_defineProperty",
+        "CoreJS.reachFrame_prim_defineProperties",
+        "CoreJS.reachFrame_prim_getPrototypeOf",
+        "CoreJS.reachFrame_prim_setPrototypeOf",
+        "CoreJS.sparseArray_nodes",
+        "CoreJS.ReachFrame.attempt",
+        "CoreJS.alloc_keeps",
+        "CoreJS.functionTag?_put",
+        "CoreJS.weakMapTag?_put",
+        "CoreJS.weakMapToStringEligible_put",
+        "CoreJS.objectIdentityEligible_put",
+        "CoreJS.reachFrame_hasHostSymbol",
+        "CoreJS.reachFrame_hasProp",
+        "CoreJS.reachFrame_objectIdentity",
+        "CoreJS.reachFrame_weakMapToString",
+        "CoreJS.reachFrame_constructHost",
+    ],
+    deps = [
+        ":binding_frame",
+        ":cell_assignment",
+        ":equivalence_state_match",
+        ":expression_frame",
+        ":footprint_cells_agree",
+        ":footprint_frame",
+        ":footprint_heap_access",
+        ":footprint_reachability",
+        ":footprint_region_frame",
+        ":host_host_frame",
+        ":invocation_frame",
+        ":key_lookup",
+        ":modules_link_world",
+        ":native_record",
+        ":object_frame",
+        ":observation_host_observation",
+        ":opaque_closure_frame",
+        ":operator_frame",
+        ":own_data_read",
+        ":request_allocation",
+        ":request_call",
+        ":request_dispatch",
+        ":request_frame",
+        ":request_property",
+        ":runtime_ecmascript_array_snapshot",
+        ":set_constructor_frame",
+        ":statement_frame",
+        ":suspending_fuel",
+    ],
+)
+
+build_test(
+    name = "uint8_build_test",
+    targets = [
+        ":number",
+        ":uint8_test",
+    ],
+)
+
+lean_library(
+    name = "async_prefix",
+    srcs = ["AsyncPrefix.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    visibility = [
+        "//devinfra/js/debundle/model:__pkg__",
+    ],
+    deps = [":runtime"],
+)
+
+lean_library(
+    name = "async_prefix_frame",
+    srcs = ["AsyncPrefixFrame.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":async_prefix",
+        ":checkpoint_roots",
+        ":footprint_frame",
+        ":request_allocation",
+    ],
+)
+
+lean_proof_test(
+    name = "async_prefix_axioms_test",
+    allow_empty = True,
+    modules = [
+        "CoreJS.AsyncPrefix",
+        "CoreJS.AsyncPrefixFrame",
+    ],
+    required_theorems = [
+        "CoreJS.AsyncPrefix.allocate_fresh",
+        "CoreJS.AsyncPrefix.allocate_reachFrame",
+        "CoreJS.AsyncPrefix.invoke_after_allocate",
+        "CoreJS.AsyncPrefix.invokeBody_reachFrame",
+        "CoreJS.AsyncPrefix.invoke_zero",
+        "CoreJS.AsyncPrefix.settlePending_roots",
+        "CoreJS.AsyncPrefix.settle_frame",
+        "CoreJS.AsyncPrefix.settle_roots",
+        "CoreJS.AsyncPrefix.settlement_edges",
+    ],
+    deps = [
+        ":async_prefix",
+        ":async_prefix_frame",
+    ],
+)

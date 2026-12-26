@@ -1,7 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.JSString
-public import EsmSplit.CoreJS.Number
+public import CoreJS.JSString
+public import CoreJS.Number
 public import NativeJs.Unicode
 
 @[expose] public section

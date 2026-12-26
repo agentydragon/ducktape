@@ -1,7 +1,7 @@
 module
 
-import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Test
-import EsmSplit.CoreJS.Runtime.ECMAScript.PrimitiveCalls
+import CoreJS.Runtime.ECMAScript.RegExp.Test
+import CoreJS.Runtime.ECMAScript.PrimitiveCalls
 
 public section
 

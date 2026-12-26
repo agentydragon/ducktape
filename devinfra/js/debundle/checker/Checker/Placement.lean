@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.ResolverExport
+public import SplitPlan.ResolverExport
 
 @[expose] public section
 
@@ -16,7 +16,7 @@ inductive ImportEntry where
   deriving BEq
 
 structure Placement where
-  ownership : EsmSplit.ResolvedOwnership
+  ownership : SplitPlan.ResolvedOwnership
   members : Array (List (String × String))
   imports : List (String × List ImportEntry)
   /-- Exact requests of the original chunk after extraction, including side-effect imports. -/

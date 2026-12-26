@@ -1,13 +1,13 @@
 module
 
 public import Checker.Graph
-public import EsmSplit.CoreJS.Modules.ConstructedOutput
-public import EsmSplit.ESTreeEmit
-public import EsmSplit.ModuleFiles
+public import CoreJS.Modules.ConstructedOutput
+public import SplitPlan.Emit
+public import SplitPlan.ModuleFiles
 
 public section
 
-open Debundle.Request EsmSplit
+open Debundle.Request SplitPlan
 
 namespace Debundle.Checker.GraphRealization
 
@@ -32,7 +32,7 @@ using the original source scope even after multiple moves. -/
 def displayed (final : GraphState) (original : GraphUnitSource) : ESTree.ModuleItem :=
   match final.parts.find? (·.file.name == original.module) with
   | none => original.node.item
-  | some part => ESTreeEmit.displayItem part.renames.display original.node.item
+  | some part => SplitPlan.Emit.displayItem part.renames.display original.node.item
 
 /-- Use the original paths, nodes and deployment switches, including
 non-executable gaps. This checker requires actual files for all modules. -/
@@ -123,8 +123,8 @@ private def spawnEach {α : Type} {p : α → Prop} (f : ∀ a, Except String (P
 file. Restoration must leave those indices intact. -/
 def Scanned (initial final : GraphState) (tree : Readback) (m : CoreJS.Module) : Prop :=
   ∃ raw physical logical, tree.files.get? m.name = some raw ∧
-    ESTreeUnits.nodes raw = .ok physical ∧
-    ESTreeUnits.nodes (restore final m.name raw) = .ok logical ∧
+    ESTree.Units.nodes raw = .ok physical ∧
+    ESTree.Units.nodes (restore final m.name raw) = .ok logical ∧
     LinkedInput.executableSlots physical = LinkedInput.executableSlots logical ∧
     (LinkedInput.executableSlots physical).size = m.body.length ∧
     ∀ pair ∈ m.body.zipIdx, ∃ site,
@@ -135,7 +135,7 @@ private def scan (initial final : GraphState) (tree : Readback) (m : CoreJS.Modu
   match present : tree.files.get? m.name with
   | none => throw s!"missing physical file {m.name}"
   | some raw =>
-    match read : ESTreeUnits.nodes raw, restored : ESTreeUnits.nodes (restore final m.name raw) with
+    match read : ESTree.Units.nodes raw, restored : ESTree.Units.nodes (restore final m.name raw) with
     | .error why, _ | _, .error why => throw why
     | .ok physical, .ok logical =>
       let slots := LinkedInput.executableSlots physical
@@ -216,8 +216,8 @@ theorem Realized.atOwner {input initial final accepted tree assignment id owner 
     ∃ m ∈ final.checked.program.modules, m.name = owner ∧
       ∃ rank raw physical logical site,
         m.body[rank]? = some (id, stmt) ∧ tree.files.get? owner = some raw ∧
-        ESTreeUnits.nodes raw = .ok physical ∧
-        ESTreeUnits.nodes (restore final owner raw) = .ok logical ∧
+        ESTree.Units.nodes raw = .ok physical ∧
+        ESTree.Units.nodes (restore final owner raw) = .ok logical ∧
         Located initial final owner physical logical (LinkedInput.executableSlots physical) id rank site := by
   obtain ⟨m, member, rfl, body⟩ := proof.placement.atOwner replayed assigned original
   obtain ⟨raw, physical, logical, file, read, restored, _, _, sites⟩ := proof.sites m member

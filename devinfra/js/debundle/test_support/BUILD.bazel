@@ -5,7 +5,9 @@ js_library(
     name = "observe_module",
     testonly = True,
     srcs = ["observe_module.mjs"],
-    visibility = ["//devinfra/js/debundle/cli:__pkg__"],
+    visibility = [
+        "//devinfra/js/debundle/cli:__pkg__",
+    ],
 )
 
 js_library(

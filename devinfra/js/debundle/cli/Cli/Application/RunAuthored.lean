@@ -16,14 +16,14 @@ public import Checker.Selector.SpecTree
 public import Checker.Receipt
 import Hash.Sha256.Fast
 import Hash.Sha256.Hex
-public import EsmSplit.ModuleFiles
+public import SplitPlan.ModuleFiles
 
 public section
 
 open Debundle.Checker
 
 open Lean (Json)
-open EsmSplit.ModuleFiles
+open SplitPlan.ModuleFiles
 
 namespace Debundle.Cli
 
@@ -279,7 +279,7 @@ def prepareAuthoredInput (source : EntryFile)
   let entry ← IO.ofExcept
     (GraphModule.fromAST name parsed.program parsed.writtenImports parsed.constructorOffsets)
   let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
-  IO.ofExcept (EsmSplit.validateModulePaths [name])
+  IO.ofExcept (SplitPlan.validateModulePaths [name])
   return fun boundSources => do
     let files ← timedStage "discover" fun _ => discover entry deps root standIns boundSources
       (CoreJS.HostPromise.sharedMeta promises) host.modules host.rootUrl staticResolve collectConstructorOffsets

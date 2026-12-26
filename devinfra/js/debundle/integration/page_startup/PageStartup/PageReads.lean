@@ -1,7 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.Host.HostPromise
-public import EsmSplit.CoreJS.Runtime.Web.Window.Environment
+public import CoreJS.Host.HostPromise
+public import CoreJS.Runtime.Web.Window.Environment
 
 public section
 

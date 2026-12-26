@@ -46,14 +46,14 @@ and a separate [time budget](checker/Checker/ExecutionBudget.lean) per phase.
 
 ## Where to add a semantic rule
 
-[Lowering](EsmSplit/CoreJS/Lowering/) translates the typed ESTree input.
-[Runtime](EsmSplit/CoreJS/Runtime/) owns shared ECMAScript operations.
-The [suspending machine](EsmSplit/CoreJS/Machine/) executes the linked schedule.
-Its [frame laws](EsmSplit/CoreJS/Machine/Frame/) support
+[Lowering](corejs/Lowering/) translates the typed ESTree input.
+[Runtime](corejs/Runtime/) owns shared ECMAScript operations.
+The [suspending machine](corejs/Machine/) executes the linked schedule.
+Its [frame laws](corejs/Machine/Frame/) support
 reasoning about what a step leaves unchanged.
 
-[Modules](EsmSplit/CoreJS/Modules/) owns linking and installation.
-[Host](EsmSplit/CoreJS/Host/) describes the assumptions admitted by the model.
+[Modules](corejs/Modules/) owns linking and installation.
+[Host](corejs/Host/) describes the assumptions admitted by the model.
 To let the checker follow a new kind of statement, extend the
 [interpreter](checker/Checker/Machine/Footprint/Interpreter.lean) and return a
 summary with its proof. The comparison needs no change.
@@ -61,12 +61,12 @@ summary with its proof. The comparison needs no change.
 
 ## Changing module boundaries
 
-Use a feature's `Test/` directory for nearby controls, [EsmSplitTest](EsmSplitTest/)
-for standalone model examples and tests, and [integration](integration/) for
-applications. Keep exported theorem names stable when moving a file. Update
-Lean imports, source labels and proof audit `modules` together. The existing
-Bazel packages supply the module roots: `checker/Checker/Graph/Output.lean`
-is `Checker.Graph.Output`. A nested BUILD file changes that calculation.
+Put a test in `FooTest.lean` beside `Foo.lean`, and tests of whole
+applications in [integration](integration/). Keep exported theorem names stable when moving a file. Update
+Lean imports, source labels and proof audit `modules` together. A
+module's name is its path below the Bazel package, after the target's
+`import_prefix` if it has one: `corejs/Machine/Call.lean` is
+`CoreJS.Machine.Call`. A nested BUILD file changes that calculation.
 
 Run the dependency checks in `//devinfra/js/debundle/checker`:
 

@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.ESTree.Encode
+import ESTree.Encode
 import NativeJs.Input
 import NativeJs.ConstructorSites
 

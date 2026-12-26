@@ -22,7 +22,6 @@ py_binary(
     name = "proof_inventory_bin",
     data = [
         "BUILD.bazel",
-        "//devinfra/js/debundle:BUILD.bazel",
         "//devinfra/js/debundle/checker:BUILD.bazel",
         "//devinfra/js/debundle/checker:proof_sources",
         "//devinfra/js/debundle/request:BUILD.bazel",
@@ -1123,9 +1122,9 @@ lean_library(
     module_system = True,
     deps = [
         ":cli_reporting_refusal",
-        "//devinfra/js/debundle:corejs_host_promise",
         "//devinfra/js/debundle/checker:checker_graph_host_use",
         "//devinfra/js/debundle/checker:checker_reference",
+        "//devinfra/js/debundle/corejs:host_host_promise",
         "//devinfra/js/debundle/request:request_operation",
     ],
 )
@@ -1208,11 +1207,11 @@ lean_library(
     private_deps = [":cli_application_profile"],
     deps = [
         ":cli_application_publish_graph",
-        "//devinfra/js/debundle:estree_units",
-        "//devinfra/js/debundle:module_files",
         "//devinfra/js/debundle/checker:checker_discover",
         "//devinfra/js/debundle/checker:checker_selector_host",
+        "//devinfra/js/debundle/estree:units",
         "//devinfra/js/debundle/request:operation_log",
+        "//devinfra/js/debundle/split_plan:module_files",
     ],
 )
 
@@ -1228,7 +1227,6 @@ lean_library(
     ],
     deps = [
         ":cli_application_publish_graph",
-        "//devinfra/js/debundle:module_files",
         "//devinfra/js/debundle/checker:checker_discover",
         "//devinfra/js/debundle/checker:checker_receipt",
         "//devinfra/js/debundle/checker:checker_resolved",
@@ -1239,6 +1237,7 @@ lean_library(
         "//devinfra/js/debundle/checker:checker_selector_realization",
         "//devinfra/js/debundle/checker:checker_selector_resolution",
         "//devinfra/js/debundle/checker:checker_selector_spec_tree",
+        "//devinfra/js/debundle/split_plan:module_files",
         "@lean4_hash//:fast",
         "@lean4_hash//:hex",
     ],
@@ -1263,11 +1262,11 @@ lean_library(
         ":cli_args",
         ":cli_reporting_guarantee",
         ":cli_reporting_refusal",
-        "//devinfra/js/debundle:module_files",
         "//devinfra/js/debundle/checker:checker_deployment_request",
         "//devinfra/js/debundle/checker:checker_fresh_global",
         "//devinfra/js/debundle/checker:checker_receipt",
         "//devinfra/js/debundle/request:operation_log",
         "//devinfra/js/debundle/request:request_fields",
+        "//devinfra/js/debundle/split_plan:module_files",
     ],
 )

@@ -12,7 +12,6 @@ js_library(
         "//devinfra/js/debundle/integration/library_splits:__pkg__",
         "//devinfra/js/debundle/integration/lowering_census:__pkg__",
         "//devinfra/js/debundle/model:__pkg__",
-        "//devinfra/js/debundle/native_js:__pkg__",
     ],
 )
 
@@ -20,9 +19,7 @@ js_library(
     name = "annotated_estree",
     srcs = ["annotated_estree.mjs"],
     visibility = [
-        "//devinfra/js/debundle/integration/library_splits:__pkg__",
         "//devinfra/js/debundle/model:__pkg__",
-        "//devinfra/js/debundle/native_js:__pkg__",
     ],
     deps = [":scope_metadata"],
 )
@@ -32,7 +29,7 @@ test_runner(
     src = "BindingReadback.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:estree_output_check",
+        "//devinfra/js/debundle/estree:output_check",
         "//devinfra/js/debundle/native_js:input",
     ],
 )
@@ -46,7 +43,7 @@ js_test(
     entry_point = "import_binding_readback_test.mjs",
     env = {
         "BINDING_READBACK": "$(rootpath :binding_readback)",
-        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
+        "DEBUNDLE": "$(rootpath //devinfra/js/debundle)",
     },
 )
 
@@ -80,7 +77,6 @@ js_binary(
     data = [":parser"],
     entry_point = "dump_ast.mjs",
     visibility = [
-        "//devinfra/js/debundle:__pkg__",
         "//devinfra/js/debundle/model:__pkg__",
     ],
 )
@@ -89,8 +85,6 @@ js_library(
     name = "parser",
     srcs = ["parser.mjs"],
     visibility = [
-        "//devinfra/js/debundle/checker:__pkg__",
-        "//devinfra/js/debundle/cli:__pkg__",
         "//devinfra/js/debundle/integration/lowering_census:__pkg__",
         "//devinfra/js/debundle/model:__pkg__",
         "//devinfra/js/debundle/native_js:__pkg__",
@@ -142,7 +136,9 @@ js_test(
 js_library(
     name = "syntax_inventory",
     srcs = ["syntax_inventory.mjs"],
-    visibility = ["//devinfra/js/debundle/model:__pkg__"],
+    visibility = [
+        "//devinfra/js/debundle/model:__pkg__",
+    ],
     deps = [":node_modules/acorn"],
 )
 
@@ -158,17 +154,19 @@ js_test(
         ":native_js_fixtures",
         ":parser",
         ":scope_metadata",
-        "//devinfra/js/debundle:estree_round_trip_test_runner",
+        "//devinfra/js/debundle/estree:round_trip_test_runner",
     ],
     entry_point = "estree_round_trip_test.mjs",
-    env = {"ROUND_TRIP": "$(rootpath //devinfra/js/debundle:estree_round_trip_test_runner)"},
+    env = {"ROUND_TRIP": "$(rootpath //devinfra/js/debundle/estree:round_trip_test_runner)"},
 )
 
 filegroup(
     name = "native_js_fixtures",
     testonly = True,
     srcs = glob(["testdata/estree_syntax*.mjs.txt"]),
-    visibility = ["//devinfra/js/debundle/native_js:__pkg__"],
+    visibility = [
+        "//devinfra/js/debundle/native_js:__pkg__",
+    ],
 )
 
 js_library(

@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Runtime
+public import CoreJS.Runtime
 public import Checker.Deployment.Basic
 
 public section

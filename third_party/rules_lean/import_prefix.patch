@@ -1,0 +1,22 @@
+--- a/lean/private/rules.bzl
++++ b/lean/private/rules.bzl
+@@ -160,6 +160,8 @@ def _lean_library_impl(ctx):
+     # may import any module listed before it in the same target.
+     for src in ctx.files.srcs:
+         stem = _strip_suffix(_module_rel_path(ctx, src), ".lean")
++        if ctx.attr.import_prefix:
++            stem = ctx.attr.import_prefix.replace(".", "/") + "/" + stem
+         module = stem.replace("/", ".")
+         if module in imports:
+             fail("{}: module {} ({}) is already defined by {}".format(
+@@ -274,6 +276,10 @@ lean_library = rule(
+                   "Default: the package itself, so `Gala/Eval.lean` is module `Gala.Eval`; " +
+                   "with `strip_prefix = \"src\"`, `src/Gala/Eval.lean` is `Gala.Eval` too.",
+         ),
++        "import_prefix": attr.string(
++            doc = "Module name to put before the path-derived one: with `import_prefix = \"Gala\"`, " +
++                  "`Eval.lean` is module `Gala.Eval`. Applied after `strip_prefix`.",
++        ),
+         "module_system": attr.bool(
+             default = False,
+             doc = "The sources are module-system files (header `module`). Each " +

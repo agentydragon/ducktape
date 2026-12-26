@@ -9,12 +9,12 @@ import Checker.Selector.Resolution
 import Checker.Selector.Output
 import Hash.Sha256.Fast
 import Hash.Sha256.Hex
-import EsmSplit.CoreJS.Modules.ConstructedOutput
-import EsmSplit.ESTreeEmit
-import EsmSplit.ModuleFiles
+import CoreJS.Modules.ConstructedOutput
+import SplitPlan.Emit
+import SplitPlan.ModuleFiles
 import NativeJs.Input
 
-open Debundle.Request EsmSplit
+open Debundle.Request SplitPlan
 
 namespace Debundle.Checker
 
@@ -154,7 +154,7 @@ private def physical (root : System.FilePath) (expected chosen : ChunkPlacement)
   let [part] := state.checked.parts | throw (IO.userError "expected one source")
   unless names.kept.size == 2 && steps.length == 1 do
     throw (IO.userError "expected two renamed exports from one chunk")
-  let programs ← IO.ofExcept (ESTreeEmit.corePrograms ⟨entry, part.modules⟩ state.checked.nodes
+  let programs ← IO.ofExcept (SplitPlan.Emit.corePrograms ⟨entry, part.modules⟩ state.checked.nodes
     part.file.source (some entry) part.renames.display)
   let output : ModuleFiles.OutputPart :=
     { programs, source := part.file.source, sourceNodes := part.file.nodes, renames := part.renames }
@@ -228,7 +228,7 @@ end Debundle.Checker
 namespace Debundle.Checker
 open Resolved SelectorReadback
 
-deriving instance DecidableEq for EsmSplit.ResolvedUnit, EsmSplit.ResolvedOwnership,
+deriving instance DecidableEq for SplitPlan.ResolvedUnit, SplitPlan.ResolvedOwnership,
   Resolved.ImportEntry, Resolved.Placement, ChunkPlacement, Move
 
 private def checkOriginDiagnostics : IO Unit := do

@@ -1,7 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.Modules.LinkWorld
-public import EsmSplit.CoreJS.Machine.Machine
+public import CoreJS.Modules.LinkWorld
+public import CoreJS.Machine.Machine
 
 public section
 

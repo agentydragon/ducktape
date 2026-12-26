@@ -1,9 +1,9 @@
 module
 
-public import EsmSplit.ESTree.Syntax
+public import ESTree.Syntax
 
-import EsmSplit.CoreJS.JSString
-import EsmSplit.CoreJS.Number
+import CoreJS.JSString
+import CoreJS.Number
 import Lean.Data.Lsp.Utf16
 import NativeJs.Unicode
 import NativeJs.RegExp

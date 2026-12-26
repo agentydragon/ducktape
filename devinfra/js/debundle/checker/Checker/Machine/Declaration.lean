@@ -3,7 +3,7 @@ module
 public import Checker.Machine.Projection
 public import Checker.Machine.StringAppend
 public import Checker.SharedPrefix
-import EsmSplit.CoreJS.Machine.ReadEval
+import CoreJS.Machine.ReadEval
 
 public section
 

@@ -3,7 +3,7 @@ module
 import Checker.Machine.Scope.Check
 import Checker.Graph
 import Checker.Ordered.Execution
-import EsmSplit.CoreJS.Equivalence.UnitMatch
+import CoreJS.Equivalence.UnitMatch
 import NativeJs.Input
 
 open Debundle.Request

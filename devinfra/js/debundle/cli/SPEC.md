@@ -106,7 +106,7 @@ Validate paths, placement, exact request order and written imports against
 the frozen intent. Check pre-lowering obligations, decode and reinstall
 templates. Tie the evidence to this very output and entry, including
 any deployment requirements. Production and fixtures must use the same
-checked path. [Artifact check](../EsmSplit/CoreJS/Modules/ConstructedOutput.lean)
+checked path. [Artifact check](../corejs/Modules/ConstructedOutput.lean)
 
 ## Trusted and tested
 

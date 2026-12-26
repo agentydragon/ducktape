@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.ESTree.Decode
+import ESTree.Decode
 import NativeJs.Input
 
 public section

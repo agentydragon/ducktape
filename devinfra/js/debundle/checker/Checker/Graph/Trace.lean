@@ -3,8 +3,8 @@ module
 public import Checker.Graph
 public import Checker.Startup.Checkpoint
 public import Checker.UnitTrace
-import EsmSplit.CoreJS.Equivalence.SyntaxMatch
-public import EsmSplit.Lower
+import CoreJS.Equivalence.SyntaxMatch
+public import ESTree.Scan
 
 public section
 
@@ -117,7 +117,7 @@ private def GraphState.traceUnitReport (state : GraphState) (sites : Std.HashMap
     id := GraphUnitId.ofNat unit.id
     module := source.module
     ordinal := source.ordinal
-    declarations := Lower.topDefs source.node.item
+    declarations := ESTree.Scan.topDefs source.node.item
     node := source.node
     templatePart := site.map (·.part)
   }

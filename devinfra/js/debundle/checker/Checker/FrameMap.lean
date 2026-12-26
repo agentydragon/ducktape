@@ -1,18 +1,18 @@
 module
 
-public import EsmSplit.CoreJS.Modules.LinkedInput
-public import EsmSplit.ModuleFiles
+public import CoreJS.Modules.LinkedInput
+public import SplitPlan.ModuleFiles
 public import NativeJs.ConstructorSites
 public import Hash.Sha256.Fast
 public import Hash.Sha256.Hex
 
 public section
 
-open EsmSplit
+open SplitPlan
 
 namespace Debundle.Checker.FrameMap
 open Lean (Json)
-open EsmSplit.ModuleFiles (OutputPart Readback)
+open SplitPlan.ModuleFiles (OutputPart Readback)
 open CoreJS.LinkedInput (OriginalUnits)
 
 private def groupSites (sites : Except String (Array NativeJs.ConstructorSite)) :
@@ -74,14 +74,14 @@ def build (parts : List OutputPart) (original : OriginalUnits) (pinned : List St
         | some text => pure text
         | none => IO.FS.readFile (readback.directory / name)
       outputs := outputs.push (name, digest text)
-      let physicalUnits ← IO.ofExcept (ESTreeUnits.nodes physical)
+      let physicalUnits ← IO.ofExcept (ESTree.Units.nodes physical)
       let siteArray := match readback.constructorOffsets.get? name with
         | some offsets => NativeJs.constructorSitesFromOffsets text physicalUnits offsets
         | none => NativeJs.constructorSites text
       let sites ← IO.ofExcept (groupSites siteArray)
       let some logical := restored.get? name | throw (IO.userError s!"missing restored {name}")
       let some m := program.find name | throw (IO.userError s!"missing placement for {name}")
-      let logical ← IO.ofExcept (ESTreeUnits.nodes logical)
+      let logical ← IO.ofExcept (ESTree.Units.nodes logical)
       let slots := CoreJS.LinkedInput.executableSlots logical
       unless slots.size == m.body.length do throw (IO.userError s!"{name}: wrong executable slot count")
       for (slot, (id, _)) in slots.toList.zip m.body do

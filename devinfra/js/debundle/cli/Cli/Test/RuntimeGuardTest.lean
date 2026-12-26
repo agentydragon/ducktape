@@ -15,7 +15,7 @@ run_cmd do
   let mut decls : Std.HashMap Name IR.Decl := {}
   let mut recursive : NameSet := {}
   for i in [:env.header.modules.size] do
-    let evaluator := env.header.modules[i]!.module == `EsmSplit.CoreJS.Eval
+    let evaluator := env.header.modules[i]!.module == `SplitPlan.CoreJS.Eval
     for d in IR.declMapExt.getModuleIREntries env i do
       decls := decls.insert d.name d
       if evaluator then recursive := recursive.insert d.name
@@ -25,7 +25,7 @@ run_cmd do
   for runner in [`CoreJS.runProgram, `CoreJS.runUnits] do
     unless env.contains runner || decls.contains runner do continue
     unless recursive.contains runner && (decls[runner]? matches some (.fdecl ..)) do
-      throwError "Missing recursive evaluator body in EsmSplit.CoreJS.Eval: {runner}"
+      throwError "Missing recursive evaluator body in SplitPlan.CoreJS.Eval: {runner}"
 
   -- Breadth first, so the first failure shows a shortest dependency path.
   let mut queue := #[[`main]]
