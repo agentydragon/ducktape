@@ -2,7 +2,7 @@ import { homeAssistantOrganizationRenderers } from "./organization";
 import { homeAssistantOperationsRenderers } from "./operations";
 import { homeAssistantHistoryRenderers } from "./history";
 import type { ActionPresentation } from "../presentation";
-import { homeAssistantRenderers } from ".";
+import { homeAssistantRenderers } from "../home_assistant";
 
 const homeAssistantGroup: ReadonlyMap<string, ActionPresentation> = new Map([
   ...homeAssistantRenderers,
