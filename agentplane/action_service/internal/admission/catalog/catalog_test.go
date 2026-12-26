@@ -123,7 +123,7 @@ func TestExecutorKindValidation(t *testing.T) {
 	}
 	for _, tc := range []struct{ key, executor, rule string }{
 		{"sessions", `{"description": "e"}`, "required"},
-		{"sessions", `{"executor_kind": "EXECUTOR_KIND_SESSION_DELEGATION", "description": "e"}`, "enum.in"},
+		{"sessions", `{"executor_kind": 4, "description": "e"}`, "enum.in"},
 		{"boxes", `{"executor_kind": "EXECUTOR_KIND_POD", "description": "e", "namespace": "test-boxes"}`, "executor.pod_fields"},
 		{"sessions", `{"executor_kind": "EXECUTOR_KIND_ENVIRONMENTS", "description": "e"}`, "settings.service_group"},
 	} {
