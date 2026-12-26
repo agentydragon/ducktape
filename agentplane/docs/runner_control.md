@@ -1,9 +1,9 @@
 # Runner control
 
 The runner serves native gRPC on one private listener: `EnvironmentRuntime`, `HarnessHost`,
-`Executor` and standard gRPC health. The Environments proxy derives its address from the current workload's Pod IP and the runner port;
-KubeVirt forwards that port into the guest. Environments proxy and Controller binding-observer peers reach it with separate method authority. History Event
-ingress remains a separate outbound platform route.
+`Executor` and standard gRPC health. The Sandbox owner, Environments proxy and Runtime Gateway reach the listener at the workload's
+Pod IP and runner port. KubeVirt forwards the port into the guest. The caller's SVID limits
+its methods. History ingress travels outbound separately.
 
 Runner configuration requires `control.listen_address` and `control.security.mode`; the Environments proxy
 requires the matching `environment_service.runtime_proxy.runner_security.mode`. Each explicitly selects `mtls` or `insecure`. `mtls`
@@ -17,36 +17,29 @@ The service definitions are `env/runtime/control/environment_runtime.proto`, `ha
 
 ## State observation and fencing
 
-The Controller serves EnvironmentService on every replica at `sessions:8080`, using the
-Session Dispatcher server SVID. This inventory/desired-state listener has no Runtime command client and does
-not change the leader-only observation below. The optional Runtime proxy on the same listener
-separately owns callable Runtime connections on every replica. Its readiness depends on
-local serving and policy watches, independently of leadership. App, Actions and Sandbox CLIs call this receiver with their service or workload SVIDs. The Sessions binary
-does not register EnvironmentService; automatic wake grants remain with the Dispatcher. See [the Controller contract](../controlplane/environments/SPEC.md#environmentservice-listener).
+Each Sandbox has [one reconciler](../controlplane/environments/README.md#reconciliation-and-handoff).
+The owner's [binding observer](../controlplane/environments/internal/runtimecontrol/observer.go)
+calls `WatchState(observe_only=true)` directly. Its narrow SVID grants no command or Executor
+authority. The request names the Sandbox UID and workload Pod UID (the virt-launcher Pod
+for a VM). Runtime adopts that binding for its process lifetime and returns a fresh boot ID
+per process. A reconnect may repeat the binding. No caller can replace it.
 
-The leader-elected Sandbox Controller independently opens `WatchState(observe_only=true)` directly
-to each accepted incarnation, authenticating with its dedicated client SVID. This stream grants no
-command or Executor authority. Its authenticated request names the
-Sandbox UID and current workload Pod UID; for a VM, the incarnation is the virt-launcher Pod UID.
-Runtime uses this watch to bind the incarnation for its process lifetime and completes ordinary
-lifecycle adoption before returning the first snapshot. Each Runtime process has a fresh boot ID.
-The Controller supplies the current workload UID to a new process, and reconnects may retry that
-UID; neither the Controller nor a proxy may change the binding after adoption begins. The
-Controller keeps bootstrap, quiesce, setup, idle and blocker facts in memory keyed by Sandbox UID,
-incarnation UID and boot ID.
-A local watch generation fences callbacks from replaced streams. A new leader relists Sandboxes
-and starts fresh watches and idle timers. Lost streams retry after one second; a 30-second
-heartbeat timeout clears idle eligibility immediately, while connectivity status keeps a one-minute
-grace. Reconnects start a full idle timer, even when the Runtime reports the same idle timestamp.
-Quiesce attempts remain persisted, and an unobserved published incarnation must still seal before
-stop or deletion. Bootstrap failure remains terminal for its incarnation.
+The controller closes the direct stream after one authenticated frame. Only a
+[matching Gateway observation](../runtime_gateway/SPEC.md#controller-lifecycle) supplies
+bootstrap, quiesce, setup, idle and blocker facts for reconciliation. The controller checks
+Sandbox, Pod and boot on each frame and fences old callbacks by watch generation.
+Takeover starts fresh watches and idle timers. A disconnect retries after one second.
+After 30 seconds without a frame, idle eligibility lapses. Connectivity status has a
+further minute of grace. Reconnect starts a full idle timer even for an unchanged idle
+timestamp. Bootstrap failure stays terminal for the incarnation. Persisted quiesce attempts
+survive takeover. A published incarnation must seal before stop or deletion even if unobserved.
 
 ## Runner proxy
 
-Each Environments replica maintains its own callable Runtime connection. See the
-[proxy contract](../controlplane/environments/runtimeproxy/SPEC.md) for observation, routing metadata and
-service grants. Session clients use Dispatcher. The App uses
-[EnvironmentService diagnostics](../controlplane/environments/SPEC.md#live-runtime-diagnostics).
+[Each replica](../controlplane/environments/runtimeproxy/SPEC.md#runtime-observation-and-independent-replica-connections)
+verifies its own connection to Runtime. Match the current Sandbox, Pod and boot before forwarding.
+A lost stream on one replica leaves other replicas' connections and admitted Runtime work intact.
+Never replay an uncertain mutation through another replica. See [receivers](#environments-receiver).
 
 ## Event ingress
 
@@ -91,9 +84,9 @@ Final admission closes before the journal seals described above.
 
 ## Authentication and incarnation binding
 
-Cluster and k3s Environments proxies dial the Runtime's private TLS listener using mTLS and the
-`spiffe://agentplane/runtime-proxy` client identity. A bearer cannot replace a certificate. Proxy
-callers require exact per-method service SVID grants; public Session callers use Dispatcher.
+Environments and the Runtime Gateway dial Runtime over mTLS as
+`spiffe://agentplane/runtime-proxy`. The Sandbox owner's direct observation uses
+`spiffe://agentplane/sandbox-controller`. A bearer cannot replace a certificate.
 
 Standalone behavior tests can explicitly select insecure transport at both endpoints. It supplies
 plaintext without peer authentication; it never fabricates a certificate identity. Live Sandbox/Pod/VM
@@ -102,7 +95,7 @@ remain enforced.
 Every Sandbox incarnation gets a credential; k3s keeps real cert-manager/trust-manager and
 mTLS in every stack. Bad mTLS credentials never trigger an insecure retry.
 
-The proxy's certificate has URI SAN `spiffe://agentplane/runtime-proxy`. Each Environment Runtime
+Each Environment Runtime
 certificate has exactly one URI SAN, its WorkloadCredential's
 `spiffe://agentplane/<namespace>/<sandbox-name>/<credential-id>`.
 Certificates must chain to the configured trust roots and permit the peer's client/server EKU.
@@ -115,18 +108,10 @@ chain and credential ID. VM authorization checks the launcher, VMI and Sandbox-o
 An old credential ID never authorizes a replacement workload. Names and addresses
 are not identity evidence.
 
-cert-manager owns leaf renewal through the `agentplane-workload` ClusterIssuer, the
-[Agentplane workload CA](workload_authentication.md#the-workload-ca), an intermediate signed by
-the cluster internal CA. trust-manager distributes the workload CA alone, which every SVID peer
-verifies against. A Pod or KubeVirt runner's control listener verifies the proxy's client SVID
-against it (`client_ca_file`), so a `cluster-internal-ca` leaf naming
-`spiffe://agentplane/runtime-proxy` is refused. A Firecracker launcher serves the workload CA alone
-as the guest's Workload API bundle for the `agentplane` trust domain, so the guest's listener refuses
-that leaf too; the guest Runtime receives no cluster bundle. Runtime admits only the
-Environments proxy SVID for control calls and the narrow Controller SVID for passive observation;
-the retired Gateway SVID is refused even when signed by the workload CA. The Environments proxy's `environment_service.runtime_proxy.runner_security` and the
-egress sidecar verify server SVIDs against the workload CA too, so the proxy refuses a
-`cluster-internal-ca` leaf naming a runner's URI at that runner's address.
+Both ends trust the [workload CA](workload_authentication.md#the-workload-ca) alone.
+A leaf signed by the cluster internal CA fails even with the expected URI. This also applies
+to the Firecracker guest's Workload API bundle. [Runtime](../env/runtime/control/server.go)
+limits the Controller SVID to observation and requires the Runtime proxy SVID for commands.
 Pods use projected credential files; KubeVirt guests use a mounted Secret filesystem. Firecracker
 launchers stream the same material through the host-initiated vsock Workload API to the root guest
 agent, which serves Runtime through its restricted Unix socket. Runtime retains pinned credential
@@ -144,10 +129,11 @@ Runtime proxy, and certificates do not replace command authorization or journal 
 
 ## Heartbeat and liveness
 
-`WatchState` publishes a snapshot on a fact change and every 10 seconds while idle. The Controller and Environments proxy end their separate observations after 30 seconds without a
-snapshot. Proxy observation also ends on transport failure or identity/ownership loss. Healthy observations have no age limit. It supervises a new observation while the
-workload remains current. A live observation establishes control connectivity, not harness readiness,
-command admission or native execution. Losing it does not establish that admitted work failed.
+[Runtime](../env/runtime/control/server.go) sends snapshots on change and heartbeats every
+10 seconds. A heartbeat timeout, stream failure or lost authority ends the observation.
+For a current workload the observer reconnects. A live stream establishes connectivity only.
+Check harness readiness, command admission and execution separately. A disconnect leaves
+the outcome of admitted work uncertain.
 
 ## Path through the egress proxy
 
@@ -170,13 +156,10 @@ flowchart LR
     PROXY -.->|opaque TLS tunnel| PLATFORM
 ```
 
-Runner control stays on the Environments proxy's direct mTLS connection; its private key and control calls do
-not pass through HTTP interception. Separately, the egress sidecar relays runner HTTP(S) traffic to
-the central proxy. With TLS transport and SPIFFE authentication selected, the sidecar presents the
-same per-incarnation Runner certificate to the proxy's TLS-enabled forward listener under
-the Sandbox's WorkloadCredential URI. Kubernetes API access uses a policy-granted ServiceAccount
-credential that the proxy realizes by impersonation; first-party services verify the SVID themselves through
-opaque tunnels. The Certificate carries server auth for Runtime control and client auth for this hop.
+Runtime control uses direct mTLS outside HTTP interception. The same per-incarnation
+certificate permits server auth for control and client auth for egress. The central
+proxy uses impersonation for policy-granted Kubernetes ServiceAccounts. Through opaque
+tunnels first-party services verify their own peers.
 
 For the standard runner Pod, the controller mounts one projected Secret, the cluster trust bundle
 (`ca.crt`) and the workload CA (`workload-ca.crt`) into the Environment Runtime and egress sidecar; workload and executor containers do not mount it.
@@ -191,28 +174,24 @@ fails mutation, so KubeVirt retries after the binding is recorded instead of adm
 a placeholder Secret name. The sidecar verifies the proxy's fixed SPIFFE identity; the proxy
 checks the Runner client identity against current Sandbox/incarnation state.
 
-The sidecar's `proxy` contains an address and a tagged `transport`. TLS owns the CA bundle;
-its `auth` variant owns the Runner certificate/key pair. The proxy's configured authentication
-policy admits only SPIFFE. A TLS failure ends the request, and files reload on rotation.
-
-The Rules RPC shares that policy and serving TLS material on the native gRPC port 8081. The
-workload dials its shared local platform gRPC listener on port 3130. The sidecar opens destination TLS through opaque
-central CONNECT for Rules, Notification, Dispatcher, Action
-and LLM routes; each service verifies the actual peer itself. Runtime dials History with its own
-certificate. Callers without Sandbox certificates require a separate authentication design.
+The [sidecar routes](../egress/README.md#sidecar-routes) distinguish local gRPC from
+HTTP origins. Runtime opens its own authenticated History stream through CONNECT.
 
 ## Environments receiver
 
-The `environment_service.runtime_proxy` setting enables the Runtime proxy and Executor services on
-`sessions:8080`. Every replica owns its routing cache and
-callable Runtime watches independently of leadership, while the Controller's incarnation-binding
-facts watch stays leader-only. This receiver presents the dedicated `runtime-proxy` SVID to Runtime;
-callers verify the existing Sandbox Controller server SVID and receive only their exact per-method
-service grants. It admits no bearer, workload Identity or delegated proxy calls, and requires no
-proxy audience. Environments handles diagnostics, inventory, native delivery, lifecycle and Executor.
-Dispatcher calls go to `sessions:8080`.
-Enable receiver configuration only after its accepting image is pinned and running. See the
-[receiver contract](../controlplane/environments/SPEC.md#optional-runtime-proxy-and-executor-receiver).
+- [Control plane](../controlplane/README.md) at `sessions:8080`. Verify
+  `spiffe://agentplane/session-dispatcher`. Each replica serves Dispatcher and
+  EnvironmentService independently of Sandbox ownership. App, Actions and managed
+  CLIs use EnvironmentService. Dispatcher uses its local API for inventory and automatic wake.
+  Enable [status and lifecycle forwarding](../controlplane/environments/SPEC.md#optional-runtime-lifecycle-and-diagnostics-receiver)
+  on this listener only after deploying a compatible reader.
+- [Runtime Gateway](../runtime_gateway/SPEC.md) at `runtime-gateway:8082`. Verify
+  `spiffe://agentplane/runtime-proxy`. Sessions calls HarnessHost, Central Sampler calls
+  Executor and the controller uses GatewayLifecycle.
+
+[Forwarding grants](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
+require exact service peers and methods. Bearers, workload Identities and delegation
+grant no forwarding authority.
 
 ## EnvironmentService diagnostics
 

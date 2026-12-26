@@ -296,27 +296,7 @@ The Go implementation is split into public boundary packages and `internal/` run
 
 Also here:
 
-- `sidecar/`: the Go runtime behind image `agentplane-egress-sidecar`. It presents the
-  sidecar-held SVID in the TLS handshake to the proxy, whose certificate trust and fixed SPIFFE
-  identity, `spiffe://agentplane/egress-proxy`, it verifies; `proxy.transport` keeps its tagged
-  `mode: tls` and `auth.mode: spiffe`, their only values. The sidecar sends no workload bearer to
-  the central proxy.
-  It also hosts local generic gRPC routes to Agentplane services, each with an explicit transport:
-  `plaintext`, or `tls_connect` with the sidecar SVID. The runtime uses no Python interpreter. Its
-  settings come only from the YAML file named by `AGENTPLANE_EGRESS_SIDECAR_CONFIG_FILE`, which it
-  refuses to start without; it reads no per-setting env and accepts no flags.
-- Workload HTTP routes carry only the upstream authority and exact service URI. Their destination
-  TLS uses the same Sandbox SVID and CA configured on `proxy.transport`; the central proxy sees an
-  authenticated CONNECT and does not terminate the service TLS connection or assert a caller.
-- The shared local platform listener routes `EnvironmentService` methods through central CONNECT,
-  presenting the Sandbox SVID. Embedded deployments verify the Session Dispatcher SVID on
-  `sessions:8080`; standalone fixtures verify the Controller SVID on `environments:8082`. Managed
-  CLIs receive `AGENTPLANE_ENVIRONMENTS_URL` separately from their Sessions URL. Relay routes
-  load at startup. ConfigMap updates can change the mounted file while an existing process
-  continues to use its launch-time settings.
-- `sidecar/config.proto`: the relay's settings schema, with its protovalidate rules. cdk8s builds each Sandbox
-  template's shared listener and per-service routes as these messages; `sidecar_config.py` and `platform_routes.py`
-  hold the shared paths, ports and environment variable name.
+- [Sidecar routes](#sidecar-routes) and [configuration updates](#sidecar-configuration-updates).
 - `../app/internal/httpapi/streams/routes.go`: the integration app's authenticated Connect routes
   for Egress watches.
 - `testing/`: the throwaway CAs and process launchers `test_proxy.py` runs the built binaries with.
@@ -325,6 +305,24 @@ Also here:
 
 Credential definitions are PolicyService records (`EgressCredentialSpec` in
 <../policy/v1/policy_service.proto>); the Agentplane Crossplane provider keeps its own CRD structs.
+
+## Sidecar routes
+
+The [sidecar](sidecar/) reads [settings](sidecar/config.proto) from the YAML file named by
+`AGENTPLANE_EGRESS_SIDECAR_CONFIG_FILE`. It authenticates to `spiffe://agentplane/egress-proxy`
+with its workload SVID. The central listener authorizes CONNECT. Inside that tunnel the
+sidecar verifies the destination's exact service URI. Each service authorizes its own calls.
+
+- [HTTP authorities](../../cluster/cdk8s/agentplane/workload_routes.py) select Actions, LLM
+  ingress and Sessions. The [relay](sidecar/internal/relay/workload_routes.go) strips
+  caller authorization and presents its SVID. Public docs use server-only TLS inside the
+  authenticated tunnel.
+- [Local gRPC](../../cluster/cdk8s/agentplane/platform_routes.py) on port 3130 selects
+  Rules, model configuration, History and EnvironmentService by service prefix.
+  [EnvironmentService](../../cluster/cdk8s/agentplane/environment_service.py) shares
+  `sessions:8080` and the Dispatcher SVID. Managed CLIs receive `AGENTPLANE_ENVIRONMENTS_URL`
+  separately from the Sessions URL. Alloy telemetry uses a direct plaintext route.
+  See [RPC forwarding](SPEC.md#sidecar-platform-routes).
 
 ## Sidecar configuration updates
 
@@ -435,11 +433,9 @@ impersonation rights.
 
 ## Rules API
 
-`agentplane egress rules` calls native `EgressRules.GetRules` through the sidecar's shared
-platform gRPC listener on port 3130, which dispatches by exact service prefix. The sidecar holds the
-credential and presents the runner SVID; the call reaches the shared gRPC port 8081 through an opaque
-central CONNECT, and the server verifies its actual peer by the forward hop's authentication policy.
-The proxy asserts no identity. Rules has no separate audience, certificate or HTTP API.
+`agentplane egress rules` calls `EgressRules.GetRules` via the [local listener](#sidecar-routes)
+and central CONNECT to port 8081. Rules shares the forward listener's authentication policy
+and certificate. The [response](SPEC.md#upstream-address) reflects one replica's enforcement index.
 
 ## Admin gRPC API
 
