@@ -25,13 +25,12 @@ queued job. A stop has a `cause`:
 
 `startupBlocker` gives the reason for a refusal. A stop of the original is reported before a refused layout.
 
-| `startupBlocker`                                        | Meaning                                                             |
-| ------------------------------------------------------- | ------------------------------------------------------------------- |
-| `missing_semantics`, `reference_world`                  | The model lacks a rule, or its host could not answer.               |
-| `machine_fuel`, `reference_timeout` | Out of steps or time.                                               |
-| `source_throw`, `engine_error`, `promise_violated`      | The original threw, raised an engine error or broke a host promise. |
-| `world_admission`                                       | The modeled host does not keep the promises.                        |
-| `schedule_proof` | The original ended normally, but the layout failed. |
+| `startupBlocker`                                   | Meaning                                                             |
+| -------------------------------------------------- | ------------------------------------------------------------------- |
+| `missing_semantics`, `reference_world`             | The model lacks a rule, or its host could not answer.               |
+| `machine_fuel`, `reference_timeout`                | Out of steps or time.                                               |
+| `source_throw`, `engine_error`, `promise_violated` | The original threw, raised an engine error or broke a host promise. |
+| `world_admission`                                  | The modeled host does not keep the promises.                        |
 
 Each entry of `guarantees` has a `coverage` for its units: `covered`, `before_stop`, `after_stop`, `straddles_stop`,
 `unknown` or `not_applicable`. It is a lower bound. The modeled host declines [stand-ins](README.md#untouched-modules-as-opaque-stand-ins), so a
