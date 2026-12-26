@@ -145,61 +145,41 @@ In staging, [Sessions](../session_dispatcher/README.md#deployment) runs the cont
 Environments keeps its records in the Sessions database: startup
 checks publication and opens `environment_records`. Standalone fixtures can use a separate
 database. Each replica applies Environment migrations before the manager starts.
-The `sandbox_record` rows are the
-Sandbox records, one row per name holding the whole object and, in its own column, its resource version;
-no Sandbox custom resource is read or written. EnvironmentService and resume create, change and request
-deletion of rows, each write refused, as the API server would, when the row changed since it was read or
-the name is taken. Every row change NOTIFYs `sandbox_record_changes` with the row's `namespace/name` in
-its transaction. The controller reads its Sandboxes from the rows, writes their status there and removes
-a deleted Sandbox's row once its teardown ends; it is woken by row notices and relists every row when
-the LISTEN connection returns. Rows have no admission, so EnvironmentService checks what the CRD did: an
-Identity changes only while nothing runs.
+Each `sandbox_record` row holds the Sandbox UID, namespace, name, pins and resource version.
+[Typed child records](internal/sqlcdb/store.sql) supply the rest of the snapshot.
+EnvironmentService enforces admission, including requiring a stop before an Identity change.
+Writers check name availability or the observed resource version. Each change notifies
+`sandbox_record_changes` with `namespace/name` in the same transaction. The controller updates
+status, removes records after teardown and relists on LISTEN reconnect.
 
 ### Typed Environment fields
 
-Goose 20 adds typed tables alongside `sandbox_record`. Goose 21 projects the current
-inventory under row locks. Create retries check the caller, initial Identity UID and
-binary request in `environment_create_receipt` by Environment UID. New launches omit
-the legacy annotation. A missing or malformed binary receipt denies retries.
-Existing UIDs, version checks, controller ownership, assignments and volume
-reservations stay on their existing keys. Dispatcher still locks the parent for admission.
+Get and List read spec, lifecycle, binary details and Runtime assignment together. Incomplete
+or corrupt snapshots fail the read. [Writers](internal/recordstore/writes.go) lock the parent
+before replacing fields. [Dispatcher admission](../session_dispatcher/internal/store/store.go)
+reads the deletion flag in a fresh statement after taking the parent lock. Keep UIDs stable
+across upgrades, including assignment and volume references.
 
-A write to the object invalidates its dependent fields in that transaction. New writers
-replace them after the final volume binding or status change. Goose 24 adds binary details for metadata,
-conditions, volume pins, ordered fields and pointer presence. Goose 25 locks the
-inventory and verifies each reconstructed record against the object before commit.
+Check [coverage](../../plans/migration_census.md#environments-and-dispatcher-session_dispatcher)
+and active versions before crossing each boundary. An upgrade from an older deployment
+may need intermediate binaries.
 
-Get and List read the fields and assignment in one statement. Writers take the parent
-lock before reading the new snapshot. During rollout a writer without binary details
-can replace the spec. Its update cascades to the details row, so the next read uses
-the object for that record only. A corrupt binary record fails the read.
-After all Sessions replicas have rolled, check for gaps:
+- **Create retries.** Keep `environment_create_receipt` keyed by Environment UID.
+  [Goose 22 and 23](internal/recordstore/environment_migration.go) require old object-only
+  and annotation writers to have stopped, respectively. Goose 22 catches up retryable receipts.
+  Goose 23 removes a legacy annotation only after checking caller SPIFFE ID, initial Identity UID
+  and decoded request against a receipt under lock. Missing or conflicting evidence stops cleanup.
+  Never infer retry authority from a count or an unrecognized annotation.
+- **Environment records.** [Goose 25 and 26](internal/recordstore/details.go) backfill and verify
+  the reconstructed inventory against the original objects under lock. Repair gaps under those
+  locks in a new migration. Before [typed-only writes](internal/recordstore/migrations/00027_typed_writes.sql),
+  require compatible readers. Before [Goose 28](internal/recordstore/migrations/00028_drop_environment_object.sql),
+  require every reader and writer to work without `sandbox_record.object`, including rollback images.
+- **Templates.** Require readers of `template_fields` before [Goose 30](internal/recordstore/migrations/00030_template_writes.sql).
+  Require typed writers before [Goose 31](internal/recordstore/migrations/00031_drop_template_spec.sql)
+  drops `environment_template.spec` and the import trigger.
 
-```sql
-SELECT r.uid FROM sandbox_record r
-LEFT JOIN environment_spec s ON s.environment_uid = r.uid
-LEFT JOIN environment_lifecycle l ON l.environment_uid = r.uid
-LEFT JOIN environment_record_details d ON d.environment_uid = r.uid
-WHERE s.environment_uid IS NULL OR l.environment_uid IS NULL OR d.environment_uid IS NULL;
-```
-
-The query cannot detect missing receipts. A new writer can update the spec of a
-legacy create without copying its receipt. Deploy Goose 22 after object-only writers
-retire. It locks the live inventory, fills projection gaps and checks each binary
-receipt against the original caller, initial Identity UID and decoded request.
-It copies missing retryable receipts and fails the transaction on disagreement.
-Unrecognized legacy receipts alone never authorize a retry.
-
-Run Goose 23 only after all Sessions replicas have stopped writing create annotations.
-It removes each annotation only after checking the binary receipt against the caller,
-initial Identity UID and decoded request. Missing or conflicting evidence aborts the
-migration. The rewrite advances the resource version and restores the typed projection
-in the same transaction. Recheck the annotation count after rollout.
-
-If the check finds gaps, backfill them under the same locks in a new migration. Validate live Runtime observations separately;
-readiness expires and cannot be recovered from an old condition. Retire the invalidation
-trigger, object writer and fallback once staging has no gaps and all readers,
-including Dispatcher, use the typed fields.
+Check Runtime observations separately. An old condition cannot establish current readiness.
 
 ### Runtime assignment storage
 
@@ -257,12 +237,8 @@ existing workload keeps its rendered spec. The controller uses the display name 
 `environment_template_changes` notifications and retries those names after a LISTEN gap.
 `ListEnvironmentTemplates` lists the live template names.
 
-Migration 8 backfills existing name-only records once; it cannot establish their historical template UID. Records
-whose name is absent during that backfill remain unresolved. Migration 8 also installed a temporary insert trigger
-for older replicas during the UID rollout. Migration 10 removes that trigger after Environments writers use the
-UID-aware create path. Current creates write the exact UID directly, and no later migration or template change
-binds unresolved records. The controller reports `TemplateNotFound` for unresolved records and for pins whose UID
-has been deleted.
+A legacy backfill could only resolve names present at migration time. A pin from that backfill
+cannot prove historical template identity. An unresolved or deleted UID yields `TemplateNotFound`.
 
 ## Reconciliation and handoff
 
