@@ -3,7 +3,7 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "access",
     srcs = ["policy.go"],
-    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/access",
+    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access",
     visibility = ["//agentplane:__subpackages__"],
     deps = [
         "//agentplane/policy/api:policy_types_go_proto",

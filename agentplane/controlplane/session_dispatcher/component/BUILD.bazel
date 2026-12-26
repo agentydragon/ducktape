@@ -12,7 +12,7 @@ go_library(
         "//agentplane/controlplane/environments/testing/serving_fixture:__pkg__",
     ],
     deps = [
-        "//agentplane/controlplane/environments/access",
+        "//agentplane/controlplane/environments/client/access",
         "//agentplane/controlplane/environments/controlplane",
         "//agentplane/controlplane/session_dispatcher:config_go_proto",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",

@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	detailspb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/details"
 	legacy "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/legacy"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sqlcdb"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/observedstate"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"google.golang.org/protobuf/proto"

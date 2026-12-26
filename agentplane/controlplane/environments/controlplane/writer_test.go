@@ -6,11 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	sandboxcontroller "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/controller"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/testscheme"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"

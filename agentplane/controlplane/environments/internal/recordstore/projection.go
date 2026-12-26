@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sqlcdb"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"k8s.io/apimachinery/pkg/api/meta"

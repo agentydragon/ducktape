@@ -16,7 +16,7 @@ go_library(
         "//agentplane/app/internal/httpapi",
         "//agentplane/canonicaluuid",
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
-        "//agentplane/controlplane/environments/reference",
+        "//agentplane/controlplane/environments/client/reference",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
         "//agentplane/observability",
         "//agentplane/policy/api:policy_service_go_proto",

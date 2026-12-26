@@ -8,7 +8,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/service/view",
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
-        "//agentplane/controlplane/environments/observedstate",
+        "//agentplane/controlplane/environments/client/observedstate",
         "//agentplane/controlplane/environments/sandboxapi",
         "//agentplane/proto:environment_lifecycle_go_proto",
         "//agentplane/proto:identity_go_proto",
@@ -28,7 +28,7 @@ go_test(
     embed = [":view"],
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
-        "//agentplane/controlplane/environments/observedstate",
+        "//agentplane/controlplane/environments/client/observedstate",
         "//agentplane/controlplane/environments/sandboxapi",
         "@io_k8s_api//core/v1:core",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",

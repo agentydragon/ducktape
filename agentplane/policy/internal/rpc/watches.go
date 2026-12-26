@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"

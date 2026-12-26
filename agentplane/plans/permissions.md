@@ -95,7 +95,7 @@ anyOf:
   - boundIdentityUid: 10000000-0000-4000-8000-000000000001
 ```
 
-The last two combined variants preserve the [existing matcher](../controlplane/environments/access/policy.go)
+The last two combined variants preserve the [existing matcher](../controlplane/environments/client/access/policy.go)
 without a general expression language. Self requires an authenticated Identity.
 A missing binding cannot satisfy an Identity predicate. Placement still checks the
 Session's execution Identity, generation and exact destination.

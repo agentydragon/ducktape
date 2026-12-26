@@ -5,8 +5,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/observedstate"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"

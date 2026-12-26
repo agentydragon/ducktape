@@ -54,7 +54,7 @@ _DEPS = [
     "@org_golang_google_protobuf//types/known/emptypb",
     "@org_golang_google_protobuf//types/known/structpb",
     "@org_golang_google_protobuf//types/known/timestamppb",
-    "//agentplane/controlplane/environments/reference",
+    "//agentplane/controlplane/environments/client/reference",
 ]
 
 go_library(
@@ -86,7 +86,7 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
-        "//agentplane/controlplane/environments/reference",
+        "//agentplane/controlplane/environments/client/reference",
         "//agentplane/identity/auth",
         "//agentplane/identity/auth:listener_go_proto",
         "//agentplane/identity/auth/listener",

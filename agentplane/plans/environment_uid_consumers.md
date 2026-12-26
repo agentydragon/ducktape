@@ -40,7 +40,7 @@ changes generated accessors.
   [executor intent](../sampler/internal/executor/transport/session.go) and
   `sandbox_uid` in [recovery evidence](../sampler/internal/sessionstore/recovery.go).
   A generated accessor rename leaves these literal keys intact.
-- **Workload labels.** The [controller label](../controlplane/environments/reference/sandbox.go)
+- **Workload labels.** The [controller label](../controlplane/environments/client/reference/sandbox.go)
   `agentplane.allegedly.works/sandbox-uid` is read by the
   [launcher relay](../../cluster/cdk8s/agentplane/launcher_relay.py) and
   [app console](../app/internal/sandboxes/console.go). Existing workloads can outlive

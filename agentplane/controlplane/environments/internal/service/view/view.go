@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"

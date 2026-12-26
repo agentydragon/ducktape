@@ -57,7 +57,7 @@ Readers skip that reference; a replacement needs a new pin.
 | EgressCredential                                       | Lookup uses the name and checks the UID. A replacement credential does not match. The referenced Secret is read by name so its contents can rotate.          |
 | Native ServiceAccount, Role, ClusterRole and namespace | Kubernetes RBAC uses names. Recreating an account or role can restore access through an existing binding.                                                    |
 
-For the matching rules see [Environment access](../controlplane/environments/access/policy.go),
+For the matching rules see [Environment access](../controlplane/environments/client/access/policy.go),
 [inbox access](client/inboxaccess/policy.go), [session access](client/sessionaccess/policy.go)
 and [credential resolution](../egress/internal/policy/index.go).
 

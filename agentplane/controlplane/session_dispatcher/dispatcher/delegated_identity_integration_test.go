@@ -10,7 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/client/sessionaccess"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/access"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"

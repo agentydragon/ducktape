@@ -25,9 +25,9 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         ":sandboxreader",
+        "//agentplane/controlplane/environments/client/reference",
         "//agentplane/controlplane/environments/internal/recordstore",
         "//agentplane/controlplane/environments/internal/recordstore/testing",
-        "//agentplane/controlplane/environments/reference",
         "//agentplane/controlplane/environments/sandboxapi",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",

@@ -10,6 +10,9 @@ The App uses `EnvironmentService.GetRuntimeDiagnostics`. Sessions starts no dire
 
 The standalone [Runtime Gateway](../../runtime_gateway/SPEC.md) serves HarnessHost and Executor. It watches Runtime assignments through EnvironmentService and authenticates Runtime connections locally. Its image is `agentplane-runtime-gateway`.
 
+[`client/`](client/) holds the packages other components import: `reference` (the names and metadata that refer to an
+Environment), `access` (environment lifecycle rules) and `observedstate` (the descriptor's suspension values).
+
 The controller reconciles each Sandbox record into state, Runtime and optional workspace
 PVCs. While the Sandbox runs, its template selects a Pod, KubeVirt VM or Firecracker launcher
 Pod running as the Identity named in the spec.

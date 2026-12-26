@@ -10,9 +10,9 @@ go_library(
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle",
     deps = [
-        "//agentplane/controlplane/environments/access",
+        "//agentplane/controlplane/environments/client/access",
+        "//agentplane/controlplane/environments/client/observedstate",
         "//agentplane/controlplane/environments/internal/sandboxreader",
-        "//agentplane/controlplane/environments/observedstate",
         "//agentplane/controlplane/environments/sandboxapi",
         "//agentplane/grpc/rpcerror",
         "//agentplane/identity/auth",

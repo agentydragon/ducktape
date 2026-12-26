@@ -6,7 +6,7 @@ _SRCS = [
 ]
 
 _DEPS = [
-    "//agentplane/controlplane/environments/reference",
+    "//agentplane/controlplane/environments/client/reference",
     "//agentplane/controlplane/environments/api:environment_service_go_proto",
     "//agentplane/policy/internal/identitystore",
     "//agentplane/policy/internal/identitystore/records:records_go_proto",
@@ -35,7 +35,7 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
-        "//agentplane/controlplane/environments/reference",
+        "//agentplane/controlplane/environments/client/reference",
         "//agentplane/policy/api:policy_types_go_proto",
         "//agentplane/policy/internal/identitystore",
         "//agentplane/policy/internal/identitystore/records:records_go_proto",

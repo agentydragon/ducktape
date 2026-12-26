@@ -13,8 +13,8 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/serving",
     deps = [
         "//agentplane/controlplane/environments:config_go_proto",
-        "//agentplane/controlplane/environments/access",
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
+        "//agentplane/controlplane/environments/client/access",
         "//agentplane/controlplane/environments/internal/hostresources",
         "//agentplane/controlplane/environments/internal/recordstore",
         "//agentplane/controlplane/environments/internal/resourcemetrics",
@@ -65,11 +65,11 @@ go_test(
     deps = [
         "//agentplane/controlplane/environments:config_go_proto",
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
+        "//agentplane/controlplane/environments/client/observedstate",
         "//agentplane/controlplane/environments/internal/recordstore",
         "//agentplane/controlplane/environments/internal/recordstore/testing",
         "//agentplane/controlplane/environments/internal/sandboxclaims",
         "//agentplane/controlplane/environments/lifecycle",
-        "//agentplane/controlplane/environments/observedstate",
         "//agentplane/controlplane/environments/sandboxapi",
         "//agentplane/controlplane/environments/testing/testscheme",
         "//agentplane/env/api:environment_runtime_go_proto",
