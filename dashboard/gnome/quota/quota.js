@@ -9,13 +9,7 @@ import Atk from "gi://Atk";
 import { ViewDaemon } from "./dbus.js";
 import { DashboardViewLifecycle } from "./lifecycle.js";
 import { exportQuotaShellTest } from "./quotaTest.js";
-import {
-  addDashboardMenuActions,
-  dashboardHeader,
-  formatDesktopTiming,
-  hasCurrentData,
-  sourceHealthText,
-} from "./status.js";
+import { addDashboardMenuActions, dashboardStatusText, hasCurrentData } from "./status.js";
 import * as PanelMenu from "resource:///org/gnome/shell/ui/panelMenu.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import {
@@ -405,10 +399,18 @@ export const QuotaIndicator = GObject.registerClass(
       if (current) this._statusRow._summaryLabel.add_style_class_name("quota-stream-live");
       else this._statusRow._summaryLabel.remove_style_class_name("quota-stream-live");
       const now = this._testNow ?? nowMs() / 1000;
-      const source = sourceHealthText(this._sourceHealth, this._sourceDetail, this._freshness, this._observedAt, now);
-      const header = dashboardHeader(this._streamStatus);
-      const timing = formatDesktopTiming(this._streamStatus, this._lastAttemptAt, this._nextRetryAt, now);
-      this._statusRow._summaryLabel.set_text([header, source, timing].filter(Boolean).join("\n"));
+      this._statusRow._summaryLabel.set_text(
+        dashboardStatusText({
+          status: this._streamStatus,
+          sourceHealth: this._sourceHealth,
+          sourceDetail: this._sourceDetail,
+          freshness: this._freshness,
+          observedAt: this._observedAt,
+          lastAttemptAt: this._lastAttemptAt,
+          nextRetryAt: this._nextRetryAt,
+          nowSeconds: now,
+        })
+      );
       const authRequired = this._streamStatus === "authentication-required";
       this._actions.setLoginVisible(authRequired);
       const errors = [];

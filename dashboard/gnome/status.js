@@ -49,7 +49,7 @@ export function formatDesktopTiming(status, lastAttemptAt, nextRetryAt, nowSecon
   if (status === "authorizing")
     return lastAttemptAt > 0 ? `${attempt} · Signing in` : "Signing in · no automatic retry";
   if (lastAttemptAt <= 0) return null;
-  if (status === "live") return `${attempt} · Dashboard connected`;
+  if (status === "live") return attempt;
   if (status === "connecting" || status === "starting") return `${attempt} · Connecting`;
   return `${attempt} · No retry scheduled`;
 }
@@ -91,6 +91,25 @@ export function sourceHealthText(sourceHealth, sourceDetail, freshness, observed
 
 export function hasCurrentData(status, sourceHealth, freshness) {
   return status === "live" && freshness === "current" && (sourceHealth === "healthy" || sourceHealth === "degraded");
+}
+
+export function dashboardStatusText({
+  status,
+  sourceHealth,
+  sourceDetail,
+  freshness,
+  observedAt,
+  lastAttemptAt,
+  nextRetryAt,
+  nowSeconds = Date.now() / 1000,
+}) {
+  return [
+    dashboardHeader(status),
+    sourceHealthText(sourceHealth, sourceDetail, freshness, observedAt, nowSeconds),
+    formatDesktopTiming(status, lastAttemptAt, nextRetryAt, nowSeconds),
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 export function addDashboardMenuActions(

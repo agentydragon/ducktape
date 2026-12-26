@@ -50,6 +50,7 @@ _FIXTURE_NAMES = (
     "offline_cached_card",
     "offline_no_detail",
     "retrying",
+    "connecting_no_view",
 )
 _FIXTURE_DIR = "ducktape/dashboard/gnome/spend/fixtures"
 _FAKE_DBUS_SERVICE = "ducktape/dashboard/gnome/spend/fake-daemon.js"
@@ -322,6 +323,18 @@ def test_view_signal_wins_initial_get_and_owner_restart_rehydrates(session: Gnom
             ),
             "extension did not project desktop retry properties",
         )
+        daemon.call("SetTiming", str(test_clock - 75), "0")
+
+        def live_status_has_single_header() -> bool:
+            status_text = string_reply(session.call("GetMenuText"))
+            return status_text.count("Dashboard connected") == 1 and "Retry in" not in status_text
+
+        wait_until(
+            live_status_has_single_header, "live status repeated the Dashboard connected header after a desktop attempt"
+        )
+        status_text = string_reply(session.call("GetMenuText"))
+        assert "Last attempt 1m 15s ago" in status_text
+        assert status_text.count("Dashboard connected") == 1
 
         daemon.call("SetViewSilently", _card_view(3000))
         daemon.call("ReleaseName")
@@ -362,7 +375,8 @@ def test_status_icons_exist_in_the_gnome_theme(session: GnomeSession) -> None:
         "const { Gtk, Gdk } = imports.gi; Gtk.init(); "
         "const theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default()); "
         'for (const name of ["object-select-symbolic", "dialog-warning-symbolic", '
-        '"dialog-error-symbolic", "dialog-question-symbolic", "network-offline-symbolic"]) '
+        '"dialog-error-symbolic", "dialog-question-symbolic", "network-offline-symbolic", '
+        '"view-refresh-symbolic"]) '
         "if (!theme.has_icon(name)) throw new Error(`Missing icon: ${name}`);'"
     )
     assert result.exit_code == 0, exec_output(result)
@@ -428,6 +442,16 @@ def test_card_status(
             assert "No card data is available." in menu_text
             assert "Details:" not in menu_text
         capture_menu.capture(geometry, label=fixture_name.replace("_", " "))
+
+
+def test_connecting_without_view_uses_refresh_panel_icon(session: GnomeSession, capture_menu: GnomeMenuCapture) -> None:
+    with _menu(session, "connecting_no_view", "Connecting…") as geometry:
+        state = json.loads(string_reply(session.call("GetPanelState")))
+        assert state["level"] == "unknown"
+        assert state["icon_name"] == "view-refresh-symbolic"
+        status_text = string_reply(session.call("GetMenuText"))
+        assert status_text.startswith("Connecting to Dashboard…\nSource health unknown · freshness unknown")
+        capture_menu.capture(geometry, label="connecting without view")
 
 
 def test_allowance_paced(
@@ -586,6 +610,7 @@ def test_custom_panel_items_and_pace_window(
             "items": ["pace-window", "pace", "sparkline", "status", "balance"],
             "level": "caution",
             "window": "7d",
+            "icon_name": "dialog-warning-symbolic",
         }
         assert "$12,345 available" in string_reply(session.call("GetMenuText"))
         assert "7d $22/day (110%) · 30d $28/day (140%)" in string_reply(session.call("GetMenuText"))

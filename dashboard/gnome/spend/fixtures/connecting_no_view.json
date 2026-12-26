@@ -1,0 +1,12 @@
+{
+  "status": "connecting",
+  "error": "",
+  "has_view": false,
+  "view": {
+    "generated_at": null,
+    "cards": [],
+    "spending": {
+      "status": "unconfigured"
+    }
+  }
+}

@@ -30,6 +30,7 @@ export function exportSpendShellTest(indicator, controls) {
         items: indicator._box.get_children().map((actor) => actors.get(actor)),
         level: indicator._panelLevel,
         window: indicator._settings.get_string("pace-window"),
+        icon_name: indicator._icon.icon_name,
       });
     },
     GetDaemonOwner: () => indicator._daemon.proxy?.g_name_owner || "",
