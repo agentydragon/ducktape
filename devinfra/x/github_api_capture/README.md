@@ -86,9 +86,10 @@ this addon nor its tests activate live capture, modify messages, or contact an a
 
 ## Client transport
 
-<../github_proxy/nix/github-api-proxy.nix> owns the loopback proxy and the
-normal Claude Desktop executable, desktop actions, and OAuth URI launch routes.
-The application profile and sign-in state stay in their normal locations.
+[Parked proxy](../github_proxy/README.md). If revived, the
+[Home Manager module](../github_proxy/nix/github-api-proxy.nix) supplies the relay
+and Desktop package for command, desktop actions and OAuth launch. Preserve the
+normal profile and sign-in state.
 
 ### Authenticated relay
 
@@ -100,9 +101,8 @@ Only the central service intercepts or captures. The relay has no disk/content
 cache, access/flow logs, signing key, or local mitigation mode.
 
 `remote.credentialsSopsFile` names the encrypted SOPS source for the host's
-credential. It contains separate `username` and `password` fields. The username
-is exactly one client identifier matching `[A-Za-z0-9._-]{1,64}`, and the
-password is a 32-byte lowercase hexadecimal value:
+credential. It contains separate `username` and `password` fields. Use the [server's client ID format](../github_proxy/central/config.py)
+(`[a-z][a-z0-9_-]{0,31}`) and 32 random password bytes as lowercase hex.
 
 ```yaml
 stringData:
@@ -137,23 +137,17 @@ Desktop and opt-in `claude-proxied` sessions share this relay and credential.
 
 ### Workstation ownership
 
-The host opt-ins are <../../../nix/home/hosts/wyrm2.nix> and
-<../../../nix/home/hosts/rugged.nix>: `github-proxy.allegedly.works:8443` is their
-single parent. Each selects its own
-`cluster/k8s/github-api-proxy/app/<host>-credentials.sops.yaml`. Home
-Manager's `sops-nix.service` reads its `stringData/username` and
-`stringData/password` fields and renders the owner-only Squid configuration
-template. The relay is ordered after and requires that service. On credential
-rotation, reconcile the central Secret, activate the corresponding Home Manager
-configuration, then restart the relay so its private runtime configuration
-receives the new value.
+No active host imports this module. The [parked chart](../github_proxy/k8s/README.md)
+needs new per-host credentials. Rotate the central Secret and corresponding
+Home Manager configuration together, then restart the relay. The unit requires
+`sops-nix.service`.
 
 <../github_proxy/nix/github-api-proxy-ca.pem> pins only the public
 `tls.crt` from Secret `github-api-proxy/github-api-proxy-interception-ca`.
 Its SHA-256 fingerprint is
 `6F:51:AD:39:F5:B9:7D:B7:E2:FB:6D:96:50:91:70:7F:74:CC:05:CB:1F:DB:90:6E:36:D2:A1:8E:3B:54:0C:55`.
 Certificate renewal requires explicit pin verification and app trust migration;
-the launcher never downloads a replacement. The cluster Certificate owner is
+the launcher never downloads a replacement. The parked Certificate definition is
 <../../../cluster/cdk8s/x/github_api_proxy/proxy.py>.
 
 ### Migration and retirement
@@ -162,36 +156,14 @@ Do not activate the relay until the central authenticated readiness and real
 application route are verified. Mitigation is controlled only by the
 [central proxy configuration](../github_proxy/central/README.md).
 
-Both hosts use NixOS-inline Home Manager: the normal deployment owner is
-`nixosConfigurations.<host>`, not a standalone `home-manager switch`. Build and
-inspect its generated `home-manager.users.agentydragon` proxy unit and Desktop
-package before a scoped activation. A full `nixos-rebuild switch` also activates
-unrelated configuration changes; review that generation separately.
+Review the NixOS generation, including the rendered Home Manager unit, pinned
+Squid binary, private template and Desktop package. Standalone Home Manager
+activation can leave NixOS-owned packages behind. Even `DRY_RUN=1` hooks can
+restart services or authenticate.
 
-After central end-to-end verification, inventory and remove only the owned local
-service overrides (including the temporary `80`/`90` overrides), profile bridge,
-unused local CA signing keys, and diagnostic Nix GC roots. Verify exact targets
-and get approval before deletion. Preserve raw investigation captures and the
-normal Desktop profile/sign-in. Verify that the single service now runs only the
-transport relay and no old local MITM process remains. The source module no longer
-supports local interception; retained runtime overrides must still be retired
-explicitly after their consumers migrate.
-
-The known wyrm2 override targets are
-`~/.config/systemd/user/github-api-proxy.service.d/90-cloud-github-block.conf`
-and `/run/user/1001/systemd/user/github-api-proxy.service.d/80-graphql-5213-append.conf`.
-Either can replace the declarative `ExecStart`; inspect both before the switchover
-and do not restart a bare `-w` capture command. The owned
-`~/.local/state/github-api-proxy/cloud-github-block{,-runtime}-gcroot` links are
-retired only after these overrides no longer need them. The later incremental
-WebSocket capture also owns `session-ws-metadata-gcroot` and
-`session-ws-metadata-service-gcroot` in that state directory; inventory these too.
-Inspect the actual
-profile bridge and local CA files on each host before deciding exact cleanup
-targets; neither source activation nor a successful build removes these.
-
-### Validation
-
-The host relay configuration is rendered by `sops-nix` and executed by the
-repository-pinned Nix Squid package. Validate the rendered Home Manager unit,
-the generated owner-only template, and the pinned host binary before rollout.
+Check for [historical overrides and GC roots](../github_proxy/debug/github_graphql_exhaustion/desktop_proxy.md)
+before restarting or cleaning up. A drop-in can replace `ExecStart` with a
+truncating capture command. Verify ownership and get approval before removing
+overrides, keys or profile bridges. Preserve captures, sign-in state and operator
+replacements. The WebSocket recorder also used `session-ws-metadata-gcroot` and
+`session-ws-metadata-service-gcroot` under `~/.local/state/github-api-proxy/`.

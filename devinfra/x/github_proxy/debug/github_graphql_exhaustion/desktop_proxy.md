@@ -1,14 +1,7 @@
 # Claude Desktop local-proxy rollout (historical)
 
-The local-interception behavior below describes the investigation rollout, not
-the current source contract. Hosts now configure only the transport relay;
-see [client transport and migration](../../../github_api_capture/README.md#client-transport).
-The recorded runtime bridges still require explicit, ownership-checked retirement.
-
-Investigation: [#5213](https://github.com/agentydragon/ducktape/issues/5213).
-Current measurements and causal limits live in
-[the September 5 investigation note](attribution_2026_09_05.md).
-This file describes the launch and capture contract, not a second incident log.
+September 2026 local setup for [the controlled intervention](attribution_2026_09_05.md).
+[Central cutover](wyrm2_central_cutover.md) followed. The [proxy is parked](../../README.md).
 
 ## One normal launch route
 
@@ -139,11 +132,6 @@ make the generated artifact a GC root. Capture/event files are not cleanup targe
 
 ## Central HTTPS proxy compatibility boundary
 
-The operator's preferred central replacement is an HTTPS forward-proxy hostname
-with SOPS-managed passwords; Nebula is not required. No central service or
-client migration has been deployed. Keep the verified local block until the
-central route has authenticated, captured, and blocked real Desktop traffic.
-
 A synthetic loopback probe of installed mitmproxy 12.2.3 established HTTPS-proxy
 TLS, authenticated CONNECT, and intercepted HTTPS with both certificate checks
 enabled. Correct test credentials returned 200; absent/wrong credentials
@@ -158,9 +146,8 @@ that metadata before persistence, retaining only an approved client identifier.
 Installed Desktop 1.40609.1 does not register proxy-login handlers. Electron
 42.10.0's `net.fetch` takes a per-request authentication path: adding only an
 `app.on("login")` handler does not cover its GitHub client. Chromium also ignores
-credentials embedded in manual proxy URLs. A transport-only local relay or
-tested Desktop packaging authentication wiring is still required; neither is
-implemented. Existing packaging does not modify `app.asar`.
+credentials embedded in manual proxy URLs. The [Squid relay](../../../github_api_capture/README.md#client-transport)
+handled parent authentication outside Desktop without modifying `app.asar`.
 
 Source: [Electron fetch implementation](https://github.com/electron/electron/blob/v42.10.0/lib/browser/api/net-fetch.ts),
 [request authentication callback](https://github.com/electron/electron/blob/v42.10.0/lib/common/api/net-client-request.ts#L469),

@@ -1,23 +1,11 @@
 # Central GitHub-observation HTTPS proxy
 
-Runtime source only; deployment and secret ownership live under `cluster/k8s/`.
+[Parked deployment](../k8s/README.md) · [configuration](config.py) · [client transport](../../github_api_capture/README.md#client-transport)
 `main_bin --config /run/github-api-proxy/config.json` starts an HTTPS forward proxy
 and a separate private HTTP metrics listener. The image entrypoint accepts the same
 `--config` argument. Bazel targets: `image`, `load`, `tests`.
 
-```json
-{
-  "proxy_hostname": "proxy.example.test",
-  "credential_dirs": ["/run/clients/first", "/run/clients/second"],
-  "proxy_tls_cert_file": "/run/outer-tls/tls.crt",
-  "proxy_tls_key_file": "/run/outer-tls/tls.key",
-  "interception_ca_cert_file": "/run/interception-ca/tls.crt",
-  "interception_ca_key_file": "/run/interception-ca/tls.key",
-  "confdir": "/var/lib/github-api-proxy/conf",
-  "capture_path": "/var/lib/github-api-proxy/raw.flows",
-  "session_ws_events": "/var/lib/github-api-proxy/sessions.jsonl"
-}
-```
+[Example mounted configuration](../k8s/app/config.json).
 
 Each credential directory contains `username` and `password` files. IDs match
 `[a-z][a-z0-9_-]{0,31}`; duplicates across directories are rejected and the
@@ -46,7 +34,7 @@ HTTP requests authenticate separately. Missing/wrong/duplicate credentials and
 plaintext transport are rejected before any upstream dial. Proxy authorization
 headers and legacy `metadata.proxyauth` are removed before forwarding and again at
 every raw serialization boundary, including errors and shutdown. Authenticated
-`GET http://mitm.it/` is a constant readiness response with no upstream request or
+`GET http://mitm.it/` returns 200 when ready and 503 otherwise with no upstream request or
 CA content; the ordinary onboarding application is disabled.
 
 Only public web-origin ports 80 and 443 can be dialed. Every DNS answer must be
@@ -67,15 +55,10 @@ streamed bodies in memory for the normal terminal-flow capture; this is not an
 incremental SSE recorder, and interrupted streams may lack captured body data.
 Raw capture remains sensitive application data despite proxy-password
 redaction. The `session_ws_metadata.py` addon follows the limited schema in
-`devinfra/x/github_api_capture/README.md`. A write failure increments
-`github_api_proxy_capture_write_failures_total{channel}` and emits a fixed error
-message, but it does not make the proxy fail readiness: forwarding is the
-service's primary function, while capture is an important observation side
-effect. Failed raw flows are not queued indefinitely in memory. The
-capture-failure metric and alert report observation loss, and metrics remain
-available while the exact cloud endpoint block remains active. Inspect
-incomplete capture data and the storage path before any controlled restart; a
-restart is a recovery/inspection action, not a prerequisite for serving traffic.
+`devinfra/x/github_api_capture/README.md`. [Capture failures](metrics.py) increment
+`github_api_proxy_capture_write_failures_total{channel}` and log a fixed error.
+The proxy stays ready. Failed writes have no durable retry queue. Check incomplete
+flows and storage before restart.
 
 `/metrics` exposes bounded configured-client/route/status request counters,
 authentication outcomes, explicit observed GraphQL cost sums, and cost-observation
