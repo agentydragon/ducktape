@@ -131,6 +131,7 @@ kind: Cluster
 metadata:
   annotations:
     description: Shared OVH-HA CNPG cluster for MCP OAuth state.
+    goldilocks.fairwinds.com/vpa-update-mode: "off"
   name: mcp-oauth-state-db
   namespace: mcp-oauth-state
 spec:

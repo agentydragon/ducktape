@@ -621,6 +621,7 @@ kind: Cluster
 metadata:
   annotations:
     description: CNPG Postgres mirror for Plaid link metadata, webhook queue state, and Plaid-shaped financial data.
+    goldilocks.fairwinds.com/vpa-update-mode: "off"
   name: plaid-mcp-db
   namespace: plaid-mcp
 spec:

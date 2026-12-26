@@ -701,6 +701,7 @@ kind: Cluster
 metadata:
   annotations:
     description: SeaweedFS filer metadata DB on the SSD tier (physically cloned from the retired seaweedfs-filer-db, Case B git-latency migration)
+    goldilocks.fairwinds.com/vpa-update-mode: "off"
   name: seaweedfs-filer-db-ssd
   namespace: seaweedfs
 spec:

@@ -13,6 +13,7 @@ apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
   annotations:
+    goldilocks.fairwinds.com/vpa-update-mode: "off"
     kustomize.toolkit.fluxcd.io/prune: disabled
   name: haku-console-db
   namespace: haku-console

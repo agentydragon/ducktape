@@ -15,7 +15,7 @@ from constructs import Construct, IValidation
 
 from cluster.cdk8s.api_objects import api_objects_in
 from cluster.cdk8s.cilium_rule_sections import enforces_nothing
-from cluster.cdk8s.namespaces import VPA_UPDATE_MODE_LABEL
+from cluster.cdk8s.namespaces import VPA_UPDATE_MODE_LABEL, Vpa
 from cluster.cdk8s.pod_policy import embeds_pod, pod_spec
 from cluster.cdk8s.vpa_policy import VPA_RESOURCE_POLICY_ANNOTATION
 
@@ -250,6 +250,17 @@ def reference_kind_mismatches(objects: list[dict[str, Any]]) -> list[str]:
     return errors
 
 
+def cnpg_recommendation_only(objects: list[dict[str, Any]]) -> list[str]:
+    """Goldilocks reads the owner annotation before any label or namespace default."""
+    return [
+        f"Cluster/{obj['metadata']['name']}: CNPG requires the {VPA_UPDATE_MODE_LABEL} annotation set to off (R7)"
+        for obj in objects
+        if obj["kind"] == "Cluster"
+        and obj["apiVersion"].startswith("postgresql.cnpg.io/")
+        and (obj["metadata"].get("annotations") or {}).get(VPA_UPDATE_MODE_LABEL) != Vpa.RECOMMEND
+    ]
+
+
 def vpa_auto_mode_policies_set_controlled_values(objects: list[dict[str, Any]]) -> list[str]:
     """A namespace-owned VPA policy opts out of the Kyverno default, so every container
     policy on an auto-mode namespace must state whether VPA controls requests or limits."""
@@ -304,6 +315,7 @@ class FleetRules:
             *https_egress_sni_conflicts(objects),
             *cilium_rules_enforce_something(objects),
             *reference_kind_mismatches(objects),
+            *cnpg_recommendation_only(objects),
             *vpa_auto_mode_policies_set_controlled_values(objects),
             *daemonsets_leave_offline_nodes(objects),
         ]

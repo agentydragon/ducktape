@@ -14,6 +14,7 @@ kind: Cluster
 metadata:
   annotations:
     description: Events of every Claude Code cloud session, mirrored by claude-session-sync. Once the sessions age out of Anthropic's API this may be the only copy.
+    goldilocks.fairwinds.com/vpa-update-mode: "off"
   name: claude-session-sync-db
   namespace: claude-session-sync
 spec:
