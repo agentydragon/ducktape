@@ -1197,10 +1197,11 @@ def test_render_disconnected_without_snapshot(session: GnomeSession, capture_men
         session.close_menu()
 
 
-def test_startup_without_providers(session: GnomeSession) -> None:
+def test_startup_without_readings(session: GnomeSession) -> None:
     _reload_fixture(session, _EMPTY_FIXTURE)
     session.call("SetStreamStatus", "starting", "")
     assert string_reply(session.call("GetStreamStatus")) == "Starting desktop client…"
+    session.call("SetViewForTest", _view_json(1))
     session.call("SetStreamStatus", "connecting", "")
     session.call("SetSyncState", "958", "1019", "1000")
     assert string_reply(session.call("GetStreamStatus")) == (
