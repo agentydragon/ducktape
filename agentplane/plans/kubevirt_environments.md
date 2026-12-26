@@ -1,8 +1,10 @@
 # KubeVirt execution environments
 
-The live gates for VM Sandboxes that no [DAG](task_dag.md#4-vm-environment-phases) node names. The design and its
-constraints are in [VM Sandboxes](../docs/vm_sandboxes.md); warm pools, memory snapshots, live migration and
-arbitrary user-supplied VM specifications are out of scope.
+[VM contract](../docs/vm_sandboxes.md) · [Scheduling](task_dag.md#4-vm-environment-phases)
+
+Warm pools, snapshots, live migration and arbitrary user VM specs remain out of scope.
+The operator [waived the complex live drills](../docs/vm_sandboxes.md#fresh-vm-trial-readiness)
+for the fresh VM trial. Keep the remaining qualification work separate from that trial.
 
 ## Open gates
 
@@ -12,10 +14,10 @@ arbitrary user-supplied VM specifications are out of scope.
   locks. Prove them on the `/state` virtiofs mount through KubeVirt's `virtiofsd` cache mode:
   crash-recover a journal commit by killing the guest mid-write, and show a second runner on the same
   state exits on the lock.
-- **Node loss.** Fresh staging VMs use replicated Piraeus claims for state and workspace; other
-  storage classes can still be node-local. Decide what a VM does when its node is lost: no second VMI
-  may open the PVC until the old instance is confirmed terminated, so a force replacement on an
-  unreachable node needs node fencing. Until decided, node loss is not automatic failover.
+- **Node loss.** The [staging template](../../cluster/cdk8s/agentplane/staging.py) selects
+  node-local SSD for state and workspace. Check retained claims individually. Decide whether to support
+  failover. Fence an unreachable node before a second VMI opens the volumes. Require proof
+  that the old instance has stopped. No automatic failover pending that decision.
 - **Migration and eviction.** Nothing in the template stops KubeVirt from live-migrating a VM or
   evicting it with a migration. Reject both for these VMs and prevent unauthorized migration
   creation.
@@ -32,3 +34,32 @@ arbitrary user-supplied VM specifications are out of scope.
 Future memory-preserving suspend is a different operation from today's cold-stop lifecycle.
 [`ENVIRONMENT_SUSPEND_MODES_DESIGN`](task_dag.md#environment_suspend_modes_design--distinguish-environment-suspend-operations)
 tracks API, state-survival, sealing, authorization and recovery decisions before `VM_RAM_SUSPEND`.
+
+## Independent tools and harness updates
+
+[Decide the layout](task_dag.md#runner_image_layering_design--what-carries-the-runner-the-harnesses-and-the-tools)
+before resuming the KubeVirt split. The [runner disk](../env/images/README.md#release-and-image-inputs)
+already moves independently. Let users supply tools without bundling the runner or harnesses.
+Keep new runtimes additive. Decide whether Pod trials need the same RAM headroom as a reserved
+guest under a large Bazel build. Check host pressure including helpers and guest overhead.
+
+- **KubeVirt first.** Compare separate read-only `containerDisk` images with a lean first stage
+  that runs control outside a child root and starts Claude or Codex inside it. Decide whether
+  to ship harnesses separately from the runner. Cost image trust, mount isolation and halted
+  replacement. Consider an additive [OCI guest target](../system_tests/vm/guest).
+- **Pod equivalent.** Compare image volumes with copying into `emptyDir` at each start.
+  [#10744](https://github.com/agentydragon/ducktape/pull/10744) hit `failed to mkdir ""` on
+  containerd 2.0.5 with k3s 1.33.4. Check the target nodes before relying on harness mounts.
+- **Firecracker.** Compare [guest mounts](../env/images/README.md#vm-guest-mount-contracts)
+  with the [Claude Web disks](../../devinfra/claude/web_env/docs/container_spec.md).
+  Keep cross-Pod recovery, native execution parking with durable terminal release,
+  [checkpoint and network acceptance](../docs/firecracker_sandboxes.md#validation-boundaries)
+  and [KVM on wyrm2](https://github.com/agentydragon/ducktape/issues/14034) separate.
+
+Keep tools read-only, workspace and homes writable, and `/tmp` on tmpfs in the proposed child
+root. Recheck tool calls and resume with child procfs, `/dev/null` and a working directory
+visible in the child ([Codex spike](https://github.com/agentydragon/ducktape/pull/10789)).
+Resolve Claude 2.1.252's `--version` SIGABRT in the uid-107 child mount namespace before
+relying on the [SquashFS spike](https://github.com/agentydragon/ducktape/pull/10741).
+Preserve [Sandbox isolation, 107:107 state ownership and guest budgets](../docs/vm_sandboxes.md#guest-resource-controls).
+Keep OS reserves and service caps in stage one. Preserve separate native and executor budgets.

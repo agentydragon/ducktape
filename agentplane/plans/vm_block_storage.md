@@ -1,9 +1,20 @@
 # Remaining VM storage work
 
-Fresh VM workspace provisioning and basic live readiness are complete; see
-[VM storage and acceptance](../docs/vm_sandboxes.md#fresh-vm-trial-readiness). The broader
-[Piraeus qualification](../../cluster/docs/plans/piraeus_production.md) remains open, without
-blocking the operator-authorized fresh VM trial.
+The [legacy hold](#retained-legacy-vm) applies separately from
+[fresh VM trials](../docs/vm_sandboxes.md#fresh-vm-trial-readiness). Neither
+[Piraeus qualification](../../cluster/docs/plans/piraeus_production.md) nor a
+state layout change gates those trials.
+
+## Pod placement
+
+For [the local HDD and SSD templates](../../cluster/cdk8s/agentplane/test_sandbox_templates.py)
+compare strict-local placement with replicated auto-diskful storage within the OVH zone.
+Evaluate state and workspace.
+Measure placement flexibility under memory pressure against replica capacity and I/O.
+Check [journal sync and locking](../env/runtime/docs/retained_state.md#sqlite-storage).
+A template edit cannot move [retained volumes](../docs/sandbox_storage.md#retained-volume-identity).
+Propose any migration and activation separately for
+[operator review](task_dag.md#sandbox_autodiskful--consider-auto-diskful-storage-for-sandboxes).
 
 ## Retained legacy VM
 
