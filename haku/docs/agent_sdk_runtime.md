@@ -7,6 +7,10 @@ WebSocket bridge, and put a chat surface in front of it, on the operator's Claud
 has been removed. What follows is what it established that a second attempt would otherwise
 re-derive; Agent SDK facts are as of SDK 0.1.48 / Claude CLI 2.1.71 (2026-07-31).
 
+The [July Kubernetes trial](https://github.com/agentydragon/ducktape/blob/c1b8ec009b8b7612b0adbdf6ef4cb71c8faf6f2b/haku/plans/runtime_options.md#runtime-a-variant--self-hosted-claude-code-agent-sdk)
+covered streaming, multi-turn state, same-Pod disk resume, transcripts and
+Python hooks behind the forced proxy. Cross-Pod recovery needs separate testing.
+
 ## Credential
 
 - **Policy must be checked for a new deployment.** The
