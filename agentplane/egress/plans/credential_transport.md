@@ -1,70 +1,44 @@
 # Credential destination transport
 
-**Historical transport inventory, 2026-10-19.** The proposal below considered which upstream
-schemes and ports may receive a substituted `EgressCredential`. First-party Sandbox SVID routes use
-mutually authenticated TLS and do not use credential substitution; this inventory applies only to
-remaining bearer and Secret-backed credentials.
-
-## Current boundary
-
-[Rule matching](../internal/policy/evaluate.go) already pins the port and requires TLS
-on requests inside CONNECT for [Git Smart HTTP and GitHub API rules](../resources/resources.go).
-The proxy also restricts its Kubernetes bearer to the configured API server over TLS.
-The remaining gap is ordinary credential substitution. A matching HTTP rule can send a
-Secret-backed credential over plaintext or to another port on the same host. Keep the
-protocol-specific checks when adding origin restrictions to ordinary grants.
-
-`clusterInternal` permits private DNS answers; it is not a transport-security declaration.
-Kubernetes already combines that flag with an HTTPS endpoint. Public Gateway TLS also says
-nothing about encryption between the Gateway and its backend. Direct sidecar platform routes
-are a separate transport boundary, owned by the existing platform-routing decision.
-
-## Source inventory
-
-Audited the committed testing/staging PolicySets, including delivery and public-coder grants, and
-their cdk8s authors at `b3ec6c38b6`. This is desired configuration, not a live traffic inventory.
-The table's schemes and ports are the proposed permitted origins; current rules do not restrict
-either. This historical inventory omits later grants including `quest-read`; refresh it before
-choosing transport constraints. Retain existing host, method, path, and identity restrictions.
-
-Current staging no longer grants direct Ollama egress. `inference-experiments` now carries only the
-LiteLLM `cheap-experiments` credential; the Ollama row below records the older audit state.
-
-| Credentials and destinations                                                                                                | Proposed origins                 | Authoritative source                                                                         |
-| --------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------- |
-| `github-pat`: GitHub API, Git, codeload, and GitHub content hosts; `buildbuddy`: app and remote hosts                       | HTTPS 443                        | `cluster/cdk8s/agentplane/egress.py`                                                         |
-| `google-readonly`, `grocy-sf-readonly`, `activitywatch-read`, public `aiquota-read`, `dashboard-spend-read`, `haku-mailbox` | HTTPS 443                        | `cluster/cdk8s/agentplane/egress_staging_credentials.py` and `actions_staging_policies.py`   |
-| Finance Git writers, `haku-gitlab`: `gitlab.allegedly.works`                                                                | HTTPS 443                        | `egress_staging_credentials.py::_gitlab_git`                                                 |
-| `agentplane-runner-ingress`: History ingress                                                                                | HTTP/h2c 8081                    | `history_service.py::ingress_service`                                                        |
-| `ollama`, `litellm-cheap-experiments`                                                                                       | HTTP 11435 and 4000 respectively | `egress.py::_egress_policies`, Ollama and LiteLLM Service definitions                        |
-| `home-assistant-readonly`; internal `aiquota-read`                                                                          | HTTP 8123 and 8080 respectively  | `home_assistant_read_egress_rules`, `cluster/cdk8s/agentplane/egress_staging_credentials.py` |
-| `clickhouse-aiquota-history-credentials`                                                                                    | HTTP 8123                        | `cluster/cdk8s/clickhouse/client.py` and the granting PolicySets                             |
+[Operator decision](../../plans/task_dag.md#egress_credential_transport_design--credential-upstream-schemes-and-ports)
+for ordinary HTTP rules that substitute an `EgressCredential`. The [matcher](../internal/policy/evaluate.go)
+allows substitution on a matching host even over plaintext or a different port.
+Keep the stricter checks for [Git and GitHub endpoints](../README.md#experimental-git-and-github-routes),
+the Kubernetes API and [PostgreSQL](../SPEC.md#postgresql). First-party [SVID routes](gateway.md#where-should-first-party-routes-terminate)
+use a separate trust path.
 
 ## Alternatives and recommendation
 
-1. Require TLS globally for substitution and maintain a separate deployment allowlist of
-   plaintext exceptions. This is small at the gate, but splits each credential grant across
-   Kubernetes policy and deployment configuration; changing a grant can require rolling proxies.
-2. Add explicit upstream `(scheme, port)` pairs to credential-bearing egress rules. The grant
-   then names where a credential may travel, and watch updates/revocation use the existing policy
-   path. This expands the Rule schema and its Go/Python consumers.
-3. Treat `clusterInternal` as permission to substitute over HTTP. This avoids another field but
-   grants more than its current private-address meaning, including HTTP to Kubernetes and every
-   port on a matched host. It cannot express the inventory's distinctions.
+Prefer explicit **(scheme, port) pairs per grant**. Independent lists would allow their
+cross-product. Grant changes and revocation follow the existing watch. The alternative,
+a deployment allowlist for plaintext exceptions to mandatory TLS, splits authority across
+two configurations and may require a proxy rollout per change.
 
-Recommend **2**, with HTTPS 443 for the public destinations above and explicit HTTP/port pairs
-for reviewed internal routes. Permit nonstandard HTTPS ports only when explicitly granted.
-Keep plaintext exceptions on exact internal hostnames and ports with `clusterInternal: true`;
-do not infer them from a suffix, DNS resolution, credential source, or that flag alone. Preserve
-the existing narrower paths and methods on those grants. An origin-pair list avoids accidentally
-granting the cross-product of independent scheme and port lists.
+`clusterInternal` permits private DNS answers. It cannot authorize plaintext by itself.
+Keep host, path, method, Identity and credential UID restrictions. Verify TLS to the
+actual upstream. Public gateway TLS makes no promise about the next hop.
 
-For review: choose the rule-local origin-pair model versus the deployment allowlist, and approve
-the explicit internal plaintext set. This proposal does not select a routing change, move
-credentials into the sidecar, or migrate internal services to TLS. Runner control uses a separate
-mTLS Gateway listener and is outside this bearer-substitution inventory.
+## Source inventory
+
+Before approval, inspect rendered testing and staging PolicySets and their bindings,
+including delivery and public coders. Compare [common grants](../../../cluster/cdk8s/agentplane/egress.py),
+[staging credentials](../../../cluster/cdk8s/agentplane/egress_staging_credentials.py)
+and [Action policies](../../../cluster/cdk8s/agentplane/actions_staging_policies.py).
+Review each ordinary grant, even when the same credential has a narrower protocol rule.
+
+- Propose HTTPS 443 for public destinations including GitHub, GitLab, BuildBuddy,
+  Google, Grocy, ActivityWatch, the public quota and spend APIs, mailbox and PostScan Mail.
+  Grant any other HTTPS port explicitly.
+- Review HTTP only for exact internal hosts with `clusterInternal: true`. Check
+  [LiteLLM](../../../cluster/cdk8s/litellm/endpoint.py) on 4000 for both experiment and
+  all-model grants, [Home Assistant](../../../cluster/cdk8s/home_assistant/app.py) on 8123,
+  [dashboard quota](../../../cluster/cdk8s/dashboard/endpoint.py) on 8080 and
+  [ClickHouse history](../../../cluster/cdk8s/clickhouse/client.py) on 8123.
+  Verify the credential, scheme and port in each deployment before allowing an exception.
 
 ## Enforcement and implementation acceptance
+
+If the operator selects rule-local grants, check the following before rollout.
 
 - Require explicit origin pairs on credential-bearing rules; omission must not retain unrestricted
   substitution. Credentialless rules retain their current HTTP(S) behavior. A credentialless
@@ -77,14 +51,13 @@ mTLS Gateway listener and is outside this bearer-substitution inventory.
 - Check transport permission before returning credential material or opening the upstream
   connection, and include it in the existing policy recheck after DNS I/O. Preserve verified TLS,
   pinned-address dialing, private-address checks, and per-request identity/revocation semantics.
-- Update Go API markers/generated CRDs, runtime parsing, cdk8s authors, and all callers together.
-  Render every credential grant from the audited Service/origin definitions; do not maintain a
-  second independent port inventory in proxy code. Publish the selected contract in `SPEC.md`.
+- Update the [Rule schema](../../policy/api/resourcev1/policy_types.proto), policy readers,
+  Crossplane provider and generated CRDs, cdk8s and other callers together. Derive grants
+  from Service or origin definitions. Publish the selected contract in [the spec](../SPEC.md).
 - Use the existing real-binary tests for a permitted TLS rewrite, refused public plaintext with
   zero upstream accepts, an explicit internal h2c rewrite, refusal on another port, and watch
   revocation. Keep the existing streaming suite; no separate protocol-by-credential matrix.
 
-Before rollout, review the generated grants against this inventory and account for existing
-bindings. Old proxy images ignore the new restriction, so publication alone is not enforcement:
-all serving replicas must run the enforcing reader with the new grants installed. The existing
-automated tests establish behavior; any live check should target a specific rollout uncertainty.
+Before rollout, check generated grants and existing bindings. Confirm that every serving
+replica runs the enforcing reader and has received those grants. Publishing a new field
+cannot enforce it on old proxies. Reserve live checks for specific rollout uncertainties.

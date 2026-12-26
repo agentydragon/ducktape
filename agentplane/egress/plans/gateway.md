@@ -53,13 +53,29 @@ Identity on each call. On observed loss or expiry of the last grant, refuse new
 calls and cancel streams. Upstream charges may precede cancellation.
 [Revocation bounds](../../plans/service_and_storage_boundaries.md#proxy-revocation-requirement)
 
+## How do clients find services?
+
+Compare proxy-only authorities with names that HTTP and gRPC clients resolve directly.
+Try `gateway-control.agentplane` and `history-ingress.agentplane` for runner interfaces,
+`notifications.agentplane` and `actions.agentplane` for agent calls. Show how each
+client discovers available APIs and effective access without knowing the namespace,
+cluster domain or port. Treat these names as proposals.
+
+- Bind each exact alias to a deployment-owned endpoint, expected server identity,
+  caller credential or audience and network policy. A name grants no access.
+  Reject unknown or unavailable reserved routes without wildcard expansion or fallback
+  to DNS or public egress.
+- Test proxy exclusions, TLS authority and Pod and guest resolution. Check the collision
+  between `gateway.agentplane` and Kubernetes Service/namespace shorthand.
+
 ## Where should first-party routes terminate?
 
-Compare the [HTTP routes](../../../cluster/cdk8s/agentplane/workload_routes.py),
-[gRPC prefixes](../../../cluster/cdk8s/agentplane/platform_routes.py) and
-[central tunnel admission](../SPEC.md#decision). Moving HTTP routing alone leaves
-the sidecar's gRPC table. Can central be the only outbound hop and move backends
-without a sidecar restart while preserving workload proof?
+[HTTP origins and gRPC service prefixes](../README.md#sidecar-routes) use separate
+tables. Compare the following choices for each, including [reload and stream drain](../README.md#sidecar-configuration-updates).
+Can central handle all outbound traffic and move a backend without restarting the sidecar
+or weakening caller proof? Preserve backend authorization on every route. Treat [Runtime control](../../docs/runner_control.md#environments-receiver)
+and History push separately. Control already uses direct mTLS. Streaming gRPC alone
+does not rule out a proxy.
 
 - **Tunnel by logical name.** Keep end-to-end mTLS. A misroute must fail the handshake.
   Decide whether to standardize names or add logical DNS names to certificates.
@@ -73,8 +89,22 @@ without a sidecar restart while preserving workload proof?
 - **Mixed.** Let the embedded inference handler use the Identity authenticated at
   the gateway while Sessions verifies the workload directly. Is this worth two
   route types? Compare caller audit and stream revocation with either uniform rule.
-  Consider direct mTLS from managed workloads if access during gateway outages
-  outweighs a single outbound hop.
+- **Direct relay or client.** Compare availability without central policy or proxy
+  readiness against distributing service routes, credentials and updates to Pods
+  and VMs. Weigh implicit identity attachment against explicit client authentication.
+  Decide who logs decisions and enforces access when a call bypasses central.
+
+A Pod network policy allowing the relay to reach a service also lets the agent try it.
+Compare replay of a stolen credential directly and through central, where host, method,
+path and substitution can constrain it. Decide separately whether agents may hold their
+own credentials. Keep substituted upstream secrets out of the Sandbox and beyond its
+ServiceAccount's reach.
+
+For deployments needing neither filtering nor substitution, compare external traffic
+blocked independently with unrestricted networking and agent-held credentials. Omitting
+the proxy leaves networking unchanged. Specify discovery, identity, authorization and
+lost diagnostics in each mode. Test actual control, History push and reconnect, Actions
+and Notifications calls and denials, including a failed proxy and intentional omission.
 
 ### Who can assert an Identity?
 
