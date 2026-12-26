@@ -1,16 +1,18 @@
-# Natural backend baseline exposure
+# K3s baseline reuse in CI
 
-The latest twelve green, single-attempt production-backend PR heads in the
-published latency cohort were selected in first-workflow order. Their workflow
-window is 2026-11-12 22:27:48–23:54:04 UTC. This is a bounded selected sample,
-not a fleet hit rate or the failure population. The original report cohort and
-its denominators are unchanged. See the adjacent JSON for exact heads, native
-invocations, actual tested commits, physical attempts, fingerprints and fresh identities.
+[Tracking issue #16027](https://github.com/agentydragon/ducktape/issues/16027)
+asks which cold starts were avoidable. Neither sample isolates a bad
+recycling key or measures a fleet hit rate. Keep cleanup and compatibility
+checks intact. [Selected trial pairs](k3s_persistence.md) use different
+selection criteria.
 
-Of 36 target opportunities, 18 were explicitly absent from available invocations,
-three belonged to one unavailable invocation, three were cached and excluded,
-and twelve had fresh outcomes with returned
-physical TestRunner records and their own persistence artifacts:
+## November 12 · selected PR heads
+
+[Per-action JSON](baseline_reuse_census_2026_11_12.json) · latest 12 green
+single-attempt production-backend heads in the latency cohort, ordered by
+first workflow (22:27:48–23:54:04 UTC). Of 36 target opportunities, 18
+were absent, three in one unavailable invocation and three cached.
+Cached artifacts describe their original action.
 
 | Suite       | Cold | Warm | Fresh outcomes |
 | ----------- | ---: | ---: | -------------: |
@@ -18,36 +20,34 @@ physical TestRunner records and their own persistence artifacts:
 | Pod         |    1 |    2 |              3 |
 | MCP Actions |    3 |    3 |              6 |
 
-All twelve recorded cleanup complete. The three mutable UIDs (namespace,
-PostgreSQL Pod and root Secret) are distinct across these outcomes. Multiple
-physical attempts on one target are retained in the JSON; twelve outcomes is
-not twelve attempts. A cached persistence artifact describes its original
-execution and cannot contribute another warm or cold observation.
+12 fresh outcomes across 15 physical attempts. All 12 reported completed
+cleanup and distinct namespace, PostgreSQL Pod and root Secret UIDs.
+Two VM and two non-VM fingerprint families. One fingerprint appeared
+both cold and warm. These artifacts lack the rebuild decision.
 
-The recorded fingerprints form two VM and two non-VM families. A cold result
-also occurred on a fingerprint observed warm elsewhere. That does not prove
-an avoidable miss: worker/snapshot assignment differs. Existing final artifacts
-and normal logs omit the actual rebuild decision, so absent snapshot, dirty
-state, incompatible inputs, unhealthy daemon and identity change cannot be
-separated retrospectively. No cache policy or retained-state fix is justified
-by this sample alone.
+## November 13–17 · devel after instrumentation
 
-`system_test.k3s.baseline.open` now records bounded outcome/reason attributes
-and current/previous fingerprint plus previous marker state. Outcome is emitted
-only after successful open; a failed open has a reason and span error, but no
-completed cold/warm outcome. Reasons distinguish
-missing marker, dirty state, fingerprint mismatch, unhealthy daemon, changed
-identity and successful reuse. These are existing OTel spans, without ad hoc
-timing, credentials, manifest contents or changes to attach/reset decisions.
-Changing this compatibility-owning helper itself invalidates the old runtime
-fingerprint once, as existing safety requires.
+[Supplement](https://github.com/agentydragon/ducktape/issues/16027#issuecomment-6941991828) ·
+[`baseline_followup` data](https://github.com/agentydragon/ducktape/blob/a045a2418929c8225e71576ee7180d9da91cd500/reliability/evidence.json).
+UTC `[Nov 13 03:27:02, Nov 17 07:00:00)`, three full UTC days.
+573 invocations × four targets. Exclude 1,547 cached runs, 364 absent
+targets and one build without test summary.
 
-After this lands, examine seven complete UTC days of natural production-backend
-CI, or the first 50 fresh retained-suite outcomes if later. Exclude cache hits,
-deduplicate physical execution IDs, retain failed/cancelled attempts separately,
-and group by backend, worker, recycling key, runtime fingerprint and reason.
-Record missing-artifact exposure. A repeated same-worker clean fingerprint
-mismatch identifies a component-identity investigation; dirty/unhealthy results
-identify cleanup/lifecycle work; missing markers with stable keys require hosted
-snapshot-admission evidence. Do that before retaining databases, credentials or
-whole mutable app stacks. Tracking: #16027; no measured CI saving is claimed.
+- 380 fresh result events → 48 cold, 166 warm, 166 unknown. Traces
+  available for 155, identity artifacts for 161, both for 102.
+  385 distinct physical execution IDs. Two results lacked a matching
+  producer. Never infer cold from missing evidence.
+- 23 clean-marker fingerprint mismatches. All 13 matched to earlier
+  inputs had changed fingerprinted files. The necessity of each rebuild
+  remains unproven. Another 11 cold observations lacked a reason span.
+- 14 missing markers. [Recovered VM metadata](../../../debug/vm_boot_stalls/vm_runtime_connection_2026_11_17.md#retained-baseline-provider-boundary)
+  points to fresh runners. It cannot explain provider selection.
+
+## Remaining evidence
+
+For the proposed seven complete UTC days and ≥50 fresh results, separate
+PR and devel cohorts. Exclude cache hits, deduplicate physical IDs and
+retain failures, cancellations and missing artifacts. Group by backend,
+worker, recycling key, runtime fingerprint and [open reason](../../README.md#diagnosing-cold-starts).
+Preserve paired input manifests, cleanup refusals and invalidations.
+Resolve stable-key misses with provider evidence before expanding retention.

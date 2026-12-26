@@ -26,6 +26,21 @@ path so other actions cannot reset a paused runner's live state through the
 worker's shared image-cache mount. `discard_executor_runner()` requests removal
 of the current authorized BuildBuddy runner after output upload.
 
+### Diagnosing cold starts
+
+Check `system_test.k3s.baseline.open` in the
+[deployment traces](../deployment/README.md). [`open_baseline`](baseline.py)
+sets `persistence.outcome` only after a successful open. On error inspect
+the span and `persistence.reason`. Compare `persistence.fingerprint`,
+`persistence.previous_fingerprint` and `persistence.previous_state`.
+
+- Clean mismatch → compare both sets of fingerprint inputs.
+- Dirty marker, unhealthy server, changed identity or EndpointSlice probe
+  failure → inspect cleanup and retained logs.
+- Missing marker on a stable key → check executor and snapshot lineage.
+  [Reuse census](debug/retained_baseline/baseline_reuse_census_2026_11_12.md)
+  shows the limits of client-side evidence.
+
 ### Native image import profiles
 
 Native containerd CPU and runtime profiles around guest image imports are opt-in. The strict
