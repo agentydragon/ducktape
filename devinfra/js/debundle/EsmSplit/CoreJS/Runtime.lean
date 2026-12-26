@@ -86,8 +86,8 @@ def hostCallRemaining (name : String) (this : Val) (args : List Val)
     (prepared : Option (Bool × JSString)) : M W Val :=
   if let some (text, search, replacement) := StringReplace.args? name this args then
     StringReplace.run text search replacement
-  else if let some key := name.dropPrefix? "get TypedArray.prototype." then
-    integerViewGetter key.toString this
+  else if let some key := name.dropPrefix? "get %TypedArray.prototype." then
+    integerViewGetter (key.dropSuffix "%").toString this
   else if regexpWordReplaceCall name this args then
     match args with
     | search :: _ :: _ => regexpWordReplace search prepared
@@ -108,7 +108,7 @@ def hostCallWith (name : String) (this : Val) (args : List Val)
   else if name == IntrinsicName.symbolKeyFor then symbolKeyFor (args.headD .undef)
   -- The evaluator has already evaluated every argument. Only an absent
   -- first argument defaults to the empty string; explicit undefined does not.
-  else if name == (IntrinsicIdentity.constructor "String").handle then do
+  else if name == "%String%" then do
     let text ← lift (stringCallText (args.headD (.str "")))
     pure (.str text)
   else if name == IntrinsicName.array then constructArray args
@@ -131,7 +131,7 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
     (prepared : Option (Bool × JSString) := regexpWordReplacement? state name this args) : Bool :=
   name == IntrinsicName.throwTypeError || name == IntrinsicName.symbol ||
     name == IntrinsicName.symbolFor || name == IntrinsicName.symbolKeyFor ||
-    name == (IntrinsicIdentity.constructor "String").handle || name == IntrinsicName.array ||
+    name == "%String%" || name == IntrinsicName.array ||
     (name == Array.isArrayHandle && !(args.headD .undef matches .host _)) ||
     name == IntrinsicName.regExp ||
     name == Object.createHandle ||
@@ -139,7 +139,7 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
     ((IntegrityCall.ofIntrinsic? name).isSome && !(args.headD .undef matches .host _ | .error ..)) ||
     ((OwnKeyKind.ofIntrinsic? name).isSome && !(args.headD .undef matches .host _ | .error ..)) ||
     (StringReplace.args? name this args).isSome ||
-    name.startsWith "get TypedArray.prototype." ||
+    name.startsWith "get %TypedArray.prototype." ||
     prepared.isSome ||
     (if name == IntrinsicName.object then objectIdentityEligible state (args.headD .undef)
      else if name == Object.prototypeToStringHandle then callableToStringEligible state this args
@@ -169,7 +169,7 @@ def constructHost (other : M W Val) (name : String) (newTarget : Val) (args : Li
     constructArray args
   else if name == IntrinsicName.regExp && newTarget == .host IntrinsicName.regExp then
     constructRegExp args
-  else if name == "Proxy" && newTarget == .host "Proxy" then
+  else if name == "%Proxy%" && newTarget == .host "%Proxy%" then
     constructProxy args
   else
     match CollectionKind.ofHostHandle? name, newTarget, args with

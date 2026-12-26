@@ -15,9 +15,9 @@ private def sortWorld (keys : List (List Nat)) (order : List Nat) : World where
   init := ()
   step := fun _ _ _ state => (.ret .undef, state)
   talk := fun
-    | .host "Array.prototype.sort" receiver [comparator] false, state =>
+    | .host "%Array.prototype.sort%" receiver [comparator] false, state =>
       (.prim (.replayArraySort "rank" keys order) [receiver, comparator], state)
-    | .host "Array.prototype.sort" _ _ false, state =>
+    | .host "%Array.prototype.sort%" _ _ false, state =>
       (.unknown "Array.sort has no supported observation", state)
     | .value value, state => (.done value, state)
     | _, state => (.unknown "unexpected opaque call", state)

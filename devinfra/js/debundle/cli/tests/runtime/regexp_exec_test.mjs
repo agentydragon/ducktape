@@ -197,7 +197,7 @@ test("unsupported patterns, flags and observable conversions stop before publica
     "/a/",
     "re.exec({ toString() { throw new RangeError(); } });",
     {},
-    { error: "RangeError", refusal: /unimplemented host function RegExp\.prototype\.exec/ }
+    { error: "RangeError", refusal: /unimplemented host function %RegExp\.prototype\.exec%/ }
   );
 });
 
@@ -397,7 +397,7 @@ test("unsupported prefix syntax, flags, templates and dirty instances still stop
       pattern.toString(),
       `${setup} export const value = "miss".replace(re, "${replacement}");`,
       { value: "miss" },
-      { refusal: /unimplemented host function String\.prototype\.replace/ }
+      { refusal: /unimplemented host function %String\.prototype\.replace%/ }
     );
   }
 });
@@ -409,7 +409,7 @@ test("a prefix scan counts its input bound in UTF-16 units even on a miss", () =
       "/(^|[^x])b/g",
       `export const value = ${JSON.stringify(text)}.replace(re, "$1");`,
       { value: text },
-      text === limit ? {} : { refusal: /unimplemented host function String\.prototype\.replace/ }
+      text === limit ? {} : { refusal: /unimplemented host function %String\.prototype\.replace%/ }
     );
   }
 });

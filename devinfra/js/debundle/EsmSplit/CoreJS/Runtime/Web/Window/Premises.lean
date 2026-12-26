@@ -18,8 +18,7 @@ What a call of one does needs its own model. A global that needs a secure contex
 have, such as `showSaveFilePicker`, needs separate deployment evidence. -/
 def windowStartup : HostPremises := Id.run do
   -- Every major browser has `reportError`, but web-features does not list it.
-  let functions := sameNames ("reportError" :: StandardWindow.functions.filter (· != "DOMException")) ++
-    [("DOMException", DOMException.identity)] ++
+  let functions := sameNames ("reportError" :: StandardWindow.functions) ++
     StandardWindow.eventTargetOperations.map fun name => (name, "EventTarget.prototype." ++ name)
   let objects := sameNames StandardWindow.objects
   let aliases := ["frames", "window", "globalThis", "self"].map fun name => (name, "window")

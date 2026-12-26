@@ -48,7 +48,7 @@ def readDenseArrayWith (read : Val → M W α) (bound : Nat) (why : String)
     (v : Val) : M W (List α) := do
   let .obj address := v | unknown "expected a modeled Array"
   let iterator ← lookupProp address (.symbol (.wellKnown .iterator))
-  if iterator matches some (.data (.host "Array.prototype.values") ..) then
+  if iterator matches some (.data (.host "%Array.prototype.values%") ..) then
     checkArrayIteratorNext
     let obj ← getNonProxyObj address
     let indices ← lift (denseArrayIndices bound why obj (holes := 4096))

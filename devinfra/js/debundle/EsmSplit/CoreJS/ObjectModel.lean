@@ -681,7 +681,7 @@ def Val.primitive? : Val → Option Primitive
   | .symbol _ | .obj _ | .error .. | .host _ => none
 
 def hostMembers (owner : String) (names : List String) : List (PropertyKey × Property) :=
-  names.map fun k => (.str k, .data (.host (IntrinsicName.prototypeMethod owner k)) true false true)
+  names.map fun k => (.str k, .data (.host (IntrinsicIdentity.member owner k).handle) true false true)
 
 /-- A writable, non-enumerable, configurable property initialized with this intrinsic identity,
 for example [Array.prototype.constructor](https://tc39.es/ecma262/#sec-array.prototype.constructor). -/
@@ -692,7 +692,7 @@ def stringTag (name : String) : PropertyKey × Property :=
   (.symbol (.wellKnown .toStringTag), .data (.str name) false false true)
 
 def hostAccessor (owner k : String) : PropertyKey × Property :=
-  (.str k, .accessor (.host s!"get {owner}.{k}") (.host s!"set {owner}.{k}") false true)
+  (.str k, .accessor (.host s!"get {IntrinsicName.ofPath s!"{owner}.{k}"}") (.host s!"set {IntrinsicName.ofPath s!"{owner}.{k}"}") false true)
 
 def hostIterator (name : String) : PropertyKey × Property :=
   (.symbol (.wellKnown .iterator), .data (.host name) true false true)

@@ -265,7 +265,7 @@ test("the Symbol prototype is stable through the global object", () => {
 test("observing a Symbol prototype method does not justify invoking or replacing it", () => {
   check("Symbol.prototype.valueOf();", {
     error: "TypeError",
-    refusal: "unimplemented host function Symbol.prototype.valueOf",
+    refusal: "unimplemented host function %Symbol.prototype.valueOf%",
   });
   check("Symbol.prototype.valueOf = () => 17;", {
     refusal: "an object is written to a property of host value %Symbol.prototype%",
@@ -277,7 +277,7 @@ test("the bare realm supplies neither arbitrary globals nor native function sour
     refusal: "unsupported host reference globalThis.optionalService",
   });
   check('if (typeof Function.prototype.toString.call(Object.prototype.hasOwnProperty) !== "string") throw 1;', {
-    refusal: "unimplemented host function %Function.prototype.toString% (receiver Object.prototype.hasOwnProperty)",
+    refusal: "unimplemented host function %Function.prototype.toString% (receiver %Object.prototype.hasOwnProperty%)",
   });
 });
 

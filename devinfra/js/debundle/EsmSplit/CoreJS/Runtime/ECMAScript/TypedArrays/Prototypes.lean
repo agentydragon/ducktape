@@ -19,15 +19,16 @@ def IntegerViewKind.ofHostHandle? (handle : String) : Option IntegerViewKind :=
 def integerViewBaseObject : Obj :=
   { proto := some objectProto,
     props := [constructorLink integerViewBaseConstructor] ++
-      ["buffer", "byteLength", "byteOffset", "length"].map (hostAccessor "TypedArray.prototype") ++
+      ["buffer", "byteLength", "byteOffset", "length"].map (fun key =>
+        (PropertyKey.str key, Property.accessor (.host s!"get %TypedArray.prototype.{key}%") .undef false true)) ++
       hostMembers "TypedArray.prototype"
         ["at", "copyWithin", "entries", "every", "fill", "filter", "find", "findIndex",
          "findLast", "findLastIndex", "forEach", "includes", "indexOf", "join", "keys",
          "lastIndexOf", "map", "reduce", "reduceRight", "reverse", "set", "slice", "some",
          "sort", "subarray", "toLocaleString", "toReversed", "toSorted", "values", "with"] ++
-      [((PropertyKey.str "toString"), .data (.host "Array.prototype.toString") true false true),
-       hostIterator "TypedArray.prototype.values",
-       (.symbol (.wellKnown .toStringTag), .accessor (.host "get TypedArray.prototype.[Symbol.toStringTag]") .undef false true)] }
+      [((PropertyKey.str "toString"), .data (.host "%Array.prototype.toString%") true false true),
+       hostIterator "%TypedArray.prototype.values%",
+       (.symbol (.wellKnown .toStringTag), .accessor (.host "get %TypedArray.prototype[%Symbol.toStringTag%]%") .undef false true)] }
 
 def integerViewBaseConstructorObject : Obj :=
   { proto := some functionProto, code := some (.host "%TypedArray%"),

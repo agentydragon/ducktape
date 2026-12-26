@@ -8,6 +8,7 @@ public import EsmSplit.CoreJS.Fragment
 public import EsmSplit.CoreJS.Host.HostProfile
 public import EsmSplit.CoreJS.Modules.ModuleInput
 public import EsmSplit.CoreJS.Number
+public import EsmSplit.CoreJS.Runtime.ECMAScript.SpecRealm.Name
 public import EsmSplit.CoreJS.OpaqueContext
 public import EsmSplit.CoreJS.StructuralRefusal
 public import EsmSplit.ESTree.Node

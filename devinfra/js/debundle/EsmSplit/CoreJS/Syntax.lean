@@ -165,6 +165,10 @@ def WellKnownSymbol.ofSpecMember? (member : String) : Option WellKnownSymbol :=
 def WellKnownSymbol.description (sym : WellKnownSymbol) : String :=
   "Symbol." ++ sym.member
 
+/-- The host's name for the symbol, `%Symbol.iterator%`. -/
+def WellKnownSymbol.identity (sym : WellKnownSymbol) : String :=
+  "%" ++ sym.description ++ "%"
+
 def WellKnownSymbol.ofMember? (member : String) : Option WellKnownSymbol :=
   WellKnownSymbol.all.find? (·.member == member)
 

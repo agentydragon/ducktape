@@ -262,22 +262,9 @@ def errorKind : String → Except String ErrorKind
   | "EvalError" => pure .eval
   | name => throw s!"an error the model has no kind for: {name}"
 
-/-- A replay can supply its own host identity named, for example, "JSON.stringify".
-Only prototype methods and cataloged namespace members use intrinsic handles here.
-Scripted host values retain the names used by hostScripts and hostTypes. -/
-private def recordedMemberHandle (owner key : String) : String :=
-  if owner.endsWith ".prototype" ||
-      ((hostNamespaces.lookup owner).getD []).contains key then
-    (IntrinsicIdentity.member owner key).handle
-  else owner ++ "." ++ key
-
 /-- A call records a return, throw, engine error, or an unrepresentable host result. -/
 def recorded (j : Json) : Except String Recorded := do
-  let name ← j.getObjValAs? String "fn"
-  let fn := match name.splitOn "." with
-    | [owner, "prototype", key] => recordedMemberHandle (owner ++ ".prototype") key
-    | [owner, key] => recordedMemberHandle owner key
-    | _ => name
+  let fn := SpecRealm.hostName (← j.getObjValAs? String "fn")
   let this ← j.getObjVal? "this" >>= primitive
   let args ← (← j.getObjVal? "args" >>= Json.getArr?).toList.mapM primitive
   let result ←
@@ -302,7 +289,7 @@ def wval (j : Json) : Except String WVal :=
   | .ok #[.str "r", k] => do
     pure (.handle (← k.getNat?))
   | .ok #[.str "h", .str name] =>
-    pure (.host name)
+    pure (.host (SpecRealm.hostName name))
   | _ =>
     .prim <$> primitive j
 
@@ -395,7 +382,7 @@ def hostScripts (j : Json) : Except String (List (String × Script)) :=
   match j.getObjVal? "hostScripts" with
   | .ok all => do
     (← all.getArr?).toList.mapM fun s => do
-        pure (← s.getObjValAs? String "fn", ← script s)
+        pure (SpecRealm.hostName (← s.getObjValAs? String "fn"), ← script s)
   | .error _ => pure []
 
 /-- `"hostTypes": [[name, type], …]`: what `typeof` gives for each host value the world names. -/
@@ -404,7 +391,7 @@ def hostTypes (j : Json) : Except String (List (String × String)) :=
   | .ok all => do
     (← all.getArr?).toList.mapM fun t => do
         match (← t.getArr?).toList with
-        | [.str name, .str type] => pure (name, type)
+        | [.str name, .str type] => pure (SpecRealm.hostName name, type)
         | _ => throw s!"not a host type: {t.compress}"
   | .error _ => pure []
 
@@ -412,7 +399,7 @@ def hostTypes (j : Json) : Except String (List (String × String)) :=
 def hostInObjects (j : Json) : Except String (List String) :=
   match j.getObjVal? "hostInObjects" with
   | .ok all => do
-    (← all.getArr?).toList.mapM Json.getStr?
+    return (← (← all.getArr?).toList.mapM Json.getStr?).map SpecRealm.hostName
   | .error _ => pure []
 
 /-- `"hostIn": [[receiver, key, present], …]` records actual property presence, including absence. -/
@@ -422,7 +409,7 @@ def hostIn (j : Json) : Except String (List ((String × String) × Bool)) :=
     (← all.getArr?).toList.mapM fun item => do
       match (← item.getArr?).toList with
       | [receiver, key, present] =>
-        pure ((← receiver.getStr?, ← key.getStr?), ← present.getBool?)
+        pure ((SpecRealm.hostName (← receiver.getStr?), ← key.getStr?), ← present.getBool?)
       | _ => throw s!"not a host in observation: {item.compress}"
   | .error _ => pure []
 
@@ -440,7 +427,7 @@ def hostRefs (j : Json) : Except String (List (HostRef × String)) := do
     | .error _ => pure false
   -- `symbolMember` observes only a well-known symbol that is not in every realm.
   let symbols ← (WellKnownSymbol.all.filter (!·.inEveryRealm)).filterM fun sym => observed s!"{sym.member}Symbol"
-  let symbolRefs := symbols.map fun sym => (HostRef.property IntrinsicName.symbol sym.member, sym.description)
+  let symbolRefs := symbols.map fun sym => (HostRef.property IntrinsicName.symbol sym.member, sym.identity)
   let keyFor := if ← observed "keyForRegistry" then
       [(.property IntrinsicName.symbol "keyFor", (IntrinsicIdentity.member "Symbol" "keyFor").handle)]
     else []
@@ -451,11 +438,7 @@ def hostRefs (j : Json) : Except String (List (HostRef × String)) := do
       (← all.getArr?).toList.mapM fun m => do
         match (← m.getArr?).toList with
         | [.str receiver, .str key] =>
-          let owner :=
-            if receiver == "Math" && ((hostNamespaces.lookup receiver).getD []).contains key then
-              IntrinsicName.math
-            else receiver
-          pure (HostRef.property owner key, recordedMemberHandle receiver key)
+          pure (HostRef.property (SpecRealm.hostName receiver) key, SpecRealm.hostName s!"{receiver}.{key}")
         | _ => throw s!"not a host member: {m.compress}"
     | .error _ => pure []
   return symbolRefs ++ keyFor ++ members

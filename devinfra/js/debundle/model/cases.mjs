@@ -1119,7 +1119,7 @@ export const cases = [
     name: "array push is an opaque host value",
     source: `const a = []; console.log(a.length); console.log(typeof a.push);`,
     end: "unknown",
-    expectedStop: { region: 3, detail: "host value Array.prototype.push is inspected", left: 0, out: ["0"] },
+    expectedStop: { region: 3, detail: "host value %Array.prototype.push% is inspected", left: 0, out: ["0"] },
   },
   {
     name: "arrays: literals, indices, length",
@@ -1297,7 +1297,7 @@ export const cases = [
     source: `console.log("before"); const r = JSON.stringify(4); console.log("after", r);`,
     allowHost: true,
     end: "unknown",
-    expectedStop: { region: 2, detail: "unsupported host reference JSON.stringify", left: 0, out: ["before"] },
+    expectedStop: { region: 2, detail: "unsupported host reference %JSON%.stringify", left: 0, out: ["before"] },
   },
   {
     // The specification fixes the base before the right-hand side; V8 reads it again on the write.
@@ -1325,7 +1325,7 @@ export const cases = [
       console.log("after", Math.abs(value));
     `,
     end: "unknown",
-    expectedStop: { region: 2, detail: "host function eval is called", left: 1, out: ["before"] },
+    expectedStop: { region: 2, detail: "host function %eval% is called", left: 1, out: ["before"] },
   },
   {
     // Module code is strict, so `eval` declares nothing outside its own code.
@@ -1384,7 +1384,7 @@ export const cases = [
     end: "unknown",
     expectedStop: {
       region: 2,
-      detail: "host function String.prototype.codePointAt is called",
+      detail: "host function %String.prototype.codePointAt% is called",
       left: 0,
       out: ["before"],
     },
@@ -1438,7 +1438,7 @@ export const cases = [
     end: "unknown",
     expectedStop: {
       region: 3,
-      detail: "host function String.prototype.toUpperCase is called",
+      detail: "host function %String.prototype.toUpperCase% is called",
       left: 0,
       out: ["before"],
     },
@@ -1748,7 +1748,7 @@ export const cases = [
     name: "the host is handed an object",
     source: `console.log("abc".slice(1)); console.log("abc".replace("b", () => "x"));`,
     end: "unknown",
-    expectedStop: { region: 2, detail: "host function String.prototype.replace is called", left: 0, out: ["bc"] },
+    expectedStop: { region: 2, detail: "host function %String.prototype.replace% is called", left: 0, out: ["bc"] },
   },
   {
     name: "host recordings preserve supplementary receivers, arguments and results",

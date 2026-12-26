@@ -44,7 +44,7 @@ private def errorWorld (snapshot : Option ErrorRealmSnapshot) (error domExceptio
         | .undef => some (.prim .undef, state)
       | _, _, _ => none }
 
-private def realm : World := errorWorld (.some .chromium) (.identity "%Error%") (.identity "%DOMException%")
+private def realm : World := errorWorld (.some .chromium) (.identity "%Error%") (.identity "DOMException")
 
 private abbrev errorInstanceWorld : World :=
   HostPremises.ecmascript.specialize (ECMAScriptStartup.world {errorRealm := some .chromium})
@@ -119,15 +119,15 @@ private def modeledHeritage : M realm (List Bool) := do
     stackTraceLimit == .num 10, captureStackTrace == .host "Error.captureStackTrace", aliasWrite == .num 17]
 
 private def checkBoundaries : IO Unit := do
-  for (name, identity) in [("Error", "%Error%"), ("DOMException", "%DOMException%")] do
+  for (name, identity) in [("Error", "%Error%"), ("DOMException", "DOMException")] do
     match runExpr realm (.call (binding name) []), runExpr realm (.new (derived (binding name)) []) with
     | .unknown (.world called) _, .unknown (.world constructed) _ =>
       unless called == s!"host function {identity} is called" && constructed == s!"host value {identity} is constructed" do
         throw (IO.userError "error call or construction reached the wrong host identity")
     | _, _ => throw (IO.userError "error call and construction must remain host operations")
-  let optedOut := errorWorld none (.identity "%Error%") (.identity "%DOMException%")
+  let optedOut := errorWorld none (.identity "%Error%") (.identity "DOMException")
   for (expr, expected) in [(binding "Error", .host "%Error%"), (windowMember "Error", .host "%Error%"),
-      (binding "DOMException", .host "%DOMException%"), (windowMember "DOMException", .host "%DOMException%"),
+      (binding "DOMException", .host "DOMException"), (windowMember "DOMException", .host "DOMException"),
       (.get (binding "Error") (.str "stackTraceLimit"), .num 17),
       (.get (windowMember "Error") (.str "captureStackTrace"), .host "HostStackCapture"),
       (.get (binding "Error") (.str "isError"), .host "HostErrorCheck")] do

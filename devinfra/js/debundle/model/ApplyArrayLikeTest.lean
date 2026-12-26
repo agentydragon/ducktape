@@ -39,7 +39,7 @@ private def world : World where
       | none => (.unknown "fromCharCode fixture requires numeric arguments", pending)
     | name, _, _, pending => (.unknown s!"unexpected fixture host call {name}", pending)
   talk := fun
-    | .host "Function.prototype.apply" target [thisArg, arrayLike] false, pending =>
+    | .host "%Function.prototype.apply%" target [thisArg, arrayLike] false, pending =>
       applyStep pending (ApplyArrayLike.start hostCallable target thisArg arrayLike)
     | .host "%Object.assign%" _ args false, pending =>
       match ObjectAssign.start args with

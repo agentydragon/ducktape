@@ -70,7 +70,7 @@ for (const body of [
   );
   const result = run("--ast-ecmascript", parse(script));
   assert.equal(result.end, "unknown", JSON.stringify(result));
-  assert.match(result.detail, /cannot verify Array\.prototype\.values\.call/);
+  assert.match(result.detail, /cannot verify %Array\.prototype\.values%\.call/);
 }
 
 function checkStrict(label, source) {

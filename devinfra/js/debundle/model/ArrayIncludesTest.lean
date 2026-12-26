@@ -17,7 +17,7 @@ private def includesWorld : World where
   init := []
   step := fun _ _ _ state => (.ret .undef, state)
   talk := fun
-    | .host "Array.prototype.includes" receiver args false, pending =>
+    | .host "%Array.prototype.includes%" receiver args false, pending =>
       advance pending (ArrayIncludes.start receiver args)
     | result, pending :: rest => advance rest (ArrayIncludes.resume pending result)
     | .value value, [] => (.done value, [])

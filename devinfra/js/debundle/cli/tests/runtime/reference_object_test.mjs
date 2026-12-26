@@ -14,7 +14,7 @@ async function check(body, expected, stop, { measured = true, flags = stable } =
     profile: "node-native-source",
     node: process.versions.node,
     callee: "%Function.prototype.toString%",
-    receiver: "Object.prototype.hasOwnProperty",
+    receiver: "%Object.prototype.hasOwnProperty%",
     source: runInContext("Function.prototype.toString.call(Object.prototype.hasOwnProperty)", realm),
   };
   assert.equal(runInContext('"use strict"; ' + body + " result;", realm), expected);

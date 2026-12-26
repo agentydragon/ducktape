@@ -153,7 +153,7 @@ theorem functionSlot (ok : check addresses) (mem : o ∈ fresh)
     {name length configurable} (fn : o.kind = .function name length configurable) :
     ∃ obj, (initialState w regions d).objAt (addr o.id) = some obj ∧
       obj.proto = o.proto.map addr ∧ obj.extensible = o.extensible ∧
-      obj.code = some (.host (dispatchIdentity o.id name)) ∧
+      obj.code = some (.host o.id) ∧
       obj.props = (PropertyKey.str "length", CoreJS.Property.data (.num (Float.ofNat length))
           false false configurable) ::
         (PropertyKey.str "name", CoreJS.Property.data (.str (name : JSString))

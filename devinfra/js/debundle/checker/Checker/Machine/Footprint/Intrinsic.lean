@@ -214,7 +214,7 @@ def callIntrinsic? (n : Nat) (name : String) (receiver : Val) (args : List Val) 
   | Object.createHandle => do
     return (← objectCreate? args).cast fun _ _ _ _ => by
       rw [show Machine.call (n+1) _ receiver args = _ by answered receiver]; rfl
-  | "String" => do
+  | "%String%" => do
     return (← (← Run.ofBlind fun _ => blind_lift (stringCallText (args.headD (.str "")))).then_
       (g := fun w text => (pure (.str text) : M w Val)) fun _ _ => blind_pure _).cast fun _ _ _ _ => by
       rw [show Machine.call (n+1) _ receiver args = _ by answered receiver]; rfl

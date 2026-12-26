@@ -109,15 +109,6 @@ def Property.toEntry : SpecRealm.Property → PropertyKey × CoreJS.Property
     let fn := fun (f : Option Id) => f.elim Val.undef (.obj ∘ addr)
     (key.toPropertyKey, CoreJS.Property.accessor (fn get) (fn set) e c)
 
-/-- Preserve the runtime's dispatch names on the intrinsic function objects.
-Copying a method to a different property must leave its behavior intact. -/
-def dispatchIdentity (id : Id) (name : String) : Id :=
-  if id == "%String%" then (IntrinsicIdentity.constructor "String").handle
-  else if id == "%ArrayIteratorPrototype.next%" then "ArrayIterator.prototype.next"
-  else if id == IntrinsicName.ofPath ("String.prototype." ++ name) then
-    IntrinsicName.prototypeMethod "String.prototype" name
-  else id
-
 /-- A built-in function's `"length"` and `"name"` come first, as CreateBuiltinFunction defines them. -/
 def Object.toObj (o : Object) : Obj :=
   let props := o.properties.map Property.toEntry
@@ -127,7 +118,7 @@ def Object.toObj (o : Object) : Obj :=
   | .ordinary => base
   | .function name length configurable =>
     { base with
-      code := some (.host (dispatchIdentity o.id name)),
+      code := some (.host o.id),
       props := [((PropertyKey.str "length"), CoreJS.Property.data (.num (Float.ofNat length)) false false configurable),
         (PropertyKey.str "name", CoreJS.Property.data (.str (name : JSString)) false false configurable)] ++ props }
   | .string => { base with kind := .primitiveWrapper (.str ""), props := fixed "length" (.num 0) :: props }

@@ -76,7 +76,7 @@ private def symbolMember? (answers : Answers) (k : String) : Search (Run s (fun 
   | some sym => do
     let value : Run s (fun w => (if sym.inEveryRealm then pure (.symbol (.wellKnown sym))
         else do
-          if (← readHostRef (.property IntrinsicName.symbol k)) == .host sym.description then
+          if (← readHostRef (.property IntrinsicName.symbol k)) == .host sym.identity then
             pure (.symbol (.wellKnown sym))
           else unknown s!"ambient {sym.description} has an unsupported identity" : M w Val)) ←
       Run.branch (fun _ => return .ret _) fun _ => do

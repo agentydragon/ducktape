@@ -735,7 +735,7 @@ test("whole-word replacement charges UTF-16 output including copied separators",
     const verdict = run(exact + body, { flags, status });
     if (status === 0) assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     else {
-      assert.equal(verdict.reference.reason, "unimplemented host function String.prototype.replace");
+      assert.equal(verdict.reference.reason, "unimplemented host function %String.prototype.replace%");
       assert.equal(verdict.certificateStartup, undefined);
     }
   }
@@ -801,7 +801,7 @@ test("capture replacement shares its expansion budget across input and template"
   ]) {
     const body = `"${"a".repeat(n)}".replace(/(x)/g, "${"b".repeat(width)}");`;
     const result = run(exact + body, { flags, status: 1 });
-    assert.equal(result.reference.reason, "unimplemented host function String.prototype.replace");
+    assert.equal(result.reference.reason, "unimplemented host function %String.prototype.replace%");
     assert.equal(result.certificateStartup, undefined);
   }
 });
@@ -818,7 +818,7 @@ test("the lazy search budget declines a whole request before scanning", () => {
     if (n === 723) assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     else {
       assert.equal(verdict.reference.end, "stopped");
-      assert.equal(verdict.reference.reason, "unimplemented host function String.prototype.replace");
+      assert.equal(verdict.reference.reason, "unimplemented host function %String.prototype.replace%");
       assert.equal(verdict.certificateStartup, undefined);
     }
   }
@@ -886,7 +886,7 @@ test("replacement declines other matchers, substitutions and observable dispatch
     assert.equal(runInNewContext(body), expected);
     const verdict = run(exact + body, { flags, status: 1 });
     assert.equal(verdict.reference.end, "stopped", body);
-    assert.equal(verdict.reference.reason, "unimplemented host function String.prototype.replace", body);
+    assert.equal(verdict.reference.reason, "unimplemented host function %String.prototype.replace%", body);
     assert.equal(verdict.certificateStartup, undefined);
   }
 });
@@ -901,7 +901,7 @@ test("even a miss cannot hide a non-writable lastIndex or a throwing exec getter
     assert.throws(() => runInNewContext(body), { name: "TypeError" });
     const verdict = run(exact + body, { flags, status: 1 });
     assert.equal(verdict.reference.end, "stopped");
-    assert.equal(verdict.reference.reason, "unimplemented host function String.prototype.replace");
+    assert.equal(verdict.reference.reason, "unimplemented host function %String.prototype.replace%");
     assert.equal(verdict.certificateStartup, undefined);
   }
 });
@@ -983,7 +983,7 @@ test("direct observation of RegExp @@split cannot certify the wrong branch", () 
 test("a direct intrinsic @@split call stops outside the String.split fast path", () => {
   const verdict = splitStartup('if (sep[Symbol.split]("a b").length !== 2) throw 17;', undefined, 1);
   assert.equal(verdict.reference.end, "stopped");
-  assert.match(verdict.reason, /RegExp\.prototype\[Symbol\.split\]/);
+  assert.match(verdict.reason, /%RegExp\.prototype\[%Symbol\.split%\]%/);
   assert.equal(verdict.certificateStartup, undefined);
 });
 

@@ -74,6 +74,6 @@ test("unsupported patterns and templates stop even on misses", () => {
     const { entry, operation, out } = stageMove(source, [0], movedLeaf);
     const verdict = strictRefusal([...flags, entry, operation, out]);
     assert.equal(verdict.reference.end, "stopped");
-    assert.equal(verdict.reference.reason, "unimplemented host function String.prototype.replace", source);
+    assert.equal(verdict.reference.reason, "unimplemented host function %String.prototype.replace%", source);
   }
 });

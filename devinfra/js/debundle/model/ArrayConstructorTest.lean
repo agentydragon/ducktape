@@ -120,7 +120,7 @@ private def observedPrototypeScenario : M (prototypeWorld "%Array.prototype%") (
   let xsLength ← getProp call xs (.str "length")
   discard (deleteProp proto (.str "at"))
   let deleted ← getProp call xs (.str "at")
-  pure [proto == actual, brand == .bool true, method == .host "Array.prototype.at" && method == inherited,
+  pure [proto == actual, brand == .bool true, method == .host "%Array.prototype.at%" && method == inherited,
     current == replacement, currentInherited == replacement, result == .num 105,
     methodDescriptor matches some (.data _ true false true),
     named == .num 1, protoLength == .num 0, xsLength == .num 2, deleted == .undef]

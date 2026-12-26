@@ -134,12 +134,12 @@ def call? : String → Option Call
   | Object.isHandle => some .objectIs
   | IntrinsicName.encodeURIComponent => some .encodeURIComponent
   | IntrinsicName.stringPrototypeLocaleUpperCase => some .localeUpperCase
-  | "Proxy" => some .proxy
+  | "%Proxy%" => some .proxy
   | Object.assignHandle => some .assign
   | IntrinsicName.setPrototypeForEach => some .setForEach
   | Function.prototypeApplyHandle => some .apply
-  | "Array.prototype.values" => some .arrayValues
-  | "ArrayIterator.prototype.next" => some .arrayNext
+  | "%Array.prototype.values%" => some .arrayValues
+  | "%ArrayIteratorPrototype.next%" => some .arrayNext
   | Collection.mapPrototypeValuesHandle => some .mapValues
   | Collection.mapIteratorPrototypeNextHandle => some .mapNext
   | Iterator.prototypeIteratorHandle => some .iterator

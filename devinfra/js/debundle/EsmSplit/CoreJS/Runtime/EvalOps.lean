@@ -30,7 +30,7 @@ def ordinaryPrimitiveStep (call : Call W) (a : Addr) (name : String) (next : M W
       primitiveResult (← call method (.obj a) []) next
     else next
   | .host id =>
-    if id == IntrinsicName.prototypeMethod "Object.prototype" "valueOf" then next
+    if id == "%Object.prototype.valueOf%" then next
     else unknown "unsupported host conversion method"
   | _ => next
 

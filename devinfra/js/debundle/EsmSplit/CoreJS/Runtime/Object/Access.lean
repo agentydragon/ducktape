@@ -17,7 +17,7 @@ abbrev protoPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W �
     (call : Val → Val → List Val → m Val) (owner : String) (names : List String) (base : Val) :
     PropertyKey → m Val
   | .str k =>
-    if names.contains k then pure (.host (IntrinsicName.prototypeMethod owner k))
+    if names.contains k then pure (.host (IntrinsicIdentity.member owner k).handle)
     else getFromWith sync call objectProto base (.str k)
   | .symbol sym => getFromWith sync call objectProto base (.symbol sym)
 

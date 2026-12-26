@@ -57,7 +57,7 @@ def gotMethod (wrap : Pending → α) (c : Conversion) (method : WVal) : Next α
   | _, .handle _ => (.prim .valueTypeof [method], some (wrap (.methodType c method)))
   | _, .host name =>
     -- The intrinsic Object.prototype.valueOf returns the receiver unchanged.
-    if name == IntrinsicName.prototypeMethod "Object.prototype" "valueOf" then fallback wrap c
+    if name == "%Object.prototype.valueOf%" then fallback wrap c
     else (.unknown "unsupported host array-like length method", none)
   | _, _ => fallback wrap c
 

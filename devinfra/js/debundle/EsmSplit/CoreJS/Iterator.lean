@@ -18,7 +18,7 @@ def readNumericArray (v : Val) : M W (List Float) :=
 
 def getIterator (call : Call W) (value : Val) : M W IteratorCursor := do
   let method ← getProp call value (.symbol (.wellKnown .iterator))
-  if let .host "Array.prototype.values" := method then
+  if let .host "%Array.prototype.values%" := method then
     let a ← arrayValuesSource value
     -- Array.prototype.values is generic. Strict arguments objects inherit from
     -- Object.prototype and have their own data property for this iterator.

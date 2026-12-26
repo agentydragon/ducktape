@@ -263,7 +263,7 @@ for (const [expression, native, reason] of [
   [
     "new String(42)",
     'typeof result === "object" && result.valueOf() === "42"',
-    /unimplemented host constructor String/,
+    /unimplemented host constructor %String%/,
   ],
   ["String({})", 'result === "[object Object]"', /object is converted to a primitive/],
 ]) {

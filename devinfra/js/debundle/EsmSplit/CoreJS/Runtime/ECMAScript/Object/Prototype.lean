@@ -26,11 +26,9 @@ namespace CoreJS
 @[match_pattern] abbrev Object.preventExtensionsHandle : String := "%Object.preventExtensions%"
 @[match_pattern] abbrev Object.sealHandle : String := "%Object.seal%"
 
-def Object.prototypeToStringHandle : String :=
-  IntrinsicName.prototypeMethod "Object.prototype" "toString"
+def Object.prototypeToStringHandle : String := "%Object.prototype.toString%"
 
-def Object.prototypeHasOwnPropertyHandle : String :=
-  IntrinsicName.prototypeMethod "Object.prototype" "hasOwnProperty"
+def Object.prototypeHasOwnPropertyHandle : String := IntrinsicName.objectHasOwnProperty
 
 /-- The string-keyed members of `Object.prototype`. A program reads one from any object that has no property of that name. -/
 def objectProtoMethods : List String :=
