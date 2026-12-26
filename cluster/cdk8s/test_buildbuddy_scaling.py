@@ -1,5 +1,6 @@
 """Exercise the KVM worker's live demand query and shadow recommendation."""
 
+from copy import deepcopy
 from typing import Any, cast
 
 import pytest_bazel
@@ -13,6 +14,7 @@ pytest_plugins = ("cluster.cdk8s.testing.promtool",)
 
 _SHADOW_TARGET = "buildbuddy_kvm:shadow_target_workers"
 _PAIR_SHADOW_TARGET = "buildbuddy_kvm:shadow_pair_target_workers"
+_DISTINCT_SHADOW_TARGET = "buildbuddy_kvm:shadow_distinct_target_workers"
 _HEALTH_CHECKS = ("registered_to_scheduler", "grpc_app_connection", "grpc_cache_connection", "executor_disk_usage")
 _NAMESPACE = 'namespace="buildbuddy-executor"'
 _POOL = "buildbuddy-kvm-worker"
@@ -104,6 +106,82 @@ def _shadow_case(
         },
     ]
     return {"name": name, "interval": "1m", "input_series": series, "promql_expr_test": expr_tests}
+
+
+def _observer_series(
+    *,
+    pending: tuple[int | str, int | str] = (0, 0),
+    running: tuple[int | str, int | str] = (0, 0),
+    uncertain: tuple[int | str, int | str] = (0, 0),
+    oldest: tuple[int | str, int | str] = (0, 0),
+    last_success: int | str = 240,
+    scan_complete: int | str = 1,
+    missing: tuple[str, ...] = (),
+    duplicate_pending: bool = False,
+    duplicate_last_success: bool = False,
+    mixed_pending_suite: str | None = None,
+) -> list[dict[str, str]]:
+    observer_labels = 'pool="kvm-vm",namespace="buildbuddy-executor",pod="observer-a",instance="10.0.0.1:8080"'
+    series: list[dict[str, str]] = [
+        _series(f"buildbuddy_observer_last_success_timestamp_seconds{{{observer_labels}}}", last_success),
+        _series(f"buildbuddy_observer_scan_complete{{{observer_labels}}}", scan_complete),
+        _series(f"buildbuddy_observer_active_invocations{{{observer_labels}}}", 1),
+    ]
+    if duplicate_last_success:
+        series.append(
+            _series(
+                'buildbuddy_observer_last_success_timestamp_seconds{pool="kvm-vm",namespace="buildbuddy-executor",pod="observer-b",instance="10.0.0.2:8080"}',
+                last_success,
+            )
+        )
+    for index, suite in enumerate(("firecracker", "kubevirt")):
+        if suite in missing:
+            continue
+        labels = f'{observer_labels},suite="{suite}"'
+        for name, values in (
+            ("pending_executions", pending),
+            ("running_executions", running),
+            ("uncertain_executions", uncertain),
+            ("oldest_pending_seconds", oldest),
+        ):
+            state_labels = labels
+            if name == "pending_executions" and mixed_pending_suite == suite:
+                state_labels = labels.replace('pod="observer-a"', 'pod="observer-b"').replace(
+                    'instance="10.0.0.1:8080"', 'instance="10.0.0.2:8080"'
+                )
+            series.append(_series(f"buildbuddy_observer_{name}{{{state_labels}}}", values[index]))
+        if duplicate_pending and suite == "firecracker":
+            series.append(
+                _series(f'buildbuddy_observer_pending_executions{{{labels},source="duplicate"}}', pending[index])
+            )
+    return series
+
+
+def _distinct_case(
+    name: str,
+    *workers: list[dict[str, str]],
+    desired: int | str | None,
+    expected: int | None,
+    observer: list[dict[str, str]] | None = None,
+) -> dict[str, Any]:
+    series = [sample for worker in workers for sample in worker]
+    series.extend(_observer_series() if observer is None else observer)
+    if desired is not None:
+        series.append(
+            _series(f'kube_customresource_kubevirt_vmpool_desired_replicas{{{_NAMESPACE},name="{_POOL}"}}', desired)
+        )
+    return {
+        "name": name,
+        "interval": "1m",
+        "input_series": series,
+        "promql_expr_test": [
+            {
+                "expr": _DISTINCT_SHADOW_TARGET,
+                "eval_time": "4m",
+                "exp_samples": [] if expected is None else [{"labels": _DISTINCT_SHADOW_TARGET, "value": expected}],
+            }
+        ],
+    }
 
 
 def test_shadow_target(scratch_app: App, promtool: PromtoolRules) -> None:
@@ -234,6 +312,135 @@ def test_shadow_target(scratch_app: App, promtool: PromtoolRules) -> None:
         {"rule_files": ["worker.yaml"], "evaluation_interval": "1m", "tests": tests},
         {"worker.yaml": _worker_rules(scratch_app)},
     )
+
+
+def test_distinct_shadow_target(scratch_app: App, promtool: PromtoolRules) -> None:
+    tests = [
+        _distinct_case("missing desired state emits no recommendation", desired=None, expected=None),
+        _distinct_case(
+            "missing observer emits no scale change",
+            *[_worker(i) for i in range(3)],
+            desired=3,
+            expected=3,
+            observer=[],
+        ),
+        _distinct_case(
+            "valid idle observation honors the floor", *[_worker(i) for i in range(3)], desired=3, expected=2
+        ),
+        _distinct_case(
+            "distinct demand does not double-count running work against busy workers",
+            _worker(0, assigned_cpu=4_000),
+            _worker(1, assigned_cpu=4_000),
+            _worker(2),
+            desired=3,
+            expected=2,
+            observer=_observer_series(running=(1, 0)),
+        ),
+        _distinct_case(
+            "distinct pending and running executions request their total worker count",
+            *[_worker(i, assigned_cpu=4_000) for i in range(3)],
+            desired=3,
+            expected=5,
+            observer=_observer_series(pending=(2, 1), running=(1, 1)),
+        ),
+        _distinct_case(
+            "distinct demand is capped at eight",
+            *[_worker(i, assigned_cpu=4_000) for i in range(3)],
+            desired=3,
+            expected=8,
+            observer=_observer_series(pending=(10, 10)),
+        ),
+        _distinct_case(
+            "uncertain executions hold the current desired count",
+            *[_worker(i) for i in range(4)],
+            desired=4,
+            expected=4,
+            observer=_observer_series(uncertain=(1, 0)),
+        ),
+        _distinct_case("incomplete worker telemetry blocks downscale", _worker(0), _worker(1), desired=3, expected=3),
+        _distinct_case(
+            "incomplete worker telemetry still permits evidence-backed growth",
+            _worker(0),
+            _worker(1),
+            desired=3,
+            expected=4,
+            observer=_observer_series(pending=(3, 1)),
+        ),
+        _distinct_case(
+            "missing suite coverage holds desired",
+            *[_worker(i) for i in range(3)],
+            desired=3,
+            expected=3,
+            observer=_observer_series(missing=("kubevirt",)),
+        ),
+        _distinct_case(
+            "duplicate suite series hold desired",
+            *[_worker(i) for i in range(3)],
+            desired=3,
+            expected=3,
+            observer=_observer_series(duplicate_pending=True),
+        ),
+        _distinct_case(
+            "second fresh last-success series holds desired",
+            *[_worker(i) for i in range(3)],
+            desired=3,
+            expected=3,
+            observer=_observer_series(duplicate_last_success=True),
+        ),
+        _distinct_case(
+            "suite series from a different observer instance do not count",
+            *[_worker(i) for i in range(3)],
+            desired=3,
+            expected=3,
+            observer=_observer_series(pending=(5, 0), mixed_pending_suite="kubevirt"),
+        ),
+        _distinct_case(
+            "failed scan holds desired",
+            *[_worker(i) for i in range(3)],
+            desired=3,
+            expected=3,
+            observer=_observer_series(scan_complete=0),
+        ),
+        _distinct_case(
+            "stale last-success timestamp holds desired",
+            *[_worker(i) for i in range(3)],
+            desired=3,
+            expected=3,
+            observer=_observer_series(last_success=60),
+        ),
+        _distinct_case(
+            "stale suite metric holds desired",
+            *[_worker(i) for i in range(3)],
+            desired=3,
+            expected=3,
+            observer=_observer_series(pending=(0, "0 0")),
+        ),
+    ]
+    worker_rules = _worker_rules(scratch_app)
+    promtool(
+        {"rule_files": ["worker.yaml"], "evaluation_interval": "1m", "tests": tests}, {"worker.yaml": worker_rules}
+    )
+
+    for missing_record in ("buildbuddy_kvm:observer_distinct_demand", "buildbuddy_kvm:observer_uncertain_executions"):
+        rules = deepcopy(worker_rules)
+        for rule in rules["groups"][0]["rules"]:
+            if rule.get("record") == missing_record:
+                rule["expr"] = "vector(1) unless vector(1)"
+        promtool(
+            {
+                "rule_files": ["worker.yaml"],
+                "evaluation_interval": "1m",
+                "tests": [
+                    _distinct_case(
+                        f"missing intermediate {missing_record} holds desired",
+                        *[_worker(i) for i in range(3)],
+                        desired=3,
+                        expected=3,
+                    )
+                ],
+            },
+            {"worker.yaml": rules},
+        )
 
 
 if __name__ == "__main__":

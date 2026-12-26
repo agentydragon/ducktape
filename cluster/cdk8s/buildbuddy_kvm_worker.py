@@ -118,8 +118,8 @@ _IMAGE = f"{image_automation.GITLAB_REGISTRY}/buildbuddy-kvm-worker-spike@sha256
 _HTTPS_HOSTS = ("remote.buildbuddy.io",)
 
 
-def _fresh(selector: str) -> str:
-    return f"({selector} and (time() - timestamp({selector}) < 180))"
+def _fresh(selector: str, max_age_seconds: int = 180) -> str:
+    return f"({selector} and (time() - timestamp({selector}) < {max_age_seconds}))"
 
 
 def _shadow_scaling_rules() -> PrometheusRuleSpecGroups:
@@ -171,12 +171,100 @@ def _shadow_scaling_rules() -> PrometheusRuleSpecGroups:
             f"or {_DESIRED_REPLICAS}"
         )
 
+    observer_pool = 'pool="kvm-vm"'
+    observer_fresh_seconds = 75
+    last_success_metric = f"buildbuddy_observer_last_success_timestamp_seconds{{{observer_pool}}}"
+    scan_complete_metric = f"buildbuddy_observer_scan_complete{{{observer_pool}}}"
+    last_success = _fresh(last_success_metric, observer_fresh_seconds)
+    last_success_recent = (
+        f"({last_success} and (time() - {last_success} < {observer_fresh_seconds}) and (time() - {last_success} >= 0))"
+    )
+    observer_identity = "pool, namespace, pod, instance"
+    scan_complete = (
+        f"{_fresh(scan_complete_metric, observer_fresh_seconds)} and on ({observer_identity}) ({last_success_recent})"
+    )
+
+    def scalar_or_zero(expression: str) -> str:
+        return f"(({expression}) or vector(0))"
+
+    def suite_coverage(metric_name: str) -> str:
+        metric = f'{metric_name}{{{observer_pool},suite=~"firecracker|kubevirt"}}'
+        from_active_observer = (
+            f"{_fresh(metric, observer_fresh_seconds)} and on ({observer_identity}) ({last_success_recent})"
+        )
+        per_suite = f"count by (pool, suite) ({from_active_observer})"
+        return scalar_or_zero(f"sum(({per_suite}) == bool 1)")
+
+    last_success_count = scalar_or_zero(f"count({last_success})")
+    last_success_recent_count = scalar_or_zero(f"count({last_success_recent})")
+    scan_count = scalar_or_zero(f"count({scan_complete})")
+    scan_sum = scalar_or_zero(f"sum({scan_complete})")
+    coverage_checks = [
+        suite_coverage(f"buildbuddy_observer_{name}")
+        for name in ("pending_executions", "running_executions", "uncertain_executions", "oldest_pending_seconds")
+    ]
+    observer_valid = (
+        f"({last_success_count} == bool 1) * ({last_success_recent_count} == bool 1) "
+        f"* ({scan_count} == bool 1) * ({scan_sum} == bool 1)"
+        + "".join(f" * ({coverage} == bool 2)" for coverage in coverage_checks)
+    )
+    observer_valid_metric = "buildbuddy_kvm:observer_snapshot_valid"
+    observer_demand_metric = "buildbuddy_kvm:observer_distinct_demand"
+    observer_uncertain_metric = "buildbuddy_kvm:observer_uncertain_executions"
+    valid_snapshot = f"{observer_valid_metric} == 1"
+
+    def observer_total(metric_name: str) -> str:
+        metric = f'{metric_name}{{{observer_pool},suite=~"firecracker|kubevirt"}}'
+        from_active_observer = (
+            f"{_fresh(metric, observer_fresh_seconds)} and on ({observer_identity}) ({last_success_recent})"
+        )
+        return f"sum({from_active_observer})"
+
+    observed_running = observer_total("buildbuddy_observer_running_executions")
+    observed_pending = observer_total("buildbuddy_observer_pending_executions")
+    observed_uncertain = observer_total("buildbuddy_observer_uncertain_executions")
+    observed_demand = f"({observed_running} + {observed_pending})"
+    busy_workers = scalar_or_zero(
+        f"sum((max {per_pod} ({_fresh(_ASSIGNED_CPU_METRIC)}) > bool 0) and on (namespace, pod) ({_HEALTHY_WORKERS}))"
+    )
+    # Uncertain executions or incomplete worker metrics preserve desired capacity
+    # against a downscale. Complete observer evidence can still request growth.
+    hold_down = (
+        f"clamp_max((sum({_fresh(observer_uncertain_metric, observer_fresh_seconds)}) > bool 0) + "
+        f"({_REPORTING_WORKERS} != bool {_DESIRED_REPLICAS}), 1)"
+    )
+    recent_observer_valid = _fresh(observer_valid_metric, observer_fresh_seconds)
+    recent_observer_demand = _fresh(observer_demand_metric, observer_fresh_seconds)
+    recent_observer_uncertain = _fresh(observer_uncertain_metric, observer_fresh_seconds)
+    valid_observer_count = scalar_or_zero(f"count({recent_observer_valid})")
+    valid_observer_sum = scalar_or_zero(f"sum({recent_observer_valid})")
+    demand_count = scalar_or_zero(f"count({recent_observer_demand})")
+    uncertain_count = scalar_or_zero(f"count({recent_observer_uncertain})")
+    valid_observer = (
+        f"(({valid_observer_count} == bool 1) * ({valid_observer_sum} == bool 1) "
+        f"* ({demand_count} == bool 1) * ({uncertain_count} == bool 1))"
+    )
+    demand = scalar_or_zero(f"sum({recent_observer_demand})")
+    # Use the larger of distinct running + pending executions and reported busy
+    # workers. Their sets overlap, so summing them would double-count running work.
+    busy_or_observed = f"clamp_min({demand}, scalar({busy_workers}))"
+    distinct_candidate = f"clamp({busy_or_observed}, {_MIN_REPLICA_COUNT}, {_MAX_REPLICA_COUNT})"
+    guarded_candidate = f"clamp_min({distinct_candidate}, scalar({_DESIRED_REPLICAS} * {hold_down}))"
+    distinct_target = (
+        f"({guarded_candidate} and on() ({valid_observer} == 1) and on() {_DESIRED_REPLICAS})\n"
+        f"or on() ({_DESIRED_REPLICAS} and on() ({valid_observer} == 0))"
+    )
+
     return group(
         f"{NAME}-shadow",
         [
             Rule.record(fit_metric, fit),
+            Rule.record(observer_valid_metric, observer_valid),
+            Rule.record(observer_demand_metric, f"({observed_demand}) and on() ({valid_snapshot})"),
+            Rule.record(observer_uncertain_metric, f"({observed_uncertain}) and on() ({valid_snapshot})"),
             Rule.record("buildbuddy_kvm:shadow_target_workers", target_for(1)),
             Rule.record("buildbuddy_kvm:shadow_pair_target_workers", target_for(2)),
+            Rule.record("buildbuddy_kvm:shadow_distinct_target_workers", distinct_target),
         ],
     )
 
