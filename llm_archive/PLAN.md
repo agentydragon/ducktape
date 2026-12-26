@@ -10,5 +10,5 @@
 
 ## Later decisions
 
-- Review shortening the live window, [ClickHouse retention](https://github.com/agentydragon/ducktape/issues/15330) and an offsite copy on Atlas. Check retry, replay and trace needs before changing retention.
+- Review [ClickHouse retention](https://github.com/agentydragon/ducktape/issues/15330) and an offsite copy on Atlas. Check retry, replay and trace needs before changing retention.
 - [S3 repositories](docs/design.md#alternatives-with-s3-repositories) — explain why rustic ignored 4 KiB chunks. Rerun [the comparison](demo_rustic_vs_borg.sh) once effective sizes match. Then assess a public streaming entry point for `ReadSource`. Recheck packed S3 objects at Borg 2 release.

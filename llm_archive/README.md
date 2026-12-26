@@ -13,7 +13,7 @@
 
 ## Deployment
 
-[CDK8s](../cluster/cdk8s/langfuse_archive.py) · `llm-archive/langfuse-archive` · CronJob suspended, 02:00 UTC, source deletion enabled, 90-day window. Seven-day deadline. Read the actual Job spec for its [limits](docs/design.md#operation). A template update affects future Jobs.
+[CDK8s](../cluster/cdk8s/langfuse_archive.py) · `llm-archive/langfuse-archive` · CronJob suspended, 02:00 UTC, source deletion enabled, 30-day window. Seven-day deadline. Read the actual Job spec for its [limits](docs/design.md#operation). A template update affects future Jobs.
 
 **One writer.** `Forbid` covers scheduled runs only. Check active Jobs **and** Pods, including terminating or orphaned Pods, before manual launch from the CronJob template. Follow container `archive`. Look for `archived <name>` and `deleted <name> from the bucket` separately.
 

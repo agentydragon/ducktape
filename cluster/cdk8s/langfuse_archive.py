@@ -98,7 +98,7 @@ def _archiver(scope: Construct, *, namespace: str, bucket: str) -> None:
         "prefix": "events/otel/langfuse-litellm-project/",
         "label": "langfuse-otel",
         "repository": str(_DATA / "repository"),
-        "live_window_days": "90",
+        "live_window_days": "30",
         "delete_source": "true",
         # Bounds the load on SeaweedFS's HDDs (llm_archive/docs/design.md § Operation). At 4 MB/s on
         # 2026-12-25 the busiest, ovh-ns103711, ran ~54%, mostly other volumes. Uncapped it read
