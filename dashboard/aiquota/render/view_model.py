@@ -240,8 +240,16 @@ def _provider_view(
         if tint == "unknown" or TINT_RANK[window.tint] > TINT_RANK[tint]:
             tint = window.tint
     preferred = next((i for i in reversed(range(len(windows))) if windows[i].name is None), len(windows) - 1)
+    # Included usage can resume only after the last exhausted window resets.
+    exhausted = [i for i, window in enumerate(display_windows) if window.exhausted and window.tint == "hot"]
     index = None
-    if windows:
+    if exhausted:
+        # A countdown is meaningful only if every exhausted window has a deadline.
+        index = max(
+            exhausted,
+            key=lambda i: (display_windows[i].reset_at is None, display_windows[i].reset_seconds, i == preferred),
+        )
+    elif windows:
         index = (
             preferred
             if display_windows[preferred].tint == tint

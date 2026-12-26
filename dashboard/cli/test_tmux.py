@@ -99,15 +99,17 @@ def test_paid_capacity_and_stale_markers_are_compact() -> None:
     assert "yellow" in rendered
 
 
-def test_exhausted_included_quota_shows_only_compact_reset_countdown() -> None:
+@pytest.mark.parametrize(
+    "weekly",
+    [
+        pytest.param(QuotaWindow(used_percent=100, reset_seconds=600, window_seconds=7 * 86400), id="both-exhausted"),
+        pytest.param(QuotaWindow(used_percent=20, reset_seconds=598752, window_seconds=7 * 86400), id="weekly-hot"),
+    ],
+)
+def test_exhausted_included_quota_shows_only_compact_reset_countdown(weekly: QuotaWindow) -> None:
     pq = _provider(
         "claude",
-        FetchSuccess(
-            windows=[
-                QuotaWindow(used_percent=100, reset_seconds=1800, window_seconds=5 * 3600),
-                QuotaWindow(used_percent=100, reset_seconds=600, window_seconds=7 * 86400),
-            ]
-        ),
+        FetchSuccess(windows=[QuotaWindow(used_percent=100, reset_seconds=1800, window_seconds=5 * 3600), weekly]),
     )
 
     rendered = render_view(to_view(AllQuotas(providers=[pq], fetched_at=_NOW), now=_NOW).providers)
