@@ -1,6 +1,6 @@
 # Moving primitive expressions across a marker
 
-Run `bbr test //devinfra/js/debundle/checker:corpus_arithmetic_test`.
+Run `bbr test //devinfra/js/debundle/cli:corpus_arithmetic_test`.
 The [test](../../../tests/corpus/corpus_arithmetic_test.mjs) requests the same owners
 for each input: `marker` stays in the entry and `local` and `moved` go
 to [values](modules/main/values.yaml). The entry must retain both exports.

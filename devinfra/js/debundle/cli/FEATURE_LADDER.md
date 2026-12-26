@@ -16,7 +16,7 @@ distinguishes two layouts. Reuse the source when only ownership changes.
 
 ## Coverage
 
-Run each group with `bbr test //devinfra/js/debundle/checker:corpus_<group>_test`.
+Run each group with `bbr test //devinfra/js/debundle/cli:corpus_<group>_test`.
 
 1. [literals](tests/corpus/corpus_literals_test.mjs): Extract a discarded number from the start,
    across another number, or across constant initializers and a read. Move an
@@ -90,6 +90,8 @@ Run each group with `bbr test //devinfra/js/debundle/checker:corpus_<group>_test
 
     Moving only [the literal writer](fixtures/cli/bindings_initialized/literal.mjs)
     keeps the initialized constant at 1 and the assignment throws `TypeError`.
+    The [original refusal](https://app.buildbuddy.io/invocation/9939976b-283e-437a-b1dd-3a4dc178d627)
+    treated the write as an assignment to an imported binding.
     The [mutable control](fixtures/cli/bindings_initialized/mutable.mjs) must
     refuse: the original write succeeds. The [proof](SPEC.md#acceptance)
     covers the isolated literal assignment, not an arbitrary right-hand side.

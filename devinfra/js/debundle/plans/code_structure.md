@@ -1,36 +1,34 @@
-# Code structure: remaining work
+# Debundle structure
 
-Start with the [layout](../README.md#layout) and [glossary](../docs/glossary.md). These follow-ups from #22250 can land independently of the schedule proofs.
+[Layout](../README.md#layout) · [Module boundaries and checks](../ARCHITECTURE.md#changing-module-boundaries)
+· [Proposals from #22250](https://github.com/agentydragon/ducktape/pull/22250)
 
-## Small changes first
+## Before moving code
 
-1. **Check reduction requirements before optimizing.** Trace the kernel comments in [Planner](../EsmSplit/Planner.lean) and [ModulePath](../EsmSplit/ModulePath.lean) to concrete proof users, including `decide +kernel`. Keep the rationale where a proof depends on reduction.
-2. **Check consumers before moving experiments.** [NativeJs](../native_js/README.md) parses JavaScript for Debundle. The [Node tools](../frontend/README.md) support comparisons and translation experiments. Check Lean imports, Bazel reverse dependencies, scripts and fixtures before moving a tool under `x/`. A tool outside the CLI can still be a test oracle.
+- Trace kernel reduction in [Planner](../EsmSplit/Planner.lean) and
+  [ModulePath](../EsmSplit/ModulePath.lean) to concrete proof users
+  (`decide +kernel`). Keep rationale at each dependency.
+- Check Lean imports, Bazel reverse dependencies, fixtures and both repos'
+  scripts. Keep [`Correct`](../EsmSplit/Correct.lean) with `Plan` and
+  `Planner` under [`axioms_test`](../BUILD.bazel). Keep Node test oracles.
+- Move one module with its callers, labels, [Lake roots](../lakefile.toml)
+  and links. Compare `lean_proof_test` modules and required theorems.
+  Run affected tests and axiom audits. Separate proof changes.
 
-## Defer broad renames
+## Revisit for a concrete dependency or naming conflict
 
-The remaining proposals from #22250 are grouped below for reference. Revisit broad moves only for a specific dependency or naming conflict.
-
-For a necessary move, change one module and its callers together. Update imports, Bazel labels, [Lake roots](../lakefile.toml) and links. Compare `lean_proof_test` modules and required theorems before and after the rename, then run the affected tests and axiom audits. Keep proof changes separate.
-
-Paths relative to `devinfra/js/debundle/`.
-
-## 1. Debundle naming
-
-- Align the declaration namespace `Debundle.Checker` with the `Debundle.*` modules in [checker/Checker/](../checker/Checker/).
-- Rename `Graph.lean` to `OperationLog.lean` and `Resolved.lean` to `ResolverPlacement.lean`.
-
-## 2. Vocabulary from dead designs (one PR per term)
-
-- Treat checker renames as internal cleanup. Keep public refusal codes stable.
-- Decide whether to keep the executable targets in [`lakefile.toml`](../lakefile.toml) or retain only the `lean_lib`s editors need.
-
-## 3. Research tracks → `x/`, frontend split
-
-The footprint analysis and validator Lean modules (`Effects*`, `Intrinsic*`, `Translate*`, `LowerMain`) live in `x/translation_validation/`. Remaining moves: frontend diagnostics (`syntax_inventory`, `host_inventory.mjs`) → `frontend/`; the JavaScript harnesses `translation/`, `effects/` and `mutants/` → `x/`. `Correct` stays: `axioms_test` audits it with `Plan` and `Planner`, which Debundle still imports. Paired gaffer PR for `host_inventory/run.sh` and `operations-cli-inventory/scripts/build_operations.sh`, which read `translation/`.
-
-Split `cli/README.md` by section into `cli/docs/`.
-
-## 4. Namespace = directory (last, only if the owner wants it)
-
-Files under `EsmSplit/` declare `CoreJS`, `ESTree`, `Effects`, `Lower`, `Translate`, not `EsmSplit`. Drop the `EsmSplit/` prefix for those trees. Touches every file and every `lean_proof_test` list; highest churn, lowest reader value.
+- Consider [syntax](../translation/syntax_inventory.mjs) and
+  [host](../translation/host_inventory.mjs) inventories for [frontend/](../frontend/README.md),
+  and the [translation](../translation/), [effects](../effects/) and
+  [mutants](../mutants/) harnesses for [x/](../x/).
+  Update Gaffer's `devinfra/debundle/host_inventory/run.sh` with any host
+  inventory move. Check the debug script `operations-cli-inventory/scripts/build_operations.sh`
+  separately. It names the old `lean/translation/` runfiles.
+- Align `Checker.*` modules with `Debundle.Checker` declarations.
+  Consider [Graph](../checker/Checker/Graph.lean) → `OperationLog` and
+  [Resolved](../checker/Checker/Resolved.lean) → `ResolverPlacement`.
+  Preserve public refusal codes. Decide whether editors need Lake executables or just libraries.
+- Split [the manual](../cli/README.md) by topic under `cli/docs/`.
+- Only with owner approval, consider dropping the `EsmSplit/` prefix for
+  `CoreJS` and `ESTree`. Account for all proof audits. [Translation validation](../x/translation_validation/)
+  has its own root.

@@ -22,18 +22,21 @@ smallest known input shape, and any exact diagnostic needed to pick up the bug.
 Keep private source out of public reports. Resume the original task after the
 tooling issue is handled.
 
-For Debundle, save the reduced input and replay command in the
-[known cases](../cli/debug/KNOWN_CASES.md) while a fix is pending.
-Record the affected revision and what a passing regression should observe.
+For a pending fix, keep the reduced input, replay command, revision
+and required observation in [CLI debug notes](../cli/debug/).
+When a regression covers the case, retain the test and retire the note.
+For a certified mismatch, include the accepted verdict and first divergent
+value, exception or effect. Compare fresh entries at startup and after
+identical writes ([live aliases](../cli/debug/plain_trust/live_alias_test.mjs)).
 
 ## When fixing a Debundle bug
 
 1. Localize the failure: input shape, pipeline stage, relevant file and lines,
    and the observable wrong result.
-2. Reduce it to the smallest synthetic end-to-end fixture under `e2e/` that
-   fails for the same reason through the real `debundle` CLI. Show that it
-   fails before the fix; a fixture that already passes on the base revision is
-   not a regression test for this bug.
+2. Reproduce through the real CLI with a minimal synthetic fixture under
+   [`cli/fixtures/cli/`](../cli/fixtures/cli/). Use [`runSpec`](../cli/cli_fixture.mjs)
+   in the [matching corpus group](../cli/FEATURE_LADDER.md#coverage).
+   Confirm failure on the base revision.
 3. Choose the solution depth for the reduced case. A correct sufficient-condition
    recognizer or explicit contract can address the underlying limitation without
    general interpretation. Keep the selected proof or assertion visible, show
@@ -54,12 +57,10 @@ If the private failure cannot genuinely be reproduced with a synthetic
 fixture, explain that limit in the PR, add coverage at the next useful level,
 and smoke-test the private corpus.
 
-For a proof-coverage regression, assert the exact source owner's operation
-receipt and the effect assessment alongside the actual executable inversion
-and runtime result. An incomplete effect assessment can coexist with an
-accepted ordinary gate and emitted inversions: the effect report is currently
-report-only. A negative control should verify the missing receipt or uncovered
-effect, rather than assume that it prevents every reorder.
+For a proof-coverage regression, check the exact accepted operation,
+the evidence required by the [contract](../cli/SPEC.md#acceptance)
+and the executable result. Include a control that lacks the evidence.
+Distinguish diagnostic findings from conditions enforced at publication.
 
 ## Downstream acceptance and stricter checks
 

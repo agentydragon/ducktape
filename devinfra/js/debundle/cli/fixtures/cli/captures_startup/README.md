@@ -8,7 +8,7 @@ the marker cannot change argument evaluation, dispatch or the counter.
 [The consumer test](../../../tests/corpus/corpus_captures_test.mjs) requires both layouts
 to certify for every row and checks each emitted module's public exports
 against the source in Node. Run it with
-`bbr test //devinfra/js/debundle/checker:corpus_captures_test`.
+`bbr test //devinfra/js/debundle/cli:corpus_captures_test`.
 
 - `extra.mjs` adds an unused numeric argument to a constant return.
 - `identity.mjs` returns the argument through its parameter.
