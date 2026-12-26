@@ -726,6 +726,40 @@ def test_sparkline_options(
         session.close_menu()
 
 
+def test_history_recovers_when_health_follows_view(
+    session: GnomeSession, fixture_json_dir: Path, panel_settings: PanelSettings
+) -> None:
+    fixture = json.loads((fixture_json_dir / "panel_composition.json").read_text())
+    session.reload("/fixtures/connecting_no_view.json")
+    panel_settings({"panel-visible": ["sparkline"]})
+    with fake_daemon(session) as daemon:
+        wait_until(lambda: daemon.counters()[2] == 1, "extension did not request the initial view")
+        daemon.call("EmitSourceState", "unavailable", "Plaid request failed", "0", "unknown")
+        daemon.call("SetView", json.dumps(fixture["view"]))
+
+        def history_pending() -> bool:
+            return string_reply(daemon.call("GetHistoryPending")) == "1"
+
+        wait_until(history_pending, "extension did not request cached history")
+        daemon.call("ReleaseGetHistory")
+        wait_until(
+            lambda: "Pace history unavailable" in string_reply(session.call("GetMenuText")),
+            "extension did not show the missing history",
+        )
+
+        # The stream stays connected. Only health changes after this view.
+        daemon.call("SetHistory", json.dumps(fixture["pace_history"]))
+        daemon.call("EmitSourceState", "healthy", "", "1792065600", "current")
+        wait_until(history_pending, "extension did not retry history on source recovery")
+        daemon.call("ReleaseGetHistory")
+        wait_until(
+            lambda: json.loads(string_reply(session.call("GetPanelState")))["items"] == ["sparkline"],
+            "extension did not draw the recovered history",
+        )
+        assert "Pace history cached" not in string_reply(session.call("GetMenuText"))
+        _assert_no_extension_error(session)
+
+
 def test_history_from_daemon_drops_stale_replies(
     session: GnomeSession, fixture_json_dir: Path, panel_settings: PanelSettings
 ) -> None:
