@@ -206,10 +206,18 @@ py_test(
 )
 
 py_library(
+    name = "crds",
+    srcs = ["crds.py"],
+    visibility = ["//agentplane/system_tests/vm:__pkg__"],
+    deps = ["@pypi//tenacity"],
+)
+
+py_library(
     name = "pki_infrastructure",
     srcs = ["pki_infrastructure.py"],
     visibility = ["//agentplane/system_tests/deployment:__pkg__"],
     deps = [
+        ":crds",
         ":release_manifests",
         "//agentplane/system_tests/driver:tracing",
         "@pypi//pyyaml",
@@ -221,6 +229,7 @@ py_test(
     name = "test_pki_infrastructure",
     srcs = ["test_pki_infrastructure.py"],
     deps = [
+        ":crds",
         ":pki_infrastructure",
         "//:conftest",
         "//agentplane/system_tests:conftest",

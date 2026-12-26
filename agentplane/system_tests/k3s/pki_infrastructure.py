@@ -2,13 +2,13 @@
 
 import subprocess
 from collections.abc import Callable
-from time import monotonic
 from typing import Any
 
 import yaml
 from tenacity import Retrying, retry_if_exception, stop_after_delay, wait_fixed
 
 from agentplane.system_tests.driver.tracing import tracer
+from agentplane.system_tests.k3s.crds import wait_for_established
 from agentplane.system_tests.k3s.release_manifests import release_manifest
 
 Kubectl = Callable[..., str]
@@ -77,21 +77,7 @@ def _admission_probes() -> tuple[dict[str, Any], dict[str, Any]]:
 def _install(kubectl: Kubectl, objects: list[dict[str, Any]], probe: dict[str, Any]) -> None:
     kubectl("apply", "--server-side", "-f", "-", input_text=yaml.safe_dump_all(objects))
     crds = [f"crd/{doc['metadata']['name']}" for doc in objects if doc["kind"] == "CustomResourceDefinition"]
-    # kubectl's condition waiter errors while a new CRD's conditions are still null.
-    deadline = monotonic() + READY_SECONDS
-    for attempt in Retrying(
-        stop=stop_after_delay(READY_SECONDS),
-        wait=wait_fixed(1),
-        retry=retry_if_exception(
-            lambda error: isinstance(error, RuntimeError) and ".status.conditions accessor error: <nil>" in str(error)
-        ),
-        reraise=True,
-    ):
-        with attempt:
-            kubectl(
-                "wait", "--for=condition=Established", *crds,
-                f"--timeout={max(0, deadline - monotonic()):.3f}s",
-            )  # fmt: skip
+    wait_for_established(kubectl, crds, timeout_seconds=READY_SECONDS)
     for doc in objects:
         if doc["kind"] == "Deployment":
             kubectl(
