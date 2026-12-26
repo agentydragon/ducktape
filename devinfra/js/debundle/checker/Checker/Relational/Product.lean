@@ -71,12 +71,13 @@ structure Past (ps : List HostPromise) (ready : State World.probe) (pre us : Lis
   spent : ∀ w, Domain ps used w → ∀ t : State w, Reaches ready pre t → ∀ fuel t',
     Machine.runUnits fuel us t = .ok () t' → least ≤ fuel
 
-/-- `pre` is a function for the reason in `snoc`. -/
-private def past (pre : Unit → List LinkedUnit) (k : Known ps ready (pre ())) : (us : List LinkedUnit) → Past ps ready (pre ()) us
+/-- `pre` is a function for the reason in `snoc`. A run needs fuel `floor` anyway, so only a larger bound counts. -/
+private def past (pre : Unit → List LinkedUnit) (k : Known ps ready (pre ())) (floor : Nat) :
+    (us : List LinkedUnit) → Past ps ready (pre ()) us
   | [] => ⟨(List.append_nil _).symm ▸ k, false, 0, fun _ _ _ _ _ _ _ => Nat.zero_le _⟩
   | u :: us =>
-    let e := early k.answers k.state u
-    let r := past (snoc pre u) (k.step u) us
+    let e := early k.answers k.state u floor
+    let r := past (snoc pre u) (k.step u) (max floor e.bound) us
     have later {w : World} (hw : Domain ps r.used w) {t : State w} (reach : Reaches ready (pre ()) t) {fuel : Nat} {t' : State w}
         (ran : Machine.runUnits fuel (u :: us) t = .ok () t') : r.least ≤ fuel := by
       rw [show u :: us = [u] ++ us from rfl, MachineExchange.append] at ran
@@ -243,7 +244,7 @@ private def synchronize (root : ready.region = 0) (k : Known ps ready pre) (stil
       else match rest : x.rest with
         | [] => throw .steps
         | u :: more =>
-          let e := early k'.answers k'.state u
+          let e := early k'.answers k'.state u (max x.effect.threshold y.effect.threshold - 1)
           if ok : k'.covers e.needs = true ∧ max x.effect.threshold y.effect.threshold ≤ e.bound then
             return .more k' floor' (Nat.le_max_left ..) (u :: more) y.rest (k.uses m.needs || k'.uses e.needs) fun _ tail =>
               .cast ((congrArg (x.done ++ ·) rest.symm).trans x.split) y.split (.met root x.effect y.effect m held ⟨hx, hy⟩ (.inr fun w hw t reach fuel le => by
@@ -323,7 +324,7 @@ private def product (root : ready.region = 0) : Nat → {pre : List LinkedUnit} 
           rw [whole done.1, whole done.2] at this
           rw [this]⟩⟩
       else
-        let p := past (fun _ => _) k (us.take n)
+        let p := past (fun _ => _) k floor (us.take n)
         let ⟨other, ⟨rest⟩⟩ ← product root gas p.known (max floor p.least) (Nat.le_trans two (Nat.le_max_left ..)) (us.drop n) (vs.drop n)
         return ⟨p.used || other, ⟨by
           have := Equal.common two same p.spent rest

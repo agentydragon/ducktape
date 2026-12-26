@@ -801,7 +801,8 @@ def installTemplates (p : Program) (sites : List TemplateSite) : Except String P
   let provider := templateProviderName
   if (p.find provider).isSome then
     throw "reserved template provider name"
-  let free := p.modules.map fun m => (m, m.body.flatMap fun (_, stmt) => stmt.free)
+  let collecting := p.modules.map fun m => (m, Task.spawn fun _ => m.body.flatMap fun (_, stmt) => stmt.free)
+  let free := collecting.map fun (m, names) => (m, names.get)
   let used := Std.HashSet.ofList (free.flatMap Prod.snd)
   let live :=
     (sites.filter fun site => used.contains site.binding).mergeSort fun a b =>

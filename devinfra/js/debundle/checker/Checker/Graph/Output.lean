@@ -66,18 +66,21 @@ def graphOutputParts (state : GraphState)
   let graph := state.checked
   let mut parts := #[]
   let mut offset := 0
-  for part in graph.parts do
+  let planning := graph.parts.map fun part =>
     let file := part.file
     let verbatim := match part.modules with
       | [m] => part.renames.isEmpty && m.imports == part.original.imports
       | _ => false
-    let host := hostModuleName file.name
-    if host && !verbatim then throw s!"the host module {file.name} cannot be split or renamed"
-    let (programs, placed) ←
+    (part, verbatim, Task.spawn fun _ =>
       if verbatim then pure ((∅ : ESTree.Files).insert file.name file.ast, {})
       else
         ESTreeEmit.coreProgramsPlaced ⟨file.name, part.modules⟩ graph.nodes file.source
-          (some file.name) part.renames.display part.staticResolve
+          (some file.name) part.renames.display part.staticResolve)
+  for (part, verbatim, planned) in planning do
+    let file := part.file
+    let host := hostModuleName file.name
+    if host && !verbatim then throw s!"the host module {file.name} cannot be split or renamed"
+    let (programs, placed) ← planned.get
     -- A comment describes the unit at its ordinal in the source file; check that this
     -- graph unit is that node before printing the comment above it.
     if comments.units.any (·.1 == file.name) then
