@@ -44,11 +44,8 @@ targets for future changes; existing surfaces may not yet follow every rule.
 
 ## Review checklist
 
-- Does every default row add a fact or an actionable distinction? Can related information be
-  combined without making it ambiguous?
-- Are labels and precision consistent with equivalent facts elsewhere? Can a reader identify
-  the provider, organization, currency, time zone context and freshness when needed?
-- Are unknown, stale, error and boundary cases still understandable? Is the compact view legible
-  without color, and is fuller information available where it matters?
-- Review screenshots of normal, crowded, expanded and exceptional states for both GNOME popups;
-  compare corresponding CLI and web output and the intentionally shorter tmux/panel summary.
+- Does each default row add an actionable fact? Can related facts combine without ambiguity?
+- Are provider, organization, units, currency and freshness clear? Are unknown, stale, error and
+  boundary cases legible without color?
+- Compare normal, crowded, expanded and exceptional GNOME screenshots with CLI and web output;
+  tmux and panel summaries may be shorter.
