@@ -289,7 +289,6 @@ message Executor {
     expression: "this.executor_kind == 3 || !has(this.presets)"
   };
 
-  // EXECUTOR_KIND_SESSION_DELEGATION is an API value only.
   agentplane.action_service.ExecutorKind executor_kind = 12 [(buf.validate.field).required = true, (buf.validate.field).enum = {
     in: [
       1,
