@@ -88,19 +88,16 @@ partial def importMetaUrlSealed (n : ESTree.Node) : Bool :=
   | .stmt (.forIn (.pattern p) ..) | .stmt (.forOf _ (.pattern p) ..) => !targetsImportMeta p && rest
   | _ => rest
 
-/-- `shared`, without the uses of `import.meta` if some code of the module made of `nodes` could write one of their
-keys on the metadata object (`importMetaSealed`). -/
-def sealedMeta (shared : List SharedMeta) (nodes : Array ESTree.TopLevel) : List SharedMeta :=
-  if nodes.all (importMetaSealed (shared.filterMap (·.key?)) ∘ ESTree.Node.ofModuleItem ∘ (·.item)) then shared
-  else shared.filter (·.key?.isNone)
-
-/-- The location of the module `path` made of `nodes`. The static resolver contract applies to it only if no code
-in it can change what `import.meta.url` reads (`importMetaSealed`). Reads of a key in `shared` are harmless: the
-host promises that they have no effect and that the runtime owns the function they return. -/
+/-- The location of the module `path` made of `nodes`, and the uses in `shared` that hold there, from one walk of
+the module. If some code in it could write `import.meta.url` or a key in `shared` on the metadata object
+(`importMetaSealed`), the static resolver contract does not apply and `shared` loses its uses of `import.meta`.
+Reads of a key in `shared` are harmless: the host promises that they have no effect and that the runtime owns the
+function they return. -/
 def ofModule (shared : List SharedMeta) (path : String) (staticResolve : Bool) (nodes : Array ESTree.TopLevel) :
-    ModuleInput.Location :=
-  { path
-    staticResolve := staticResolve && nodes.all (importMetaSealed (shared.filterMap (·.key?)) ∘ ESTree.Node.ofModuleItem ∘ (·.item)) }
+    ModuleInput.Location × List SharedMeta :=
+  let isSealed := (staticResolve || !shared.isEmpty) &&
+    nodes.all (importMetaSealed (shared.filterMap (·.key?)) ∘ ESTree.Node.ofModuleItem ∘ (·.item))
+  ({ path, staticResolve := staticResolve && isSealed }, if isSealed then shared else shared.filter (·.key?.isNone))
 
 /-- Whether a parsed node contains `import()` or `import.meta` outside the uses that `shared` lists.
 By default this includes function bodies. Set `includeFunctionBodies := false` to inspect eager uses. -/

@@ -25,7 +25,7 @@ structure GraphInput where
   /-- `import()` and `import.meta` uses supplied by the stand-in summaries. -/
   standInUses : LocationUses := {}
   /-- The uses of `import.meta` that the host promises make the same in every module (`HostPromise.sharedMeta`),
-  and `import()` of the host modules; each module decodes with them if its own code cannot change them (`ModuleLocation.sealedMeta`). -/
+  and `import()` of the host modules; each module decodes with them if its own code cannot change them (`ModuleLocation.ofModule`). -/
   sharedMeta : List SharedMeta := []
   staticResolve : Bool := false
   /-- The absolute URL path the entry's directory is served at, before and after the change. -/

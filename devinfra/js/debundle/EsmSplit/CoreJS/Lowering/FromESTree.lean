@@ -400,7 +400,7 @@ private structure Lowering where
   concretely: each literal request that resolves from it, and each non-optional `import.meta.url` read. -/
   location : Option ModuleInput.Location := none
   /-- The uses of `import.meta` and `import()` that the host makes the same in every module, as
-  `ModuleLocation.sealedMeta` keeps them for this module. The read in `import.meta.<key>` lowers to
+  `ModuleLocation.ofModule` keeps them for this module. The read in `import.meta.<key>` lowers to
   `HostRef.importMeta key`, and `import()` of a host module to a call of an unknown host function. -/
   shared : List SharedMeta := []
   /-- `this` is the derived constructor's receiver cell: inside an arrow written before the superclass call.

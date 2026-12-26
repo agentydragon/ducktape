@@ -195,8 +195,7 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
       targets := scanned.targets ++ input.standInUses.targets }
   for (file, original, sites) in input.files do
     templates := templates ++ sites.toArray
-    let shared := ModuleLocation.sealedMeta input.sharedMeta file.nodes
-    let location := ModuleLocation.ofModule input.sharedMeta file.name input.staticResolve file.nodes
+    let (location, shared) := ModuleLocation.ofModule input.sharedMeta file.name input.staticResolve file.nodes
     let part : GraphPart :=
       { file, base := GraphUnitId.ofNat nodes.size, original, modules := [original]
         standIn := input.standIns.contains file.name
