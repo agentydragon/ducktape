@@ -806,8 +806,11 @@ HarnessStore Volumes ([independent Volumes](../controlplane/environments/interna
 `harness_store_uid`, each matching its template slot; staging allocates a new retained Volume for
 each omitted slot. The Runtime volume is always a template-owned claim. A template-free create
 needs the request to carry what a template supplies: the Pod, VM or Firecracker workload, the
-Runtime volume and each slot's layout. Volumes outlive their Environment, so disposing of a
-box-style Environment must also delete the Volumes it created.
+Runtime volume and each slot's layout. Volumes outlive their Environment. The operator, 2026-12-26:
+"I think I might want at this point to not have agents deleting volumes they create or own
+automatically since there might be, say, info I might care about in there". So disposing of a
+box-style Environment leaves its Volumes, and they accumulate until an operator deletes them. A box
+that needs no retained data can avoid this by creating no Volumes.
 
 The operator decided the split on 2026-12-26: "let's split it. we can do it incompatibly ... cause
 we wanted the harness stuff to be movable between environments". Every template now has two
@@ -860,7 +863,7 @@ migration are still open.
   decided: the creation workflow writes a launcher grant with `delete` on exactly the Environment it
   created, pinned to the creator's Identity UID and approved with the create decision, as
   `launch_sandbox` does for its grants today. Other Identities need an explicit per-UID grant;
-  managers keep deletion. Volume RPCs are manager-only today, so Volumes need the same answer.
+  managers keep deletion. Volume RPCs stay manager-only (direction above).
   The operator's alternative: "a grant like "you may only delete environments bound to your own
   identity"". The existing `boundIdentity: {self: true}` selector expresses it once `delete` is an
   operation, but it replaces the exact-UID rule. Retained Volumes now hold the workspace and
