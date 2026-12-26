@@ -3084,14 +3084,6 @@ from the original typed RPC response using the current schema? A change in field
 or rendering defaults can change what an agent sees even when the protobuf remains readable.
 Decide what replay must preserve before choosing a storage format or resuming conversion.
 
-### Runtime launch compatibility
-
-**RUNTIME_LAUNCH_VERIFY** — the [staging inventory](migration_census.md) confirms the
-saved templates and published guest revisions have the new launch path and Runtime mount.
-Verify a managed Environment boots with a writable `/runtime` separate from the HarnessStore
-and reads [the binary UID](../env/runtime/docs/config.md) without a sidecar. Restart it and
-confirm it reuses the same HarnessStore volume and UID.
-
 ### Existing Go layout work
 
 Use the [Go reorganization plan](https://agentydragon.github.io/ducktape/agentplane-organization/) for evidence and line-level steps.

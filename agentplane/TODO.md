@@ -60,8 +60,6 @@ protobuf results readable until we decide what agents should see on replay.
     correlation and fragment ordering. See `recordActionReceipt` in
     `sampler/internal/residentruntime/session/codemode_actions.go` and `sampler/internal/sessionstore/evidence.go`.
 
-- [ ] [Verify a managed Runtime boot and restart](plans/task_dag.md#runtime-launch-compatibility) with the same HarnessStore UID.
-
 - [ ] Finish renaming Sandbox to Environment. Reference an Environment by bare `environment_uid`;
       carry a name only for an explicit search by name. Agentplane has one namespace, so drop
       namespace fields. Keep tag numbers (binary is tag-based), but find name-keyed JSON first:
