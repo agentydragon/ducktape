@@ -13518,7 +13518,7 @@ data:
           namespace: agentplane-staging
           templates:
             sandbox: "A box to run commands in: bash and coreutils, git, curl, ripgrep, jq, openssl, kubectl (Kubernetes access follows the caller Identity's reviewed egress rules) and python3 (install packages into a `python3 -m venv`). 1 core and 2Gi, and no volume: files last as long as the box's Pod."
-            sandbox-build: "The sandbox box sized for a build: the same tools plus bazel (bazelisk, which runs the version a workspace's `.bazelversion` names) and gcc, 2 cores and 4Gi, and a home directory that survives the container being killed for running out of memory, though not the box's Pod."
+            sandbox-build: "The sandbox box sized for a build: the same tools plus bazel (bazelisk, which runs the version a workspace's `.bazelversion` names) and gcc, 2 cores and 4Gi, and a 50Gi home directory that survives the container being killed for running out of memory, though not the box's Pod. Passing that size evicts the box."
           max_output_bytes: 200000
           max_timeout: 1800s
           executor_kind: EXECUTOR_KIND_POD
@@ -16060,6 +16060,7 @@ template:
             memory: 2Gi
           requests:
             cpu: 100m
+            ephemeral-storage: 1Gi
             memory: 256Mi
         securityContext:
           allowPrivilegeEscalation: false
@@ -16196,6 +16197,7 @@ template:
             memory: 4Gi
           requests:
             cpu: 500m
+            ephemeral-storage: 10Gi
             memory: 1Gi
         securityContext:
           allowPrivilegeEscalation: false
@@ -16280,7 +16282,7 @@ template:
           name: sandbox-egress-sidecar-postgres
         name: egress-sidecar-settings
       - emptyDir:
-          sizeLimit: 20Gi
+          sizeLimit: 50Gi
         name: home
       - configMap:
           name: agentplane-workload-ca-bundle

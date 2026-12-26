@@ -1988,14 +1988,6 @@ and ephemeral data before automatic cleanup. Cover normal completion, eviction, 
 work, interrupted callers, and credential cleanup. Coordinate with `BUILD_BOX_BAZEL`, but do not
 make lifecycle cleanup wait for a new Bazel execution route.
 
-### `ACTION_BUILD_BOX_STORAGE` — size storage for build boxes
-
-**Unscheduled; operator, 2026-12-07.** Assess build-box storage needs and whether to raise or
-make configurable the current 20 GiB `home` emptyDir limit. Measure representative build and
-checkout usage, consider node ephemeral-storage capacity and scheduling, and make exhaustion
-visible and recoverable. Choose limits and validate them against the actual agent build workflow;
-coordinate with `ACTION_BUILD_BOX_LIFECYCLE` without treating a larger limit as a cleanup fix.
-
 ## 6. Existing access and lifecycle follow-ups
 
 ### Egress implementation follow-ups

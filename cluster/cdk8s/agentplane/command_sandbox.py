@@ -43,13 +43,23 @@ _SIDECAR_TRUST_DIR = Path("/run/agentplane/workload-trust")
 # The box's own SVID, which the Action Service mounts into the sidecar alone; keep in sync with
 # `svidMountPath` in agentplane/action_service/sandbox/inventory.go.
 _SVID_DIR = Path("/run/agentplane/workload-svid")
-COMMAND_RESOURCES = container_resources(cpu="100m", memory="256Mi", cpu_limit="1", memory_limit="2Gi")
-# A Bazel build of the system test suite fits in.
-_BUILD_RESOURCES = container_resources(cpu="500m", memory="1Gi", cpu_limit="2", memory_limit="4Gi")
+# Each box's ephemeral-storage request lets the scheduler count its files on the node.
+COMMAND_RESOURCES = container_resources(
+    cpu="100m", memory="256Mi", cpu_limit="1", memory_limit="2Gi", ephemeral_storage="1Gi"
+)
+# A Bazel build of the system test suite fits in; a ducktape checkout and its Bazel output base
+# take about 10 GB of disk.
+_BUILD_RESOURCES = container_resources(
+    cpu="500m", memory="1Gi", cpu_limit="2", memory_limit="4Gi", ephemeral_storage="10Gi"
+)
 # The build box's home, on the Pod rather than in the container: running out of memory kills every
 # process in the container, and the container that replaces it still has the checkout and Bazel's
-# cache.
-_BUILD_HOME = k8s.Volume(name="home", empty_dir=k8s.EmptyDirVolumeSource(size_limit=k8s.Quantity.from_string("20Gi")))
+# cache. Passing the size limit evicts the box and deletes its home; agents' ducktape builds have
+# passed 20Gi.
+_BUILD_HOME_SIZE = "50Gi"
+_BUILD_HOME = k8s.Volume(
+    name="home", empty_dir=k8s.EmptyDirVolumeSource(size_limit=k8s.Quantity.from_string(_BUILD_HOME_SIZE))
+)
 
 
 # What a box made from each template holds, for the agent choosing one.
@@ -61,8 +71,9 @@ TEMPLATES = {
     ),
     BUILD_NAME: (
         "The sandbox box sized for a build: the same tools plus bazel (bazelisk, which runs the "
-        "version a workspace's `.bazelversion` names) and gcc, 2 cores and 4Gi, and a home directory "
-        "that survives the container being killed for running out of memory, though not the box's Pod."
+        "version a workspace's `.bazelversion` names) and gcc, 2 cores and 4Gi, and a "
+        f"{_BUILD_HOME_SIZE} home directory that survives the container being killed for running out of "
+        "memory, though not the box's Pod. Passing that size evicts the box."
     ),
 }
 
