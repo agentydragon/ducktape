@@ -7,13 +7,12 @@ remaining bearer and Secret-backed credentials.
 
 ## Current boundary
 
-`policy.Request` carries the upstream port and whether the proxy reaches it over verified TLS
-(`policy/evaluate.go`), but only the `kubernetesServiceAccount` source consults them: the proxy's
-own bearer goes only to the configured local API server's host and port over TLS (#15075). Every
-other source is chosen without them. `proxy/proxy.go` distinguishes HTTP, HTTPS, and cleartext
-HTTP/2, then dials the admitted address. Its TLS transport verifies upstream certificates, but a
-matching rule can also substitute a `secretRef` credential into plaintext HTTP. The HTTP/2 transport
-test deliberately exercises that behavior with a local upstream.
+[Rule matching](../internal/policy/evaluate.go) already pins the port and requires TLS
+on requests inside CONNECT for [Git Smart HTTP and GitHub API rules](../resources/resources.go).
+The proxy also restricts its Kubernetes bearer to the configured API server over TLS.
+The remaining gap is ordinary credential substitution. A matching HTTP rule can send a
+Secret-backed credential over plaintext or to another port on the same host. Keep the
+protocol-specific checks when adding origin restrictions to ordinary grants.
 
 `clusterInternal` permits private DNS answers; it is not a transport-security declaration.
 Kubernetes already combines that flag with an HTTPS endpoint. Public Gateway TLS also says
