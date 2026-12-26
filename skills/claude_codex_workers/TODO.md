@@ -1,10 +1,6 @@
-# claude_codex_workers TODOs
+# Codex workers from Claude Code
 
-The skill covers launching, monitoring, prompting, resuming and debriefing local Codex workers.
-Remaining gaps:
-
-- [ ] Decide model and effort per task, and how many Codex workers may run at once. `AGENTS.md` names
-      GPT-6 Luna/Sol/Astra tiers, but the owner's Codex config defaults to `gpt-6.1-terra` `xhigh`, which
-      both pilots used.
-- [ ] gaffer-private: give the Tana Operations stage (`stage.py`) a supported way to report the Lean
-      CLI's wall time. The gaffer #1556 worker had to patch in a temporary timer to measure it.
+- Apply [model and effort guidance](../../AGENTS.md#delegation-and-model-selection)
+  at launch. Decide how many local workers may run concurrently.
+- Give the Tana Operations stage in gaffer-private (`stage.py`) a supported
+  way to report Lean CLI wall time without temporary instrumentation (#1556).
