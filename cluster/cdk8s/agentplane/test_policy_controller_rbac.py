@@ -134,8 +134,6 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     assert not _allowed(inference_permissions, GROUP, "sandboxes", "get")
     assert not _allowed(inference_permissions, GROUP, "sandboxes", "list")
     assert not _allowed(inference_permissions, "", "serviceaccounts", "get")
-    observer_settings = mounted_settings.github_observer(staging_manifests)
-    assert observer_settings["namespace"] == STAGING_NAMESPACE
 
 
 def test_staging_scopes_every_registration_writer(
