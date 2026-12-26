@@ -152,10 +152,8 @@ Two other cases:
    - Replicas would connect over the network, and a new lease owner would reattach to the same
      host session under the lease fence.
    - Hosts would roll only when the host binary changes.
-   - Open questions: fencing a stale owner's host writes, host placement and capacity, and the
-     reconnection protocol that
-     [`plans/sampling_outside_sandboxes.md`](../../../plans/sampling_outside_sandboxes.md) lists as
-     undefined.
+   - Open questions: fencing a stale owner's host writes, host placement and capacity, and
+     [reattachment across host changes](../../../plans/sampling_outside_sandboxes.md#tool-access-and-recovery).
    - This is the only option that also covers drains that hit their deadline.
 6. **A context entity that is cheap to select** (sampler schema).
    - Replace the `parent_id` linked list with immutable segments: a context is an ordered list of

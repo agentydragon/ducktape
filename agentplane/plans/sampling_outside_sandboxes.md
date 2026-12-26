@@ -1,397 +1,50 @@
 # Sampling outside Sandboxes
 
-**Research record (operator request, 2026-10-27).** Could Agentplane run the agent loop
-(model sampling, prompt assembly, the native conversation store) outside Sandboxes, with a Sandbox only
-running the agent's processes and file operations? Rai: "could we run LLM sampling and talking to ai
-APIs outside of the sandboxes, just executing processes inside them? Iiuc, codex code mode has synergy
-with that direction. And if we have a mode where we run sampling in agentplane outside sandboxes, that
-would allow us to e.g. better control things like memory retrieval."
-
-Codex evidence is read from [`openai/codex` at `rust-v0.162.1`][tag] (commit `092d3acd`), the
-`agentplane_codex_cli_linux_x64` scripted-test pin. Claude evidence includes static inspection of
-the 2.1.252 test pin and this session's installed 2.1.296, plus existing scripted-test source
-([versioned evidence](../debug/claude_execution_placement.md)). The runner image uses independently
-pinned nixpkgs harnesses. No new inference or execution-placement probe was run for this research.
-
-The operator chose an Agentplane-owned loop, now the opt-in [central sampler](../sampler/README.md),
-whose README records the placement and coexistence rulings. Central placement of upstream Codex's
-app-server was [rejected](../docs/design.md#central-upstream-codex-app-server-rejected); its
-exec-server evidence below still feeds the [Session and Environment model](session_environment_model.md#partial-remote-support-is-not-a-placement-contract)
-attachment questions. What stays open here: the Claude alternatives [below](#claude).
-
-The operator, 2026-11-16 06:58 UTC: Codex in containers "is not super important", since OpenAI lets
-our own code call Codex's backend API and the central sampler can do that; Claude officially expects
-its CLI for subscription quotas. In-Sandbox harness work therefore matters mainly for Claude
-([native harness interfaces](native_harness_interfaces.md#which-harnesses-run-in-a-sandbox)).
-
-## Sandbox baseline for the research
-
-- At the start of the October 2026 research, isolated Pods connected their shared Codex app-server
-  to upstream `codex exec-server` in the companion. Current
-  [executor configuration](../env/runtime/execution/README.md#backend-configuration) defaults to
-  Agentplane's native backend and retains upstream Codex as an explicit option.
-  The [harness process design](../docs/runner_delivery_and_harness_design.md#harness-process-store-and-session-identity)
-  owns app-server and Claude process placement. Tools share access to the Sandbox files that hold
-  harness state.
-- Any process with access to the Sandbox sidecar can sample through the exact-origin route
-  without a caller-held model key. [LLM ingress](../llm_ingress/README.md) verifies the Runtime
-  SVID through the sidecar's opaque CONNECT tunnel. It derives Identity from the accepted
-  credential, including Pod attribution when that credential carries Pod evidence. The key for
-  the LiteLLM hop stays with the ingress.
-
-## Codex supports the split upstream
-
-An app-server holds any number of execution environments and binds them per thread and per turn:
-
-- `environment/add` registers an exec-server at runtime: `environmentId`, `execServerUrl`, an optional
-  bearer, timeout and required skills ([environment.rs][env-add]). `thread/start.environments` sets a
-  thread's sticky environments (id, cwd, runtime workspace roots); `turn/start.environments` overrides
-  them for that turn and later ones ([thread.rs][thread-env], [turn.rs][turn-env]). All three are
-  experimental API.
-- With `CODEX_EXEC_SERVER_URL` set, as the Runner sets it in isolated mode, the local environment is
-  not offered at all ([environment_provider.rs][no-local]).
-- Sub-agents inherit their parent's environments ([spawn.rs][spawn-env]).
-
-What goes to the selected environment:
-
-| Operation                                     | Where it runs                                                                                                            | Source                                                 |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
-| `exec_command` / `write_stdin` (unified exec) | exec-server `process/*`; the executor applies `shell_environment_policy`, so a thread's `set` map still reaches commands | [unified_exec.rs][ue-remote], [env policy][env-policy] |
-| `apply_patch`                                 | environment filesystem                                                                                                   | [apply_patch.rs][patch-fs]                             |
-| `view_image`                                  | environment filesystem                                                                                                   | [view_image.rs][image-fs]                              |
-| AGENTS.md discovery                           | environment filesystem                                                                                                   | [agents_md.rs][agents-fs]                              |
-| stdio MCP servers                             | the server's `environment_id`, default `local`                                                                           | [mcp_types.rs][mcp-env]                                |
-
-What stays on the harness host:
-
-- the model client, rollouts and the state database under `CODEX_HOME`;
-- code-mode JavaScript ([below](#code-mode));
-- command hooks, spawned with the app-server's own environment ([registry.rs][hooks-env],
-  [command_runner.rs][hooks-spawn]);
-- Codex's own memories under `CODEX_HOME/memories` ([extension.rs][mem-home]);
-- per-turn git metadata for request headers, which runs `git` in the host's copy of the cwd
-  ([turn_metadata.rs][git-meta]) and finds nothing for a remote one;
-- the network credential broker, which unified exec turns off for remote environments
-  ([unified_exec.rs][ue-remote]).
-
-### Reaching a Sandbox's exec-server
-
-The app-server dials each exec-server over WebSocket; a bearer needs `wss://` or loopback. The other
-direction, the exec-server registering itself, either uses a Noise relay to OpenAI's environment
-registry or, in "direct" mode, requires AWS SigV4 ([exec-server README][es-readme]). Neither fits
-Agentplane, whose runners expose private mTLS gRPC servers ([runner control](../docs/runner_control.md)).
-A candidate is a byte tunnel: the Runner Gateway serves a per-Sandbox WebSocket endpoint, carries
-it through a new runner RPC over the existing Gateway-to-runner mTLS connection to the loopback
-exec-server, and the central harness `environment/add`s that endpoint with a per-Sandbox bearer.
-This tunnel is a proposal; the current connection does not supply it.
-
-## Code mode
-
-Current GPT-6 catalog entries are `tool_mode: code_mode_only` with `use_responses_lite` (the tag's
-`models-manager/models.json`; GPT-6 Luna's bundled entry is what `env/e2e/test_codex_code_mode.py` runs).
-The model sees only `exec` and `wait` and writes a JavaScript cell that calls `tools.exec_command`,
-`tools.apply_patch` and the other tools. The cell runs in a code-mode host: by default a separate
-`codex-code-mode-host` child of the app-server (`code_mode_host` is stable and on,
-[features][cm-feature], [thread_manager.rs][cm-local]), or a remote host over gRPC
-([app-server lib.rs][cm-grpc]). Each nested `tools.*` call goes back to the app-server's tool router
-([delegate.rs][cm-delegate]) and from there to the turn's environment.
-
-So with the harness outside the Sandbox, a cell's control flow (loops, parsing output, choosing the
-next command) runs outside it too, and only leaf process and file calls cross in:
-
-- one sample drives many Sandbox operations, so moving sampling out costs fewer model round trips
-  than a function-calling loop would;
-- every effect on the Sandbox is a typed exec-server RPC (`process/start`, `fs/writeFile`, …) the
-  tunnel can meter and audit;
-- tools the driver serves (`thread/start.dynamicTools`, [driver tools](../docs/driver_tools.md)) sit in
-  the registry cells call into; the `code_mode_only_strict_third_party_tools` feature describes them as
-  deferred "in exec" ([features][cm-dyn]). A cell could call an Agentplane tool, a memory search for
-  example, without a model round trip and without the Sandbox seeing it. Not yet tested.
-
-Moving the harness does not close `CODEX_CODE_MODE_CELLS`: the app-server still has no item for a cell.
-Each nested call becomes a cluster round trip instead of a loopback one.
-
-### Tool access and recovery
-
-These are design goals for the central sampler. See the [sampler contract](../sampler/SPEC.md#runtime-and-effects)
-for current behavior. The Code Mode host runs the orchestration logic and the executor runs
-processes. Choosing whether to replace the pinned host is a separate decision.
-
-Expose environment discovery, creation and access as programmatic capabilities; an illustrative
-shape is `const env = await environments.createEnvironment({...}); text(await env.exec({...}));`.
-Existing targets, including a native harness's inherent environment, should also be discoverable
-and addressable through tools. Lazy acquisition means the agent program requests a connection
-when it needs one, without requiring a reachable executor to start the central loop/JS runtime.
-
-Remote access should behave like ordinary asynchronous network I/O: failure of one environment
-call is catchable and does not inherently stop the agent loop. When following a process fails,
-return output observed so far together with the follower connection failure; do not imply that
-the process exited or that no effects occurred. Preserve unknown mutation outcomes without
-automatically replaying them.
-
-The desired JavaScript interface rejects with an `Error` carrying structured fields such as
-`observed_output`, the observation cursor, remote outcome and `cause`, alongside `message`.
-Agent code should be able to read `error.observed_output.text` directly. The current pinned host
-rejects delegated calls with a primitive string; JSON-encoded failure details are a transport
-constraint, not the target agent interface. When changing the host or delegate adapter, normalize
-that boundary centrally and preserve the original cause/evidence. This does not require replacing
-the host before shipping independently useful recovery fixes.
-
-Define the reconnection protocol before relying on it: what connection/session identity survives,
-how it relates to environment and executor generations, and whether existing processes/handles can
-be rediscovered. A retained process inventory may be useful, but is not yet required; agents can
-also inspect process state with ordinary commands. A new connection alone proves neither process
-loss nor continuity.
-
-Current Code Mode cells have separate lexical globals; `store()`/`load()` retain values only in the
-live host. The future API should make environment references usable across code executions. Decide
-between named references, stored serializable handles and persistent bindings; an environment
-reference need not be a live socket. Do not claim host-memory values survive host loss.
-
-Host-loss behavior must distinguish recoverable idle state from uncertain live work: tell the
-agent which JS state/cells were lost, retain evidence, and provide a fresh runtime or explicit
-recovery as required. The [sampler runtime contract](../sampler/SPEC.md#runtime-and-effects)
-defines its current automatic and operator-driven boundaries. Do not replay uncertain effects or
-mistake a fresh runtime for restoration of arbitrary JavaScript execution state.
-
-### Tool surfaces and execution implementations
-
-Use shared execution semantics behind direct tools, Actions, nested JS calls and provider-native
-programmatic tool calling. Actions should be callable directly from code; a provider with suitable
-programmatic calling need not be given another Agentplane code tool. Compare capabilities such as
-state, cancellation, long waits, notifications and multimodal results before treating runtimes as
-interchangeable. Preserve existing Action authorization and outcomes rather than adding a parallel
-execution owner.
-
-## AGENTS.md: where the agent operates
-
-**Codex does not load AGENTS.md from where the agent reads, writes or runs.** It sends one user message,
-"# AGENTS.md instructions for `<cwd>`" with the text in `<INSTRUCTIONS>` ([user_instructions.rs][agents-msg]),
-built from two sources ([agents_md.rs][agents-doc]):
-
-- `$CODEX_HOME/AGENTS.override.md` or `AGENTS.md`, read from the harness host's own filesystem
-  ([instructions/mod.rs][agents-global]). The Runner writes neither; Session instructions go in
-  `developerInstructions`.
-- After a `--- project-doc ---` separator, the project chain: `AGENTS.override.md`, else `AGENTS.md`, else a
-  `project_doc_fallback_filenames` name, in every directory from the project root (the nearest `.git`, or
-  `project_root_markers`) down to the turn's cwd, root first. It is read through the turn environment's
-  filesystem ([agents_md.rs][agents-fs]). For a remote exec-server that is its `fs/getMetadata` and
-  `fs/readFile` RPCs, and the cwd and the root search are paths on the exec-server's machine, so a central
-  harness still reads the Sandbox's files. Each environment of a multi-environment turn adds its own
-  chain, labelled "for `<environment>` with root `<cwd>`" ([agents_md.rs][agents-label]). All chains share
-  one `project_doc_max_bytes` budget, 32 KiB by default: the file that crosses it is truncated and later
-  files are dropped ([agents_md.rs][agents-cap]). A project whose `projects.<path>.trust_level` is
-  `untrusted` gets no chain ([agents_md.rs][agents-trust]); Agentplane sets no trust level.
-
-**A turn's cwd** is a thread setting the harness stores, not a shell's working directory. It is the
-default `workdir` of `exec_command`, where the project chain ends, and what the model is told it works in.
-Only the app-server's client changes it: `cwd` on `thread/start`, `thread/resume` or `thread/fork`
-([thread.rs][cwd-thread]), `cwd` or a per-environment cwd on `turn/start`, for that turn and later ones
-([turn.rs][cwd-turn]), and `thread/settings/update` ([thread.rs][cwd-settings]). A `cd` inside a command,
-the paths of an `apply_patch` or a file a cell reads leave it alone. The Runner sends the Session spec's
-`cwd` once, on `thread/start` (`env/runtime/internal/harnesses/codex/adapter.go`), and a Session's spec never changes
-([Harness Host session protocol](../env/runtime/docs/session_protocol.md)), so each Session has one cwd and one chain for its whole life.
-
-Before every sampling step Codex re-reads the global file, but re-reads the project chain only when the
-environment selection (ids, cwds, roots) or project trust changed ([agents_md_manager.rs][agents-cache],
-[session/mod.rs][agents-step]), so a project AGENTS.md edited mid-thread is not picked up. A changed result
-is sent as a new fragment that replaces all previous AGENTS.md instructions
-([world_state/agents_md.rs][agents-diff]). `agents_md.rs` is the only AGENTS.md loader in `codex-rs/core`.
-
-Two other Codex features read these files. Auto-review counts AGENTS.md as trusted
-content that can establish user authorization ([guardian policy][agents-guardian]), and the `/review`
-rubric applies the instruction files scoping each changed file ([review rubric][agents-review]). Since the
-project chain comes from the Sandbox wherever the harness runs, an agent that can write its repository
-can write instructions auto-review would trust; a central harness does not change that.
-
-Nested files are left to the model. Codex's default base instructions and the GPT-5.1 and 5.2 prompts
-say "When working in a subdirectory of CWD, or a directory outside the CWD, check for any AGENTS.md
-files that may be applicable" ([default.md][agents-spec]); no entry in the tag's `models.json`, GPT-6
-included, carries that passage. Code mode changes nothing here: a cell neither moves the turn's cwd nor triggers a load.
-
-**Claude Code does load by where the agent reads.** At start it loads CLAUDE.md from the cwd upward
-([docs](https://code.claude.com/docs/en/memory)). In 2.1.252, a file the Read tool reads (text, image
-or notebook), a file the user @-mentions, or a file opened in the IDE becomes a nested-memory trigger.
-Before the next model request Claude Code attaches every CLAUDE.md and path-scoped rule between the cwd
-and that file that it has not yet loaded, as a `nested_memory` attachment rendered "Contents of
-`<path>`:", once per file per conversation. Bash, Edit and Write do not trigger it. The CLI reads those
-files with its own filesystem calls.
-
-Agentplane could give Codex the Claude behavior without changing harnesses. A Codex `PostToolUse` hook
-can return context for the model ([post_tool_use.rs][hook-ctx]), so a hook seeing `apply_patch` paths or
-an `exec_command` working directory could attach the nested AGENTS.md files not yet attached. Hooks run
-on the harness host, so with a central harness the hook would read those files through the same
-tunnel. Whether `PostToolUse` fires for calls nested in a cell is unverified.
-
-## What it would enable
-
-- **No sampling authority in the Sandbox.** A Sandbox on a central harness needs no LLM ingress grant,
-  so agent processes can neither spend nor reach models; an agent program that wants a model gets an
-  explicit grant.
-- **Conversation state out of the agent's reach.** Rollouts, compaction summaries, instructions and
-  hook configuration live where the agent's tools cannot read or rewrite them.
-- **Memory retrieval Agentplane controls.** Agentplane chooses what to retrieve and when, and neither the
-  store nor the retrieved text enters the Sandbox: per turn through `turn/start.additionalContext`
-  (keyed entries of at most 1000 tokens, kind `untrusted` or `application`; [turn.rs][add-ctx],
-  [additional_context.rs][add-ctx-cap]), mid-turn through `turn/steer.additionalContext`, on demand
-  through driver tools (callable from cells), and through `thread/start.developerInstructions`. The
-  Runner is the app-server's client wherever the harness runs, so this API works from inside the
-  Sandbox too; placement decides whether the store and retrieved text sit inside the agent's trust
-  domain, and whether an agent process can go around retrieval by calling the ingress itself.
-- **Policy outside the agent's reach.** Command hooks and approvals run on the harness host.
-
-Codex's own memories do not fit a shared harness: they live in one `CODEX_HOME`, and Phase 2
-consolidates every eligible thread's memories into one workspace ([memories README][mem-readme]). A
-shared app-server would have to turn them off, or each owner gets an app-server of their own.
-
-## What it costs
-
-- **A home for the harness.** Inside the Sandbox, the Runner owns harness supervision, the journal,
-  recovery and the push to History. A central harness needs those in the control plane: either a
-  harness Pod per Sandbox (today's failure scope, nothing shared between owners) or a shared
-  app-server, where one exit fails every hosted Session's turn and owners share `CODEX_HOME`,
-  configuration and memories. The journal could stay with an in-Sandbox Runner that remains the
-  app-server's client through a tunnel, but then conversation content transits the Sandbox again.
-  Dispatcher already durably admits commands centrally; the broader location of runner state remains
-  in the frozen `RUNNER_STATE_BOUNDARY_RETHINK` ([freezer](task_freezer.md)).
-- **The exec-server tunnel**: its per-Sandbox bearer, interrupts that cross it, and what a lost tunnel
-  means. An exec-server restart already loses running processes, and Codex does not replay them
-  ([executor](../env/runtime/execution/docs/codex_executor.md#scope-in-codex-01621)).
-- **Latency.** Every nested call and filesystem probe is a cluster round trip. AGENTS.md discovery
-  probes ancestors concurrently (up to 256 in flight), about one round trip.
-- **Spend attribution.** The ingress attributes a request to the calling Pod, which would be the
-  harness. A per-thread model provider carrying a per-Session token
-  (`model_providers.*.http_headers` or `experimental_bearer_token` through `thread/start.config`) might
-  work in a shared app-server; unverified. A harness Pod per Sandbox keeps Pod attribution.
-- **Host-side features to place.** stdio MCP servers need an explicit `environment_id`; command hooks
-  move to the control plane (wanted); per-turn git metadata is lost (cosmetic); Codex memories as
-  above.
-- **Modes coexist.** Sandbox-hosted Codex with local tools, Sandbox-hosted Codex with the isolated
-  executor, and the central sampler run side by side; a new mode applies to new Sandboxes, and none
-  retires the others.
-
-## A Postgres-backed Codex fork or custom harness
-
-Rai: "Or generally any things that codex does that would be hard to replicate if we run it or an
-analogous harness we write ourselves outside the sandbox where its executed commands run". Run outside,
-Codex has the host-side placement limits [above](#codex-supports-the-split-upstream). A custom
-harness needs to account for each feature it retains, beyond where it runs:
-
-- **The model's tool contract.** GPT-6 entries are code mode only on Responses Lite; the model expects
-  `exec` and `wait`, the `tools.*` API, `apply_patch`'s grammar, unified exec's yield and stdin
-  semantics, and the catalog's `model_messages`. Departing from what the model was trained against costs
-  quality.
-- **The code-mode runtime**: the V8 host; cell yield, wait and interrupt; limits; the nested-call broker
-  ([delegate.rs][cm-delegate]).
-- **Context management**: instructions as world-state sections re-sent as diffs, automatic and
-  provider-side compaction, token budgets, encrypted reasoning items, cache-stable request order, the
-  Responses WebSocket transport.
-- **Multi-agent v2, auto-review, skills and plugins, the MCP client with OAuth, hooks, approvals and
-  exec policy.**
-- **Rollouts, resume, fork and `thread/items/list`**, which the Runner's recovery reconciliation reads
-  ([retained-state contract](../env/runtime/docs/retained_state.md#native-continuation-evidence)).
-
-Central placement and persistence ownership are independent choices. Upstream Codex centrally
-retains its native store plus Agentplane's command/Event journal. A fork or custom sampler could
-make Postgres authoritative for the model conversation, prompt/context state, turns, tool intents,
-results and recovery checkpoints. This could remove several layers whose purpose is observing a
-remote, independently persistent harness. Removing CLI rendering alone does not measure that saving:
-the current headless app-server already avoids an interactive terminal UI.
-
-| Current responsibility                                                    | Candidate in a central Postgres-backed mode                                                                                                  |
-| ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Native rollout files and state DB, plus Runner SQLite journal             | One service-owned durable conversation store; preserve the native/provider facts needed for continuation                                     |
-| Runner journal push, exact-replay acknowledgements and seal-before-delete | Central commits protect conversation state independently of executor storage; executor effects still need receipts and fencing               |
-| Native transcript versus Runner-event recovery reconciliation             | Recover the sampler from committed state; retain uncertainty about unobserved model responses and tool effects                               |
-| History raw archive and derived Thread fold                               | Keep retained history and frontend projections; evaluate serving them from the same authoritative log without a second ingestion copy        |
-| Dispatcher command delivery and Runner Gateway proxy                      | Central input admission may become local to the sampler; retain authenticated executor dial-out, routing, cancellation and lifecycle control |
-
-These are proposed responsibility changes, not permission for multiple services to write each
-other's tables or a decision to delete services. The [current authorities](../docs/thread_layering.md#authorities-and-representations),
-[Gateway](../controlplane/session_dispatcher/README.md) and [History](../history_service/README.md) still provide those
-contracts. Central sampling alone does not replace them. Any extraction must preserve retained
-Sessions, identities, history and native state under the staging data-preservation procedure.
-
-### Bounded spike
-
-The [Postgres sampler prototype](../sampler/docs/initial_validation.md#postgres-codex-prototype)
-records the measured implementation cost and the crash, fencing and continuation evidence
-for the custom-loop approach. The persistence-focused Codex fork has no measured baseline.
+[Central sampler V1](../sampler/README.md) · [Codex placement decision](../docs/design.md#central-upstream-codex-app-server-rejected)
+· [native harness priorities](native_harness_interfaces.md#which-harnesses-run-in-a-sandbox).
 
 ## Claude
 
-[Collected evidence](../debug/claude_execution_placement.md) distinguishes built-in local tools,
-driver-hosted MCP, native remote-tool serving, Remote Control/RemoteIO and provider wire cloaking.
-Subscription use alone does not establish that the CLI must execute tools locally. Technical wire compatibility, live provider acceptance and supported account use
-are separate questions.
+Compare independently. Keep CLI compatibility, live provider acceptance
+and supported account use separate. No live account change or cutover
+authorized.
 
-The 2.1.252 test build compiles the remote-tool entry gate off. Installed 2.1.296 instead has a local
-`CLAUDE_CODE_REMOTE_TOOLS_FORWARD` switch plus account flags and bridge requirements. Its native
-serving path uses per-caller read state and the tool pipeline, but full nested `CLAUDE.md` propagation
-to the remote model request is unverified. Enabling the local predicate does not prove a self-hostable
-backend. A shell proxy alone leaves filesystem tools, instruction loading and related state local.
+- [Gated native tools](task_dag.md#claude_remote_execution_spike--gated-native-claude-remote-tools).
+  Check the exact build, local switch, account flags and bridge with a
+  scripted peer. Capture the next model request after a remote read,
+  including root and nested instructions, resume and caller isolation.
+  [Protocol and read-state checks](../debug/claude_execution_placement.md#does-this-retain-claudemd-behavior).
+- [Central CLI and driver MCP](../debug/claude_execution_placement.md#local-built-ins-and-the-driver-seam).
+  Test `--tools ""` with remote replacements. Compare filesystem,
+  instructions, permission checks and read-before-edit behavior. A shell
+  proxy leaves other built-ins local.
+- [Custom subscription sampler](../debug/claude_execution_placement.md#a-custom-sampler-in-front-of-cliproxyapi).
+  Establish supported use separately from API translation. Compare
+  tool semantics, context loading, caching and continuation.
 
-Alternatives to compare:
+## Tool access and recovery
 
-- **Claude native remote tools.** Characterize the newer binary's gate, transport and built-in
-  semantics with a scripted peer before committing to integration.
-- **Central Claude CLI plus custom tools.** Disable built-ins with `--tools ""`, supply remote tools
-  through the tested driver MCP seam, and explicitly reproduce wanted behavior such as nested
-  instructions and read-before-edit state. Existing MCP tests do not establish full parity.
-- **Custom sampler through CLIProxyAPI.** Send model API requests using its translation/cloaking or
-  a required CLI/SDK-shaped identity. The pinned proxy implements those mechanisms, but no live
-  compatibility was tested here. Agentplane owns the tool/context loop and persistence; presenting
-  a Claude identity does not supply Claude's built-in tool behavior.
+[Host choice](task_dag.md#code_mode_host_design--keep-codexs-code-mode-host-or-own-one)
+· [attachment policy](session_environment_model.md#explicit-optional-attachments)
+· [current recovery contract](../sampler/SPEC.md#runtime-and-effects).
 
-The gated Claude native remote-tools investigation and a custom Claude subscription sampler remain
-independent branches. CLIProxyAPI translation/cloaking alone does not supply native tool,
-instruction, cache or continuation semantics or prove live provider/account support.
-
-## Accepted central sampler v1
-
-Operator agreement, 2026-10-27, implemented as the [central sampler](../sampler/README.md):
-an independent code-mode sampler with its own database, reaching the Sandbox only through the
-Runner's Executor API. Its README records the placement and coexistence rulings; its
-[SPEC](../sampler/SPEC.md) owns the contract, including the direct Anthropic adapter.
-
-[tag]: https://github.com/openai/codex/tree/rust-v0.162.1/codex-rs
-[env-add]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/app-server-protocol/src/protocol/v2/environment.rs#L38-L53
-[thread-env]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/app-server-protocol/src/protocol/v2/thread.rs#L136-L144
-[turn-env]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/app-server-protocol/src/protocol/v2/turn.rs#L211-L218
-[no-local]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/exec-server/src/environment_provider.rs#L92-L104
-[spawn-env]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/core/src/agent/control/spawn.rs#L479-L500
-[ue-remote]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/core/src/tools/runtimes/unified_exec.rs#L293-L303
-[env-policy]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/core/src/unified_exec/process_manager.rs#L194-L219
-[patch-fs]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/core/src/tools/handlers/apply_patch.rs#L339
-[image-fs]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/core/src/tools/handlers/view_image.rs#L158
-[agents-fs]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/core/src/agents_md.rs#L58-L82
-[mcp-env]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/config/src/mcp_types.rs#L24
-[hooks-env]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/hooks/src/registry.rs#L79
-[hooks-spawn]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/hooks/src/engine/command_runner.rs#L26
-[mem-home]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/ext/memories/src/extension.rs#L45-L53
-[git-meta]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/core/src/turn_metadata.rs#L573-L585
-[es-readme]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/exec-server/README.md#remote-connections
-[cm-feature]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/features/src/lib.rs#L1140-L1145
-[cm-local]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/core/src/thread_manager.rs#L570-L577
-[cm-grpc]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/app-server/src/lib.rs#L602-L618
-[cm-delegate]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/core/src/tools/code_mode/delegate.rs#L36-L42
-[cm-dyn]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/features/src/lib.rs#L142-L144
-[agents-doc]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/core/src/agents_md.rs#L1-L18
-[agents-msg]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/core/src/context/user_instructions.rs#L23-L34
-[agents-global]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/codex-home/src/instructions/mod.rs#L40-L60
-[agents-label]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/core/src/agents_md.rs#L445-L455
-[agents-cap]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/core/src/agents_md.rs#L150-L166
-[agents-trust]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/core/src/agents_md.rs#L64-L66
-[cwd-thread]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/app-server-protocol/src/protocol/v2/thread.rs#L81
-[cwd-turn]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/app-server-protocol/src/protocol/v2/turn.rs#L219-L221
-[cwd-settings]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/app-server-protocol/src/protocol/v2/thread.rs#L242-L244
-[agents-guardian]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/prompts/templates/guardian/policy_template.md#L6
-[agents-review]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/prompts/templates/review/rubric.md#L48
-[agents-cache]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/core/src/agents_md_manager.rs#L86-L93
-[agents-step]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/core/src/session/mod.rs#L3766-L3775
-[agents-diff]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/core/src/context/world_state/agents_md.rs#L11-L13
-[agents-spec]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/protocol/src/prompts/base_instructions/default.md#L17-L27
-[hook-ctx]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/hooks/src/events/post_tool_use.rs#L43-L50
-[add-ctx]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/app-server-protocol/src/protocol/v2/turn.rs#L207-L210
-[add-ctx-cap]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/context-fragments/src/additional_context.rs#L6
-[mem-readme]: https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/memories/README.md#phase-2-global-consolidation
+- Make existing targets (including native placement) discoverable.
+  Support explicit creation, selection and lazy access. Decide how to
+  reuse references across cells — names, serializable handles or
+  persistent bindings. Keep starting a cell independent of connectivity.
+- Define which identities, generations and process handles survive
+  reattachment. Decide whether to expose retained inventory or let
+  agents inspect process state. A new connection proves neither loss nor
+  continuity. Distinguish idle host loss from interrupted live work.
+  Report lost cells and host memory, preserve evidence and never replay
+  uncertain effects.
+- If changing the host protocol, normalize primitive rejections into
+  catchable `Error` objects. Expose `error.observed_output.text`, cursor,
+  remote outcome, message and cause. Preserve the partial observation
+  without inferring process exit. Keep independent recovery fixes
+  separate from host replacement.
+- Compare direct tools, Actions, nested JavaScript and provider-native
+  programmatic calling on state, cancellation, long waits, notifications
+  and multimodal results. Reuse Action authorization, execution and
+  outcomes. Offer Actions directly to code. Avoid a second code tool
+  where the provider already supplies equivalent behavior.

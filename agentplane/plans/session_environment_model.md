@@ -107,51 +107,33 @@ meanings. There is no separate Agent object that owns this sequence.
 
 ## Central Session without a required executor environment
 
-Two intended uses need zero attachments: a central Session that only chats with the user,
-and one whose only tools submit Actions. An Action may itself need compute without the
-Session attaching to it. See [independent lifetimes](service_and_storage_boundaries.md#when-does-an-environment-need-running-compute).
+Support chat-only and Actions-only Sessions without provisioning a
+Sandbox. An [Action can require compute](service_and_storage_boundaries.md#when-does-an-environment-need-running-compute)
+independently. Preserve Session-ID addressing (operator, 2026-11-04).
+Resolve placement internally. Lifecycle and execution calls still target
+exact Environments.
 
-**Later work; not part of Central sampler V1.** V1 stores the sampler conversation centrally but
-requires one exact executor environment in `SessionSpec.placement.central_sampler_v1`. That
-environment remains required for V1 placement and execution admission. Its Sandbox identity is
-still used by current notification and wake paths. On Environment deletion, Dispatcher now retains
-the Session row with `required_environment=DELETED`; this does not add an alternate executor, allow
-environment-free admission or make the central Session independent of that required Environment.
-The executor is not an optional attachment. The later task is linked from the
-[task DAG](task_dag.md#central_session_without_environment--central-session-without-an-environment).
+[Review before implementation](task_dag.md#central_session_without_environment--central-session-without-an-environment)
 
-Before removing this requirement, settle who can create, read or send to a central Session
-independently of an attached environment; define Dispatcher and sampler admission when
-there is no executor target; and decide whether the selected 0..N attachment direction will ship now
-or in a separate step. Attachment names, per-operation authorization, exact UID fences and
-attach/detach history must be explicit. Define what inbox subscriptions, pending messages and
-unattended notifications do with no attachment and how an authorized wake targets a later exact
-environment. Resolve Session and inbox lifetime/retention after an environment is removed. History
-reads must remain available without a live environment or directory lookup.
+- Decide creation, setup, Identity, read and send authority without an
+  executor. Define Dispatcher and sampler admission.
+- Choose whether to ship optional attachments at the same time. Specify
+  names, attach/detach history, per-operation permission and UID fences.
+- Set lifetimes for Sessions, inboxes, subscriptions and pending messages.
+  Specify unattended notification delivery and authorized wake of an
+  exact later target. Keep History readable without a live Environment
+  or directory lookup.
 
-This is a coordinated wire and storage cutover across Dispatcher, sampler, app/CLI, History and
-environment callers. Old `SessionSpec` encodings and old Sandbox/runtime binaries are
-not a supported compatibility tier. Migrations must preserve central Session IDs, provider
-conversation, commands, cursors, effect evidence, inbox data and retained History; preserve legacy
-harness provenance when exact placement is absent instead of fabricating an environment. Do not
-requeue accepted work, replay an uncertain provider/executor effect, or turn missing History into a
-success claim. Keep placement and data migration separate from any later authorization change.
+Coordinate the wire and data migration across Dispatcher, sampler,
+app/CLI, History and Environment callers. Old `SessionSpec` encodings and
+old Sandbox/Runtime binaries need no compatibility tier. Keep subsequent
+authorization changes separate.
 
-**Exit:** a reviewed contract and migration plan for opening and addressing a central Session with
-zero environments, optional attachment semantics and authorization, inbox/wake behavior, lifetime
-and retention, and History access. Automated acceptance proves migrated central and History records
-remain readable, an environment-free Session admits and continues only allowed work, exact attached
-environment fences reject replacements, and uncertain effects are never replayed. No implementation
-starts before the creation, attachment, setup, Identity and lifetime reviews are resolved.
-
-A Session has one globally unique public ID. A resolver finds its responsible owner; that owner locates the harness continuation. Environment bindings describe where work can run.
-
-**Operator direction, 2026-11-04:** callers that want to interact with a Session should address the
-Session itself, without being bound to an environment or having to provide one. The Session owner
-or Dispatcher resolves any placement an operation needs. Environment lifecycle and execution remain
-environment-scoped, and a native harness can still require a particular environment internally;
-neither changes the caller's Session identity. Preserve authorization, retained provenance and
-exact-incarnation fencing when resolving or using an attachment.
+Automate acceptance. Preserve readable Session IDs, provider conversation,
+commands, cursors, effect evidence, inbox data, History and legacy
+provenance. Never invent missing placement or infer success from absent
+History. Admit only authorized work with no attachment. Reject replacement
+UIDs. Never requeue accepted work or replay uncertain effects.
 
 <a id="proposal"></a>
 
@@ -270,55 +252,44 @@ flowchart LR
 | Execution session / handle | A backend connection, process ID, file handle or output cursor inside an environment.                                                                                                                   | Scoped to the relevant environment incarnation and executor lifetime. Never a durable Session address.                                                                             |
 | History                    | Retained evidence and conversation projections, with attributed source events.                                                                                                                          | Separate from continuation. Retention and authorization after environment deletion need an explicit policy.                                                                        |
 
-History projects a conversation from evidence that varies by backend. Neither native app-server
-events nor central sampler traces alone define what participants see. The
-[authored conversation proposal](task_dag.md#agent_authored_conversations_design--conversations-agents-act-on-through-tools)
-would let agents send and edit messages directly while retaining traces for debugging.
-For process handles and their lifetimes, see [Execution sessions](../env/runtime/execution/SPEC.md#sessions-and-effects).
+Keep [authored Thread messages](../thread_service/README.md) distinct
+from History projections. [Execution handle lifetimes](../env/runtime/execution/SPEC.md#sessions-and-effects).
 
 <a id="cases"></a>
 
 ## One model, different constraints
 
-The relationships are the same vocabulary; the supported operations are not necessarily the same.
-
-Prefer a central loop when it provides the same capabilities. Agentplane can mediate tool calls
-and limit how much workload processes can interfere with the loop's code and state. Check the
-actual tool routes and shared storage before claiming isolation. Keep native adapters where they
-preserve capabilities: a required local host need not preclude additional remote targets.
+Prefer central sampling for equivalent capabilities. Check actual tool
+routes and shared storage before claiming isolation. Preserve local
+placement when the harness needs it.
 
 ### Claude runs where it acts
 
-**Owner and placement** Environment Runtime in exact environment `E1` manages the Session; the selected backend is Claude. Its continuation reference names the relevant Claude state and native Session ID when known.
-
-**Environment** `E1` currently hosts the selected store. Changing its host requires a verified handoff.
-
-**Runtime** One Claude process for this Session under the current adapter; startup is lazy. State needed to resume remains in the designated native store.
-
-**If E1 goes away** During suspension the Session is unavailable but retained. After deletion, continuation requires independently retained/restorable native state; History alone is insufficient.
+Keep the lazy Claude process local to its native Session. Suspension
+can interrupt access. After deletion require the retained store, native ID
+and verified handoff. A History transcript cannot resume Claude.
 
 ### Codex shares a host, not a Session
 
-**Owner and placement** Two Sessions are managed by Environment Runtime in `E1` and have separate public IDs and continuation mappings.
-
-**Host and store** One app-server and its Codex home can serve multiple threads. An app-server incarnation and a store are not public Session identities.
-
-**Control** Interrupting a turn targets one Session and turn. Restarting the shared server affects its hosted Sessions without silently replaying any of their work.
-
-**Environment** Both Sessions resolve their shared store to `E1`. Separate per-Session cwd and instructions do not make E1 an isolation boundary between them.
+Test two Sessions on one app-server and home. Keep UUIDs, continuation
+mappings and interrupts separate. A restart can affect both. Never replay
+uncertain work. Separate instructions and working directories provide no
+isolation within the Environment.
 
 ### A central Session can use zero, one, or many environments
 
-**Owner and placement** A central sampler scope manages Session `S` and its continuation. Its public UUID remains addressable without any environment.
+**Target.** Start with no attachment. Add `dev → E1` and `test → E2`.
+Target each explicitly. Suspend or delete `E1`. Its tools must fail
+without redirecting the call or losing `test`, the Session or provider
+continuation. Verify post-deletion dispatch.
 
-**Bindings** Initially none. Later `dev → E1` and `test → E2` are added; each tool invocation names its target.
-
-**If E1 suspends or is deleted** `dev` becomes unavailable or gone; `test`, the central Session, and provider conversation remain. The agent can handle the failed operation.
-
-**Important gap** V1 requires one fixed Sandbox UID and an initially ready executor.
-The [sampler](../sampler/SPEC.md) opens the execution stream lazily when an operation needs it. Zero/multiple environments and post-deletion central dispatch are proposed work, not current capability.
-
-At `d1aeff8ca2` · [native Sessions](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/env/runtime/docs/session_protocol.md#sessions) · [central sampler contract](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/central_sampler/SPEC.md).
+**V1 boundary.** [Placement](../sampler/SPEC.md#identity-and-admission)
+requires one fixed Environment and its execution Identity. [Opening and
+input delivery](../controlplane/session_dispatcher/dispatcher/wake_integration_test.go)
+can proceed while that Environment is suspended, without waking it.
+The [execution stream](../sampler/SPEC.md#runtime-and-effects) opens
+on demand. Retaining a [deleted placement](../controlplane/session_dispatcher/dispatcher/SPEC.md#reachable-states)
+does not enable replacement or Environment-free admission.
 
 ### Partial remote support is not a placement contract
 
@@ -334,7 +305,7 @@ explicitly. Do not label a backend fully remote merely because it forwards shell
 an incomplete adapter to impersonate a capability-complete external harness. Preserve colocated
 CLI operation when that is the supported way to retain its useful behavior.
 
-Likewise, [Codex environment APIs](sampling_outside_sandboxes.md#codex-supports-the-split-upstream)
+Likewise, [Codex environment APIs](../debug/codex_execution_placement.md#codex-supports-the-split-upstream)
 show per-thread environments and turn overrides, without establishing arbitrary detach, rebind
 or environment-free operation.
 
