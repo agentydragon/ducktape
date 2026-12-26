@@ -515,7 +515,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(full_fixture: rend
     assert len(runner_sidecar) == 1
     assert runner_sidecar[0]["name"] == "egress-sidecar"
     assert runner_sidecar[0]["restartPolicy"] == "Always"
-    sidecar_settings = config_map_yaml(docs, f"{fixture_chart.POD_TEMPLATE}-egress-sidecar", "settings.yaml")
+    sidecar_settings = config_map_yaml(docs, f"{fixture_chart.POD_TEMPLATE}-egress-sidecar-postgres", "settings.yaml")
     platform_routes = sidecar_settings["platform_routes"]
     routes = platform_routes["routes"]
     telemetry_route = routes["telemetry"]
@@ -702,7 +702,7 @@ def test_vm_fixture_uses_raw_block_workspace_and_filesystem_state(vm_fixture: re
     interface = next(item for item in vm_spec["domain"]["devices"]["interfaces"] if item["name"] == "default")
     config_map = find_resource(vm_fixture.objects, "ConfigMap", "environment-vm-config")
     config = json.loads(config_map["data"]["environment-runtime.json"])
-    relay = config_map_yaml(vm_fixture.objects, "launcher-relay-egress-sidecar", "settings.yaml")
+    relay = config_map_yaml(vm_fixture.objects, "launcher-relay-egress-sidecar-postgres", "settings.yaml")
     vm_listener = _host_port(relay["platform_routes"]["listen_address"])
     assert vm_listener[0] == "0.0.0.0"
     guest_listener = ("10.0.2.1", vm_listener[1])
@@ -929,7 +929,7 @@ def test_firecracker_fixture_uses_production_construct_and_discloses_cilium_boun
             "environment-runtime.json"
         ]
     )
-    relay = config_map_yaml(fixture.objects, "environment-firecracker-relay", "settings.yaml")
+    relay = config_map_yaml(fixture.objects, "environment-firecracker-relay-postgres", "settings.yaml")
     listener = _host_port(relay["platform_routes"]["listen_address"])
     guest_listener = (environment_firecracker.GATEWAY, listener[1])
     assert _host_port(config["harness_environment"]["values"]["AGENTPLANE_EGRESS_GRPC_URL"]) == guest_listener
