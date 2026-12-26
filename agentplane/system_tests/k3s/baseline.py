@@ -52,6 +52,8 @@ FIXTURE_IMAGE_REPOSITORIES = (
 # store is dropped. Not the scheduler's `EstimatedFreeDiskBytes`: a full cache would then keep the store from ever being kept.
 RETAINED_IMAGE_STORE_MIN_FREE_BYTES = 20 * 10**9
 _IMAGE_STORE_MARKER = Path("agent/containerd/.stack-state.json")
+_CONTAINERD_METADATA = Path("agent/containerd/io.containerd.metadata.v1.bolt")
+_CONTAINERD_LAYERS = Path("agent/containerd/io.containerd.snapshotter.v1.overlayfs")
 
 
 @dataclasses.dataclass
@@ -218,6 +220,14 @@ def _data_directory() -> Path:
     return directory
 
 
+def unmount_image_store(data_dir: Path) -> None:
+    """Release the stopped store's child mounts before resetting or unmounting its data disk."""
+    for relative in (_CONTAINERD_METADATA, _CONTAINERD_LAYERS):
+        path = data_dir / relative
+        if path.is_mount():
+            run("umount", str(path))
+
+
 class K3s:
     def __init__(self, work: Path, binary: Path) -> None:
         self.work = work
@@ -300,6 +310,40 @@ class K3s:
         temporary.write_text(json.dumps({"state": state, "binary_sha256": self._image_store_binary_digest}))
         temporary.replace(marker)
 
+    def _prepare_image_store(self, *, preserve: bool, layers_in_memory: bool, metadata_in_memory: bool) -> None:
+        layers = self.data_dir / _CONTAINERD_LAYERS
+        metadata = self.data_dir / _CONTAINERD_METADATA
+        # The Docker runner retains the mount across actions. A clean marker on disk alone
+        # cannot certify that the in-memory database survived with its snapshots.
+        reuse = (
+            preserve
+            and layers.is_mount() == layers_in_memory
+            and metadata.is_mount() == metadata_in_memory
+            and (metadata / "meta.db").is_file()
+        )
+        with tracer.start_as_current_span(
+            "system_test.image_store.prepare",
+            attributes={
+                "reused": reuse,
+                "layers_in_memory": layers_in_memory,
+                "metadata_in_memory": metadata_in_memory,
+            },
+        ):
+            if reuse:
+                return
+            unmount_image_store(self.data_dir)
+            image_store = self.data_dir / "agent/containerd"
+            if image_store.exists():
+                shutil.rmtree(image_store)
+            if layers_in_memory:
+                # Keep the default tmpfs limit of half of memory for Pod suites.
+                layers.mkdir(parents=True)
+                run("mount", "-t", "tmpfs", "tmpfs", str(layers))
+            if metadata_in_memory:
+                # KubeVirt needs disk-backed layers. Keep Bolt commits off their write queue.
+                metadata.mkdir(parents=True)
+                run("mount", "-t", "tmpfs", "-o", "size=64m", "tmpfs", str(metadata))
+
     @tracer.start_as_current_span("system_test.k3s.start")
     def start(
         self,
@@ -307,6 +351,7 @@ class K3s:
         layers_in_memory: bool,
         preserve_image_store: bool = True,
         database_in_memory: bool = False,
+        metadata_in_memory: bool = False,
         detached: bool = False,
     ) -> subprocess.Popen[bytes]:
         if os.environ.get("AGENTPLANE_K3S_REQUIRE_KVM") == "1":
@@ -322,20 +367,9 @@ class K3s:
             database.mkdir(parents=True)
             run("mount", "-t", "tmpfs", "-o", "size=256m", "tmpfs", str(database))
             self._database_cleanup.callback(run, "umount", str(database))
-        # Unpacking image layers is bound by writes to the executor's disk. The tmpfs default cap, half of
-        # memory, makes a stack that outgrows it fail on a full filesystem rather than on the OOM killer.
-        layers = self.data_dir / "agent/containerd/io.containerd.snapshotter.v1.overlayfs"
-        if not preserve_image_store or layers.is_mount() != layers_in_memory:
-            # Discard metadata and layers together on a fresh start or a medium change;
-            # containerd metadata must never name snapshots this stack cannot see.
-            if layers.is_mount():
-                run("umount", str(layers))
-            image_store = self.data_dir / "agent/containerd"
-            if image_store.exists():
-                shutil.rmtree(image_store)
-            if layers_in_memory:
-                layers.mkdir(parents=True)
-                run("mount", "-t", "tmpfs", "tmpfs", str(layers))
+        self._prepare_image_store(
+            preserve=preserve_image_store, layers_in_memory=layers_in_memory, metadata_in_memory=metadata_in_memory
+        )
         self.log_path = Path(os.environ.get("TEST_UNDECLARED_OUTPUTS_DIR", self.work)) / "k3s.log"
         log = self.log_path.open("wb")
         # The image store survives runner recycling; a previous stack's daemon log need not.
@@ -501,7 +535,9 @@ class K3s:
             (output / name).write_text(content)
 
         paths = ["/", "/workspace", "/var/lib/kubelet", str(self.data_dir / "agent/containerd")]
-        paths.append(str(self.data_dir / "agent/containerd/io.containerd.snapshotter.v1.overlayfs"))
+        paths.append(str(self.data_dir / _CONTAINERD_LAYERS))
+        if (self.data_dir / _CONTAINERD_METADATA).is_mount():
+            paths.append(str(self.data_dir / _CONTAINERD_METADATA))
         for name, command in [
             ("filesystems.txt", ["df", "-PT", "-B1", *paths]),
             ("inodes.txt", ["df", "-Pi", *paths]),
@@ -900,7 +936,7 @@ class K3s:
         already holds (an earlier image's, or on a recycled runner the last stack's) is not streamed again."""
         self.protect_image_layouts(images)
         self.prune_unused_images()
-        layers = self.data_dir / "agent/containerd/io.containerd.snapshotter.v1.overlayfs"
+        layers = self.data_dir / _CONTAINERD_LAYERS
         filesystem = os.statvfs(layers)
         # Sweep after imports consume half the starting headroom. Native filesystem
         # checks avoid per-image CRI round trips.
@@ -1248,7 +1284,7 @@ def retain_running_baseline() -> bool:
 
     Retention needs BuildBuddy's executor persistence permission. A suite whose running baseline exceeds the
     executor's paused-runner memory cap sets `AGENTPLANE_K3S_RETAIN_RUNNING=0`: teardown stops k3s, and the
-    recycled runner keeps only the digest-addressed image store on its data disk. The variable can only
+    recycled runner keeps only the digest-addressed image store. The variable can only
     disable retention, so it may come from the test's ordinary environment."""
     if os.environ.get("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE") != "1":
         return False

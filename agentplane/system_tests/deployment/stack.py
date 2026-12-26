@@ -575,6 +575,10 @@ def running_stack(
                     layers_in_memory=not uses_guest_runtime,
                     preserve_image_store=k3s.image_store_is_retainable(),
                     database_in_memory=(fixture.runtime is rendered_fixture.SandboxRuntime.FIRECRACKER),
+                    metadata_in_memory=(
+                        fixture.runtime is rendered_fixture.SandboxRuntime.KUBEVIRT
+                        and os.environ.get("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE") == "1"
+                    ),
                 )
                 cleanup.callback(k3s.stop, process)
             setup.add_event("node Ready")
