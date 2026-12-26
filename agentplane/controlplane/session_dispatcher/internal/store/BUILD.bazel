@@ -16,7 +16,6 @@ go_library(
         "mailbox.go",
         "mailbox_notice.go",
         "provider.go",
-        "retention.go",
         "service_attribution.go",
         "session.go",
         "session_lease.go",

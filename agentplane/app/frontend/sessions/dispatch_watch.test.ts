@@ -278,7 +278,7 @@ it("surfaces active-stream OUT_OF_RANGE, clears its cursor, and keeps the warnin
   await vi.waitFor(() => expect(store.dispatchWatchResumeToken(SESSION, ["a"])).toBe("initial-checkpoint"));
   first.send(dispatchFrame("a", DeliveryState.DELIVERING_TO_RUNNER, "advanced-checkpoint"));
   first.send(caughtUp("caught-up-checkpoint"));
-  first.refuse(Code.OutOfRange, "dispatch deletion coverage expired");
+  first.refuse(Code.OutOfRange, "dispatch cursor predates retained legacy floor");
   await vi.waitFor(() => expect(store.getSnapshot().dispatchWatchCoverageLost).toBe(true));
   await settle();
   await vi.advanceTimersByTimeAsync(1_000);
@@ -288,7 +288,7 @@ it("surfaces active-stream OUT_OF_RANGE, clears its cursor, and keeps the warnin
   expect(fresh.request.resumeToken).toBe("");
   expect(store.getSnapshot().dispatchWatch?.connection).toMatchObject({
     phase: "reconnecting",
-    lastError: expect.stringContaining("dispatch deletion coverage expired"),
+    lastError: expect.stringContaining("dispatch cursor predates retained legacy floor"),
   });
   expect(store.getSnapshot().dispatchWatchCoverageLost).toBe(true);
   fresh.send(dispatchFrame("a", DeliveryState.FAILED, "fresh-row", "2026-10-19T12:00:02Z"));

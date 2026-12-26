@@ -102,9 +102,8 @@ retry a create after reconciling an uncertain reply, reuse the original UIDs and
 Send model input separately. For Session reads and turn waits, use
 `agentplane guide /actions/session_delegation.md`.
 
-`sessions__get_dispatch` reads the live receipt for one command ID. A receipt whose stored record was
-deleted and whose tombstone was pruned reads as not found, which does not prove the command was never
-delivered. Retained conversation answers separately through `history__list_session_turns` and
+`sessions__get_dispatch` reads the current receipt for one command ID. A missing receipt does not prove
+the command was never accepted or delivered. Retained conversation answers separately through `history__list_session_turns` and
 `history__read_session_events`.
 
 The `history` commands expose the backend's typed summary and retained event page directly. Managed

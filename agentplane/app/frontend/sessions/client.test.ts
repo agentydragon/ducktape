@@ -807,26 +807,18 @@ it("retries the same Session command and payload after a lost transport reply", 
 });
 
 const batchSessionId = "5c35dc98-6f98-45f4-a536-506abe79c8af";
-const legacyReceipt = create(DispatchSchema, {
-  commandId: "legacy",
+const currentReceipt = create(DispatchSchema, {
+  commandId: "current",
   sessionId: batchSessionId,
+  environmentUid: "sandbox-id",
   operation: Operation.SUBMIT_INPUT,
   state: DeliveryState.UNKNOWN,
-  reason: "Original reason from the retained deletion record.",
+  reason: "Current delivery receipt.",
   receiptVersion: 9007199254740993n,
 });
 
-it("reads current receipts, legacy deletion receipts, and misses in exact command ID order", async () => {
-  const ids = ["current", "legacy", "missing"];
-  const current = create(DispatchSchema, {
-    commandId: "current",
-    sessionId: batchSessionId,
-    environmentUid: "sandbox-id",
-    operation: Operation.SUBMIT_INPUT,
-    state: DeliveryState.UNKNOWN,
-    reason: legacyReceipt.reason,
-    receiptVersion: legacyReceipt.receiptVersion,
-  });
+it("reads current receipts and misses in exact command ID order", async () => {
+  const ids = ["current", "missing"];
   const requests: unknown[] = [];
   vi.stubGlobal(
     "fetch",
@@ -837,11 +829,7 @@ it("reads current receipts, legacy deletion receipts, and misses in exact comman
           results: [
             create(BatchGetDispatchesResponse_ResultSchema, {
               commandId: "current",
-              result: { case: "dispatch", value: current },
-            }),
-            create(BatchGetDispatchesResponse_ResultSchema, {
-              commandId: "legacy",
-              result: { case: "legacyDeletionReceipt", value: legacyReceipt },
+              result: { case: "dispatch", value: currentReceipt },
             }),
             create(BatchGetDispatchesResponse_ResultSchema, {
               commandId: "missing",
@@ -855,12 +843,11 @@ it("reads current receipts, legacy deletion receipts, and misses in exact comman
   const results = await batchGetDispatches(batchSessionId, ids, new AbortController().signal);
   expect(results.map((row) => [row.commandId, row.result.case])).toEqual([
     ["current", "dispatch"],
-    ["legacy", "legacyDeletionReceipt"],
     ["missing", "notFound"],
   ]);
-  expect(results[1]?.result.value).toMatchObject({
-    reason: legacyReceipt.reason,
-    receiptVersion: legacyReceipt.receiptVersion,
+  expect(results[0]?.result.value).toMatchObject({
+    reason: currentReceipt.reason,
+    receiptVersion: currentReceipt.receiptVersion,
   });
   expect(requests).toMatchObject([{ sessionId: batchSessionId, commandIds: ids }]);
 });
@@ -868,20 +855,19 @@ it("reads current receipts, legacy deletion receipts, and misses in exact comman
 it.each([
   {
     error: "Missing Dispatcher result",
-    result: create(BatchGetDispatchesResponse_ResultSchema, { commandId: "legacy" }),
+    result: create(BatchGetDispatchesResponse_ResultSchema, { commandId: "current" }),
   },
   {
     error: "Dispatcher omitted a receipt revision",
     result: create(BatchGetDispatchesResponse_ResultSchema, {
-      commandId: "legacy",
+      commandId: "current",
       result: {
-        case: "legacyDeletionReceipt",
+        case: "dispatch",
         value: create(DispatchSchema, {
-          commandId: "legacy",
+          commandId: "current",
           sessionId: batchSessionId,
           operation: Operation.SUBMIT_INPUT,
           state: DeliveryState.UNKNOWN,
-          reason: legacyReceipt.reason,
         }),
       },
     }),
@@ -889,34 +875,24 @@ it.each([
   {
     error: "mismatched Dispatcher destination or command",
     result: create(BatchGetDispatchesResponse_ResultSchema, {
-      commandId: "legacy",
+      commandId: "current",
       result: {
-        case: "legacyDeletionReceipt",
-        value: create(DispatchSchema, { ...legacyReceipt, sessionId: "another-session" }),
-      },
-    }),
-  },
-  {
-    error: "Invalid legacy deletion receipt",
-    result: create(BatchGetDispatchesResponse_ResultSchema, {
-      commandId: "legacy",
-      result: {
-        case: "legacyDeletionReceipt",
-        value: create(DispatchSchema, { ...legacyReceipt, environmentUid: "sandbox-id" }),
+        case: "dispatch",
+        value: create(DispatchSchema, { ...currentReceipt, sessionId: "another-session" }),
       },
     }),
   },
   {
     error: "mismatched Dispatcher destination or command",
     result: create(BatchGetDispatchesResponse_ResultSchema, {
-      commandId: "legacy",
+      commandId: "current",
       result: {
-        case: "legacyDeletionReceipt",
-        value: create(DispatchSchema, { ...legacyReceipt, commandId: "another-command" }),
+        case: "dispatch",
+        value: create(DispatchSchema, { ...currentReceipt, commandId: "another-command" }),
       },
     }),
   },
-])("rejects a batch whose selected deletion receipt is unconfirmed ($error)", async ({ result, error }) => {
+])("rejects an incomplete or mismatched Dispatcher result ($error)", async ({ result, error }) => {
   vi.stubGlobal(
     "fetch",
     rpcFetch([
@@ -925,7 +901,7 @@ it.each([
       ),
     ])
   );
-  await expect(batchGetDispatches(batchSessionId, ["legacy"], new AbortController().signal)).rejects.toThrow(error);
+  await expect(batchGetDispatches(batchSessionId, ["current"], new AbortController().signal)).rejects.toThrow(error);
 });
 
 it("splits a receipt read when the complete batch exceeds the server's byte limit", async () => {

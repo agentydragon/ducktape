@@ -142,9 +142,6 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 			timing.identityClaimTimeout, timing.identityClaimSyncInterval)
 		go claims.Run(ctx)
 	}
-	go func() {
-		reportUnexpected(ctx, failed, "Dispatcher tombstone retention", queueStore.RunTombstonePruner(ctx))
-	}()
 	hub, err := wakeups.Listen(ctx, c.databaseURL, store.NotifyChannel, store.SessionNotifyChannel, store.MailboxNotifyChannel, store.ProviderNotifyChannel)
 	if err != nil {
 		return fmt.Errorf("Dispatcher PostgreSQL listener: %w", err)

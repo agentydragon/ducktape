@@ -54,7 +54,7 @@ func (s *Store) AcquireSessionLease(ctx context.Context, sessionID string) (*Ses
 }
 
 func ownerMatch(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries, owner SessionOwner) (bool, error) {
-	// Cleanup takes the exclusive side before classifying deleted Dispatches. Take
+	// Cleanup takes the exclusive side before settling Dispatch rows. Take
 	// the shared side before the lease row, matching admission/cleanup lock order.
 	sandboxUID, err := q.SessionSandboxUID(ctx, owner.SessionID)
 	if errors.Is(err, sql.ErrNoRows) {

@@ -54,7 +54,7 @@ export type ReadDispatchReceipts = (
   signal: AbortSignal
 ) => ReturnType<typeof batchGetDispatches>;
 
-/** Keep current, legacy, and missing results distinct at the Session boundary. */
+/** Keep current and missing results distinct at the Session boundary. */
 export function readDispatchReceipts(
   sessionId: string,
   commandIds: readonly string[],
@@ -67,16 +67,14 @@ export function readDispatchReceipts(
   );
 }
 
-/** Diagnostics can use the metadata in a current or legacy receipt. */
+/** Diagnostics can use the metadata in a current receipt. */
 export async function readSelectedDispatchReceipts(
   readReceipts: ReadDispatchReceipts,
   commandIds: readonly string[],
   signal: AbortSignal
 ): Promise<Dispatch[]> {
   const results = await readReceipts(commandIds, signal);
-  return results.flatMap(({ result }) =>
-    result.case === "dispatch" || result.case === "legacyDeletionReceipt" ? [result.value] : []
-  );
+  return results.flatMap(({ result }) => (result.case === "dispatch" ? [result.value] : []));
 }
 
 function checkWorkset(snapshot: DispatchWorkset, sessionId: string): void {

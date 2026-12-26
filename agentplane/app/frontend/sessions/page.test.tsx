@@ -182,7 +182,7 @@ let batchGetAcknowledgements: (
 let listAcknowledgements: (
   request: ListAcknowledgementsRequest
 ) => ListAcknowledgementsResponse | Promise<ListAcknowledgementsResponse>;
-let selectedReceipts: Array<MessageInitShape<typeof DispatchSchema> & { commandId: string; legacyDeletion?: boolean }>;
+let selectedReceipts: Array<MessageInitShape<typeof DispatchSchema> & { commandId: string }>;
 let receiptBatchRequests: Array<{ commandIds?: string[]; sessionId?: string }>;
 
 function sharedThreadView(): ThreadView {
@@ -340,13 +340,10 @@ beforeEach(async () => {
               commandId,
               result: { case: "notFound", value: {} },
             });
-          const { legacyDeletion, ...row } = found;
-          const receipt = dispatchFixture({ ...row, sessionId });
+          const receipt = dispatchFixture({ ...found, sessionId });
           return create(BatchGetDispatchesResponse_ResultSchema, {
             commandId,
-            result: legacyDeletion
-              ? { case: "legacyDeletionReceipt", value: receipt }
-              : { case: "dispatch", value: receipt },
+            result: { case: "dispatch", value: receipt },
           });
         });
         return create(SessionDispatcher.method.batchGetDispatches.output, { results });
@@ -2009,9 +2006,9 @@ it("acknowledges only the exact revision, including a matching local notice, and
   );
 });
 
-it("reconciles an old synthetic missing receipt by exact ID and original content", async () => {
-  const local = message("old-deletion", ".");
-  const unrelated = message("other-old-deletion", ".");
+it("reconciles a missing receipt by exact ID and original content", async () => {
+  const local = message("missing-receipt", ".");
+  const unrelated = message("other-missing-receipt", ".");
   for (const command of [local, unrelated]) {
     const store = await restoredStore(THREAD.metadata.threadId);
     await store.remember(command);
@@ -2020,7 +2017,7 @@ it("reconciles an old synthetic missing receipt by exact ID and original content
       dispatchFixture({
         commandId: command.commandId,
         state: DeliveryState.UNKNOWN,
-        reason: "sandbox_deleted",
+        reason: "dispatcher_receipt_unavailable",
       })
     );
   }
@@ -2355,7 +2352,7 @@ it("revisits paginated acknowledgements on a fresh browser while History is unav
   expect(dialog.textContent).toContain("persisted-issue");
   expect(dialog.textContent).toContain("Delivery refused");
   await showIssues(watch);
-  selectedReceipts = [{ ...issue, legacyDeletion: true }];
+  selectedReceipts = [issue];
   await act(async () => buttonIn(dialog, "Inspect original receipt")!.click());
   expect(dialog.textContent).toContain("Delivery refused");
   for (let page = 1; page <= 5; page++) {
@@ -2365,11 +2362,11 @@ it("revisits paginated acknowledgements on a fresh browser while History is unav
   expect(seenPages).toEqual(["", "2", "3", "4", "5"]);
 });
 
-it("reads a full legacy reason by command ID and retains the view across expired coverage", async () => {
+it("reads a full current reason by command ID and retains the view across expired coverage", async () => {
   const container = await render();
   const watch = await selectedWorksetWatch();
   const updatedAt = fromJson(TimestampSchema, "2026-11-20T12:00:00Z");
-  const reason = "Sandbox was deleted while the receipt was still pending.";
+  const reason = "Runner effect could not be confirmed while the Environment was unavailable.";
   const row = {
     commandId: "legacy-dispatch",
     operation: Operation.SUBMIT_INPUT,
@@ -2377,13 +2374,13 @@ it("reads a full legacy reason by command ID and retains the view across expired
     updatedAt,
     receiptVersion: 71n,
   };
-  selectedReceipts = [{ ...row, legacyDeletion: true, reason }];
+  selectedReceipts = [{ ...row, reason }];
   await act(async () => {
     watch.send(
       worksetFrame({
         workset: {
           sessionId: THREAD.metadata.threadId,
-          recentIssues: [{ ...row, reason: "Sandbox was deleted", reasonTruncated: true }],
+          recentIssues: [{ ...row, reason: "Runner effect could not be confirmed", reasonTruncated: true }],
         },
         resumeToken: "legacy-workset",
       })
@@ -2400,7 +2397,7 @@ it("reads a full legacy reason by command ID and retains the view across expired
   try {
     await act(async () => watch.refuse(Code.OutOfRange, "coverage expired"));
     await vi.waitFor(() => expect(kept()?.textContent).toMatch(/^Last seen \d+ s ago/));
-    expect(container.textContent).toContain("Some earlier delivery receipts may have expired.");
+    expect(container.textContent).toContain("Some earlier Dispatcher changes may be unavailable.");
     expect(panel.textContent).toContain(reason);
     await act(async () => window.dispatchEvent(new Event("online")));
     await settleOutbox();
@@ -2412,7 +2409,7 @@ it("reads a full legacy reason by command ID and retains the view across expired
     );
     expect(container.textContent).not.toContain(reason);
     expect(container.querySelector('.agentplane-last-seen[data-stale="true"]')).toBeNull();
-    expect(container.textContent).toContain("Some earlier delivery receipts may have expired.");
+    expect(container.textContent).toContain("Some earlier Dispatcher changes may be unavailable.");
   } finally {
     streamRegistry.now = clock;
   }
@@ -2500,8 +2497,8 @@ it("keeps queued commands under Last seen while their Dispatcher watch is out, u
   }
 });
 
-it("keeps a missing Dispatcher receipt unconfirmed, as after Sandbox deletion", async () => {
-  const waiting = message("row-deleted-with-sandbox");
+it("keeps a missing Dispatcher receipt unconfirmed", async () => {
+  const waiting = message("missing-dispatch-receipt");
   await (await restoredStore(THREAD.metadata.threadId)).remember(waiting);
   vi.mocked(submitInput).mockResolvedValue(
     dispatchReceipt(waiting.commandId, DeliveryState.QUEUED_IN_DISPATCHER, "sandbox_not_ready", "2026-10-17T12:26:30Z")

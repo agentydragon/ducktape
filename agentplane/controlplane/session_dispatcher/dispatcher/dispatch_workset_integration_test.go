@@ -29,42 +29,39 @@ func openWorksetWatch(t *testing.T, ctx context.Context, service *Service, sessi
 	return watch
 }
 
-func TestDispatchWorksetTracksDeliveryAndLegacyCoverage(t *testing.T) {
+func TestDispatchWorksetTracksDeliveryAndCurrentCoverage(t *testing.T) {
 	ctx := admitted(t)
-	const sessionID, commandID = "workset-session", "workset-command"
+	const sessionID, commandID, issueID = "workset-session", "workset-command", "workset-issue"
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, "workset-sandbox", sandboxUID, input(commandID, "authored payload")); err != nil {
 		t.Fatal(err)
 	}
-	// A pre-retention Dispatcher left a deletion receipt for this Session. It
-	// contributes current metadata but no command payload.
-	legacyReason := "sandbox_deleted: " + strings.Repeat("r", 300)
-	if _, err := queueStore.DB.ExecContext(ctx, `INSERT INTO dispatch_tombstone
-		(command_id,version,session_id,operation_value,state_value,reason,wake_assessment,created_at,updated_at)
-		SELECT 'legacy',nextval('dispatch_version_seq'),session_id,operation_value,$3,$2,
-			wake_assessment,created_at,updated_at FROM dispatch WHERE command_id=$1`, commandID, legacyReason, store.UnknownState); err != nil {
+	if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, "workset-sandbox", sandboxUID, input(issueID, "issue payload")); err != nil {
 		t.Fatal(err)
+	}
+	owner := claimSessionOwner(t, queueStore, sessionID)
+	issueReason := "failed: " + strings.Repeat("r", 300)
+	if _, err := queueStore.Settle(ctx, issueID, owner, []dispatcherpb.DeliveryState{store.QueueState}, store.FailedState, issueReason, nil); err != nil {
+		t.Fatal("settle failed receipt:", err)
 	}
 	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
 	service := &Service{Store: queueStore, Hub: hub, DispatcherServices: sets.New(peertls.AppURI), WatchLease: time.Minute}
 	watch := openWorksetWatch(t, ctx, service, sessionID, "")
 	first := watch.next(t)
 	if initial := first.GetWorkset(); len(initial.GetActive()) != 1 || initial.GetActive()[0].GetCommandId() != commandID ||
-		len(initial.GetRecentIssues()) != 1 || initial.GetRecentIssues()[0].GetCommandId() != "legacy" ||
-		!initial.GetRecentIssues()[0].GetReasonTruncated() || initial.GetRecentIssues()[0].GetReason() != legacyReason[:256] {
+		len(initial.GetRecentIssues()) != 1 || initial.GetRecentIssues()[0].GetCommandId() != issueID ||
+		!initial.GetRecentIssues()[0].GetReasonTruncated() || initial.GetRecentIssues()[0].GetReason() != issueReason[:256] {
 		t.Fatalf("initial workset = %v", initial)
 	}
-	active, legacy := first.GetWorkset().GetActive()[0], first.GetWorkset().GetRecentIssues()[0]
-	if active.GetLegacyDeletionReceipt() || !legacy.GetLegacyDeletionReceipt() ||
-		active.GetReceiptVersion() <= 0 || legacy.GetReceiptVersion() <= active.GetReceiptVersion() {
-		t.Fatalf("initial receipt revisions: live=%v legacy=%v", active, legacy)
+	active, issue := first.GetWorkset().GetActive()[0], first.GetWorkset().GetRecentIssues()[0]
+	if active.GetReceiptVersion() <= 0 || issue.GetReceiptVersion() <= active.GetReceiptVersion() {
+		t.Fatalf("initial receipt revisions: active=%v issue=%v", active, issue)
 	}
-	exact := startVersionWatch(t, ctx, queueStore, hub, testSessionDispatchFilter(sessionID, "legacy"), "")
-	if full := exact.next(t).GetDispatch(); full.GetCommandId() != "legacy" || full.GetReason() != legacyReason {
-		t.Fatalf("selected watch lost the original legacy reason: %v", full)
+	exact := startVersionWatch(t, ctx, queueStore, hub, testSessionDispatchFilter(sessionID, issueID), "")
+	if full := exact.next(t).GetDispatch(); full.GetCommandId() != issueID || full.GetReason() != issueReason {
+		t.Fatalf("selected watch lost the original reason: %v", full)
 	}
 	exact.stop(t)
-	owner := claimSessionOwner(t, queueStore, sessionID)
 	if _, err := queueStore.Settle(ctx, commandID, owner, []dispatcherpb.DeliveryState{store.QueueState}, store.DeliveringState, "", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +77,7 @@ func TestDispatchWorksetTracksDeliveryAndLegacyCoverage(t *testing.T) {
 	admitted := settled.GetWorkset().GetRecentAdmittedOrCancelled()
 	if len(settled.GetWorkset().GetActive()) != 0 || len(admitted) != 1 ||
 		admitted[0].GetCommandId() != commandID || !admitted[0].GetJournalAdmitted() ||
-		admitted[0].GetReceiptVersion() <= active.GetReceiptVersion() || admitted[0].GetLegacyDeletionReceipt() {
+		admitted[0].GetReceiptVersion() <= active.GetReceiptVersion() {
 		t.Fatalf("admitted workset = %v", settled.GetWorkset())
 	}
 	watch.stop(t)
@@ -89,21 +86,12 @@ func TestDispatchWorksetTracksDeliveryAndLegacyCoverage(t *testing.T) {
 		len(replacement.GetRecentIssues()) != 1 {
 		t.Fatalf("resume omitted unchanged receipts: %v", replacement)
 	}
-	// Pruning a shown receipt wakes its current Session watch. An older
-	// checkpoint below the coverage floor receives an explicit error.
-	if _, err := queueStore.DB.ExecContext(ctx, "UPDATE dispatch_tombstone SET deleted_at=clock_timestamp()-interval '48 hours'"); err != nil {
-		t.Fatal(err)
-	}
-	if count, err := queueStore.PruneDispatchTombstones(ctx); err != nil || count != 1 {
-		t.Fatalf("prune: %d, %v", count, err)
-	}
-	if replacement := reconnected.next(t).GetWorkset(); len(replacement.GetRecentIssues()) != 0 {
-		t.Fatalf("pruned receipt still visible: %v", replacement)
-	}
 	reconnected.stop(t)
-	_, _, err := queueStore.ReadDispatchWorkset(ctx, sessionID, testStoreCaller(), 0, true)
-	if status.Code(err) != codes.OutOfRange {
-		t.Fatalf("expired checkpoint: %v", err)
+	if _, err := queueStore.DB.ExecContext(ctx, "UPDATE dispatch_watch_retention SET pruned_through=999999 WHERE singleton"); err != nil {
+		t.Fatal("advance legacy cursor floor:", err)
+	}
+	if _, _, err := queueStore.ReadDispatchWorkset(ctx, sessionID, testStoreCaller(), 0, true); status.Code(err) != codes.OutOfRange {
+		t.Fatalf("cursor below legacy floor: %v", err)
 	}
 	if err := service.WatchDispatches(&dispatcherpb.WatchDispatchesRequest{WorksetSessionId: "other-session", ResumeToken: settled.GetResumeToken()}, &collectedWatch{ctx: ctx}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("cross-Session token: %v", err)

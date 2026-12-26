@@ -57,7 +57,11 @@ function commandIssue(value: LocalCommand, errors: ReadonlyMap<string, CommandIs
 }
 
 function missingLocalReceipt(receipt: LocalCommand["dispatch"]): boolean {
-  return receipt?.reason === "sandbox_deleted" && !receipt.updatedAt && receipt.operation === Operation.UNSPECIFIED;
+  return (
+    receipt?.reason === "dispatcher_receipt_unavailable" &&
+    !receipt.updatedAt &&
+    receipt.operation === Operation.UNSPECIFIED
+  );
 }
 
 function localReceiptReason(receipt: LocalCommand["dispatch"]): string | undefined {
@@ -584,7 +588,7 @@ export function OutstandingDispatchCommands({
         ))}
       {workset.coverageLost && (
         <Text size="xs" c="dimmed" role="status">
-          Some earlier delivery receipts may have expired.
+          Some earlier Dispatcher changes may be unavailable.
         </Text>
       )}
       {attention.error && (

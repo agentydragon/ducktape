@@ -602,12 +602,6 @@ func TestSessionDispatchPagesRespectReadAuthorityAndImmutableSubmissionOrder(t *
 			t.Fatalf("ordered batch command %s: %v", id, row)
 		}
 	}
-	if _, err := queueStore.DB.ExecContext(ctx, "ALTER TABLE dispatch DISABLE TRIGGER keep_session_command_on_environment_deletion"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := peers.component.BatchGetDispatches(authoritySVIDContext(t), batch); status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("unprotected database returned batch: %v", err)
-	}
 	if _, err := peers.otherIdentity.BatchGetDispatches(authoritySVIDContext(t), batch); status.Code(err) != codes.NotFound {
 		t.Fatalf("cross-owner lookup: %v", err)
 	}
@@ -648,32 +642,19 @@ func TestSessionDispatchPagesRespectReadAuthorityAndImmutableSubmissionOrder(t *
 	if _, err := queueStore.Settle(ctx, "test-second", claimSessionOwner(t, queueStore, id), []dispatcherpb.DeliveryState{store.QueueState}, store.FailedState, reason, nil); err != nil {
 		t.Fatal(err)
 	}
-	// Another Session's deletion leaves this traversal intact.
-	if _, err := queueStore.DB.ExecContext(ctx, "DELETE FROM dispatch WHERE command_id='foreign'"); err != nil {
-		t.Fatal(err)
-	}
 	last := page(first.NextPageToken, 2)
 	if len(last.Dispatches) != 2 || last.Dispatches[0].GetCommandId() != "test-second" || last.Dispatches[0].GetReason() != reason || last.Dispatches[0].GetReceiptVersion() <= oldVersion ||
 		last.Dispatches[1].GetCommandId() != "test-first" || last.NextPageToken != "" || last.Coverage != dispatcherpb.ListSessionDispatchesResponse_COVERAGE_RETAINED_DISPATCH_ROWS {
 		t.Fatalf("continued after admission and receipt update: %v", last)
 	}
-	if _, err := queueStore.DB.ExecContext(ctx, "DELETE FROM dispatch WHERE command_id='test-first'"); err != nil {
-		t.Fatal(err)
+	if _, err := queueStore.DB.ExecContext(ctx, "UPDATE dispatch_watch_retention SET pruned_through=999999 WHERE singleton"); err != nil {
+		t.Fatal("advance legacy cursor floor:", err)
 	}
 	if _, err := peers.component.ListSessionDispatches(authoritySVIDContext(t), &dispatcherpb.ListSessionDispatchesRequest{SessionId: id, PageToken: first.NextPageToken}); status.Code(err) != codes.OutOfRange {
-		t.Fatalf("continued across own deletion: %v", err)
-	}
-	if _, err := queueStore.DB.ExecContext(ctx, "UPDATE dispatch_tombstone SET deleted_at=now()-interval '2 days'"); err != nil {
-		t.Fatal(err)
-	}
-	if count, err := queueStore.PruneDispatchTombstones(ctx); err != nil || count != 2 {
-		t.Fatalf("prune: %d, %v", count, err)
-	}
-	if _, err := peers.component.ListSessionDispatches(authoritySVIDContext(t), &dispatcherpb.ListSessionDispatchesRequest{SessionId: id, PageToken: first.NextPageToken}); status.Code(err) != codes.OutOfRange {
-		t.Fatalf("continued across pruned deletion: %v", err)
+		t.Fatalf("continued below legacy cursor floor: %v", err)
 	}
 	fresh := page("", 0)
-	if len(fresh.Dispatches) != 3 || fresh.Dispatches[0].GetCommandId() != "test-later" || fresh.NextPageToken != "" || fresh.Coverage != dispatcherpb.ListSessionDispatchesResponse_COVERAGE_RETAINED_DISPATCH_ROWS {
+	if len(fresh.Dispatches) != 4 || fresh.Dispatches[0].GetCommandId() != "test-later" || fresh.NextPageToken != "" || fresh.Coverage != dispatcherpb.ListSessionDispatchesResponse_COVERAGE_RETAINED_DISPATCH_ROWS {
 		t.Fatalf("fresh retained-row enumeration: %v", fresh)
 	}
 }
@@ -704,83 +685,5 @@ func TestBatchGetDispatchesRetainsOriginalsAcrossEnvironmentDeletionAndLimitsRes
 	row := result.Results[0].GetDispatch()
 	if row.GetSessionId() != id || row.GetEnvironmentUid() != uid || row.GetCommand().GetSubmitInput().GetText() != text || row.GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER {
 		t.Fatal("did not recover the original and final delivery outcome")
-	}
-}
-
-func TestBatchGetDispatchesChoosesLiveThenLatestDeletionInSession(t *testing.T) {
-	ctx := t.Context()
-	queue := testStore(t, 5)
-	sessionID, anotherSession := uuid.NewString(), uuid.NewString()
-	uid := uuid.NewString()
-	const commandID = "same-id"
-	const sourceID = "another-source"
-	for _, fixture := range []struct{ session, id string }{{sessionID, commandID}, {anotherSession, sourceID}} {
-		if _, err := enqueueWithSession(t, queue, ctx, fixture.session, "test-env", uid, input(fixture.id, "original")); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// Historical deletions can share an ID across retained Sessions. The latest
-	// global deletion is deliberately in a different Session.
-	deleted := func(source, reason string) int64 {
-		t.Helper()
-		var version int64
-		err := queue.DB.QueryRowContext(ctx, `INSERT INTO dispatch_tombstone(command_id,version,session_id,operation_value,state_value,reason,
-			admission,delivery_blocker,wake_assessment,created_at,updated_at)
-			SELECT $1,nextval('dispatch_version_seq'),session_id,operation_value,$4,$2,admission,delivery_blocker,
-				wake_assessment,created_at,updated_at FROM dispatch WHERE command_id=$3 RETURNING version`, commandID, reason, source, store.UnknownState).Scan(&version)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return version
-	}
-	deleted(commandID, "older deletion")
-	deleted(sourceID, "another Session")
-	peers := authorityClients(t, queue, &authorityInventory{sandboxErr: errors.New("inventory unavailable")}, nil)
-	read := func(session string) *dispatcherpb.BatchGetDispatchesResponse_Result {
-		t.Helper()
-		r, err := peers.component.BatchGetDispatches(authoritySVIDContext(t), &dispatcherpb.BatchGetDispatchesRequest{SessionId: session, CommandIds: []string{"missing", commandID}})
-		if err != nil || len(r.GetResults()) != 2 || r.Results[0].CommandId != "missing" || r.Results[0].GetNotFound() == nil || r.Results[1].CommandId != commandID {
-			t.Fatalf("ordered batch: %v, %v", r, err)
-		}
-		return r.Results[1]
-	}
-	live := read(sessionID).GetDispatch()
-	if live.GetCommand().GetSubmitInput().GetText() != "original" || live.GetReceiptVersion() <= 0 || live.GetEnvironmentUid() != uid {
-		t.Fatalf("live precedence: %v", live)
-	}
-	const reason = "runner effect unconfirmed"
-	if _, err := queue.DB.ExecContext(ctx, "UPDATE dispatch SET state_value=$3,reason=$1 WHERE command_id=$2", reason, commandID, store.UnknownState); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := queue.DB.ExecContext(ctx, "DELETE FROM dispatch WHERE command_id=$1", commandID); err != nil {
-		t.Fatal(err)
-	}
-	expectedVersion := int64(0)
-	if err := queue.DB.QueryRowContext(ctx, "SELECT max(version) FROM dispatch_tombstone WHERE session_id=$1 AND command_id=$2", sessionID, commandID).Scan(&expectedVersion); err != nil {
-		t.Fatal(err)
-	}
-	foreignVersion := deleted(sourceID, "unrelated newer deletion")
-	legacy := read(sessionID).GetLegacyDeletionReceipt()
-	if legacy.GetReceiptVersion() != expectedVersion || legacy.GetReceiptVersion() <= live.GetReceiptVersion() || legacy.GetSessionId() != sessionID ||
-		legacy.GetReason() != reason || legacy.GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_UNKNOWN || legacy.Command != nil || legacy.GetEnvironmentUid() != "" || legacy.UpdatedAt == nil {
-		t.Fatalf("scoped legacy evidence: %v", legacy)
-	}
-	if other := read(anotherSession).GetLegacyDeletionReceipt(); other.GetReceiptVersion() != foreignVersion || other.GetReason() != "unrelated newer deletion" {
-		t.Fatalf("other Session: %v", other)
-	}
-	if _, err := peers.otherIdentity.BatchGetDispatches(authoritySVIDContext(t), &dispatcherpb.BatchGetDispatchesRequest{SessionId: sessionID, CommandIds: []string{commandID}}); status.Code(err) != codes.NotFound {
-		t.Fatalf("inaccessible Session: %v", err)
-	}
-	if _, err := queue.DB.ExecContext(ctx, "UPDATE dispatch_tombstone SET reason=repeat('x',4200000) WHERE version=$1", expectedVersion); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := peers.component.BatchGetDispatches(authoritySVIDContext(t), &dispatcherpb.BatchGetDispatchesRequest{SessionId: sessionID, CommandIds: []string{commandID}}); status.Code(err) != codes.ResourceExhausted {
-		t.Fatalf("oversized legacy evidence: %v", err)
-	}
-	if _, err := queue.DB.ExecContext(ctx, "DELETE FROM dispatch_tombstone WHERE session_id=$1", sessionID); err != nil {
-		t.Fatal(err)
-	}
-	if miss := read(sessionID); miss.GetNotFound() == nil {
-		t.Fatalf("expired scoped evidence: %v", miss)
 	}
 }

@@ -42,7 +42,7 @@ RETURNING *;
 -- name: ListSessionDispatches :many
 SELECT d.version, d.command_id, d.session_id, COALESCE(d.receipt_name, d.sandbox_name)::text AS environment_name,
     COALESCE(d.receipt_uid, d.sandbox_uid)::text AS environment_uid, d.operation_value, d.state_value, d.reason,
-    d.admission, d.delivery_blocker, d.wake_assessment, d.created_at, d.updated_at, NULL::bytea AS command, false AS deleted
+    d.admission, d.delivery_blocker, d.wake_assessment, d.created_at, d.updated_at, NULL::bytea AS command
 FROM dispatch d LEFT JOIN session o ON o.session_id = d.session_id AND o.sandbox_uid = d.sandbox_uid AND o.sandbox_name = d.sandbox_name
 WHERE d.session_id = sqlc.arg(session_id)
     AND (COALESCE(cardinality(sqlc.arg(command_ids)::text[]), 0) = 0 OR d.command_id = ANY(sqlc.arg(command_ids)::text[]))
@@ -53,7 +53,7 @@ ORDER BY d.position;
 -- name: ListEnvironmentDispatches :many
 SELECT d.version, d.command_id, d.session_id, COALESCE(d.receipt_name, d.sandbox_name)::text AS environment_name,
     COALESCE(d.receipt_uid, d.sandbox_uid)::text AS environment_uid, d.operation_value, d.state_value, d.reason,
-    d.admission, d.delivery_blocker, d.wake_assessment, d.created_at, d.updated_at, NULL::bytea AS command, false AS deleted
+    d.admission, d.delivery_blocker, d.wake_assessment, d.created_at, d.updated_at, NULL::bytea AS command
 FROM dispatch d LEFT JOIN session o ON o.session_id = d.session_id AND o.sandbox_uid = d.sandbox_uid AND o.sandbox_name = d.sandbox_name
 WHERE COALESCE(d.receipt_uid, d.sandbox_uid) = sqlc.arg(environment_uid)::uuid
     AND (COALESCE(cardinality(sqlc.arg(command_ids)::text[]), 0) = 0 OR d.command_id = ANY(sqlc.arg(command_ids)::text[]))

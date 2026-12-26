@@ -92,7 +92,7 @@ it("leaves a cursor absent when local storage cannot persist it", async () => {
   expect((await restoredStore("thread")).dispatchWatchResumeToken("thread", ["a"])).toBeNull();
 });
 
-it("keeps lost deletion coverage visible across receipt storage failures and reloads", async () => {
+it("keeps lost cursor coverage visible across receipt storage failures and reloads", async () => {
   const store = await restoredStore("thread");
   await store.remember(COMMAND);
   await store.recordDispatchWatchCoverageLoss();
@@ -397,18 +397,15 @@ it("transfers a protected UNKNOWN receipt while keeping its exact text and subse
   }
 });
 
-it("transfers only current originals in a mixed batch and keeps authored bytes for missing and legacy receipts", async () => {
+it("transfers current originals in a mixed batch and keeps authored bytes for missing receipts", async () => {
   const store = await restoredStore("thread");
   const live = create(CommandSchema, { ...COMMAND, commandId: "live" });
-  const legacy = create(CommandSchema, { ...COMMAND, commandId: "legacy" });
   const missing = create(CommandSchema, { ...COMMAND, commandId: "missing" });
-  for (const command of [live, legacy, missing]) {
+  for (const command of [live, missing]) {
     await store.remember(command);
     await store.markAttempted(command.commandId);
   }
-  const legacyKey = "legacy";
   const missingKey = "missing";
-  const legacyBytes = await stored(legacyKey);
   const missingBytes = await stored(missingKey);
   const read = vi.fn().mockResolvedValue([
     currentReceipt({
@@ -418,20 +415,6 @@ it("transfers only current originals in a mixed batch and keeps authored bytes f
       receiptVersion: 3n,
     }),
     create(BatchGetDispatchesResponse_ResultSchema, {
-      commandId: legacy.commandId,
-      result: {
-        case: "legacyDeletionReceipt",
-        value: {
-          commandId: legacy.commandId,
-          sessionId: "thread",
-          operation: Operation.SUBMIT_INPUT,
-          state: DeliveryState.UNKNOWN,
-          receiptVersion: 4n,
-          admission: admission(9n, legacy),
-        },
-      },
-    }),
-    create(BatchGetDispatchesResponse_ResultSchema, {
       commandId: missing.commandId,
       result: { case: "notFound", value: {} },
     }),
@@ -439,14 +422,13 @@ it("transfers only current originals in a mixed batch and keeps authored bytes f
   const stop = watchCommandOwnership(store, read, new AbortController().signal);
   try {
     await vi.waitFor(async () => expect(await stored("live")).toBeUndefined());
-    expect(await stored(legacyKey)).toEqual(legacyBytes);
     expect(await stored(missingKey)).toEqual(missingBytes);
     expect(
       (await restoredStore("thread"))
         .getSnapshot()
         .commands.map((item) => item.command.commandId)
         .sort()
-    ).toEqual(["legacy", "missing"]);
+    ).toEqual(["missing"]);
     expect(read).toHaveBeenCalledOnce();
   } finally {
     stop();

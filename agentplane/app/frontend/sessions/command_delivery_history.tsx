@@ -190,7 +190,7 @@ function RetainedDispatches({ delivery }: { delivery: ThreadDeliveryState }): JS
   return (
     <Stack gap="sm">
       <Text size="xs" c="dimmed">
-        Showing retained commands, newest first. Older deletion receipts are outside this history.
+        Showing retained commands, newest first.
       </Text>
       <PagedHistory
         sessionId={delivery.sessionId}

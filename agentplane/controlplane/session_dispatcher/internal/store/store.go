@@ -61,7 +61,7 @@ func NewStore(db *sql.DB, queueCap int) *Store {
 }
 
 // NewIsolatedStoreForTest skips the Environment record check, for Dispatcher-only fixtures
-// whose database holds no Environment records. It still honors the Dispatcher's own tombstones.
+// whose database holds no Environment records. It still honors the Dispatcher's ended-Sandbox records.
 func NewIsolatedStoreForTest(db *sql.DB, queueCap int) *Store {
 	return &Store{DB: db, QueueCap: queueCap, isolatedForTest: true, q: sqlcdb.New(db)}
 }

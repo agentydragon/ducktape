@@ -21,18 +21,16 @@ Pod replacement, and wake with deployed services.
   `CancelDispatch` read or cancel command receipts
   ([proto](api/session/session_dispatcher.proto)). Commands name the Session; Dispatcher resolves its placement.
   `command_id` is the idempotency key across every command RPC.
-- **Watching**: `WatchDispatches` sends the current Dispatches and retained deletion receipts in scope,
+- **Watching**: `WatchDispatches` sends current Dispatch rows in scope,
   ordered by version, then a `CaughtUp` checkpoint. It replays versions after the request's opaque,
   filter-bound `resume_token`; every response carries a token, and `CaughtUp` may recur after later
   changes. A checkpoint advances even when a change is outside the filter. Tokens carry no caller
   identity, so every request is authorized normally. Reusing a token with a different filter returns
-  `INVALID_ARGUMENT`; a token older than retained coverage returns `OUT_OF_RANGE` with resynchronization
-  detail. List and watch select one Session ID or Sandbox UID. `DispatchFilter.command_ids`
-  (at most 1000) narrows either scope to those commands. Tombstones
-  are used for watch snapshots and replay; `GetDispatch` and `ListDispatches` continue to read current rows.
+  `INVALID_ARGUMENT`; a token below the retained legacy cursor floor returns `OUT_OF_RANGE`. List and
+  watch select one Session ID or Sandbox UID. `DispatchFilter.command_ids` (at most 1000) narrows either
+  scope to those commands. `GetDispatch`, `ListDispatches`, and `WatchDispatches` read current rows.
   The App persists a cursor with its applied local receipts; `session_client` carries one in the input
-  observation token. Both clear expired cursors and resync, while preserving an explicit coverage-loss
-  warning or source error. Resync cannot recover a pruned deletion.
+  observation token. A cursor below the legacy floor triggers a fresh snapshot and a coverage-loss warning.
 - **Browser access**: the app serves an authenticated HTTP/JSON facade and calls the Dispatcher over native gRPC.
 - **Delivery states** say where a command is: `DELIVERY_STATE_QUEUED_IN_DISPATCHER`,
   `DELIVERY_STATE_DELIVERING_TO_RUNNER`, `DELIVERY_STATE_RUNNER_ADMITTED`,

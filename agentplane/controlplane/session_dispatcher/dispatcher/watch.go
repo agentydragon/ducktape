@@ -132,8 +132,7 @@ func (s *Service) WatchDispatches(request *dispatcherpb.WatchDispatchesRequest, 
 			}
 		}
 		last, first, resuming = batch.Through, false, true
-		// Unlike Session snapshots, deletion coverage cannot be recovered by resetting
-		// to zero. Keep the durable cursor on reconnect and validate its retention floor.
+		// Keep the durable cursor on reconnect and validate the retained legacy floor.
 		if s.Hub.Generation() != generation {
 			continue
 		}

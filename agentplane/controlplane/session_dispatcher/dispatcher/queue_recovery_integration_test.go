@@ -232,7 +232,7 @@ func TestQueuedCommandSurvivesGracefulDispatcherHandoff(t *testing.T) {
 	listed, err := peer.ListDispatches(ctx, &dispatcherpb.ListDispatchesRequest{Filter: testSessionDispatchFilter(deletionSession)})
 	if receipts := listed.GetDispatches(); err != nil || len(receipts) != 1 ||
 		receipts[0].GetCommandId() != deletionCommand || receipts[0].GetState() != store.FailedState {
-		t.Fatalf("list retained deletion receipt: %v, %v", listed, err)
+		t.Fatalf("list retained Session receipt: %v, %v", listed, err)
 	}
 
 	deleted, err := peer.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: sessionID})

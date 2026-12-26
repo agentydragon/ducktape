@@ -82,14 +82,14 @@ export function watchDispatches(store: LocalCommands, sessionId: string, command
             }
           } else if (frame.case === "caughtUp") {
             if (snapshotPending) {
-              // Only a completed fresh snapshot can infer deletion from an absent row. Resumed and
-              // recurring checkpoints carry changes only, so absence there says nothing.
+              // Only a completed fresh snapshot can identify local commands with no current receipt.
+              // Resumed and recurring checkpoints carry changes only, so absence there says nothing.
               for (const commandId of asked.filter((id) => !held.has(id))) {
                 const missing = create(DispatchSchema, {
                   commandId,
                   sessionId,
                   state: DeliveryState.UNKNOWN,
-                  reason: "sandbox_deleted",
+                  reason: "dispatcher_receipt_unavailable",
                 });
                 if (!(await store.updateDispatch(commandId, missing))) {
                   throw new Error("Missing Dispatcher state could not be saved locally");
