@@ -596,11 +596,12 @@ private def Known.keep (k : Known ps ready pre) (u : LinkedUnit) : Known ps read
   let confined := Thunk.mk fun _ => MachineRegion.localFor? k.state.base.cells.size u
   let reach := k.reach? u
   let facts : Facts := {
-    base := fun p => k.holds p && ((p.region?.any fun r => reach.any fun x => !x.visible.contains r) || match p with
+    -- `k.holds` may ask every earlier statement, so it comes last. Outside the reach it is true.
+    base := fun p => (p.region?.any fun r => reach.any fun x => !x.visible.contains r) || (match p with
       | .slot a => (k.state.cellAt a).isSome
       | .bindingCount r | .objectCount r => r != u.id+1
       | .answer .. => false
-      | .binding a | .object a => a.region != u.id+1 && confined.get.isSome) }
+      | .binding a | .object a => a.region != u.id+1 && confined.get.isSome) && k.holds p }
   { state := k.state
     used := k.used
     linked := none
@@ -613,9 +614,8 @@ private def Known.keep (k : Known ps ready pre) (u : LinkedUnit) : Known ps read
         exact := fun p r at_p away => by
           have outside : x.visible.contains r = false :=
             Bool.eq_false_iff.mpr fun mem => away (Std.HashSet.mem_iff_contains.mpr mem)
-          have held : k.holds p = true := x.exact p r at_p away
-          rw [Facts.holds_base, held, here, at_p]
-          simp only [Option.any_some, outside, Bool.not_false, Bool.true_or, Bool.and_true]
+          rw [Facts.holds_base, here, at_p]
+          simp only [Option.any_some, outside, Bool.not_false, Bool.true_or]
         closed := fun w hw d fuel t ran => by
           obtain ⟨mid, first, last⟩ := split_last ran
           exact (x.kept w hw d fuel mid t first last).1
@@ -626,12 +626,16 @@ private def Known.keep (k : Known ps ready pre) (u : LinkedUnit) : Known ps read
     agrees := by
       intro w hw d fuel t ran rest p known
       obtain ⟨mid, first, last⟩ := split_last ran
-      rw [Facts.holds_base, Bool.and_eq_true, Bool.or_eq_true] at known
-      have before := k.agrees w hw d fuel mid first ([u] ++ rest) p known.1
+      rw [Facts.holds_base, Bool.or_eq_true, Bool.and_eq_true] at known
+      have held : k.holds p = true := known.elim (fun hidden => by
+        obtain ⟨r, at_p, hidden⟩ := (Option.any_eq_true ..).mp hidden
+        obtain ⟨x, _, away⟩ := (Option.any_eq_true ..).mp hidden
+        exact x.exact p r at_p fun mem => by simp [Std.HashSet.mem_iff_contains.mp mem] at away) (·.2)
+      have before := k.agrees w hw d fuel mid first ([u] ++ rest) p held
       rw [← List.append_assoc] at before
       have layout := keepsLayout last
       refine .trans ?_ before
-      rcases known.2 with hidden | known
+      rcases known with hidden | ⟨known, _⟩
       · cases at_p : p.region? with
         | none => simp [at_p] at hidden
         | some r =>
