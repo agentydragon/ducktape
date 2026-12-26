@@ -23,8 +23,6 @@ const (
 )
 
 var (
-	// ErrNoMailbox is a Session with no mailbox row: it predates mailboxes and awaits backfill.
-	ErrNoMailbox                 = errors.New("session has no mailbox")
 	ErrMailboxEntryConflict      = errors.New("mailbox entry key was used for other content")
 	ErrMailboxQuota              = errors.New("sender has too many unacknowledged messages")
 	ErrMailboxAcknowledgeTooFar  = errors.New("acknowledgement is beyond the last entry")
@@ -123,7 +121,7 @@ func mailboxEntryFrom(row sqlcdb.MailboxEntry) (*MailboxEntry, error) {
 }
 
 // lockMailbox locks Session admission before the mailbox row, the same order as notice
-// preparation. A Session predating mailboxes has none: its ID stays uuid.Nil.
+// preparation.
 func lockMailbox(ctx context.Context, q *sqlcdb.Queries, sessionID string, caller Caller) (*Mailbox, error) {
 	if err := sessionLock(ctx, q, sessionID); err != nil {
 		return nil, err
@@ -142,7 +140,7 @@ func lockMailbox(ctx context.Context, q *sqlcdb.Queries, sessionID string, calle
 	}
 	row, err := q.LockSessionMailbox(ctx, sessionID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return mailbox, nil
+		return nil, fmt.Errorf("session %q has no mailbox: %w", sessionID, err)
 	}
 	if err != nil {
 		return nil, err
@@ -165,11 +163,12 @@ func (s *Store) GetMailbox(ctx context.Context, sessionID string, caller Caller)
 	if err != nil {
 		return nil, err
 	}
-	if row.MailboxID == nil || *row.MailboxID == uuid.Nil {
-		return nil, ErrNoMailbox
+	id, err := uuid.Parse(row.MailboxID)
+	if err != nil {
+		return nil, err
 	}
 	return &Mailbox{
-		SessionID: sessionID, ID: *row.MailboxID, LastCursor: row.LastCursor, Acknowledged: row.Acknowledged,
+		SessionID: sessionID, ID: id, LastCursor: row.LastCursor, Acknowledged: row.Acknowledged,
 		Covered: row.Covered, Closed: row.Closed,
 	}, nil
 }
@@ -202,9 +201,6 @@ func (s *Store) AcknowledgeMailbox(ctx context.Context, sessionID string, throug
 		var err error
 		if mailbox, err = lockMailbox(ctx, q, sessionID, caller); err != nil {
 			return err
-		}
-		if mailbox.ID == uuid.Nil {
-			return ErrNoMailbox
 		}
 		if mailbox.Closed {
 			return ErrSessionClosed
@@ -346,9 +342,6 @@ func (s *Store) appendMailboxEntry(ctx context.Context, sessionID string, caller
 		mailbox, err := lockMailbox(ctx, q, sessionID, caller)
 		if err != nil {
 			return err
-		}
-		if mailbox.ID == uuid.Nil {
-			return ErrNoMailbox
 		}
 		if mailbox.Closed {
 			return ErrSessionClosed

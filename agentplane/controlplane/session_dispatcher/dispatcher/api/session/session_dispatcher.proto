@@ -158,7 +158,7 @@ service SessionDispatcher {
 
   // Session mailbox. Reads, watches and acknowledgements use ListSessions' retained owner scope.
   // Event appends are for Dispatcher service callers (GitHub Observer and Actions) and carry the provenance
-  // they verified. A Session created before mailboxes has none: every call fails `FAILED_PRECONDITION`.
+  // they verified.
   rpc ReadMailbox(ReadMailboxRequest) returns (ReadMailboxResponse) {}
   // Entries after `after_cursor` in cursor order, then new ones; the stream ends with
   // `reconnect_required` when its lease expires. Reconnect from the last cursor received. An
@@ -184,7 +184,7 @@ service SessionDispatcher {
   // Appends a provider event. A replay of the same `provider` and `source_event_key` with the same
   // payload answers with the existing entry, its `subscription_ids` united with the replay's; another
   // payload under that key fails `ALREADY_EXISTS`. For Dispatcher service callers.
-  // A closed Session or missing mailbox returns FAILED_PRECONDITION with a MailboxAppendRefusal detail.
+  // A closed Session returns FAILED_PRECONDITION with a MailboxAppendRefusal detail.
   rpc AppendMailboxEvent(AppendMailboxEventRequest) returns (AppendMailboxEventResponse) {}
   // Appends a direct message. A retry under the same sender and `idempotency_key` with the same
   // body answers with the existing entry; other content fails `ALREADY_EXISTS`. A sender with too
@@ -780,7 +780,8 @@ message MailboxAppendRefusal {
   enum Reason {
     REASON_UNSPECIFIED = 0;
     REASON_SESSION_CLOSED = 1;
-    REASON_NO_MAILBOX = 2;
+    reserved 2;
+    reserved "REASON_NO_MAILBOX";
   }
   Reason reason = 1;
 }

@@ -7,13 +7,10 @@ import { followConnect } from "../transport/connect";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
 import type { StreamConnection } from "../transport/stream_reader";
 
-/** gRPC codes of a Session the Dispatcher cannot show a mailbox for: unknown, or created before mailboxes. */
-const NO_MAILBOX_CODES = new Set([Code.NotFound, Code.FailedPrecondition]);
-
 /**
  * A Session's mailbox status from the Dispatcher's `WatchMailboxStatus`: the counters, the latest notice with its
  * delivery state and why the next one waits. The first frame is the current status and later ones follow changes;
- * a Session without a mailbox reports `null`. Reading never acknowledges an entry.
+ * an unknown Session reports `null`. Reading never acknowledges an entry.
  */
 export function followMailboxStatus(
   sessionId: string,
@@ -23,7 +20,7 @@ export function followMailboxStatus(
   return followConnect((options) => sessionDispatcherClient.watchMailboxStatus({ sessionId }, options), {
     onConnection,
     onError: (reason) => {
-      if (reason instanceof ConnectError && NO_MAILBOX_CODES.has(reason.code)) onStatus(null);
+      if (reason instanceof ConnectError && reason.code === Code.NotFound) onStatus(null);
     },
     onFrame: ({ frame }) => {
       // The server ends a long watch after this frame; the reader reconnects for a fresh status.

@@ -15,7 +15,6 @@ import (
 // Never export arbitrary provider failure text as a metric dimension.
 var mailboxReasons = map[string]string{
 	model.MailboxSessionClosed: "session_closed",
-	model.MailboxMissing:       "no_mailbox",
 	model.MailboxError:         "other",
 }
 
@@ -72,7 +71,6 @@ func (s *Store) mailboxRetryCounts(ctx context.Context) (map[string]int64, error
 	rows, err := sqlcdb.New(s.db).MailboxRetryCounts(ctx, sqlcdb.MailboxRetryCountsParams{
 		ErrorKind: sql.NullString{String: string(model.FailureProcessingError), Valid: true},
 		Closed:    sql.NullString{String: string(model.MailboxSessionClosed), Valid: true},
-		Missing:   sql.NullString{String: string(model.MailboxMissing), Valid: true},
 		Failed:    sql.NullString{String: string(model.MailboxError), Valid: true},
 	})
 	if err != nil {

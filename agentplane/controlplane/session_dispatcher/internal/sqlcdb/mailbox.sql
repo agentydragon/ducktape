@@ -7,11 +7,9 @@ WHERE session.session_id = sqlc.arg(session_id)
 -- name: LockSessionMailbox :one
 SELECT mailbox_id, last_cursor, acknowledged, covered, notice_command_id FROM session_mailbox WHERE session_id = $1 FOR UPDATE;
 
--- A Session predating mailboxes has no mailbox row: mailbox_id is NULL.
 -- name: GetMailboxForCaller :one
-SELECT m.mailbox_id, COALESCE(m.last_cursor, 0)::bigint AS last_cursor, COALESCE(m.acknowledged, 0)::bigint AS acknowledged,
-    COALESCE(m.covered, 0)::bigint AS covered, (s.closed_at IS NOT NULL)::bool AS closed
-FROM session s LEFT JOIN session_mailbox m ON m.session_id = s.session_id
+SELECT m.mailbox_id, m.last_cursor, m.acknowledged, m.covered, (s.closed_at IS NOT NULL)::bool AS closed
+FROM session s JOIN session_mailbox m ON m.session_id = s.session_id
 WHERE s.session_id = sqlc.arg(session_id)
     AND (sqlc.arg(privileged)::bool OR (s.execution_identity_name, s.execution_identity_uid::text) IN
         (SELECT unnest(sqlc.arg(owner_names)::text[]), unnest(sqlc.arg(owner_uids)::text[])));

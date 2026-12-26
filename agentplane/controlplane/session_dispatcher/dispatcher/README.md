@@ -102,8 +102,7 @@ Pod replacement, and wake with deployed services.
   messages under one gapless cursor. Appends are for Dispatcher service callers; reads, watches and
   acknowledgements follow Session owner scope. A direct message is limited to
   `mailbox_message_body_limit_bytes`, and one sender Identity may hold at most
-  `unacknowledged_mailbox_messages_per_sender` unacknowledged messages (`RESOURCE_EXHAUSTED`). A Session
-  created before mailboxes has none and fails `FAILED_PRECONDITION` until backfilled.
+  `unacknowledged_mailbox_messages_per_sender` unacknowledged messages (`RESOURCE_EXHAUSTED`).
 - **[Session admission](SPEC.md#session-admission-state)** governs who may close, reopen, archive
   and unarchive a Session. Closing holds queued commands, stops new work and interrupts the visible
   turn. Reopening resumes the held commands in order.

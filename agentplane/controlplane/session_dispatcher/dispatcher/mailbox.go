@@ -127,16 +127,10 @@ func (s *Service) AppendMailboxEvent(ctx context.Context, request *dispatcherpb.
 
 func mailboxAppendError(err error) error {
 	base := apiError(err)
-	var reason dispatcherpb.MailboxAppendRefusal_Reason
-	switch {
-	case errors.Is(err, store.ErrSessionClosed):
-		reason = dispatcherpb.MailboxAppendRefusal_REASON_SESSION_CLOSED
-	case errors.Is(err, store.ErrNoMailbox):
-		reason = dispatcherpb.MailboxAppendRefusal_REASON_NO_MAILBOX
-	default:
+	if !errors.Is(err, store.ErrSessionClosed) {
 		return base
 	}
-	detailed, detailErr := status.Convert(base).WithDetails(&dispatcherpb.MailboxAppendRefusal{Reason: reason})
+	detailed, detailErr := status.Convert(base).WithDetails(&dispatcherpb.MailboxAppendRefusal{Reason: dispatcherpb.MailboxAppendRefusal_REASON_SESSION_CLOSED})
 	if detailErr != nil {
 		return base
 	}

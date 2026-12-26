@@ -28,7 +28,6 @@ func ParseSourceFailureKind(kind string) (SourceFailureKind, error) {
 // Safe failure messages persisted on the subscription after the Dispatcher refuses an append.
 const (
 	MailboxSessionClosed = "MailboxSessionClosed"
-	MailboxMissing       = "MailboxMissing"
 	MailboxError         = "MailboxError"
 )
 
