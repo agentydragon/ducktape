@@ -1,9 +1,8 @@
 # VM system-test fixture comparison
 
-The required `test_vm` suite runs on the hosted KVM pool. Each action starts a fresh K3s API and
-workload fixture in its Docker runner; BuildBuddy may recycle a compatible runner's ext4 image store.
-The suite stops K3s at teardown and retains only that image store because a running KubeVirt baseline
-exceeds the worker's paused-runner memory cap. Its private K3s API remains the isolation boundary
+The required `test_vm` suite runs on the hosted KVM pool. Each action starts a new K3s process
+and fresh workloads in its Docker runner. A recycled runner can restart the certified infrastructure
+from disk. Teardown stops K3s to stay within the paused-runner memory cap. Its private K3s API remains the isolation boundary
 for CRDs, admission, credentials, storage and workloads.
 
 The [deployment guide](README.md) documents fixture lifecycle and retained state. The [active
@@ -27,7 +26,8 @@ revival gates.
   ran both guest cases on a recycled Docker runner. With warm images, the restarted
   API reached the first case 53.8 seconds earlier than a fresh API. The test process
   finished 39.9 seconds sooner. The restart reclaimed to 457 MiB. An earlier
-  attempt failed the controller readiness check. Required CI still uses a fresh API.
+  attempt failed the controller readiness check. Required CI now waits for a new
+  EndpointSlice reconciliation on restart and falls back to a fresh API if that fails.
 
 These trials use different controls and answer different questions. Their raw receipts,
 measurements and reproduction details remain in the linked reports.

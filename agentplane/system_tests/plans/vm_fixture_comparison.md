@@ -3,9 +3,9 @@
 ## Status
 
 This is a manual comparison of VM system-test fixture lifetimes and image-store reuse. The required
-PR lane stays on a fresh private K3s API per action. No option is ready to replace it: a faster
-single run does not establish a fleet-level improvement, and shared infrastructure changes the
-authority, cleanup and reproducibility boundaries.
+PR lane can restart a certified API on the same private Docker runner. Each action still
+creates fresh application workloads, credentials and guest storage. Shared infrastructure
+would change the authority, cleanup and reproducibility boundaries.
 
 The [fixture comparison](../deployment/vm_fixture_architecture.md) summarizes the current route and
 links to measured evidence. Keep the dated reports as the source for exact measurements and

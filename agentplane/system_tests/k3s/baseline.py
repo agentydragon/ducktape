@@ -115,10 +115,10 @@ def _shadow_kernel_sysctls() -> None:
 
 
 @tracer.start_as_current_span("system_test.k3s.reset")
-def _reset_previous_stack(data_dir: Path) -> None:
+def _reset_previous_stack(data_dir: Path, *, preserve_server: bool = False) -> None:
     """The RBE platform recycles runners, so the VM may still hold the last test's stack, whose Pods its
     teardown removed. Keep containerd's store, whose images are addressed by digest, and k3s's unpacked
-    binaries; reset the rest."""
+    binaries. Only a certified stopped baseline can also keep its server directory."""
     if not data_dir.exists():
         return
     _record_baseline_transition("reset_begin", data_dir)
@@ -127,6 +127,8 @@ def _reset_previous_stack(data_dir: Path) -> None:
         if target.startswith(("/var/lib/kubelet/", "/run/k3s/", "/run/netns/")):
             run("umount", "--lazy", target)
     for entry in [*data_dir.iterdir(), *(data_dir / "agent").glob("*")]:
+        if preserve_server and entry == data_dir / "server":
+            continue
         if entry.name not in {"agent", "data", "containerd"}:
             shutil.rmtree(entry) if entry.is_dir() and not entry.is_symlink() else entry.unlink()
     for state in (
@@ -282,13 +284,17 @@ class K3s:
         marker = self.data_dir / _IMAGE_STORE_MARKER
         if not marker.exists():
             return False
-        previous = json.loads(marker.read_text())
-        if previous["state"] != "clean":
+        try:
+            previous = json.loads(marker.read_text())
+        except ValueError:
+            logger.warning("dropping the image store: unreadable state")
+            return False
+        if not isinstance(previous, dict) or previous.get("state") != "clean":
             logger.warning("dropping the image store: its last stack did not stop cleanly")
             return False
         with self.binary.open("rb") as binary:
             digest = hashlib.file_digest(binary, "sha256").hexdigest()
-        if previous["binary_sha256"] != digest:
+        if previous.get("binary_sha256") != digest:
             logger.info("dropping the image store: its k3s binary changed")
             return False
         free = shutil.disk_usage(self.data_dir).free
@@ -307,16 +313,22 @@ class K3s:
         temporary.write_text(json.dumps({"state": state, "binary_sha256": self._image_store_binary_digest}))
         temporary.replace(marker)
 
-    def _prepare_image_store(self, *, preserve: bool, layers_in_memory: bool, metadata_in_memory: bool) -> None:
+    def image_store_matches(self, *, layers_in_memory: bool, metadata_in_memory: bool) -> bool:
         layers = self.data_dir / _CONTAINERD_LAYERS
         metadata = self.data_dir / _CONTAINERD_METADATA
         # The Docker runner retains the mount across actions. A clean marker on disk alone
         # cannot certify that the in-memory database survived with its snapshots.
-        reuse = (
-            preserve
-            and layers.is_mount() == layers_in_memory
+        return (
+            layers.is_mount() == layers_in_memory
             and metadata.is_mount() == metadata_in_memory
             and (metadata / "meta.db").is_file()
+        )
+
+    def _prepare_image_store(self, *, preserve: bool, layers_in_memory: bool, metadata_in_memory: bool) -> None:
+        layers = self.data_dir / _CONTAINERD_LAYERS
+        metadata = self.data_dir / _CONTAINERD_METADATA
+        reuse = preserve and self.image_store_matches(
+            layers_in_memory=layers_in_memory, metadata_in_memory=metadata_in_memory
         )
         with tracer.start_as_current_span(
             "system_test.image_store.prepare",
@@ -350,10 +362,11 @@ class K3s:
         database_in_memory: bool = False,
         metadata_in_memory: bool = False,
         detached: bool = False,
+        preserve_server: bool = False,
     ) -> subprocess.Popen[bytes]:
         if os.environ.get("AGENTPLANE_K3S_REQUIRE_KVM") == "1":
             _prepare_docker_namespaces()
-        _reset_previous_stack(self.data_dir)
+        _reset_previous_stack(self.data_dir, preserve_server=preserve_server)
         # A recycled work directory can still contain the previous server's credentials.
         # Bootstrap must wait for this server to write its own kubeconfig before probing.
         self.kubeconfig.unlink(missing_ok=True)
@@ -395,7 +408,7 @@ class K3s:
                 "get", "node/env", "-o", "jsonpath={.status.conditions[?(@.type=='Ready')].status}", expected="True"
             )
             server.ensure_pod_egress(self.data_dir)
-        except BaseException:
+        except BaseException as error:
             process.terminate()
             try:
                 process.wait(timeout=5)
@@ -404,6 +417,11 @@ class K3s:
                 process.wait()
             self._preserve_containerd_log()
             self._database_cleanup.close()
+            if preserve_server and isinstance(error, Exception):
+                # No new API may start until this process and any restored shims are gone.
+                if (self.data_dir / "agent/etc/containerd/config.toml").is_file():
+                    self.cleanup_stopped()
+                raise RestartError("stopped K3s failed to bootstrap") from error
             raise
         return process
 
@@ -823,7 +841,7 @@ class K3s:
 
     @tracer.start_as_current_span("system_test.k3s.stop")
     def stop(self, process: subprocess.Popen[bytes]) -> None:
-        """End k3s, then remove every Pod, so the next stack on a recycled runner finds only images.
+        """End k3s, then remove every Pod, so no workload process outlives the current action.
 
         k3s's containerd dies with it (a parent-death signal) while the Pods' shims outlive it, so a containerd
         started here removes the Pods, with no kubelet to recreate them or remove them concurrently. Pausing
@@ -1117,7 +1135,7 @@ def _baseline_process_start(pid: int) -> str | None:
     return None if stat[0] == "Z" else stat[19]
 
 
-def _baseline_identity(k3s: K3s, pid: int) -> dict[str, str | int]:
+def baseline_identity(k3s: K3s, pid: int) -> dict[str, str | int]:
     ticks = _baseline_process_start(pid)
     if ticks is None:
         raise RuntimeError(f"k3s process {pid} exited")
@@ -1142,7 +1160,7 @@ def _baseline_identity(k3s: K3s, pid: int) -> dict[str, str | int]:
 
 
 @tracer.start_as_current_span("system_test.k3s.baseline.endpoint_controller")
-def _check_endpoint_controller(k3s: K3s) -> None:
+def check_endpoint_controller(k3s: K3s, *, restarting: bool = False) -> None:
     # An admin read can succeed while a resumed controller has an expired token. A headless
     # Service with no matching Pods makes the EndpointSlice controller write without starting a Pod.
     name = f"k3s-reuse-probe-{uuid4().hex}"
@@ -1157,9 +1175,20 @@ def _check_endpoint_controller(k3s: K3s) -> None:
     controller_selector = f"{selector},endpointslice.kubernetes.io/managed-by=endpointslice-controller.k8s.io"
     kubectl = partial(k3s.kubectl, "-n", "default", "--request-timeout=5s", timeout=10)
     kubectl("create", "-f", "-", input_text=json.dumps(service))
-    kubectl("wait", resource, "-l", controller_selector, "--for=create", "--timeout=5s")
-    # Certify that no probe objects remain before reusing the cluster. If any step fails, the
-    # caller rebuilds the dirty baseline and removes the probe with the rest of the old state.
+    # A restored Node may already say Ready before the new controller manager has synced.
+    seconds = 45 if restarting else 5
+    k3s.kubectl(
+        "-n",
+        "default",
+        f"--request-timeout={seconds}s",
+        "wait",
+        resource,
+        "-l",
+        controller_selector,
+        "--for=create",
+        f"--timeout={seconds}s",
+        timeout=seconds + 5,
+    )
     kubectl("delete", f"service/{name}", "--cascade=foreground", "--timeout=5s")
     kubectl("wait", resource, "-l", selector, "--for=delete", "--timeout=5s")
 
@@ -1237,7 +1266,7 @@ def retain_running_baseline() -> bool:
 
     Retention needs BuildBuddy's executor persistence permission. A suite whose running baseline exceeds the
     executor's paused-runner memory cap sets `AGENTPLANE_K3S_RETAIN_RUNNING=0`: teardown stops k3s, and the
-    recycled runner keeps only the digest-addressed image store. The variable can only
+    recycled runner can keep its certified API on disk. The variable can only
     disable retention, so it may come from the test's ordinary environment."""
     if os.environ.get("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE") != "1":
         return False
@@ -1245,6 +1274,14 @@ def retain_running_baseline() -> bool:
     if retain not in {None, "0", "1"}:
         raise ValueError(f"AGENTPLANE_K3S_RETAIN_RUNNING must be 0 or 1: {retain=}")
     return retain != "0"
+
+
+RECYCLING_DATA = Path("/var/lib/k3s-recycled")
+RECYCLING_RECEIPT = Path("/var/lib/k3s-recycling-probe.json")
+
+
+class RestartError(RuntimeError):
+    """Bootstrap failed and the owned server has been torn down."""
 
 
 def stop_previous() -> None:
@@ -1329,7 +1366,7 @@ def open_baseline(source: Path, fingerprint: str, *, layers_in_memory: bool) -> 
             span.set_attribute("persistence.previous_state", previous["state"])
             if previous["fingerprint"] == fingerprint and previous["state"] == "clean":
                 try:
-                    current = _baseline_identity(k3s, int(previous["identity"]["pid"]))
+                    current = baseline_identity(k3s, int(previous["identity"]["pid"]))
                 except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
                     span.set_attribute("persistence.reason", "unhealthy")
                     logger.warning("retained k3s is unhealthy; rebuilding the owned baseline: %s", exc)
@@ -1338,7 +1375,7 @@ def open_baseline(source: Path, fingerprint: str, *, layers_in_memory: bool) -> 
                         previous["state"] = "dirty"
                         write_marker(previous)
                         try:
-                            _check_endpoint_controller(k3s)
+                            check_endpoint_controller(k3s)
                         except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
                             span.set_attribute("persistence.reason", "endpoint_controller_probe_failed")
                             logger.warning("retained k3s endpoint controller check failed; rebuilding: %s", exc)
@@ -1378,7 +1415,7 @@ def open_baseline(source: Path, fingerprint: str, *, layers_in_memory: bool) -> 
         # probe or marker write must not leave an unmarked detached server for the next action to reset.
         with contextlib.ExitStack() as starting:
             starting.callback(k3s.stop, process)
-            marker = {"state": "dirty", "fingerprint": fingerprint, "identity": _baseline_identity(k3s, process.pid)}
+            marker = {"state": "dirty", "fingerprint": fingerprint, "identity": baseline_identity(k3s, process.pid)}
             write_marker(marker)
             starting.pop_all()
         span.set_attribute("persistence.outcome", "cold")

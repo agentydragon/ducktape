@@ -24,8 +24,8 @@ under the executor's 2-GB default. A higher-cap follow-up passed two full warm a
 same-worker action alongside the paused baseline, and explicit disposal. See the linked CI reports for the subsequent paired measurements.
 
 The required [`test_vm`](../../suites/BUILD.bazel) runs both scenarios with `retain_k3s = False`.
-Teardown stops K3s, PKI and KubeVirt controllers. A recycled runner keeps its image store, so
-the next action can skip importing unchanged images. Its K3s data lives at
+Teardown stops K3s, PKI and KubeVirt controllers. A recycled runner can restart its certified
+API on disk and skip importing unchanged images. Its K3s data lives at
 `/var/lib/k3s-recycled`, mounted from a private sparse ext4 file inside the retained Docker container.
 The [K3s fixture](../../k3s/README.md) mounts a separate tmpfs for containerd's Bolt metadata so
 synchronous commits avoid the loop disk. K3s's overlay snapshotter needs the ext4 filesystem because
@@ -61,7 +61,9 @@ confirm that only the intended test executes. The pin fails if that executor is 
 Compare `recycled-runner.json`, `persistence-suite.json` and `test-spans.jsonl` from successive
 uncached actions. Check that `previous_action` links to the earlier `action_instance`, the runner
 identity is unchanged and the image import spans report skips for unchanged inputs. Check
-fresh workload and credential identities and complete cleanup. Expect K3s to restart. A successful
+fresh workload and credential identities and complete cleanup. A warm restart changes the process
+identity and keeps the Node, kube-system and infrastructure controller UIDs. Check
+`persistence.reason` on `system_test.k3s.baseline.open` for a cold rebuild. A successful
 test alone does not prove reuse.
 
 Finish with the same target, executor pin and recycling key plus

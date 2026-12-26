@@ -11,6 +11,7 @@ from typing import Any
 
 from agentplane.system_tests.deployment.virtualization import RuntimeCapabilities
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.k3s import baseline
 from agentplane.system_tests.k3s.baseline import K3s
 from agentplane.system_tests.vm import (
     block_storage,
@@ -20,6 +21,7 @@ from agentplane.system_tests.vm import (
     host_qemu,
     infrastructure as vm_infrastructure,
     sandboxes as vm_sandboxes,
+    stopped,
 )
 from agentplane.system_tests.vm.env_flags import strict_env_flag
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -182,6 +184,14 @@ class VmWorkspaceStorage:
 
 
 def runtime(work: Path) -> RuntimeCapabilities:
+    restart = (
+        os.environ.get("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE") == "1"
+        and not baseline.retain_running_baseline()
+        and os.environ.get("AGENTPLANE_K3S_DATA_DIR") == str(baseline.RECYCLING_DATA)
+    )
     return RuntimeCapabilities(
-        guest=VmRuntime(), retained_infrastructure=VmInfrastructure(), workspace_storage=VmWorkspaceStorage(work)
+        guest=VmRuntime(),
+        retained_infrastructure=VmInfrastructure(),
+        workspace_storage=VmWorkspaceStorage(work),
+        stopped_baseline=stopped.stopped_baseline if restart else None,
     )
