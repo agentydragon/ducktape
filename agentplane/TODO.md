@@ -46,10 +46,6 @@
       - `HistoryService.GetSessionSummary` → `SessionSummary`; `SamplerAdmin.RecoverSession` →
         `SessionDescription`
 
-- [ ] Check settings protos (`agentplane/*/config.proto`) for breaking changes in CI: `buf breaking`
-      with the `WIRE_JSON` rules against `devel`, since settings files are keyed by field name. Needs
-      `buf` in the repository first.
-
 **[Action result storage](plans/task_dag.md#action-result-storage) is paused.** Keep JSON and
 protobuf results readable until we decide what agents should see on replay.
 

@@ -41,6 +41,8 @@ jobs:
           # devel/main. CI deliberately runs pre-commit against the protected
           # branch's own checkout, where that hook would always fail — skip it here.
           SKIP: no-commit-to-branch
+          # PRs: the merge's first parent is the base branch. Pushes: the previous commit.
+          BUF_BREAKING_AGAINST: HEAD^1
         run: |
           # Avoid injecting global-agent into the Nix-provided Node tools.
           unset NODE_OPTIONS

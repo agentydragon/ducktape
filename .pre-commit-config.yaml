@@ -190,6 +190,15 @@ repos:
         language: system
         files: "\\.(js|mjs|cjs|jsx|ts|tsx|css|md|yaml|yml|json|html)$"
 
+      # Diff-based: compares with `BUF_BREAKING_AGAINST` (CI: the PR base), so it has no Bazel
+      # equivalent. Offline: imported protos come from Nix, version-checked against MODULE.bazel.
+      - id: buf-breaking
+        name: buf breaking (Agentplane protos)
+        entry: agentplane-buf-breaking
+        language: system
+        files: ^(agentplane/.*\.proto|buf\.yaml|MODULE\.bazel|devinfra/precommit/buf_breaking\.sh|nix/packages/agentplane-buf-breaking\.nix)$
+        pass_filenames: false
+
       # Block non-root pyproject.toml files — all Python packaging config must live in the root pyproject.toml.
       - id: no-subdir-pyproject-toml
         name: No sub-directory pyproject.toml files
