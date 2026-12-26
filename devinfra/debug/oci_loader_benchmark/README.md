@@ -2,57 +2,28 @@
 
 ## Decision
 
-Keep the Python loader's digest/daemon-ID guard and per-tag lock for now. A warm
-guard hit avoided a repeated `docker load` in the manual experiment. A later
-matched full Bazel CI workload observed eight avoided load commands across
-131 PostgreSQL fixture actions, but both arms were censored by remote
-execution/transport failures. The measured importers overlapped once Docker
-layers were warm; there is no current evidence that Python's tar implementation
-is materially faster than pinned `rules_oci`. A small follow-up could retain
-the guard and lock while delegating the import to `oci_load`, but this report
-does not justify a production migration or a claim of full-CI time savings.
-
-This is a bounded comparison on base `6d29199a2f24cadf0d08df589d64da6d65c44652`.
-It changes no loader policy. Go's current tag-presence shortcut remains in
-[PR #12237](https://github.com/agentydragon/ducktape/pull/12237); commit
-`11fc6ac91d81ef39385775c7b6ed75a5c4527901` added a TODO to verify its
-pin and consider sharing loading with Python.
+Keep the [Python loader's](../../oci/oci.py) digest and daemon-ID check
+and per-tag lock. The matched workload saw eight fewer load commands
+in 131 PostgreSQL fixture actions. Both arms lost remote inputs. Neither
+a full-CI speedup nor a faster tar implementation was established.
 
 ## What was compared
 
-`devinfra/oci/oci.py` reads the first OCI manifest digest from `index.json`. A hit needs
-both a per-tag marker containing that digest and the Docker ID recorded at the
-last load to match the daemon's current tag ID. A miss takes a `flock` under
-`tempfile.gettempdir()`, rechecks, writes a Docker-format tar stream using
-Python `tarfile`, then records the digest and daemon ID. This catches a changed
-Bazel pin, prune, or external retag. `third_party/containers/BUILD.bazel`
-already declares `oci_load` targets for PostgreSQL 18 and Ryuk 0.14.0.
-Pinned `rules_oci` 2.3.0's `oci/private/load.sh.tpl` uses `bsdtar` and an
-mtree in process substitution, streaming into `docker load --input`; it does
-not create a large cached tar artifact, inspect the tag, or lock. Both paths
-construct a Docker-format tar at runtime. The Python source and fixture have
-stale wording about loading "via crane" and immutable upstream tags; neither
-describes the present import path or pin policy.
+Manual base `6d29199a2f24cadf0d08df589d64da6d65c44652`. Python streamed
+a Docker tar via `tarfile`, pinned `rules_oci` 2.3.0 via `bsdtar` and mtree.
+The [driver](driver.py) also ran `oci_load` under Python's lock and guard.
+A hit required the requested manifest digest and the daemon's recorded
+image ID to match. A miss rechecked under `flock`, then loaded and
+updated the marker. This covers pin changes, pruning and external retags.
 
-The reproducible manual targets are
-`//devinfra/debug/oci_loader_benchmark:compare` and `:compare_concurrent`.
-Run with `bbr test //devinfra/debug/oci_loader_benchmark:compare
---nocache_test_results --test_output=all` (likewise for `:compare_concurrent`).
-Set `--test_env=FIRST_IMPORTER=python` for the Python-first order; the default
-is `rules` first.
-The first target alternates importer order over three pairs of initially
-absent, benchmark-owned tags in one Docker daemon. Its Python driver uses the
-production `load_oci_image`. The guarded `oci_load` variant uses the same
-`_already_loaded`, `_one_loader_at_a_time`, and marker write policy, changing
-only the import command. Bash `time` reports full command wall and client
-process-tree user/system CPU; it does not measure long-lived `dockerd` CPU.
-Both targets assert their benchmark-owned tags are absent at the start and
-fail rather than prune a reused daemon, so a rerun is never silently called a
-fresh-tag trial.
-Each Python command starts a new interpreter, whereas the real pytest fixture
-calls the function in an existing process. The first no-op Python invocation
-took 1.149s and 0.872s in the two actions; later warm guarded calls took about
-0.1s. Startup is therefore variable and cannot be subtracted as one constant.
+Run the manual [targets](BUILD.bazel) with
+`bbr test //devinfra/debug/oci_loader_benchmark:compare --nocache_test_results --test_output=all`
+and likewise for `:compare_concurrent`. Set `--test_env=FIRST_IMPORTER=python`
+to reverse the default first importer. The serial comparison alternated order
+over three fresh-tag pairs. Both tests require absent, benchmark-owned tags
+and never prune the daemon. Command times include client startup. The
+first Python no-ops took 1.149 and 0.872 s, later ones ~0.1 s. The actual
+fixture already has a running interpreter.
 
 The two passing comparison invocations are
 [Python first](https://app.buildbuddy.io/invocation/881d30c3-41a1-4680-a825-e040eaab1951)
@@ -81,24 +52,14 @@ not evidence of the test action's filesystem topology.
 | Repeated warm tag, bare `oci_load`                   |                               0.585–0.668s |                               0.311–0.393s |
 | Repeated warm tag, guarded `oci_load`                |                               0.111–0.122s |                               0.102–0.107s |
 
-The first import in each action dominates; the initially absent tag does not
-prove an empty Docker layer store. Once either importer had run, new tags used
-already imported layers. The two first-import numbers are from different
-actions and are not a controlled cold-store comparison. In each action, later
-fresh-tag importer timings overlap. A speed advantage for either tar builder
-is not established. Bare `oci_load` repeats work on every warm call; the
-equivalent guard makes its warm behavior match Python's. The guarded
-`oci_load` first call after bare loading was deliberately labeled "warm tag,
-missing marker" and reloaded, as the policy requires; only its second call
-is a guard hit.
+A missing tag says nothing about cold layers. Different workers ran the two
+first imports. Later fresh-tag times overlapped within each action. Bare
+`oci_load` always reloaded. The guarded variant also reloaded a warm tag with
+a missing marker, then matched Python on a hit.
 
-The first comparison TestRunner spent 0.112s queued, 16.449s fetching inputs,
-51.053s executing the script, and 1.875s uploading outputs, per BuildBuddy
-execution metadata. The top-level `bbr` invocation took 105.243s. Those are
-different clocks; the script's command timings do not include remote runner
-allocation, Bazel analysis, or input fetch. BuildBuddy reported 118,108 bytes
-downloaded for that action, which is its reported CAS transfer, not the Docker
-tar byte count; Docker import bytes were not measured.
+These are command times. The first TestRunner spent 51.053 s executing
+inside a 105.243 s invocation. Its 118,108 CAS bytes measure neither Docker
+tar bytes nor layers unpacked. Client CPU excludes the daemon.
 
 ## Fixture and contention boundary
 
@@ -129,17 +90,9 @@ four-caller group against a different absent tag with layers already used:
 | Bare `oci_load`          |          4.725s | All four caller logs say `Loaded image`                                      |
 | Guarded `oci_load`       |          1.591s | One caller log says `Loaded image`; three are empty                          |
 
-The [raw test log](four_callers.test.log) records wall and
-client process-tree CPU. Its twelve individual caller logs remain attached to
-the BuildBuddy invocation. This is one ordered run, so the 5.105s versus
-1.591s guarded-importer difference may reflect process startup, daemon state,
-and contention; it does not establish that the tar backend should change.
-The four bare callers each invoked `docker load`, while the equivalent guard
-avoided three of those calls. The logs do not show how many layers Docker
-unpacked. A cross-action CI reliability claim still needs
-evidence that those actions actually share the Docker daemon and lock
-filesystem. No daemon was pruned, and no other job's tags or containers were
-removed.
+The [raw test log](four_callers.test.log) records command time and client
+CPU. Twelve caller logs are attached to the invocation. Order, startup and
+daemon warmth confound the two guarded timings.
 
 ## Full Bazel CI workload experiment
 
@@ -189,26 +142,14 @@ speed estimate.
 | TestRunner queue / input fetch / execute / output upload, summed |                                                 706 / 15,617 / 36,953 / 3,945s |                                                1,840 / 8,999 / 33,874 / 2,444s |
 | Observed PostgreSQL fixture setup logs / labels                  |                                                                      131 / 115 |                                                                      131 / 115 |
 
-These TestRunner sums are **not** a paired runtime result: B has no terminal
-test summary or Bazel profile, the action counts and retries differ, and
-thousands of actions overlap. The two arms share 1,523 observed TestRunner
-labels, but their action populations are not identical. B's input transfer
-also includes changed graph/runfiles and worker/cache state; it cannot be
-attributed to the importer. A's Bazel critical path is 98.9% one unrelated
-639.94s `//agentplane/system_tests:test_vm_sandbox_vm` test action (the historical target name;
-the current VM suite is `//agentplane/system_tests/suites:test_vm`). Its
-profile and execution metadata are attached to the BuildBuddy invocation.
+The arms shared 1,523 observed labels but differed in action counts, retries,
+inputs and cache state. Summed parallel work cannot estimate elapsed savings.
+A's critical path was 98.9% a single unrelated VM action (639.94 s).
 
-A's first remote-run attempt lost its BuildBuddy log stream after about
-1,077 test targets and automatically restarted under the same invocation ID.
-Only A2's terminal Bazel result and time window above are used; the wrapper's
-total wall time across attempts is not one trial. A2 failed with
-`REMOTE_CACHE_EVICTED`, including widespread `Lost inputs no longer available
-remotely` errors on non-OCI Go/frontend binaries. B1 also reported lost remote
-inputs and then `stream closed with task still claimed` before Bazel could
-return a final result. The automatically started A3 and B2 attempts were
-stopped promptly, so no later attempt is mixed into these measurements. The
-experiment cannot estimate a full-CI speedup or a loader-caused failure rate.
+A1 lost its log stream after ~1,077 targets. A2 ended with
+`REMOTE_CACHE_EVICTED` including missing non-OCI binaries. B1 reported lost
+inputs and `stream closed with task still claimed`. Automatic retries A3
+and B2 were stopped and excluded.
 
 The existing `container_setup.log` phase logs let us measure the same 115
 PostgreSQL fixture labels in both arms without adding production timers.
@@ -228,21 +169,10 @@ completed load duration had median 17.4s (range 4.8–32.9s); B's median was
 3.0s in both arms. These are concurrently measured fixture phases, not CI
 critical-path savings, and different VM/cache warmth can move their tails.
 
-The four A guard-hit actions show some daemon/tag state reuse in the observed
-workload. One skipped action used a worker ID that had run the same test in
-the earlier A attempt, supporting sequential worker reuse. This does not
-prove two concurrently running test actions shared a daemon or marker/lock
-filesystem. The full runs did not establish a current cross-action lock
-contention benefit. The August herd explanation remains plausible but is not
-confirmed by this pair. No daemon was pruned; absent tags were never treated
-as proof of cold Docker layers.
+One skipped action used a worker ID that had run the same test during A1.
+Sequential reuse is plausible. Cross-action lock contention requires a
+shared daemon and lock filesystem, neither established here.
 
-## Next small change
-
-Keep the current guard and lock. If maintenance cost of the manual tar builder
-becomes material, make one narrow PR that invokes the existing `oci_load`
-script from inside the same guarded policy, keeping the pin/prune/retag checks.
-Validate it with an owned-tag test and an uncached PostgreSQL fixture test.
-Do not replace the guard with a tag-presence check or claim a CI speedup from
-this comparison. Separately, reconcile the historical lock comment with the
-actual test action topology once cross-action sharing is measured.
+If the tar builder becomes costly to maintain, compare `oci_load` under
+the same guard and lock. Recheck pin changes, pruning and retagging on
+owned tags and run an uncached PostgreSQL fixture.
