@@ -47,10 +47,10 @@ window.application = {getClient: async () => client};
 def _config(directory: Path, port: int) -> str:
     origin = f"http://site.test:{port}"
     directory.chmod(0o755)
-    example = Path(str(Runfiles.CreateOrRaise().root() / "ducktape/attendant/example.js"))
+    example = Path(str(Runfiles.CreateOrRaise().root() / "ducktape/attendant/example.cjs"))
     (directory / "provider.js").write_bytes(example.read_bytes())
     (directory / "unbound.js").write_text("""
-export default async () => ({
+module.exports.default = async () => ({
   async *observeSession() {
     yield {state: "ready", metadata: {game: {level: 7, achievements: ["Orchard".repeat(12)]}}};
     await new Promise(() => {});
@@ -62,7 +62,7 @@ export default async () => ({
     (directory / "attendant.yaml").write_text(f"""\
 profiles:
   primary: {{}}
-  alternate: {{desktop_timeout: {{idle_seconds: 3, confirmation_seconds: 5}}}}
+  alternate: {{}}
 providers:
   site:
     url: {origin}/app
@@ -87,6 +87,36 @@ def _connect(client: httpx.Client, desktop: Page) -> None:
     desktop.goto(str(client.base_url))
     desktop.locator('input[name="token"]').fill(_TOKEN)
     desktop.get_by_role("button", name="Connect", exact=True).click()
+
+
+def _allow_scripts(client: httpx.Client, desktop: Page, name: str) -> None:
+    _connect(client, desktop)
+    permission = desktop.get_by_role("group", name=f"{name} script permission")
+    permission.get_by_role("button", name="Open extension settings").click()
+    viewer = desktop.get_by_role("region", name=f"{name} desktop")
+    canvas = viewer.locator("canvas")
+    canvas.wait_for()
+    # Real Chrome settings on the pinned 1280x800 X display. noVNC scales
+    # the framebuffer to the viewer. Wait for the gray toggle to render.
+    desktop.wait_for_function(
+        """() => {
+          const canvas = document.querySelector("canvas");
+          if (!canvas) return false;
+          const ctx = canvas.getContext("2d");
+          const [r, g, b] = ctx.getImageData(993, 665, 1, 1).data;
+          return r > 60 && r < 180 && Math.abs(r-g) < 15 && Math.abs(g-b) < 15
+            && ctx.getImageData(970, 665, 1, 1).data[0] > 230;
+        }""",
+        timeout=10000,
+    )
+    box = canvas.bounding_box()
+    assert box is not None
+    canvas.screenshot(path=undeclared_outputs_dir() / f"{name}-extension.png")
+    canvas.click(position={"x": box["width"] * 997 / 1280, "y": box["height"] * 665 / 800})
+    _state(client, "sign_in_needed", name="example" if name == "primary" else "other")
+    assert client.get("/profiles", headers=_HEADERS).json()[name]["userScriptsAllowed"]
+    desktop.close()
+    _ready(client)
 
 
 def _sign_in(client: httpx.Client, desktop: Page) -> None:
@@ -180,7 +210,7 @@ def _reset(client: httpx.Client, dashboard: Page) -> None:
     assert not connection["enabled"]
     assert connection["expected"] is None
     assert client.post("/connections/example/enable", headers=_HEADERS).is_success
-    _state(client, "sign_in_needed")
+    _state(client, "permission_required")
     assert client.get(_ITEMS, headers=_FETCH).status_code == 409
     dashboard.close()
 
@@ -294,7 +324,11 @@ def _ready(client: httpx.Client, *, alternate: bool = True) -> None:
         "resetting": False,
         "resetFailed": False,
     }
-    assert client.get("/profiles", headers=_HEADERS).json() == {
+    profiles = client.get("/profiles", headers=_HEADERS).json()
+    for status in profiles.values():
+        allowed = status.pop("userScriptsAllowed")
+        assert isinstance(allowed, bool) if status["controllerConnected"] else allowed is None
+    assert profiles == {
         "primary": expected,
         "alternate": {**expected, "running": alternate, "ready": alternate, "controllerConnected": alternate},
     }
@@ -352,6 +386,9 @@ def test_persistent_profiles(tmp_path: Path) -> None:
             _ready(client)
             processes = container.get_wrapped_container().top(ps_args="-eo pid,args")["Processes"]
             assert not any("--remote-debugging" in arg for row in processes for arg in row)
+            _state(client, "permission_required")
+            _allow_scripts(client, viewer.new_page(), "primary")
+            _allow_scripts(client, viewer.new_page(), "alternate")
             _state(client, "sign_in_needed")
             assert client.get("/profiles").status_code == 401
             assert client.get(_ITEMS).status_code == 401
@@ -364,7 +401,6 @@ def test_persistent_profiles(tmp_path: Path) -> None:
                 client.get("/proxy/unbound/public?cursor=a%2Fb%3D&tag=a+b&tag=c", headers=_FETCH).content == b"public"
             )
             _sign_in(client, viewer.new_page())
-            _idle_desktop(client, viewer.new_page())
             _exercise_provider(client)
             _sampled(client)
             assert client.post("/profiles/alternate/stop", headers=_HEADERS).is_success
@@ -383,6 +419,15 @@ ln -sfn /tmp/gone/SingletonSocket SingletonSocket
             ]
         )
         assert code == 0, output
+        # A provider-only rollout uses the same extension and existing consent.
+        config = tmp_path / "attendant.yaml"
+        config.write_text(
+            config.read_text().replace(
+                "alternate: {}", "alternate: {desktop_timeout: {idle_seconds: 3, confirmation_seconds: 5}}"
+            )
+        )
+        unbound = tmp_path / "unbound.js"
+        unbound.write_text(unbound.read_text().replace("level: 7", "level: 8"))
         container.get_wrapped_container().restart(timeout=15)
         host = f"{container.get_container_host_ip()}:{container.get_exposed_port(8080)}"
         with httpx.Client(base_url=f"http://{host}", timeout=10) as restarted:
@@ -402,6 +447,9 @@ ln -sfn /tmp/gone/SingletonSocket SingletonSocket
             assert restarted.post("/profiles/alternate/start", headers=_HEADERS).is_success
             _ready(restarted)
             _state(restarted, "sign_in_needed", name="other")
+            _state(restarted, "ready", name="unbound")
+            assert restarted.get("/connections", headers=_HEADERS).json()["unbound"]["metadata"]["game"]["level"] == 8
+            _idle_desktop(restarted, viewer.new_page())
             _reset(restarted, viewer.new_page())
 
 

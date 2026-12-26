@@ -15,11 +15,15 @@ function report(entry, value) {
 }
 
 async function run(entry, documentId, code) {
-  const [result] = await chrome.scripting.executeScript({
+  if (!allowed) throw new Error("User scripts disabled");
+  const injection = {
     target: { tabId: entry.id, documentIds: [documentId] },
     world: "MAIN",
     ...code,
-  });
+  };
+  const [result] = code.js
+    ? await chrome.userScripts.execute(injection)
+    : await chrome.scripting.executeScript(injection);
   if (result?.documentId !== documentId || entry.document !== documentId || managed.get(entry.name) !== entry)
     throw new Error("Document retired");
   return result.result;
@@ -37,7 +41,16 @@ async function observe(entry, frame) {
     if (entry.document === id) report(entry, { state: "integration_error" });
   }, entry.timeout);
   try {
-    await run(entry, id, { files: ["provider-" + entry.provider + ".js"] });
+    // Only trusted native configuration supplies code. Bind CommonJS exports
+    // locally so a site's module loader and global variables stay untouched.
+    const code = `(() => {
+      const module = {exports: {}};
+      ((module, exports) => {
+        ${entry.source}
+      })(module, module.exports);
+      (${installInPage})(module.exports.default);
+    })()`;
+    await run(entry, id, { js: [{ code }] });
     while (entry.document === id && managed.get(entry.name) === entry) {
       const value = await run(entry, id, { func: () => window[Symbol.for("attendant.installation")].next() });
       clearTimeout(timer);
@@ -93,7 +106,7 @@ async function configure(entry) {
       await chrome.tabs.remove(id).catch(() => {});
     await chrome.storage.session.remove(entry.name);
   }
-  if (entry.enabled) await openTab(entry);
+  if (entry.enabled && allowed) await openTab(entry);
 }
 
 async function command(message) {
@@ -101,6 +114,9 @@ async function command(message) {
     case "configure":
       await configure(message);
       await countTabs();
+      break;
+    case "settings":
+      await chrome.windows.create({ url: "chrome://extensions/?id=" + chrome.runtime.id, focused: true });
       break;
     case "window":
       await chrome.windows.create({

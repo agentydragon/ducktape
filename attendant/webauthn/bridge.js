@@ -1,6 +1,6 @@
 // Chrome authenticates the extension to the per-profile native host. A live
 // native port also keeps this Manifest V3 service worker awake between requests.
-importScripts("controller.js");
+importScripts("page.js", "controller.js");
 const proxy = chrome.webAuthenticationProxy;
 const denied = { name: "NotAllowedError", message: "Local key request declined" };
 let host;
@@ -40,9 +40,31 @@ async function receive(message) {
   }
 }
 
+// The per-extension toggle has no change event. A native port keeps this
+// worker alive. Probe the capability even when all providers are disabled.
+let allowed;
+async function checkPermission() {
+  const port = host;
+  if (!port) return;
+  let available = false;
+  try {
+    await chrome.userScripts.getScripts();
+    available = true;
+  } catch {
+    // Chrome may expose the namespace before granting access.
+  }
+  if (host === port && allowed !== available) {
+    allowed = available;
+    port.postMessage({ type: "permission", allowed });
+  }
+}
+setInterval(checkPermission, 2000);
+
 function connect() {
   if (host) return;
   host = chrome.runtime.connectNative("works.allegedly.attendant");
+  allowed = undefined;
+  void checkPermission();
   host.onMessage.addListener((message) => {
     if (message.type === "command") return dispatch(host, message);
     commands = commands

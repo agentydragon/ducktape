@@ -82,7 +82,7 @@ class Profile:
 
     def _event(self, event: dict[str, object]) -> None:
         match event:
-            case {"type": "connected" | "disconnected"}:
+            case {"type": "permission" | "disconnected"}:
                 for connection in self.connections.values():
                     connection.configure()
             case {"type": "state", "name": str(name)} if name in self.connections and self.ready:

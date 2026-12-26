@@ -30,7 +30,7 @@ connections:
 def config(tmp_path: Path) -> Config:
     path = tmp_path / "attendant.yaml"
     path.write_text(_CONFIG)
-    (tmp_path / "provider.js").write_text("export default async () => ({})")
+    (tmp_path / "provider.js").write_text("module.exports.default = async () => ({})")
     return load_config(path)
 
 
@@ -98,7 +98,7 @@ async def test_owner_authority_and_saved_controls(tmp_path: Path, config: Config
     path = "/proxy/shop/items"
     async with client() as api:
         assert (await api.post("/connections/shop/evaluate", headers=owner)).status_code == 404
-        for action in ("stop", "start", "reset"):
+        for action in ("stop", "start", "reset", "settings"):
             assert (await api.post(f"/profiles/main/{action}", headers=caller)).status_code == 403
         assert (await api.get("/connections", headers=caller)).status_code == 403
         assert (await api.post("/profiles/main/desktop", headers=caller)).status_code == 403
@@ -192,6 +192,48 @@ async def test_provider_reads(tmp_path: Path, config: Config, monkeypatch: pytes
         assert [response.json() for response in responses] == [list(pair) for pair in reads]
         assert (await api.post("/profiles/main/pause", headers={"Authorization": "Bearer " + "o" * 32})).is_success
         assert (await api.get(path, headers=headers)).json() == {"error": "paused"}
+
+
+def test_oversized_provider(tmp_path: Path, config: Config) -> None:
+    # Include JSON escaping in the native message size.
+    config.providers["site"].module.write_text('"' * (512 * 1024))
+    with pytest.raises(ValueError, match="native messaging"):
+        create_app(config, tmp_path, "o" * 32, sandbox=True)
+
+
+def test_permission_changes(tmp_path: Path, config: Config) -> None:
+    profile = Profile("main", tmp_path, Metrics())
+    connection = Connection(
+        "shop",
+        config.connections["shop"],
+        config.providers["site"],
+        profile.preferences,
+        profile.preference_path,
+        profile.keys,
+    )
+    profile.connections["shop"] = connection
+    profile.keys.connected.set()
+    with patch.object(profile.keys, "notify") as notify:
+        connection.configure()
+        notify.assert_not_called()
+        profile.keys.scripts_allowed = True
+        connection.configure()
+        assert notify.call_args.kwargs["source"] == config.providers["site"].module.read_text()
+        ready = {"generation": connection.generation, "document": "doc", "value": {"state": "ready"}}
+        connection.observe(ready)
+        assert connection.is_ready()
+        profile.keys.scripts_allowed = False
+        connection.configure()
+        connection.observe(ready)
+        assert notify.call_args.kwargs["source"] is None
+        assert not notify.call_args.kwargs["enabled"]
+        assert connection.state == "permission_required"
+        assert connection.enabled
+        assert not connection.is_ready()
+        profile.keys.scripts_allowed = True
+        connection.configure()
+        assert notify.call_args.kwargs["enabled"]
+        assert connection.state == "starting"
 
 
 @pytest.mark.parametrize("expected", [None, "alice"])

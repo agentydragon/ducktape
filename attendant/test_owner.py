@@ -51,7 +51,7 @@ providers:
 connections:
   shop: {profile: main, provider: site}
 """)
-    (tmp_path / "shop.js").write_text("export default async () => ({})")
+    (tmp_path / "shop.js").write_text("module.exports.default = async () => ({})")
     return load_config(path)
 
 

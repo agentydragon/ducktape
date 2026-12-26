@@ -22,6 +22,7 @@ class KeyRelay:
         self.event = event
         self.pending: dict[str, asyncio.Future[dict[str, str]]] = {}
         self.connected = asyncio.Event()
+        self.scripts_allowed: bool | None = None
         self._host: asyncio.StreamWriter | None = None
         self._viewer: WebSocket | None = None
         self._session: str | None = None
@@ -45,8 +46,6 @@ class KeyRelay:
         self._host = host
         self.connected.set()
         try:
-            if self.event:
-                self.event({"type": "connected"})
             while True:
                 (size,) = _LENGTH.unpack(await reader.readexactly(_LENGTH.size))
                 if size > _RESPONSE_LIMIT:
@@ -57,7 +56,11 @@ class KeyRelay:
                     if future and not future.done():
                         future.set_result(message.get("result"))
                     continue
-                if message.get("type") in ("state", "tabs"):
+                if message.get("type") in ("permission", "state", "tabs"):
+                    if message["type"] == "permission":
+                        if not isinstance(message.get("allowed"), bool):
+                            continue
+                        self.scripts_allowed = message["allowed"]
                     if self.event:
                         self.event(message)
                     continue
@@ -73,6 +76,7 @@ class KeyRelay:
             pass
         finally:
             self.connected.clear()
+            self.scripts_allowed = None
             self._host = None
             host.close()
             for future in self.pending.values():

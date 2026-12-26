@@ -5,5 +5,5 @@
     "service_worker": "bridge.js"
   },
   "version": "1.0",
-  "permissions": ["webAuthenticationProxy", "nativeMessaging", "scripting", "storage", "webNavigation"]
+  "permissions": ["webAuthenticationProxy", "nativeMessaging", "scripting", "userScripts", "storage", "webNavigation"]
 }
