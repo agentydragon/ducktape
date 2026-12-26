@@ -25,8 +25,20 @@ same-`/24` OVH public path hairpins through the `.254` gateway (see below).
 The tested OVH public IPv4 paths include cross-`/24` traffic and same-`/24` peer
 traffic routed through the `.254` gateway. `kimsufi_eno1_peer_routes` (in
 `ovh-nodes.tf`) adds a static `/32` route to each same-`/24` peer via `.254`. This
-underlay carries the Nebula mesh. vRack (real private L2) is **not** available on
-Kimsufi/Eco lines.
+underlay carries the Nebula mesh.
+
+### Unattached vRack ports
+
+On `ovh-ns1001419` and `ovh-ns102453`, the Talos MAC addresses match OVH's
+`virtualNetworkInterface` records for public `eno1` and private `eno2`. Both
+`eno2` ports have carrier, but neither belongs to a vRack. The Talos patch
+keeps the ports up and disables DHCP there.
+
+TODO: Consider connecting the OVH nodes over vRack. First check private
+bandwidth eligibility on both ends. On 2026-12-25, OVH's
+`specifications/network` reported 500 Mbps of vRack bandwidth for
+`ovh-ns1001419` (SYS-1) and none for `ovh-ns102453` (KS-5). Verify private
+addressing, MTU and peer reachability before moving traffic off `eno1`.
 
 ## MTU stack
 

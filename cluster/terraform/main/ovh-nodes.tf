@@ -449,7 +449,7 @@ locals {
     ]
   }
 
-  # These two servers have carrier on eno2 but no DHCP server there.
+  # OVH identifies eno2 on both servers as an enabled but unattached vRack port.
   # machine.network.interfaces keeps eno2 up and opts out only that link.
   # A LinkConfig would also disable default DHCP on the public uplink (eno1).
   kimsufi_eno2_no_dhcp_patches = {
@@ -458,7 +458,7 @@ locals {
         network = {
           interfaces = [{
             interface = "eno2"
-            dhcp      = false
+            dhcp      = false # No DHCP server on the unattached vRack port.
           }]
         }
       }
