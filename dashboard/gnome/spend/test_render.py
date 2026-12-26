@@ -488,7 +488,7 @@ def test_card_status(
 def test_connecting_without_view_uses_refresh_panel_icon(session: GnomeSession, capture_menu: GnomeMenuCapture) -> None:
     with _menu(session, "connecting_no_view", "Connecting…") as geometry:
         _assert_connecting_without_view(session)
-        capture_menu.capture(geometry, label="connecting without view")
+        capture_menu.capture(geometry, label="connecting without view", left_padding=56)
 
 
 def test_allowance_paced(
