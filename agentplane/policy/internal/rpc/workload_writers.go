@@ -118,24 +118,29 @@ func workloadOwner(caller string, owner *policypb.WorkloadRegistrationOwner, exp
 }
 
 func (s *Service) InspectWorkloadRegistration(ctx context.Context, request *policypb.InspectWorkloadRegistrationRequest) (*policypb.InspectWorkloadRegistrationResponse, error) {
+	response, _, err := s.inspectWorkloadRegistration(ctx, request)
+	return response, err
+}
+
+func (s *Service) inspectWorkloadRegistration(ctx context.Context, request *policypb.InspectWorkloadRegistrationRequest) (*policypb.InspectWorkloadRegistrationResponse, bool, error) {
 	owner := request.GetOwner()
 	caller, err := s.workloadWriter(ctx, owner)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	resolved, err := workloadOwner(caller, owner, request.GetExpectedRecordUid())
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	record, err := s.policies.WorkloadRegistration(ctx, resolved.Namespace, resolved.Name)
 	if errors.Is(err, registration.ErrNotFound) {
-		return nil, status.Error(codes.NotFound, "owned workload registration not found")
+		return nil, false, status.Error(codes.NotFound, "owned workload registration not found")
 	} else if err != nil {
-		return nil, unavailable(ctx, err)
+		return nil, false, unavailable(ctx, err)
 	}
 	view := requester.InspectRecord(&record, resolved)
 	if view == nil {
-		return nil, status.Error(codes.NotFound, "owned workload registration not found")
+		return nil, false, status.Error(codes.NotFound, "owned workload registration not found")
 	}
 	response := &policypb.InspectWorkloadRegistrationResponse{
 		ResourceVersion: view.ResourceVersion, RecordUid: string(view.UID), CredentialId: view.CredentialID,
@@ -144,7 +149,8 @@ func (s *Service) InspectWorkloadRegistration(ctx context.Context, request *poli
 	if view.Subject.Name != "" {
 		response.Subject = &identitypb.Identity{Name: view.Subject.Name, Uid: string(view.Subject.UID)}
 	}
-	return response, nil
+	status := record.Status
+	return response, status.ObservedGeneration == record.Generation && status.Ready != nil && status.Ready.True, nil
 }
 
 func (s *Service) EnsureWorkloadRegistration(ctx context.Context, request *policypb.EnsureWorkloadRegistrationRequest) (*policypb.EnsureWorkloadRegistrationResponse, error) {
@@ -317,7 +323,8 @@ func (s *Service) RevokeActionBoxWorkloadRegistration(
 // Reconfirm unchanged subjects periodically so the relay can recheck its reader.
 func (s *Service) WatchSandboxWorkloadIdentity(request *policypb.InspectWorkloadRegistrationRequest, stream grpc.ServerStreamingServer[policypb.WatchSandboxWorkloadIdentityResponse]) error {
 	ctx := stream.Context()
-	changes, stop, err := s.policies.SubscribeRegistrations()
+	owner := request.GetOwner()
+	changes, stop, err := s.policies.SubscribeRegistration(owner.GetNamespace(), owner.GetName())
 	if err != nil {
 		return unavailable(ctx, err)
 	}
@@ -326,11 +333,11 @@ func (s *Service) WatchSandboxWorkloadIdentity(request *policypb.InspectWorkload
 	defer ticker.Stop()
 	var previous *policypb.WatchSandboxWorkloadIdentityResponse
 	for {
-		record, err := s.InspectWorkloadRegistration(ctx, request)
+		record, ready, err := s.inspectWorkloadRegistration(ctx, request)
 		if err != nil && status.Code(err) != codes.NotFound {
 			return err
 		}
-		current := &policypb.WatchSandboxWorkloadIdentityResponse{Subject: record.GetSubject()}
+		current := &policypb.WatchSandboxWorkloadIdentityResponse{Subject: record.GetSubject(), CredentialReady: ready}
 		if !proto.Equal(current, previous) {
 			if err := send(ctx, stream, current); err != nil {
 				return err
