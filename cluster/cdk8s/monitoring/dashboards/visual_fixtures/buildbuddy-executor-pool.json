@@ -53,6 +53,50 @@
     },
     "value_011": [
       {
+        "$recorded_ref": "value_003"
+      },
+      [0, 1, 1, 1, 2, 2, 1, 0, 1, 1, 2, 2, 2, 1, 1, 0, 1, 2, 2, 1, 1, 1, 0, 0, 0]
+    ],
+    "value_010": {
+      "values": {
+        "$recorded_ref": "value_011"
+      }
+    },
+    "value_013": [
+      {
+        "$recorded_ref": "value_003"
+      },
+      [1, 1, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 1, 0, 0]
+    ],
+    "value_012": {
+      "values": {
+        "$recorded_ref": "value_013"
+      }
+    },
+    "value_015": [
+      {
+        "$recorded_ref": "value_003"
+      },
+      [0, 0, 1, 2, 1, 0, 0, 0, 2, 3, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+    ],
+    "value_014": {
+      "values": {
+        "$recorded_ref": "value_015"
+      }
+    },
+    "value_017": [
+      {
+        "$recorded_ref": "value_003"
+      },
+      [0, 1, 1, 0, 0, 0, 0, 0, 1, 2, 4, 3, 1, 0, 0, 0, 0, 2, 3, 1, 0, 0, 0, 0, 0]
+    ],
+    "value_016": {
+      "values": {
+        "$recorded_ref": "value_017"
+      }
+    },
+    "value_019": [
+      {
         "name": "Time",
         "type": "time",
         "config": {
@@ -67,13 +111,13 @@
         }
       }
     ],
-    "value_010": {
+    "value_018": {
       "refId": "A",
       "fields": {
-        "$recorded_ref": "value_011"
+        "$recorded_ref": "value_019"
       }
     },
-    "value_013": [
+    "value_021": [
       {
         "name": "Time",
         "type": "time",
@@ -89,13 +133,13 @@
         }
       }
     ],
-    "value_012": {
+    "value_020": {
       "refId": "B",
       "fields": {
-        "$recorded_ref": "value_013"
+        "$recorded_ref": "value_021"
       }
     },
-    "value_015": [
+    "value_023": [
       {
         "name": "Time",
         "type": "time",
@@ -111,31 +155,31 @@
         }
       }
     ],
-    "value_014": {
+    "value_022": {
       "refId": "C",
       "fields": {
-        "$recorded_ref": "value_015"
+        "$recorded_ref": "value_023"
       }
     },
-    "value_018": [
+    "value_026": [
       8589934592, 8589934592, 8589934592, 8589934592, 8589934592, 8589934592, 8589934592, 8589934592, 8589934592,
       8589934592, 8589934592, 8589934592, 8589934592, 8589934592, 8589934592, 8589934592, 8589934592, 8589934592,
       8589934592, 8589934592, 8589934592, 8589934592, 8589934592, 8589934592, 8589934592
     ],
-    "value_017": [
+    "value_025": [
       {
         "$recorded_ref": "value_003"
       },
       {
-        "$recorded_ref": "value_018"
+        "$recorded_ref": "value_026"
       }
     ],
-    "value_016": {
+    "value_024": {
       "values": {
-        "$recorded_ref": "value_017"
+        "$recorded_ref": "value_025"
       }
     },
-    "value_020": [
+    "value_028": [
       {
         "name": "Time",
         "type": "time",
@@ -151,13 +195,13 @@
         }
       }
     ],
-    "value_019": {
+    "value_027": {
       "refId": "A",
       "fields": {
-        "$recorded_ref": "value_020"
+        "$recorded_ref": "value_028"
       }
     },
-    "value_022": [
+    "value_030": [
       {
         "name": "Time",
         "type": "time",
@@ -173,13 +217,13 @@
         }
       }
     ],
-    "value_021": {
+    "value_029": {
       "refId": "B",
       "fields": {
-        "$recorded_ref": "value_022"
+        "$recorded_ref": "value_030"
       }
     },
-    "value_023": [
+    "value_031": [
       {
         "name": "Time",
         "type": "time",
@@ -195,27 +239,27 @@
         }
       }
     ],
-    "value_026": [
+    "value_034": [
       4479934464, 4479475712, 4478242816, 4477239296, 4477022208, 4476764160, 4476764160, 4476506112, 152096768,
       169656320, 1502261248, 6031581184, 3398660096, 192229376, 634195968, 204288000, 6189342720, 128245760, 188379136,
       134053888, 159993856, 547311616, 142475264, 186286080, 174419968
     ],
-    "value_025": [
+    "value_033": [
       {
         "$recorded_ref": "value_003"
       },
       {
-        "$recorded_ref": "value_026"
+        "$recorded_ref": "value_034"
       }
     ],
-    "value_024": {
+    "value_032": {
       "values": {
-        "$recorded_ref": "value_025"
+        "$recorded_ref": "value_033"
       }
     }
   },
   "fixture": {
-    "_note": "Synthetic KVM worker scaling, task and filesystem data for the visual preview. Guest RAM panels use 25 consecutive five-minute samples from one guest. Host RAM uses observed usage-to-request ratios scaled to the preview pool. Runner reuse panels (31-33) are hourly samples recorded from the live pool for 2026-11-26 12:00 to 2026-11-27 12:00 UTC, placed on the preview's hourly timestamps; worker pod names are placeholders.",
+    "_note": "Synthetic KVM worker scaling, task and filesystem data for the visual preview. Guest RAM panels use 25 consecutive five-minute samples from one guest. Host RAM uses observed usage-to-request ratios scaled to the preview pool. Runner reuse panels (31-33) are hourly samples recorded from the live pool for 2026-11-26 12:00 to 2026-11-27 12:00 UTC, placed on the preview's hourly timestamps; worker pod names are placeholders. Observer panels (34-36) use synthetic pending/running/uncertain counts, scan-health samples and classified long-wait outcomes to exercise both suite labels and missing-data handling. Panel 37 uses sparse synthetic completed-execution timing counts, with all three first-pending timing categories represented.",
     "variables": {
       "worker": ["0", "1", "2"],
       "memory_worker": ["0", "1", "2"]
@@ -367,6 +411,39 @@
                     "$recorded_ref": "value_003"
                   },
                   [null, null, 2, 2, 2, 4, 4, 4, 6, 6, 4, 4, 4, 4, 6, 6, 4, 4, 4, 4, 2, 2, 2, 2, 2]
+                ]
+              }
+            }
+          ]
+        },
+        "F": {
+          "frames": [
+            {
+              "schema": {
+                "refId": "F",
+                "fields": [
+                  {
+                    "config": {
+                      "interval": 3600000
+                    },
+                    "name": "Time",
+                    "type": "time"
+                  },
+                  {
+                    "config": {
+                      "displayNameFromDS": "Shadow target workers (observed backlog)"
+                    },
+                    "name": "Value",
+                    "type": "number"
+                  }
+                ]
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_003"
+                  },
+                  [2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 3, 3, 3, 2, 2, 2, 2, 2]
                 ]
               }
             }
@@ -559,6 +636,97 @@
               }
             }
           ]
+        },
+        "B": {
+          "frames": [
+            {
+              "schema": {
+                "refId": "B",
+                "fields": [
+                  {
+                    "config": {
+                      "interval": 3600000
+                    },
+                    "name": "Time",
+                    "type": "time"
+                  },
+                  {
+                    "config": {
+                      "displayNameFromDS": "Observed running firecracker"
+                    },
+                    "name": "Value",
+                    "type": "number",
+                    "labels": {
+                      "suite": "firecracker"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "$recorded_ref": "value_010"
+              }
+            },
+            {
+              "schema": {
+                "refId": "B",
+                "fields": [
+                  {
+                    "config": {
+                      "interval": 3600000
+                    },
+                    "name": "Time",
+                    "type": "time"
+                  },
+                  {
+                    "config": {
+                      "displayNameFromDS": "Observed running kubevirt"
+                    },
+                    "name": "Value",
+                    "type": "number",
+                    "labels": {
+                      "suite": "kubevirt"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "$recorded_ref": "value_012"
+              }
+            }
+          ]
+        },
+        "C": {
+          "frames": [
+            {
+              "schema": {
+                "refId": "C",
+                "fields": [
+                  {
+                    "config": {
+                      "interval": 3600000
+                    },
+                    "name": "Time",
+                    "type": "time"
+                  },
+                  {
+                    "config": {
+                      "displayNameFromDS": "Busy worker slots"
+                    },
+                    "name": "Value",
+                    "type": "number"
+                  }
+                ]
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_003"
+                  },
+                  [1, 2, 2, 2, 3, 4, 2, 1, 2, 3, 4, 4, 3, 2, 2, 1, 2, 4, 4, 3, 2, 2, 1, 0, 0]
+                ]
+              }
+            }
+          ]
         }
       },
       "10": {
@@ -586,6 +754,64 @@
               },
               "data": {
                 "$recorded_ref": "value_008"
+              }
+            }
+          ]
+        },
+        "B": {
+          "frames": [
+            {
+              "schema": {
+                "refId": "B",
+                "fields": [
+                  {
+                    "config": {
+                      "interval": 3600000
+                    },
+                    "name": "Time",
+                    "type": "time"
+                  },
+                  {
+                    "config": {
+                      "displayNameFromDS": "Distinct pending firecracker"
+                    },
+                    "name": "Value",
+                    "type": "number",
+                    "labels": {
+                      "suite": "firecracker"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "$recorded_ref": "value_014"
+              }
+            },
+            {
+              "schema": {
+                "refId": "B",
+                "fields": [
+                  {
+                    "config": {
+                      "interval": 3600000
+                    },
+                    "name": "Time",
+                    "type": "time"
+                  },
+                  {
+                    "config": {
+                      "displayNameFromDS": "Distinct pending kubevirt"
+                    },
+                    "name": "Value",
+                    "type": "number",
+                    "labels": {
+                      "suite": "kubevirt"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "$recorded_ref": "value_016"
               }
             }
           ]
@@ -766,7 +992,7 @@
           "frames": [
             {
               "schema": {
-                "$recorded_ref": "value_010"
+                "$recorded_ref": "value_018"
               },
               "data": {
                 "values": [
@@ -783,7 +1009,7 @@
           "frames": [
             {
               "schema": {
-                "$recorded_ref": "value_012"
+                "$recorded_ref": "value_020"
               },
               "data": {
                 "values": [
@@ -800,7 +1026,7 @@
           "frames": [
             {
               "schema": {
-                "$recorded_ref": "value_014"
+                "$recorded_ref": "value_022"
               },
               "data": {
                 "values": [
@@ -822,7 +1048,7 @@
           "frames": [
             {
               "schema": {
-                "$recorded_ref": "value_010"
+                "$recorded_ref": "value_018"
               },
               "data": {
                 "values": [
@@ -842,7 +1068,7 @@
           "frames": [
             {
               "schema": {
-                "$recorded_ref": "value_012"
+                "$recorded_ref": "value_020"
               },
               "data": {
                 "values": [
@@ -864,7 +1090,7 @@
           "frames": [
             {
               "schema": {
-                "$recorded_ref": "value_014"
+                "$recorded_ref": "value_022"
               },
               "data": {
                 "values": [
@@ -1018,7 +1244,7 @@
                 ]
               },
               "data": {
-                "$recorded_ref": "value_016"
+                "$recorded_ref": "value_024"
               }
             }
           ]
@@ -1029,7 +1255,7 @@
           "frames": [
             {
               "schema": {
-                "$recorded_ref": "value_019"
+                "$recorded_ref": "value_027"
               },
               "data": {
                 "values": [
@@ -1051,10 +1277,10 @@
           "frames": [
             {
               "schema": {
-                "$recorded_ref": "value_021"
+                "$recorded_ref": "value_029"
               },
               "data": {
-                "$recorded_ref": "value_016"
+                "$recorded_ref": "value_024"
               }
             }
           ]
@@ -1065,7 +1291,7 @@
           "frames": [
             {
               "schema": {
-                "$recorded_ref": "value_019"
+                "$recorded_ref": "value_027"
               },
               "data": {
                 "values": [
@@ -1087,7 +1313,7 @@
           "frames": [
             {
               "schema": {
-                "$recorded_ref": "value_021"
+                "$recorded_ref": "value_029"
               },
               "data": {
                 "values": [
@@ -1336,11 +1562,11 @@
               "schema": {
                 "refId": "G",
                 "fields": {
-                  "$recorded_ref": "value_023"
+                  "$recorded_ref": "value_031"
                 }
               },
               "data": {
-                "$recorded_ref": "value_024"
+                "$recorded_ref": "value_032"
               }
             }
           ]
@@ -1351,7 +1577,7 @@
           "frames": [
             {
               "schema": {
-                "$recorded_ref": "value_019"
+                "$recorded_ref": "value_027"
               },
               "data": {
                 "values": [
@@ -1375,11 +1601,11 @@
               "schema": {
                 "refId": "B",
                 "fields": {
-                  "$recorded_ref": "value_023"
+                  "$recorded_ref": "value_031"
                 }
               },
               "data": {
-                "$recorded_ref": "value_024"
+                "$recorded_ref": "value_032"
               }
             }
           ]
@@ -1755,6 +1981,700 @@
                     null,
                     null
                   ]
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "34": {
+        "A": {
+          "frames": [
+            {
+              "schema": {
+                "refId": "A",
+                "fields": [
+                  {
+                    "config": {
+                      "interval": 3600000
+                    },
+                    "name": "Time",
+                    "type": "time"
+                  },
+                  {
+                    "config": {
+                      "displayNameFromDS": "firecracker pending"
+                    },
+                    "name": "Value",
+                    "type": "number",
+                    "labels": {
+                      "suite": "firecracker"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "$recorded_ref": "value_014"
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "fields": [
+                  {
+                    "config": {
+                      "interval": 3600000
+                    },
+                    "name": "Time",
+                    "type": "time"
+                  },
+                  {
+                    "config": {
+                      "displayNameFromDS": "kubevirt pending"
+                    },
+                    "name": "Value",
+                    "type": "number",
+                    "labels": {
+                      "suite": "kubevirt"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "$recorded_ref": "value_016"
+              }
+            }
+          ]
+        },
+        "B": {
+          "frames": [
+            {
+              "schema": {
+                "refId": "B",
+                "fields": [
+                  {
+                    "config": {
+                      "interval": 3600000
+                    },
+                    "name": "Time",
+                    "type": "time"
+                  },
+                  {
+                    "config": {
+                      "displayNameFromDS": "firecracker running"
+                    },
+                    "name": "Value",
+                    "type": "number",
+                    "labels": {
+                      "suite": "firecracker"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "$recorded_ref": "value_010"
+              }
+            },
+            {
+              "schema": {
+                "refId": "B",
+                "fields": [
+                  {
+                    "config": {
+                      "interval": 3600000
+                    },
+                    "name": "Time",
+                    "type": "time"
+                  },
+                  {
+                    "config": {
+                      "displayNameFromDS": "kubevirt running"
+                    },
+                    "name": "Value",
+                    "type": "number",
+                    "labels": {
+                      "suite": "kubevirt"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "$recorded_ref": "value_012"
+              }
+            }
+          ]
+        },
+        "C": {
+          "frames": [
+            {
+              "schema": {
+                "refId": "C",
+                "fields": [
+                  {
+                    "config": {
+                      "interval": 3600000
+                    },
+                    "name": "Time",
+                    "type": "time"
+                  },
+                  {
+                    "config": {
+                      "displayNameFromDS": "firecracker uncertain"
+                    },
+                    "name": "Value",
+                    "type": "number",
+                    "labels": {
+                      "suite": "firecracker"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_003"
+                  },
+                  [0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+                ]
+              }
+            },
+            {
+              "schema": {
+                "refId": "C",
+                "fields": [
+                  {
+                    "config": {
+                      "interval": 3600000
+                    },
+                    "name": "Time",
+                    "type": "time"
+                  },
+                  {
+                    "config": {
+                      "displayNameFromDS": "kubevirt uncertain"
+                    },
+                    "name": "Value",
+                    "type": "number",
+                    "labels": {
+                      "suite": "kubevirt"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_003"
+                  },
+                  [0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+                ]
+              }
+            }
+          ]
+        },
+        "D": {
+          "frames": [
+            {
+              "schema": {
+                "refId": "D",
+                "fields": [
+                  {
+                    "config": {
+                      "interval": 3600000
+                    },
+                    "name": "Time",
+                    "type": "time"
+                  },
+                  {
+                    "config": {
+                      "displayNameFromDS": "Active invocations"
+                    },
+                    "name": "Value",
+                    "type": "number"
+                  }
+                ]
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_003"
+                  },
+                  [18, 19, 21, 20, 17, 15, 14, 17, 25, 32, 35, 30, 27, 24, 21, 20, 29, 37, 41, 36, 31, 28, 25, 20, 18]
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "35": {
+        "A": {
+          "frames": [
+            {
+              "schema": {
+                "refId": "A",
+                "fields": [
+                  {
+                    "config": {
+                      "interval": 3600000
+                    },
+                    "name": "Time",
+                    "type": "time"
+                  },
+                  {
+                    "config": {
+                      "displayNameFromDS": "firecracker oldest pending"
+                    },
+                    "name": "Value",
+                    "type": "number",
+                    "labels": {
+                      "suite": "firecracker"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_003"
+                  },
+                  [0, 0, 21, 48, 17, 0, 0, 0, 39, 75, 31, 0, 0, 0, 0, 0, 23, 0, 0, 0, 0, 0, 0, 0, 0]
+                ]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "fields": [
+                  {
+                    "config": {
+                      "interval": 3600000
+                    },
+                    "name": "Time",
+                    "type": "time"
+                  },
+                  {
+                    "config": {
+                      "displayNameFromDS": "kubevirt oldest pending"
+                    },
+                    "name": "Value",
+                    "type": "number",
+                    "labels": {
+                      "suite": "kubevirt"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_003"
+                  },
+                  [0, 14, 35, 0, 0, 0, 0, 0, 51, 83, 145, 97, 22, 0, 0, 0, 0, 42, 66, 33, 0, 0, 0, 0, 0]
+                ]
+              }
+            }
+          ]
+        },
+        "B": {
+          "frames": [
+            {
+              "schema": {
+                "refId": "B",
+                "fields": [
+                  {
+                    "config": {
+                      "interval": 3600000
+                    },
+                    "name": "Time",
+                    "type": "time"
+                  },
+                  {
+                    "config": {
+                      "displayNameFromDS": "Seconds since successful scan"
+                    },
+                    "name": "Value",
+                    "type": "number"
+                  }
+                ]
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_003"
+                  },
+                  [5, 11, 8, 15, 6, 9, 7, 13, 4, 8, 12, 6, 10, 7, 9, 14, 5, 6, 11, 8, 7, 10, 4, 12, 6]
+                ]
+              }
+            }
+          ]
+        },
+        "C": {
+          "frames": [
+            {
+              "schema": {
+                "refId": "C",
+                "fields": [
+                  {
+                    "config": {
+                      "interval": 3600000
+                    },
+                    "name": "Time",
+                    "type": "time"
+                  },
+                  {
+                    "config": {
+                      "displayNameFromDS": "Scan complete"
+                    },
+                    "name": "Value",
+                    "type": "number"
+                  }
+                ]
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_003"
+                  },
+                  [1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+                ]
+              }
+            }
+          ]
+        },
+        "D": {
+          "frames": [
+            {
+              "schema": {
+                "refId": "D",
+                "fields": [
+                  {
+                    "config": {
+                      "interval": 3600000
+                    },
+                    "name": "Time",
+                    "type": "time"
+                  },
+                  {
+                    "config": {
+                      "displayNameFromDS": "Seconds since successful history scan"
+                    },
+                    "name": "Value",
+                    "type": "number"
+                  }
+                ]
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_003"
+                  },
+                  [38, 35, 41, 44, 39, 42, 37, 50, 33, 37, 35, 31, 34, 30, 35, 48, 32, 38, 39, 34, 36, 31, 35, 40, 37]
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "36": {
+        "A": {
+          "frames": [
+            {
+              "schema": {
+                "refId": "A",
+                "fields": [
+                  {
+                    "config": {
+                      "interval": 3600000
+                    },
+                    "name": "Time",
+                    "type": "time"
+                  },
+                  {
+                    "config": {
+                      "displayNameFromDS": "firecracker seen_pending"
+                    },
+                    "name": "Value",
+                    "type": "number",
+                    "labels": {
+                      "suite": "firecracker",
+                      "outcome": "seen_pending"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_003"
+                  },
+                  [0, 0, 1, 0, 1, 0, 0, 0, 2, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+                ]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "fields": [
+                  {
+                    "config": {
+                      "interval": 3600000
+                    },
+                    "name": "Time",
+                    "type": "time"
+                  },
+                  {
+                    "config": {
+                      "displayNameFromDS": "firecracker missed_pending"
+                    },
+                    "name": "Value",
+                    "type": "number",
+                    "labels": {
+                      "suite": "firecracker",
+                      "outcome": "missed_pending"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_003"
+                  },
+                  [0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+                ]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "fields": [
+                  {
+                    "config": {
+                      "interval": 3600000
+                    },
+                    "name": "Time",
+                    "type": "time"
+                  },
+                  {
+                    "config": {
+                      "displayNameFromDS": "firecracker unknown"
+                    },
+                    "name": "Value",
+                    "type": "number",
+                    "labels": {
+                      "suite": "firecracker",
+                      "outcome": "unknown"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_003"
+                  },
+                  [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+                ]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "fields": [
+                  {
+                    "config": {
+                      "interval": 3600000
+                    },
+                    "name": "Time",
+                    "type": "time"
+                  },
+                  {
+                    "config": {
+                      "displayNameFromDS": "kubevirt seen_pending"
+                    },
+                    "name": "Value",
+                    "type": "number",
+                    "labels": {
+                      "suite": "kubevirt",
+                      "outcome": "seen_pending"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_003"
+                  },
+                  [0, 1, 0, 0, 0, 0, 0, 0, 1, 2, 3, 1, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0]
+                ]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "fields": [
+                  {
+                    "config": {
+                      "interval": 3600000
+                    },
+                    "name": "Time",
+                    "type": "time"
+                  },
+                  {
+                    "config": {
+                      "displayNameFromDS": "kubevirt missed_pending"
+                    },
+                    "name": "Value",
+                    "type": "number",
+                    "labels": {
+                      "suite": "kubevirt",
+                      "outcome": "missed_pending"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_003"
+                  },
+                  [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]
+                ]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "fields": [
+                  {
+                    "config": {
+                      "interval": 3600000
+                    },
+                    "name": "Time",
+                    "type": "time"
+                  },
+                  {
+                    "config": {
+                      "displayNameFromDS": "kubevirt unknown"
+                    },
+                    "name": "Value",
+                    "type": "number",
+                    "labels": {
+                      "suite": "kubevirt",
+                      "outcome": "unknown"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_003"
+                  },
+                  [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "37": {
+        "A": {
+          "frames": [
+            {
+              "schema": {
+                "refId": "A",
+                "fields": [
+                  {
+                    "config": {
+                      "interval": 3600000
+                    },
+                    "name": "Time",
+                    "type": "time"
+                  },
+                  {
+                    "config": {
+                      "displayNameFromDS": "before_queue"
+                    },
+                    "name": "Value",
+                    "type": "number",
+                    "labels": {
+                      "timing": "before_queue"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_003"
+                  },
+                  [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+                ]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "fields": [
+                  {
+                    "config": {
+                      "interval": 3600000
+                    },
+                    "name": "Time",
+                    "type": "time"
+                  },
+                  {
+                    "config": {
+                      "displayNameFromDS": "in_wait"
+                    },
+                    "name": "Value",
+                    "type": "number",
+                    "labels": {
+                      "timing": "in_wait"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_003"
+                  },
+                  [0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+                ]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "fields": [
+                  {
+                    "config": {
+                      "interval": 3600000
+                    },
+                    "name": "Time",
+                    "type": "time"
+                  },
+                  {
+                    "config": {
+                      "displayNameFromDS": "after_start"
+                    },
+                    "name": "Value",
+                    "type": "number",
+                    "labels": {
+                      "timing": "after_start"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_003"
+                  },
+                  [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
                 ]
               }
             }

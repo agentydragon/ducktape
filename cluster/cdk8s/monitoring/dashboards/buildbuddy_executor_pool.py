@@ -73,6 +73,7 @@ def _capacity() -> dashboard.Panel:
             ("Desired workers", _DESIRED),
             ("Shadow target workers (+1)", "buildbuddy_kvm:shadow_target_workers"),
             ("Shadow target workers (+2)", "buildbuddy_kvm:shadow_pair_target_workers"),
+            ("Shadow target workers (observed backlog)", "buildbuddy_kvm:shadow_distinct_target_workers"),
         ],
     )
     panel.field_config = dashboard.FieldConfigSource(
@@ -105,9 +106,101 @@ def _capacity() -> dashboard.Panel:
             ),
             field_override("Shadow target workers (+1)", {"color": {"mode": "fixed", "fixedColor": "purple"}}),
             field_override("Shadow target workers (+2)", {"color": {"mode": "fixed", "fixedColor": "orange"}}),
+            field_override(
+                "Shadow target workers (observed backlog)", {"color": {"mode": "fixed", "fixedColor": "light-green"}}
+            ),
         ],
     )
     return panel
+
+
+def _observed_queue() -> dashboard.Panel:
+    pool = 'pool="kvm-vm"'
+    panel = _chart(
+        34,
+        "Observed BuildBuddy executions",
+        "Distinct executions discovered from active BuildBuddy invocations, grouped by suite and lifecycle state. "
+        "BuildBuddy UNKNOWN and QUEUED stages count as pending. EXECUTING counts as running. "
+        "Uncertain means the observer could not establish the current state. Active invocations are the candidate "
+        "discovery set. A gap means the observer has not supplied that series.",
+        dashboard.GridPos(h=8, w=12, y=82),
+        [
+            ("{{suite}} pending", f"max by (suite) (buildbuddy_observer_pending_executions{{{pool}}})"),
+            ("{{suite}} running", f"max by (suite) (buildbuddy_observer_running_executions{{{pool}}})"),
+            ("{{suite}} uncertain", f"max by (suite) (buildbuddy_observer_uncertain_executions{{{pool}}})"),
+            ("Active invocations", f"buildbuddy_observer_active_invocations{{{pool}}}"),
+        ],
+    )
+    panel.field_config = dashboard.FieldConfigSource(
+        defaults=dashboard.FieldConfig(unit="short", min_val=0, custom=line_style()),
+        overrides=[field_override("Active invocations", {"custom.axisPlacement": "right"})],
+    )
+    return panel
+
+
+def _observer_age() -> dashboard.Panel:
+    pool = 'pool="kvm-vm"'
+    panel = _chart(
+        35,
+        "Observed wait age and scan health",
+        "Oldest pending age is elapsed time since the first pending observation, grouped by suite; it can overstate "
+        "the actual queue wait when the BuildBuddy stage lags. Seconds since the "
+        "last live scan, last history scan and scan_complete describe observer coverage. scan_complete is 1 only "
+        "after a complete discovery and lookup pass. Failed scans can leave previous gauge values in place, so "
+        "check both scan ages before treating snapshot gauges as current. Missing series are unavailable, not "
+        "zero pending work.",
+        dashboard.GridPos(h=8, w=12, x=12, y=82),
+        [
+            ("{{suite}} oldest pending (s)", f"max by (suite) (buildbuddy_observer_oldest_pending_seconds{{{pool}}})"),
+            (
+                "Seconds since successful live scan",
+                f"time() - (buildbuddy_observer_last_success_timestamp_seconds{{{pool}}} > 0)",
+            ),
+            (
+                "Seconds since successful history scan",
+                f"time() - (buildbuddy_observer_last_history_success_timestamp_seconds{{{pool}}} > 0)",
+            ),
+            ("Scan complete", f"buildbuddy_observer_scan_complete{{{pool}}}"),
+        ],
+    )
+    panel.field_config = dashboard.FieldConfigSource(
+        defaults=dashboard.FieldConfig(unit="short", min_val=0, custom=line_style()),
+        overrides=[field_override("Scan complete", {"custom.axisPlacement": "right"})],
+    )
+    return panel
+
+
+def _observed_waits() -> dashboard.Panel:
+    pool = 'pool="kvm-vm"'
+    outcomes = f"buildbuddy_observer_executions_total{{{pool}}}"
+    return _chart(
+        36,
+        "Observed long-wait outcomes",
+        "Completed executions with an observed queue wait of at least 60 seconds, counted when their terminal "
+        "result is recorded. Seen pending means the observer first saw it pending within its actual wait; missed "
+        "pending means it "
+        "did not, and unknown means observation coverage was insufficient. These are retrospective counts, not "
+        "the current backlog. Counts use a trailing one-hour increase. Preseeded zero means no counted events; an "
+        "absent series means unavailable, not zero.",
+        dashboard.GridPos(h=8, w=12, y=90),
+        [("{{suite}} {{outcome}}", f"sum by (suite, outcome) (increase({outcomes}[1h]))")],
+    )
+
+
+def _first_pending_timing() -> dashboard.Panel:
+    pool = 'pool="kvm-vm"'
+    first_pending = f"buildbuddy_observer_first_pending_total{{{pool}}}"
+    return _chart(
+        37,
+        "First pending observation timing",
+        "Trailing one-hour counts of completed executions of any wait length for which the observer saw pending, "
+        "grouped by when the "
+        "first pending observation fell relative to the recorded queue and worker start times. after_start includes "
+        "equality. before_queue indicates a clock inconsistency. Preseeded zero means no counted events; an absent "
+        "series means unavailable, not zero.",
+        dashboard.GridPos(h=8, w=12, x=12, y=90),
+        [("{{timing}}", f"sum by (timing) (increase({first_pending}[1h]))")],
+    )
 
 
 def _activity() -> dashboard.Panel:
@@ -426,17 +519,36 @@ def build_dashboard() -> dashboard.Dashboard:
             dashboard.RowPanel(id_val=6, title="Execution and health", grid_pos=dashboard.GridPos(h=1, w=24, y=19)),
             _chart(
                 7,
-                "Tasks by stage",
-                "Concurrent tasks per stage on the selected workers.",
+                "Busy workers and observed running",
+                "Concurrent tasks per stage and busy worker slots on selected executors, alongside distinct "
+                "BuildBuddy executions observed running by suite.",
                 dashboard.GridPos(h=8, w=12, y=20),
-                [("{{stage}}", f"sum by (stage) ({_tasks(_SELECTED)})")],
+                [
+                    ("{{stage}}", f"sum by (stage) ({_tasks(_SELECTED)})"),
+                    (
+                        "Observed running {{suite}}",
+                        'max by (suite) (buildbuddy_observer_running_executions{pool="kvm-vm"})',
+                    ),
+                    ("Busy worker slots", f"sum((sum by (pod) ({_tasks(_SELECTED)}) > bool 0))"),
+                ],
             ),
             _chart(
                 10,
-                "Local queue",
-                "Sum of executor-local queue reservations. One action can have reservations on multiple executors, so this is not a distinct queued-job count. The metrics do not expose a pool-wide distinct-job count; use BuildBuddy execution traces to compare recommendations with distinct waiting executions.",
+                "Reservations and observed pending",
+                "Executor-local queue reservations are summed across workers and can include duplicate reservations "
+                "for one action. Distinct pending executions are the observer's de-duplicated count by suite. "
+                "Compare their changes during bursts.",
                 dashboard.GridPos(h=8, w=12, x=12, y=20),
-                [("Queued reservations", f"sum(buildbuddy_remote_execution_queue_length{{{_SELECTED}}} {_CURRENT})")],
+                [
+                    (
+                        "Executor-local reservations",
+                        f"sum(buildbuddy_remote_execution_queue_length{{{_SELECTED}}} {_CURRENT})",
+                    ),
+                    (
+                        "Distinct pending {{suite}}",
+                        'max by (suite) (buildbuddy_observer_pending_executions{pool="kvm-vm"})',
+                    ),
+                ],
             ),
             _health(),
             dashboard.RowPanel(
@@ -477,5 +589,12 @@ def build_dashboard() -> dashboard.Dashboard:
             *_guest_memory_detail(),
             dashboard.RowPanel(id_val=30, title="Runner reuse", grid_pos=dashboard.GridPos(h=1, w=24, y=72)),
             *_runner_reuse(),
+            dashboard.RowPanel(
+                id_val=40, title="Observed BuildBuddy queue", grid_pos=dashboard.GridPos(h=1, w=24, y=81)
+            ),
+            _observed_queue(),
+            _observer_age(),
+            _observed_waits(),
+            _first_pending_timing(),
         ],
     )
