@@ -1,44 +1,32 @@
 # GitHub GraphQL quota exhaustion
 
-Tracking issue: [#5213](https://github.com/agentydragon/ducktape/issues/5213).
+[#5213 remains open](https://github.com/agentydragon/ducktape/issues/5213#issuecomment-6736471593).
+The [proxy and host recorder](../../README.md) are parked. Start with
+[account samples and coverage](acceptance_monitoring.md). Identify the UTC
+interval, reset, account and clients in use before choosing any new capture.
+Keep raw flows, credentials, request variables and session IDs private.
 
-The September 6 controlled block/reversal causally linked a major part of the
-observed burn to Claude Desktop's cloud-mediated GitHub batch-status route. The
-operator accepted Desktop functionality after the relay repairs and requested
-a one-to-two-week observation window. The October 10 review did not establish
-quota reliability: the seven-day and fourteen-day checkpoints both observed
-zero remaining points, and another zero was retained on October 5. The recent
-week's fresh-sample coverage was 96.99%. These account-level samples do not
-identify the caller; correlate the October 5 zero with Desktop/web use, the
-deployed relay and exact-route block, capture/request metrics, and exporter
-gaps before drawing a new conclusion. Keep #5213 open. Rugged's source opt-in
-has no verified live rollout, and the exact refresh trigger remains partly
-unobserved. See the [latest review and pickup checklist](acceptance_monitoring.md#latest-review-2026-10-10).
+## What the evidence supports
 
-- [Attribution and controlled block/reversal](attribution_2026_09_05.md):
-  measurements, source evidence, competing explanations, and remaining experiments.
-- [Desktop proxy operation](desktop_proxy.md): normal launch and OAuth routing,
-  private CA trust, temporary block, capture durability, rollback, and central
-  HTTPS/password compatibility findings.
-- [Central migration](central_proxy_migration.md): verified server rollout and
-  real relay canary, host cutover gates, local mitigation retirement and remaining
-  monitoring limitations.
-- [Wyrm2 cutover](wyrm2_central_cutover.md): installed relay, preserved captures,
-  repaired Desktop regressions, deployed-image proof, and operator acceptance.
-- [Acceptance monitoring](acceptance_monitoring.md): exact retained-metric
-  queries, coverage requirements, historical gaps, and notification limitations.
-- [Notification delivery](notification_delivery.md): the source-specific ntfy
-  TCP failure and the boundary between rule evaluation and actual receipt.
-- [Historical evidence ledger](earlier_investigation.md): dated quota measurements,
-  controls, and coverage limits; the canonical conclusion and acceptance gate remain above.
-- [Wyrm2 restart pod delta](wyrm2_pod_delta_2026_09_04.md): supporting historical
-  evidence about the scope of the node-off control, not current caller exclusion.
+- **2026-09-06 UTC** — a [two-minute Desktop control](attribution_2026_09_05.md)
+  blocked 76 natural cloud batch-status requests. Personal usage rose one point,
+  then 651 in 13 seconds after restoration. Strong evidence for that episode.
+  The upstream query mix, renderer trigger and other consumers remain uncertain.
+- **September–October** — [both observation windows](acceptance_monitoring.md)
+  included exhaustion. The [30-day review](https://github.com/agentydragon/ducktape/issues/5213#issuecomment-6736471593)
+  found another zero on October 13 at 05:07 UTC and a low of 457 on October 20–21.
+  The proxy saw no traffic during the latter dip. Account totals cannot identify
+  the client. A quiet week alone cannot establish recovery.
 
-[Recorder coverage](recorder_coverage_2026_09_06.md) documents the measurement
-boundaries. [#5663](https://github.com/agentydragon/ducktape/issues/5663) tracks
-retained process/resource history; [#5666](https://github.com/agentydragon/ducktape/issues/5666)
-tracks attributed in-cluster GitHub proxying.
+## Evidence by question
 
-Raw captures, credentials, private request variables, and session identifiers
-are not investigation artifacts to commit here. Preserve local originals;
-publish sanitized evidence with its attribution and coverage limits.
+- Attribution — [earlier controls](earlier_investigation.md),
+  [wyrm2 restart delta](wyrm2_pod_delta_2026_09_04.md),
+  [recorder blind spots](recorder_coverage_2026_09_06.md).
+  Follow-ups [#5663](https://github.com/agentydragon/ducktape/issues/5663)
+  (process history) and [#5666](https://github.com/agentydragon/ducktape/issues/5666)
+  (cluster HTTP attribution).
+- Desktop compatibility — [local interception](desktop_proxy.md),
+  [central canary](central_proxy_migration.md),
+  [wyrm2 streaming, connection reuse and acceptance](wyrm2_central_cutover.md).
+- Alert delivery — [source-specific ntfy failure](notification_delivery.md).

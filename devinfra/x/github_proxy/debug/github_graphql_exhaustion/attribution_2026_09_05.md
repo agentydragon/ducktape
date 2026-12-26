@@ -4,7 +4,7 @@ Parent: [#5213](https://github.com/agentydragon/ducktape/issues/5213).
 Times below are September 5, 2026, Pacific daylight time unless marked UTC.
 The corresponding UTC date after 17:00 is September 6.
 
-## Current conclusion
+## September control
 
 **The Desktop cloud batch-status route is causally implicated in the observed
 large burn.** Blocking only its POST endpoint for two minutes intercepted 76
@@ -20,14 +20,7 @@ upstream GraphQL operation or the exact renderer refresh trigger.
 
 This is not proof of the sole consumer or every historical exhaustion. Earlier
 claims that Desktop, CLI, or the cluster were conclusively cleared exceed
-their controls. The operator approved a temporary exact-route mitigation,
-including reboot persistence until explicitly disabled, on wyrm2 and rugged.
-**Do not call this solved until at least several days, preferably one week,
-of covered post-mitigation quota windows without exhaustion.**
-
-This investigation read issue #5213 and all 21 comments available at session
-start, related #5596 and its comments, and both the tracked historical note and
-the operator's untracked hyphenated note. The untracked file was not modified.
+their controls. See [later recurrences](README.md).
 
 ## Counter evidence and controls
 
@@ -369,11 +362,6 @@ thirty-second heartbeat, blocked-count, and shutdown events. Other hosts and
 other paths are unchanged. The expected tradeoff is stale/unavailable automatic
 Desktop cloud GitHub status, not a block of all Claude or GitHub traffic.
 
-The operator explicitly approved persistence across reboots until the temporary
-mitigation is disabled. Configuration publication is not host activation;
-record the verified live start separately. Do not claim rugged is protected
-merely because its source configuration opted in.
-
 The scoped **wyrm2 runtime mitigation started at 01:35:27.490 UTC**, before
 the reset observed at 01:35:46. The normal Desktop PID remained unchanged.
 A synthetic caller-tagged POST returned 429 at 01:35:28.189; this is one known
@@ -385,37 +373,20 @@ plus the known synthetic probe**. Desktop's original network child retained
 nine established loopback-proxy connections. The account was zero used through
 01:40:35, then one used at 01:40:41 and still one at 01:41:18. This verifies
 natural requests reaching the standing block, not a completed healthy hour.
-Rugged has source configuration only; no live activation was performed there.
+Rugged activation was unverified during this test. [Longer observation windows](acceptance_monitoring.md)
+included exhaustion.
 
-Start the acceptance clock at a clean hourly reset after verified mitigation,
-with independent account-counter and mitigation coverage. Check after 48 hours;
-prefer seven days without any exhaustion before declaring resolved. Coverage
-gaps, exporter failures, a missing proxy, or no representative Desktop use are
-not evidence of success. Record minimum remaining, last exhaustion, reset
-boundaries, passed/blocked route counts, and coverage, not just a single
-post-reset reading. A healthy minute-scraped counter can still miss a brief
-end-of-window exhaustion; retain the stronger direct/error evidence when present.
+## Remaining attribution limits
 
-## Next experiments and independent follow-ups
-
-1. Verify standing mitigation, capture heartbeats and the next clean reset;
-   maintain the covered multi-day acceptance window above. The normal-profile
-   proxy, authenticated traffic proof, and two-minute reversal are complete.
-2. Capture bounded renderer initiator/focus/visibility evidence to distinguish
-   refresh amplifiers without deleting sessions or changing the normal profile.
-   A selective `epitaxy-*` caller block versus allowed sidebar/provider batches
-   is a possible later experiment, not an already tested fix.
-3. Keep phone-control limits explicit: recurrence while the app remained
-   force-stopped shows active phone use is not necessary for this recurrence;
-   it does not exclude all previously triggered server-side activity.
-4. [#5666](https://github.com/agentydragon/ducktape/issues/5666): pilot attributed
-   HTTP proxying for the three GitHub-provider Terraform runners, then assess
-   node-level interception. Require keep-alive, bypass, loss, and runtime trust
-   tests. A CONNECT relay alone does not supply GraphQL operation/cost metrics.
-5. [#5663](https://github.com/agentydragon/ducktape/issues/5663): retain host
-   process/resource history using established tools, initially an explicit
-   wyrm2 `atop` pilot. Process-exporter is complementary grouped resource
-   monitoring, not a complete short-lived process ledger.
+- Renderer initiator, focus and visibility evidence could distinguish refresh
+  triggers. Selective `epitaxy-*` blocking with sidebar/provider batches allowed
+  was never tested. Preserve sessions and the normal profile.
+- Recurrence with the phone app force-stopped rules out a need for active use.
+  Previously triggered server activity remains possible.
+- For [cluster attribution](https://github.com/agentydragon/ducktape/issues/5666),
+  check keep-alive, bypass, loss and runtime trust. CONNECT alone cannot expose
+  GraphQL operation or cost. For [process history](https://github.com/agentydragon/ducktape/issues/5663),
+  grouped process metrics miss short-lived processes.
 
 GitHub documents a shared user budget across PAT/OAuth/user tokens, a separate
 installation-token budget, and additional charges for timed-out GraphQL
@@ -427,7 +398,4 @@ Source ordering for Hubble: [v1.19.6 monitor consumer](https://github.com/cilium
 [flow-metric callback](https://github.com/cilium/cilium/blob/v1.19.6/pkg/hubble/cell/hubbleintegration.go#L261-L265),
 then [observer history ring](https://github.com/cilium/cilium/blob/v1.19.6/pkg/hubble/observer/local_observer.go#L175-L214).
 
-**No claim of resolution:** endpoint attribution is strong, the exact upstream
-work and renderer refresh trigger remain partly unobserved, and the multi-day
-acceptance window is not complete. The Hubble/socket instrumentation PRs were
-published for review, not deployed during these controls.
+The Hubble and socket instrumentation under review was absent during these controls.

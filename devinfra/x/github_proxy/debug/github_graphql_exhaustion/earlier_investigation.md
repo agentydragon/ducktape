@@ -1,20 +1,8 @@
 # GitHub GraphQL quota: historical evidence ledger
 
-Current status is in the [investigation README](README.md), with the controlled
-[September 5 attribution](attribution_2026_09_05.md) and its
-[acceptance checklist](acceptance_monitoring.md). The Desktop cloud batch-status
-route is causally implicated in the large burn: blocking its POST endpoint for
-two minutes intercepted 76 natural requests while `used` rose by one point;
-after pass-through resumed, `used` rose by 651 in thirteen seconds and exhausted
-again. This does not establish that the route was the sole consumer or caused
-every historical exhaustion. The covered acceptance window remains required;
-elapsed calendar time is not evidence that it passed.
-
-This ledger keeps measurements that explain how attribution changed. It is not a
-current diagnosis. In particular, the older universal 35–40-second cadence,
-Desktop proxy-switch, Hubble keep-alive, and zero-query-cost claims were
-superseded by later controls and coverage findings below and in the canonical
-notes.
+[Current findings](README.md) · [controlled intervention](attribution_2026_09_05.md)
+· [observation windows](acceptance_monitoring.md). Use the later controls for
+cadence, attribution, Hubble coverage and query cost.
 
 ## Quota signal and first episodes
 
@@ -181,19 +169,12 @@ for branch protection were not verified.
 - The exact Desktop renderer refresh trigger and the complete upstream request
   mix remain partly unobserved. The route control implicates a large consumer;
   it does not prove sole causation or account for every earlier exhaustion.
-- The README's covered 1–2 week acceptance review is still the closure gate;
-  rugged has a source opt-in but no verified rollout.
-  Keep [its query and coverage checklist](acceptance_monitoring.md) authoritative;
-  do not infer a pass from the planned dates having elapsed.
 - The five-minute idle test for GraphQL calls made by the measuring session was
   proposed but not recorded here. Those tools can themselves paginate through
   GraphQL.
 - A one-minute scrape cannot resolve the 30/minute `search` or 10/minute
   `code_search` buckets. A separate approximately eight-hourly `core` job was
-  observed at 150–180 requests; it was not a GraphQL explanation. The old
-  exporter note also recorded `/metrics` returning 502 on probe failure, which
-  conflates measurement failure with account exhaustion; verify current behavior
-  before relying on it.
+  observed at 150–180 requests; it was not a GraphQL explanation. [Exporter failure semantics](acceptance_monitoring.md#coverage-and-interpretation).
 - Host connection events do not report HTTP query cost. The recorder emits
   connection events rather than per-request events; bounded socket snapshots
   improve byte attribution but do not cover pod namespaces or provide GraphQL

@@ -1,11 +1,7 @@
 # Wyrm2 central proxy cutover
 
-Cutover checkpoint: 2026-09-06 06:26 UTC; operator acceptance checkpoint 08:43 UTC.
-Wyrm2 uses the central proxy. The response-buffering and connection-reuse defects
-described below are repaired in the deployed image, with passing live transport
-checks. The operator test-drove Desktop, confirmed it works, and requested a
-wind-down with another 1–2 weeks of observation. Functionality is accepted;
-quota reliability is not yet established. Keep the exact-route mitigation.
+Historical checks on 2026-09-06 UTC. Desktop worked after the streaming
+and connection-reuse repairs. [Quota recurred and the proxy was parked](README.md).
 
 - Host opt-in #5692 merged as `8f3c3ff323e59980053b31145d69c1856f29efe6`.
   Its built NixOS generation is
@@ -281,24 +277,13 @@ if user-visible failures recur, not grounds for more intervention after the
 operator accepted the application. Open flows and rendering remain outside
 terminal-capture coverage.
 
-The latest retained quota sample checked during the test drive was
-08:40:58.191 UTC: 51 used, 4,949 remaining. The new pod was Ready with zero
-restarts. [Acceptance monitoring](acceptance_monitoring.md) defines the longer
-confirmation window; #5213 remains open. No more active experiments or rollout
-changes are planned during this wind-down.
-
 ## Acceptance
 
-The operator accepted Desktop functionality; retain the working setup during
-observation. Unused old signing keys and four owned GC roots remain deferred
-cleanup, with ownership checks required before removal. Old local interception
-is no longer active. Rugged has not been live-verified or activated.
-Quiet quota while Desktop was broken is not
-representative acceptance. The operator also archived many old conversations
-within the preceding couple of hours; reduced polling of archived conversations
-could contribute to the recent lower burn. The archive timing relative to each
-measurement is unknown, so do not attribute recent quiet solely to the block.
-The controlled block/reversal remains separate route-attribution evidence.
-The requested multi-day exhaustion-free window remains required. The immediate
-deliverable is working Desktop through the proxy stack with capture intact, not
-additional monitoring or robustness expansion.
+At 08:40:58.191 UTC the account had 4,949 points remaining. The operator
+accepted Desktop at 08:43 and requested another 1–2 weeks of observation.
+[Both windows included exhaustion](acceptance_monitoring.md#observation-windows).
+Recent conversation archival may have reduced polling. Its timing relative to
+the measurements is unknown.
+
+At that checkpoint rugged activation was unverified. Old signing keys and four
+GC roots were left for [ownership checks](../../../github_api_capture/README.md#migration-and-retirement).
