@@ -97,10 +97,12 @@ Use the [test tiers](../docs/test_tiers.md) for new cases. In the scripted Pod s
 keep a cluster case only for the part of the contract that crosses these boundaries:
 
 - [Pod cases](suites/pod_cases.py): route both harnesses through the Pod proxy, then grant
-  policy on the same live Pod. The preset case checks suspension removes the Pod. One
-  replacement renews the runner credential, resumes each harness with only its own context,
-  and keeps Codex's standing instructions through compaction; idle resume is a second
-  replacement. The Dispatcher roll case runs alone first: a live Session keeps its
+  policy on the same live Pod. The preset case checks queuing a Session while the Pod is gone.
+  The two-harness case checks that the replacement renews the runner credential, resumes each
+  harness with only its own context and preserves Codex's standing instructions. The
+  [Runtime instruction tests](../env/e2e/test_instructions.py) force automatic compaction after
+  quiescing and restarting the Runtime under a new incarnation. The idle case covers a separate
+  replacement. The Dispatcher roll case runs alone first. A live Session keeps its
   Pod, workspace and History while old and new Dispatcher Pods are Ready together. The [dispatcher CLI component test](../controlplane/session_dispatcher/test_workload_cli.py)
   covers listing, creation authority and receipt replay after grant removal with a registered workload SVID.
   Messages between Sandbox identities are host tests:
