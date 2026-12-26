@@ -131,3 +131,32 @@ test("a read of an absent Window property can pass a statement that writes elsew
     certifyEquivalence([...hostFlags({ builtins, globals: { process: "absent" } }), entry, operation, out], status);
   }
 });
+
+test("a refusal names the lines that would let the checker follow the statement", () => {
+  const prefix = `let calls = 0;
+    function start() { calls = 1; }
+    start();`;
+  for (const [statement, given, missing] of [
+    ["const it = Object.prototype.isPrototypeOf;", {}, { builtins: ["ecmascript"] }],
+    ['const it = typeof process !== "undefined";', {}, { globals: { process: "absent" } }],
+    ['const it = typeof process !== "undefined";', { builtins: ["ecmascript"] }, { globals: { process: "absent" } }],
+    ["const it = window.document;", {}, { builtins: ["ecmascript", "window"] }],
+    [
+      'const it = typeof process === "undefined" ? Object.prototype.isPrototypeOf : 0;',
+      {},
+      { builtins: ["ecmascript"], globals: { process: "absent" } },
+    ],
+    ["const it = mystery();", {}, undefined],
+  ]) {
+    const source = `${prefix}\n${statement}\nexport { calls, it };`;
+    const { entry, operation, out } = stageMove(source, [3], {
+      target: "moved.mjs",
+      importOrder: [],
+      imports: { "entry.mjs": ["moved.mjs"] },
+    });
+    const { reason, refusal } = certifyEquivalence([...hostFlags(given), entry, operation, out], 1);
+    assert.ok(refusal.scheduleFailure, reason);
+    assert.deepEqual(refusal.scheduleFailure.missingHostLines, missing, reason);
+    if (missing) certifyEquivalence([...hostFlags({ ...given, ...missing }), entry, operation, out]);
+  }
+});

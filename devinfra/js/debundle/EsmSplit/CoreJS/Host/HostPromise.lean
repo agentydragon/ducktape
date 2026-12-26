@@ -270,6 +270,22 @@ def absentGlobalProperty (key : String) : Except String HostPromise := do
     throw s!"globals.{key}: the global object inherits this property from Object.prototype"
   return globalPropertyUndefined key
 
+/-- What the `host` section's `builtins` and `globals.X: absent` promise. -/
+def startFacts (builtins absent : List String) : Except String (List HostPromise) := do
+  for name in builtins do
+    unless ["ecmascript", "window"].contains name do throw s!"builtins: expected ecmascript or window, got {name}"
+  let standard := builtins.contains "ecmascript"
+  let window := builtins.contains "window"
+  -- The global object is the Window in a page, and a bare object otherwise.
+  let mut facts := (if standard then [ecmascript, .intrinsic .objectFreeze] else []) ++
+    if window then [windowStartup] else if standard then [ecmascriptGlobal] else []
+  for name in absent do
+    facts := facts ++ [typeofUndefined name]
+    -- A statement about the global object needs its identity, which `builtins` supplies.
+    if window then facts := facts ++ [windowPropertyUndefined name]
+    else if standard then facts := facts ++ [← absentGlobalProperty name]
+  return facts
+
 end HostPromise
 
 instance : Repr HostPromise where

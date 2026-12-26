@@ -42,20 +42,11 @@ private def list (value : Yaml) (key : String) : Except String (List String) := 
 private def parseFields (value : Yaml) : Except String HostSpec := do
   Yaml.knownKeys value "section" ["builtins", "globals", "import_meta", "modules", "root_url"]
   let builtins ← list value "builtins"
-  for name in builtins do
-    unless ["ecmascript", "window"].contains name do throw s!"builtins: expected ecmascript or window, got {name}"
-  let ecmascript := builtins.contains "ecmascript"
-  let window := builtins.contains "window"
-  -- The global object is the Window in a page, and a bare object otherwise.
-  let mut facts := (if ecmascript then [HostPromise.ecmascript, .intrinsic .objectFreeze] else []) ++
-    if window then [.windowStartup] else if ecmascript then [.ecmascriptGlobal] else []
-  for (name, state) in ← keyed value "globals" do
+  let globals ← keyed value "globals"
+  for (name, state) in globals do
     unless state == "absent" do throw s!"globals.{name}: expected absent, got {state}"
     if name.isEmpty then throw "globals: expected a name"
-    facts := facts ++ [HostPromise.typeofUndefined name]
-    -- A statement about the global object needs its identity, which `builtins` supplies.
-    if window then facts := facts ++ [.windowPropertyUndefined name]
-    else if ecmascript then facts := facts ++ [← HostPromise.absentGlobalProperty name]
+  let mut facts ← HostPromise.startFacts builtins (globals.toList.map (·.1))
   let mut resolveByPath := false
   for (key, state) in ← keyed value "import_meta" do
     match key, state with

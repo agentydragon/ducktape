@@ -1,5 +1,6 @@
 module
 
+public import Checker.Relational.MissingLines
 public import Checker.Relational.Refusal
 
 public section
@@ -64,6 +65,8 @@ structure ScheduleFailure where
   units : List ScheduleUnit
   /-- How the split reaches the modules that hold those statements. -/
   candidateOrder : List CandidateVisit
+  /-- Lines of the `host` section that would let the checker follow the statements it stopped at. -/
+  missing : Option Relational.HostLines := none
 
 /-- Locate the statements that a refusal names in both programs. `range` gives a
 statement's place in its source file. -/
