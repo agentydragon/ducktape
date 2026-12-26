@@ -36,7 +36,10 @@ login links change. Provider scripts arrive over native messaging, so updating
 their code leaves the package unchanged. The Chrome install policy and native
 host manifest in the container's writable temporary directory both specify
 the stable ID. Chrome installs the CRX from the local filesystem.
-The workstation needs only the viewer policy.
+For persistent profiles, [Chrome’s extension policy](https://support.google.com/chrome/a/answer/9867568?hl=en)
+uses the same local update URL for subsequent installs and requires at least
+the packaged version. Otherwise Chrome can keep running an old controller
+after the native host has changed. The workstation needs only the viewer policy.
 
 Chrome launches the [native messaging host](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)
 for the extension. It connects to a private Unix socket unique to that browser.
