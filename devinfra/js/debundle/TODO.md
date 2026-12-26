@@ -64,6 +64,13 @@ A spec's [`host` section](cli/README.md#host-section) states what the program ma
    the comparison of two statement orders uses only the `absent` ones for `typeof`.
 2. A reference run that stops at a host read should print the missing line, as refusals do.
 
+### Make import declarations easier to understand
+
+A module declares its imports in its own YAML file, under `imports`. The file left at a chunk's
+entry has no YAML file, so its imports sit in [`spec_config.yaml` under `chunk_imports`](cli/README.md#moves-from-authored-selector-ownership).
+Both lists hold the same kind of row, but neither the names nor the places say so. Find a layout or
+name that a spec author understands without reading the docs. Then change every spec at once.
+
 ### Selector outcome diagnostics
 
 Resolver outcomes for one exact source/spec pair (<SPEC.md> § Input and spec
