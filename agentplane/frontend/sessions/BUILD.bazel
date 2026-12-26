@@ -1,0 +1,1348 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//agentplane/frontend:vitest.bzl", "agentplane_vitest_test")
+load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs")
+
+package(default_visibility = [
+    "//agentplane/app:__subpackages__",
+    "//agentplane/frontend:__subpackages__",
+])
+
+typed_lint_sources(
+    name = "typed_lint_srcs",
+    visibility = ["//agentplane/frontend:__pkg__"],
+)
+
+TSCONFIG = "//agentplane/frontend:tsconfig"
+
+ts_library(
+    name = "harness_behavior",
+    srcs = ["harness_behavior.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":model_catalog",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+ts_library(
+    name = "summary_fields",
+    srcs = ["summary_fields.ts"],
+    tsconfig = TSCONFIG,
+    deps = ["//agentplane/history_service/api:history_service_pb"],
+)
+
+ts_library(
+    name = "model_catalog",
+    srcs = ["model_catalog.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/controlplane/environments/runtimeconfig:catalog_pb",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "model_catalog_test",
+    srcs = ["model_catalog.test.ts"],
+    deps = [
+        ":model_catalog",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/vitest",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+ts_library(
+    name = "chronological_debug",
+    srcs = ["chronological_debug.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":client",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/transport:client",
+        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/frontend/ui:icons",
+        "//agentplane/frontend/ui:placeholder",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:event_log_pb",
+        "//util/frontend:disclosure",
+        "//util/frontend:json_view",
+    ],
+)
+
+ts_library(
+    name = "thread_view_recorder",
+    srcs = ["thread_view_recorder.ts"],
+    tsconfig = TSCONFIG,
+    deps = ["//util/frontend/transcript:history_recorder"],
+)
+
+agentplane_vitest_test(
+    name = "thread_view_recorder_test",
+    srcs = ["thread_view_recorder.test.ts"],
+    deps = [
+        ":thread_view_recorder",
+        "//:node_modules/vitest",
+    ],
+)
+
+ts_library(
+    name = "history_rows",
+    srcs = ["history_rows.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:event_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "history_rows_test",
+    srcs = ["history_rows.test.ts"],
+    deps = [
+        ":history_rows",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/vitest",
+        "//agentplane/frontend/sessions/testing:entity",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:event_pb",
+    ],
+)
+
+ts_library(
+    name = "dispatch_watch",
+    srcs = ["dispatch_watch.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":local_commands",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/transport:connect",
+        "//agentplane/frontend/transport:session_dispatcher_client",
+        "//agentplane/frontend/transport:stream_reader",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "dispatch_watch_test",
+    srcs = ["dispatch_watch.test.ts"],
+    deps = [
+        ":client",
+        ":dispatch_watch",
+        ":local_commands",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/fake-indexeddb",
+        "//:node_modules/vitest",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/testing:rpc_watch",
+        "//agentplane/proto:command_pb",
+    ],
+)
+
+ts_library(
+    name = "command_notice_client",
+    srcs = ["command_notice_client.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/frontend/transport:app_service_client",
+    ],
+)
+
+ts_library(
+    name = "command_notice_attention",
+    srcs = ["command_notice_attention.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":command_notice_client",
+        ":local_commands",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/transport:client",
+        "//agentplane/history_service/api:history_service_pb",
+    ],
+)
+
+ts_library(
+    name = "local_delivery_receipts",
+    srcs = ["local_delivery_receipts.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":client",
+        ":command_notice_attention",
+        ":dispatch_workset",
+        ":local_commands",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/transport:client",
+    ],
+)
+
+ts_library(
+    name = "delivery_labels",
+    srcs = ["delivery_labels.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/proto:command_pb",
+    ],
+)
+
+ts_library(
+    name = "command_delivery_history",
+    srcs = ["command_delivery_history.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":client",
+        ":command_notice_attention",
+        ":command_notice_client",
+        ":delivery_labels",
+        ":delivery_notice",
+        ":dispatch_workset",
+        ":stored_command_details",
+        ":thread_delivery",
+        ":thread_presentation",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/shell:topbar",
+        "//agentplane/frontend/transport:client",
+        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/frontend/ui:placeholder",
+        "//agentplane/frontend/ui:time_ago",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:event_log_pb",
+    ],
+)
+
+ts_library(
+    name = "dispatch_workset",
+    srcs = ["dispatch_workset.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":client",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/transport:client",
+        "//agentplane/frontend/transport:connect",
+        "//agentplane/frontend/transport:session_dispatcher_client",
+        "//agentplane/frontend/transport:stream_reader",
+    ],
+)
+
+ts_library(
+    name = "delivery_notice",
+    srcs = ["delivery_notice.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":client",
+        ":command_notice_attention",
+        ":command_progress",
+        ":delivery_labels",
+        ":dispatch_workset",
+        ":thread_delivery",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/transport:query",
+        "//agentplane/frontend/ui:change_failure",
+    ],
+)
+
+ts_library(
+    name = "thread_delivery",
+    srcs = ["thread_delivery.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":command_notice_attention",
+        ":command_ownership",
+        ":dispatch_workset",
+        ":local_commands",
+        ":local_delivery_receipts",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/transport:stream_status",
+    ],
+)
+
+ts_library(
+    name = "stored_command_details",
+    srcs = ["stored_command_details.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":client",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/transport:client",
+    ],
+)
+
+ts_library(
+    name = "command_ownership",
+    srcs = ["command_ownership.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":client",
+        ":dispatch_workset",
+        ":local_commands",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+    ],
+)
+
+ts_library(
+    name = "local_commands",
+    srcs = ["local_commands.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":client",
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/transport:stream_reader",
+        "//agentplane/proto:command_pb",
+        "//agentplane/proto:event_log_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "local_commands_test",
+    srcs = ["local_commands.test.ts"],
+    deps = [
+        ":command_ownership",
+        ":local_commands",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/fake-indexeddb",
+        "//:node_modules/vitest",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/proto:command_pb",
+        "//agentplane/proto:event_log_pb",
+    ],
+)
+
+ts_library(
+    name = "history_row_views",
+    srcs = ["history_row_views.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":history_rows",
+        ":thread_cards",
+        ":thread_commands",
+        ":thread_entity",
+        ":thread_sync",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/history_service/api:history_service_pb",
+        "//util/frontend:disclosure",
+        "//util/frontend:markdown",
+        "//util/frontend/transcript:retained_disclosures",
+        "//util/frontend/transcript:step_line",
+    ],
+)
+
+ts_library(
+    name = "virtualized_history",
+    srcs = ["virtualized_history.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":history_row_views",
+        ":history_rows",
+        ":thread_entity",
+        ":thread_evidence",
+        ":thread_sync",
+        ":thread_view_recorder",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/ui:placeholder",
+        "//agentplane/history_service/api:history_service_pb",
+        "//util/frontend/transcript:virtualized_history",
+    ],
+)
+
+ts_library(
+    name = "draft_presence",
+    srcs = ["draft_presence.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/transport:app_service_client",
+        "//agentplane/frontend/transport:connect",
+        "//agentplane/frontend/transport:listeners",
+    ],
+)
+
+ts_library(
+    name = "composer_drafts",
+    srcs = ["composer_drafts.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":client",
+        ":dispatch_workset",
+        ":draft_presence",
+        ":local_commands",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/frontend/transport:app_service_client",
+        "//agentplane/frontend/transport:connect",
+        "//agentplane/frontend/transport:listeners",
+        "//agentplane/proto:command_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "composer_draft_retirement_test",
+    srcs = ["composer_draft_retirement.test.ts"],
+    deps = [
+        ":composer_drafts",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/vitest",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/testing:connect_fetch",
+        "//agentplane/proto:command_pb",
+    ],
+)
+
+ts_library(
+    name = "composer",
+    srcs = ["composer.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":composer_drafts",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/ui:icons",
+    ],
+)
+
+ts_library(
+    name = "sandbox_autosuspend",
+    srcs = ["sandbox_autosuspend.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/frontend/sandboxes:sandbox_status",
+        "//agentplane/proto:environment_lifecycle_pb",
+    ],
+)
+
+ts_library(
+    name = "conversation",
+    srcs = ["conversation.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":chronological_debug",
+        ":client",
+        ":command_delivery",
+        ":command_delivery_history",
+        ":command_notice_attention",
+        ":composer",
+        ":delivery_notice",
+        ":harness_behavior",
+        ":history_rows",
+        ":live",
+        ":local_commands",
+        ":model_catalog",
+        ":sandbox_autosuspend",
+        ":thread_cards",
+        ":thread_commands",
+        ":thread_delivery",
+        ":thread_presentation",
+        ":thread_status",
+        ":thread_sync",
+        ":virtualized_history",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/app:public_config_pb",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/app_config:client",
+        "//agentplane/frontend/notifications:notification_status",
+        "//agentplane/frontend/observability:langfuse_search",
+        "//agentplane/frontend/observability:trace_search",
+        "//agentplane/frontend/sandboxes:live",
+        "//agentplane/frontend/shell:topbar",
+        "//agentplane/frontend/transport:client",
+        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/frontend/ui:brand_icons",
+        "//agentplane/frontend/ui:format_time",
+        "//agentplane/frontend/ui:icons",
+        "//agentplane/frontend/ui:last_seen",
+        "//agentplane/frontend/ui:placeholder",
+        "//agentplane/frontend/ui:time_ago",
+        "//agentplane/harness_host:harness_host_pb",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:command_pb",
+        "//util/frontend/transcript:retained_disclosures",
+    ],
+)
+
+ts_library(
+    name = "page",
+    srcs = ["page.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":authored",
+        ":chronological_debug",
+        ":client",
+        ":command_delivery_history",
+        ":composer",
+        ":composer_drafts",
+        ":conversation",
+        ":conversation_css",
+        ":harness_behavior",
+        ":live",
+        ":model_catalog",
+        ":page_css",
+        ":thread_commands",
+        ":thread_delivery",
+        ":thread_evidence",
+        ":thread_favicon",
+        ":thread_status",
+        ":thread_status_indicator",
+        ":thread_sync",
+        ":thread_title",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/app_config:frontend_config",
+        "//agentplane/frontend/notifications:thread_notices",
+        "//agentplane/frontend/observability:tracing",
+        "//agentplane/frontend/sandboxes:lifecycle",
+        "//agentplane/frontend/sandboxes:live",
+        "//agentplane/frontend/sandboxes:sandbox_status",
+        "//agentplane/frontend/shell:tab_metadata",
+        "//agentplane/frontend/shell:topbar",
+        "//agentplane/frontend/transport:client",
+        "//agentplane/frontend/transport:query",
+        "//agentplane/frontend/ui:change_failure",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+# page.tsx imports these stylesheets for the bundler.
+js_library(
+    name = "page_css",
+    srcs = ["page.css"],
+)
+
+js_library(
+    name = "conversation_css",
+    srcs = ["conversation.css"],
+)
+
+agentplane_vitest_test(
+    name = "page_test",
+    srcs = ["page.test.tsx"],
+    deps = [
+        ":client",
+        ":history_row_views",
+        ":history_rows",
+        ":live",
+        ":local_commands",
+        ":page",
+        ":thread_delivery",
+        ":thread_sync",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/fake-indexeddb",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//agentplane/app:public_config_pb",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/app_config:client",
+        "//agentplane/frontend/observability:langfuse_search_fixture",
+        "//agentplane/frontend/sandboxes:client",
+        "//agentplane/frontend/sandboxes:live",
+        "//agentplane/frontend/sessions/testing:entity",
+        "//agentplane/frontend/sessions/testing:model_catalog",
+        "//agentplane/frontend/sessions/testing:state",
+        "//agentplane/frontend/sessions/testing:thread_list_watch_routes",
+        "//agentplane/frontend/testing:connect_fetch",
+        "//agentplane/frontend/testing:rpc_watch",
+        "//agentplane/frontend/testing:sandbox",
+        "//agentplane/frontend/testing:thread_metadata",
+        "//agentplane/frontend/testing:topbar",
+        "//agentplane/frontend/transport:query",
+        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/harness_host:harness_host_pb",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:command_pb",
+        "//agentplane/proto:environment_lifecycle_pb",
+        "//agentplane/proto:event_log_pb",
+        "//agentplane/proto:event_pb",
+        "//agentplane/proto:session_pb",
+        "//util/frontend:react_test_utils",
+        "//util/frontend/transcript:retained_disclosures",
+    ],
+)
+
+# The shell tool calls of both harnesses, parsed into one shape for the thread to draw.
+ts_library(
+    name = "shell_calls",
+    srcs = ["shell_calls.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/zod",
+        "//agentplane/frontend/transport:parsed_json",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "shell_calls_test",
+    srcs = ["shell_calls.test.ts"],
+    deps = [
+        ":shell_calls",
+        "//:node_modules/vitest",
+    ],
+)
+
+ts_library(
+    name = "thread_cards",
+    srcs = ["thread_cards.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":command_progress",
+        ":history_rows",
+        ":shell_calls",
+        ":thread_evidence",
+        ":thread_sync",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/ui:raw_switch",
+        "//agentplane/frontend/ui:shell_command_view",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:command_pb",
+        "//agentplane/proto:event_pb",
+        "//util/frontend:code_block",
+        "//util/frontend:disclosure",
+        "//util/frontend:json_view",
+        "//util/frontend:markdown",
+        "//util/frontend/transcript:message",
+        "//util/frontend/transcript:retained_disclosures",
+        "//util/frontend/transcript:step_line",
+        "//util/frontend/transcript:text_block",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "thread_cards_test",
+    srcs = ["thread_cards.test.tsx"],
+    deps = [
+        ":thread_cards",
+        ":thread_sync",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//agentplane/frontend/sessions/testing:entity",
+        "//agentplane/frontend/sessions/testing:state",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:command_pb",
+        "//agentplane/proto:event_pb",
+        "//util/frontend:react_test_utils",
+        "//util/frontend/transcript:retained_disclosures",
+    ],
+)
+
+ts_library(
+    name = "command_progress",
+    srcs = ["command_progress.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/ui:icons",
+    ],
+)
+
+ts_library(
+    name = "command_delivery",
+    srcs = ["command_delivery.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":client",
+        ":dispatch_watch",
+        ":local_commands",
+        ":thread_delivery",
+        ":thread_sync",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/transport:client",
+        "//agentplane/history_service/api:history_service_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "live_test",
+    srcs = ["live.test.tsx"],
+    # `live` reaches `@mantine/core` through `stream_status`; its hooks import react-dom at load.
+    data = ["//:node_modules/react-dom"],
+    deps = [
+        ":live",
+        ":thread_status",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/sessions/testing:state",
+        "//agentplane/frontend/transport:history_service_client",
+        "//agentplane/frontend/transport:session_dispatcher_client",
+        "//agentplane/frontend/transport:thread_metadata",
+        "//agentplane/history_service/api:history_service_pb",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "command_delivery_test",
+    srcs = ["command_delivery.test.ts"],
+    deps = [
+        ":command_delivery",
+        "//:node_modules/vitest",
+    ],
+)
+
+ts_library(
+    name = "thread_commands",
+    srcs = ["thread_commands.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":client",
+        ":command_delivery",
+        ":command_notice_attention",
+        ":command_progress",
+        ":delivery_labels",
+        ":delivery_notice",
+        ":local_commands",
+        ":thread_cards",
+        ":thread_delivery",
+        ":thread_evidence",
+        ":thread_sync",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/ui:last_seen",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:command_pb",
+        "//util/frontend/transcript:message",
+    ],
+)
+
+ts_library(
+    name = "thread_evidence",
+    srcs = [
+        "thread_evidence.tsx",
+    ],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":chronological_debug",
+        ":client",
+        ":thread_entity",
+        ":thread_evidence_css",
+        ":thread_sync",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/transport:client",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:event_log_pb",
+        "//util/frontend:json_view",
+        "//util/frontend/transcript:inspection",
+        "//util/frontend/transcript:retained_disclosures",
+    ],
+)
+
+# thread_evidence.tsx imports this stylesheet for the bundler.
+js_library(
+    name = "thread_evidence_css",
+    srcs = ["thread_evidence.css"],
+)
+
+agentplane_vitest_test(
+    name = "thread_evidence_test",
+    srcs = ["thread_evidence.test.tsx"],
+    deps = [
+        ":chronological_debug",
+        ":thread_evidence",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//agentplane/frontend/sessions/testing:entity",
+        "//agentplane/frontend/testing:connect_fetch",
+        "//agentplane/frontend/transport:query",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:event_pb",
+        "//util/frontend:deferred_test_utils",
+        "//util/frontend:react_test_utils",
+        "//util/frontend/transcript:retained_disclosures",
+    ],
+)
+
+ts_library(
+    name = "thread_cache",
+    srcs = ["thread_cache.ts"],
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
+    name = "thread_entity",
+    srcs = ["thread_entity.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/history_service/api:history_service_pb",
+    ],
+)
+
+ts_library(
+    name = "thread_sync",
+    srcs = ["thread_sync.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":client",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/transport:stream_reader",
+        "//agentplane/history_service/api:history_service_pb",
+    ],
+)
+
+ts_library(
+    name = "thread_title",
+    srcs = [
+        "thread_title.tsx",
+    ],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":client",
+        ":thread_title_css",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/frontend/transport:query",
+        "//agentplane/frontend/ui:change_failure",
+        "//agentplane/frontend/ui:inline_name",
+        "//agentplane/frontend/ui:pending_mark",
+    ],
+)
+
+# thread_title.tsx imports this stylesheet for the bundler.
+js_library(
+    name = "thread_title_css",
+    srcs = ["thread_title.css"],
+)
+
+agentplane_vitest_test(
+    name = "thread_title_test",
+    srcs = ["thread_title.test.tsx"],
+    deps = [
+        ":client",
+        ":thread_title",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/frontend/sessions/testing:state",
+        "//agentplane/frontend/testing:connect_fetch",
+        "//agentplane/frontend/transport:query",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+ts_library(
+    name = "thread_favicon",
+    srcs = ["thread_favicon.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//agentplane/frontend/shell:tab_metadata",
+        "//agentplane/frontend/ui:status_mark",
+    ],
+)
+
+ts_library(
+    name = "thread_groups",
+    srcs = ["thread_groups.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":client",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/frontend/sandboxes:client",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "thread_groups_test",
+    srcs = ["thread_groups.test.ts"],
+    deps = [
+        ":thread_groups",
+        "//:node_modules/vitest",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/frontend/sessions/testing:state",
+        "//agentplane/frontend/testing:sandbox",
+    ],
+)
+
+ts_library(
+    name = "thread_status",
+    srcs = ["thread_status.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":client",
+        ":history_rows",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/shell:tab_metadata",
+        "//agentplane/frontend/transport:live",
+        "//agentplane/frontend/transport:query",
+        "//agentplane/harness_host:harness_host_pb",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "thread_status_test",
+    srcs = ["thread_status.test.ts"],
+    deps = [
+        ":thread_status",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/vitest",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/sessions/testing:state",
+        "//agentplane/harness_host:harness_host_pb",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:event_pb",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+ts_library(
+    name = "thread_status_indicator",
+    srcs = [
+        "thread_status_indicator.tsx",
+    ],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":draft_presence",
+        ":thread_status_indicator_css",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/notifications:thread_notices",
+        "//agentplane/frontend/ui:icon_with_badges",
+        "//agentplane/frontend/ui:icons",
+        "//agentplane/frontend/ui:mark_glyph",
+        "//agentplane/frontend/ui:status_mark",
+    ],
+)
+
+ts_library(
+    name = "environment_identity",
+    srcs = ["environment_identity.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/frontend/policy:effective_sets",
+        "//agentplane/frontend/policy:watch",
+        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/frontend/ui:last_seen",
+        "//agentplane/frontend/ui:placeholder",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "environment_identity_test",
+    srcs = ["environment_identity.test.tsx"],
+    deps = [
+        ":environment_identity",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//agentplane/frontend/testing:stream_status",
+        "//agentplane/policy/api:policy_service_pb",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+ts_library(
+    name = "new_thread_form",
+    srcs = ["new_thread_form.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":client",
+        ":environment_identity",
+        ":model_catalog",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/app:public_config_pb",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/frontend/app_config:client",
+        "//agentplane/frontend/sandboxes:client",
+        "//agentplane/frontend/transport:client",
+        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/proto:session_pb",
+        "//util/frontend:disclosure",
+    ],
+)
+
+ts_library(
+    name = "sandbox_threads",
+    srcs = ["sandbox_threads.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":client",
+        ":harness_behavior",
+        ":model_catalog",
+        ":thread_presentation",
+        ":thread_status",
+        ":thread_status_indicator",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/app:public_config_pb",
+        "//agentplane/frontend/observability:trace_search",
+        "//agentplane/frontend/sandboxes:client",
+        "//agentplane/frontend/transport:query",
+        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/frontend/ui:brand_icons",
+        "//agentplane/frontend/ui:change_failure",
+        "//agentplane/frontend/ui:icons",
+        "//agentplane/frontend/ui:placeholder",
+        "//agentplane/frontend/ui:time_ago",
+    ],
+)
+
+js_library(
+    name = "thread_status_indicator_css",
+    srcs = ["thread_status_indicator.css"],
+)
+
+js_library(
+    name = "thread_list_css",
+    srcs = ["thread_list.css"],
+)
+
+ts_library(
+    name = "thread_presentation",
+    srcs = ["thread_presentation.ts"],
+    tsconfig = TSCONFIG,
+    deps = ["//:node_modules/@bufbuild/protobuf"],
+)
+
+ts_library(
+    name = "thread_list",
+    srcs = [
+        "thread_list.tsx",
+    ],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":authored_client",
+        ":client",
+        ":harness_behavior",
+        ":live",
+        ":model_catalog",
+        ":thread_groups",
+        ":thread_list_css",
+        ":thread_presentation",
+        ":thread_status",
+        ":thread_status_indicator",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/frontend/notifications:thread_notices",
+        "//agentplane/frontend/sandboxes:live",
+        "//agentplane/frontend/sandboxes:sandbox_status",
+        "//agentplane/frontend/transport:live",
+        "//agentplane/frontend/transport:query",
+        "//agentplane/frontend/ui:change_failure",
+        "//agentplane/frontend/ui:icon_with_badges",
+        "//agentplane/frontend/ui:icons",
+        "//agentplane/frontend/ui:mark_glyph",
+        "//agentplane/frontend/ui:placeholder",
+        "//agentplane/frontend/ui:status_mark",
+        "//agentplane/frontend/ui:time_ago",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "home_test",
+    srcs = ["home.test.tsx"],
+    deps = [
+        ":client",
+        ":home",
+        ":live",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/sandboxes:live",
+        "//agentplane/frontend/sessions/testing:session_summary_mask",
+        "//agentplane/frontend/sessions/testing:state",
+        "//agentplane/frontend/sessions/testing:thread_list_watch_routes",
+        "//agentplane/frontend/shell:sidebar",
+        "//agentplane/frontend/testing:connect_fetch",
+        "//agentplane/frontend/testing:rpc_watch",
+        "//agentplane/frontend/testing:sandbox",
+        "//agentplane/frontend/testing:thread_metadata",
+        "//agentplane/frontend/transport:query",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+ts_library(
+    name = "home",
+    srcs = ["home.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":live",
+        ":thread_list",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/frontend/shell:topbar",
+        "//agentplane/frontend/ui:icons",
+    ],
+)
+
+ts_library(
+    name = "live",
+    srcs = ["live.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":client",
+        ":summary_fields",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/transport:history_service_client",
+        "//agentplane/frontend/transport:live",
+        "//agentplane/frontend/transport:session_dispatcher_client",
+        "//agentplane/frontend/transport:stream_reader",
+        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/frontend/transport:thread_metadata",
+        "//agentplane/frontend/transport:watch_collection",
+    ],
+)
+
+ts_library(
+    name = "client",
+    srcs = ["client.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":summary_fields",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/transport:app_service_client",
+        "//agentplane/frontend/transport:client",
+        "//agentplane/frontend/transport:history_service_client",
+        "//agentplane/frontend/transport:session_dispatcher_client",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:event_pb",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "client_test",
+    srcs = ["client.test.ts"],
+    deps = [
+        ":client",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/vitest",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/testing:connect_fetch",
+        "//agentplane/frontend/testing:connect_proto",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:command_pb",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+ts_library(
+    name = "session_client",
+    srcs = ["session_client.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/sandboxes:client",
+        "//agentplane/frontend/transport:app_service_client",
+        "//agentplane/frontend/transport:session_dispatcher_client",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "session_client_test",
+    srcs = ["session_client.test.ts"],
+    deps = [
+        ":session_client",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/vitest",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/testing:connect_fetch",
+        "//agentplane/frontend/testing:connect_proto",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+ts_library(
+    name = "authored_client",
+    srcs = ["authored_client.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":session_client",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/transport:connect",
+        "//agentplane/frontend/transport:session_dispatcher_client",
+        "//agentplane/frontend/transport:stream_reader",
+        "//agentplane/thread_service/api:threads_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "authored_test",
+    srcs = ["authored.test.tsx"],
+    deps = [
+        ":authored",
+        ":authored_client",
+        ":composer_drafts",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/testing:stream_status",
+        "//agentplane/frontend/testing:topbar",
+        "//agentplane/frontend/transport:connect",
+        "//agentplane/frontend/transport:query",
+        "//agentplane/frontend/transport:stream_reader",
+        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/thread_service/api:threads_pb",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+ts_library(
+    name = "authored",
+    srcs = ["authored.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":authored_client",
+        ":authored_css",
+        ":client",
+        ":composer",
+        ":composer_drafts",
+        ":live",
+        ":thread_status",
+        ":thread_status_indicator",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/shell:topbar",
+        "//agentplane/frontend/transport:client",
+        "//agentplane/frontend/transport:connect",
+        "//agentplane/frontend/transport:query",
+        "//agentplane/frontend/transport:session_dispatcher_client",
+        "//agentplane/frontend/transport:stream_reader",
+        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/frontend/ui:icons",
+        "//agentplane/frontend/ui:last_seen",
+        "//agentplane/frontend/ui:placeholder",
+        "//agentplane/thread_service/api:threads_pb",
+        "//util/frontend:markdown",
+        "//util/frontend/transcript:message",
+        "//util/frontend/transcript:virtualized_history",
+    ],
+)
+
+js_library(
+    name = "authored_css",
+    srcs = ["authored.css"],
+)
+
+check_vitest_specs()

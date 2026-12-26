@@ -924,7 +924,7 @@ can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
   settlements. Find operator requests and replies without scanning every delta or
   confusing automated inbox notices with user instructions. Preserve read authority.
 - **`SESSION_ATTACH_GUIDANCE` — verify destination selection.** Exercise the
-  [Thread picker](../app/frontend/sessions/page.tsx) with two ready hosts of
+  [Thread picker](../frontend/sessions/page.tsx) with two ready hosts of
   the same Identity and different stores. Check that only the matching
   HarnessStore is offered. With no match, check the mount guidance and absence
   of native conversation IDs. Keep [restore checks](../controlplane/session_dispatcher/dispatcher/attach.go)
@@ -996,7 +996,7 @@ data-preserving transition. Implementation and live migration need separate revi
 
 ### `AUTHORED_THREAD_WINDOWED_STREAM` — stream an authored Thread's window like History
 
-**Unscheduled.** Replace [paged `ReadThread` then `WatchThread`](../app/frontend/sessions/authored_client.ts)
+**Unscheduled.** Replace [paged `ReadThread` then `WatchThread`](../frontend/sessions/authored_client.ts)
 with one stream for the requested window and its changes. Follow the [stream conventions](../docs/grpc_services.md#watch-and-follow-rpcs)
 and compare [History sync](../docs/thread_view_sync.md). Verify opening a large Thread reads only
 that window, out-of-window edits stay off the stream and reconnect resumes without rereading it.
@@ -1305,7 +1305,7 @@ operator. A custom renderer for every Action is unnecessary. Defer the broader a
 checks too.
 
 If revisited, exercise the reviewed native Action
-catalog against the [frontend registry](../app/frontend/actions/rendering/index.tsx). Require a renderer
+catalog against the [frontend registry](../frontend/actions/rendering/index.tsx). Require a renderer
 or an explicit fallback for each Action. For each compact approval, cover supported and unsupported
 execution profiles and reject unknown arguments. Check that cards and desktop notifications agree on
 eligibility where both offer a decision. Compare Python and Go executor groups and required peers
@@ -1316,7 +1316,7 @@ and surface or peer requirement that diverged.
 
 **Decision; operator, 2026-10-13 PDT: rethink it, since it is a patchwork and possibly redundant.**
 Decide every place an Action is shown and in which states, then reduce the code to that. Surfaces
-found in `app/frontend/actions/` and the service worker: the sidebar rows (collapsed and expanded,
+found in `frontend/actions/` and the service worker: the sidebar rows (collapsed and expanded,
 with card decision buttons only where the Action type's `offersCardDecisionButtons` says so), the top "Actions waiting" strip (a count),
 the Actions page queue and the detail view (`PendingActionCard`, the full `ActionCall`, with a raw
 and a pretty toggle), history, the policy view, and the Web Push notification (formatters in a
@@ -1879,7 +1879,7 @@ before protection, deletion or retirement of the rollback path.
 ### `LANGFUSE_ATTEMPT_LINKS` — link a Session's model calls to Langfuse
 
 **Unscheduled, low priority. Design first (operator 2026-12-25 18:15 UTC).** Compare extending
-[Session searches](../app/frontend/SPEC.md#langfuse-trace-links) with a Sampler CLI link.
+[Session searches](../frontend/SPEC.md#langfuse-trace-links) with a Sampler CLI link.
 Decide whether metadata suffices or a trace ID is needed. Match verified
 [Sampler attribution](../llm_ingress/README.md#trusted-central-session-attribution)
 in [LiteLLM metadata](../../cluster/cdk8s/litellm/docs/langfuse_tracing.md#agentplane-metadata)
@@ -2620,7 +2620,7 @@ display and Git. Choose pinning or following replacement per declaration.
 - Keep [mail sender admission](service_and_storage_boundaries.md#which-operations-assume-the-caller-runs-in-a-sandbox)
   narrow pending the privilege decision. Resolve names at API and CLI edges, display UIDs
   and remove namespace dependencies from service targets.
-- Keep unknown historical UIDs out of [exact log results](../app/frontend/egress/egress.tsx).
+- Keep unknown historical UIDs out of [exact log results](../frontend/egress/egress.tsx).
   Decide how missing UIDs affect [cleanup previews](identity_ownership.md#follow-ups).
   Require the PolicyService dry run before optional Identity deletion in the Sandbox dialog.
 
@@ -2792,8 +2792,8 @@ old checkpoint is never resumed as the replacement Identity.
 ### `APP_IDENTITIES_UI` — identities in the app
 
 **Paused.** Shipped slices are in the app's
-[Thread creation](../app/frontend/SPEC.md#thread-creation) and
-[Sandbox deletion and cleanup](../app/frontend/SPEC.md#sandbox-deletion-and-identity-cleanup)
+[Thread creation](../frontend/SPEC.md#thread-creation) and
+[Sandbox deletion and cleanup](../frontend/SPEC.md#sandbox-deletion-and-identity-cleanup)
 contracts. Remaining slices, each independent:
 
 - Track the [permission approval card](#agent_permission_requests--an-action-type-and-approval-view-for-permission-requests)
@@ -3035,7 +3035,7 @@ Dispatch reviewed migrations separately, rather than coupling them to package-di
   one `executor` attachment. The plan file `central_session_contract.md` burns down with its three decisions.
 - **The observation naming layer** (`Event.observation`, Runtime's observation handling, History's
   `ReadSessionObservations` and `ReadNativeFrames`, the debug UI): squash to "Event" if the operator
-  agrees it is not a deliberate distinction. Source: [frontend TODO](../app/frontend/TODO.md#thread-view-ux).
+  agrees it is not a deliberate distinction. Source: [frontend TODO](../frontend/TODO.md#thread-view-ux).
 - **One result shape for executors:** the MCP edge and sampler share an [Action result formatter](../action_service/client/actionresult/results.go).
   Remove its per-executor dispatch once all executors return MCP tool results. The conditions and retained rationale are in the
   [Action Service follow-up plan](../action_service/plans/followups.md#one-result-shape-for-executors).

@@ -1,0 +1,249 @@
+load("//agentplane/frontend:vitest.bzl", "agentplane_vitest_test")
+load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs")
+
+package(default_visibility = [
+    "//agentplane/app:__subpackages__",
+    "//agentplane/frontend:__subpackages__",
+])
+
+typed_lint_sources(
+    name = "typed_lint_srcs",
+    visibility = ["//agentplane/frontend:__pkg__"],
+)
+
+TSCONFIG = "//agentplane/frontend:tsconfig"
+
+ts_library(
+    name = "origin",
+    srcs = ["origin.ts"],
+    tsconfig = TSCONFIG,
+    deps = ["//agentplane/policy/api:policy_service_pb"],
+)
+
+agentplane_vitest_test(
+    name = "origin_test",
+    srcs = ["origin.test.ts"],
+    deps = [
+        ":origin",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/vitest",
+        "//agentplane/policy/api:policy_service_pb",
+    ],
+)
+
+ts_library(
+    name = "references",
+    srcs = ["references.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/policy:metadata",
+        "//agentplane/policy/api:policy_service_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "references_test",
+    srcs = ["references.test.ts"],
+    deps = [
+        ":references",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/vitest",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/policy:metadata",
+        "//agentplane/policy/api:policy_service_pb",
+        "//agentplane/proto:identity_pb",
+    ],
+)
+
+ts_library(
+    name = "accounts",
+    srcs = ["accounts.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//agentplane/egress/api:egress_rules_pb",
+        "//agentplane/frontend/policy:metadata",
+        "//agentplane/policy/api:policy_service_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "accounts_test",
+    srcs = ["accounts.test.ts"],
+    deps = [
+        ":accounts",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/vitest",
+        "//agentplane/egress/api:egress_rules_pb",
+        "//agentplane/policy/api:policy_service_pb",
+    ],
+)
+
+ts_library(
+    name = "client",
+    srcs = ["client.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/frontend/transport:client",
+        "//agentplane/frontend/transport:policy_client",
+        "//agentplane/policy/api:policy_service_pb",
+        "//google/rpc:error_details_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "client_test",
+    srcs = ["client.test.ts"],
+    deps = [
+        ":client",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/vitest",
+        "//agentplane/frontend/testing:connect_fetch",
+        "//agentplane/policy/api:policy_service_pb",
+        "//google/rpc:error_details_pb",
+    ],
+)
+
+ts_library(
+    name = "summary",
+    srcs = ["summary.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":accounts",
+        ":origin",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/ui:time_ago",
+        "//agentplane/policy/api:policy_service_pb",
+    ],
+)
+
+ts_library(
+    name = "delete",
+    srcs = ["delete.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":client",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/transport:query",
+        "//agentplane/frontend/ui:placeholder",
+        "//agentplane/policy/api:policy_service_pb",
+    ],
+)
+
+ts_library(
+    name = "list",
+    srcs = ["list.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":accounts",
+        ":delete",
+        ":origin",
+        ":references",
+        ":summary",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/egress/api:egress_rules_pb",
+        "//agentplane/frontend/egress:credential_watch",
+        "//agentplane/frontend/policy:watch",
+        "//agentplane/frontend/shell:topbar",
+        "//agentplane/frontend/ui:icons",
+        "//agentplane/frontend/ui:last_seen",
+        "//agentplane/frontend/ui:placeholder",
+        "//agentplane/policy/api:policy_service_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "list_test",
+    srcs = ["list.test.tsx"],
+    deps = [
+        ":client",
+        ":list",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//agentplane/frontend/egress:credential_watch",
+        "//agentplane/frontend/policy:metadata",
+        "//agentplane/frontend/policy:watch",
+        "//agentplane/frontend/testing:stream_status",
+        "//agentplane/frontend/transport:query",
+        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/policy/api:policy_service_pb",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+ts_library(
+    name = "identity_page",
+    srcs = ["identity_page.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":accounts",
+        ":client",
+        ":delete",
+        ":origin",
+        ":references",
+        ":summary",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/frontend/actions:policy",
+        "//agentplane/frontend/egress:credential_watch",
+        "//agentplane/frontend/policy:effective_sets",
+        "//agentplane/frontend/policy:metadata",
+        "//agentplane/frontend/policy:table",
+        "//agentplane/frontend/policy:watch",
+        "//agentplane/frontend/sandboxes:live",
+        "//agentplane/frontend/shell:topbar",
+        "//agentplane/frontend/transport:query",
+        "//agentplane/frontend/ui:change_failure",
+        "//agentplane/frontend/ui:icons",
+        "//agentplane/frontend/ui:last_seen",
+        "//agentplane/frontend/ui:placeholder",
+        "//agentplane/policy/api:policy_service_pb",
+        "//util/frontend:help_tooltip",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "identity_page_test",
+    srcs = ["identity_page.test.tsx"],
+    deps = [
+        ":client",
+        ":identity_page",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//agentplane/frontend/egress:credential_watch",
+        "//agentplane/frontend/policy:watch",
+        "//agentplane/frontend/testing:stream_status",
+        "//agentplane/frontend/transport:query",
+        "//agentplane/policy/api:policy_service_pb",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+check_vitest_specs()

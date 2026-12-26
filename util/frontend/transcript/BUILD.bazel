@@ -20,8 +20,8 @@ ts_library(
     srcs = ["history_sizes.ts"],
     tsconfig = "//util/frontend:tsconfig",
     visibility = [
-        "//agentplane/app/frontend:__pkg__",
-        "//agentplane/app/frontend/testing:__pkg__",
+        "//agentplane/frontend:__pkg__",
+        "//agentplane/frontend/testing:__pkg__",
     ],
 )
 

@@ -53,7 +53,7 @@ workloads can use the credential without displaying its value.
 ## Operator UI
 
 Follow the [remaining app tasks](task_dag.md#app_identities_ui--identities-in-the-app).
-Keep [launch](../app/frontend/SPEC.md#thread-creation) and [cleanup](../app/frontend/SPEC.md#sandbox-deletion-and-identity-cleanup)
+Keep [launch](../frontend/SPEC.md#thread-creation) and [cleanup](../frontend/SPEC.md#sandbox-deletion-and-identity-cleanup)
 consistent across entry points.
 
 - Show origin (Git, app, Session), references including Connections, expiring bindings,

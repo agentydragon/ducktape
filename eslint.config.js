@@ -27,7 +27,7 @@ const unusedVarsOptions = { argsIgnorePattern: "^_", varsIgnorePattern: "^_" };
 // fires: append an unused `const` to a file in it and confirm the target fails to build.
 //
 const reactProjects = [
-  "agentplane/app/frontend/**",
+  "agentplane/frontend/**",
   "dashboard/frontend/quota/**",
   "airlock/frontend/**",
   "attendant/ui/**",

@@ -104,7 +104,7 @@ func (s *Service) DeleteIdentity(ctx context.Context, request *policypb.DeleteId
 }
 
 // workloadRegistrationKind is the violation type naming a workload registration that blocks an
-// Identity's deletion. The app's Identity page matches it (app/frontend/identities/client.ts).
+// Identity's deletion. The app's Identity page matches it (frontend/identities/client.ts).
 const workloadRegistrationKind = "WorkloadCredential"
 
 func workloadReferencesError(names []string) error {

@@ -11,8 +11,8 @@ import httpx
 from jinja2 import Template
 from python.runfiles import Runfiles
 
-from agentplane.app.frontend.serving.testing.image import LAYOUT_RLOCATION
 from agentplane.app.testing.browser_certificate import BrowserCertificate
+from agentplane.frontend.serving.testing.image import LAYOUT_RLOCATION
 from devinfra.oci.oci import load_oci_image
 from testing.container_logs import LoggedContainer
 from third_party.containers import nginx_unprivileged

@@ -226,7 +226,7 @@ state the policy.
   `OperatorActionService` and `ActionService`.
 - **Browser.** App registers Connect-Go handlers for methods whose [`browser_access`](../proto/browser_access.proto)
   option grants caller or operator access. Omit the option for native-only RPCs.
-  Use [`binaryClient` and `followConnect`](../app/frontend/transport/connect.ts) with generated
+  Use [`binaryClient` and `followConnect`](../frontend/transport/connect.ts) with generated
   protobuf-es service descriptors. The [App transport guide](../app/README.md#browser-rpc-transport)
   covers authentication, Connect procedures and deployment.
 - **Not RPCs, so hand-written HTTP:** OIDC login, callback and logout; `GET /sw.js`; the Sandbox console's WebSocket bridge; the MCP endpoint, OAuth metadata and MCP linkage

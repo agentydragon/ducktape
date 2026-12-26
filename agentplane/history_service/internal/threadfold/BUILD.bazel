@@ -58,5 +58,5 @@ js_library(
     name = "golden_js",
     testonly = True,
     srcs = ["golden.json"],
-    visibility = ["//agentplane/app/frontend/sessions/fold:__pkg__"],
+    visibility = ["//agentplane/frontend/sessions/fold:__pkg__"],
 )

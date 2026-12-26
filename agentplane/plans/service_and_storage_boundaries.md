@@ -155,7 +155,7 @@ CloudNativePG cluster still lack a shared transaction.
   Find backend owners for any Thread titles, draft revisions,
   replay data, acknowledgements or presets needed without the app. Which browser state
   is disposable? Compare serving static files from the app with independent hosting.
-  Check direct CLI configuration and [launch grant editing](../app/frontend/TODO.md#identity-grants-in-the-sandbox-launch-form).
+  Check direct CLI configuration and [launch grant editing](../frontend/TODO.md#identity-grants-in-the-sandbox-launch-form).
 - **Experimental and parked.** After the [Thread trial](thread_spike.md), decide if
   takeover requires its own service and store. Revisit the [Git index](../x/indexing/README.md)
   only on revival. What would justify coupling its clone, rebuildable index or worker to the control plane?
@@ -372,7 +372,7 @@ name. Only the Sandbox UID is optional today.
   send to an unattached Session before changing these rules.
 - **Optional provenance rollout.** After the sender policy decision, relax the storage check
   and both append paths together. Make the [CLI](../cli/internal/notifications/mailbox.go)
-  and [App](../app/frontend/notifications/notification_status.tsx) omit the Sandbox label
+  and [App](../frontend/notifications/notification_status.tsx) omit the Sandbox label
   when absent. Keep caller-supplied attribution forbidden for Identity workloads.
 
 **History writers.** [Runtime ingress](../history_service/internal/ingress/ingress.go)
@@ -1235,7 +1235,7 @@ Preserve [response summaries](../docs/adr_provider_recording.md), parsed events,
 If an incident calls for exact bytes, revisit a
 [short-lived recorder](task_freezer.md#llm_http_recorder--short-lived-raw-http-debugging) at the LiteLLM boundary.
 
-The [app's Langfuse searches](../app/frontend/observability/langfuse_search.ts) filter by
+The [app's Langfuse searches](../frontend/observability/langfuse_search.ts) filter by
 Session ID for central sampling and by Sandbox Identity for hosted harnesses. Neither selects
 one attempt. Evaluate linking a Journal entry to the matching [LiteLLM model-call
 trace](../../cluster/cdk8s/litellm/docs/langfuse_tracing.md) without copying the prompt or

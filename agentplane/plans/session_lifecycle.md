@@ -63,7 +63,7 @@ anything. Respect other claimants on a shared Identity or Environment.
 
 ## Deleting a Sandbox with open Sessions
 
-The [app](../app/frontend/sandboxes/lifecycle.tsx) lists open Sessions
+The [app](../frontend/sandboxes/lifecycle.tsx) lists open Sessions
 and checks again before deleting. [EnvironmentService](../controlplane/environments/internal/service/management/access.go)
 checks the exact suspended Sandbox and concurrent wake. The UI check
 cannot serialize deletion against creation, reopen or handoff.

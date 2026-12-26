@@ -246,7 +246,7 @@ async def assert_network_settled(page: Page, *, context: str, timeout_ms: int = 
     """Wait until the harness's stubbed network is quiet, then fail on anything it recorded.
 
     The in-page half is `window.__visualNetworkLedger__`
-    (agentplane/app/frontend/testing/fetch_mock.ts), maintained by the
+    (agentplane/frontend/testing/fetch_mock.ts), maintained by the
     harness's fetch stub: `pending` holds each stubbed fetch's URL while it is in flight, and
     `violations` records what must fail the run: an unmatched route, a rejected fetch, an unhandled
     promise rejection. A timeout names what was still in flight instead of reporting a bare timeout.

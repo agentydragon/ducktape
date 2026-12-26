@@ -59,7 +59,7 @@ and egress. [Presets](launch_presets.md) select reusable sets across rule types.
 
 ## A grant after launch is a new binding
 
-The [Identity page](../app/frontend/identities/identity_page.tsx) can add sets
+The [Identity page](../frontend/identities/identity_page.tsx) can add sets
 with their own expiry to the current Identity. Check all workloads sharing it.
 [Grant and revocation checks](../policy/SPEC.md#grants)
 

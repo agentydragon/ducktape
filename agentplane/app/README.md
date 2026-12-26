@@ -27,7 +27,7 @@ HTTP listener. [Baseline 12](migrations/00012_baseline.sql) creates the schema o
 an empty database. Goose skips it where version 12 is already applied, retaining operator sessions
 and Thread metadata. Later migrations must support older replicas still serving during the roll.
 
-The API image contains no browser assets. The separate [static frontend](frontend/serving/README.md)
+The API image contains no browser assets. The separate [static frontend](../frontend/serving/README.md)
 serves the SPA and service worker on the same public origin through Gateway path routing; API,
 authentication and streaming requests reach this service directly.
 
@@ -140,7 +140,8 @@ keep working. Browser History watches reconnect and refresh summaries when the s
   the app and existing-environment discovery.
 - `testing/`: Go process fixtures, real service peers and test-only HTTP DTOs. Browser tests use
   Chromium, PostgreSQL and History with the Go API process. k3s tests deploy the packaged Go image.
-- `frontend/`: React SPA and visual scenarios on the repository's TypeScript toolchain, bundled by Vite.
+- [`agentplane/frontend/`](../frontend/): the React SPA and its visual scenarios, on the repository's TypeScript
+  toolchain, bundled by Vite.
 
 ## Live views
 
@@ -493,7 +494,7 @@ contributes only how the Thread's last completed turn ended (`last_turn_status`)
 open-thread composer can use the same status-dot component. These are operational snapshots, not
 replacements for a Thread's runner Event prefix.
 
-Every status indicator is drawn from one table, `frontend/ui/status_mark.ts`, which gives each thread
+Every status indicator is drawn from one table, [`frontend/ui/status_mark.ts`](../frontend/ui/status_mark.ts), which gives each thread
 and Sandbox status its icon component (a Tabler icon, or one of `custom_mark_icons.tsx`) and color,
 and each thread status also its favicon shape and tab-title glyph. The in-page glyph (`mark_glyph.tsx`)
 and the browser-tab favicon (`thread_favicon.ts`, which hand-draws its own SVG) only render what it

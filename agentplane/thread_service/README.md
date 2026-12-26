@@ -1,7 +1,7 @@
 # Authored Threads
 
 The [Thread API](api/threads.proto) stores operator and agent messages independently
-of model context, History and Session lifetimes. [Staging workload and database](../../cluster/cdk8s/agentplane/threads.py) · [Launch flag](../../cluster/cdk8s/agentplane/staging_config.py) · [Messenger](../app/frontend/SPEC.md#authored-threads)
+of model context, History and Session lifetimes. [Staging workload and database](../../cluster/cdk8s/agentplane/threads.py) · [Launch flag](../../cluster/cdk8s/agentplane/staging_config.py) · [Messenger](../frontend/SPEC.md#authored-threads)
 
 `//agentplane/thread_service/cmd:thread-service` reads [settings](config.proto) from
 `AGENTPLANE_THREAD_SERVICE_CONFIG_FILE` and the PostgreSQL URL from
@@ -32,8 +32,8 @@ after changes, including revocation without a message. Browser access is operato
 
 ## Session delivery
 
-The [launch instructions](../app/frontend/sandboxes/sandbox_page.tsx) tell the agent when to
-read, post and edit. [Setup](../app/frontend/sessions/authored_client.ts) pins separate
+The [launch instructions](../frontend/sandboxes/sandbox_page.tsx) tell the agent when to
+read, post and edit. [Setup](../frontend/sessions/authored_client.ts) pins separate
 Session and Thread IDs, confirms the owner UID and retries creation and
 [subscription](../controlplane/session_dispatcher/README.md#subscription-management)
 without recreating the Session. Attachment controls delivery. Membership controls access.
