@@ -16,24 +16,25 @@ def _rate(metric: str) -> str:
     return f"sum(rate(basalt_{metric}_total{_TARGET}[5m]))"
 
 
-def _stat(panel_id: int, title: str, expr: str, unit: str, description: str) -> stat.Panel:
+def _stat(panel_id: int, title: str, expr: str, unit: str, description: str, *, legend: str = "") -> stat.Panel:
     return (
         stat.Panel()
         .id(panel_id)
         .title(title)
         .description(description)
         .datasource(mimir())
-        .grid_pos(dashboard.GridPos(h=4, w=8, x=(panel_id - 1) * 8, y=0))
+        .grid_pos(dashboard.GridPos(h=4, w=5, x=(panel_id - 1) * 5, y=0))
         .unit(unit)
         .color_mode(common.BigValueColorMode.NONE)
         .graph_mode(common.BigValueGraphMode.NONE)
         .reduce_options(ReduceDataOptions().calcs(["lastNotNull"]).fields("").values(False))
-        .with_target(mimir_query(expr, "").instant())
+        .with_target(mimir_query(expr, legend).instant())
     )
 
 
 def _chart(panel_id: int, title: str, unit: str, description: str) -> timeseries.Panel:
-    row, col = divmod(panel_id - 4, 2)
+    # Keep existing panel IDs (and links) stable when pairing the two latency charts.
+    row, col = divmod((5, 13, 4, 6, 7, 8, 9, 10, 11, 12).index(panel_id), 2)
     return (
         line_panel()
         .id(panel_id)
@@ -47,14 +48,22 @@ def _chart(panel_id: int, title: str, unit: str, description: str) -> timeseries
 
 
 def build_dashboard() -> dashboard.Dashboard:
-    first = f"sum by (le) (rate(basalt_time_to_first_token_seconds_bucket{_TARGET}[5m]))"
+    bucket = "basalt_time_to_first_token_seconds_bucket"
+    first = f"sum by (le) (rate({bucket}{_TARGET}[5m]))"
+    # Basalt exports le="60". Mimir normalizes the label to "60.0".
+    slow = (
+        f'sum by (model_name) (increase({bucket}{{{_LABELS},le="+Inf"}}[5m]))'
+        f' - sum by (model_name) (increase({bucket}{{{_LABELS},le=~"60([.]0)?"}}[5m]))'
+    )
     hits = _rate("prefix_cache_hit_tokens")
     inputs = _rate("prefix_cache_query_tokens")
     waiting = f"basalt_requests_waiting{_TARGET}"
     result = (
         Dashboard("Basalt inference")
         .uid("basalt-inference")
-        .description("Qwen4 on Wyrm2. Request metrics cover the Basalt pool. Hardware metrics include other GPU users.")
+        .description(
+            "On-demand inference on Wyrm2. Request metrics cover the Basalt pool. Hardware metrics include other GPU users."
+        )
         .tags(["inference", "basalt", "gpu"])
         .refresh("30s")
         .time("now-1h", "now")
@@ -77,8 +86,18 @@ def build_dashboard() -> dashboard.Dashboard:
                 "Combined live generation rate at the last scrape. Short bursts can fall between scrapes.",
             )
         )
+        .with_panel(_stat(3, "Requests waiting", f"sum({waiting})", "short", "Engine queues plus the router queue."))
         .with_panel(
-            _stat(3, "Requests waiting", f"sum({waiting})", "short", "Both engine queues plus the router queue.")
+            _stat(
+                14,
+                "Model state",
+                f'max by (model_name, state) (basalt_model_state{{{_LABELS},state!="unloaded"}} == 1)',
+                "short",
+                "Latest reported state of each model in memory or loading. Unloaded routes are excluded.",
+                legend="{{model_name}} · {{state}}",
+            )
+            .grid_pos(dashboard.GridPos(h=4, w=9, x=15, y=0))
+            .text_mode(common.BigValueTextMode.NAME)
         )
         .with_panel(
             _chart(
@@ -95,10 +114,19 @@ def build_dashboard() -> dashboard.Dashboard:
                 5,
                 "Time to first token",
                 "s",
-                "Five-minute estimates from Basalt arrival to first model token, including queue time. The highest finite bucket is 60 seconds.",
+                "Five-minute estimates from Basalt arrival to first model token, including queue time. Quantiles stop at 60 seconds. See the adjacent chart for longer waits.",
             )
             .with_target(mimir_query(f"histogram_quantile(0.5, {first})", "Median"))
             .with_target(mimir_query(f"histogram_quantile(0.95, {first})", "p95", "B"))
+        )
+        .with_panel(
+            _chart(
+                13,
+                "First-token waits over 60 seconds",
+                "short",
+                "Estimated requests per model in the trailing five minutes. Counts observations above the last "
+                "finite bucket, including queue time. A request still waiting for its first token is not counted.",
+            ).with_target(mimir_query(slow, "{{model_name}}"))
         )
         .with_panel(
             _chart(
@@ -156,7 +184,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 12,
                 "Experts in VRAM",
                 "percentunit",
-                "Expert cache slots on both cards over the model's routed experts. Below 100% the KV cache has "
+                "Dense models such as Muse have no routed experts. Expert cache slots on both cards over the model's routed experts. Below 100% the KV cache has "
                 "taken slots, and the experts without one run on the CPU, which slows decode.",
             )
             .max(1)
