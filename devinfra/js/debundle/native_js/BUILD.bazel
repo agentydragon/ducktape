@@ -137,7 +137,6 @@ lean_library(
 _PARSE_VISIBILITY = [
     "//devinfra/js/debundle/integration/page_startup:__pkg__",
     "//devinfra/js/debundle/integration/library_splits:__pkg__",
-    "//devinfra/js/debundle/lowering:__pkg__",
     "//devinfra/js/debundle/model:__pkg__",
     "//devinfra/js/debundle/checker:__pkg__",
     "//devinfra/js/debundle/cli:__pkg__",
@@ -182,14 +181,14 @@ js_test(
         "//devinfra/js/debundle/frontend:parser",
         "//devinfra/js/debundle/integration/kanban:web_ui",
         "//devinfra/js/debundle/integration/library_splits:native_js_fixtures",
-        "//devinfra/js/debundle/translation:native_js_fixtures",
+        "//devinfra/js/debundle/frontend:native_js_fixtures",
     ] + glob(["testdata/*.mjs.txt"]),
     entry_point = "differential_test.mjs",
     env = {
         "CORPUS_FILES": " ".join([
             "$(rootpaths //devinfra/js/debundle/cli:native_js_fixtures)",
             "$(rootpaths //devinfra/js/debundle/integration/library_splits:native_js_fixtures)",
-            "$(rootpaths //devinfra/js/debundle/translation:native_js_fixtures)",
+            "$(rootpaths //devinfra/js/debundle/frontend:native_js_fixtures)",
         ]),
         "KANBAN_WEB_UI": "$(rootpath //devinfra/js/debundle/integration/kanban:web_ui)",
         "NATIVE_JS": "$(rootpath :native_js)",
@@ -197,7 +196,7 @@ js_test(
     },
     no_copy_to_bin = [
         "//devinfra/js/debundle/cli:native_js_fixtures",
-        "//devinfra/js/debundle/translation:native_js_fixtures",
+        "//devinfra/js/debundle/frontend:native_js_fixtures",
     ],
 )
 
@@ -210,13 +209,7 @@ js_test(
 
 js_test(
     name = "syntax_test",
-    data = [
-        ":native_js",
-        "//devinfra/js/debundle/x/translation_validation:lower",
-    ],
+    data = [":native_js"],
     entry_point = "syntax_test.mjs",
-    env = {
-        "LOWER": "$(rootpath //devinfra/js/debundle/x/translation_validation:lower)",
-        "NATIVE_JS": "$(rootpath :native_js)",
-    },
+    env = {"NATIVE_JS": "$(rootpath :native_js)"},
 )

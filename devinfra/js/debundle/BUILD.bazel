@@ -41,19 +41,6 @@ eslint_test(
     srcs = [
         ":observe_module",
         ":seeded_random",
-        "//devinfra/js/debundle/lowering:lint_sources",
-    ],
-)
-
-lean_library(
-    name = "esm_split",
-    srcs = ["EsmSplit.lean"],
-    module_system = True,
-    deps = [
-        ":cli",
-        ":correct",
-        ":resolver_export",
-        ":split",
     ],
 )
 
@@ -98,8 +85,6 @@ lean_library(
     visibility = [
         "//devinfra/js/debundle/checker:__pkg__",
         "//devinfra/js/debundle/cli:__pkg__",
-        "//devinfra/js/debundle/mutants:__subpackages__",
-        "//devinfra/js/debundle/x/translation_validation:__pkg__",
     ],
 )
 
@@ -111,33 +96,10 @@ executable_test(
 )
 
 lean_library(
-    name = "semantics",
-    srcs = ["EsmSplit/Semantics.lean"],
-    module_system = True,
-    visibility = ["//devinfra/js/debundle/mutants:__subpackages__"],
-    deps = [":bundle"],
-)
-
-lean_library(
     name = "planner",
     srcs = ["EsmSplit/Planner.lean"],
     module_system = True,
-    visibility = ["//devinfra/js/debundle/mutants:__subpackages__"],
     deps = [":plan"],
-)
-
-lean_library(
-    name = "correct",
-    srcs = ["EsmSplit/Correct.lean"],
-    module_system = True,
-    visibility = [
-        "//devinfra/js/debundle/mutants:__subpackages__",
-        "//devinfra/js/debundle/x/translation_validation:__pkg__",
-    ],
-    deps = [
-        ":plan",
-        ":semantics",
-    ],
 )
 
 lean_library(
@@ -147,7 +109,6 @@ lean_library(
     visibility = [
         "//devinfra/js/debundle/checker:__pkg__",
         "//devinfra/js/debundle/cli:__pkg__",
-        "//devinfra/js/debundle/mutants:__subpackages__",
     ],
     deps = [":planner"],
 )
@@ -163,24 +124,12 @@ lean_library(
 )
 
 lean_library(
-    name = "cli",
-    srcs = ["EsmSplit/Cli.lean"],
-    module_system = True,
-    visibility = [
-        "//devinfra/js/debundle/mutants:__subpackages__",
-        "//devinfra/js/debundle/x/translation_validation:__pkg__",
-    ],
-    deps = [":planner"],
-)
-
-lean_library(
     name = "estree_syntax",
     srcs = ["EsmSplit/ESTree/Syntax.lean"],
     module_system = True,
     visibility = [
         "//devinfra/js/debundle/native_js:__pkg__",
         "//devinfra/js/debundle/selectors:__pkg__",
-        "//devinfra/js/debundle/x/translation_validation:__pkg__",
     ],
 )
 
@@ -295,7 +244,7 @@ test_runner(
     name = "estree_round_trip_test_runner",
     src = "EsmSplitTest/ESTreeRoundTripTest.lean",
     module_system = True,
-    visibility = ["//devinfra/js/debundle/translation:__pkg__"],
+    visibility = ["//devinfra/js/debundle/frontend:__pkg__"],
     deps = [
         ":estree_decode",
         ":estree_encode",
@@ -324,9 +273,7 @@ lean_library(
     visibility = [
         "//devinfra/js/debundle/checker:__pkg__",
         "//devinfra/js/debundle/cli:__pkg__",
-        "//devinfra/js/debundle/mutants:__subpackages__",
         "//devinfra/js/debundle/selectors:__pkg__",
-        "//devinfra/js/debundle/x/translation_validation:__pkg__",
     ],
     deps = [":estree_node"],
 )
@@ -355,27 +302,19 @@ lean_proof_test(
     name = "axioms_test",
     modules = [
         "EsmSplit.Bundle",
-        "EsmSplit.Correct",
         "EsmSplit.Plan",
         "EsmSplit.Planner",
-        "EsmSplit.Semantics",
     ],
     required_theorems = [
         "EsmSplit.UnitSummaries.conflict_symm",
         "EsmSplit.faithfulB_iff",
         "EsmSplit.inverted_conflict_rejected",
-        "EsmSplit.UnitSummaries.exec_reorder",
-        "EsmSplit.split_correct",
-        "EsmSplit.sound_correct",
     ],
     deps = [
         ":bundle",
-        ":cli",
-        ":correct",
         ":module_path",
         ":plan",
         ":planner",
-        ":semantics",
         ":split",
     ],
 )
@@ -4374,7 +4313,6 @@ lean_binary(
         "//devinfra/js/debundle/integration/library_splits:__pkg__",
         "//devinfra/js/debundle/integration/lowering_census:__pkg__",
         "//devinfra/js/debundle/model:__pkg__",
-        "//devinfra/js/debundle/translation:__pkg__",
     ],
     deps = [":corejs_modules"],
 )

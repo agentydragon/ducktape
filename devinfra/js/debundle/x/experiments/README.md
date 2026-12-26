@@ -2,9 +2,10 @@
 
 Most results here describe prototypes that predate the current Debundle CLI.
 They are evidence about those experiments, not guarantees of the current tool.
-The current [CLI contract](../../cli/SPEC.md), [proof outline](../../cli/ALGORITHM.md),
-[CoreJS tests](../../model/README.md), [footprint analysis](../../effects/README.md),
-and [translation validator](../../translation/README.md) are the maintained references.
+The current [CLI contract](../../cli/SPEC.md), [proof outline](../../cli/ALGORITHM.md)
+and [CoreJS tests](../../model/README.md) are the maintained references.
+The [translation validator](https://github.com/agentydragon/ducktape/tree/9495228163/devinfra/js/debundle/translation) and its [footprint analysis](https://github.com/agentydragon/ducktape/tree/9495228163/devinfra/js/debundle/effects)
+were removed; the links lead to their last revision.
 [`lowersplit`, `split_diagnostic` and `ordered_plan_move_census` were retired](https://github.com/agentydragon/ducktape/pull/22924).
 
 ## Historical checker scale
@@ -93,9 +94,8 @@ P3, 1,583 effect units produced about 1.25 million pairs; 1,527 units ran
 unknown code. One vendor import was reached by 511 units; 451 units read or
 assigned a property on a value returned by the world, and 527 applied
 decorators to a class or prototype.
-These counts motivated the [open vendor-table and decorator work](../../translation/PLAN.md),
-but they do not justify assuming those helpers commute. Current premises,
-tests, and cost measurements are in the [effects documentation](../../effects/README.md).
+These counts motivated the vendor-table and decorator plans of that validator,
+but they do not justify assuming those helpers commute.
 
 ## CoreJS proof boundary
 
@@ -107,8 +107,8 @@ substantive step: each import had to reach the binding for the declaration it
 named, and a linked export had to be declared by its exporting module. The
 proof did not establish that the parser or scope annotations described the
 JavaScript source. The old [split proof](https://github.com/agentydragon/ducktape/tree/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS)
-records the definitions and assumptions. The current [structural proof](../../EsmSplit/Correct.lean)
-establishes plan properties; it does not prove that extraction or parsing matches source.
+records the definitions and assumptions. Neither it nor the later structural proof
+showed that extraction or parsing matches source.
 
 A separate historical move theorem allowed inert declarations and certain
 allocation-only statements to pass one another when neither read a name the

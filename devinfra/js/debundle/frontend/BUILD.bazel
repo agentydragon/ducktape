@@ -11,11 +11,8 @@ js_library(
     visibility = [
         "//devinfra/js/debundle/integration/library_splits:__pkg__",
         "//devinfra/js/debundle/integration/lowering_census:__pkg__",
-        "//devinfra/js/debundle/lowering:__pkg__",
         "//devinfra/js/debundle/model:__pkg__",
         "//devinfra/js/debundle/native_js:__pkg__",
-        "//devinfra/js/debundle/translation:__pkg__",
-        "//devinfra/js/debundle/translation/testing:__pkg__",
     ],
 )
 
@@ -23,10 +20,9 @@ js_library(
     name = "annotated_estree",
     srcs = ["annotated_estree.mjs"],
     visibility = [
+        "//devinfra/js/debundle/model:__pkg__",
         "//devinfra/js/debundle/integration/library_splits:__pkg__",
         "//devinfra/js/debundle/native_js:__pkg__",
-        "//devinfra/js/debundle/translation:__pkg__",
-        "//devinfra/js/debundle/translation/testing:__pkg__",
     ],
     deps = [":scope_metadata"],
 )
@@ -85,7 +81,7 @@ js_binary(
     entry_point = "dump_ast.mjs",
     visibility = [
         "//devinfra/js/debundle:__pkg__",
-        "//devinfra/js/debundle/translation:__pkg__",
+        "//devinfra/js/debundle/model:__pkg__",
     ],
 )
 
@@ -96,11 +92,8 @@ js_library(
         "//devinfra/js/debundle/checker:__pkg__",
         "//devinfra/js/debundle/cli:__pkg__",
         "//devinfra/js/debundle/integration/lowering_census:__pkg__",
-        "//devinfra/js/debundle/lowering:__pkg__",
         "//devinfra/js/debundle/model:__pkg__",
         "//devinfra/js/debundle/native_js:__pkg__",
-        "//devinfra/js/debundle/translation:__pkg__",
-        "//devinfra/js/debundle/translation/testing:__pkg__",
     ],
     deps = [
         ":annotated_estree",
@@ -119,6 +112,63 @@ js_test(
         ":scope_metadata",
     ],
     entry_point = "parser_dump_test.mjs",
+)
+
+js_library(
+    name = "survey_source",
+    srcs = ["survey_source.mjs"],
+    deps = [
+        ":node_modules/acorn",
+        ":node_modules/eslint-scope",
+    ],
+)
+
+js_library(
+    name = "host_inventory",
+    srcs = ["host_inventory.mjs"],
+    deps = [
+        ":node_modules/globals",
+        ":survey_source",
+    ],
+)
+
+# The host inventory: which standard and host features a set of JavaScript files uses.
+js_test(
+    name = "host_inventory_test",
+    data = [":host_inventory"],
+    entry_point = "host_inventory_test.mjs",
+)
+
+js_library(
+    name = "syntax_inventory",
+    srcs = ["syntax_inventory.mjs"],
+    visibility = ["//devinfra/js/debundle/model:__pkg__"],
+    deps = [":node_modules/acorn"],
+)
+
+js_test(
+    name = "syntax_inventory_test",
+    data = [":syntax_inventory"],
+    entry_point = "syntax_inventory_test.mjs",
+)
+
+js_test(
+    name = "estree_round_trip_test",
+    data = [
+        ":native_js_fixtures",
+        ":parser",
+        ":scope_metadata",
+        "//devinfra/js/debundle:estree_round_trip_test_runner",
+    ],
+    entry_point = "estree_round_trip_test.mjs",
+    env = {"ROUND_TRIP": "$(rootpath //devinfra/js/debundle:estree_round_trip_test_runner)"},
+)
+
+filegroup(
+    name = "native_js_fixtures",
+    testonly = True,
+    srcs = glob(["testdata/estree_syntax*.mjs.txt"]),
+    visibility = ["//devinfra/js/debundle/native_js:__pkg__"],
 )
 
 js_library(

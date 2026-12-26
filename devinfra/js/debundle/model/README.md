@@ -90,7 +90,7 @@ family and every generated linked graph to run; removing a family cannot leave a
 empty successful coverage assertion. The binding suite exercises original programs
 covering literals, binary and unary expressions, and conditional branches.
 
-The separate [general generator](../translation/testing/gen/) sample reports
+The separate [general generator](gen/) sample reports
 units accepted alone and units surviving dependency/unknown-code filtering.
 Those counts measure admission; use the required family executions above for
 runtime coverage.

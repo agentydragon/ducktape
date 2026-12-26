@@ -1,6 +1,5 @@
 packages:
   - frontend
-  - translation
   - integration/library_splits
 
 allowBuilds: {}

@@ -10,7 +10,7 @@
 //     must also be the one `evalorder` prints for the import graph (`Plan.evalOrder` of the proved checker);
 //   - `generate.mjs`, bounded whole CoreJS programs, linked graphs and opaque closures. Every whole-program family
 //     executes in Node and the model;
-//   - the generator of `../translation/gen`, N programs for each set of families from seed S on. The generator leans on
+//   - the generator of `gen/`, N programs for each set of families from seed S on. The generator leans on
 //     the standard library, so nearly no whole program is in the fragment. A program is cut down to the units the
 //     front end accepts alone, that read no name the program's imports bind (the cut drops the imports) and whose
 //     names are all declared by units that are kept, and one `console.log` is added for each binding (and each field
@@ -42,8 +42,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { format } from "node:util";
-import { kindOf } from "../translation/testing/gen/core.mjs";
-import { FAMILY_SAMPLES, generateProgram, renderProgram } from "../translation/testing/gen/index.mjs";
+import { kindOf } from "./gen/core.mjs";
+import { FAMILY_SAMPLES, generateProgram, renderProgram } from "./gen/index.mjs";
 import {
   cases,
   inheritanceCases,
