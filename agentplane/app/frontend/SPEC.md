@@ -45,7 +45,9 @@ Disabling the launch option leaves these links available.
 ## New versions
 
 An open tab offers a reload once the server holds a newer build; it never reloads by itself. It
-checks when the tab returns to the foreground and when a lazy chunk fails to load, never on a timer.
+checks when the tab returns to the foreground, when a lazy chunk fails to load and when it cannot
+handle a stream's frame, never on a timer. A stream whose frames it cannot handle reconnects with a
+delay that doubles each time up to 30 s, however many frames arrived first.
 The served `index.html` names its build in a meta tag. A page without one, such as a development
 server's, makes no check.
 

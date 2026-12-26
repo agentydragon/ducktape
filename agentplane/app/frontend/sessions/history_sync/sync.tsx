@@ -7,10 +7,11 @@
  */
 import { createContext, type JSX, type ReactNode, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { Code, ConnectError } from "@connectrpc/connect";
+import type { IBackoff } from "cockatiel";
 
 import { displayableError } from "../../transport/client";
 import { Listeners } from "../../transport/listeners";
-import { backoff } from "../../transport/stream_reader";
+import { RETRY_BACKOFF } from "../../transport/stream_reader";
 import { followSessionSummaries } from "../../transport/history_service_client";
 import { historyReads } from "./reads";
 import type { ThreadEntity, ThreadPayloadReference } from "../../../../history_service/api/history/history_service_pb";
@@ -30,7 +31,8 @@ class ThreadSession extends Listeners {
   #state: SessionState = { window: null, error: null };
   #opening = new AbortController();
   #retry: number | undefined;
-  #attempts = 0;
+  // The delay before the last retry of a failed read, null once one succeeds.
+  #delay: IBackoff<unknown> | null = null;
   // Until History has the Session, its summary watch says when to look again.
   #stopWatch: (() => void) | null = null;
   #reading = false;
@@ -93,7 +95,7 @@ class ThreadSession extends Listeners {
       this.#stopWatch?.();
       this.#stopWatch = null;
       window.clearTimeout(this.#retry);
-      this.#attempts = 0;
+      this.#delay = null;
       this.#set({
         window: new HistoryWindow(this.#threadId, this.#reads, cache, opening(listing, saved)),
         error: null,
@@ -103,7 +105,8 @@ class ThreadSession extends Listeners {
       // The app can know the Thread before History records the Session.
       if (error instanceof ConnectError && error.code === Code.NotFound) return this.#awaitSession();
       this.#set({ ...this.#state, error: displayableError(error) });
-      this.#retry = window.setTimeout(() => void this.#open(), backoff(this.#attempts++));
+      this.#delay = this.#delay?.next(undefined) ?? RETRY_BACKOFF.next();
+      this.#retry = window.setTimeout(() => void this.#open(), this.#delay.duration);
     } finally {
       this.#reading = false;
       if (this.#stale && this.#stopWatch !== null && !this.#suspended && !this.#closed) void this.#open();

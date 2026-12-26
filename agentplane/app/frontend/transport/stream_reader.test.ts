@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { followResponse, type StreamConnection } from "./stream_reader";
+import { followResponse, STREAM_FRAME_REJECTED, type StreamConnection } from "./stream_reader";
 import { type HttpStream, stubHttpStreams } from "./http_stream_fixture";
 
 let fetchMock: ReturnType<typeof stubHttpStreams>;
@@ -129,7 +129,7 @@ it("sends the browser to log in when the login has expired, and connects no more
   expect(connections.map(({ phase }) => phase)).toEqual(["connecting"]);
 });
 
-it("reports why a request was refused, and retries after a backoff that doubles until a frame arrives", async () => {
+it("reports why a request was refused, and retries after a backoff that doubles until a connection goes live", async () => {
   // The first four connections are refused, the fifth answered.
   for (let refused = 0; refused < 4; refused++)
     fetchMock.fetch.mockImplementationOnce(() => Promise.resolve(new Response("test refusal", { status: 503 })));
@@ -151,9 +151,49 @@ it("reports why a request was refused, and retries after a backoff that doubles 
   expect(connections.at(-1)?.phase).toBe("live");
   served(0).end();
   await settle();
-  // A frame starts the backoff over.
+  // A connection that went live starts the backoff over.
   await vi.advanceTimersByTimeAsync(1_000);
   expect(fetchMock.fetch).toHaveBeenCalledTimes(6);
+});
+
+it("keeps doubling the backoff while a frame's consumer throws, though frames arrive, and says so", async () => {
+  let readable = false;
+  const rejections = vi.fn();
+  const listening = new AbortController();
+  window.addEventListener(STREAM_FRAME_REJECTED, rejections, { signal: listening.signal });
+  vi.spyOn(Math, "random").mockReturnValue(1);
+  stop = followResponse("/test/stream", {
+    accept: "text/plain",
+    frames: (body) => body,
+    onFrame: (frame) => {
+      // As a tab from before a rollout reads a frame shape it does not know.
+      if (!readable) throw new Error("test frame this build cannot read");
+      frames.push(frame);
+    },
+    onConnection: (connection) => connections.push(connection),
+  });
+  await settle();
+  for (const [index, ceiling] of [1_000, 2_000, 4_000, 8_000].entries()) {
+    served(index).write("unreadable frame");
+    await settle();
+    await vi.advanceTimersByTimeAsync(ceiling - 1);
+    expect(fetchMock.fetch).toHaveBeenCalledTimes(index + 1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchMock.fetch).toHaveBeenCalledTimes(index + 2);
+  }
+  expect(rejections).toHaveBeenCalledTimes(4);
+
+  // A connection whose frames are handled starts the backoff over.
+  readable = true;
+  served(4).write("frame");
+  await settle();
+  served(4).end();
+  await settle();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(fetchMock.fetch).toHaveBeenCalledTimes(6);
+  expect(frames).toEqual(["frame"]);
+  expect(rejections).toHaveBeenCalledTimes(4);
+  listening.abort();
 });
 
 it("connects again at once when the browser is back online or the page back in view", async () => {
