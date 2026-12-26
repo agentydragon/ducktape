@@ -257,6 +257,16 @@ def test_pace_and_tint_cover_the_full_window_even_when_forecasts_are_suppressed(
         assert (shown.forecast, shown.exhaustion_duration) == (None, None)
 
 
+def test_summary_prefers_the_last_exhausted_window_to_reset_among_hot_windows() -> None:
+    short = QuotaWindow(used_percent=100, reset_seconds=1800, window_seconds=18000)
+    for weekly_used, weekly_remaining, expected in ((20, 598752, 0), (100, 600, 0), (100, 3600, 1)):
+        weekly = QuotaWindow(used_percent=weekly_used, reset_seconds=weekly_remaining, window_seconds=604800)
+        quotas = _quotas(_provider("codex", FetchSuccess(windows=[short, weekly])))
+        view = to_view(quotas, _NOW).providers[0]
+        assert [window.tint for window in view.display_windows] == ["hot", "hot"]
+        assert (view.summary_index, view.summary_tint) == (expected, "hot")
+
+
 def test_window_presentation_updates_from_one_snapshot() -> None:
     window = QuotaWindow(
         used_percent=60, reset_seconds=9000, window_seconds=18000, reset_at=_NOW + timedelta(hours=2, minutes=30)
