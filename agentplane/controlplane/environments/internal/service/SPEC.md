@@ -105,10 +105,12 @@ The CLI uses `agentplane environments volumes list` (continue with `--after`),
 Use an authorized manager SVID as described by `agentplane environments --help`.
 Pass `--workspace-volume-uid` and/or `--harness-store-uid` to
 `agentplane environments create NAME --identity-uid UID --template TEMPLATE`.
-Each new Environment keeps its own bootstrap and Runtime lifecycle records
-on the harness store, keyed by Environment UID. A replacement can use its own
-`--bootstrap` script. An in-place staging migration keeps the existing path.
-Upgrade Runtime images before attaching independent harness stores.
+
+A HarnessStore supplies the state volume at `/state`. The controller passes its Volume UID
+in `launch.pb`. The Environment owns a separate [Runtime volume](../../../../docs/sandbox_storage.md#roles-layouts-and-attachments)
+at `/runtime` for bootstrap selection and events. Suspending and resuming preserves both
+claims and the bootstrap outcome. Deleting the Environment removes its Runtime claim.
+A replacement can attach the retained HarnessStore and run its own `--bootstrap` script.
 
 Each create supplies a stable UUID, purpose, layout, explicit Kubernetes storage class
 and positive capacity in bytes. For example, a workspace can request HDD storage
@@ -136,18 +138,17 @@ HarnessStore deletion returns `Unavailable` until the Dispatcher migration verif
 the continuation index and enforces it on writes.
 
 Direct managers may set `workspace_volume_uid` and/or `harness_store_uid` on
-`CreateEnvironment` after every service and controller replica supports these fields.
+`CreateEnvironment`.
 Each supplied Volume must have a pinned claim in the managed namespace and match
 the purpose and layout of its template slot. Its own storage class and size apply.
 With `environment_service.independent_volume_defaults` enabled, each omitted
-slot declared by the template gets a new retained Volume. The insert snapshots
+state or workspace slot declared by the template gets a new retained Volume. The insert snapshots
 its layout, class and capacity. Templates must request dynamically provisioned
 ReadWriteOnce claims with an explicit class and positive byte size. The controller
 provisions and pins them before launch. If deletion interrupts provisioning,
 a manager can retry CreateVolume with the request returned by GetVolume.
 
-Enable this option only after upgrading every replica. It defaults off, leaving
-omitted slots on the existing template claim lifecycle. Changing it does not
+This option defaults off, leaving omitted slots on the template claim lifecycle. Changing it does not
 migrate existing Environments.
 
 The Sandbox insert reserves both requested Volumes atomically. Reservations are

@@ -376,10 +376,11 @@ another transport. No per-Sandbox control Service is created.
 
 ## Launch
 
-- Every Sandbox gets a ConfigMap `<sandbox>-launch`, owned by it, holding its namespace, name, UID
-  and `spec.bootstrap` as `launch.pb`. A Pod mounts it read-only into its `environment-runtime` container; a VM
-  gets it as a virtio disk of serial `agentplane-launch`. A template without a `runner` container,
-  or that defines the launch volume itself, starts nothing.
+- Every Sandbox owns a ConfigMap `<sandbox>-launch`. Its binary `launch.pb` carries the Sandbox
+  namespace, name and UID, bootstrap script, Session storage scope and optional HarnessStore
+  Volume UID. A Pod mounts it read-only in the `environment-runtime` container. A KubeVirt VM
+  gets a virtio disk with serial `agentplane-launch`. A Pod template missing that container or
+  defining the launch volume itself cannot start.
 - A changed `spec.bootstrap` reaches the Sandbox's next incarnation only.
 - A ConfigMap of that name that the Sandbox does not own starts nothing.
 
