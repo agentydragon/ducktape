@@ -11,12 +11,18 @@ Actions started with `orchestration_v1` and no `hidden_actions` entry after
 [the validator cleanup](https://github.com/agentydragon/ducktape/pull/28138).
 The [Action result storage decision](#actions-actions) remains paused.
 
-All four EnvironmentTemplates were Ready and Synced at their current generations. Saved
-UIDs and image references matched the declarations. Both Pod specs passed `launch.pb`
-and mounted `/runtime`. The four runner disks and Firecracker launcher were on `ac47fcd`,
-but both guest images were still on `251c063`. Those units pass `launch.json` and lack
-the writable Runtime mount. No Environment was active. Check the
-[launch rollout](task_dag.md#runtime-launch-compatibility) before relying on guest startup.
+At 06:50 UTC on 2026-12-26, all four EnvironmentTemplates were Ready and Synced at
+their current generations. Their saved UIDs and image references matched the declarations.
+All four settings files used `/runtime`, and all runner disks were on `cd154d2` with
+the filename alias and sidecar reader removed. Both saved Pod specs passed `launch.pb`
+and mounted the separate Runtime volume.
+
+Both saved guests used [published revision `dda9b41`](https://github.com/agentydragon/ducktape/actions/runs/51901253946).
+Its [service unit](../env/images/systemd/agentplane-environment-runtime.service) passes
+`launch.pb` and requires a writable `/runtime`. The KubeVirt guest uses the `runtime`
+virtiofs tag. The Firecracker guest uses ext4 on `/dev/vdh`, matching launcher `ac47fcd`.
+There were no Environment records or live workloads to observe. The
+[managed restart check](task_dag.md#runtime-launch-compatibility) remains open.
 
 ## Environments and Dispatcher (session_dispatcher)
 

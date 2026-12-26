@@ -3086,17 +3086,11 @@ Decide what replay must preserve before choosing a storage format or resuming co
 
 ### Runtime launch compatibility
 
-[#28109](https://github.com/agentydragon/ducktape/pull/28109) switched launch commands to
-`launch.pb`. [#28114](https://github.com/agentydragon/ducktape/pull/28114) removed the filename
-alias and HarnessStore UID sidecar reader. [#28085](https://github.com/agentydragon/ducktape/pull/28085)
-also moved Runtime data to a separate volume.
-
-**RUNTIME_LAUNCH_VERIFY** — check the [staging inventory](migration_census.md) against
-the [template rollout checks](../controlplane/environments/README.md#rolling-out-environmenttemplate-fields).
-Verify the saved Pod specs and the actual KubeVirt and Firecracker guest units use
-`launch.pb` and mount a writable `/runtime`. Check live workloads for the retired argument.
-Confirm a managed HarnessStore starts with [the binary UID](../env/runtime/docs/config.md)
-and no sidecar, then restarts on the same volume with that UID.
+**RUNTIME_LAUNCH_VERIFY** — the [staging inventory](migration_census.md) confirms the
+saved templates and published guest revisions have the new launch path and Runtime mount.
+Verify a managed Environment boots with a writable `/runtime` separate from the HarnessStore
+and reads [the binary UID](../env/runtime/docs/config.md) without a sidecar. Restart it and
+confirm it reuses the same HarnessStore volume and UID.
 
 ### Existing Go layout work
 
