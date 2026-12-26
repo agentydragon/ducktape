@@ -25,7 +25,7 @@ reliability and performance, strongly prefer fewer deployments (e.g. 3–5 over 
 - [Session data](#must-history-participate-when-a-native-session-changes-hosts) —
   test native moves with History offline. Choose [journal owners](#who-retains-raw-events-for-each-harness)
   and a coordinator for [purge by Session ID](#delete-one-session-by-id).
-- [Gateway](#where-should-the-proxy-run) — rehearse inference cutover and rollback.
+- [Gateway](../egress/plans/gateway.md) — rehearse inference cutover and rollback.
   Decide who may spend, where routes terminate and how [revocation](#proxy-revocation-requirement)
   works during a partition.
 
@@ -150,7 +150,7 @@ CloudNativePG cluster still lack a shared transaction.
   must stay local or survive suspension. Compare Pod companions, guest services and
   Firecracker helpers by process and disk access.
 - **Proxy and relays.** Decide which duties stay beside a workload or outside the guest
-  for Pod sidecars, VM launchers and `haku-gitlab-ci-egress`. [Gateway options](#where-should-the-proxy-run)
+  for Pod sidecars, VM launchers and `haku-gitlab-ci-egress`. [Gateway options](../egress/plans/gateway.md)
 - **App, frontend and CLI.** Keep the [app a client](../docs/service_boundaries.md#the-integration-app-is-a-client).
   Find backend owners for any Thread titles, draft revisions,
   replay data, acknowledgements or presets needed without the app. Which browser state
@@ -1075,6 +1075,8 @@ working. Compare [direct MCP tools](../action_service/README.md#direct-tools)
 with generic `request_action` when no bound policy decides.
 [Backend checks](../action_service/SPEC.md#session-delegation-actions) · [Orchestration](../action_service/orchestration_v1/README.md)
 
+## Identity references and ownership
+
 ### What does an Identity reference mean after deletion and recreation?
 
 Today [PolicyService](../policy/v1/policy_service.proto) looks up an Identity by name but asks
@@ -1549,339 +1551,57 @@ expiring PolicyBinding. Check [revocation and expiry](../system_tests/scenarios/
 for one caller while another keeps using the same account. Verify retirement separately.
 A reused account name can restore native access.
 
-### Where does an egress credential get its value?
-
-Credential definitions live in PostgreSQL. Crossplane writes static definitions through
-PolicyService. Kubernetes still holds the referenced Secrets, and the Crossplane credential
-kind is the only credential kind the API serves.
-
-Use the OpenClaw workload without a Kubernetes cluster as a design check: adding another
-source later should require no changes to workload grants or to how the workload uses the
-proxy. Kubernetes Secrets can be the only static secret source we implement for now. A future
-source might resolve an ID to a secret held by Agentplane in PostgreSQL; the review neither
-requires that store nor selects it over an external secret store.
-
-## What happens if the proxy cannot record a decision?
-
-The proxy waits for a confirmed PostgreSQL admission record before forwarding. A failed or
-ambiguous commit refuses the request, and a proxy that cannot write history reports itself unready.
-
-The record describes admission. A proxy can crash after the commit and before forwarding,
-so the record alone cannot establish that the upstream received the request. Preserve the
-option of an explicitly configured history-off mode for a future installation. There is no
-requirement to build that mode now or to enter it automatically during an outage.
-
-Keep `ListDecisions` and `WatchDecisions` on the proxy. It owns the records, their retention
-and the API that explains them. If every proxy replica is down, history queries can wait
-until one recovers. Revisit that tradeoff if a concrete use case requires independent reads.
-
-## Where should the proxy run?
-
-Staging runs Egress separately from PolicyService. Admission history belongs to the proxy.
-**Open process question.** An optional listener in the policy process would save a deployment and
-service identity. A separate proxy process could read grants and write decision logs while only
-the control plane can change grants. Both could ship in the same binary. Either layout must
-support Actions over MCP with the proxy disabled.
-
-With credential definitions in the policy database, a grant naming a credential could be checked against its definition in the
-same transaction. That argument concerns how grants are written. Forwarding a request only
-needs the effective grant and a way to resolve its credential. If the proxy runs separately,
-its identity can be allowed to resolve credentials without being able to change their
-definitions or grant access to a new destination. If both run in one process, code handling
-workload traffic shares the process privileges of the policy writer. Prefer a proxy process with its own restricted identity: it handles traffic from workloads,
-and a fault in request handling should not give it the authority to rewrite the rules it
-enforces. The proxy and policy writer can still share a binary if each runs with only the
-credentials for its role.
-
-### Should LLM ingress run in the central egress proxy?
-
-**Decision.** Move the LLM ingress handler into the central egress proxy process. The proxy may
-hold the LiteLLM virtual key and present it to the configured LiteLLM upstream on a caller's behalf.
-Run one gateway deployment where both features are enabled. An egress-only installation should start
-without a model key or catalog. A central sampler that needs only inference should be able to
-start the gateway without an interception CA or an egress history database. Keep LiteLLM in
-charge of provider routing and budgets. Keep ModelConfig and the Codex catalog beside the
-inference handler for now. Both can answer from local configuration during a LiteLLM outage.
-[LLM ingress](../llm_ingress/README.md) · [ModelConfig](../llm_ingress/v1/model_config.proto)
-
-The egress binary on `devel` serves egress alone, inference alone, or both listeners. Staging
-still routes clients to standalone `llm-ingress`. The opt-in endpoint PR adds a Service for the
-combined process. In disposable k3s, direct sampler inference streamed through an outage of egress
-admission history while a new CONNECT was refused. A pre-existing hosted Session completed a later
-turn after an egress restart. The process was already serving when the database went away. Combined
-startup still runs egress migrations before it opens the listeners.
-[Serving capability](https://github.com/agentydragon/ducktape/pull/21793) · [Opt-in endpoint and tests](https://github.com/agentydragon/ducktape/pull/21805)
-
-**Proposed grant.** Today any live workload Identity may use the ingress's LiteLLM key. Give
-Identities the right to use funded inference through the existing PolicySet and PolicyBinding
-mechanism. For example, an external agent can bring its own model and submit an Action over
-MCP. An Identity with that permission alone should have no right to spend the operator's model
-budget. The operator could later grant funded inference to the same Identity, then withdraw it
-while the agent runs. Include this grant in the usual PolicySets bound to Identities that run
-hosted or centrally sampled agents, so the first model call needs no separate approval. Check
-the effective Identity on each model request. When the gateway observes revocation of the last
-applicable grant or reaches its expiry, refuse new calls and
-cancel active streams. The provider may already have billed for work when cancellation reaches it.
-Staging's `litellm-cheap-experiments` credential grants access to a budgeted, model-limited
-upstream key on the egress path. The inference handler currently authorizes any live workload Identity. Reuse policy storage and leave the rule's wire shape open.
-[Staging grant](../../cluster/cdk8s/agentplane/egress.py) · [Revocation bound](#proxy-revocation-requirement)
-
-**What the inference route does.** A hosted harness currently reaches ingress through an opaque
-CONNECT. The inference endpoint authenticates the workload at the far end of TLS. The central
-sampler calls the endpoint directly with its service SVID and typed delegation naming the
-effective Identity and Session. Preserve both authentication paths. Ordinary credential
-substitution cannot establish which Session made the call. The route must discard caller-supplied attribution,
-stamp verified claims, present the key only to its configured LiteLLM upstream, and stream
-provider-native responses to the caller. A sampler's delegation applies only on that route.
-[Caller and attribution contract](../llm_ingress/README.md#trusted-central-session-attribution) · [Proxy routing](../egress/SPEC.md#decision)
-
-**Cutover for running Sessions.** First bring up the combined gateway while the standalone
-ingress still serves its clients. Keep the staging inference Service at
-`llm-ingress.agentplane-staging.svc.cluster.local:8080` throughout cutover and rollback.
-Hosted Codex uses the HTTP base URL with `/v1` through its sidecar. The sidecar opens a CONNECT
-tunnel through the central forward proxy on `egress:8888`. The central sampler uses HTTPS
-directly on the inference Service. The combined process serves the two ports on separate
-listeners. Change the backend for the inference Service after validating the new listener.
-[Service addresses](../../cluster/cdk8s/agentplane/llm_ingress.py) · [Forward proxy](../../cluster/cdk8s/agentplane/egress.py)
-
-Route staging clients only after both authentication paths work on the new listener. Through
-cutover and rollback, check that an existing hosted Session reconnects at its original address
-with its original credential and accepts another input, and that a direct sampler call succeeds.
-A replica roll can close a CONNECT or interrupt a model stream. Preserve the outcome of an
-ambiguous provider request and avoid duplicate spend. Drain and retire the standalone deployment
-after verifying those paths. Alert the operator if Session recovery requires intervention.
-[Staging inference route](../../cluster/cdk8s/agentplane/llm_ingress.py) · [Session resilience](../docs/principles.md#components-roll-and-fail-independently)
-
-**Process boundary.** Today the inference process has narrow network access. Moving its handler
-into the proxy also gives that code access to the proxy's interception CA key and other upstream
-credentials. A separate process preserves that isolation. Either deployment can use the existing
-policy store for inference grants. [Ingress network policy](../../cluster/cdk8s/agentplane/llm_ingress.py)
-
-### How should a sandbox sidecar reach Agentplane services?
-
-Today a hosted harness calls the configured model URL. Its sidecar knows the inference
-host and port and the exact SPIFFE identity to expect there. It asks central egress to
-open a CONNECT tunnel to that address, then presents the sandbox certificate to the inference
-listener through the tunnel. Central also lists the address as a permitted tunnel target
-and records admission before dialing. Inference authorizes the model request. Actions and
-Sessions have similar HTTP routes. For gRPC, the sidecar maps a local service prefix to
-the destination. The chart already derives addresses from service references. The sidecar
-reads its routes at startup.
-[HTTP routes](../../cluster/cdk8s/agentplane/workload_routes.py) · [gRPC routes](../../cluster/cdk8s/agentplane/platform_routes.py) · [Tunnel targets](../../cluster/cdk8s/agentplane/chart.py) · [Tunnel admission](https://github.com/agentydragon/ducktape/blob/e4e6fb9440ab0d439b7795129041d2d605482cbb/agentplane/egress/internal/proxy/passthrough.go)
-
-**Open question.** Should first-party HTTP routes live on each sandbox sidecar or on the
-central egress proxy? The trust decision is whether central should be able to act as a
-sandbox Identity when it calls another Agentplane service. Other things being equal, we
-prefer to keep that authority out of central. It handles traffic from many sandboxes.
-If Dispatcher trusted central's own credential to submit input as Identity X, a compromised
-proxy could submit input to X's Session even if X had made no request.
-
-We would also like central to be the only outbound hop a sandbox needs to reach. Central
-could map stable service names to backend addresses and carry end-to-end mTLS. That would
-let a backend move without a sidecar update while the destination still authenticates the
-sandbox. Terminating the request at central changes who must vouch for the caller.
-
-- **End-to-end mTLS through central.** Central looks up the logical name and opens a tunnel.
-  The sidecar can verify the destination with one naming rule if service certificates carry
-  the corresponding identity. Today the short name `sessions` maps to
-  `spiffe://agentplane/session-dispatcher`. A common convention would require choosing
-  canonical names or adding the logical DNS names to server certificates. The Dispatcher still
-  sees the sandbox certificate. If a route points to the wrong service, the handshake fails.
-- **Gateway terminates the workload request.** The sidecar authenticates central. Central
-  authenticates the sandbox, looks up the logical name, verifies the backend certificate and
-  originates the backend request. This is a reverse proxy for first-party calls. A successful
-  CONNECT from today's opaque tunnel only confirms tunnel admission. On a new gateway-to-Sessions
-  connection, the Dispatcher sees the gateway certificate. To authorize `SubmitInput` as the
-  sandbox, it would need to accept the gateway as an actor for that method and verify the
-  effective Identity and its current authority. The current Dispatcher delegation
-  profile requires Action provenance. A gateway forwarding ordinary sandbox traffic has no
-  Action receipt.
-  [Dispatcher caller proof](../controlplane/session_dispatcher/dispatcher/SPEC.md#caller-proof) · [Delegated authorization](../docs/delegated_authorization.md)
-
-A mixed design is also open. For inference the combined process owns the handler and could pass
-it the Identity authenticated on the sidecar connection. Sessions has a separate receiver that
-can verify the sandbox itself. Would preserving that proof justify operating two kinds of route?
-Compare each with using one rule throughout, including how an operator audits the caller and
-how revocation reaches an open stream. Direct mTLS from a managed sandbox remains an alternative
-if reachability during a central outage matters more than a single entry point. The local gRPC
-listener also routes by method prefix. Moving HTTP routes alone leaves that table in the sidecar.
-The current staged rollout preserves the hosted CONNECT path.
-
-### Who can act for an Agentplane Identity today?
-
-The staging configuration on `devel` grants three service identities explicit caller delegation.
-Each presents its own service certificate. The receiver checks the actor, permitted method,
-effective Identity UID and applicable resource permissions. The actor supplies the provenance.
-These are configured trust relationships, not a live cluster audit.
-[Delegated authorization](../docs/delegated_authorization.md) · [Staging configuration](https://github.com/agentydragon/ducktape/blob/221d2ea5c20ccfa881b7a6b9ed9126abd926a2a1/cluster/k8s/agentplane-staging/agentplane-staging.k8s.yaml)
-
-- **MCP edge → Actions.** The edge resolves the external bearer to a live Connection grant and
-  the Identity UID bound to that Connection. It sends the Connection and grant IDs on the
-  permitted Action submission, receipt, cancellation, catalog and policy methods. Actions
-  trusts the edge to check the Connection grant and applies its own caller and approval rules.
-  [MCP caller proof](../mcp_edge/README.md#authority) · [Granted Action methods](https://github.com/agentydragon/ducktape/blob/221d2ea5c20ccfa881b7a6b9ed9126abd926a2a1/agentplane/action_service/cmd/main.go#L363-L412)
-- **Central sampler → inference, History and Actions.** Dispatcher supplies the execution
-  Identity at Session creation. The sampler retains it and supplies the Session ID. It can make attributed inference calls,
-  push that Session's journal to History, and list Action groups, submit an Action and read or
-  watch receipts. History checks the announced Session, Identity and journal kind. The sampler
-  uses its own component authority for executor traffic.
-  [Sampler caller proof](../sampler/SPEC.md#identity-and-admission) · [Inference attribution](../llm_ingress/README.md#trusted-central-session-attribution)
-- **Actions → Dispatcher, Environments and History.** Caller-delegating executors use the
-  Identity UID retained when Actions accepted the request, with its request and execution IDs.
-  Grants cover specific Session command and receipt methods, Environment list/get/watch/resume
-  and History reads. For `SubmitInput`, Dispatcher independently checks the Identity's right
-  to the Session. An Action decision supplies no additional Session rights on this path.
-  [Dispatcher methods](../../cluster/cdk8s/agentplane/control_plane_workload.py) · [Environment methods](../../cluster/cdk8s/agentplane/sandbox_controller.py) · [History methods](../../cluster/cdk8s/agentplane/history_service.py)
-
-For example, an MCP caller can submit a Session Action. The edge vouches for the Connection
-to Actions. Later, Actions vouches for the accepted request to Dispatcher, even if the MCP
-client has disconnected. Each hop needs its own grant. A compromised delegator can assert
-another live UID on its allowed methods, subject to the receiver's checks. A provenance ID
-identifies a record. By itself it does not prove to the receiver that the named caller
-authorized this request.
-
-**Sampler delegation.** The implemented contract uses the sampler's service SVID and a typed
-assertion of the Session's recorded Identity. The sampler holds no key for that Identity. A
-future change to per-Identity client certificates would need a separate authority decision. That decision would need to cover issuance, renewal, scope and attribution when two Sessions
-share an Identity.
-
-Related powers matter when reviewing this list. Runtime and the sidecar can use the workload
-certificate for their bound Identity. The Sandbox Controller and Actions request workload
-credentials for Sandboxes and Action boxes respectively, and the Policy Controller's issuer
-and cert-manager provision them. Privileged orchestration and automatic wake use explicit
-service authority. Central egress can use a granted upstream secret or impersonate an allowed
-Kubernetes ServiceAccount at the target API server. Its current first-party CONNECT path
-carries the sandbox's proof to Agentplane. It has no configured grant to assert that Identity
-to Dispatcher. Review new grants against the concrete operation they enable, the source of
-the UID, and what the receiver can verify if the actor is wrong.
-[Credential issuance](../docs/workload_authentication.md#workload-registrations) · [Orchestration broker](../action_service/orchestration_v1/README.md#the-contract) · [Wake authority](../controlplane/environments/lifecycle/SPEC.md) · [Egress decisions](../egress/SPEC.md#decision)
-
-### How should the proxy read policy?
-
-The proxy watches Identities, PolicySets, PolicyBindings and credential definitions through
-PolicyService. It resolves values from their sources, including Kubernetes Secrets, without
-access to the policy database. The credential watch is restricted to the proxy service identity.
-[PolicyService RPCs](../policy/v1/policy_service.proto) · [Proxy informer](../egress/internal/informer/informer.go)
-
-### Should Agentplane provision egress access the way it provisions access to Kubernetes?
-
-**Open question.** Today the egress proxy enforces Agentplane policy in the request path. It
-watches grants, matches the caller to the destination and credential, and rechecks open traffic
-when a grant changes or expires. Kubernetes access combines two mechanisms. A controller
-reconciles desired accounts and grants into ServiceAccounts and RoleBindings in the target
-cluster. On the proxied path, egress also checks whether the caller may use that account;
-the Kubernetes API server authorizes the requested operation as the impersonated account.
-[Kubernetes account provisioning](#who-owns-requests-for-kubernetes-accounts-and-access) ·
-[Account impersonation and live revocation](../egress/SPEC.md)
-
-One alternative is to treat egress as another system into which Agentplane provisions access.
-Agentplane would record the desired grant. A controller would reconcile it into an egress-owned
-Identity reference and rules describing which APIs that Identity can reach and which credentials
-it may use. The proxy could store those records in its own database and enforce them locally.
-This could let an independently deployed proxy operate without watching the Agentplane catalog
-and give Agentplane one provisioning pattern for several targets. It would also introduce two
-states that can disagree. The target's write contract, including whether the controller calls a
-proxy API or writes tables directly, is part of the question.
-
-For example, revoke an Identity's access to a credential while an authorized connection is open
-and the controller cannot reach the proxy. What can the operator see before the proxy applies
-the change? How long may the connection stay open? Can the proxy enforce a known expiry
-locally and reject a delayed grant for a replaced Identity UID? Compare those answers, and the
-cost of another store and reconciliation loop, with the current watch. The implementation and
-database allocation remain open. [Shared revocation policy](#how-should-capability-revocation-work-across-services)
-
-### What does binding readiness tell an operator?
-
-No stored `EgressReady` condition exists and the proxy cannot report one. PolicyService computes
-missing sets, invalid sets and surviving rules on request from one catalog snapshot and
-streams them to the UI. A Crossplane declaration still reports its own reconciliation status.
-Neither view proves that every replica has applied the catalog or that a referenced credential
-works; the propagation tests exercise the proxy itself.
-
 ### How should capability revocation work across services?
 
-An operator should be able to revoke a binding once. Each consumer should evaluate the
-remaining grants for the same Identity UID and apply the same policy for known expiry,
-propagation lag and loss of contact with PolicyService. Put the timing policy in configuration
-so the operator can set it once. How consumers receive and enforce it is open.
+Set one operator-configurable freshness policy for egress, Actions and controller
+operations. Compare sharing code across roles with sharing a watch in one process.
+A single watch aligns decisions within a replica. Other replicas still need the
+update. Weigh the [privilege cost](../egress/plans/gateway.md#where-should-the-proxy-run).
 
-Egress, Actions and the relevant controller operations could use the same code to decide
-whether a grant is still effective. Shipping that code in one binary lets the roles use the
-same implementation while running with separate credentials. Running the checks in one
-process could also give them one policy watch and one view of its freshness per replica.
-On that replica, a single binding update would reach both the egress and Action matchers.
-Other replicas still have to receive the change. Weigh that benefit against the credentials
-available to code handling sandbox traffic if it shares a process with a policy writer.
-
-For example, suppose a binding permits egress to a host and auto-approves an Action. Revoke
-it while a stream is open. Once the change takes effect, the proxy closes the stream if no
-other grant permits it. A new Action request loses that binding's automatic approval and
-follows the remaining approval rules. For an Action already approved and queued, distinguish
-the recorded approval from any capability its executor still needs when it runs. Which
-permissions must remain live through execution is a question for each Action's contract.
-
-Where the Policy Controller reconciles access in a target cluster, it can record revocation
-before it can remove a RoleBinding. If the cluster is unreachable, report cleanup as pending
-and retry until removal is confirmed. A shared policy should make clear what Agentplane can
-enforce locally and what still depends on the target. [Kubernetes grants](#who-owns-requests-for-kubernetes-accounts-and-access)
+Revoke a binding that permits both a host and an auto-approved Action. Keep
+equivalent surviving grants for the same UID effective. Otherwise close affected
+streams and apply the remaining rules to new Actions. For approved, queued work,
+decide per executor which capabilities must remain live. A recorded approval can
+outlast access. If an external target needs separate cleanup, expose pending work
+and retry until confirmed.
 
 ### Proxy revocation requirement
 
-Egress replicas now re-evaluate open traffic when they observe an Identity or grant change and
-when a binding reaches its known expiry. An idle Kubernetes watch can close without another
-request from the client. An equivalent surviving grant keeps authorized traffic open. The proxy
-tests exercise two replicas with configurable bounds of five seconds after a policy change and
-two seconds after a known expiry. Worst-case propagation time in a deployment remains unmeasured.
-[Live revocation](../egress/SPEC.md#live-revocation)
+[Two-replica tests](../egress/SPEC.md#live-revocation) allow five seconds from
+the policy update and two seconds after a known expiry by default. They include an idle Kubernetes watch and an equivalent surviving grant.
+Measure deployed worst-case latency separately.
 
-A 30-second cutoff is one candidate for the shared freshness policy if we need to guarantee
-revocation within 30 seconds of commit. The bound during a partition remains open across
-consumers. A proxy that loses its watch might miss a revocation committed through a healthy
-replica. If another authoritative read can confirm its grants are current, traffic can continue.
-If it cannot verify freshness, keeping traffic open trades away the bound. Time since the last
-policy _change_ says nothing about freshness: unchanged grants can remain valid for days.
-[Policy freshness decision](task_dag.md#policy_watch_freshness--decide-how-long-services-may-use-policy-after-losing-their-watch)
+Decide whether to require a cutoff such as 30 seconds from commit, including
+partitions. A disconnected replica may miss a revocation. Another authoritative
+read can establish freshness. Without one, continued access may exceed the bound.
+Age of the last policy change says nothing about freshness. Specify behavior for
+new and open traffic and [credential revocations](#can-certificates-and-revocation-replace-the-per-request-lookup).
+[Decision task](task_dag.md#policy_watch_freshness--decide-how-long-services-may-use-policy-after-losing-their-watch)
 
 ## Where does workload registration end and provisioning begin?
 
-PolicyService owns workload registrations in PostgreSQL; receivers ask it which Identity and
-workload binding a peer certificate proves ([verifier contract](../docs/workload_authentication.md#policyservice-lookup)).
+**Decided December 4.** Key registrations by Environment UID and credential ID,
+resolving to the current acting Identity. Drop Kubernetes namespace, name and owner
+reference from the SPIFFE ID so a local Runtime can attach without a cluster.
+[Rollout task](task_dag.md#environment_attachment_auth--authenticate-the-environment-attachment-not-a-kubernetes-owner)
 
-**Decision, December 4: key registrations by the Environment attachment.** A registration will
-name an Environment UID and a credential ID and resolve to that Environment's current acting
-Identity. The SPIFFE ID drops the Kubernetes namespace, name and owner reference, so a runtime
-started as a local process can attach without a Kubernetes object. The operator accepted this
-proposal ("Yes this sounds good"). It changes the URI contract and the Certificate admission
-policy. Every receiver must accept the new URI before any issuer writes it. Decide if a
-pinned rollback image suffices or Pod admission must enforce issuer compatibility. Standing workloads
-have no Environment, so their key needs its own choice. What else the certificate carries is an
-[open decision](#can-certificates-and-revocation-replace-the-per-request-lookup).
-[Task](task_dag.md#environment_attachment_auth--authenticate-the-environment-attachment-not-a-kubernetes-owner)
-
-### Staging readers
-
-Egress can resolve credentials in `agentplane-staging`, `haku-sandbox` and
-`haku-gitlab-ci`. Actions can resolve the first two. The other five receivers can resolve only
-`agentplane-staging`. The Environment attachment key drops the namespace. Whether receiver scopes
-need another grouping remains open.
-[Scoped lookup](https://github.com/agentydragon/ducktape/pull/21846)
+- Set a separate key for standing workloads without Environments. Decide what replaces
+  [reader scopes](../../cluster/cdk8s/agentplane/test_policy_controller_rbac.py).
+  Preserve the distinction between egress access to `haku-sandbox` and `haku-gitlab-ci`,
+  Actions access to `haku-sandbox` and receivers restricted to `agentplane-staging`.
+- Update [Certificate admission](../../cluster/cdk8s/agentplane/workload_certificate_admission.py).
+  Every receiver must accept the new URI before any issuer writes it. Decide if a
+  pinned rollback image suffices or Pod admission must enforce issuer compatibility.
 
 ### Can certificates and revocation replace the per-request lookup?
 
-**Open decision.** Every receiver asks PolicyService which Identity a workload credential proves,
-on every request. The operator asked whether certificates and revocation could replace that
-translation. Criteria: prefer standard technology where it exists, and avoid tying Agentplane
-to certificates over bearer tokens.
-
-**What the lookup does today.** cert-manager issues each workload a 24-hour certificate and
-renews it 8 hours before expiry. Its URI names the registration and a credential ID. A receiver
-verifies the chain, then calls `ResolveWorkloadCredential`, which returns the Identity, the
-registration's owner and the accepted Pod or VMI. Replacing an incarnation or its binding mints a
-new credential ID, so the old certificate stops resolving at once. The receiver checks the
-Identity against its watched Identity view. The lookup costs a PolicyService call per request, and
-a PolicyService outage refuses every workload. Revoking a credential does not close open streams:
-egress live revocation watches Identities and grants, not registrations.
-[Verifier steps](../docs/workload_authentication.md#how-a-verifier-resolves-a-peer) · [Certificate lifetime](../identity/credentials/issuer/certificate.go) · [Egress live revocation](../egress/SPEC.md#live-revocation)
+**Open operator decision.** Prefer standard mechanisms and keep bearer tokens viable.
+[Verifiers](../docs/workload_authentication.md#policyservice-lookup) check the peer
+and resolve the registration on every request. Replacement invalidates the old
+credential ID immediately, but [open streams](../egress/SPEC.md#live-revocation)
+only react to observed Identity and grant changes or known binding expiry.
+[Certificate lifetime](../identity/credentials/issuer/certificate.go) is 24 hours
+with renewal eight hours before expiry.
 
 **Options.**
 
@@ -1923,7 +1643,7 @@ fetching a list or calling a responder, which is today's lookup in another proto
   current, is Agentplane state that no standard issuer knows. Option 2 moves that check from every
   request to issuance and the revocation watch.
 
-**Recommendation, not decided.** Option 2, adopted together with the
+**Proposal.** Adopt option 2 together with the
 [attachment key](#where-does-workload-registration-end-and-provisioning-begin), since both change
 the URI contract and the Certificate admission policy. Keep the issuer behind the registration API
 so SPIRE could replace cert-manager without changing receivers. Decide the partition behavior
