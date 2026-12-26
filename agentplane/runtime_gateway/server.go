@@ -27,6 +27,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/backoff"
+	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/keepalive"
@@ -153,11 +155,19 @@ func (s *Server) Start(ctx context.Context) error {
 func (s *Server) watchAssignments(ctx context.Context, conn *grpc.ClientConn) error {
 	client := environmentpb.NewEnvironmentServiceClient(conn)
 	_ = streaming.FollowSnapshotsUpTo(ctx, s.runtime.maxReconnectDelay, func(stream context.Context) (bool, error) {
-		// The stream context cancels a stalled Recv; Runtime observers run under ctx.
+		// While gRPC is redialing, fail-fast calls just return the last dial
+		// error. Wake on a channel transition. On a prolonged outage, let the
+		// next call report the current error without timing out a healthy stream.
+		if conn.GetState() == connectivity.TransientFailure {
+			wait, cancel := context.WithTimeout(stream, s.runtime.assignmentTimeout)
+			conn.WaitForStateChange(wait, connectivity.TransientFailure)
+			cancel()
+		}
 		watch, err := client.WatchRuntimeAssignments(stream, &environmentpb.WatchRuntimeAssignmentsRequest{})
 		if err != nil {
 			return false, err
 		}
+		// The stream context cancels a stalled Recv. Runtime observers run under ctx.
 		return s.observer.Follow(ctx, watch.Recv)
 	}, func(err error) {
 		slog.Warn("Runtime gateway assignment watch interrupted", "error", err)
@@ -171,8 +181,18 @@ func (s *Server) environmentsConnection() (*grpc.ClientConn, error) {
 	if err != nil {
 		return nil, err
 	}
-	options := observability.GRPCClientOptions(credentials, grpc.WithNoProxy(), grpc.WithDisableRetry())
+	options := observability.GRPCClientOptions(credentials, grpc.WithNoProxy(), grpc.WithDisableRetry(),
+		grpc.WithConnectParams(environmentsConnectParams(s.runtime.maxReconnectDelay)))
 	return grpc.NewClient(s.config.GetEnvironmentsTarget(), options...)
+}
+
+func environmentsConnectParams(maxDelay time.Duration) grpc.ConnectParams {
+	// gRPC applies jitter after capping the delay and uses BaseDelay directly
+	// on the first retry. Keep both within the watch's reconnect budget.
+	cfg := backoff.DefaultConfig
+	cfg.MaxDelay = min(cfg.MaxDelay, max(time.Nanosecond, time.Duration(float64(maxDelay)/(1+cfg.Jitter))))
+	cfg.BaseDelay = min(cfg.BaseDelay, cfg.MaxDelay)
+	return grpc.ConnectParams{Backoff: cfg, MinConnectTimeout: 20 * time.Second} // gRPC's default dial timeout
 }
 
 func (s *Server) updateHealth(ctx context.Context) error {

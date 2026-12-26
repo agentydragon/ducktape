@@ -1,17 +1,27 @@
 package runtimegateway
 
 import (
+	"context"
+	"errors"
+	"net"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentsconfig"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 func validSettings() *environmentsconfig.RuntimeGatewaySettings {
@@ -34,8 +44,8 @@ func validSettings() *environmentsconfig.RuntimeGatewaySettings {
 	}
 }
 
-func TestGatewayListenerRequiresRuntimeProxyCertificate(t *testing.T) {
-	ca := peertlstesting.NewCA(t)
+func gatewayWithCertificates(t *testing.T, ca *peertlstesting.CA) *environmentsconfig.RuntimeGatewaySettings {
+	t.Helper()
 	leaf := ca.Issue(t, peertls.RuntimeProxyURI)
 	config := validSettings()
 	config.Rpc.Tls = &listenerconfig.TLS{CertFile: &leaf.CertFile, KeyFile: &leaf.KeyFile}
@@ -44,6 +54,12 @@ func TestGatewayListenerRequiresRuntimeProxyCertificate(t *testing.T) {
 	config.RunnerSecurity.GetMtls().CertFile = &leaf.CertFile
 	config.RunnerSecurity.GetMtls().KeyFile = &leaf.KeyFile
 	config.RunnerSecurity.GetMtls().CaFile = &leaf.CAFile
+	return config
+}
+
+func TestGatewayListenerRequiresRuntimeProxyCertificate(t *testing.T) {
+	ca := peertlstesting.NewCA(t)
+	config := gatewayWithCertificates(t, ca)
 	server, err := New(config)
 	if err != nil {
 		t.Fatal(err)
@@ -97,4 +113,115 @@ func TestSettingsRejectInsecureRuntimeAndWatchTiming(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestEnvironmentsBackoffFitsReconnectBudget(t *testing.T) {
+	for _, budget := range []time.Duration{defaultMaxReconnectDelay, 200 * time.Millisecond} {
+		cfg := environmentsConnectParams(budget).Backoff
+		if cfg.BaseDelay <= 0 || cfg.BaseDelay > budget || cfg.MaxDelay < cfg.BaseDelay ||
+			time.Duration(float64(cfg.MaxDelay)*(1+cfg.Jitter)) > budget {
+			t.Fatalf("backoff %+v exceeds %s with jitter", cfg, budget)
+		}
+	}
+}
+
+type assignments struct {
+	environmentpb.UnimplementedEnvironmentServiceServer
+}
+
+func (assignments) WatchRuntimeAssignments(_ *environmentpb.WatchRuntimeAssignmentsRequest, stream grpc.ServerStreamingServer[environmentpb.WatchRuntimeAssignmentsResponse]) error {
+	if err := stream.Send(&environmentpb.WatchRuntimeAssignmentsResponse{
+		Frame: &environmentpb.WatchRuntimeAssignmentsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}},
+	}); err != nil {
+		return err
+	}
+	<-stream.Context().Done()
+	return stream.Context().Err()
+}
+
+func TestAssignmentWatchWaitsForRedialAndReportsProlongedOutage(t *testing.T) {
+	s, err := New(gatewayWithCertificates(t, peertlstesting.NewCA(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.rpc.Stop()
+	defer s.observer.Close()
+
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		listener := bufconn.Listen(1 << 20)
+		server := grpc.NewServer()
+		environmentpb.RegisterEnvironmentServiceServer(server, assignments{})
+		go func() { _ = server.Serve(listener) }()
+		defer server.Stop()
+		var available atomic.Bool
+		var dials atomic.Int32
+		conn, err := grpc.NewClient("passthrough:///sessions",
+			grpc.WithTransportCredentials(insecure.NewCredentials()),
+			grpc.WithConnectParams(environmentsConnectParams(s.runtime.maxReconnectDelay)),
+			grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+				if available.Load() {
+					return listener.DialContext(ctx)
+				}
+				dials.Add(1)
+				return nil, errors.New("Sessions unavailable")
+			}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_ = s.watchAssignments(ctx, conn)
+		}()
+
+		// The first refusal is visible. Subsequent dials belong to gRPC.
+		time.Sleep(s.runtime.assignmentTimeout - time.Second)
+		synctest.Wait()
+		if dials.Load() < 2 || s.reconnects.Load() != 1 {
+			t.Fatalf("got %d dials, %d watch failures during outage", dials.Load(), s.reconnects.Load())
+		}
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		if got := s.reconnects.Load(); got != 2 {
+			t.Fatalf("got %d failures, want another diagnostic after the assignment timeout", got)
+		}
+		if s.Check() == nil {
+			t.Fatal("ready before receiving an assignment snapshot")
+		}
+		// A new transport must wake the watch before its next diagnostic.
+		available.Store(true)
+		time.Sleep(s.runtime.maxReconnectDelay + time.Second)
+		synctest.Wait()
+		if err := s.Check(); err != nil {
+			t.Fatalf("watch did not synchronize after redial: %v", err)
+		}
+		if got := s.reconnects.Load(); got != 2 {
+			t.Fatalf("unexpected watch failures during recovery: %d", got)
+		}
+
+		// Disconnect again. Redial must neither invalidate the last snapshot
+		// immediately nor keep it fresh through an extended outage.
+		available.Store(false)
+		server.Stop()
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if err := s.Check(); err != nil {
+			t.Fatalf("lost a fresh snapshot on disconnect: %v", err)
+		}
+		time.Sleep(s.runtime.assignmentTimeout)
+		synctest.Wait()
+		if s.Check() == nil {
+			t.Fatal("assignment snapshot remained fresh through the outage")
+		}
+		cancel()
+		synctest.Wait()
+		select {
+		case <-done:
+		default:
+			t.Fatal("gateway shutdown did not interrupt the redial wait")
+		}
+	})
 }
