@@ -1,103 +1,104 @@
-# ADR: Action Service boxes are not Session Sandboxes
+# ADR: Action Service boxes as plain Pods, pending Environment unification
 
-- **Status:** Proposed (accepted in discussion with the operator on 2026-10-12)
-- **Date:** 2026-10-12
+- **Status:** Accepted 2026-10-12. **On its way out:** on 2026-12-26 the operator decided to rebuild
+  Action boxes from the Environment machinery, behind one interface with Environments. This ADR
+  describes the box path that runs until that refactor lands.
+- **Date:** 2026-10-12; status updated 2026-12-26
 - **Scope:** the `sandbox__*` Actions ([`action_service/sandbox/`](../action_service/sandbox/README.md)),
-  the Session Sandbox resource and the templates both stamp from
+  Environments, and the Pod recipe both stamp from
+
+## Replacement direction
+
+The operator's words, 2026-12-26: unify Action boxes "with machinery that makes environments in
+agentplane - or at least from similar legos", so that Environments and Action-Service-launched boxes
+"have a single interface for both of them eventually". A box-style Environment "could totally still
+run a runtime. we would just do execution via its exec server, the one sampler uses to run work in
+the same place." Quiesce would not apply to it. It could run without a harness data volume, keeping
+only its Runtime volume. Approval and the Action outcome stay with Actions, and command approval
+follows the Environment's acting Identity
+([Environment authority](adr_environment_rules.md#decisions)).
+
+The operator's current thinking on the tool surface: Actions reflecting the Executor's gRPC
+surface replace the `sandbox__*` tools, beside "a workflow for creating environments" and Actions
+for "disposing and such".
+
+The API, how boxes join the Environment inventory, Executor access outside a Session, suspend and
+resume, and the migration of the `sandbox__*` tools are open
+([boundary review](../plans/service_and_storage_boundaries.md#could-an-action-box-be-an-execution-only-environment)).
+New box features wait for the refactor: the idle reaper
+([`ACTION_BOX_IDLE_REAPER`](../plans/task_dag.md#action_box_idle_reaper--delete-action-boxes-nobody-uses))
+and the rename
+([`ACTION_BOX_RENAME`](../plans/task_dag.md#action_box_rename--action-boxes-stop-being-called-sandboxes))
+both depend on it. Until then agents dispose of their own boxes and the operator clears leftovers.
 
 ## Context
 
-The app requests agent-sandbox `Sandbox` objects for Session workloads; the Sandbox Controller
-reconciles them. The Action Service's `sandbox__*` Actions give a caller a shell. They share
-the CRD, the namespace and its quota, and the Pod shape in
-[`cluster/cdk8s/agentplane/sandbox_pod.py`](../../cluster/cdk8s/agentplane/sandbox_pod.py) (egress
-sidecar, tokens only the sidecar mounts, the interception CA, the proxy environment). Staging even
-offers the runner templates to the Action Service.
+Both paths run a workload for an Identity in the same namespace, and already share:
 
-The Sandbox that hosts a Session is heading to an Agentplane-owned resource: a state PVC that outlives
-each Pod or VM, a runner on the control channel, its own ServiceAccount with policy bindings owned by
-the Sandbox, pause, image swap and resume, and a seal before delete. An Action Service box has none of
-that:
+- the Pod recipe [`sandbox_pod.py`](../../cluster/cdk8s/agentplane/sandbox_pod.py): egress sidecar,
+  proxy environment and interception CA;
+- the namespace's `default` ServiceAccount with no token mounted;
+- a workload registration with PolicyService
+  ([`registration`](../identity/credentials/registration/), holder `Environment` or `ActionBox`)
+  and a per-incarnation SVID bound to the Pod UID, mounted into the egress sidecar alone.
 
-|           | Session Sandbox                                         | Action Service box                           |
-| --------- | ------------------------------------------------------- | -------------------------------------------- |
-| Runs as   | a ServiceAccount minted per Sandbox, owned by it        | the caller's own static ServiceAccount       |
-| Grants    | policy bindings owned by the Sandbox                    | the caller's standing bindings; none created |
-| Runner    | dials the Runner Gateway and the History ingress        | none; commands arrive by `pods/exec`         |
-| State     | a PVC that outlives every incarnation                   | none beyond the Pod                          |
-| Lifecycle | pause, image swap, resume; seal every Session to delete | create, exec, delete                         |
-| Backends  | Pod or KubeVirt VM                                      | Pod                                          |
+They differ in everything else:
+
+|           | Environment                                                | Action box                                   |
+| --------- | ---------------------------------------------------------- | -------------------------------------------- |
+| Records   | rows in the Environments database                          | none; the Pod's labels and annotations       |
+| Templates | Environment templates in the Environments database         | core `PodTemplate`s the Action config offers |
+| Runtime   | Environment Runtime; commands through its Executor         | none; commands arrive by `pods/exec`         |
+| Storage   | retained Runtime and state volumes                         | none beyond the Pod (an emptyDir build home) |
+| Lifecycle | suspend, resume, quiesce; seal every Session before delete | create, exec, dispose                        |
+| Backends  | Pod, KubeVirt VM, Firecracker                              | Pod                                          |
 
 ## Decision
 
-### 1. Two kinds of box, one shared Pod recipe
+### 1. Two kinds of workload, one shared Pod recipe
 
-They are different things, not one resource with two shapes. The app requests Session Sandboxes and
-the controller reconciles them; this path does not gain a caller-workload variant, forwarded `run_as`
-identity or exec RPC. The Action Service keeps provisioning its own boxes,
-as **plain Pods** rather than agent-sandbox `Sandbox` objects, so Agentplane can stop using
-agent-sandbox once Session Sandboxes move to their own resource. Action boxes lose agent-sandbox's
-suspend; `dispose` and an idle expiry bound their lifetime.
+The Action Service provisions its own boxes as **plain Pods**, and Environments keep their own
+records and controller. Neither is a client of the other. What they share is the Pod recipe, a
+cdk8s library, not a service API.
 
-What they share is the Pod recipe, a cdk8s library (`sandbox_pod.py` today), not a service API.
-
-Rejected: **one sandbox API with an agent and a caller workload**, the first draft of this ADR.
-Every feature the Session Sandbox has (state PVC, runner and control channel, owned bindings, pause
-and image swap, VM backend) is one a caller box must refuse, and combining these paths would add a
-forwarded identity and `pods/exec` to serve boxes that use none of the Session Sandbox machinery.
+Rejected in 2026-10: **one sandbox API with an agent and a caller workload.** Every Session host
+feature (retained state, runner and control channel, pause and image swap, VM backend) was one a
+caller box would refuse. The replacement direction answers this with an Environment that runs a
+Runtime but no harness, keeps only its Runtime volume and skips quiesce.
 
 ### 2. Two template catalogs; no template is valid for both
 
-- **Session Sandbox templates** are an Agentplane template kind beside the Sandbox resource, read only
-  by the Sandbox Controller: backend (`pod` or `vm`), runner image and harnesses, state volume size and
-  mount path, and the Pod (or VM) shape. The controller fills in the per-Sandbox
-  ServiceAccount, the control and ingress targets and the state PVC; a template names none of them.
-- **Action Service box templates** are entries in the Action Service's reviewed configuration: a
-  name and the description an agent chooses by, each naming a core `PodTemplate` cdk8s renders
-  beside it with `automountServiceAccountToken: false`. The Action Service fills in the Pod name,
-  its labels, its owner and `serviceAccountName: <caller>`. A CiliumNetworkPolicy on the box label
-  is the fence: DNS and the egress proxy out, nothing in. Rejected: **the Pod spec inline in the
-  configuration.** The image pins (`image-pins/kustomization.yaml`) rewrite containers in any
-  object but never inside a ConfigMap string, so every box would run the `unset` placeholder tag.
+- **Environment templates** are records read only by the Environments service: backend, Runtime
+  and state volumes, and the Pod or VM shape
+  ([template schema](../controlplane/environments/templatespec/types.go)).
+- **Action box templates** are entries in the Action Service's reviewed configuration: a name and
+  the description an agent chooses by, each naming a core `PodTemplate` cdk8s renders beside it
+  ([`command_sandbox.py`](../../cluster/cdk8s/agentplane/command_sandbox.py)). The Action Service
+  fills in the Pod name, its labels, its registration annotation and `serviceAccountName: default`.
+  Rejected: **the Pod spec inline in the configuration.** The image pins
+  (`image-pins/kustomization.yaml`) rewrite containers in any object but never inside a ConfigMap
+  string, so every box would run the `unset` placeholder tag.
 
-Each service reads only its own catalog, so "which templates may this caller choose" needs no flag.
-A box that wants the ducktape toolchain gets its own Action template on that image, not the runner
-template.
-
-### 3. The egress path is in the template; each service checks it
+### 3. The egress path is in the template
 
 cdk8s builds the egress sidecar into every template through the shared recipe, so the reviewed
-template is the whole Pod and the sidecar's image pin stays with the other image pins. VM Sandboxes
-get their relay from the admission policy on virt-launcher, not from a Pod spec, so injection at
-runtime would cover only pods anyway. Each service refuses at startup a template that lacks the
-sidecar or mounts the workload's ServiceAccount token. A box without the sidecar would already fail
-closed (its network policy allows only DNS and the proxy); the check makes that a configuration error
-instead of a box with no network.
+template is the whole Pod and the sidecar's image pin stays with the other image pins. The Action
+Service refuses a template that automounts or projects a ServiceAccount token. A box without the
+sidecar fails closed: its network policy allows only DNS and the egress proxy, and nothing else
+could present its SVID.
 
-Rejected: **the controller injects the sidecar at create.** It moves the sidecar's configuration into
-two paths and makes the reviewed template differ from what runs.
+Rejected: **injecting the sidecar at create.** It moves the sidecar's configuration into two paths
+and makes the reviewed template differ from what runs.
 
-### 4. Action boxes run beside Session Sandboxes
+### 4. Boxes run beside Environments
 
-An agent in a Session Sandbox can create an Action box, and the box runs as that Sandbox's own
-ServiceAccount: the Sandbox Controller creates and labels that account for the Action Service, so the
-agent's call arrives as that account and the box gets exactly the agent's egress and Action
-authority. A Pod runs only as a ServiceAccount in its own namespace, and those accounts live in the
-Session Sandboxes' namespace, so Action boxes do too, and the Action Service keeps `pods/exec` there.
-Kubernetes RBAC cannot scope `pods/exec` by label, so that exec also reaches Session Sandboxes.
-
-Each box carries an owner reference to its caller's ServiceAccount, so deleting a Session Sandbox
-(and with it the account it minted) garbage-collects the boxes its agent created. Boxes of static
-accounts such as claude-ai are unaffected; `dispose` and an idle expiry bound them.
-
-Rejected: **a namespace of their own.** It would scope the Action Service's Pod authority to Action
-boxes, but every caller account, including each per-Sandbox account the controller mints, would
-need a counterpart there with its bindings.
+A box is created for the reviewed effective caller Identity. Its registration names that exact
+Identity incarnation and is unowned: boxes last until `dispose`, and deleting the Identity only
+revokes their credentials. Boxes live in the Environments' namespace, and the Action Service holds
+`pods/exec` there. Kubernetes RBAC cannot scope `pods/exec` by label, so that exec also reaches
+Environment Pods. Running box commands through the Executor would let the Action Service drop it.
 
 ## Consequences
 
-- The Session Sandbox resource remains separate from Action boxes; neither component is a client of the other.
-- The Action Service swaps its agent-sandbox inventory for plain Pods and its `SandboxTemplate`
-  allowlist for its own `PodTemplate`s; staging stops offering it the runner templates.
-- Retiring agent-sandbox waits on the Session Sandbox resource and on Action boxes becoming plain
-  Pods, and on nothing else.
+- Box and Environment inventories stay separate until the refactor.
+- The Action Service keeps namespace-wide `pods/exec` until box commands go through the Executor.
