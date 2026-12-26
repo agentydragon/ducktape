@@ -335,6 +335,8 @@ one to an unassociated legacy Session. Configured platform readers can still rea
 
 ## Incremental storage compaction
 
+[Staging measurements](../debug/storage/README.md) · [first packing and vacuum](../debug/storage/2026_11_13_packing.md) · [settlement limits](../debug/storage/2026_11_12_history.md#two-independent-settlement-limits).
+
 History ingress uses the APB v1 zstd writer configured by `ingress.event_block_writes`,
 `ingress.event_block_profile` and `ingress.event_block_target_bytes_by_kind`. Every concrete
 event kind can be packed into bounded blocks.

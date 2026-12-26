@@ -32,7 +32,7 @@ Primary before shutdown. [Relation totals](README.md#repeating-the-census) inclu
 
 ## Repeated model request snapshots
 
-Before the [native-content cutover](../../history_service/debug/2026_11_12_retained_request_amplification.md), 1,392 sampling intents held 1,072 MiB of requests. The largest conversation accounted for 581 MiB in 471 requests. Replica sample after primary shutdown, grouped by message count.
+Before the [native-content cutover](2026_11_12_history.md#full-conversation-snapshots), 1,392 sampling intents held 1,072 MiB of requests. The largest conversation accounted for 581 MiB in 471 requests. Replica sample after primary shutdown, grouped by message count.
 
 | Messages in request | Requests | Mean stored request |
 | ------------------: | -------: | ------------------: |
