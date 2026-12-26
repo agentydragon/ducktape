@@ -103,15 +103,15 @@
 # name: test_renders_shared_fixture[exhausted]
   '''
   Claude
-    5h:   0% used  ↻ 0m
-    7d:  88% used  ↻ 3d 15h  0% left in ~11h 2m
+    5h:   0% used  ↻ unknown
+    7d:  88% used  ↻ 3d 15h   0% left in ~11h 2m
   
   Codex
-    7d:  36% used  ↻ 5d 21h  0% left in ~2d
+    7d:  36% used  ↻ 5d 21h   0% left in ~2d
   
   z.ai
-    5h: 100% used  ↻ 3h 1m   exhausted
-    7d:  30% used  ↻ 1d 19h  with ~60% unused
+    5h: 100% used  ↻ 3h 1m    exhausted
+    7d:  30% used  ↻ 1d 19h   with ~60% unused
     1x burn · next 3x window in 18h
   '''
 # ---

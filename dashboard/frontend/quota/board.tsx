@@ -21,7 +21,7 @@ import {
   formatPeakInterval,
   formatResetCreditSummary,
   formatKnownResetExpiries,
-  roundHalfToEven,
+  quotaMeterText,
   type Tint,
 } from "../../shared/presentation.js";
 import { effectiveQuota, type EffectiveQuota } from "./quotas";
@@ -346,12 +346,14 @@ function WindowRow({
       <Meter
         usedPercent={window.used_percent}
         displayedPercent={window.used}
-        elapsed={window.elapsed}
+        elapsed={window.reset_at ? window.elapsed : null}
         tint={tint}
         label={`${window.label} quota usage`}
       />
       <div className="aiquota-window-meta">
-        <span>{resetPending ? "Awaiting updated usage" : `↻ in ${window.reset}`}</span>
+        <span>
+          {resetPending ? "Awaiting updated usage" : window.reset_at ? `↻ in ${window.reset}` : "Reset time unknown"}
+        </span>
         {window.exhausted && !resetPending && <span className="aiquota-exhausted">exhausted</span>}
         {window.forecast && !window.exhausted && <span className="aiquota-forecast">{window.forecast}</span>}
       </div>
@@ -374,19 +376,19 @@ function Meter({
 }: {
   usedPercent: number;
   displayedPercent: number;
-  elapsed: number;
+  elapsed: number | null;
   tint: Tint;
   label: string;
 }): JSX.Element {
   const fill = Math.max(0, Math.min(100, usedPercent));
-  const tick = elapsed * 100;
+  const tick = elapsed === null ? null : elapsed * 100;
   return (
     <div
       className={`aiquota-meter aiquota-tint-${tint}`}
       role="meter"
       aria-label={label}
       aria-valuenow={Math.max(0, Math.min(100, displayedPercent))}
-      aria-valuetext={`${displayedPercent}% used, ${roundHalfToEven(elapsed * 100)}% of the window elapsed`}
+      aria-valuetext={quotaMeterText(displayedPercent, elapsed)}
       aria-valuemin={0}
       aria-valuemax={100}
     >
@@ -394,11 +396,15 @@ function Meter({
         className={`aiquota-meter-fill${fill >= 100 ? " aiquota-meter-fill-end" : ""}`}
         style={{ width: `${fill}%` }}
       />
-      <div
-        className={`aiquota-meter-deviation ${fill >= tick ? "aiquota-ahead" : "aiquota-behind"}`}
-        style={{ left: `${Math.min(fill, tick)}%`, width: `${Math.abs(fill - tick)}%` }}
-      />
-      <div className="aiquota-meter-tick" style={{ left: `${tick}%` }} />
+      {tick !== null && (
+        <>
+          <div
+            className={`aiquota-meter-deviation ${fill >= tick ? "aiquota-ahead" : "aiquota-behind"}`}
+            style={{ left: `${Math.min(fill, tick)}%`, width: `${Math.abs(fill - tick)}%` }}
+          />
+          <div className="aiquota-meter-tick" style={{ left: `${tick}%` }} />
+        </>
+      )}
     </div>
   );
 }

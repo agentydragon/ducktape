@@ -53,7 +53,8 @@ class WindowView(QuotaWindow):
     forecast: str | None
     exhaustion_duration: str | None = None
     tint: Tint
-    elapsed: float
+    # Installed desktop daemons require a number even when the window has no deadline.
+    elapsed: float = Field(description="Fraction elapsed when reset_at is known. Ignore it when reset_at is absent.")
     exhausted: bool
     reset_pending: bool = False
 
@@ -393,11 +394,17 @@ def _window_view(
         )
     exhausted = is_exhausted(window)
     pace = None if exhausted or reset_pending or stale else compute_pace(window)
+    if deadline is None:
+        reset = "unknown"
+        elapsed = 0.0
+    else:
+        reset = "awaiting update" if reset_pending else format_duration(window.reset_seconds)
+        elapsed = max(0.0, min(1.0, (window.window_seconds - window.reset_seconds) / window.window_seconds))
     return WindowView(
         **window.model_dump(),
         label=format_window_label(window),
         used=display_used_percent(window),
-        reset="awaiting update" if reset_pending else format_duration(window.reset_seconds),
+        reset=reset,
         pace=format_pace(pace),
         forecast=None if reset_pending or stale else "exhausted" if exhausted else format_pace_forecast(pace),
         exhaustion_duration=format_exhaustion_duration(pace),
@@ -406,7 +413,7 @@ def _window_view(
         else "hot"
         if exhausted
         else cast(Tint, tint_for(pace, window.used_percent, is_short=is_short)),
-        elapsed=max(0.0, min(1.0, (window.window_seconds - window.reset_seconds) / window.window_seconds)),
+        elapsed=elapsed,
         exhausted=exhausted,
         reset_pending=reset_pending,
     )

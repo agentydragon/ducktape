@@ -9,6 +9,9 @@ def is_exhausted(w: QuotaWindow) -> bool:
 
 
 def compute_pace(w: QuotaWindow) -> PaceResult | None:
+    # Claude and z.ai use zero remaining seconds when no reset time was provided.
+    if w.reset_at is None and w.reset_seconds == 0:
+        return None
     elapsed_secs = w.window_seconds - w.reset_seconds
     elapsed_frac = elapsed_secs / w.window_seconds
     expected_percent = elapsed_frac * 100

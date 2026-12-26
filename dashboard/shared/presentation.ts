@@ -8,6 +8,11 @@ export function roundHalfToEven(value: number): number {
   return floor % 2 === 0 ? floor : floor + 1;
 }
 
+export function quotaMeterText(used: number, elapsed: number | null): string {
+  const usage = `${used}% used`;
+  return elapsed === null ? usage : `${usage}, ${roundHalfToEven(elapsed * 100)}% of the window elapsed`;
+}
+
 export function formatDuration(seconds: number): string {
   const total = Math.max(0, roundHalfToEven(seconds));
   const days = Math.floor(total / 86400);

@@ -32,7 +32,11 @@ function QuotaRow({ provider, now }: { provider: ProviderView; now: number }): J
           ? [
               reportedWindow.label,
               reportedWindow.used + "% used",
-              resetPending ? "awaiting updated usage" : "resets in " + window.reset,
+              resetPending
+                ? "awaiting updated usage"
+                : window.reset_at
+                  ? "resets in " + window.reset
+                  : "reset time unknown",
             ].join(" · ")
           : balanceSummary || fallback}
         {provider.display.source === "last_success" && " · last successful reading"}

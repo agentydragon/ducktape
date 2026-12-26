@@ -787,6 +787,19 @@ def test_peak_burn_identifies_affected_models_in_compact_menu(session: GnomeSess
         session.close_menu()
 
 
+def test_unknown_reset_shows_usage_without_elapsed_time(session: GnomeSession) -> None:
+    _reload_fixture(session, "exhausted")
+    session.open_menu()
+    try:
+        assert "↻ unknown" in _ProviderPopup(session, "claude").windows[0]
+        meters = json.loads(string_reply(session.call("GetMeterAccessibility", "claude")))
+        assert meters[0]["description"] == "0% used"
+        ticks = session.actor_tree().with_style_class("quota-bar-tick")
+        assert sum(tick.visible for tick in ticks) == 4
+    finally:
+        session.close_menu()
+
+
 def test_reset_pending(session: GnomeSession) -> None:
     _reload_fixture(session, "reset_pending")
     codex = _ProviderPopup(session, "codex")

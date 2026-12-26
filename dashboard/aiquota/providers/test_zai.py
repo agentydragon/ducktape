@@ -38,6 +38,8 @@ def test_raw_quota_fixture_preserves_provider_windows() -> None:
 
     result = _to_success(quota)
 
+    assert result.windows[0].reset_at is None
+    assert result.windows[0].reset_seconds == 0
     assert [(window.window_seconds, window.used_percent) for window in result.windows] == [
         (5 * 3600, 0),
         (7 * 86400, 9),

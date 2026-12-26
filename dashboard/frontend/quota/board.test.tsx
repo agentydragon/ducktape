@@ -214,6 +214,26 @@ describe("QuotaBoard", () => {
     );
   });
 
+  it("shows usage alone when the reset time is unknown", async () => {
+    const quotas = sampleQuotas();
+    const window = quotas.providers[0]!.display_windows[0]!;
+    Object.assign(window, {
+      reset_at: null,
+      reset_seconds: 0,
+      reset: "unknown",
+      elapsed: 0,
+      pace: null,
+      forecast: null,
+    });
+    await render(quotas);
+
+    const meter = container.querySelector('[role="meter"]');
+    expect(meter?.getAttribute("aria-valuetext")).toBe("60% used");
+    expect(meter?.querySelector<HTMLElement>(".aiquota-meter-fill")?.style.width).toBe("60%");
+    expect(meter?.querySelector(".aiquota-meter-deviation, .aiquota-meter-tick")).toBeNull();
+    expect(container.textContent).toContain("Reset time unknown");
+  });
+
   it("groups providers, renders normalized balances and grants, and keeps paid windows visible", async () => {
     const quotas = sampleQuotas();
     await render(quotas);
