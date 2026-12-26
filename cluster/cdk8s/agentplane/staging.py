@@ -1036,7 +1036,6 @@ def environment() -> Environment:
             # Session operations use the caller-scoped sessions and history groups.
             orchestration_v1=OrchestrationProps(
                 action_profiles={"launch_sandbox": frozenset({_ACTION_SERVICE_PROFILE})},
-                hidden_actions=frozenset({"submit_input"}),
                 presets=app_settings.orchestration_presets(
                     sandbox_presets=config.sandbox_preset_list, thread_presets=config.thread_presets
                 ),
