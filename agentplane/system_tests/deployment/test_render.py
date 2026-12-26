@@ -860,15 +860,16 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
 
 
 @pytest.mark.parametrize(
-    ("location", "central_enabled"),
+    ("location", "central_enabled", "notifications_enabled"),
     [
-        ("K3S_CENTRAL_NATIVE_FIXTURE_RLOCATION", True),
-        ("K3S_POD_NATIVE_FIXTURE_RLOCATION", False),
-        ("K3S_FIRECRACKER_FIXTURE_RLOCATION", False),
+        ("K3S_CENTRAL_NATIVE_FIXTURE_RLOCATION", True, True),
+        ("K3S_POD_NATIVE_FIXTURE_RLOCATION", False, True),
+        ("K3S_VM_NATIVE_FIXTURE_RLOCATION", False, True),
+        ("K3S_FIRECRACKER_FIXTURE_RLOCATION", False, False),
     ],
 )
 def test_native_recovery_profile_uses_service_caller_without_app(
-    runfiles: Runfiles, location: str, central_enabled: bool
+    runfiles: Runfiles, location: str, central_enabled: bool, notifications_enabled: bool
 ) -> None:
     fixture = _read_fixture(runfiles, location)
     assert fixture.central_sampler is central_enabled
@@ -877,7 +878,8 @@ def test_native_recovery_profile_uses_service_caller_without_app(
     assert fixture.browser_services == []
     docs = fixture.objects
     deployments = {doc["metadata"]["name"] for doc in docs if doc["kind"] == "Deployment"}
-    assert {"sessions", "history-service", "github-observer"} <= deployments
+    assert {"sessions", "history-service"} <= deployments
+    assert ("github-observer" in deployments) is notifications_enabled
     assert ("central-sampler" in deployments) is central_enabled
     assert not {"app", "dex", "mcp-edge"} & deployments
     assert not any(doc["metadata"]["name"] in {"postgres-app", "agentplane-oidc", "app-config"} for doc in docs)
@@ -899,9 +901,11 @@ def test_native_recovery_profile_uses_service_caller_without_app(
     ]
     assert runtime_proxy_test_reader["uris"] == [fixture_chart.RUNTIME_PROXY_TEST_READER_URI]
     assert proxy_readers == set(runtime_proxy_test_reader["uris"])
-    notifications_certificate = find_resource(docs, "Certificate", "github-observer-workload")["spec"]
-    assert notifications_certificate["uris"] == ["spiffe://agentplane/github-observer"]
-    assert set(notifications_certificate["uris"]).isdisjoint(proxy_readers)
+    if notifications_enabled:
+        notifications_certificate = find_resource(docs, "Certificate", "github-observer-workload")["spec"]
+        assert notifications_certificate["uris"] == ["spiffe://agentplane/github-observer"]
+        assert set(notifications_certificate["uris"]).isdisjoint(proxy_readers)
+    assert ("github_observer" in mounted_settings.actions(docs)) is notifications_enabled
     history = mounted_settings.history(docs)
     assert set(certificate["uris"]) <= set(history["reader_service_callers"])
     assert "resolve_workloads_via_policy_service" not in history
@@ -909,6 +913,7 @@ def test_native_recovery_profile_uses_service_caller_without_app(
     assert history_pod["automountServiceAccountToken"] is False
     _, bootstrap = _postgres_bootstrap(docs)
     assert "CREATE ROLE app " not in bootstrap
+    assert ("CREATE ROLE notifications " in bootstrap) is notifications_enabled
 
 
 def test_firecracker_fixture_uses_production_construct_and_discloses_cilium_boundary(runfiles: Runfiles) -> None:
@@ -917,13 +922,6 @@ def test_firecracker_fixture_uses_production_construct_and_discloses_cilium_boun
     assert fixture.selected_model_ids is not None
     assert fixture.selected_model_ids.codex == fixture_chart.LOCAL_MODEL_ROUTES.codex[0].id
     assert not any(doc["kind"] == "CiliumNetworkPolicy" for doc in fixture.objects)
-
-    for service in ("sessions", "history-service"):
-        find_resource(fixture.objects, "Deployment", service)
-    assert not any(doc["metadata"]["name"] == "github-observer" for doc in fixture.objects)
-    assert "github_observer" not in mounted_settings.actions(fixture.objects)
-    _, bootstrap = _postgres_bootstrap(fixture.objects)
-    assert "CREATE ROLE notifications " not in bootstrap
 
     template = _template(fixture.objects, environment_firecracker.NAME)
     assert "vm" not in template
