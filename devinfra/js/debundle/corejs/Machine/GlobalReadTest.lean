@@ -1,10 +1,9 @@
 module
 
-import Checker.Ordered.GlobalRead
+import CoreJS.Machine.Job
 import CoreJS.Runtime.Web.Startup
 
 open CoreJS
-open Debundle.Checker
 
 private def window : Expr := .prim (.globalRef "window") []
 

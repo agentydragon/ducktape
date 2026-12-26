@@ -44,7 +44,10 @@ lean_library(
     srcs = ["Compare/Product.lean"],
     import_prefix = "Checker",
     module_system = True,
-    private_deps = ["//devinfra/js/debundle/corejs:preserve_fuel"],
+    private_deps = [
+        "//devinfra/js/debundle/corejs:equivalence_unit_match",
+        "//devinfra/js/debundle/corejs:preserve_fuel",
+    ],
     deps = [
         ":compare_effect",
         ":compare_refusal",
@@ -490,470 +493,16 @@ executable_test(
 )
 
 lean_library(
-    name = "statement_advance",
-    testonly = False,
-    srcs = ["Statement/Advance.lean"],
-    import_prefix = "Checker",
-    module_system = True,
-    deps = ["//devinfra/js/debundle/corejs:machine"],
-)
-
-lean_proof_test(
-    name = "machine_advance_axioms_test",
-    modules = ["Checker.Statement.Advance"],
-    required_theorems = [
-        "Debundle.Checker.MachineScope.advance_bind",
-        "Debundle.Checker.MachineScope.advance_saved",
-        "Debundle.Checker.MachineScope.advanceBindOk",
-        "Debundle.Checker.MachineScope.advanceBind",
-    ],
-    deps = [":statement_advance"],
-)
-
-lean_library(
-    name = "ordered_global_read",
-    testonly = False,
-    srcs = ["Ordered/GlobalRead.lean"],
-    import_prefix = "Checker",
-    module_system = True,
-    deps = [
-        ":statement_advance",
-        "//devinfra/js/debundle/corejs:equivalence_scope_kernel",
-    ],
-)
-
-lean_proof_test(
-    name = "ordered_global_read_axioms_test",
-    modules = ["Checker.Ordered.GlobalRead"],
-    required_theorems = [
-    ],
-    deps = [":ordered_global_read"],
-)
-
-executable_test(
-    name = "ordered_global_read_test",
-    src = "Ordered/GlobalReadTest.lean",
-    import_prefix = "Checker",
-    module_system = True,
-    deps = [
-        ":ordered_global_read",
-        "//devinfra/js/debundle/corejs:runtime_web_startup",
-    ],
-)
-
-lean_library(
-    name = "scope_statements",
-    testonly = False,
-    srcs = ["Scope/Statements.lean"],
-    import_prefix = "Checker",
-    module_system = True,
-    deps = [":scope_logic"],
-)
-
-lean_proof_test(
-    name = "machine_scope_statements_axioms_test",
-    modules = ["Checker.Scope.Statements"],
-    required_theorems = [
-        "Debundle.Checker.MachineScope.enterAt",
-        "Debundle.Checker.MachineScope.ScopedStmt.bounded",
-        "Debundle.Checker.MachineScope.ScopedStmt.exec",
-        "Debundle.Checker.MachineScope.ScopedStmt.opaqueStmt",
-        "Debundle.Checker.MachineScope.ScopedStmt.varDecl",
-        "Debundle.Checker.MachineScope.ScopedStmt.block",
-        "Debundle.Checker.MachineScope.ScopedStmt.breakScope",
-        "Debundle.Checker.MachineScope.ScopedStmt.ite",
-        "Debundle.Checker.MachineScope.ScopedStmt.labelContinue",
-        "Debundle.Checker.MachineScope.ScopedStmt.labelScope",
-        "Debundle.Checker.MachineScope.ScopedStmt.tryCatch",
-        "Debundle.Checker.MachineScope.ScopedStmt.tryFinally",
-        "Debundle.Checker.MachineScope.ScopedStmts.cons",
-        "Debundle.Checker.MachineScope.jump",
-    ],
-    deps = [":scope_statements"],
-)
-
-lean_library(
-    name = "scope_loop",
-    testonly = False,
-    srcs = ["Scope/Loop.lean"],
-    import_prefix = "Checker",
-    module_system = True,
-    deps = [":scope_binding"],
-)
-
-executable_test(
-    name = "scope_loop_test",
-    src = "Scope/LoopTest.lean",
-    import_prefix = "Checker",
-    module_system = True,
-    deps = [
-        ":graph_transition",
-        ":ordered_execution",
-        ":scope_check",
-        "//devinfra/js/debundle/corejs:equivalence_unit_match",
-        "//devinfra/js/debundle/native_js:input",
-    ],
-)
-
-lean_library(
-    name = "scope_chain",
-    testonly = False,
-    srcs = ["Scope/Chain.lean"],
-    import_prefix = "Checker",
-    module_system = True,
-    deps = [":statement_arguments"],
-)
-
-lean_proof_test(
-    name = "machine_scope_chain_axioms_test",
-    modules = ["Checker.Scope.Chain"],
-    required_theorems = [
-        "Debundle.Checker.MachineScope.Chain.get",
-        "Debundle.Checker.MachineScope.Chain.call",
-        "Debundle.Checker.MachineScope.Scoped.chain",
-    ],
-    deps = [":scope_chain"],
-)
-
-lean_library(
-    name = "scope_binding",
-    testonly = False,
-    srcs = ["Scope/Binding.lean"],
-    import_prefix = "Checker",
-    module_system = True,
-    deps = [":scope_statements"],
-)
-
-lean_proof_test(
-    name = "machine_scope_binding_axioms_test",
-    modules = ["Checker.Scope.Binding"],
-    required_theorems = [
-        "Debundle.Checker.MachineScope.ScopedStmt.bind",
-        "Debundle.Checker.MachineScope.ScopedBinding.bounded",
-        "Debundle.Checker.MachineScope.ScopedBinding.array",
-        "Debundle.Checker.MachineScope.ScopedElements.cons",
-        "Debundle.Checker.MachineScope.ScopedRest.collect",
-        "Debundle.Checker.MachineScope.ScopedRest.close",
-        "Debundle.Checker.MachineScope.ScopedBinding.name",
-        "Debundle.Checker.MachineScope.ScopedBinding.defaultValue",
-        "Debundle.Checker.MachineScope.ScopedBinding.object",
-        "Debundle.Checker.MachineScope.ScopedProperties.cons",
-    ],
-    deps = [":scope_binding"],
-)
-
-executable_test(
-    name = "scope_chain_test",
-    src = "Scope/ChainTest.lean",
-    import_prefix = "Checker",
-    module_system = True,
-    deps = [":scope_check"],
-)
-
-executable_test(
-    name = "scope_binding_test",
-    src = "Scope/BindingTest.lean",
-    import_prefix = "Checker",
-    module_system = True,
-    deps = [
-        ":ordered_execution",
-        "//devinfra/js/debundle/corejs:equivalence_unit_match",
-    ],
-)
-
-executable_test(
-    name = "scope_statements_test",
-    src = "Scope/StatementsTest.lean",
-    import_prefix = "Checker",
-    module_system = True,
-    deps = [
-        ":scope_check",
-        "//devinfra/js/debundle/corejs:equivalence_unit_match",
-    ],
-)
-
-lean_library(
-    name = "scope_reference",
-    testonly = False,
-    srcs = ["Scope/Reference.lean"],
-    import_prefix = "Checker",
-    module_system = True,
-    deps = [":scope"],
-)
-
-lean_proof_test(
-    name = "machine_scope_reference_axioms_test",
-    modules = ["Checker.Scope.Reference"],
-    required_theorems = [
-        "Debundle.Checker.MachineScope.ScopedTarget.member",
-        "Debundle.Checker.MachineScope.ScopedTarget.superMember",
-        "Debundle.Checker.MachineScope.Scoped.delete",
-        "Debundle.Checker.MachineScope.Scoped.update",
-    ],
-    deps = [":scope_reference"],
-)
-
-lean_library(
-    name = "scope_class",
-    testonly = False,
-    srcs = ["Scope/Class.lean"],
-    import_prefix = "Checker",
-    module_system = True,
-    deps = [":scope_call"],
-)
-
-lean_proof_test(
-    name = "machine_scope_class_axioms_test",
-    modules = ["Checker.Scope.Class"],
-    required_theorems = [
-        "Debundle.Checker.MachineScope.Scoped.cls",
-        "Debundle.Checker.MachineScope.Scoped.derived",
-    ],
-    deps = [":scope_class"],
-)
-
-lean_library(
-    name = "scope",
-    testonly = False,
-    srcs = ["Scope/Basic.lean"],
-    import_prefix = "Checker",
-    module_system = True,
-    deps = [
-        ":ordered_global_read",
-        "//devinfra/js/debundle/corejs:machine_compose",
-    ],
-)
-
-lean_library(
-    name = "scope_check",
-    testonly = False,
-    srcs = ["Scope/Check.lean"],
-    import_prefix = "Checker",
-    module_system = True,
-    deps = [
-        ":ordered_object",
-        ":scope",
-        ":scope_assign",
-        ":scope_binding",
-        ":scope_call",
-        ":scope_chain",
-        ":scope_class",
-        ":scope_logic",
-        ":scope_loop",
-        ":scope_method",
-        ":scope_reference",
-        ":scope_statements",
-        ":statement_arguments",
-        "//devinfra/js/debundle/corejs:value_primitive_literal",
-    ],
-)
-
-lean_proof_test(
-    name = "machine_scope_axioms_test",
-    modules = [
-        "Checker.Statement.Arguments",
-        "Checker.Scope.Basic",
-        "Checker.Scope.Check",
-        "Checker.Scope.Loop",
-    ],
-    required_theorems = [
-        "Debundle.Checker.MachineScope.ResultKind.bounded",
-        "Debundle.Checker.MachineScope.Scoped.bounded",
-        "Debundle.Checker.MachineScope.Scoped.regexp",
-        "Debundle.Checker.MachineScope.Scoped.get",
-        "Debundle.Checker.MachineScope.Scoped.computedKey",
-        "Debundle.Checker.MachineScope.Scoped.getSuper",
-        "Debundle.Checker.MachineScope.Scoped.hasProp",
-        "Debundle.Checker.MachineScope.Scoped.primitive",
-        "Debundle.Checker.MachineScope.Scoped.binary",
-        "Debundle.Checker.MachineScope.loop",
-        "Debundle.Checker.MachineScope.ScopedStmt.forOf",
-        "Debundle.Checker.MachineScope.statement",
-    ],
-    deps = [
-        ":scope",
-        ":scope_check",
-        ":scope_loop",
-        ":statement_arguments",
-    ],
-)
-
-lean_library(
-    name = "ordered_object",
-    testonly = False,
-    srcs = ["Ordered/Object.lean"],
-    import_prefix = "Checker",
-    module_system = True,
-    deps = [":scope"],
-)
-
-lean_proof_test(
-    name = "ordered_object_axioms_test",
-    modules = ["Checker.Ordered.Object"],
-    required_theorems = ["Debundle.Checker.MachineScope.Scoped.obj"],
-    deps = [":ordered_object"],
-)
-
-executable_test(
-    name = "ordered_object_test",
-    src = "Ordered/ObjectTest.lean",
-    import_prefix = "Checker",
-    module_system = True,
-    deps = [":scope_check"],
-)
-
-lean_library(
-    name = "statement_arguments",
-    testonly = False,
-    srcs = ["Statement/Arguments.lean"],
-    import_prefix = "Checker",
-    module_system = True,
-    deps = [":scope"],
-)
-
-lean_proof_test(
-    name = "machine_arguments_axioms_test",
-    modules = ["Checker.Statement.Arguments"],
-    required_theorems = [
-        "Debundle.Checker.MachineScope.Args.eval",
-        "Debundle.Checker.MachineScope.Scoped.array",
-    ],
-    deps = [":statement_arguments"],
-)
-
-lean_library(
-    name = "scope_call",
-    testonly = False,
-    srcs = ["Scope/Call.lean"],
-    import_prefix = "Checker",
-    module_system = True,
-    deps = [":statement_arguments"],
-)
-
-lean_proof_test(
-    name = "machine_scope_call_axioms_test",
-    modules = ["Checker.Scope.Call"],
-    required_theorems = [
-        "Debundle.Checker.MachineScope.ReturnsArgs.call",
-        "Debundle.Checker.MachineScope.ReturnsArgs.construct",
-        "Debundle.Checker.MachineScope.Scoped.call",
-        "Debundle.Checker.MachineScope.Scoped.new",
-    ],
-    deps = [":scope_call"],
-)
-
-executable_test(
-    name = "scope_call_test",
-    src = "Scope/CallTest.lean",
-    import_prefix = "Checker",
-    module_system = True,
-    deps = [":scope_check"],
-)
-
-lean_library(
-    name = "scope_assign",
-    testonly = False,
-    srcs = ["Scope/Assign.lean"],
-    import_prefix = "Checker",
-    module_system = True,
-    deps = [":scope_reference"],
-)
-
-lean_proof_test(
-    name = "machine_scope_assign_axioms_test",
-    modules = ["Checker.Scope.Assign"],
-    required_theorems = [
-        "Debundle.Checker.MachineScope.Scoped.assign",
-        "Debundle.Checker.MachineScope.Scoped.assignLogical",
-        "Debundle.Checker.MachineScope.Scoped.assignOp",
-    ],
-    deps = [":scope_assign"],
-)
-
-executable_test(
-    name = "scope_assign_test",
-    src = "Scope/AssignTest.lean",
-    import_prefix = "Checker",
-    module_system = True,
-    deps = [
-        ":scope_assign",
-        ":scope_check",
-        "//devinfra/js/debundle/corejs:equivalence_unit_match",
-    ],
-)
-
-lean_library(
-    name = "scope_method",
-    testonly = False,
-    srcs = ["Scope/Method.lean"],
-    import_prefix = "Checker",
-    module_system = True,
-    deps = [":scope_call"],
-)
-
-lean_proof_test(
-    name = "machine_scope_method_axioms_test",
-    modules = ["Checker.Scope.Method"],
-    required_theorems = [
-        "Debundle.Checker.MachineScope.Scoped.callMethod",
-        "Debundle.Checker.MachineScope.Scoped.callSuper",
-    ],
-    deps = [":scope_method"],
-)
-
-executable_test(
-    name = "scope_method_test",
-    src = "Scope/MethodTest.lean",
-    import_prefix = "Checker",
-    module_system = True,
-    deps = [":scope_check"],
-)
-
-lean_library(
-    name = "scope_logic",
-    testonly = False,
-    srcs = ["Scope/Logic.lean"],
-    import_prefix = "Checker",
-    module_system = True,
-    deps = [":scope"],
-)
-
-lean_proof_test(
-    name = "machine_scope_logic_axioms_test",
-    modules = ["Checker.Scope.Logic"],
-    required_theorems = [
-        "Debundle.Checker.MachineScope.Scoped.cond",
-        "Debundle.Checker.MachineScope.Scoped.logical",
-        "Debundle.Checker.MachineScope.Scoped.seq",
-        "Debundle.Checker.MachineScope.Scoped.unary",
-    ],
-    deps = [":scope_logic"],
-)
-
-executable_test(
-    name = "scope_logic_test",
-    src = "Scope/LogicTest.lean",
-    import_prefix = "Checker",
-    module_system = True,
-    deps = [":scope_check"],
-)
-
-lean_library(
     name = "ordered_execution",
     testonly = False,
     srcs = ["Ordered/Execution.lean"],
     import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":ordered_global_read",
-        ":scope_check",
-        ":statement_checkpoint",
         "//devinfra/js/debundle/corejs:equivalence_ordered_rows",
         "//devinfra/js/debundle/corejs:equivalence_unit_match",
-        "//devinfra/js/debundle/corejs:machine_expression",
-        "//devinfra/js/debundle/corejs:modules_ordered_links",
-        "//devinfra/js/debundle/corejs:preserve_fuel",
-        "//devinfra/js/debundle/corejs:value_primitive_literal",
+        "//devinfra/js/debundle/corejs:machine",
+        "//devinfra/js/debundle/corejs:modules_link_world",
     ],
 )
 
@@ -961,14 +510,12 @@ lean_proof_test(
     name = "ordered_machine_axioms_test",
     modules = ["Checker.Ordered.Execution"],
     required_theorems = [
-        "Debundle.Checker.OrderedMachine.arrayValues",
         "Debundle.Checker.OrderedMachine.runUnits_from_two",
         "Debundle.Checker.OrderedMachine.runUnits_lowFuel",
         "Debundle.Checker.OrderedMachine.runUnits_small",
         "Debundle.Checker.OrderedMachine.scopeOne_from_probe",
         "Debundle.Checker.OrderedMachine.exhaustsOne?",
         "Debundle.Checker.OrderedMachine.filter_inert",
-        "Debundle.Checker.OrderedMachine.literalHead",
     ],
     deps = [":ordered_execution"],
 )
@@ -1001,7 +548,10 @@ lean_library(
     srcs = ["Statement/Segments.lean"],
     import_prefix = "Checker",
     module_system = True,
-    deps = [":ordered_execution"],
+    deps = [
+        "//devinfra/js/debundle/corejs:equivalence_ordered_rows",
+        "//devinfra/js/debundle/corejs:machine",
+    ],
 )
 
 executable_test(
@@ -1237,11 +787,7 @@ lean_library(
     srcs = ["Statement/Unreached.lean"],
     import_prefix = "Checker",
     module_system = True,
-    private_deps = ["//devinfra/js/debundle/corejs:preserve_fuel"],
-    deps = [
-        ":scope_check",
-        "//devinfra/js/debundle/corejs:preserve_unit",
-    ],
+    deps = ["//devinfra/js/debundle/corejs:preserve_unit"],
 )
 
 lean_proof_test(
@@ -2151,46 +1697,46 @@ lean_proof_test(
 )
 
 lean_library(
-    name = "scope_sparse_metadata_test",
+    name = "ordered_sparse_metadata_test",
     testonly = True,
-    srcs = ["Scope/SparseMetadataTest.lean"],
+    srcs = ["Ordered/SparseMetadataTest.lean"],
     import_prefix = "Checker",
     module_system = True,
     visibility = ["//visibility:private"],
     deps = [
         ":ordered_execution",
-        ":scope_check",
         "//devinfra/js/debundle/corejs:modules_checked_link",
         "//devinfra/js/debundle/corejs:modules_deployment_placement",
+        "//devinfra/js/debundle/corejs:preserve_fuel",
     ],
 )
 
 lean_library(
-    name = "scope_sparse_metadata_padding_test",
+    name = "ordered_sparse_metadata_padding_test",
     testonly = True,
-    srcs = ["Scope/SparseMetadataPaddingTest.lean"],
+    srcs = ["Ordered/SparseMetadataPaddingTest.lean"],
     import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":scope_sparse_metadata_test",
+        ":ordered_sparse_metadata_test",
         "//devinfra/js/debundle/corejs:machine_job",
     ],
 )
 
 executable_test(
-    name = "scope_sparse_metadata_machine_run_test",
-    src = "Scope/SparseMetadataMachineRunTest.lean",
+    name = "ordered_sparse_metadata_machine_run_test",
+    src = "Ordered/SparseMetadataMachineRunTest.lean",
     import_prefix = "Checker",
     module_system = True,
-    deps = [":scope_sparse_metadata_test"],
+    deps = [":ordered_sparse_metadata_test"],
 )
 
 lean_proof_test(
     name = "sparse_metadata_axioms_test",
     allow_empty = True,
     modules = [
-        "Checker.Scope.SparseMetadataPaddingTest",
-        "Checker.Scope.SparseMetadataTest",
+        "Checker.Ordered.SparseMetadataPaddingTest",
+        "Checker.Ordered.SparseMetadataTest",
     ],
     required_theorems = [
         "SparseMetadataExamples.abrupt_region_counterexamples",
@@ -2205,5 +1751,5 @@ lean_proof_test(
         "SparseMetadataExamples.terminal_region_counterexample",
         "SparseMetadataExamples.wrong_order_observed",
     ],
-    deps = [":scope_sparse_metadata_padding_test"],
+    deps = [":ordered_sparse_metadata_padding_test"],
 )

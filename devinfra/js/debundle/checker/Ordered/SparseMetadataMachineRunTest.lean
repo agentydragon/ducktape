@@ -1,6 +1,6 @@
 module
 
-import Checker.Scope.SparseMetadataTest
+import Checker.Ordered.SparseMetadataTest
 
 open CoreJS SparseMetadataExamples
 

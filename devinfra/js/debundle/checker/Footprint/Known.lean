@@ -542,15 +542,15 @@ private def Known.reach? (k : Known ps ready pre) (u : LinkedUnit) : Option (Rea
   match k.frontier with
   | none => none
   | some f =>
-    let captured := (u.env.capture u.stmt.free).nodes.map (·.addr.region)
+    let captured := u.env.nodes.map (·.addr.region)
     let added := (reachable k.state f.visible {} (0 :: (u.id+1) :: captured)).toList
     let visible := f.visible.insertMany added
     if ok : (visible.contains 0 = true ∧ visible.contains (u.id+1) = true) ∧ captured.all visible.contains = true ∧
-        MachineScope.supported u.stmt = true ∧ added.all (regionOk f.names visible k.state) = true then
+        added.all (regionOk f.names visible k.state) = true then
       have keep {r : Nat} (h : r ∈ f.visible) : r ∈ visible := Std.TreeSet.mem_insertMany_list.mpr (.inl h)
       have covers : MachineUnreached.Covers (· ∈ visible) u :=
         ⟨Std.TreeSet.mem_iff_contains.mpr ok.1.1, Std.TreeSet.mem_iff_contains.mpr ok.1.2, fun n mem =>
-          Std.TreeSet.mem_iff_contains.mpr (List.all_eq_true.mp ok.2.1 _ (List.mem_map.mpr ⟨n, mem, rfl⟩)), ok.2.2.1⟩
+          Std.TreeSet.mem_iff_contains.mpr (List.all_eq_true.mp ok.2.1 _ (List.mem_map.mpr ⟨n, mem, rfl⟩))⟩
       some {
         visible
         names := f.names
@@ -560,7 +560,7 @@ private def Known.reach? (k : Known ps ready pre) (u : LinkedUnit) : Option (Rea
         kept := fun w hw d fuel mid t first last => by
           have grown : Closed visible mid := Closed.grow (written := []) (f.closed w hw d fuel mid first) rfl
             (fun _ _ _ _ _ => rfl) (fun p h => k.agrees w hw d fuel mid first [] p h) f.exact
-            (f.known w hw d fuel mid first []) ok.2.2.2 rfl
+            (f.known w hw d fuel mid first []) ok.2.2 rfl
           exact covers.kept grown last }
     else none
 
