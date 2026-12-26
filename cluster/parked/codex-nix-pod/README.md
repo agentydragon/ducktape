@@ -1,30 +1,10 @@
-# codex-nix-pod spike
+# Persistent Nix store experiment
 
-Experimental, manually applied pod for testing a Codex-like agent environment as a
-normal Kubernetes pod with a writable persistent Nix store.
+Parked. [This Pod](pod.yaml) mounts separate `local-path-ovh` claims for
+`/nix` and home/workspace. A fresh store volume hides the image's Nix closure.
+Check startup before testing whether the Ducktape devshell in
+`/workspace/ducktape` survives Pod replacement.
 
-This is parked under `cluster/parked/` and is not referenced by any Flux
-`Kustomization`.
-
-## Apply
-
-```bash
-kubectl apply -k cluster/parked/codex-nix-pod
-kubectl -n codex-nix-pod wait --for=condition=Ready pod/codex-nix-pod --timeout=10m
-```
-
-## Smoke
-
-```bash
-kubectl -n codex-nix-pod exec -it codex-nix-pod -- sh
-```
-
-Inside the pod:
-
-```bash
-mkdir -p ~/.config/direnv
-nix shell nixpkgs#nix-direnv -c bash -lc 'echo "source $(dirname "$(realpath "$(which nix-direnv)")")/../share/nix-direnv/direnvrc" > ~/.config/direnv/direnvrc'
-```
-
-Then put a checkout under `/workspace/ducktape`, run `direnv allow`, and verify
-that `.envrc` realizes the repo devshell onto the persistent `/nix` volume.
+The [image-backed variant](../codex-nix-image-pod/README.md) keeps the
+closure visible. The [non-root variant](../codex-nix-pvc-uid-pod/README.md)
+seeds a writable store at startup.
