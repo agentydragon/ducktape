@@ -824,10 +824,12 @@ migration are still open.
 
 **Open questions (not decided):**
 
-- **Executor access from Actions.** The Executor proxy admits only the Sessions service and the
-  central sampler; workload SVIDs and delegation get nothing. How does the Action Service reach
-  an Environment's Executor and apply the
-  [acting Identity rule](#who-can-run-commands-in-an-environment)?
+- **Executor access from Actions.** The rule matches the
+  [acting Identity decision](#who-can-run-commands-in-an-environment); the operator, 2026-12-26: "an
+  identity is allowed to operate the executor of any environment that is bound to that identity".
+  The Executor proxy admits only the Sessions service and the central sampler; workload SVIDs and
+  delegation get nothing. How does the Action Service reach an Environment's Executor and check
+  the binding?
 - **Executor gaps for request/response Actions.** An execution session lives on a held
   `OpenSession` stream: closing it releases file handles, and a detached session's processes are
   terminated after an hour ([execution SPEC](../env/runtime/execution/SPEC.md#sessions-and-effects)).
