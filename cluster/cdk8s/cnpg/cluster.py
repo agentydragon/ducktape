@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from cdk8s import ApiObjectMetadata, Size
-from cdk8s_plus_34 import Cpu
+from cdk8s_plus_34 import Cpu, Role, RoleBinding, RolePolicyRule, ServiceAccount
 from cnpg_cluster_crds.io.cnpg.postgresql import (
     Cluster,
     ClusterSpec,
@@ -39,7 +39,8 @@ from cnpg_database_crds.io.cnpg.postgresql import (
 )
 from constructs import Construct
 
-from cluster.cdk8s import node_scheduling, piraeus_storage
+from cluster.cdk8s import goldilocks, node_scheduling, piraeus_storage
+from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.namespaces import VPA_UPDATE_MODE_LABEL, Vpa
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
@@ -214,6 +215,24 @@ def cluster(
                 enable_pod_monitor=True, custom_queries_config_map=custom_queries_config_map
             ),
         ),
+    )
+
+
+def goldilocks_cnpg_access(scope: Construct, *, namespace: str) -> None:
+    """Allow Goldilocks to list CNPG Clusters once per managed namespace."""
+    # Goldilocks follows instance Pod owner references by listing all Clusters in the
+    # namespace. Every Cluster must override the namespace update mode first (R7).
+    metadata = ApiObjectMetadata(name=f"{goldilocks.NAME}-cnpg", namespace=namespace)
+    role = Role(
+        scope,
+        "goldilocks-cnpg-role",
+        metadata=metadata,
+        rules=[RolePolicyRule(verbs=["list"], resources=[custom_resource("postgresql.cnpg.io", "clusters")])],
+    )
+    RoleBinding(scope, "goldilocks-cnpg-binding", metadata=metadata, role=role).add_subjects(
+        ServiceAccount.from_service_account_name(
+            scope, "goldilocks-controller", f"{goldilocks.NAME}-controller", namespace_name=goldilocks.NAMESPACE
+        )
     )
 
 

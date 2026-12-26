@@ -38,6 +38,7 @@ class Db(Construct):
             initdb=cluster.same_owner_initdb(DATABASE),
             wal_archive=True,
         )
+        cluster.goldilocks_cnpg_access(self, namespace=POSTGRES.namespace)
         backup.CnpgBackup(self, "db-backup", ref=POSTGRES, retention="7d")
         # This Database adopts the one created by `bootstrap.initdb`, hence `retain`: with
         # `delete`, dropping this object would drop the console's whole database.

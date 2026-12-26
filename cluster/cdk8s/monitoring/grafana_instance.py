@@ -90,6 +90,7 @@ def _database(chart: Chart) -> None:
         initdb=cluster.same_owner_initdb(_NAME, secret=DATABASE.app_secret),
         wal_archive=True,
     )
+    cluster.goldilocks_cnpg_access(chart, namespace=DATABASE.namespace)
     backup.CnpgBackup(chart, "db-backup", ref=DATABASE, retention="7d")
 
 

@@ -47,6 +47,7 @@ def chart(app: App) -> Chart:
         # backups to the Authentik-specific SeaweedFS ObjectStore (authentik/db-backups).
         wal_archive=True,
     )
+    cluster.goldilocks_cnpg_access(chart, namespace=POSTGRES.namespace)
     return chart
 
 

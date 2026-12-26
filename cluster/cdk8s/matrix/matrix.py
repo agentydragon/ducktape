@@ -118,6 +118,7 @@ def _database(scope: Construct) -> None:
         initdb=cluster.same_owner_initdb("synapse", locale_c_type="C", locale_collate="C"),
         wal_archive=True,
     )
+    cluster.goldilocks_cnpg_access(scope, namespace=DATABASE.namespace)
     backup.CnpgBackup(scope, "db-backup", ref=DATABASE, retention="30d")
 
 

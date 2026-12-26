@@ -55,6 +55,7 @@ def _database(scope: Construct) -> None:
         wal_archive=True,
         resources=cluster.resource_requests(cpu_millis=100, memory_mib=160),
     )
+    cluster.goldilocks_cnpg_access(scope, namespace=DATABASE.namespace)
     backup.CnpgBackup(
         scope,
         "db-backup",
