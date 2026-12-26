@@ -1,17 +1,12 @@
-# API Research Notes
+# Historical quota API observations
+
+These account endpoints are private provider APIs, not stable public contracts. In the deployed Dashboard, Claude and Codex calls use CLIProxyAPI management; local direct mode still reads the credential files below. The current parsers are [`ClaudeProvider`](../../aiquota/providers/claude.py) and [`CodexProvider`](../../aiquota/providers/codex.py).
 
 ## Claude Code
 
-Endpoint: `GET https://api.anthropic.com/api/oauth/usage`
+Direct mode reads `~/.claude/.credentials.json` → `claudeAiOauth.accessToken` and requests `GET https://api.anthropic.com/api/oauth/usage` with `anthropic-beta: oauth-2025-04-20`.
 
-Headers:
-
-- `Authorization: Bearer <token>`
-- `anthropic-beta: oauth-2025-04-20`
-
-Token source: `~/.claude/.credentials.json` → `claudeAiOauth.accessToken`
-
-Response shape (relevant fields):
+Captured responses used optional `five_hour` and `seven_day` buckets with numeric `utilization` and ISO 8601 `resets_at`:
 
 ```json
 {
@@ -20,31 +15,13 @@ Response shape (relevant fields):
 }
 ```
 
-`utilization` is a percentage consumed, 0–100, sent as a JSON number; observed values
-are whole numbers (<../../aiquota/README.md> § Gauge resolution). `resets_at` is an ISO 8601 UTC
-timestamp. These fields are all optional; check for null before using. Per-model
-buckets (`seven_day_opus`, `seven_day_sonnet`) were absent from every body in the last
-30 days.
-
-Reference Python impl: `devinfra/claude/claude_api/usage.py` and `credentials.py`.
+Per-model buckets were absent from the retained samples. The current parser maps the two general buckets and does not require either to be present.
 
 ## OpenAI Codex
 
-Source: <https://github.com/openai/codex>
+Direct mode reads `~/.codex/auth.json` → `tokens.access_token` and `tokens.account_id`, then calls `GET https://chatgpt.com/backend-api/wham/usage`.
 
-Endpoint: `GET https://chatgpt.com/backend-api/wham/usage`
-
-Headers:
-
-- `Authorization: Bearer <token>`
-- `ChatGPT-Account-Id: <account_id>`
-
-Token source: `~/.codex/auth.json` → `tokens.access_token` and `tokens.account_id`
-(file-based; the Secret Service is not available from the CLI).
-
-Reference Python impl: `dashboard/aiquota/providers/codex.py`.
-
-Response shape (relevant fields):
+One captured response was:
 
 ```json
 {
@@ -61,10 +38,4 @@ Response shape (relevant fields):
 }
 ```
 
-`used_percent` is an integer 0–100. `reset_after_seconds` is seconds until reset;
-`reset_at` is a Unix epoch timestamp (backup). Both windows are optional. From
-2026-08-28 to 2026-09-30 the account's `rate_limit` carried only a weekly window.
-
-`primary_window` and `secondary_window` are transport slots, not duration
-semantics. Classify them using `limit_window_seconds`; either slot may contain
-the weekly window, and either may be absent.
+Both window slots are optional transport fields. The current parser classifies a window by `limit_window_seconds`, uses `reset_after_seconds` to derive its reset time, and ignores the captured `reset_at`. From 2026-08-28 through 2026-09-30, the retained account samples had only the weekly window.
