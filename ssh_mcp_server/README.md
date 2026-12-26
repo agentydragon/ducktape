@@ -1,23 +1,28 @@
 # SSH MCP server
 
-This standalone SSH MCP server is consumed by Agentplane's Action Service. It exposes two code-owned MCP tools:
+[Agentplane Action Service](../agentplane/action_service/README.md) authorizes
+each call, including the full command. [SSH MCP](server.py) handles transport
+and key selection. The [cluster deployment](../cluster/k8s/ssh-mcp/README.md)
+shares its ESO bearer only with staging. Internal `/mcp` requires
+`Authorization: Bearer <SSH_MCP_BEARER_TOKEN>`.
 
-- `list_targets` — list every configured `(host, user)` tuple with one aggregate availability flag:
-  a target is available only when its configured host-key file exists and its mounted identity is readable;
-- `exec` — run one non-interactive command over SSH with an optional timeout bounded by the
-  server's configured maximum.
-
-The server owns transport and key selection only. It does not implement a command allowlist or
-approval policy; each consumer authorizes the complete call before invoking this backend.
-
-A deferred design for SSH processes that survive a disconnect is in the
-[durable processes plan](plans/durable_processes.md).
+- `list_targets` reports local file availability per `(host, user)`.
+  Missing `known_hosts` disables all targets. A missing or unreadable identity
+  disables its target. Entries stay listed with error details. Availability
+  does not verify connectivity or key validity.
+- `exec` sends one non-interactive SSH request. Paramiko requires reviewed
+  host keys, disables agent/key discovery and requests no PTY. Optional
+  `timeout_seconds` cannot exceed the server limit. Check exit code and
+  separate stdout/stderr truncation flags.
+- **`execution_unknown`** means the command may have started before timeout
+  or disconnect. Check remote effects before retrying.
+  [Durable processes](plans/durable_processes.md) are deferred.
 
 ## Configuration
 
-`SSH_MCP_CONFIG_FILE` points to YAML shaped like this. The example uses placeholder paths; the
-cluster deployment's target roster and mounted identity paths are generated from
-[`cluster/cdk8s/ssh_mcp/config.py`](../cluster/cdk8s/ssh_mcp/config.py).
+`SSH_MCP_CONFIG_FILE` points to [settings YAML](settings.py). Mount private
+keys as files. Duplicate host/user pairs are invalid, even on different ports.
+[Cluster roster and mount paths](../cluster/cdk8s/ssh_mcp/config.py)
 
 ```yaml
 known_hosts_file: /etc/ssh-mcp/known_hosts
@@ -29,20 +34,4 @@ targets:
   - host: host.example
     user: operator
     identity_file: /etc/ssh-mcp/keys/host-operator
-  - host: other-host.example
-    user: operator
-    identity_file: /etc/ssh-mcp/keys/other-host-operator
 ```
-
-Private keys are mounted files, not configuration values. Missing or unreadable identity files
-leave their targets in `list_targets` with `available: false`; a missing host-key file does the
-same for every target. These conditions do not remove targets or take down the server. Duplicate
-`(host, user)` tuples are rejected as invalid configuration.
-
-The HTTP MCP endpoint requires `Authorization: Bearer <SSH_MCP_BEARER_TOKEN>`. The standalone
-[deployment](../cluster/k8s/ssh-mcp/README.md) uses one ESO-generated bearer
-shared only with the staging Action Service. The endpoint is cluster-internal and has no public route.
-
-Paramiko provides the SSH transport with strict reviewed `known_hosts`, disabled agent/key
-search, disabled PTY, and bounded connect/command/output behavior. The remote command is passed
-as a single SSH exec request; the server does not run a local shell.
