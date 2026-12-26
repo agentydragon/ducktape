@@ -1,124 +1,102 @@
-# home-switch
+# Home switch
 
-Terraform for the home MikroTik CRS310-8G+2S+ switch (RouterOS 7, `192.168.1.100`): identity,
-LAN-only management services with plaintext `api`, `ftp`, `telnet` and `www` disabled, a
-read-only `monitoring` user for the RouterOS exporter, and bounded log history on the switch
-(10k lines in RAM, 5 x 10k lines rotating on flash) for backfill after an outage, also
-forwarded as BSD syslog over UDP to `alloy-syslog` on optiplex (`192.168.1.10:514`).
+[Tofu-controller](../../../cluster/cdk8s/monitoring/home_switch.py) plans the
+MikroTik CRS310-8G+2S+ (`192.168.1.100`, RouterOS 7) every 15 minutes on
+OptiPlex or wyrm2 (zones `home-lan`, `atlas`). Every apply needs human approval.
 
-[`ports.tf`](ports.tf) labels verified physical connections with interface comments,
-which mktxp exports as `mktxp_interface_comment_info`. Interfaces keep their factory
-names. The provider's Ethernet resource selects an existing interface by
-`factory_name` and updates it; no separate state import is needed. Confirm a moved
-connection through `/interface/bridge/host` and the endpoint's MAC before updating
-its label. Disconnected and unidentified ports have no managed label.
+## Approving a plan
 
-The gateway uplink, `ether1`, advertises only `1G-baseT-full`, with auto-negotiation
-enabled, for the sustained loss comparison in [#9604](https://github.com/agentydragon/ducktape/issues/9604).
-When comparing the replacement cable at the original speed, explicitly set
-`ether1`'s `advertise` to the original value:
+Check `flux-system/home-switch` when `monitoring-home-switch` waits for approval.
+The pending ID names an [artifact](../../../cluster/k8s/home-switch/home-switch.k8s.yaml)
+revision. The readable ConfigMap can outlive that plan. Start with the pending ID.
+
+```bash
+plan=$(kubectl -n flux-system get terraform home-switch -o jsonpath='{.status.plan.pending}')
+if [[ -n "$plan" ]]; then
+  printf 'Review %s\n' "$plan"
+  kubectl -n flux-system get configmap tfplan-default-home-switch -o jsonpath='{.data.tfplan}'
+fi
+```
+
+Only after reviewing the full plan, in the **same shell**, approve that ID.
+If the test fails or the plan changes, start review over. The generator leaves
+`approvePlan` unset for this live patch.
+
+```bash
+if [[ -n "$plan" ]]; then
+  kubectl -n flux-system patch terraform home-switch --field-manager=home-switch-approval \
+    --type=json --patch="$(jq -cn --arg id "$plan" '[
+      {op:"test",path:"/status/plan/pending",value:$id},
+      {op:"add",path:"/spec/approvePlan",value:$id}
+    ]')"
+fi
+```
+
+To replan early, set `reconcile.fluxcd.io/requestedAt` on the Terraform to a fresh timestamp.
+
+## Access and recovery
+
+[RouterOS configuration](main.tf) limits management to the LAN and disables
+plaintext `api`, `ftp`, `telnet` and `www`. `monitoring` Secrets control API access.
+
+- `home-switch-tofu-password` — full-access `tofu`, rotated by [bootstrap.sh](bootstrap.sh).
+- `home-switch-monitoring` — ESO-generated password for the exporter’s read-only API user.
+- `home-switch-tls` — cert-manager certificate from `cluster-internal-ca` for
+  `192.168.1.100`. The runner verifies `api-ssl` with the mounted CA bundle.
+  Approve each renewal before the installed certificate expires (normally 30 days).
+  Keep one matching certificate. Overlap can break TLS even on services naming
+  the new key. Bootstrap removes obsolete `home-switch-*` certificates if apply stalls.
+
+The passwordless `agentplane` user has broad SSH configuration rights, excluding
+user management and other logins. Tofu installs `ssh_keys/home-switch-agentplane.pub`.
+Only the [SSH MCP backend](../../../cluster/k8s/ssh-mcp/README.md) mounts the
+private key from `cluster/k8s/ssh-mcp/keys-agentplane.sops.yaml`. Staging
+requires human approval per command.
+
+## Bootstrap (new switch, or after a factory reset)
+
+From a home-LAN checkout with cluster access and direnv loaded, run
+`tf/gitops/home-switch/bootstrap.sh [admin-user] [switch-address]`. SSH prompts
+for the admin password (sticker after factory reset). This installs the initial
+TLS certificate and **rotates the tofu password on every run**.
+
+Commit and merge `cluster/k8s/home-switch/tofu-password.sops.yaml`. Wait for
+Flux to update the Secret before [approving the plan](#approving-a-plan).
+The old credentials can no longer authenticate.
+
+## Ports and diagnostics
+
+- [Port labels](ports.tf) select existing interfaces by `factory_name` without
+  import or rename. Verify moves via `/interface/bridge/host` and endpoint MAC
+  before changing comments (`mktxp_interface_comment_info`). Leave unidentified
+  and disconnected ports unlabeled.
+- For [#9604](https://github.com/agentydragon/ducktape/issues/9604), `ether1`
+  advertises only `1G-baseT-full` with autonegotiation. To compare the replacement
+  cable at 2.5G, explicitly restore the original `advertise` string below.
+  Omitting it preserves the switch’s current setting.
 
 ```text
 10M-baseT-half,10M-baseT-full,100M-baseT-half,100M-baseT-full,1G-baseT-full,2.5G-baseT
 ```
 
-Removing the attribute does not reset the switch: the provider preserves
-unconfigured Ethernet properties.
-
-Use the independent OptiPlex and wyrm2 pings on **Home network overview** for
-loss and latency. [Receiver captures](../../../cluster/debug/home_netwatch_checksums.md)
-showed that Netwatch on the CRS310 sent malformed ICMP requests.
-
-TODO: Consider restoring the switch probes, exporter collection and dashboard
-panels once [Ducktape #27971](https://github.com/agentydragon/ducktape/issues/27971)
-is resolved. Verify checksums and loss at the receivers with one probe running
-and with both running.
-
-For the [removal plan](#approving-a-plan), expect only two destroys,
-`routeros_tool_netwatch.lan["att-gateway"]` and
-`routeros_tool_netwatch.lan["optiplex-lan"]`. Review unrelated drift separately.
-
-tofu-controller plans it every 15 minutes, from a runner pod on either `optiplex` or `wyrm2`
-(`topology.kubernetes.io/zone: home-lan` or `atlas`), but unlike the other `tf/gitops` modules applies only a
-plan a person approves ([Approving a plan](#approving-a-plan)); the CR is generated in
-`cluster/cdk8s/monitoring/home_switch.py`. RouterOS accounts:
-
-- `monitoring/home-switch-tofu-password`: the full-access `tofu` user this module logs in as.
-  `bootstrap.sh` generates it and writes it to `cluster/k8s/home-switch/tofu-password.sops.yaml`.
-- `monitoring/home-switch-monitoring`: the read-only `monitoring` user this module manages, minted
-  by ESO.
-- The `agentplane` SSH user this module manages has no password; its public key comes from
-  `ssh_keys/home-switch-agentplane.pub`.
-  Its private key is stored separately in the SOPS-encrypted
-  `cluster/k8s/ssh-mcp/keys-agentplane.sops.yaml`, mounted only in the SSH MCP backend.
-
-The `agentplane` account is restricted to `lan_cidr`. Its custom group grants broad configuration
-privileges over SSH while denying other login services and RouterOS user management. Agentplane's
-staging SSH action still requires a person to approve each command.
-
-cert-manager issues the switch's TLS certificate, `monitoring/home-switch-tls`, from the cluster CA
-(`cluster-internal-ca`) for `IP:192.168.1.100`, so the Terraform verifies `api-ssl` against the CA
-bundle mounted into its runner. `bootstrap.sh` installs it for the first reconcile; this module
-serves it on `api-ssl` and `www-ssl`, and imports each renewal under a new name before deleting
-the old one. cert-manager renews it 30 days before it expires, so approve the plan that installs a
-renewal within that window. The switch must hold only that one certificate for its address
-(`main.tf` says why); `bootstrap.sh` removes older ones.
+Use independent OptiPlex and wyrm2 pings on **Home network overview**.
+Before restoring Netwatch, exporter collection and panels, resolve
+[#27971](https://github.com/agentydragon/ducktape/issues/27971) and pass the
+[receiver tests](../../../cluster/debug/home_netwatch_checksums.md#retest-on-an-isolated-switch)
+with one and two probes. For backfill, the switch keeps 10k lines in RAM
+and 5 × 10k on flash. BSD syslog also goes to `alloy-syslog` on OptiPlex
+(`192.168.1.10:514`, UDP).
 
 ## Crossplane migration
 
-As of 2026-11-10, [provider-routeros v0.28.0](https://github.com/sindrip/provider-routeros/tree/v0.28.0)
-has CRDs for all 9 RouterOS resource kinds this module uses. Those CRDs passed a Kubernetes
-server-side dry run; the provider has not been tested against this switch. Before replacing
-tofu-controller:
+[provider-routeros v0.28.0](https://github.com/sindrip/provider-routeros/tree/v0.28.0)
+passed server-side CRD dry run for nine resource kinds on 2026-11-10.
+Before replacing tofu-controller:
 
-- Provide a Secret-backed certificate import. The provider's
-  [`keyFileContent` field](https://github.com/sindrip/provider-routeros/blob/v0.28.0/apis/namespaced/system/v1alpha1/zz_certificate_types.go)
-  is plain text in the managed resource, rather than a Secret reference.
-- Preserve plan review and approval, and coordinate certificate renewal so overlapping
-  certificates do not leave the switch's TLS broken.
-- Test adoption and recovery for logging rules, logging actions and SSH keys. Their RouterOS
-  IDs can change when objects are recreated. Keep one writer per resource.
-- Decide how to handle the provider's 508 managed resource definitions: the cluster's current
-  Crossplane activation policy activates all managed types.
-- Test the `apis://` TLS connection, cluster CA and home-LAN placement on a disposable
-  RouterOS instance before handing over the switch.
-
-## Bootstrap (new switch, or after a factory reset)
-
-tofu-controller can't reach the switch until `api-ssl` serves a cluster-CA certificate and the
-`tofu` user exists. From the repository on a home-LAN host with cluster access (wyrm2), as the
-switch's admin (SSH asks for its password):
-
-```bash
-tf/gitops/home-switch/bootstrap.sh            # [admin-user] [switch-address]
-git commit cluster/k8s/home-switch/tofu-password.sops.yaml -m "home-switch: rotate the tofu password"
-```
-
-Merge that commit and wait for Flux to reconcile the Secret. Until then, the cluster Secret may be
-absent or still have the old password, so plans cannot authenticate. After it updates, approve the
-next plan to apply the rest. Re-running the script rotates the password the same way. After a
-factory reset the admin login is the one on the switch's sticker until you change it.
-
-## Approving a plan
-
-A plan with changes (drift, or a change merged here) leaves the `Terraform`, and so the
-`monitoring-home-switch` Kustomization, not Ready, waiting on `spec.approvePlan` naming that plan:
-
-```bash
-kubectl get terraform --namespace flux-system home-switch   # READY False/Unknown: a plan is pending
-kubectl get configmap --namespace flux-system tfplan-default-home-switch --output jsonpath='{.data.tfplan}'
-plan=$(kubectl get terraform --namespace flux-system home-switch --output jsonpath='{.status.plan.pending}')
-kubectl patch terraform --namespace flux-system home-switch --field-manager=home-switch-approval \
-  --type merge --patch "{\"spec\":{\"approvePlan\":\"$plan\"}}"
-```
-
-The approval is a live patch rather than a commit: a plan's id names the `ducktape` revision it was
-planned at, which every merge to `devel` moves, including the one that would approve it. The
-generator leaves `approvePlan` unset, so Flux keeps the patch, and it approves only that one plan; if a merge replans in between,
-repeat the plan lookup and patch commands.
-
-To plan now instead of at the next interval:
-
-```bash
-kubectl annotate --overwrite --namespace flux-system terraform/home-switch reconcile.fluxcd.io/requestedAt="$(date +%s)"
-```
+- Support Secret-backed certificate import.
+  [`keyFileContent`](https://github.com/sindrip/provider-routeros/blob/v0.28.0/apis/namespaced/system/v1alpha1/zz_certificate_types.go)
+  stores plaintext in the managed resource.
+- Preserve approval, single-writer ownership and TLS through renewal.
+  Test adoption and recovery for logging rules, actions and SSH keys with changing IDs.
+- Account for all 508 definitions under activate-all. Test home-LAN placement,
+  `apis://` and cluster CA trust on disposable RouterOS first.
