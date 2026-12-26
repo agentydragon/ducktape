@@ -21,7 +21,16 @@ Keep the target available through [control plane rolls](../controlplane/README.m
 
 ## Settings
 
-The binary reads a strict settings file from `AGENTPLANE_RUNTIME_GATEWAY_CONFIG_FILE`. The standalone `RuntimeGatewaySettings` message contains the gRPC listener, EnvironmentService target and client TLS, file-backed Runtime mTLS credentials, metrics and health-probe addresses, and optional timing. The assignment watch and each Runtime observation reconnect with jittered exponential backoff from 100 ms up to `max_reconnect_delay`, reset by a complete assignment snapshot or by a Runtime that authenticated. Assignment freshness and Runtime heartbeat liveness have independent deadlines. A conflicting or regressing generation rejects the entire refresh without extending freshness. Each process keeps generation floors for removed UIDs until restart.
+The binary reads a strict settings file from `AGENTPLANE_RUNTIME_GATEWAY_CONFIG_FILE`. The standalone `RuntimeGatewaySettings` message contains the gRPC listener, EnvironmentService target and client TLS, file-backed Runtime mTLS credentials, metrics and health-probe addresses, and optional timing.
+
+The assignment watch and each Runtime observation reconnect with jittered exponential backoff from 100 ms up to `max_reconnect_delay`, reset by a complete assignment snapshot or by a Runtime that authenticated. Assignment freshness and Runtime heartbeat liveness have independent deadlines. A conflicting or regressing generation rejects the entire refresh without extending freshness. Each process keeps generation floors for removed UIDs until restart.
+
+The Environments channel also uses `max_reconnect_delay` to bound the pause between connection
+attempts, including jitter. The first dial failure reaches the assignment watch. During gRPC
+redial the watch waits for the channel to leave transient failure. Every `assignment_timeout`
+it tries again to surface the current error if the outage persists. The reconnect counter counts
+failed watches, so several transport dials can share one failure report. Only a complete assignment
+snapshot refreshes readiness. Lifecycle RPCs on this channel remain fail-fast.
 
 ```yaml
 rpc:
