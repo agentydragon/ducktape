@@ -135,8 +135,10 @@ def create_app(
         if profile.preferences.reset_pending:
             return Response(status_code=409)
         if action in ("pause", "resume"):
-            profile.preferences.paused = action == "pause"
-            profile.preferences.save(profile.preference_path)
+            pending = profile.preferences.model_copy()
+            pending.paused = action == "pause"
+            pending.save(profile.preference_path)
+            profile.preferences.paused = pending.paused
         elif action in ("window", "settings"):
             if not browser.ready:
                 return Response(status_code=503)

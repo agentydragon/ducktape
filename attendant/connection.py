@@ -76,8 +76,10 @@ class Connection:
 
     def control_provider(self, action: str) -> None:
         if action != "retry":
-            self.preferences.enabled[self.name] = action == "enable"
-            self.preferences.save(self.path)
+            pending = self.preferences.model_copy(deep=True)
+            pending.enabled[self.name] = action == "enable"
+            pending.save(self.path)
+            self.preferences.enabled = pending.enabled
         self.configure()
 
     def observe(self, event: dict[str, object]) -> None:
