@@ -1,26 +1,28 @@
-# haku/console TODO
+# Console work list
 
-Project-level TODOs for the console. Design rationale lives in `README.md`; this is the
-actionable checklist. Remove entries once done.
+[Capability boundary](README.md#capability-tier) · [Identity work](../../plans/oauth_architecture.md#haku-product-sequence)
+
+## Routine launches
+
+- Decide whether the launcher is shared or Operator-owned before multi-Operator use.
+  Decide independently of Google connection ownership.
+- Check for a runs API covering all launch paths before adding history (status,
+  start, link) or blocking concurrent launches. The [launcher](tools/routine.py)
+  returns one session URL. Evaluate the SDK for both listing and launch if
+  supported. Preserve the required version header and server-only bearer.
+- Consider presets for Gmail scans, CPAP checks and PR triage. Show the full
+  per-run text in the [trusted confirmation](docs/containment.md#requestlaunch--fire-the-launch-routine-capability).
 
 ## Agent records
 
-- **Fuller Agent detail** — `AgentView` carries name, status, credential kind/status, and the
-  creation/activation/last-seen times. Client software, granted scopes, and reconnect history are
-  in the durable graph and are not yet surfaced.
-- **Agent lifecycle controls** — expose revoke/disable, rename/history, and tombstone/reconnect
-  operations as vertical API + UI + audit-event slices.
+- Show client software, granted scopes and reconnect history.
+- Add revoke/disable, rename/history and tombstone/reconnect with API, UI and
+  audit coverage per operation. Preserve [authority rules](docs/agent_authority.md).
 
-## Operator browser auth — parked remainders
+## Browser login · deferred
 
-The browser login flow is fixed in #3516/#3519 except for:
-
-- **A background 401 still navigates the tab** (audit F3). Expiry is now announced beforehand and
-  re-authentication returns to the same page, but the redirect itself is still fired by whichever
-  poll happens to fail first, and the top-level navigation discards whatever is unsaved in the
-  framed haku-ui. The alternative is an explicit "session expired — sign in" state the operator
-  clicks, so the frame survives until they choose. Superseded entirely if session renewal lands
-  (<plans/operator_session_renewal.md>).
-- **No sign-out affordance** (audit F6). `/auth/logout` exists and is exact-Origin gated, but
-  nothing in the SPA calls it, and it clears only the console session — not Authentik's — so a
-  manual logout silently re-logs-in on the next 401. Needs RP-initiated logout to be meaningful.
+- F3. Unless [renewal](plans/operator_session_renewal.md) resolves it, let the
+  operator initiate sign-in after a background 401. Automatic navigation discards
+  unsaved frame state.
+- F6. Pair visible sign-out with RP-initiated logout. Local `/auth/logout` alone
+  leaves Authentik able to sign the operator straight back in.

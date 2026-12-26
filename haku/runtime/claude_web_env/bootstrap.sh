@@ -1,33 +1,9 @@
 #!/bin/bash
-# Web-home bootstrap: hand Haku its kubeconfig and state repo, ready to use.
-#
-# Single profile background command (after_env, so K8S_* exports are in scope):
-#   1. Materialize ~/.kube/config from the SOPS-encrypted haku JWT. This is the
-#      one and only place the kubeconfig is built — no second writer to race.
-#   2. Read haku-gitlab (Haku's GitLab account) from haku-sandbox and write a ~/.netrc so git
-#      needs no inline credentials, plus glab's config and ~/.config/haku/gitlab.env (HAKU_GITLAB_USERNAME/TOKEN).
-#   3. Read haku-mail-token and write himalaya's config with the current mail
-#      JWT embedded (the token rotates; each session materializes it fresh).
-#      The IMAP host is cluster-internal — from the web home read mail via
-#      JMAP, or relay IMAP through kubectl exec; the config is still landed
-#      here so every runtime shares one recipe.
-#   4. Clone (or repoint to GitLab and fast-forward) haku-state into ~/haku-state — outside the
-#      ducktape checkout, so there's no collision. The clone runs into a temp dir
-#      and is atomically swapped into place, so ~/haku-state never exists
-#      half-populated (it's absent until the clone completes). An early echo +
-#      the daemon's "Task [bootstrap] exited" message (bg stdout is surfaced to
-#      the agent) keep an agent that starts before this finishes from mistaking
-#      an absent checkout for a first run (the bug that produced duplicate items
-#      on the 8th run).
+# Sole kubeconfig writer for this profile. See README.md for inputs and run.md for recovery.
 set -euo pipefail
 
-# Managed/task-runner sessions ("execute haku run.md" task sessions, as opposed to an
-# interactive web-home session) don't run the claude-hook daemon, so profile.yaml's
-# env_exports never apply and this script ends up invoked directly with none of its
-# expected env. Default everything it needs so it's self-sufficient in that harness;
-# a real web-home session's profile-provided values still win (haku-state items
-# haku-bootstrap-claude-project-dir-unbound-2026,
-# haku-session-start-hook-absent-managed-run-2026-07).
+# Managed sessions can lack the daemon and all profile exports (haku-state
+# haku-bootstrap-claude-project-dir-unbound-2026, haku-session-start-hook-absent-managed-run-2026-07).
 : "${CLAUDE_PROJECT_DIR:=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
 : "${K8S_JWT_SOPS_PATH:=secrets/haku-k8s-jwt.yaml}"
 : "${K8S_USER:=haku}"
@@ -76,15 +52,8 @@ if [ -d "$state_dir/.git" ]; then
   git -C "$state_dir" remote set-url origin "$state_url"
   git -C "$state_dir" pull --ff-only || true
 else
-  # Clone into a temp dir and atomically swap it into place, so ~/haku-state is
-  # NEVER half-populated — it simply doesn't exist until the clone completes.
-  # Announce on stdout: this runs as a background command, and the hook daemon
-  # surfaces bg stdout (and a "Task [bootstrap] exited N." mailbox message) to the
-  # agent as a system message on its next tool call (devinfra/claude/claude_hook/
-  # bg_command.rs + main.rs drain). So the agent gets an explicit "still cloning"
-  # signal here and an explicit completion signal when this task exits — it must
-  # not mistake an absent ~/haku-state for a first run.
-  echo "haku-state: cloning in the background (pid $$). ~/haku-state is populated via atomic swap only when this completes — it is NOT ready until the 'Task [bootstrap] exited' message arrives (or until ~/haku-state/items exists)."
+  # A partial clone once looked like empty state and caused duplicate items.
+  echo "haku-state: cloning in the background (pid $$). Wait for bootstrap success before reading ~/haku-state."
   tmp_dir="$HOME/haku-state.cloning"
   rm -rf "$tmp_dir"
   git clone "$state_url" "$tmp_dir"

@@ -33,49 +33,28 @@ here (on Anthropic infra) and drives the cluster over `kubectl`; the
 
 ## Setup script
 
-**Gotcha (observed, not documented):** in Claude Projects sessions the environment
-setup script runs before the repo is cloned; in single-repo Claude Code web sessions
-the checkout has been present at setup time. Hence the script below must not depend
-on the checkout.
-
-The environment setup script runs before any repo is cloned, so
-[`env_setup.sh`](env_setup.sh) is self-contained: it reads no repo path and clones
-nothing. It inlines `devinfra/claude/web_setup.sh` (profile mode),
-`devinfra/install_nix_determinate.sh`, `nix/attic-pubkeys.json` and
-`devinfra/claude/heal_ccr_bazel_trust.sh`; keep it in sync when those change. It
-installs `.#agent-haku` from the flake
-`git+https://github.com/agentydragon/ducktape?ref=devel&shallow=1` (override with
-`DUCKTAPE_FLAKE_REF`); a plain git fetch avoids the GitHub API rate limit a `github:`
-flake ref hits.
-
-What it cannot do without a checkout:
-
-- `reconcile_bbr_remote` (git remote and default-branch setup for `bbr`) is skipped;
-  the Setup hook (`web_setup_hook.sh` → `devinfra/claude/web_setup.sh`, run from the
-  checkout) does it.
-
-## Files
-
-- `env_setup.sh` — environment setup script, pasted into the setup dialog.
-- `profile.yaml` — the claude-hook profile. Sets the `K8S_*` overrides (→ group
-  `haku` / `haku-sandbox`) and runs `bootstrap.sh` as its background command.
-- `bootstrap.sh` — profile background command: materializes `~/.kube/config`
-  from the haku JWT, writes `~/.netrc` from the
-  `haku-gitlab` secret, writes glab's config and `~/.config/haku/gitlab.env`
-  (sourced by `env_exports`) from `haku-gitlab`, and clones
-  `haku-state` from GitLab into `~/haku-state`, repointing an older Forgejo checkout.
-- `run.md` — the web entrypoint: bootstrap recap + concrete paths, then defers
-  to the run procedure in Haku's own state, `memory/procedures/run.md`.
+[Claude Projects can start before checkout](env_setup.sh). Keep the
+pasted script self-contained even if a single-repo session already has
+the sources. Sync with [web setup](../../../devinfra/claude/web_setup.sh),
+[Nix installer](../../../devinfra/install_nix_determinate.sh),
+[cache keys](../../../nix/attic-pubkeys.json) and
+[Bazel trust repair](../../../devinfra/claude/heal_ccr_bazel_trust.sh).
+It installs `.#agent-haku` via shallow Git on `devel`
+(`DUCKTAPE_FLAKE_REF` override) to avoid GitHub API rate limits.
+The checkout’s [Setup hook](../../../devinfra/claude/web_setup_hook.sh)
+reconciles the `bbr` remote.
 
 ## How a session boots
 
-1. The pasted setup script (env creation) → shared web setup installing `.#agent-haku`
-   (`.#devtools` plus fastmcp, himalaya, and tea), claude-hook daemon, certs, git
-   remotes.
-2. `profile.yaml` runs `bootstrap.sh` (each session start): it materializes
-   `~/.kube/config` from the SOPS-encrypted haku JWT, then — with cluster access
-   in hand — writes `~/.netrc` and glab's config, and clones `haku-state` into `~/haku-state`.
-3. The `Execute haku/runtime/claude_web_env/run.md` prompt runs a scan and pushes state.
+[Profile](profile.yaml) → [bootstrap](bootstrap.sh) → [run](run.md).
+For managed sessions without a daemon see [foreground bootstrap](run.md#foreground-bootstrap).
+[Session setup recovery](../../../devinfra/claude/claude_hook/docs/session_start_recovery.md)
+covers missing tools, certificates and BuildBuddy.
 
-Depends on `secrets/haku-k8s-jwt.yaml` existing (minted by the
-`authentik-jwt-rotation` CronJob) — that JWT is what the kubeconfig is built from.
+- `K8S_*` selects `haku` in `haku-sandbox`. [Rotation](../../../cluster/cdk8s/authentik/jwt_roster.py)
+  supplies `secrets/haku-k8s-jwt.yaml` for [kubeconfig](../../../devinfra/k8s/kubeconfig.py).
+- `haku-gitlab` → `~/.netrc`, `glab` config and `~/.config/haku/gitlab.env`
+  (`HAKU_GITLAB_USERNAME` and `HAKU_GITLAB_TOKEN`, sourced by the profile).
+  `haku-mail-token` → optional `himalaya` config.
+- Bootstrap repoints existing state checkouts to GitLab. Fresh clones
+  appear at `~/haku-state` by atomic rename.

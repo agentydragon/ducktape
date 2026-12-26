@@ -1,16 +1,11 @@
 # Haku — SPEC
 
-What Haku promises today. Implementation lives where the code lives (`README.md` →
-_Where things live_); not-yet-built work and open design questions are `PLAN.md`.
+Haku scans sources such as Plaid, the cluster and repositories in the
+background. It researches and cross-references findings, then surfaces
+concise, value-ranked recommendations in its UI. Approval hands work to a
+separate executor under its own permissions, for example via a prepared
+prompt. [Scoped actions](PLAN.md#scoped-actions) remain a proposal.
 
-Haku runs in the background of the operator's life with a bundle of (mostly read-only)
-access, continuously looking for useful things to do across everything it can see —
-Plaid, the cluster, repos, and more as they're wired. It
-acts autonomously where safe and read-only (scanning, cross-referencing, research,
-synthesis) and surfaces concise, value-ranked recommendations in its own UI; approving
-one means **handing it off** (e.g. a prepared prompt taken into a Claude scaffold that
-does the work under its own permissions). **Haku executing things itself is a later
-direction** (`PLAN.md` → _Future_), not the current contract.
-
-The console does not accept, execute, or expose tool calls. Historical tool-call records
-remain in Postgres for audit.
+The [Console](console/README.md#historical-tool-call-data) retains historical
+tool calls for audit. It has no tool-call interface. The
+[routine launcher](console/README.md#capability-tier) is a separate capability.
