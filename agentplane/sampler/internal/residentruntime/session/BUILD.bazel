@@ -21,8 +21,8 @@ go_library(
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/session",
     deps = [
-        "//agentplane/action_service/actionresult",
         "//agentplane/action_service/api:action_service_go_proto",
+        "//agentplane/action_service/client/actionresult",
         "//agentplane/env/jsonrpc",
         "//agentplane/identity/auth",
         "//agentplane/proto:command_go_proto",

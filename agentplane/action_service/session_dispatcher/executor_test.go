@@ -15,8 +15,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	envcontract "github.com/agentydragon/ducktape/agentplane/action_service/environments/contract"
-	"github.com/agentydragon/ducktape/agentplane/action_service/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher"

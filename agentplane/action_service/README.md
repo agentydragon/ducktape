@@ -11,6 +11,10 @@ defined by their [protobuf contracts](api/README.md); the Web Push schema remain
 calls through its Connect transport at `/upstream/actions`. `ActionService` and
 `OperatorActionService` are native gRPC APIs; their protobuf contracts do not define REST bindings.
 
+[`client/`](client/) holds the packages other components import: `actionresult` (an ActionRequest's MCP tool
+result), `actionstate` (lifecycle states and their storage names) and `executionprofile` (the authority an Action
+can select).
+
 All Action, operator, linkage, Web Push and health RPCs use one listener on 8080.
 The TLS listener accepts verified workload and exact service SVIDs. A workload certificate resolves
 to the live Identity incarnation its WorkloadCredential names; that Identity's PolicyBindings govern
@@ -310,7 +314,7 @@ claim, without a version parameter. It returns the canonical outcome (`cancelled
 executor. The cancelled receipt stays readable by request ID or submission key. It is independent
 of cancelling or disconnecting a wait.
 
-`get_action_result` uses the [Action result formatter](actionresult/results.go) shared with the sampler.
+`get_action_result` uses the [Action result formatter](client/actionresult/results.go) shared with the sampler.
 It relays an MCP group's stored `CallToolResult` with all content blocks. For other supported executors,
 it returns the stored JSON object as structured content and repeats that JSON in one text block.
 A request still waiting on its decision or execution says so as an ordinary result. A denied, cancelled, failed

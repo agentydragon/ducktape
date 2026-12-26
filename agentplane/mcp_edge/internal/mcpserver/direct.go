@@ -15,9 +15,9 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/structpb"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/actionresult"
 	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/action_service/executionprofile"
+	"github.com/agentydragon/ducktape/agentplane/action_service/client/actionresult"
+	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 )
 
 // directSeparator joins a direct tool's group and Action. A group that lists direct tools has none in its key, so a

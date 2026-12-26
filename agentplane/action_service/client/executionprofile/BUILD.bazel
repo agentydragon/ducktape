@@ -3,7 +3,7 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library")
 go_library(
     name = "executionprofile",
     srcs = ["profile.go"],
-    importpath = "github.com/agentydragon/ducktape/agentplane/action_service/executionprofile",
+    importpath = "github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile",
     visibility = [
         "//agentplane/action_service:__subpackages__",
         "//agentplane/mcp_edge/internal/mcpserver:__pkg__",

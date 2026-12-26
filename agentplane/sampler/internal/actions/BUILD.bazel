@@ -10,8 +10,8 @@ go_library(
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/actions",
     deps = [
-        "//agentplane/action_service/actionstate",
         "//agentplane/action_service/api:action_service_go_proto",
+        "//agentplane/action_service/client/actionstate",
         "//agentplane/canonicaluuid",
         "//agentplane/grpc/rpcdeadline",
         "//agentplane/grpc/streaming",

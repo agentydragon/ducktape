@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"reflect"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/actionresult"
+	"github.com/agentydragon/ducktape/agentplane/action_service/client/actionresult"
 	"github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
