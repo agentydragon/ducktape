@@ -1005,11 +1005,14 @@ Use the [Identity inventory](identity_ownership.md#what-names-an-identity) and
   to follow replacement. A reconcile writing a new UID can reactivate access.
   Changing the Identity of a [standing registration](../identity/credentials/registration/registration.go)
   requires replacement. Use the Agentplane API when the target has no Crossplane
-  resource. [Reference policy](https://github.com/crossplane/crossplane-runtime/blob/v1.20.0/apis/common/v1/resource.go)
+  resource. [Crossplane support](https://github.com/agentydragon/ducktape/pull/23583) ·
+  [Ducktape declarations](https://github.com/agentydragon/ducktape/pull/23584) ·
+  [Reference policy](https://github.com/crossplane/crossplane-runtime/blob/v1.20.0/apis/common/v1/resource.go)
 - **Attribution.** [Egress](../egress/api/admin/egress_admin.proto) name filters
   can span incarnations. Exact UID filters must exclude unknown UIDs. Keep
   legacy unknowns visible in [cleanup previews](identity_ownership.md#three-delete-checks-that-disagree).
-  [Mail](#which-operations-assume-the-caller-runs-in-a-sandbox) pins sender Identity.
+  [Mail](https://github.com/agentydragon/ducktape/pull/23558) pins sender Identity.
+  See [current sender checks](#which-operations-assume-the-caller-runs-in-a-sandbox).
   Decide whether trusted services must also supply the Sandbox UID. Never derive
   historical UIDs from live names.
 - **API and CLI.** Resolve names at the edges, display both and fence mutations
@@ -1078,6 +1081,20 @@ UID and admission or placement state. Keep transcript ownership independent.
 If deletion can revoke further use of the UID, reconsider the need for claims
 before moving records. Choose process placement separately.
 [Dispatcher Identity claims](../controlplane/session_dispatcher/dispatcher/SPEC.md#identity-claims)
+
+For the [placement decision](task_dag.md#record_colocation_design--which-records-share-a-database-or-service),
+compare [existing claims](#when-is-a-distributed-identity-claim-worth-keeping) with two alternatives.
+
+- **Revoke on delete.** Ask owners for an advisory preview. Decide how to stop live
+  work mid-turn and revoke registrations that [currently block deletion](../policy/SPEC.md#identity-claims).
+  Recreating a name cannot reverse revocation. A stopped Session must rebind before
+  resuming under a replacement Identity.
+- **Enforce live references in a shared database.** Start with [Connection bindings](#could-connection-bindings-replace-their-identity-claims).
+  Try a nullable live Identity key with `ON DELETE RESTRICT` and a separate historical
+  UID for finished Sessions. [PolicyService sets `deleted_at`](../policy/internal/sqlcdb/identities.sql).
+  Serialize the live check and deactivation even with a foreign key. Keep same-Identity
+  checks in constraints or fail-closed RPCs before commit. Plan per-owner migration order,
+  independent restore and shared failure impact. Keep a Goose version table per schema.
 
 ## Session transfer, recovery and retention
 
@@ -1337,7 +1354,11 @@ resolving to the current acting Identity. Drop Kubernetes namespace, name and ow
 reference from the SPIFFE ID so a local Runtime can attach without a cluster.
 [Rollout task](task_dag.md#environment_attachment_auth--authenticate-the-environment-attachment-not-a-kubernetes-owner)
 
-- Set a separate key for standing workloads without Environments. Decide what replaces
+- Preserve SPIFFE access to central egress without a Sandbox or Session (operator,
+  November 30). [Standing workloads](../docs/workload_authentication.md#standing-workloads)
+  include `haku-gitlab-ci-egress`. That in-cluster relay provides no evidence of
+  [off-cluster issuance](../docs/workload_authentication.md#future-callers).
+  Set a separate registration key for standing workloads. Decide what replaces
   [reader scopes](../../cluster/cdk8s/agentplane/test_policy_controller_rbac.py).
   Preserve the distinction between egress access to `haku-sandbox` and `haku-gitlab-ci`,
   Actions access to `haku-sandbox` and receivers restricted to `agentplane-staging`.

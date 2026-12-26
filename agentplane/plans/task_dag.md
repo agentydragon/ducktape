@@ -2664,46 +2664,25 @@ RPCs, clients, settings and fixtures.
 
 ### `UID_CANONICAL_REFERENCES` — use UIDs as canonical references and names for lookup
 
-**Direction (operator, 2026-12-05):** "yeah, i think we should probably just enforce unique names,
-and otherwise use uid as the canonical identifier". Names stay unique among live records of a kind
-and serve lookup and display. Stored references and requests between services carry UIDs. The
-[review inventory](service_and_storage_boundaries.md#where-a-name-is-the-durable-reference) lists
-the name references to switch, one PR each. Environment references (templates, acting Identity,
-caller checks) and the policy catalog's pins have moved. Remaining:
+**Operator direction, December 5 and 11, 2026.** Migrate [one reference per PR](service_and_storage_boundaries.md#where-a-name-is-the-durable-reference).
+Use UIDs for stored references and service requests. Keep unique live names for lookup,
+display and Git. Choose pinning or following replacement per declaration.
 
-- **Policy targets:** review [typed Environment selectors](permissions.md#environment-permissions)
-  versus retaining the current implicit conjunction. Prefer explicit combined variants.
-  Verify that each selector preserves both grants and denials across rebind and replacement.
-- **Attribution:** [mail](https://github.com/agentydragon/ducktape/pull/23558) records sender
-  Identity and optional Sandbox UID. The [Dispatcher](../controlplane/session_dispatcher/dispatcher/mailbox.go)
-  still requires a Sandbox owner for Identity callers and the [store](../controlplane/session_dispatcher/internal/store/mailbox.go)
-  requires its name. Broader admission waits for the sender privilege decision. Only the Sandbox
-  UID is optional; never infer it from the current name.
-- **Caller edges:** EnvironmentService lookup by name, and targets without a Kubernetes namespace;
-  the CLI accepts names and shows the UIDs it resolved.
-- The [Sandbox log](../app/frontend/egress/egress.tsx) filters by `identityUid`. Keep legacy
-  decisions with unknown attribution out of exact-UID results.
-- The `identity_ownership.md` unknown-UID UI behavior is an explicit legacy-data question, not a
-  reason to resolve names to new UIDs. The [UI follow-up](identity_ownership.md#follow-ups) still
-  needs the PolicyService dry-run before the Sandbox dialog's optional Identity delete.
+- Review [typed Environment selectors](permissions.md#environment-permissions) against
+  today's implicit conjunction. Prefer explicit combined variants. Test grants and denials
+  after rebind and same-name replacement.
+- Keep [mail sender admission](service_and_storage_boundaries.md#which-operations-assume-the-caller-runs-in-a-sandbox)
+  narrow pending the privilege decision. Resolve names at API and CLI edges, display UIDs
+  and remove namespace dependencies from service targets.
+- Keep unknown historical UIDs out of [exact log results](../app/frontend/egress/egress.tsx).
+  Decide how missing UIDs affect [cleanup previews](identity_ownership.md#follow-ups).
+  Require the PolicyService dry run before optional Identity deletion in the Sandbox dialog.
 
-**Operator direction, 2026-12-11.** Let [Crossplane declarations](https://github.com/agentydragon/ducktape/pull/23583)
-choose `IfNotPresent` or `Always` per reference. Prefer `Always` for
-[Ducktape declarations](https://github.com/agentydragon/ducktape/pull/23584) where Git manages
-both ends and intends to follow replacements. Otherwise pin once. A grant can reactivate
-when a reconciler writes the replacement UID. A stored reference never follows a name on
-its own.
-
-**Removal follows each rollout (operator, 2026-12-11).** Track a cleanup for each reference
-as it moves. Roll out UID-aware readers, migrate writers and backfill only references with
-reliable evidence. Before making a writer direct-only or removing wire fields, verify every client
-and supported rollback image understands the UID contract. Remove stored projections only after every
-supported writer has stopped producing them. Reserve retired protobuf field numbers and names. Test a fresh
-install and an upgrade with a same-name replacement. Keep display names only where a user needs
-them. Do not invent UIDs for historical rows.
-
-**Exit:** no stored reference or request between services identifies an Agentplane record by name;
-names remain in lookups, display copies and Git declarations.
+**Per-reference removal gate.** Ship compatible readers before writers. Backfill only with
+reliable evidence. Verify clients and supported rollback images before direct-only writes
+or wire removal. Reserve retired protobuf numbers and names. Drop stored projections only
+after the last supported writer stops producing them. Test fresh install and upgrade with
+a same-name replacement. Track each cleanup until no service treats the name as the key.
 
 ### `POLICY_DELETE_REFERENCED` — what deleting a policy record that others name does
 
@@ -2724,37 +2703,20 @@ supported readers are confirmed. [Name resolution review](service_and_storage_bo
 
 ### `LINKED_DELETE_RULES` — one deletion rule per kind of link
 
-**Raised by the operator (2026-12-05), not decided:** "i think we should maybe add a whole facet of
-the architecture review doc - deciding consistent policy / policies on how deletions should work
-with linked objects and why". The
-[review section](service_and_storage_boundaries.md#how-should-deleting-a-record-treat-the-records-linked-to-it)
-lists what each delete does today and sorts links into four kinds. **Open decision**; the review's
-candidate rules:
+**Operator decision requested 2026-12-05.** Choose [one rule per link](service_and_storage_boundaries.md#candidate-rules)
+for ownership, live use, configuration and attribution. Decide when to refuse, revoke
+or cascade, how multi-owner grants end and what `validate_only` shows. Separate stopping
+work and withdrawing access from erasing data.
 
-- **Ownership:** cascade, finished before the owner's delete completes.
-- **Live use:** one rule for every target, refuse or revoke. Refusal by default could allow an
-  explicit cascade that stops users first.
-- **Configuration reference:** refuse while referenced.
-- **Attribution:** never block, never cascade; keep the UID.
-- **Preview:** every delete offers `validate_only`, which the web UI shows instead of its own
-  checks.
-- **TODO: Environment deletion.** Consider an unchecked "Also delete Volumes" option in
-  the App. Keep independent Volumes by default. [Review the storage choices](service_and_storage_boundaries.md#what-is-an-environment-across-backends).
-- **Retention (operator preference, 2026-12-13):** prioritize [purging bulky History and sampler content](service_and_storage_boundaries.md#which-records-can-stay-as-stubs-and-which-data-needs-a-real-delete).
-  Either delete the Session entirely or retain a stub. Soft deletion is acceptable by default for small
-  records where simpler. Apply name uniqueness only to live records. Coordinate purge triggers
-  and mailbox retention with `SESSION_AND_INBOX_LIFETIME`.
+- Review an unchecked [Also delete Volumes](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
+  option. Keep independent Volumes by default.
+- Prioritize [purging bulky History and sampler data](service_and_storage_boundaries.md#which-records-can-stay-as-stubs-and-which-data-needs-a-real-delete)
+  (operator, December 13). Choose Session removal or a stub. Coordinate mailbox retention
+  with `SESSION_AND_INBOX_LIFETIME`.
 
-`SANDBOX_DELETE_OPEN_SESSIONS`, `POLICY_DELETE_REFERENCED` and the Identity rule in
-`RECORD_COLOCATION_DESIGN` each apply the chosen rule to one target.
-
-First ask [what should stop and what should disappear](service_and_storage_boundaries.md#what-should-stop-and-what-should-disappear)
-for each resource. Distinguish retiring access and removing runtime effects from erasing data.
-
-**Exit:** record the operator's rule for each kind of link and for retaining bulky data in an ADR
-that the per-target nodes cite. Define one ownership model, including how grants with multiple
-links end. Describe how to migrate [existing ownership mechanisms](service_and_storage_boundaries.md#existing-ownership-mechanisms-to-review)
-to that model and retire divergent paths.
+**Exit.** Record the rules and [ownership migration](service_and_storage_boundaries.md#existing-ownership-mechanisms-to-review)
+in one ADR for `SANDBOX_DELETE_OPEN_SESSIONS`, `POLICY_DELETE_REFERENCED` and
+`RECORD_COLOCATION_DESIGN`. Identify divergent paths to retire.
 
 ### `ENVIRONMENT_DECLARATIONS` — declare Environments through Crossplane
 
@@ -2861,64 +2823,24 @@ revocation and same-name replacement. Coordinate grant lifetimes with
 
 ### `RECORD_COLOCATION_DESIGN` — which records share a database or service
 
-Identity records live in PolicyService's database, where owners register claims for the delete
-rule ([Identities ADR](../docs/adr_identities.md)). The other edges below remain open.
+**Unscheduled decision (operator, November 26–30, 2026).** Services may share PostgreSQL under
+[separate schemas and roles](../docs/service_boundaries.md#invariants). Decide [which changes must be atomic](service_and_storage_boundaries.md#when-does-deletion-favor-keeping-records-together)
+before moving records. Choose service and process boundaries independently.
 
-**Decided in direction (operator, 2026-11-30): services keep their code boundaries but may share one
-PostgreSQL database.** Services started with one database each, conservatively; relations between
-entities (Identity references, Session → inbox) then made multi-entity transactions and foreign keys worth
-more than per-service databases. Shape: one database, one schema and one role per service, references only
-from an owner's tables to the Identity table (`REFERENCES` privilege on its key, not `SELECT`), a goose
-version table per schema. A reference that must not outlive the record uses `ON DELETE RESTRICT`, which
-replaces that owner's claims ([`IDENTITY_CLAIMS_RETIRE`](#identity_claims_retire--retire-the-identity-claims-mechanism)).
-A finished Session keeps its Identity UID as a plain historical column and holds a separate nullable
-foreign key only while open (an FK cannot be conditional; Identity ownership decision 4). Order and
-data migration per owner are still open; MCP edge Connections are the simplest first (only
-`bound_identity` is claimed). Costs to design for: restoring one service's data alone, shared blast radius,
-and owners no longer going through PolicyService for the bind checks (same-Identity, fail-closed), which
-become constraints or stay RPC checks before the commit. Amends the one-database-per-service rule in
-[service boundaries](../docs/service_boundaries.md).
+- Review [Identity deletion](service_and_storage_boundaries.md#which-identity-dependencies-justify-sharing-a-database)
+  alongside `IDENTITY_OWNERSHIP_DESIGN`. Compare claims, revocation with advisory preview
+  and transactional guards. Keep each owner's claims and `identity_claims` settings until
+  its replacement meets `IDENTITY_CLAIMS_RETIRE`. Preserve [standing workload access](service_and_storage_boundaries.md#where-does-workload-registration-end-and-provisioning-begin).
+- Use [Dispatcher's cancellation transaction](../controlplane/session_dispatcher/internal/store/subscription.go)
+  to decide what must commit on [Session close](#session_close_subscriptions--cancel-subscriptions-on-close)
+  and which [provider work](../github_observer/README.md) can follow by durable handoff.
+  Preserve new subscriptions on quick reopen. Keep purge scope with `SESSION_AND_INBOX_LIFETIME`.
+- Trace deletion through Sandbox launcher grants and Session mail, History and receipts.
+  Resolve read-after-write gaps when a watch misses a newly created Identity (#20298).
 
-**Requirement (operator, 2026-11-30): keep a non-Agentplane container able to talk to the central proxy as an
-Agentplane Identity, with a SPIFFE ID.** An Identity must stay usable without any Sandbox or Session holding
-it. Standing workloads such as `haku-gitlab-ci-egress` use Identity-subject registrations. Issuance and proxy
-authentication must work without a Session or Environment record. A live workload registration currently
-blocks Identity deletion through a reference check. Decide whether to retain that rule or revoke the
-registration on Identity deletion.
-
-**Open (operator, 2026-11-30): whether Identity deletion is blocked at all.** Alternatives: (A) blocking claims, as
-built (4.5, 4.7); (B) no blocking: delete is revoke, dependents already fail closed on a missing or changed UID, and
-a stopped Session is refused on resume until rebound (decision 4); with an advisory impact preview at delete time
-(owners are asked what names the Identity; it never blocks); (C) foreign keys with `RESTRICT` in the shared database
-for owners that move into it. B makes delete usable for revoking a compromised Identity and drops the registration,
-sync and fence machinery, but a delete can end live Sessions mid-turn and there is no undo (a recreated name gets a new
-UID). Not decided; the claim code stays and its `identity_claims` settings stay per owner until it is. Credential issuance for a container outside the cluster is
-**UNVERIFIED**: only in-cluster Pods using a ServiceAccount and the workload CA were read from code.
-
-**Unscheduled, raised by the operator 2026-11-26.** Decide which Agentplane records live in the same
-database, and behind the same service, so that invariants spanning them can be checked in one
-transaction instead of straddling authorities. Seams seen so far:
-
-- Dispatcher owns Session admission, the mailbox and subscriptions; the GitHub observation service
-  owns provider matching and source progress. Use
-  [cancellation on close](#session_close_subscriptions--cancel-subscriptions-on-close) to compare
-  a shared transaction with a durable handoff. A quick reopen must preserve new subscriptions.
-  Decide separately what a Session purge removes (`SESSION_AND_INBOX_LIFETIME`).
-- Teardown order across Identity, Sandbox and Session (`IDENTITY_OWNERSHIP_DESIGN`). Review
-  [claims across the three databases](service_and_storage_boundaries.md#when-is-a-distributed-identity-claim-worth-keeping),
-  including whether closed Sessions need a blocking claim or only historical attribution.
-- Sandbox-owned launcher grants and Session-owned inbox, History and receipts: decide how deletion
-  reaches each owner. Identity-owned policy bindings already retire in the Identity transaction.
-- Read-your-writes across services: a watch-fed reader misses a just-created Identity (#20298).
-
-For each deletion option, identify [which changes must be atomic](service_and_storage_boundaries.md#when-does-deletion-favor-keeping-records-together)
-and which cleanup can follow later. Use those requirements to weigh record placement.
-For each edge, choose either to put both records in one store with one owner (transactional), or a named
-cross-service protocol: owner-driven cascade with fencing, tombstones, or an outbox. Do not move any
-record before deciding. Feeds `KUBERNETES_DECOUPLING_DESIGN`; the reference inventory in
-[Identity ownership](identity_ownership.md#follow-ups) is its first input.
-**Exit:** a table of record kinds → owning service and store, the ownership edges between them, and
-the mechanism chosen per edge.
+**Exit.** Map each record to its owner and store. For every edge specify a transaction,
+fenced cascade, tombstone or outbox and the cleanup owner. Start with the [reference inventory](identity_ownership.md#follow-ups).
+Feed `KUBERNETES_DECOUPLING_DESIGN`.
 
 ### `SANDBOX_IDENTITY_CHANGE_CHECKPOINT` — safely restart a VM after Identity change
 
