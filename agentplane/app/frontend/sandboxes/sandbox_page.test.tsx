@@ -1215,6 +1215,19 @@ it("keeps retained History Threads visible through ready to suspended with no ru
   expect(retainedRow()).toBeDefined();
 });
 
+it("creates one Session from a second click before the form re-renders", async () => {
+  const sessions = vi.fn<CreateSession>(() => new Promise<never>(() => undefined));
+  await render({ createSession: sessions });
+  if (newThread().getAttribute("aria-expanded") !== "true") await act(async () => newThread().click());
+  const create = createThreadButton();
+  await act(async () => {
+    create.click();
+    create.click();
+  });
+  await vi.waitFor(() => expect(sessions).toHaveBeenCalled());
+  expect(sessions.mock.calls).toHaveLength(1);
+});
+
 it("shows creation progress, prevents duplicate clicks, and does not retry failed Creates", async () => {
   let fail!: (error: ConnectError) => void;
   const pending = new Promise<never>((_, reject) => {
