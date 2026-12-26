@@ -1,206 +1,154 @@
 # Repository TODOs
 
-## LSP in Claude Code
+## Build System
 
-- [ ] Configure Python LSP (pyright) similarly to rust-analyzer — investigate whether pyright supports repo-local config files that Claude Code's LSP client would pick up, or if the marketplace plugin's default behavior already works with this Bazel repo. See <devinfra/rust/LSP_NOTES.md> for the approach used with rust-analyzer.
-
-## Linting
-
-- [ ] Consider a standard XML formatter and linter, including D-Bus introspection validation for the GNOME extensions.
-
-- [ ] Catch **over-declared** `ts_library`/`js_library` deps. Under-declaration already fails the
-      build — `ts_library` compiles each target's srcs as its own program against its deps' `.d.ts`,
-      so a missing dep is a TS2307 — but a dep nothing imports is invisible, and it widens the
-      action's inputs and its cache key. No repo check covers it today. Evaluate dependency
-      generation as part of the [TypeScript build refactor](#typescript-build-refactor).
+- [ ] Extend [trusted fork CI](.github/workflows/trusted-fork-pr-ci.yml) to `main`
+      if it becomes an active PR target. Branch protection requires checks there.
+- [ ] Report [missing local BEP uploads](devinfra/buildbuddy/debug/bb_remote_peers_exhausted.md)
+      in `bb remote build` upstream. [Publication fetch work](devinfra/ci/TODO.md#fetch-publication-artifacts-explicitly-from-buildbuddy).
+- [ ] Catch missing and stale [image declarations](devinfra/ci/image_targets.json)
+      in pre-commit. Compare in-cluster `oci_image` labels against
+      [`load_images`](devinfra/ci/plan_image_pushes.py). Fail on omissions, warn on
+      nonexistent labels. Regression cases include `airlock` and `fc-vm-pod` (#1290).
+- [ ] Decide whether to reuse, rotate or delete `secrets/shared/gaffer-private-fetch-pat.yaml`.
+      The [private cache](nix/docs/private_flake_inputs.md) no longer uses it.
+- [ ] Evaluate remote repository-content caching with BuildBuddy or another backend.
+      Measure [wyrm2](nix/home/hosts/wyrm2.nix) hits (100G mount, age-only GC) and
+      test [Bazel 9 output-base symlinks](devinfra/docs/bazel_worktree_cache_sharing.md)
+      before configuring other developer machines.
+- [ ] Release `hetzner-vnc-screenshot` with its skill as a standalone tool.
+- [ ] Migrate Python packages to flat packages with colocated tests.
+- [ ] Standardize Rust crate names across packages, including the debundle split.
+      Compare deriving `crate_name` from package paths (precedent `claude_hook_config`)
+      with `@rules_rust//rust/settings:rename_first_party_crates`. Keep single identifiers.
+      Avoid per-dependent aliases and re-export facades ([style](STYLE.md)).
+- [ ] Make manual `tofu plan/apply` use the Bazel provider pins. Evaluate a wrapper
+      setting `TF_CLI_CONFIG_FILE` to use the `tf.download` filesystem mirror.
 
 ## TypeScript build refactor
 
-**Operator direction, 2026-11-19.** Compare alternatives before choosing a build layout or generator.
-Target granularity, dependency declarations, generated inputs, lint and tests constrain each other.
+Compare on one representative slice before selecting a generator or layout
+(operator direction, 2026-11-19).
 
-- [ ] Spike alternatives on the same representative slice. Compare the
-      [Aspect Gazelle JS extension](https://github.com/aspect-build/aspect-gazelle/tree/main/language/js),
-      simpler handwritten rules or macros, and coarser package or feature targets against the current
-      setup. Include generated inputs, assets and tests. Measure manual edits, net maintained code
-      including overrides, affected-target precision and test coverage. Review the results before
-      selecting a tooling or layout change.
-
-## AWS
-
-- [ ] Consider keeping a persistent AWS admin credential in user-level SOPS (readable by
-      agentydragon's machine keys, like `ducktape.sopsEnv`). Hand-provisioned IAM changes, such as
-      the Route 53 policies in <cluster/docs/dns_automation.md>, currently need an interactive
-      `aws login`; the cluster's own Route 53 keys are deliberately not user-decryptable.
-
-## System Configuration
-
-- [ ] Add to small laptop installation: nmap, other hacking tools
-- [ ] Start Signal minimized (difficult: settings in encrypted sqlite)
-- [ ] Combine ActivityWatch + HALinuxCompanion to report: session events (login/logout, lock/unlock, suspend/resume), battery charge level, and other device telemetry
-
-## Agent scratch in `/tmp`
-
-- [ ] Enforce the <AGENTS.md> § Environment **Scratch** rule (one `${TMPDIR:-/tmp}/<slug>/` dir per
-      task) for tools that ignore instructions. On wyrm2 (2026-10-29), about 3,900 top-level
-      per-task dirs (`claude-*`, `tana-*`, `openclaw-*`, `tmp.*`, …) held 318 G, next to 6,200
-      loose files. Nothing scopes or ages them apart from the 14d `/tmp` rule. Candidate levers:
-  - Codex (<nix/home/codex/default.nix>): `exclude_slash_tmp = true`, plus
-    `shell_environment_policy` setting `TMPDIR=/tmp/codex-<uid>`. Hard-coded `/tmp/x` paths then
-    fail inside Codex, and `/tmp/ducktape-worktrees` needs to be a writable root.
-  - Claude Code: export `TMPDIR=<session scratchpad>` from the session-start hook
-    (<devinfra/claude/claude_hook>) via `$CLAUDE_ENV_FILE`. Today all sessions share
-    `/tmp/claude-<uid>`.
-  - Once the roots exist, give them their own short tmpfiles age (e.g. `bcmBM:3d`).
-
-## Build System
-
-- [ ] Extend trusted fork CI to `main` if it becomes an active PR target. Branch protection
-      requires checks there, but <.github/workflows/trusted-fork-pr-ci.yml> currently
-      replaces fork checks only for `devel`; keep this deferred while `main` is unused.
-- [ ] Report `bb remote build`'s missing local BEP-file uploads upstream. Reproduction and prior review: <devinfra/buildbuddy/debug/bb_remote_peers_exhausted.md>. Publication-fetch migration: <devinfra/ci/TODO.md>.
-- [ ] Migrate all Python packages to Bazel monorepo style (colocated tests and flat package structure)
-- [ ] Pre-commit lint for <devinfra/ci/image_targets.json> completeness: fail if any in-cluster `oci_image` target lacks an entry, and warn on entries whose `target` label points at a non-existent target. Would have caught `airlock`/`fc-vm-pod`-style coverage gaps during the runner-side push rewrite (PR #1290). Easiest implementation: extend `//devinfra/ci:test_plan_image_pushes` to run `bazel query 'kind("oci_image_rule", //...)'` and diff it against `load_images`.
-- [ ] Decide whether to reuse, rotate, or delete `secrets/shared/gaffer-private-fetch-pat.yaml`.
-      The [deployed private-cache path](nix/docs/private_flake_inputs.md) no longer uses it.
-- [ ] Revisit Bazel repository-content caching after the Bazel upgrade: evaluate BuildBuddy or another backend for the experimental remote repository-content cache; measure wyrm2 local-cache hits after deployment and test the known output-base symlink cases on Bazel 9; then decide whether to explicitly configure it on my other developer machines. Account for wyrm2's 100G repository-cache mount and age-only garbage collection.
-- [ ] Package `hetzner-vnc-screenshot` with its skill as an independently released tool.
-- [ ] Pick and adopt one naming convention for first-party Rust crates. Today a `rust_library`
-      for `foo/bar/baz/quux.rs` is just `quux::Whatever` unless the BUILD sets `crate_name`. Crate
-      names are single identifiers, so `foo::bar::baz::quux` paths are impossible. Candidates:
-      derive `crate_name` from the package path in a small macro (precedent: `claude_hook_config`), or enable
-      `@rules_rust//rust/settings:rename_first_party_crates` workspace-wide. Per-dependent `aliases`
-      and facade re-export crates conflict with STYLE.md's aliasing rule (a facade also defeats
-      incremental compilation). Pressing since debundle's 2026-11-26 crate split minted many small crates.
+- [ ] Compare current rules, [Aspect Gazelle JS](https://github.com/aspect-build/aspect-gazelle/tree/main/language/js),
+      simpler handwritten rules or macros and coarser package or feature targets.
+      Include generated inputs, assets, lint and tests. Review manual edits,
+      maintained code including overrides, affected-target precision and coverage.
+- [ ] Detect unused `ts_library` and `js_library` deps that widen action inputs
+      and cache keys. Include dependency generation in the comparison.
 
 ## Dependency patch retirement
 
-- [ ] Remove the two `rules_tf` provider-mirror exit-code patches after [rules_tf PR #28](https://github.com/yanndegat/rules_tf/pull/28) merges; the other `rules_tf` patches (`exclude_dotterraform`, `tflint064_config`) are separate fixes.
-- [ ] On the next OpenClaw bump, re-audit the remaining local `2026.9.5` dist patch: retire it only after both images build and the corresponding Nix-mode, plugin, and startup contracts are proven against upstream.
+- [ ] After a release includes [rules_tf #28](https://github.com/yanndegat/rules_tf/pull/28),
+      drop only the two mirror exit-code patches in [MODULE.bazel](MODULE.bazel)
+      and rerun mirror validation.
+- [ ] On the next OpenClaw bump, retire the [dist patch](openclaw/patches/openclaw-2026.9.5-dist.patch)
+      only after both images build and upstream passes Nix-mode, plugin and startup checks.
 
-## Skills
+## Renovate coverage gaps
 
-- [ ] Decide how `skills/frontmatter_validation.py` should handle `allowed-tools`. `skills/AGENTS.md` requires explicit user approval before adding it, but enforcement needs a policy that distinguishes approved exceptions from accidental permission grants.
+- [ ] Extend [Renovate](renovate.json5) beyond the provider mirror to
+      `tf.download`’s `version`, `tfdoc_version` and `tflint_version` in [MODULE.bazel](MODULE.bazel).
+- [ ] Track [`var.talos_version`](cluster/terraform/main/variables.tf) and derived
+      `factory.talos.dev/metal-installer/<schematic>` images separately from the provider.
+- [ ] Schedule summaries of breaking changes, features and recommendations across
+      Renovate PRs and dashboard state. Compare `actions/ai-inference` with prefetched
+      changelogs against Copilot issue assignment with browsing and premium requests.
+      Consider a separate branch for reusable analysis context.
 
-## Terraform
+## Agent scratch in `/tmp`
 
-- [ ] Unify manual `tofu` runs with Bazel-managed providers. Currently manual `tofu plan/apply` resolves providers independently from the `tf.download(mirror={...})` pins in `MODULE.bazel`. Create a wrapper (script or `bazel run` target) that sets `TF_CLI_CONFIG_FILE` pointing at the Bazel-fetched filesystem mirror (`<output_base>/external/@tf_toolchains/mirror/`), so manual runs use the exact same provider versions as `bazel test`.
+- [ ] Enforce [one dated directory per task](AGENTS.md#environment) under the
+      [agent temp roots](nix/home/home.nix). On wyrm2, ~3,900 directories used
+      318 G alongside 6,200 loose files (2026-10-29).
+  - Evaluate [Codex](nix/home/codex/default.nix) `exclude_slash_tmp = true`.
+    Check hard-coded paths and writable worktree roots.
+  - Scope Claude’s `TMPDIR` per session via the [start hook](devinfra/claude/claude_hook)
+    and `$CLAUDE_ENV_FILE`.
+  - Evaluate shorter retention (e.g. `bcmBM:3d`) alongside the
+    [leak reaper](nix/nixos/modules/tmp-leak-reaper.sh). Protect live sessions.
 
-## Renovate Coverage gaps
+## Agent tooling
 
-Already covered (verified on dashboard; the first three by built-in managers):
+- [ ] Verify Claude Code’s Pyright plugin against Bazel imports. Add repository
+      config if needed, following [rust-analyzer](devinfra/rust/LSP_NOTES.md).
+- [ ] Decide how [skill validation](skills/frontmatter_validation.py) should
+      distinguish explicitly approved `allowed-tools` exceptions from accidental
+      grants under [skill policy](skills/AGENTS.md).
+- [ ] Evaluate a standard XML formatter and linter, including GNOME D-Bus introspection.
 
-- `bazel-module`: `bazel_dep()` AND `oci.pull()` blocks in MODULE.bazel (both tags and digests)
-- `terraform`: `required_providers` version constraints in `.tf` files
-- Container images in k8s manifests, Dockerfiles, etc.
-- `tf.download(mirror = {...})` exact pins in `MODULE.bazel` — the authoritative provider versions for hermetic Bazel builds, which the loose `>=` constraints in `.tf` files can drift from. Covered by the `terraform-provider` regex custom manager in `renovate.json5`, which matches each `"name": "owner/repo:x.y.z"` entry.
+## Agentplane config
 
-Not covered — need custom regex managers or restructuring:
+- [ ] Choose a oneof for `McpServer` client identity
+      ([AC3 alternatives](agentplane/action_service/config.proto)).
+- [ ] In [Sampler CEL](agentplane/sampler/config.proto), replace integer comparisons
+      for `exec_tool_encoding` and `api_dialect` when protovalidate-py resolves enum names
+      (blocked on 2.2.0).
+- [ ] If identity claims stay, unify MCP Edge’s mode and required timings and
+      Session Dispatcher’s string, durations and CEL rules with
+      [Environments’ enabled/disabled oneof](agentplane/controlplane/environments/config.proto).
 
-- [ ] OpenTofu `version` in `MODULE.bazel`'s `tf.download` — a sibling key of the covered `mirror` map, so the mirror manager's shape does not match it.
-- [ ] `tfdoc_version` and `tflint_version` in `MODULE.bazel`
-- [ ] Talos installer/imager versions — the `var.talos_version` default in `cluster/terraform/main/variables.tf`, and the `factory.talos.dev/metal-installer/<schematic>` image URLs they interpolate into. The `siderolabs/talos` provider pin is covered (by the `terraform` manager's `~> 0.11.0` in `cluster/terraform/main/terraform.tf` and by the mirror manager above); these are not.
-
-### LLM-powered update summaries
-
-- [ ] Add a scheduled GitHub Action that collects open Renovate PRs / dashboard state and produces an LLM-generated summary of breaking changes, notable features, and update recommendations. Options: `actions/ai-inference` (free, single LLM call, action must pre-fetch changelogs) or Copilot coding agent (assign `@copilot` to issue, agent can browse, costs premium requests). Consider storing verbose LLM-facing context on a branch to enable incremental analysis across runs.
-
-## Telegram export
-
-- [ ] Make `tgarchive/tg_backup.py` incremental. Today every run re-reads each chat's whole history and
-      rewrites `messages.json`. Fetch only messages newer than the highest saved ID (`min_id`) and merge
-      them into the existing file. Edits and deletions to old messages are not seen by this approach;
-      decide whether that matters before building it.
-
-## Agentplane config proto migration: steps 2 and 3
-
-Roll per field: 1 expand (landed; gate SHAs below) → 2 producers (cdk8s, `fixture_chart.py`, test fixtures) write
-the new form → 3 reserve the old field, drop its fallback reader and both-set rule. Sites:
-`git grep -n 'CLEANUP(added 2026-12-1' -- 'agentplane/**/*.proto' 'agentplane/**/*.go'`, plus `deprecated = true` in
-`agentplane/**/config.proto`.
-
-**Gates.** Step 2: the step-1 SHA is an ancestor of every reader's deployed image
-(`kubectl -n agentplane-staging get deploy -o jsonpath=…` → `devel-<date>-<sha>`;
-`git merge-base --is-ancestor <step-1> <sha>`). Readers in Sandbox images (Environment Runtime, egress sidecar,
-Firecracker launcher; the peertls `Security` message reaches them) also wait for no running Sandbox older than step 1.
-Step 3: step 2 changes only producers, so not the step-2 SHA in an image. Gate on: the step-1 SHA in every reader's
-running image (as above), the live ConfigMap (or other deployed settings) carrying only the new form, and no producer
-on devel writing the old form. Old form never written → step 3 directly on the same gate.
-
-- [ ] **Action Service** (`action_service/config.proto`)
-  - [ ] AC3 `McpServer` `client_id`/`client_id_file`/`use_shared_cimd` → a oneof: shape undecided (TODO on
-        `McpServer`).
-- [ ] **Sampler** (`sampler/config.proto`)
-  - [ ] CEL rules compare `exec_tool_encoding`/`api_dialect` with integer literals: name the enum constants once
-        protovalidate-py resolves them in CEL (2.2.0 doesn't; no upstream issue yet).
-
-## Agentplane identity claims
-
-- [ ] Owner hopes to remove identity claims soon. If they stay longer term, unify the three config shapes onto one
-      shared `Enabled{request_timeout, sync_interval}` / `Disabled{}` oneof: `environments` `IdentityClaims` (already that
-      oneof), `mcp_edge` `IdentityClaims` (`mode` off/on plus always-required timings), `session_dispatcher`
-      (`identity_claims` string plus two loose Durations and two CEL rules).
+For field migrations, deploy compatible readers first. Check the reader commit
+is an ancestor of every running image and drain older Sandboxes for shared
+settings (Environment Runtime, egress sidecar, Firecracker launcher). Then move
+cdk8s, fixture charts and tests. Before reserving old fields and dropping fallback
+readers and both-set checks, verify deployed settings and all `devel` producers
+omit the old form. Producer-only changes need no new reader image.
 
 ## Agentplane API conventions
 
-Adopt Google's AIPs as the default convention for Agentplane gRPC APIs, record deliberate deviations, and migrate.
-Known gaps from the API review:
+Adopt Google AIPs for gRPC and record deliberate deviations.
 
-- Pagination, five shapes → AIP-158 `page_size`/`page_token`/`next_page_token`; retire `ListActionRequests` `cursor`+`after_id`.
-- Idempotency: Action Service rejects a repeated key while others replay → AIP-155.
-- Per-RPC request/response messages; no resource reused as a request (`ReportProviderStatus(Subscription)`, `AppendMailboxMessageRequest.message`) → AIP-131..136.
-- Fixed value sets sent as strings → enums (AIP-126).
-- "Exactly one" rules stated only in comments → `oneof`s.
-- Environment/Identity references in many shapes → resource names (AIP-122).
+- [ ] Standardize pagination (158), including `ListActionRequests`’s `cursor` and `after_id`.
+- [ ] Align duplicate-key handling in Action Service with replay elsewhere (155).
+- [ ] Use per-RPC requests and responses (131–136), including
+      `ReportProviderStatus(Subscription)` and `AppendMailboxMessageRequest.message`.
+- [ ] Use enums for fixed sets (126), oneofs for exclusivity and resource names
+      for Environment and Identity references (122).
 
 ## Agentplane service identities
 
-- [ ] **Rename the SPIFFE IDs to match the services that present them.** Gate: the ongoing service reshuffles are
-      done. Today the names have drifted:
-  - the Environments Service serves and dials as `spiffe://agentplane/sandbox-controller`;
-  - the Session Dispatcher serves as `session-dispatcher` but dials as `sessions`;
-  - `environments` and `runner-gateway` are in the Go URI list, but no Certificate carries them;
-  - the `agentplane.runner_gateway.dispatcher` proto package
-    (`session_dispatcher/dispatcher/api/session/session_dispatcher.proto`) is stale.
-
-  Then rename the IDs and update `net/peertls/service_id.proto`'s list, the `ClientTLS.server_uri` pattern
-  (`net/peertls/config.proto`), the `net/peertls/credentials.go` constants, and every pin (config CEL rules, cdk8s
-  Certificates and settings, tests).
+- [ ] Once service boundaries settle, align SPIFFE IDs and presenters.
+  - Environments uses `sandbox-controller`. Session Dispatcher serves as
+    `session-dispatcher` and dials as `sessions`. Check unused `environments`
+    and `runner-gateway` entries against Certificates.
+  - Update [peer TLS](agentplane/net/peertls) `service_id.proto`, `ClientTLS.server_uri`,
+    Go constants, CEL pins, cdk8s Certificates and settings, and tests.
+    Rename the [`agentplane.runner_gateway.dispatcher` package](agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher.proto).
 
 ## Forgejo leftovers
 
-Forgejo is deleted (#26022), data included. Remaining in-git cleanups:
-
-- [ ] Rename the `flux-image-automation-forgejo` Kustomization, chart and output dir
-      (<cluster/cdk8s/gitlab/image_automation.py>, GitLab image tracking only) to a GitLab name. Renaming the
-      Kustomization moves its ImageRepositories/ImagePolicies to a new Flux owner: orphan + reapply, or
-      accept a re-create.
-- [ ] Rename `nix/home/modules/forgejo-ssh.nix` and the `ssh_keys/*-forgejo.{pub,sops.key}` per-host keys
-      (`~/.ssh/agentydragon_forgejo_id_ed25519`): they now only configure `gitlab.allegedly.works`. Update
-      `.sops.yaml` rules, host imports and the GitLab-side key registrations together.
-
-## Repository
-
-- [ ] Add an AGPL-3.0 `LICENSE` file at the repo root and standardize AGPL-3.0 license headers across source files (`README.md` declares AGPL 3.0, but there is no `LICENSE` file and headers are inconsistent)
+- [ ] Rename [`flux-image-automation-forgejo`](cluster/cdk8s/gitlab/image_automation.py),
+      chart and output directory for GitLab. Transfer Flux ownership of
+      ImageRepositories and ImagePolicies by orphaning and reapplying, or accept recreation.
+- [ ] Rename [GitLab SSH configuration](nix/home/modules/forgejo-ssh.nix),
+      `ssh_keys/*-forgejo.{pub,sops.key}` and `~/.ssh/agentydragon_forgejo_id_ed25519`.
+      Coordinate SOPS rules, host imports and GitLab registrations.
 
 ## GitLab migration tail
 
-Post-cutover gaps from the Forgejo-to-GitLab move:
+- [ ] Publish `registry-gitlab.allegedly.works/haku/haku-state/jupyter` from
+      haku-state CI. Verify `haku-sandbox/haku-jupyter` recovers from `ImagePullBackOff`.
+- [ ] Diagnose [CPAP sync](cluster/cdk8s/cpap_sync.py) failures and verify a
+      scheduled push to `datasets/cpap-data`. December 2026 Jobs failed on 16–17
+      and 23–25, with successes on 18–20.
 
-- [ ] **haku-jupyter has no image.** haku-state's GitLab CI publishes `ui` and `anki`, but
-      `registry-gitlab.allegedly.works/haku/haku-state/jupyter` has no tags, so `haku-sandbox/haku-jupyter` is in
-      `ImagePullBackOff`. Publish it from haku-state's `.gitlab-ci.yml`.
-- [ ] **Verify first GitLab publication of the Agentplane VM and Firecracker images.** On 2026-12-22,
-      [both publish jobs](https://github.com/agentydragon/ducktape/actions/runs/51184571028) failed at
-      `skopeo list-tags` after earlier 60-minute Attic download timeouts (1.7 GiB for Firecracker).
-      Flux reported `NAME_UNKNOWN` for both repositories. CPAP and environment-tools had tags.
-      After the next successful publication,
-      check that both `agentplane-environment-{vm,firecracker}` ImageRepositories and ImagePolicies in
-      `flux-system` are Ready and [staging pins](cluster/k8s/agentplane-staging/image-pins/kustomization.yaml)
-      have advanced past the December 15 tags. Also check whether the
-      `buildbuddy-kvm-worker-spike-container-disk` publish still times out.
-- [ ] **CPAP scheduled sync.** `cpap-sync` CronJob runs failed on 2026-12-16 and 12-17; last success 12-15. Find the
-      cause and verify a scheduled push to GitLab `datasets/cpap-data`.
-- [ ] **Thrive scrape.** Last success 2026-12-12; the 12-14 run failed on the expired Thrive session (Platform
-      Sessions `502`). Import a fresh session at `sessions.allegedly.works`, then verify a scheduled run pushes to
-      GitLab `datasets/thrive-scrape`.
+## System configuration
+
+- [ ] Evaluate storing a persistent AWS admin credential in user-level SOPS
+      for manual IAM work such as [Route 53 policies](cluster/docs/dns_automation.md).
+      Preserve cluster key isolation. Current access requires `aws login`.
+- [ ] Add nmap and other hacking tools to the small laptop installation.
+- [ ] Start Signal minimized. Account for settings in encrypted SQLite.
+- [ ] Combine ActivityWatch and HALinuxCompanion for session, lock, suspend,
+      battery and other device telemetry.
+
+## Telegram export
+
+- [ ] Decide how to handle edits and deletions before making [backup](tgarchive/tg_backup.py)
+      incremental. Fetch newer messages with `min_id` set to the highest saved
+      per-chat ID and merge into `messages.json`.
+
+## Repository
+
+- [ ] Add the AGPL-3.0 `LICENSE` declared in [README](README.md) and standardize source headers.
