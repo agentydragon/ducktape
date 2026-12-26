@@ -13,6 +13,7 @@ def Placement.fromSelector (placement : Selector.Export.Placement) : Placement :
     | .module path => .module path
     | .chunk id => .chunk id
     | .qualified id owner => .qualified id owner
+    | .bundleFiles => .bundleFiles
   {
     ownership := {
       chunk := placement.chunkId

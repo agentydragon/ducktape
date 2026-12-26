@@ -91,6 +91,13 @@ private def testModule : IO Unit := do
     "empty authored module collections were not accepted"
   check (!(parseModule "members: [{selector: {export: result, binding: {name: x}}}]").isOk)
     "accepted a selector with both public and local anchors"
+  let placed ← IO.ofExcept <|
+    parseModule "imports: [{module: first}, {bundle_files: in_source_order}, {module: last}]"
+  check (placed.imports == some #[.module "first", .bundleFiles, .module "last"])
+    "bundle_files did not keep its position"
+  for row in ["{bundle_files: alphabetical}", "{bundle_files: in_source_order, module: first}",
+      "{bundle_files: in_source_order}, {bundle_files: in_source_order}"] do
+    check (!(parseModule s!"imports: [{row}]").isOk) s!"accepted {row}"
 
 private def testConfig : IO Unit := do
   let asciiOnly ← IO.ofExcept <| canonicalModulePath "/Ä/Widgets/"

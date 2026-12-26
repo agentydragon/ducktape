@@ -87,6 +87,14 @@ the checker could guess the only possible order.
 
 An entry names a logical `module` in the same chunk, a `chunk` entry, or a
 `module` relative to the specified `chunk`. Resolve paths as in `import_order`.
+
+`bundle_files: in_source_order` is one more kind of entry. It stands for the
+bundle files that the original module imported, at the author's chosen position
+and in the order of the original imports. In `chunk_imports` it covers every
+file the original requested. In a module's `imports` it covers the files whose
+imported names the module uses. A list holds it at most once, and cannot also
+name another chunk. Without it, no file is added.
+
 Reject missing rows, duplicates, unknown keys or targets and uncovered
 dependencies. Several imports of one target share one entry, at the first of
 them. Preserve side-effect requests and list order from input

@@ -78,6 +78,8 @@ inductive ImportEntry where
   | module (path : String)
   | chunk (id : String)
   | qualified (id owner : String)
+  /-- The bundle files that the original module requested, at this position and in source order. -/
+  | bundleFiles
   deriving Repr, BEq, Inhabited
 
 structure Owner where
@@ -333,6 +335,7 @@ def importEntryJson : ImportEntry → Json
   | .module path => Json.mkObj [("module", .str path)]
   | .chunk id => Json.mkObj [("chunk", .str id)]
   | .qualified id owner => Json.mkObj [("chunk", .str id), ("module", .str owner)]
+  | .bundleFiles => Json.mkObj [("bundle_files", .str "in_source_order")]
 
 def optionalStringJson : Option String → Json
   | none => .null

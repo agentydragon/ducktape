@@ -117,14 +117,14 @@ private structure AuthoredPublication
     {facts : SelectorReadback.Facts} {enabled : Bool}
     (loaded : AuthoredSpec.Tree)
     (sources : List (CertifiedChunk loaded files)) (bindings : List Resolved.ChunkModule)
-    {run : SelectorReadback.Selection init existing}
+    (layout : Resolved.CompleteLayout) {run : SelectorReadback.Selection init existing}
     (plan : SelectorRealization.Plan run facts enabled)
     (tree : Readback) (actual : Except String CoreJS.Program) : Prop where
   consumed : sources.map (·.spec.chunk) = declaredChunks loaded
   modules : ∀ m ∈ loaded.modules.toList,
     ∃ c ∈ sources, c.spec.chunk = m.chunk ∧ moduleSpec m ∈ c.spec.modules.toList
   inventory : SelectorRealization.ExactFiles (sources.map (·.origin.checked)) tree
-  requests : ∃ rows, SelectorRealization.declaredRequests (sources.map CertifiedChunk.declaration) bindings = .ok rows ∧
+  requests : ∃ rows, SelectorRealization.declaredRequests files (sources.map CertifiedChunk.declaration) bindings layout = .ok rows ∧
     ∀ pair ∈ rows, SelectorRealization.fileRequests tree pair.1 = .ok pair.2
   staged : SelectorRealization.Staged (sources.map (·.origin.checked)) run plan tree actual
 
@@ -140,14 +140,14 @@ private def verifyAuthored {ps entry}
     IO (∀ tree actual, actual = .ok plan.names.state.checked.program →
       (files.standIns = [] → GraphRealization.FullDecode files plan.names.state tree actual) →
       GraphReport guarantees.toCheckContext plan.names.state →
-      Except String (PLift (AuthoredPublication loaded sources bindings plan tree actual ∧
+      Except String (PLift (AuthoredPublication loaded sources bindings layout plan tree actual ∧
         plan.names.state.Readback guarantees.goal.skipStartup actual))) := do
   let authored := sources.map (·.origin.checked)
   let .isTrue consumed := (inferInstance : Decidable (sources.map (·.spec.chunk) = declaredChunks loaded)) |
     throw (IO.userError "certified chunks differ from the authored roster")
   let inputs := sources.map CertifiedChunk.declaration
   let names := plan.names
-  let ⟨resolved⟩ ← IO.ofExcept (SelectorRealization.checkDeclarations inputs bindings layout)
+  let ⟨resolved⟩ ← IO.ofExcept (SelectorRealization.checkDeclarations files inputs bindings layout)
   let ⟨covered⟩ ← IO.ofExcept (SelectorCoverage.check authored run)
   let ⟨agree⟩ ← IO.ofExcept (SelectorReadback.checkExecution covered.rows
     (SelectorReadback.operations run.steps.toList) names.state)
@@ -205,7 +205,7 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
   record {}
   let authored := sources.map (·.origin.checked)
   let chunks := authored.map (·.chunk)
-  let layout ← IO.ofExcept (Resolved.complete chunks chunkModules)
+  let layout ← IO.ofExcept (Resolved.complete files chunks chunkModules)
   let steps ← timedStage "plan" fun _ => IO.ofExcept (Resolved.planSteps files layout)
   let batch := Receipt.batch steps
   let resolved := batch.moves.map Prod.snd
@@ -232,7 +232,7 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
     publishGraph (comments := comments) guarantees ⟨names.state, report, source⟩ files out work maxImportDepth
       input.parsed.resolvedWithSpans
       init (SelectorReadback.operations run.steps.toList)
-      (AuthoredPublication loaded sources chunkModules plan) verify
+      (AuthoredPublication loaded sources chunkModules layout plan) verify
       (fun _ _ publication full => by
         obtain ⟨_, evidence, _⟩ := publication.staged.decoded full
         exact ⟨evidence.physical, evidence.exports⟩)

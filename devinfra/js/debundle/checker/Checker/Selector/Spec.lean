@@ -89,6 +89,8 @@ inductive DeclaredImport where
   | module (path : String)
   | chunk (id : String)
   | qualified (id path : String)
+  /-- The bundle files that the original module requested, at this position and in source order. -/
+  | bundleFiles
   deriving Repr, Inhabited, BEq
 
 structure Module where
@@ -178,7 +180,14 @@ private def parseSourceMatch (value : Yaml) : Except String SourceMatch := do
     throw "source_matches[] has no bindings or claim_statement"
 
 private def parseImport (context : String) (value : Yaml) : Except String DeclaredImport := do
-  knownKeys value context ["module", "chunk"]
+  knownKeys value context ["module", "chunk", "bundle_files"]
+  if let some order ← Yaml.find? value "bundle_files" then
+    if (← Yaml.find? value "module").isSome || (← Yaml.find? value "chunk").isSome then
+      throw s!"{context}: `bundle_files` cannot be combined with `module` or `chunk`"
+    let order ← Yaml.string order
+    if order != "in_source_order" then
+      throw s!"{context}.bundle_files: expected `in_source_order`, found `{order}`"
+    return .bundleFiles
   match (← Yaml.find? value "module"), (← Yaml.find? value "chunk") with
   | some module, none => do
     let path ← Yaml.string module
@@ -186,7 +195,7 @@ private def parseImport (context : String) (value : Yaml) : Except String Declar
   | none, some chunk => .chunk <$> Yaml.string chunk
   | some module, some chunk => do
     return .qualified (← Yaml.string chunk) (← canonicalModulePath (← Yaml.string module))
-  | none, none => throw s!"{context}: expected `module`, `chunk`, or both"
+  | none, none => throw s!"{context}: expected `module`, `chunk`, both, or `bundle_files`"
 
 private def parseImportList (context : String) (value : Yaml) : Except String (Array DeclaredImport) := do
   let rows ← Yaml.values value

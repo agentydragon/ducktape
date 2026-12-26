@@ -2,6 +2,7 @@ module
 
 public import Checker.Graph
 import Checker.Graph.SourceIndex
+import Checker.ImportProviders
 public import Checker.Placement
 public import EsmSplit.Bundle
 public import EsmSplit.ResolverExport
@@ -110,17 +111,56 @@ private def directory (file : String) : String :=
 def moduleTarget (file chunk owner : String) : String :=
   directory file ++ chunk ++ "/" ++ owner ++ ".mjs"
 
-/-- An authored `imports:` entry as a graph module path. -/
-def importPath (chunk file : String) (chunkModules : List ChunkModule) (entry : ImportEntry) :
-    Except String String := do
-  match entry with
-  | .module owner => return moduleTarget file chunk owner
-  | .chunk id | .qualified id _ =>
+/-- What `bundle_files` stands for in each list of one chunk, in source order. -/
+structure FileImports where
+  /-- Every file that the original module requested. -/
+  entry : List String
+  /-- For each owner, the files whose imported names its units use. -/
+  owners : Std.HashMap String (List String)
+
+/-- Read the original imports of `file` against the ownership of its units. A module whose names
+no owned unit uses is requested by the entry alone, as is a side-effect import. -/
+def fileImports (input : GraphInput) (file : String) (ownership : EsmSplit.ResolvedOwnership) :
+    Except String FileImports := do
+  let some ⟨module, original, base⟩ := input.sourceIndex[file]?
+    | throw s!"chunk {ownership.chunk}: module {file} is not reached from the entry"
+  let rows ← (graphUnitsToFileOrdinals base module.nodes.size original.body).mapError fun why =>
+    s!"chunk {ownership.chunk}: {why}"
+  let mut used : Std.HashMap String (Std.HashSet CoreJS.Name) := {}
+  for (ordinal, stmt) in rows do
+    let some owner := ownership.units[ordinal.toNat]?.bind (·.owner) | continue
+    used := used.alter owner fun names => some ((names.getD {}).insertMany stmt.free)
+  let providers := ImportProviders.index original.imports
+  return {
+    entry := (original.imports.map (·.source)).eraseDups
+    owners := used.map fun _ names => ((ImportProviders.usedBy providers names).map (·.source)).eraseDups }
+
+/-- An authored `imports:` row as graph module paths. Only `bundle_files` stands for several,
+the given `bundleFiles`. -/
+def importPaths (chunk file : String) (chunkModules : List ChunkModule) (bundleFiles : List String) :
+    ImportEntry → Except String (List String)
+  | .module owner => return [moduleTarget file chunk owner]
+  | .chunk id => return [← bound id]
+  | .qualified id owner => return [moduleTarget (← bound id) id owner]
+  | .bundleFiles => return bundleFiles
+where
+  bound (id : String) : Except String String := do
     let some module := ChunkModule.lookup chunkModules id
       | throw s!"chunk {chunk}: imports: chunk `{id}` has no --chunk binding"
-    if let .qualified _ owner := entry then
-      return moduleTarget module id owner
     return module
+
+/-- Resolve an authored list. A list that leaves its bundle files to the source cannot also
+name another chunk. -/
+def importList (chunk file : String) (chunkModules : List ChunkModule) (bundleFiles : List String)
+    (rows : List ImportEntry) : Except String (List String) := do
+  if rows.contains .bundleFiles then
+    for row in rows do
+      match row with
+      | .chunk id | .qualified id _ =>
+        if id != chunk then
+          throw s!"chunk {chunk}: imports: `bundle_files` cannot share a list with a row for another chunk (`{id}`)"
+      | .module _ | .bundleFiles => pure ()
+  return (← rows.mapM (importPaths chunk file chunkModules bundleFiles)).flatten
 
 /-- An owner cannot enter planning without its ordered requests. -/
 structure OwnerRow where
@@ -138,16 +178,19 @@ structure CompleteChunk where
 abbrev CompleteLayout := List CompleteChunk
 
 /-- Resolve every mandatory row before planning even the first move. -/
-def complete (chunks : List ChunkPlacement) (bindings : List ChunkModule) : Except String CompleteLayout :=
+def complete (input : GraphInput) (chunks : List ChunkPlacement) (bindings : List ChunkModule) :
+    Except String CompleteLayout :=
   chunks.mapM fun c => do
-    let resolve := importPath c.chunk c.file bindings
+    let files ← fileImports input c.file c.placement.ownership
+    let resolve := importList c.chunk c.file bindings
     let some row := c.placement.chunkImports
       | throw s!"missing chunk_imports.{c.chunk}; write [] for no requests"
-    let requests ← row.mapM resolve
+    let requests ← resolve files.entry row
     let owners ← c.placement.ownership.owners.mapM fun owner => do
       let some entries := c.placement.imports.lookup owner
         | throw s!"{c.chunk}::{owner}: missing imports; write [] for no requests"
-      return ({ owner, requests := ← entries.mapM resolve } : OwnerRow)
+      let requests ← resolve (files.owners.getD owner []) entries
+      return ({ owner, requests } : OwnerRow)
     return { chunk := c.chunk, file := c.file, ownership := c.placement.ownership,
              members := c.placement.members, requests, owners }
 
@@ -203,7 +246,7 @@ def planSteps (input : GraphInput) (layout : CompleteLayout) : Except String (Li
 
 def steps (input : GraphInput) (chunks : List ChunkPlacement) (bindings : List ChunkModule) :
     Except String (List Step) := do
-  planSteps input (← complete chunks bindings)
+  planSteps input (← complete input chunks bindings)
 
 /-- Explain each back edge of a refusal (`Graph.BackEdge`) with the resolver's
 ownership: for each reading module, its owner, the binding's readable name,

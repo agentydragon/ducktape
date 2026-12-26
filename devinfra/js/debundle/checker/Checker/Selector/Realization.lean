@@ -52,7 +52,8 @@ def checkRequests (layout : CompleteLayout) (tree : Readback) :
   checkRows tree (authoredRequests layout)
 
 /-- Keep the inputs from before selector resolution. Reconstruct graph paths
-from parsed declarations without consulting placements or planned moves. -/
+from parsed declarations without consulting planned moves. `bundle_files` rows depend on the
+placement only through the ownership of units. -/
 structure Declaration where
   file : String
   spec : SelectorCandidates.ChunkProgram
@@ -60,20 +61,23 @@ structure Declaration where
 
 abbrev Declarations := List Declaration
 
-def declaredRequests (inputs : Declarations) (bindings : List ChunkModule) :
-    Except String (List (String × List String)) := do
+def declaredRequests (source : GraphInput) (inputs : Declarations) (bindings : List ChunkModule)
+    (layout : CompleteLayout) : Except String (List (String × List String)) := do
   let mut rows := #[]
   for ⟨file, spec, hasRemaining⟩ in inputs do
-    let path : AuthoredSpec.DeclaredImport → Except String String
-      | .module owner => pure (moduleTarget file spec.chunk owner)
+    let some placed := layout.find? (·.file == file) | throw s!"{spec.chunk}: missing placement"
+    let files ← fileImports source file placed.ownership
+    let paths (bundleFiles : List String) : AuthoredSpec.DeclaredImport → Except String (List String)
+      | .module owner => pure [moduleTarget file spec.chunk owner]
       | .chunk id => do
         let some target := ChunkModule.lookup bindings id | throw s!"missing chunk {id}"
-        return target
+        return [target]
       | .qualified id owner => do
         let some target := ChunkModule.lookup bindings id | throw s!"missing chunk {id}"
-        return moduleTarget target id owner
+        return [moduleTarget target id owner]
+      | .bundleFiles => pure bundleFiles
     let some entry := spec.chunkImports | throw s!"missing chunk_imports.{spec.chunk}"
-    rows := rows.push (file, ← entry.toList.mapM path)
+    rows := rows.push (file, (← entry.toList.mapM (paths files.entry)).flatten)
     for m in spec.modules do
       let owner ← AuthoredSpec.canonicalModulePath m.path
       -- A declaration without claims produces no file. A catchall can
@@ -82,25 +86,27 @@ def declaredRequests (inputs : Declarations) (bindings : List ChunkModule) :
           (!hasRemaining || spec.mode.catchall != some owner) && (m.spec.imports.getD #[]).isEmpty then
         continue
       let some imports := m.spec.imports | throw s!"{spec.chunk}::{owner}: missing imports"
-      rows := rows.push (moduleTarget file spec.chunk owner, ← imports.toList.mapM path)
+      rows := rows.push (moduleTarget file spec.chunk owner,
+        (← imports.toList.mapM (paths (files.owners.getD owner []))).flatten)
   return rows.toList
 
 /-- Only the order of importers may change. Each request list stays intact. -/
-def PreservesRequests (inputs : Declarations) (bindings : List ChunkModule) (layout : CompleteLayout) : Prop :=
-  ∃ rows, declaredRequests inputs bindings = .ok rows ∧ rows.Perm (authoredRequests layout)
+def PreservesRequests (source : GraphInput) (inputs : Declarations) (bindings : List ChunkModule)
+    (layout : CompleteLayout) : Prop :=
+  ∃ rows, declaredRequests source inputs bindings layout = .ok rows ∧ rows.Perm (authoredRequests layout)
 
-def checkDeclarations (inputs : Declarations) (bindings : List ChunkModule) (layout : CompleteLayout) :
-    Except String (PLift (PreservesRequests inputs bindings layout)) := do
-  match found : declaredRequests inputs bindings with
+def checkDeclarations (source : GraphInput) (inputs : Declarations) (bindings : List ChunkModule)
+    (layout : CompleteLayout) : Except String (PLift (PreservesRequests source inputs bindings layout)) := do
+  match found : declaredRequests source inputs bindings layout with
   | .error why => throw why
   | .ok rows =>
     let .isTrue same := (inferInstance : Decidable (rows.Perm (authoredRequests layout))) |
       throw "resolved imports differ from the declared request lists"
     return ⟨rows, found, same⟩
 
-theorem PreservesRequests.emitted {inputs bindings layout tree}
-    (resolved : PreservesRequests inputs bindings layout) (physical : RequestsMatch layout tree) :
-    ∃ rows, declaredRequests inputs bindings = .ok rows ∧
+theorem PreservesRequests.emitted {source inputs bindings layout tree}
+    (resolved : PreservesRequests source inputs bindings layout) (physical : RequestsMatch layout tree) :
+    ∃ rows, declaredRequests source inputs bindings layout = .ok rows ∧
       ∀ pair ∈ rows, fileRequests tree pair.1 = .ok pair.2 := by
   obtain ⟨rows, found, same⟩ := resolved
   exact ⟨rows, found, fun pair mem => physical pair (same.mem_iff.mp mem)⟩

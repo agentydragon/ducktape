@@ -1092,6 +1092,91 @@ ${imports}`
   assert.equal(existsSync(locked.out), false);
 });
 
+test("bundle_files places the source's bundle-file requests where the author puts it", async () => {
+  const root = path.join(tmp, "bundle-files");
+  const owners = path.join(root, "modules");
+  mkdirSync(owners, { recursive: true });
+  const spec = path.join(root, "config.yaml");
+  const entry = path.join(root, "main.js");
+  const source = `import "./setup.js";
+import { unused } from "./unused.js";
+import { second } from "./second.js";
+import { first, first as again } from "./first.js";
+function label(value) { return first(value) + again(value) + second(value); }
+function show(value) { return label(value) + second(value); }
+export { show };
+`;
+  const files = ["setup", "unused", "second", "first"];
+  writeFileSync(entry, source);
+  writeFileSync(path.join(root, "js-files.txt"), ["main", ...files].map((name) => `${name}.js\n`).join(""));
+  writeFileSync(path.join(root, "setup.js"), "export {};\n");
+  for (const name of files.slice(1))
+    writeFileSync(path.join(root, `${name}.js`), `export const ${name} = (value) => value + "${name}";\n`);
+  const everyFile = "{bundle_files: in_source_order}";
+  function attempt(name, { main, label, show }) {
+    writeFileSync(
+      spec,
+      `main_chunk_id: main
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: inline_in_entry}}
+import_order: {main: [label, show]}
+chunk_imports: {main: [${main}]}
+`
+    );
+    for (const [module, imports] of Object.entries({ label, show }))
+      writeFileSync(
+        path.join(owners, `${module}.yaml`),
+        `imports: [${imports}]\nmembers: [{selector: {binding: {name: ${module}}}}]\n`
+      );
+    const out = path.join(root, name);
+    const chunks = ["main", ...files].flatMap((chunk) => ["--chunk", `${chunk}=${chunk}.js`]);
+    const args = [
+      "--lower-all",
+      "--renames=on",
+      "--spec-config",
+      spec,
+      "--modules-root",
+      owners,
+      ...chunks,
+      entry,
+      out,
+    ];
+    const result = spawnSync(process.env.DEBUNDLE, args, { encoding: "utf8" });
+    assert.ifError(result.error);
+    return { out, status: result.status, verdict: JSON.parse(result.stdout) };
+  }
+  const requests = (out, file) =>
+    [...readFileSync(path.join(out, file), "utf8").matchAll(/^import .*?"([^"]+)";$/gm)].map(([, request]) => request);
+
+  const rows = {
+    main: `{module: label}, ${everyFile}, {module: show}`,
+    label: everyFile,
+    show: `{module: label}, ${everyFile}`,
+  };
+  const placed = attempt("placed", rows);
+  certified(placed);
+  assert.deepEqual(requests(placed.out, "main.js"), [
+    "./main/label.mjs",
+    ...files.map((name) => `./${name}.js`),
+    "./main/show.mjs",
+  ]);
+  assert.deepEqual(requests(placed.out, "main/label.mjs"), ["../second.js", "../first.js"]);
+  assert.deepEqual(requests(placed.out, "main/show.mjs"), ["./label.mjs", "../second.js"]);
+  const { show } = await import(path.join(placed.out, "main.js"));
+  assert.equal(show("x"), (await import(entry)).show("x"));
+
+  for (const [name, change, reason] of [
+    ["not-asked-for", { show: "{module: label}" }, /missing second\.js/],
+    ["module-rows-stay-authored", { show: everyFile }, /missing main\/label\.mjs/],
+    ["mixed", { show: `{module: label}, ${everyFile}, {chunk: second}` }, /cannot share a list/],
+  ]) {
+    const refused = attempt(name, { ...rows, ...change });
+    assert.equal(refused.status, 1, name);
+    assert.match(refused.verdict.reason, reason);
+    assert.equal(existsSync(refused.out), false);
+  }
+});
+
 test("an authored rename can reuse a vacated name unless a nested binding captures its use", async () => {
   const root = path.join(tmp, "vacated-name");
   const entry = path.join(root, "main.js");

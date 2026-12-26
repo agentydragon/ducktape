@@ -1721,6 +1721,7 @@ lean_library(
     module_system = True,
     private_deps = [
         ":checker_graph_source_index",
+        ":checker_import_providers",
         "//devinfra/js/debundle/selectors:source",
     ],
     deps = [

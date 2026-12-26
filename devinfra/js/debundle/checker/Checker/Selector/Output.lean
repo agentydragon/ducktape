@@ -142,6 +142,7 @@ private def exportImport : DeclaredImport → Selector.Export.ImportEntry
   | .module path => .module path
   | .chunk id => .chunk id
   | .qualified id path => .qualified id path
+  | .bundleFiles => .bundleFiles
 
 private def owner (module : ModuleMetadata) : Selector.Export.Owner := {
   path := module.canonicalPath

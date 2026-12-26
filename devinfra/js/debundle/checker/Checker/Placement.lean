@@ -8,11 +8,13 @@ public import EsmSplit.ResolverExport
 
 namespace Debundle.Checker.Resolved
 
-/-- An authored import refers to one owner in this chunk or another chunk. -/
+/-- An authored import row. -/
 inductive ImportEntry where
   | module (owner : String)
   | chunk (id : String)
   | qualified (id owner : String)
+  /-- The bundle files that the original module requested, at this position and in source order. -/
+  | bundleFiles
   deriving BEq
 
 structure Placement where

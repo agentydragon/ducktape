@@ -1590,6 +1590,8 @@ resolver before a move runs:
   by `--chunk`. An entry with both keys names a generated module of that
   chunk, relative to its bound source directory. The config's `chunk_imports:`
   must give the ordered requests of the entry and each authored chunk.
+  `{bundle_files: in_source_order}` stands for the bundle files that the
+  original module imported ([example](#imports-from-other-bundle-files)).
   Every emitted owner needs `imports:`, even when empty. Write `[]` for
   no requests. `import_order` lists owners; it supplies no requests.
 
@@ -1619,6 +1621,45 @@ refuses that swap because the second registration may throw.
 
 The steps form one [batch](#batches). On failure, inspect the verdict's
 `batchCheck`, `batchMoves` and `refusal` fields.
+
+#### Imports from other bundle files
+
+A split file often imports many other bundle files. Their names contain hashes, so they
+change with every release. Instead of naming each one, put
+`bundle_files: in_source_order` where those imports belong:
+
+```js
+import { format } from "./dates.js";
+import { log } from "./log.js";
+function label(date) {
+  return "On " + format(date);
+}
+function show(date) {
+  log(label(date));
+}
+export { show };
+```
+
+```yaml
+# config.yaml
+chunk_imports:
+  main:
+    - bundle_files: in_source_order # dates.js, log.js
+    - module: label
+    - module: show
+```
+
+```yaml
+# show.yaml
+imports:
+  - module: label
+  - bundle_files: in_source_order # log.js
+```
+
+The entry gets every file the original imported. A module gets the files whose
+imported names it uses. Both follow the order of the original imports. A list
+can hold the entry once, and cannot also name another chunk: to choose a
+different order, name every file. Module rows are always written by hand.
 
 An authored list is never repaired. A list that omits a dependency, names an
 owner that did not move, or repeats an entry is refused
