@@ -960,252 +960,124 @@ with generic `request_action` when no bound policy decides.
 
 ### What does an Identity reference mean after deletion and recreation?
 
-Today [PolicyService](../policy/v1/policy_service.proto) looks up an Identity by name but asks
-for its UID on delete and grant. [ConnectionService](../mcp_edge/api/connection/connection_service.proto)
-gets a Connection by UUID; rebinding checks both the Connection version and the target Identity.
-These checks protect different things: a UID distinguishes successive holders of a name, and
-a version distinguishes edits to the same object.
+Recreate `builder` with a different UID. Verify an old Connection cannot act as
+the replacement without rebinding and a stale delete cannot touch it. Race a
+rebind with another edit. [Connection version](../mcp_edge/api/connection/connection_service.proto)
+fences edits to one object. [Identity UID](../policy/internal/rpc/identities.go)
+distinguishes incarnations.
 
-Proposed convention: use a name for discovery, pin an immutable UID when recording consent,
-granting authority or attributing past work, and make any reference intended to follow a
-reusable name explicit. For example, if an operator deletes and recreates an Identity named
-`builder`, an old Connection should never start acting as the new Identity without a rebind.
-A stale delete issued for the old UID must leave the new record alone.
-
-Name reuse and deletion policy are separate decisions. For each reference in the
-[ownership inventory](identity_ownership.md), distinguish live authority, owned state and
-historical attribution. Compare two consistent rules for live authority: refuse deletion
-until references are released, or allow deletion and refuse further use of the deleted UID.
-Owned grants can be removed with their owner; history can retain the old UID under either
-rule. Settle this contract across components before deciding which need shared storage.
-[Deletion rules](#how-should-deleting-a-record-treat-the-records-linked-to-it) extend this to every
-record.
+Settle [linked deletion](#how-should-deleting-a-record-treat-the-records-linked-to-it)
+before storage placement. Whether live use blocks deletion or loses authority,
+retain historical attribution by UID.
 
 ### Where does Agentplane use names, and where UIDs?
 
-**Direction, December 5.** The operator first offered a "tentative unconfirmed take": "use uids
-internally but allow lookup by name". In reply to the inventory below, they added: "yeah, i think
-we should probably just enforce unique names, and otherwise use uid as the canonical identifier".
-This review reads that as names unique among live records of a kind, which a lookup needs, and UIDs
-in every stored reference and every request between services. Display labels, such as a
-Connection's display name or a thread title, stay free text. It extends the convention above from
-Identities to every record. Inventory traced on `devel` at 29712d2e from code; the table below is
-not a rollout report. Staging verified exact Environment and Policy UID references on 2026-12-12;
-the [UID reference task](task_dag.md#uid_canonical_references--use-uids-as-canonical-references-and-names-for-lookup)
-records the schemas, scope and detailed evidence. That evidence does not establish client or
-rollback-image compatibility, or imply any other service rollout. [Identity ownership](identity_ownership.md#what-names-an-identity)
-lists each Identity reference and what deletion does to it; the table below summarizes those.
+**Operator direction, December 5.** Use UIDs for stored references and service
+requests. Keep lookup names unique among live records of a kind in scope. Connection
+labels and Thread titles stay free text. Service SPIFFE IDs, inbox tags, Action
+groups and launch presets are configuration names.
 
-Every record kind already has a UID that a same-name successor does not share. PolicyService and
-the Environments record store assign it to their records, and callers to Sessions; Kubernetes
-assigned it while it stored the Sandbox and WorkloadCredential CRs, retired 2026-12-05. The question is which of the two each stored reference and request uses.
-
-| Record                                                  | Stored key                                                                                                                                                                             | Referenced by other records                                                                                                                                                                                                                                                                                                                                                                       | Addressed by callers                                                                                                                                                   |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Identity                                                | `uid` primary key; the name is unique among live records                                                                                                                               | Name and UID: Sessions, Connections, Action requests, mailbox senders, subscriptions, History, claims and Identity-owned bindings. UID pins with name projections: Environment acting Identity, PolicyBinding subjects and active WorkloadRegistration subjects. Legacy egress decisions may lack UIDs. Declarations may still name the Identity.                                                 | `GetIdentity` by name. `DeleteIdentity`, `GrantIdentityPolicyBinding` and `CreateSession` by name and UID. Acting Identity by name and UID. Web UI `/identities/:name` |
-| Environment (Sandbox record)                            | `uid` primary key with namespace and name unique ([recordstore baseline](../controlplane/environments/internal/recordstore/migrations/00017_baseline.sql)); the store assigns new UIDs | Name and UID: Session placement, Dispatcher queue, History, launcher grants and the stored acting Identity pair. Template UID is stored with its name projection. Name with optional UID: PolicySet Environment and inbox-access selectors. UID: `DispatchFilter.sandbox_uid`. Mailbox sender: Sandbox name and optional UID. Named after it: its Pod, PVCs, WorkloadCredential and workload SVID | EnvironmentService selects by UID; create takes a name. CLI `environments get --uid UID`. Web UI `/sandboxes/:name`                                                    |
-| Environment template                                    | `name` key; `uid` is unique                                                                                                                                                            | UID with name projection: Sandbox template reference. Name only by design: launch presets and derived ConfigMap and sidecar names                                                                                                                                                                                                                                                                 | `ListEnvironmentTemplates` returns names. Get by name; update and delete by name and UID                                                                               |
-| Session                                                 | Caller-minted UUID; the App's thread title is presentation                                                                                                                             | By ID: Dispatcher, mailbox, subscriptions, History, claims, App thread                                                                                                                                                                                                                                                                                                                            | By ID in RPCs, the CLI and the web UI                                                                                                                                  |
-| PolicySet, PolicyBinding, EgressCredential              | `policy_object` primary key is kind and name; `uid` is unique                                                                                                                          | UID references: a binding's PolicySets and a rule's EgressCredential. Ordered set references keep names for authoring and diagnostics beside their UID; migration 23 removed legacy name lists/maps, confirmed by postflight. Egress decisions record the admitting binding and PolicySet by name                                                                                                 | Get and create by name. Update and delete by name with `record_uid` as a fence; the Crossplane provider supplies it from status                                        |
-| Workload registration                                   | PostgreSQL row keyed `uid`, with namespace and name unique among live rows (`workload_registration`; Postgres authority since the 2026-12-05 fresh start; the Kubernetes CR is gone)   | Named after its owner. Subject Identity by name and UID for Sandboxes, Action boxes and reconciled standing registrations                                                                                                                                                                                                                                                                         | SVID URI `spiffe://agentplane/<namespace>/<name>/<credentialID>`; each new binding mints a credential ID                                                               |
-| Connection, Action request, subscription, mailbox entry | Opaque ID                                                                                                                                                                              | By ID, with the Identity pinned by name and UID                                                                                                                                                                                                                                                                                                                                                   | By ID. A Connection's display name is presentation only                                                                                                                |
-
-Service SPIFFE IDs, inbox tags, Action groups and launch presets are names by design. They label
-configuration rather than records that are deleted and recreated.
-[Policy schema](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/policy_controller/internal/identitystore/migrations/00019_baseline.sql) ·
-[Dispatcher schema](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/session_dispatcher/migrations/dispatcher/00042_baseline.sql) ·
-[EnvironmentService](../controlplane/environments/v1/environment_service.proto) ·
-[Sandbox types](../controlplane/environments/sandboxapi/types.go)
+Migrate each remaining reference independently. The [rollout gates](task_dag.md#uid_canonical_references--use-uids-as-canonical-references-and-names-for-lookup)
+require compatible clients and rollback images before retiring fields or switching
+to direct-only writes. Staging evidence for Environment and policy pins on
+2026-12-12 covers stored data only.
 
 #### Where a name is the durable reference
 
-Most of these come from Kubernetes, where namespace and name are an object's key.
+Use the [Identity inventory](identity_ownership.md#what-names-an-identity) and
+[matching rules](../policy/SPEC.md#where-names-still-matter) to test these edges.
 
-1. **A Sandbox's acting Identity.** The Sandbox spec keeps the Identity name and the Environments
-   record stores its exact UID. The controller compares that pair with the live record at start and
-   its credential pins the UID; a same-name successor does not satisfy the old reference. Creates and
-   rebinds require the acting Identity UID. A bound Sandbox's claim makes `DeleteIdentity` refuse.
-   [`readIdentity`](../controlplane/environments/internal/controller/identity.go) · [Credential subject](../controlplane/environments/internal/runtimecredentials/requests.go)
-2. **A Sandbox's template.** The spec retains a template name for display and watch routing, while
-   the record stores the template UID and the controller reads by UID. A same-name template does
-   not satisfy an unresolved reference. Staging verified these stored UIDs and the absence of the
-   old pin trigger. The template rename discussion,
-   [#20747](https://github.com/agentydragon/ducktape/pull/20747), still matters for display and
-   configuration references. The record does not pin template content.
-3. **References within the policy catalog.** Bindings and grants store ordered `{name, uid}` set
-   references; credential rules and Identity subjects carry UID pins. Migration 23 removed the old
-   parallel name lists and UID maps after the direct-reference writer rollout; the 2026-12-12
-   postflight found no legacy fields or incompatible rows. The retained set name is for authoring and
-   diagnostics; matching uses the UID, so a same-name replacement does not satisfy the reference.
-   Keep the documented direct-reference rollback boundary until its supported readers are verified.
-   The delete policy for a dangling UID reference remains
-   [open](task_dag.md#policy_delete_referenced--what-deleting-a-policy-record-that-others-name-does).
-   Kubernetes RBAC still names its Role.
-   [Policy deletion](../policy/internal/rpc/policy_crud.go)
-4. **Declarative subjects.** Crossplane resolves Identity names before writing policy bindings
-   and standing registrations. PolicyService refuses Identity deletion while an unowned binding
-   or active registration still references that Identity UID. Staging verified the current pins;
-   the provider/client rollout and rollback compatibility remain tracked in
-   [`UID_CANONICAL_REFERENCES`](task_dag.md#uid_canonical_references--use-uids-as-canonical-references-and-names-for-lookup).
-   A different UID requires replacing the declaration so an existing credential cannot authenticate
-   as the replacement.
-   [Reader matching](../policy/reader/index.go) · [`registration.Identity`](../identity/credentials/registration/registration.go)
-5. **Historical attribution.** The exact Identity filter excludes legacy egress decisions
-   without a UID. The name filter can span incarnations. Mail pins the sender Identity and
-   may also carry the sender Sandbox name and UID. Keep missing provenance distinguishable.
-   [Decision filter](../egress/api/admin/egress_admin.proto) · [`MailboxMessage`](../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher.proto)
-6. **No record can be renamed.** PolicySets, bindings and the other policy records use their name
-   in the primary key. A Crossplane Identity's external name is fixed at creation. A Sandbox's Pod,
-   PVCs and WorkloadCredential take its name. A rename means a new record and a rewrite of every
-   referrer, as #20747 shows.
-7. **Kubernetes namespaces in Agentplane APIs.** `EnvironmentTarget`, `DeleteIdentityRequest`,
-   `PolicyResourceIdentity`, `WorkloadRegistrationOwner` and the workload SVID carry one. A
-   [cluster-free installation](#what-agentplane-must-support) has none. The
-   [attachment key decision](#where-does-workload-registration-end-and-provisioning-begin) already
-   drops it from the SVID.
-
-#### Where callers must already hold a UID
-
-EnvironmentService selects an Environment by UID; `GetEnvironmentByName` discovers a live one by
-name for the caller to use its UID. The CLI's `sessions create` fills in missing Sandbox and
-Identity UIDs from EnvironmentService, or pins them with `--sandbox-uid` and `--identity-uid`.
-Identity and policy records can be read by name, and the web UI's `/sandboxes/:name` and `/identities/:name`
-routes take a name for lookup and display. Identity deletion targets the UID. The Sandbox cleanup
-helper matches Sessions by `identity.uid`; a retained Session without a UID is labeled unknown and
-may conservatively match by name. It does not treat a known prior same-name UID as the current
-Identity. See the [Identity ownership follow-up](identity_ownership.md#follow-ups).
-[CLI](../cli/internal/session_dispatcher/session_dispatcher.go) · [Delete checks](identity_ownership.md#three-delete-checks-that-disagree)
-
-#### What the direction changes
-
-Read "internally" as every stored reference between records and every request between services.
-Names stay unique among live records of a kind, as Identity names are today, so a lookup by name
-has at most one answer.
-
-- **Stored references hold UIDs.** Environment records store the acting Identity UID and template
-  UID; policy references store UID pins for PolicySets, EgressCredentials and RoleSets, and Identity
-  subjects have UID pins. Staging verification is recorded in the
-  [task DAG](task_dag.md#uid_canonical_references--use-uids-as-canonical-references-and-names-for-lookup).
-  Migration 23 removed the parallel legacy set-name lists and UID maps; each ordered set reference
-  keeps its name for authoring and diagnostics beside the authoritative UID. Egress decision history
-  keeps the acting Identity name with its UID when present; mail identifies its sender by Identity
-  UID. A deleted target's direct UID pin does not resolve to a same-name successor.
-- **Names are resolved at the edges.** APIs, the CLI and the UI accept a name, resolve it to the
-  live UID and show both. A change resolves first and then fences on the UID, as `record_uid` does
-  for policy records. Names could then be editable, since nothing durable points at them. A
-  template rename would no longer break stopped Sandboxes.
-- **Kubernetes namespaces leave the Agentplane API.** A UID is unique without one. Objects the
-  provisioner creates can keep Kubernetes names; renaming existing PVCs would need the
-  [staging data preservation](../docs/staging_data_preservation.md) procedure.
-- **Git declarations still use names.** Have the provider resolve names before calling the API.
-  The operator chose per-reference resolution on December 11. Crossplane's standard
-  cross-resource references make this an explicit choice per reference: resolve once
-  (`IfNotPresent`, the default) or on every reconcile (`Always`). Following a reused name becomes a
-  visible property of the declaration. Only an explicit write can adopt a successor. For Ducktape,
-  prefer `Always` where Git owns both ends and intends to follow replacements. Crossplane's
-  standard references resolve against other managed resources,
-  so a declaration naming an API-created record needs a lookup through the Agentplane API instead.
-  [Reference policy](https://github.com/crossplane/crossplane-runtime/blob/v1.20.0/apis/common/v1/resource.go)
-
-Already consistent with the direction: Session IDs, Connections, Action requests, subscriptions,
-a Dispatcher queue keyed by Environment UID, [commands addressed to an Environment UID](#who-can-run-commands-in-an-environment)
-and the [attachment key](#where-does-workload-registration-end-and-provisioning-begin) by
-Environment UID and credential ID. The [decided Environment move](#what-is-an-environment-across-backends)
-keeps names as declarations or projections beside canonical UIDs. Migrate each reference
-independently. Gate direct-only writers and wire-field removal on client and supported rollback-image
-compatibility.
-[Task](task_dag.md#uid_canonical_references--use-uids-as-canonical-references-and-names-for-lookup)
+- **Sandbox.** The [acting Identity](../controlplane/environments/internal/controller/identity.go)
+  needs both name and UID. [Template resolution](../controlplane/environments/internal/controller/controller.go)
+  uses UID. Keep display and watch routing separate from identity. A template UID
+  does not freeze content. Test a stopped Sandbox across template replacement and
+  [rename](https://github.com/agentydragon/ducktape/pull/20747).
+- **Policy catalog.** [Bindings](../policy/SPEC.md#reference-resolution) store UID-only
+  subject and ordered PolicySet references. Egress rules look up credentials by
+  name and check the UID. A credential's Secret may rotate under one name.
+  [PolicySet deletion](../policy/internal/rpc/policy_crud.go) can leave stale pins.
+  [EgressCredential deletion](../policy/internal/rpc/egress_credentials.go) also
+  checks ownership and refuses managed credentials. Neither checks all referrers.
+  Decide [refusal, cascade or dangling references](task_dag.md#policy_delete_referenced--what-deleting-a-policy-record-that-others-name-does).
+  Preserve the documented `8eb639d` direct-reference rollback floor and check
+  later reader compatibility separately.
+- **Git declarations.** Choose per reference (operator, December 11). Default
+  `IfNotPresent` pins once. Prefer `Always` where Git owns both ends and intends
+  to follow replacement. A reconcile writing a new UID can reactivate access.
+  Changing the Identity of a [standing registration](../identity/credentials/registration/registration.go)
+  requires replacement. Use the Agentplane API when the target has no Crossplane
+  resource. [Reference policy](https://github.com/crossplane/crossplane-runtime/blob/v1.20.0/apis/common/v1/resource.go)
+- **Attribution.** [Egress](../egress/api/admin/egress_admin.proto) name filters
+  can span incarnations. Exact UID filters must exclude unknown UIDs. Keep
+  legacy unknowns visible in [cleanup previews](identity_ownership.md#three-delete-checks-that-disagree).
+  [Mail](#which-operations-assume-the-caller-runs-in-a-sandbox) pins sender Identity.
+  Decide whether trusted services must also supply the Sandbox UID. Never derive
+  historical UIDs from live names.
+- **API and CLI.** Resolve names at the edges, display both and fence mutations
+  by UID. Exercise [CLI creation](../cli/internal/session_dispatcher/session_dispatcher.go)
+  with discovered and explicit `--sandbox-uid` and `--identity-uid` values.
+  Check `/sandboxes/:name` and `/identities/:name` across replacement.
+- **Kubernetes.** Remove namespace dependencies from `EnvironmentTarget`,
+  `DeleteIdentityRequest`, `PolicyResourceIdentity`, `WorkloadRegistrationOwner`
+  and the [workload SVID](#where-does-workload-registration-end-and-provisioning-begin)
+  for [cluster-free workflows](#what-agentplane-must-support). Backend resources
+  may keep Kubernetes names. Test same-name ServiceAccount and Role reuse.
+  Consider editable names only after checking policy keys, Crossplane external names,
+  generated Pod and credential names and [existing PVCs](../docs/staging_data_preservation.md).
 
 ### When is a distributed Identity claim worth keeping?
 
-[Staging](../../cluster/cdk8s/agentplane/service_database.py) keeps Identities in
-`policy`. Sandbox records and Sessions [share](../controlplane/session_dispatcher/README.md#schema-changes)
-`session_dispatcher`. A [claim](../policy/SPEC.md#identity-claims) reserves an
-exact Identity UID against deletion. Multiple claimants may share it.
-Claims grant neither privileges nor ownership.
+A [claim](../policy/SPEC.md#identity-claims) blocks deletion of an exact UID.
+Several consumers can hold one each. It grants no permissions or ownership.
+Compare the cost of this protocol across [three databases](../../cluster/cdk8s/agentplane/service_database.py).
 
-- [Environments](../controlplane/environments/internal/service/management/access.go) creates the Sandbox
-  first to obtain its UID, then registers the claim. The [controller](../controlplane/environments/internal/controller/identity_claim.go)
-  gates workload start on the claim. If registration fails, creation attempts to delete the Sandbox.
-- [Dispatcher](../controlplane/session_dispatcher/dispatcher/SPEC.md#identity-claims) registers before
-  committing a Session. Both services periodically reconcile claims.
+- **`policy`.** Serialize a bind against deactivation. A foreign key alone
+  cannot prevent setting `deleted_at`. Combining deployments cannot make
+  writes to separate databases atomic.
+- **`session_dispatcher`.** [Environments](../controlplane/environments/internal/service/management/access.go)
+  needs a Sandbox UID before registering. Failure triggers cleanup.
+  [Workload start](../controlplane/environments/internal/controller/identity_claim.go)
+  waits for the claim. [Dispatcher](../controlplane/session_dispatcher/dispatcher/SPEC.md#identity-claims)
+  registers before committing a Session and must recover failed commits. Both
+  reconcile periodically.
+- **`mcp_edge`.** [Connection claims](../mcp_edge/README.md#identity-claims)
+  register before bind and release after unbind. A failed registration blocks
+  the new binding. A failed release blocks deletion until sync.
 
-**Open case: only closed Sessions remain.** Suppose the Sandbox has switched Identities
-and nothing else needs the old UID. Compare keeping a blocking claim until the last Session
-is purged, retaining a nonblocking record of the former claim by UID, and keeping just the
-UID on the Session. Could a [deactivated Identity](#should-a-deleted-identity-stay-readable-as-a-deactivated-record)
-remain readable for attribution while it cannot authenticate, receive grants or authorize
-work? Decide what a reopen would require and how to prevent a same-name replacement from
-inheriting the old relationship.
-
-**Placement and coordination.** Compare combining deployments, sharing a database across
-services, and moving just the binding and Identity under one transactional owner. Combining
-deployments alone does not make two database writes atomic. A foreign key alone cannot
-prevent setting `deleted_at` on a referenced row. For each option, show how a concurrent
-bind and deactivation are ordered. If the records stay separate, compare refusing deletion
-while claims exist with accepting deletion, fencing new binds and waiting on finalizers.
-
-If deletion blocks, put the authoritative facts that block it within reach of one transaction
-where practical. For a Session that might be its Identity UID and whether the Session is open.
-Its transcript can retain the UID as attribution without participating in the delete check.
-One service can own bind, close and delete operations while other processes call it.
-
-Consider an external claim only for a consumer whose state needs a separate owner and whose
-live reference must prevent deletion. If release fails after an unbind commits, deletion stays
-blocked until repair; if registration fails, the consumer must decline the new binding. Compare
-that cost with moving the authoritative relationship or letting deletion revoke further use
-of the old UID. The review has not selected a deletion rule yet.
-
-One option for an external consumer is a Kubernetes-style finalizer per service and Identity
-UID. The edge would hold its marker before committing a bind. A delete request would mark
-the Identity as deleting, refuse new binds and wait for the marker to clear. If the last
-Connection unbinds while PolicyService is down, the edge can later reconcile from its own
-records and remove its marker. The current per-Connection claim sync also repairs lost releases.
-
-Removing a shared marker requires coordinating the check for zero bindings with in-flight
-binds across edge replicas. Otherwise a reconciler can see zero, then clear the marker just
-as another replica commits a bind. A durable pending bind counts until it commits or is
-abandoned. A finalizer delays physical removal; whether existing Connections keep authority
-during deletion and whether the edge should unbind them are separate product choices.
+When only closed Sessions remain after rebind, compare blocking until purge,
+a nonblocking former claim and retaining only the UID. Specify reopening rules.
+A [deactivated Identity](#should-a-deleted-identity-stay-readable-as-a-deactivated-record)
+could support attribution without authority. Preserve the [current distinction](../controlplane/session_dispatcher/dispatcher/SPEC.md#reachable-states)
+between closed Sessions on live placements, detached Sessions retaining input
+admission and closed detached Sessions. The first two retain claims when enabled.
 
 ### Could Connection bindings replace their Identity claims?
 
-A Connection's bound Identity UID and its claim in PolicyService describe the same relationship
-in two databases. Binding registers the claim before committing the Connection; unbinding
-releases it after commit. A periodic sync repairs discrepancies if the edge stops between
-writes. The Connection needs this protocol only while a binding must prevent Identity deletion.
+Compare keeping claims with two alternatives if bindings must prevent deletion.
 
-Consider keeping the authoritative Connection-to-Identity binding alongside the Identity.
-Binding and deletion could lock the same Identity row: a bind requires a live UID, and deletion
-checks for bindings before marking the Identity deleted. One operation then wins even when they
-race. The binding itself supplies the deletion check. This could retire claim registration,
-release and sync for the MCP edge. Before moving only that record, check how enrollment and
-rebind commit today so the move does not recreate a two-database protocol on the edge side.
-The public listener can remain a separate process with narrow API permissions.
-
-If Connections and Identities share a database, give the edge its own database role. A narrow
-view of live Identity names and UIDs could serve both its picker and exact UID checks. During
-enrollment the edge could commit consent and the binding together, using a database operation
-that serializes with Identity deletion. A plain read followed by a separate write is not
-sufficient: the Identity might be deleted between them. Keep Identity creation and deletion
-with their owner; the edge needs neither privilege. This would replace its Identity lookup,
-watch and Connection claim RPCs while leaving its ActionService calls intact. The tradeoff is
-that changes to the database interface must support the edge versions running during rollout.
+1. **One transactional owner.** Lock the Identity row while binding. Require a live
+   UID and check bindings before tombstoning. Test enrollment, consent and rebind
+   together. Moving just the binding could recreate the distributed commit.
+   Keep the public listener separate with narrow API permissions, or use a
+   restricted database role with a live Identity view and a serialized binding
+   operation. A read followed by a separate write can race deletion. The edge
+   needs no Identity creation or deletion rights. Check overlapping edge versions
+   before replacing lookup, watch and claim RPCs. Preserve Action calls.
+2. **One finalizer per service and UID.** Hold it before binding. Fence new binds
+   when deletion starts, then reconcile unbinds after PolicyService recovers.
+   Race two replicas. A zero-binding observation can precede another replica's
+   commit. Include durable pending binds until committed or abandoned. Decide
+   separately whether existing Connections keep authority or must unbind during
+   deletion.
 
 ### Which Identity dependencies justify sharing a database?
 
-Identity consumers already depend on PolicyService. A proxy checking whether an Identity is
-live can look it up or watch for changes. Reading the same PostgreSQL database directly could
-avoid an RPC or maintaining a local view, at the cost of coupling the reader to the database
-schema and availability. The revocation bound sets how fresh the answer must be.
-
-Session creation shows a stronger reason to share storage. With Identity claims enabled,
-Dispatcher registers a claim before committing a Session and must account for a failed commit.
-If an open Session should block Identity deletion, storing its open state and Identity
-reference in the Identity database could enforce that rule in one transaction. If a Session
-may outlive its Identity and lose access, that rule falls away. Neither choice requires its
-transcript to share the database. Running components in one process is a further decision about
-deployment cost and privileges.
+For a proxy, compare lookup and watch freshness with direct reads that couple
+schema and availability. For Sessions, a stronger case is a required atomic
+deletion guard. Co-locate only the blocking facts if practical, such as Identity
+UID and admission or placement state. Keep transcript ownership independent.
+If deletion can revoke further use of the UID, reconsider the need for claims
+before moving records. Choose process placement separately.
 [Dispatcher Identity claims](../controlplane/session_dispatcher/dispatcher/SPEC.md#identity-claims)
 
 ## Session transfer, recovery and retention
