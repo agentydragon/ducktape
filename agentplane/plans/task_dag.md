@@ -254,30 +254,18 @@ until there is a concrete need.
 
 ### `SCHEDULED_AGENT_WAKE_DESIGN` — choose the durable scheduled-wake contract
 
-**Declaration path decided; remaining design unscheduled; no implementation released.** The [persistent-agents proposal](persistent_agents.md)
-consolidates scheduled wake, declarative agents/subscriptions and per-Session notice cadence.
-[#13552](https://github.com/agentydragon/ducktape/pull/13552) is superseded by this proposal;
-this does not close that PR.
+**Unscheduled design.** For a daily CI agent that also follows GitHub,
+should we limit new notices to one per ten minutes after confirmation,
+coalesce missed ticks, restore required watches on reconciliation and
+preserve existing wake checks? The [proposal](persistent_agents.md)
+ranks the questions and records the operator's 2026-11-17 decisions on
+declaration and cancellation. It supersedes [#13552](https://github.com/agentydragon/ducktape/pull/13552).
 
-**Operator, 2026-11-17 13:04 UTC, verbatim:**
-
-> to inform design: i think scheduled agent wake would probably make sense to implement as a kind of inbox subscription to a regular cron. one question there might be "should we have declarative configuration for subscriptions for sessions that can't unsubscribe themselves", or maybe more genrally declarative configuration for specific agents that should come up and exist declaratively.
-> i think it might also make sense to have configurable things like "how often should a specific session receive inbox notices at most", e.g. "at most 1x per 10 min", might help manage costs.
-> all of this is subject to more thinking about how it should work, what might be the user story of "i want to run a persistent agent in agentplane, how do i configure it, ideally in manifests/config/whatever" - although "i want to run an agent ad hoc manually should still work too"
-
-**Operator, 2026-11-17 13:11 UTC, verbatim:**
-
-> i guess one option might be something like manifest -> flux -> k8s object -> operator/controller -> agentplane subscription object
-
-**Operator decision, 2026-11-17 13:33 UTC:** on "Choose how a persistent agent is declared in
-manifests", chose "Flux CR plus a new reconciler": a whole managed agent's small CR is applied by
-Flux and reconciled through Dispatcher APIs; operational state stays in Postgres.
-Controller authority and the plan's remaining ranked questions are undecided.
-The plan absorbs the declarative-Sessions design and the scheduled-agent cases of
-`COMMAND_WATCH_SUBSCRIPTION_DESIGN`, `SESSION_AND_INBOX_LIFETIME` and `WAKE_ON_DELIVERY_DESIGN`;
-their remaining decisions stay gated. `SUBSCRIPTION_AUTHORIZATION_DESIGN` remains deferred.
-**Exit:** operator decisions on the plan's ranked questions, a concrete config/API/authority mapping,
-and missed/duplicate/overlap/restart semantics. No new implementation nodes before that decision.
+**Exit** — operator review of cadence, duplicate/restart and overlap
+semantics, managed lifetime and authority. Map configuration to backend
+owners, APIs and grants. Leave command execution, general Session lifetime,
+subscription authorization and wake policy at their own gates.
+No new implementation nodes before review.
 
 ### `SCHEDULED_AGENT_WAKE` — wake a standing agent on a durable schedule
 
