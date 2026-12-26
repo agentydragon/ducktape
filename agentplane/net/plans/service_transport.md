@@ -1,24 +1,22 @@
 # Service transport and identity (proposal)
 
-**Status:** proposal for the owner to decide on; nothing here is implemented yet. It replaces review item S1 and covers
+The shared [listener](../../identity/auth/listener.proto) is in use. The outbound transport and service identity
+proposal still needs an owner decision. It replaces review item S1 and covers
 R1 and R3 of the settings review: S1 is "a missing `ClientTLS` block means plaintext", R1 is "one shared peer message",
 and R3 is "hand-kept SPIFFE ID lists". Open decisions are at the end.
 
 ## The problem today
 
-Facts below come from `origin/devel` and the live `agentplane-staging` ConfigMaps (read 2026-12-18 11:04Z).
-
-- **Peers carry SPIFFE details.** Every service-to-service client is a `peertls.ClientTLS` block:
-  `{ca_file, server_uri, cert_file, key_file, client_uri}`. Staging pins a `server_uri` 35 times across 14 ConfigMaps (two of them Sandbox-side).
-  Within one ConfigMap, every block repeats the same three file paths and the same `client_uri`. The App has 8 blocks;
-  the Action Service has 8.
+- **Peers carry SPIFFE details.** On 2026-12-26 UTC the staging App and Actions ConfigMaps each
+  contained nine `server_uri` entries. Their `ClientTLS` blocks repeat certificate paths and caller
+  identity for individual peers.
 - **A missing block means plaintext (S1).** `ClientTLS.Credentials()` returns `insecure.NewCredentials()` when the
   block is nil (`net/peertls/client_tls.go`). The App's `connection_service_tls` and `actions_tls`, MCP edge's
   `actions_tls`, Sampler's `history_tls` and `Connection.tls` are all optional. Staging sets them all.
   `agentplane/system_tests/deployment/fixture_chart.py` does not: its App reaches MCP edge and the Action Service
   over plaintext gRPC, although both URLs say `https://`.
-- **Transports are implicit.** MCP edge reads `docs_url: http://docs…:8080` in staging, which is plaintext. The docs
-  server also serves its service certificate on 8443, but nothing uses that port. Sampler's `anthropic-api`
+- **Transports are implicit.** MCP edge reads `docs_url: http://docs…:8080` in staging, which is plaintext. The Sandbox
+  sidecar route already verifies the docs service on 8443. Sampler's `anthropic-api`
   connection has no `tls` block, so its `https://` URL gets system roots. Sampler's `llm-ingress` connection has a
   block, so it gets mutual TLS. Nothing in either config says which of the three transports it is.
 - **Identity strings are hand-kept in four places (R3):**
@@ -27,7 +25,7 @@ Facts below come from `origin/devel` and the live `agentplane-staging` ConfigMap
   3. `net/peertls/credentials.go`: the Go constants and `isWorkloadServiceURI`.
   4. `net/peertls/config.py`: the Python constants.
 
-  On top of that, 14 settings protos spell out about 75 `spiffe://agentplane/…` literals in CEL rules. Most of those
+  Several settings protos also spell out `spiffe://agentplane/…` literals in CEL rules. Most of those
   rules pin `server_uri` and `client_uri` to the one value the code accepts anyway.
 
 - **The code already knows the identities.** Listeners take their own URI from code, for example
@@ -131,7 +129,7 @@ enum Service {
   SERVICE_SANDBOX_CONTROLLER = 8 [(spiffe_path) = "sandbox-controller"];
   SERVICE_EGRESS_PROXY = 9 [(spiffe_path) = "egress-proxy"];
   SERVICE_HISTORY_INGRESS = 10 [(spiffe_path) = "history-ingress"];
-  SERVICE_NOTIFICATIONS = 11 [(spiffe_path) = "notifications"];
+  SERVICE_GITHUB_OBSERVER = 11 [(spiffe_path) = "github-observer"];
   SERVICE_LLM_INGRESS = 12 [(spiffe_path) = "llm-ingress"];
   SERVICE_POLICY_CONTROLLER = 13 [(spiffe_path) = "policy-controller"];
   SERVICE_CENTRAL_SAMPLER = 14 [(spiffe_path) = "central-sampler"];
@@ -198,8 +196,8 @@ policy, err := svidclient.Dial(s.GetPolicyService(), id, serviceid.PolicyControl
 
 ### Server side and the shared `Listener`
 
-`listener.Listener` (the S2 roll, #26389, moves MCP edge, Policy Controller and Sampler onto it) is the server-side
-counterpart. Today it is:
+MCP edge, Policy Controller and Sampler use the shared `listener.Listener` for RPCs.
+The current message has these fields.
 
 ```proto
 message Listener {
@@ -231,9 +229,8 @@ message Listener {
 - `tls` (server-only) on a listener would serve the service certificate without requesting a client one. No listener
   needs it today; the arm exists because the message is shared. The schema could forbid it on listeners until needed.
 
-**Recommendation:** yes, make `Listener.spiffe` mechanism-neutral in the same way. Let S2 finish first. It removes
-`ServerTLSListener`, so after it there is one listener shape left to change. That shape then changes in each
-service's expand step below, together with its peers.
+Update the shared listener alongside its peers when adding each service's new transport reader.
+The migration from `ServerTLSListener` is complete.
 
 ### Validation without SPIFFE strings
 
@@ -444,13 +441,13 @@ and `history_tls`, and their three CEL rules go. `history_export_timeout` could 
 It is a different timeout in kind (a whole export page, not one RPC), so it stays separate unless the owner prefers
 otherwise.
 
-#### One simple service: Notification Service
+#### One simple service: GitHub Observer
 
 Before:
 
 ```proto
 message SessionDispatcher {
-  option (buf.validate.message).cel = {id: "session_dispatcher.caller" expression: "this.tls.client_uri == 'spiffe://agentplane/notifications'"};
+  option (buf.validate.message).cel = {id: "session_dispatcher.caller" expression: "this.tls.client_uri == 'spiffe://agentplane/github-observer'"};
   option (buf.validate.message).cel = {id: "session_dispatcher.server_uri" expression: "this.tls.server_uri == 'spiffe://agentplane/session-dispatcher'"};
   agentplane.net.peertls.ClientTLS tls = 1 [(buf.validate.field).required = true];
   string target = 2;
@@ -466,7 +463,7 @@ agentplane.net.transport.ServiceIdentity identity = 40;
 agentplane.net.transport.ServicePeer session_dispatcher = 41 [(buf.validate.field).required = true];
 ```
 
-Go: `servicetransport.Open(s.GetIdentity(), serviceid.Notifications)`, then
+Go: `servicetransport.Open(s.GetIdentity(), serviceid.GitHubObserver)`, then
 `id.Credentials(s.GetSessionDispatcher().GetTransport(), serviceid.SessionDispatcher)`.
 
 #### The other services
@@ -510,12 +507,12 @@ PLAINTEXT = transport_pb2.Transport(plaintext=transport_pb2.Plaintext())
 SYSTEM_TLS = transport_pb2.Transport(tls=transport_pb2.TLS())
 ```
 
-Notification Service, before (`cluster/cdk8s/agentplane/notifications.py`):
+GitHub Observer, before (`cluster/cdk8s/agentplane/github_observer.py`):
 
 ```python
 session_dispatcher=config_pb2.SessionDispatcher(
-    target=runner_gateway.sessions_service(namespace).authority,
-    tls=serving_tls.client_tls(SESSION_DISPATCHER_URI, client_uri=NOTIFICATIONS_URI),
+    target=dispatcher.authority,
+    tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=GITHUB_OBSERVER_URI),
     request_timeout=duration_pb2.Duration(seconds=15),
 ),
 ```
@@ -525,7 +522,7 @@ After:
 ```python
 identity=serving_tls.identity(),
 session_dispatcher=transport_pb2.ServicePeer(
-    target=runner_gateway.sessions_service(namespace).authority,
+    target=dispatcher.authority,
     transport=MUTUAL_TLS,
     request_timeout=duration_pb2.Duration(seconds=15),
 ),
@@ -542,8 +539,8 @@ Sampler connections:
 An allowlist, before and after:
 
 ```python
-dispatcher_service_callers=sorted({APP_URI, NOTIFICATIONS_URI}),
-dispatcher_service_callers=sorted({Service.SERVICE_APP, Service.SERVICE_NOTIFICATIONS}),
+dispatcher_service_callers=sorted({APP_URI, GITHUB_OBSERVER_URI}),
+dispatcher_service_callers=sorted({Service.SERVICE_APP, Service.SERVICE_GITHUB_OBSERVER}),
 ```
 
 Test producers that switch to explicit `plaintext`:
@@ -600,12 +597,11 @@ reader image. Step 3 reserves the old fields and deletes the fallback, once step
 2. **Expand, per service.** Add `identity`, the new peer fields, `Service` allowlists beside the string ones, and
    `listener.transport`. Readers go through the new `servicetransport` and fall back to the old `ClientTLS` path.
    Expand PRs are reader-only and safe, so several simple services can share one PR. Suggested groups:
-   - History, LLM ingress, Egress, Notification (each has only `policy_service` or one more peer).
+   - History, LLM ingress, Egress and GitHub Observer.
    - App.
    - Action Service.
    - Session Dispatcher and Environments with the Runtime gateway (multi-role identities).
-   - MCP edge, Sampler and Policy Controller. These go after S2 (#26389) step 3, so they change `listener.Listener`
-     and not `ServerTLSListener`.
+   - MCP edge, Sampler and Policy Controller.
 3. **Producers.** One cdk8s PR can flip every service whose expand is running, because the helper change is shared.
    Test fixtures move in the same PR. The gate is checked per service, so a lagging service waits in a second PR.
 4. **Contract, per service or batched.** Reserve the old fields, delete the `ClientTLS` fallbacks and the CEL pins.
