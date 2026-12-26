@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import PurePosixPath
 from uuid import UUID
 
-from sqlalchemy import exists, select, tuple_
+from sqlalchemy import exists, select, text, tuple_
 from sqlalchemy.orm import Session as DbSession
 
 from ai_session_archive.codex_metadata import CodexTitle, read_codex_titles
@@ -80,12 +80,15 @@ class CodexMetadataProjector:
                     return
                 if row.codex_metadata_status in FINISHED_METADATA:
                     return
-                previous = self._previous_observations(db, row) if self._may_skip_unchanged(db, row) else {}
+                previous = (
+                    self._previous_observations(db, row, [item.native_session_id for item in observations])
+                    if self._may_skip_unchanged(db, row)
+                    else {}
+                )
                 for item in observations:
                     existing_observation = existing_observations.get(item.native_session_id)
                     if existing_observation is None:
-                        prior = previous.get(item.native_session_id)
-                        if prior is not None and _observed(prior) == _item_observed(item):
+                        if previous.get(item.native_session_id) == _item_observed(item):
                             continue
                         db.add(
                             CodexTitleObservationRow(
@@ -157,28 +160,34 @@ class CodexMetadataProjector:
             )
         )
 
-    def _previous_observations(self, db: DbSession, row: ResticSnapshotRow) -> dict[str, CodexTitleObservationRow]:
-        """Each native ID's latest observation captured before `row`."""
+    def _previous_observations(
+        self, db: DbSession, row: ResticSnapshotRow, native_ids: list[str]
+    ) -> dict[str, tuple[object, ...]]:
+        """What each native ID's latest observation captured before `row` records.
+
+        One index probe per native ID: sorting the machine's whole history instead spills to disk.
+        """
         return {
-            observation.native_session_id: observation
-            for observation in db.scalars(
-                select(CodexTitleObservationRow)
-                .join(
-                    ResticSnapshotRow,
-                    (ResticSnapshotRow.machine_id == CodexTitleObservationRow.machine_id)
-                    & (ResticSnapshotRow.snapshot_id == CodexTitleObservationRow.snapshot_id),
-                )
-                .where(
-                    CodexTitleObservationRow.machine_id == self._machine_id,
-                    tuple_(ResticSnapshotRow.captured_at, ResticSnapshotRow.snapshot_id)
-                    < tuple_(row.captured_at, row.snapshot_id),
-                )
-                .order_by(
-                    CodexTitleObservationRow.native_session_id,
-                    ResticSnapshotRow.captured_at.desc(),
-                    ResticSnapshotRow.snapshot_id.desc(),
-                )
-                .distinct(CodexTitleObservationRow.native_session_id)
+            native_id: tuple(values)
+            for native_id, *values in db.execute(
+                text("""
+                    SELECT n.native_session_id, o.source_path, o.title, o.title_source, o.updated_at, o.session_kind
+                    FROM unnest(CAST(:native_ids AS text[])) AS n(native_session_id)
+                    CROSS JOIN LATERAL (
+                        SELECT o.* FROM codex_title_observations o
+                        JOIN restic_snapshots s USING (machine_id, snapshot_id)
+                        WHERE o.machine_id = :machine_id AND o.native_session_id = n.native_session_id
+                            AND (s.captured_at, s.snapshot_id) < (:captured_at, :snapshot_id)
+                        ORDER BY s.captured_at DESC, s.snapshot_id DESC
+                        LIMIT 1
+                    ) o
+                """),
+                {
+                    "native_ids": native_ids,
+                    "machine_id": self._machine_id,
+                    "captured_at": row.captured_at,
+                    "snapshot_id": row.snapshot_id,
+                },
             )
         }
 
@@ -227,10 +236,6 @@ class CodexMetadataProjector:
                     row.session_kind = latest_kinds[row.id][2]
 
 
-# Migration 0007 compares the same columns when it drops unchanged history.
-def _observed(row: CodexTitleObservationRow) -> tuple[object, ...]:
-    return (row.source_path, row.title, row.title_source, row.updated_at, row.session_kind)
-
-
+# Migration 0007 and `_previous_observations` compare the same columns.
 def _item_observed(item: CodexTitle) -> tuple[object, ...]:
     return (item.source_path, item.title, item.title_source, item.updated_at, item.session_kind.value)
