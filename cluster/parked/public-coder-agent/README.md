@@ -1,44 +1,31 @@
 # public-coder-agent
 
-A second OpenClaw agent at <https://public-coder-agent.allegedly.works>, separate
-from the personal agent at `openclaw.allegedly.works`. Its job is opening pull
-requests against **public** repositories as `agentydragon-agent`, which has its
-own GitHub account and pushes to its own forks.
+Parked OpenClaw agent for public PRs from `agentydragon-agent`'s forks.
+[Tooling and access checks](TOOLING.md) · [Resumption tests](TODO.md)
 
 ## Paused
 
-Public Coder OpenClaw is paused while model-limit ownership is being simplified.
-Nothing of the app runs in the cluster. The KubeVirt devbox, its disposable Bazel
-cache, the devbox SSH route, the public-coder Iron proxy, and the Haku Kubernetes API
-proxy are retired. No OpenClaw state, diagnostics or SSH audit-recording PVC remains
-(checked 2026-12-18). The last state snapshot (2026-10-09) is a Restic
-repository in the SeaweedFS bucket `public-coder-agent-backups`; the bucket, its IAM identity and
-key are retained outside Kubernetes, and the Restic password is `backup/repository.sops.yaml`.
+Paused over model-limit ownership. Flux applies neither the
+[app](../../cdk8s/public_coder/app.py) nor the
+[backup](../../cdk8s/public_coder/backup.py). The Namespace, access Roles,
+gateway grants, external routes and tenant grant were removed. No state,
+diagnostics or recording PVC remained on 2026-12-18. The last state snapshot
+(2026-10-09) is in Restic in the retained SeaweedFS bucket
+`public-coder-agent-backups`. The IAM identity and key survived outside
+Kubernetes. Keep `backup/repository.sops.yaml` for recovery.
 
-`public_coder/app.py` still renders the app, with its Namespace, into
-`cluster/parked/public-coder-agent/app`, but no Flux Kustomization applies it;
-`public_coder/backup.py` likewise renders the retired backup into `backup/`.
-
-## Namespace and access removed
-
-The `public-coder-agent` Namespace and everything that pointed at it are gone: the
-`public-coder-agent-access` Kustomization with its `public-coder-agent-reader` and
-`agent-public-coder-extended-diagnostics-reader` Roles, the namespace's common diagnostics
-classification, Agentplane staging's binding delegation and external-workload admission for it,
-and the gateway-side OpenClaw attachment: the `public-coder-openclaw` Identity, PolicySet and
-PolicyBindings, the copied `public-coder-clickhouse`, `public-coder-matrix` and `brave-search`
-egress credentials, and their CiliumNetworkPolicies. The LiteLLM key `public-coder-agent` now
-reflects only into `haku-console`. The cluster-scoped `public-coder-agent-node-reader` and
-`public-coder-agent-cluster-metadata-reader` ClusterRoles are not this app's: they serve the
-Agentplane `public-inventory` PolicySet and live in `agent_rbac_base.py`.
-
-Outside the namespace, the Authentik proxy route and SSO application for
-`public-coder-agent.allegedly.works`, the `@public-coder-agent:allegedly.works` Matrix bot
-provisioning, and the SeaweedFS tenant grant for the namespace are removed as well.
+The KubeVirt devbox, SSH route, Iron proxy and Haku Kubernetes API proxy
+are retired. Resuming the app grants no Kubernetes access. The remaining
+`public-coder-agent-{node,cluster-metadata}-reader` ClusterRoles serve
+Agentplane's `public-inventory` independently.
 
 ## Resuming
 
-1. Add a Flux Kustomization for `app/` in `generate_manifests.py` (it renders the Namespace),
+Keep replicas at zero until state, image, model budget, grants and routes
+are ready.
+
+1. Move the app under an active [manifest root](../../AGENTS.md#parked-applications).
+   Add a Flux Kustomization for `app/` in `generate_manifests.py` (it renders the Namespace),
    and drop the parked annotation, per `cluster/AGENTS.md`.
 2. Restore the gateway-side attachment from the commit that removed it (git history of
    `cluster/cdk8s/public_coder/egress.py`, `add_gateway_resources`): the standing Identity,
@@ -51,8 +38,8 @@ provisioning, and the SeaweedFS tenant grant for the namespace are removed as we
 4. Add `public-coder-agent` back to `seaweedfs/cluster.py` `TENANTS`, and restore the
    backup's `s3.PrivateBucket` (`adopt_existing=True`) from the git history of
    `public_coder/backup.py`; it adopts the retained bucket and its key.
-5. Restore the OpenClaw replica count, restore state from the Restic repository, and wire
-   the backup back up.
+5. Restore state from Restic, [check ownership and integrity](TODO.md)
+   before migration, then re-enable backups.
 6. Restore the Authentik proxy route: the HTTPRoute in `authentik/proxy_routes.py` (600s
    timeout), and the `public-coder-agent-sso.yaml` blueprint (application and proxy provider)
    from git history, with its embedded-outpost entry.
@@ -78,133 +65,44 @@ previous route used Qwen3 Embedding 4B on Wyrm2. Before enabling search,
 configure an available embedding service. Rebuild the durable index if the
 embedding identity changes.
 
-## Kubernetes API access removed
-
-The Haku Kubernetes API proxy, its public route, ServiceAccount and cluster-admin
-ceiling, Public Coder's kubeconfig and the Haku bearer substitution are gone;
-resuming OpenClaw does not restore Kubernetes API access.
-
-## Layers
-
-| Directory | Contents                                                                                                             |
-| --------- | -------------------------------------------------------------------------------------------------------------------- |
-| `app/`    | Namespace, OpenClaw Deployment, config, state/diagnostics/retained-recordings PVCs, credentials, and NetworkPolicies |
-| `backup/` | Retired VolSync backup definition and the Restic password                                                            |
-
-The repository-owned tooling guide is <TOOLING.md>: which local, GitHub, AIQuota and ClickHouse
-surfaces to prefer, and how Agentplane egress mediates them.
-
-The agent also connects to Matrix as `@public-coder-agent:allegedly.works`.
-Matrix is an official plugin baked into the derivative OpenClaw gateway's
-trusted bundled-extension tree; loading it from an arbitrary config path would
-deny the state-store capability it needs before sync. `openclaw plugins install`
-cannot supply E2EE's native crypto either: npm runs with `--ignore-scripts`, so
-the `@matrix-org/matrix-sdk-crypto-nodejs` that `@openclaw/matrix` ships never
-downloads its binary (checked on 2026.9.5). The initial policy is
-deliberately DM-only and allowlisted to
-`@agentydragon:allegedly.works`; add explicit room policy/config before using
-it in group rooms.
+After the [resumption checks](TODO.md), scale up and verify the
+[tooling and access boundaries](TOOLING.md).
 
 ## Egress model
 
-Two layers, and the split matters:
+- The [NetworkPolicies](../../cdk8s/public_coder/app.py) allow kube-dns,
+  the staging Agentplane gateway and LiteLLM. Only LiteLLM and loopback
+  bypass the proxy. The [relay](../../cdk8s/public_coder/egress.py) alone
+  mounts `svid-public-coder-agent`. ServiceAccount token automount is off.
+  Restore the standing Identity's rules for credential substitution.
+  [Route checks](TOOLING.md#egress-rules)
+- Keep the plain Deployment. The operator allowed unrestricted TCP 443,
+  which additive policies cannot subtract. The trusted-proxy gateway binds
+  to LAN, so admit only the Authentik outpost to prevent forged
+  `x-authentik-username`. The SSO provider shared a blueprint owner with
+  embedded outpost membership ([#987](https://github.com/agentydragon/ducktape/issues/987)).
+- With `sandbox.mode: "off"`, agent code can read the harness environment.
+  Keep upstream credentials at the gateway wherever possible. Review
+  [OpenShell's limits](../../../docs/personal_agents/findings/openshell.md)
+  before changing isolation.
 
-1. **The app's `public-coder-agent-egress` NetworkPolicy is the fence.** The OpenClaw Pod may
-   reach DNS, the Agentplane staging gateway on its proxy port, and in-cluster LiteLLM. It has no
-   direct Internet or ClickHouse route. The `HTTP_PROXY` variables point to the local relay; the
-   relay alone mounts the workload SVID, which needs a standing `WorkloadCredential` rendered
-   before the Deployment is scaled up (`cluster/cdk8s/public_coder/egress.py`).
-2. **Agentplane's `public-coder-openclaw` policy is the egress allowlist** (removed; restore it per
-   [Resuming](#resuming)). It scopes destinations and credential substitution for the
-   public-coder ServiceAccount. Every widening is a reviewable diff in its authoring module.
+## Matrix
 
-The model path never leaves the cluster: LiteLLM is reached directly, bypassing
-the egress relay, via `NO_PROXY`.
+Bundle the plugin as a trusted extension for state-store access. In 2026.9.5,
+`plugins install` skipped the E2EE native binary via `--ignore-scripts`.
+Keep [Matrix](../../cdk8s/public_coder/config.py) DM-only for
+`@agentydragon:allegedly.works` until rooms have explicit policy.
+Set `channels.matrix.proxy` for the plugin's own dispatcher.
 
-## Analytics reader
+The former provisioner set the bot password only at creation, preserving
+cached sessions. The gateway substituted it only in the Synapse login body.
+The response could still expose a session token. Prefer a scoped access
+token once rotation can preserve Haku Console's independent session.
 
-The Haku Console `public-coder-agent` account has a dedicated native
-ClickHouse account, `public_coder_analytics`, for normalized and raw AIQuota
-history. The agent receives `CLICKHOUSE_PUBLIC_CODER_USER` and
-`CLICKHOUSE_PUBLIC_CODER_PASSWORD`, but the password is a non-secret Agentplane
-placeholder. A request to the private ClusterIP HTTP endpoint through the
-existing egress relay causes Agentplane to replace it in Basic authentication;
-the agent never receives the actual password. The account is restricted to
-`SELECT` on `aiquota.aiquota_windows` and `aiquota.raw_http_observations`, the
-read-only ClickHouse profile/quota, and the Agentplane gateway is the only
-public-coder-side Pod allowed to reach ClickHouse on 8123. `NO_PROXY`
-deliberately names LiteLLM only, rather than all Service addresses, so ClickHouse
-cannot bypass credential substitution.
+## Other revival constraints
 
-The GitHub credential stays in the Agentplane egress credential namespace. The
-agent sees only the configured placeholder; egress replaces it in the
-authentication header and only on scoped GitHub hosts. Brave Search follows the
-same mediation model: the real API key is held only by Agentplane egress and is swapped into
-`X-Subscription-Token` only for `api.search.brave.com`. That key is not this
-agent's: its canonical SOPS source is
-`cluster/k8s/external-creds/brave-search-api-key.sops.yaml`, and an
-ExternalSecret syncs it into the credential namespace. Workstations decrypt the
-same source file directly through `ducktape.sopsEnv`.
-
-The dedicated Public Coder Haku bearer and its egress substitution were removed with the
-Kubernetes API proxy. GitHub continues to use the egress-mediated `agentydragon-agent` token;
-see <TOOLING.md> for the operational playbook.
-
-The Matrix bot password is generated and retained by the existing Matrix user
-provisioner. It is stored in the Matrix namespace as a SOPS-managed Secret and
-copied into Agentplane's isolated credential namespace. The OpenClaw container
-sends a non-secret placeholder in its password login body; egress replaces it
-only on Synapse's login endpoint. The
-provisioner sets the password only when creating the account, so reconciliation
-does not revoke the bot's cached access token. The Matrix channel names the
-local Agentplane relay explicitly in `channels.matrix.proxy`; the plugin's
-guarded fetch path uses that per-channel dispatcher rather than Node's generic
-proxy environment handling.
-
-## Deviations worth knowing
-
-- **Plain `Deployment`, not `OpenClawInstance`.** The operator's generated
-  NetworkPolicy always contains an egress rule for 443/TCP with no destination
-  selector, and `spec.security.networkPolicy` exposes only additive fields
-  (`additionalEgress`, `allowedEgressCIDRs`) with no way to disable it. Since
-  Kubernetes NetworkPolicies are unions of allows, that rule cannot be
-  subtracted, and an operator-managed instance cannot be egress-confined. The
-  cost is losing `autoUpdate` and the CRD ergonomics.
-- **Blueprint-managed SSO provider**, against the stated preference for
-  Terraform in <../../docs/sso.md>. Every proxy provider is a blueprint and
-  `embedded-outpost.yaml` owns outpost membership; a Terraform provider would
-  split one object graph across two owners. Moves with the rest under issue #987.
-- **Agentplane egress relay.** The OpenClaw Pod carries a short-lived projected
-  token only in the relay container; its ServiceAccount has no automounted token
-  and receives no Kubernetes RBAC from this path.
-- **`gateway.bind: lan`**, unlike the loopback-bound lab rig, because the outpost
-  reaches this pod over the cluster network. What makes that safe is
-  the app's `public-coder-agent-ingress` NetworkPolicy, which admits only the outpost's pods —
-  without it any pod could forge `x-authentik-username`.
-
-## Known gaps
-
-- **Matrix token auth.** TODO: replace the password-body substitution with a
-  Matrix access token once the provisioner can mint and rotate one without
-  revoking Haku Console's independent session. Egress only substitutes the
-  password in the login request; the login response can contain a session token.
-- The egress NetworkPolicy's DNS rule has no destination selector, so port 53
-  reaches anywhere and DNS tunnelling is not prevented. Narrowing to kube-dns is
-  the obvious tightening; it is left as a follow-up so the first deployment
-  matches what was validated in the lab.
-- With `sandbox.mode: "off"` there is no isolation _inside_ the boundary: the
-  agent runs as the harness and can inspect its process environment. For
-  GitHub, that environment contains only the egress placeholder; the real token
-  remains in Agentplane's isolated credential namespace. That is the accepted cost of not using OpenShell — see
-  <../../../docs/personal_agents/findings/openshell.md> F1 for why OpenShell was not
-  used.
-- **PVC capacity enforcement.** `local-path-ovh-hdd` does not enforce requested
-  PVC sizes, so workspace growth can consume the worker disk beyond its claim.
-  Before treating this as durable agent storage, evaluate extending the
-  OpenEBS LVM provisioner to OVH workers and migrating this claim to a
-  size-enforcing LVM-backed StorageClass (or another quota-enforcing design).
-- **Runtime image closure.** Profile and reduce the OpenClaw image before its
-  next substantial expansion. It includes the gateway, Matrix plugin, and
-  formatter/pre-commit tooling. The dedicated KubeVirt build environment was
-  retired; future manual acceptance work needs an explicitly chosen host and
-  identity rather than an SSH route from this agent.
+- `local-path-ovh-hdd` did not enforce claim size. Choose quota-enforcing
+  storage before relying on workspace bounds. Consider OpenEBS LVM on OVH.
+- Profile the image before expanding it. The gateway, Matrix plugin and
+  formatter hooks share the closure. Manual live acceptance needs an
+  explicitly authorized host and identity.
