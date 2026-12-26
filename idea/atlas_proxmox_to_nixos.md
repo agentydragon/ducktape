@@ -1,104 +1,33 @@
-# Atlas: Proxmox → NixOS Migration Delta
+# Atlas on NixOS
 
-Written 2026-04-19 and **not started since**: `atlas` still runs Proxmox
-(<../cluster/README.md> node table), and `ansible/atlas.yaml` still configures it.
-The delta analysis below is not scheduled work. The friction it would remove is
-recorded elsewhere:
-<../nix/TODO.md> has to special-case atlas for `services.google-drive` because it is
-not NixOS.
+Unscheduled. Replace [Ansible-managed Proxmox](../ansible/atlas.yaml) with
+a rollback-capable host configuration and fewer [per-host exceptions](../nix/TODO.md).
 
-## Current state
+**2026-11-17 inventory.** PVE 9.1.7 on Debian trixie, kernel 7.0.14-17-pve.
+Only wyrm2 ran (workstation and GPU worker, two RTX 5090s via VFIO). Stopped
+guests/templates included wyrm, win11, windows11-test, linux-desktop-01
+and Ubuntu cloud-init. ZFS `rpool` 3.6T and `tank` 58T. No Talos guests,
+LXC, Ceph, PBS or active PVE firewall. Recheck before sizing a migration.
 
-Atlas runs Proxmox VE 9.1.7 (Debian trixie) with kernel 7.0.14-17-pve (checked 2026-11-17).
-One running VM: wyrm2 (NixOS workstation + GPU worker, 2x RTX 5090 VFIO passthrough);
-no Talos VMs run on Proxmox. Several stopped VMs (wyrm, win11 template,
-windows11-test, linux-desktop-01, ubuntu cloud-init template). ZFS pools: rpool (3.6T)
-and tank (58T). No LXC containers, no Ceph, no PBS, PVE firewall disabled.
+## Decisions
 
-## Actual losses
+- **Console.** Preserve VM lifecycle and SPICE console access. Compare
+  virt-manager, Cockpit Machines and `virsh`. Repoint or retire the
+  [Authentik route](../cluster/cdk8s/authentik/proxy_routes.py) for
+  `atlas.allegedly.works`. Replace [PVE screenshots](../cluster/skills/proxmox_vm/SKILL.md)
+  via `virsh screenshot` or QMP.
+- **VM ownership.** Port [VM 110](../cluster/terraform/main/proxmox-vms.tf)
+  from `bpg/proxmox` to `dmacvicar/libvirt` or declare guests through NixOS
+  and systemd. Account for disks, bridges, provisioning, ZFS clones,
+  cloud-init, SPICE audio and USB. Single-node HA and Corosync were unused.
 
-### Proxmox Web UI
+## Feasibility checks
 
-The main loss. Used for VM lifecycle management and SPICE console access (exposed via
-Authentik SSO at `atlas.allegedly.works`). Replacements:
-
-- **`virt-manager`** — GTK app, full VM management, already familiar UX. No web access.
-- **`cockpit-machines`** — Web UI for libvirt VMs. Less polished than PVE but functional.
-  NixOS has `services.cockpit`.
-- **`virsh` CLI** — Always available, scriptable.
-
-### Terraform provider (`bpg/proxmox` → `dmacvicar/libvirt`)
-
-VM infrastructure is declared in Terraform against the PVE API. Needs rewrite to the
-`libvirt` provider. Both providers support:
-
-- VM creation with CPU/memory/disk config
-- Cloud-init
-- Network bridge attachment
-- Disk image management
-
-The libvirt provider doesn't have PVE-specific features (templates, clones from PVE
-storage) but those can be replaced with ZFS snapshots + cloud-init.
-
-Alternative: declare VMs purely in NixOS config via `virtualisation.libvirtd` +
-`systemd.services` for QEMU, eliminating Terraform for VMs entirely.
-
-### `proxmox_vm` skill (screenshots)
-
-Currently uses PVE API for QEMU monitor screenshots. Replace with `virsh screenshot`
-or direct QEMU monitor protocol (`qmp-shell`). Straightforward adaptation.
-
-### Authentik SSO proxy for PVE web UI
-
-`proxmox-sso.yaml` Authentik blueprint routes `atlas.allegedly.works` to the PVE web UI.
-Would need to point at whatever replacement web UI is chosen (cockpit, or remove entirely).
-
-## No real loss
-
-| Feature                           | Why                                              |
-| --------------------------------- | ------------------------------------------------ |
-| PVE HA manager                    | Single node, not used                            |
-| PVE cluster filesystem (`pmxcfs`) | Single node, `/etc/pve/` not needed              |
-| SPICE proxy                       | Direct `remote-viewer` to QEMU socket works fine |
-| PVE firewall                      | Currently disabled                               |
-| Ceph                              | Not configured                                   |
-| PBS / vzdump backups              | Not configured                                   |
-| LXC containers                    | None running                                     |
-| PVE SDN                           | Not configured                                   |
-| Corosync                          | Single node                                      |
-
-## Direct equivalents (no migration work beyond NixOS config)
-
-| Proxmox feature            | NixOS equivalent                             |
-| -------------------------- | -------------------------------------------- |
-| KVM/QEMU (`pve-qemu-kvm`)  | `virtualisation.libvirtd` + `qemu` package   |
-| ZFS (`local-zfs`, `tank`)  | `boot.zfs.extraPools`, first-class support   |
-| VFIO GPU passthrough       | Same kernel modules, libvirt XML `<hostdev>` |
-| Bridges (`vmbr0`, `vmbr4`) | `networking.bridges` / `networking.vlans`    |
-| virtiofs mounts            | `virtiofsd` systemd units + QEMU args        |
-| SPICE audio/USB            | QEMU `-spice`, `-device ich9-intel-hda`      |
-| Kernel cmdline tuning      | `boot.kernelParams`                          |
-| zram swap                  | `zramSwap.enable = true`                     |
-| Cloud-init snippets        | Files on disk, same mechanism                |
-| Subscription nag patch     | Not needed on NixOS                          |
-
-## Gains
-
-- **Declarative host config** — atlas joins the NixOS fleet (agentydragon, gpd, wyrm2)
-  instead of being the odd Debian machine managed by Ansible
-- **Atomic upgrades with rollback** — vs `apt upgrade` on Debian
-- **Ansible elimination** — `ansible/atlas.yaml` becomes a NixOS module; kernel cmdline,
-  VFIO modules, udev rules, zram, all in one config
-- **Unified dotfiles** — home-manager already used, but NixOS system config is more
-  consistent than Ansible on Debian
-- **No subscription nag** — no more JS patching
-
-## Migration order (sketch)
-
-1. Write NixOS config for atlas (ZFS root, networking, libvirtd, VFIO, kernel params)
-2. Port Terraform VM definitions from `bpg/proxmox` to `dmacvicar/libvirt`
-3. Test VFIO passthrough + virtiofs in libvirt (the trickiest part — RTX 5090 D3cold
-   workarounds, `cache=never`, etc.)
-4. Install NixOS on atlas (ZFS pools preserved, just swap root)
-5. Remove Proxmox-specific infra: Terraform provider, Ansible playbook, Authentik
-   blueprint
+1. Model ZFS boot and pools, bridges/VLANs, kernel parameters, hugepages,
+   ARC, zram, VFIO and udev rules in the host module.
+2. Prove GPU reset across guest restarts (RTX 5090 D3cold), display-device
+   ordering, passthrough and [virtiofs memory safeguards](../docs/atlas_vm_memory.md).
+   Preserve `cache=never` on both shares.
+3. Establish recovery for both pools and guest storage before a root swap.
+   Verify console, guest devices and storage under the replacement before
+   retiring PVE-specific automation.

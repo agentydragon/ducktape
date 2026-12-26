@@ -1,12 +1,20 @@
 # Hetzner auction servers as k8s nodes
 
-Idea: buy dedicated servers on the Hetzner Robot auction (fixed prices; cheaper per CPU/RAM/storage than Cloud VPS for baseline capacity, especially memory- or storage-heavy) and join them as Talos workers beside the Cloud VPS and Proxmox nodes.
+Consider dedicated Robot servers for memory- or storage-heavy Talos workers.
+The [cluster now uses OVH](../cluster/docs/topology.md#nodes). Refresh the
+[comparison](../docs/cloud_provider_comparison.md) before pricing a change.
 
-**Blocker: Robot auction servers are Europe-only.** As of May 2026 all 312 listings are in FSN1 (Falkenstein), HEL1 (Helsinki) or NBG1 (Nuremberg); HIL (Hillsboro, OR) is Cloud-only. EU is ~130 ms from US West vs <5 ms for HIL, which matters for etcd latency if mixed into the control plane.
+In May 2026 all 312 auction listings were in FSN1, HEL1 or NBG1. Hillsboro
+(HIL) was Cloud-only. Estimated US West latency ~130 ms to Europe versus
+<5 ms to HIL. Recheck workload locality and etcd latency before considering
+a control-plane role.
 
 ## Robot API
 
-Auction market: `https://robot-ws.your-server.de/order/server_market/product` (underscore, not slash), HTTP Basic Auth. `hcloud` CLI and tokens do not work: Robot is a separate product with its own credentials, a webservice sub-user (no 2FA, even with 2FA on the main account) from the Robot account settings. Stored in `secrets/hetzner-robot.sops.yaml` (`username` + `password`; only `password` is encrypted).
+`https://robot-ws.your-server.de/order/server_market/product` uses Basic auth
+with a [Robot webservice sub-user](../secrets/hetzner-robot.sops.yaml)
+(`username` and `password`). The survey found no sub-user 2FA even with
+main-account 2FA. Cloud tokens and `hcloud` cannot query this market.
 
 ## Prices (May 2026)
 
@@ -21,23 +29,16 @@ HIL CPX31 workers: €15.90/mo each (4 vCPU, 8 GB, 160 GB SSD). Cheapest EU auct
 
 €43 buys 64 GB, 8× a CPX31's RAM for 2.7× the price: strong for memory-heavy work, only if EU latency is acceptable.
 
-## What would change
+## Before adopting
 
-Unchanged: Talos machine config generation, secrets and PKI; `talos_machine_configuration_apply` and bootstrap (different IP); Nebula (add a node entry); Cilium, Flux and everything above the OS.
-
-New wiring:
-
-- **Terraform provider**: `hcloud` is Cloud-only. Robot servers need community `hetznercloud/hrobot` (or scripted Robot API calls): a new entry in `terraform.tf`'s providers block.
-- **OS install**: Robot has no snapshots (the Cloud flow is Packer: rescue boot → `dd` Talos → snapshot). Instead: Robot API activates rescue → reboot into Debian rescue → `dd` the same Image Factory Talos image → reboot, via `hrobot_boot` and `hrobot_reset` or a `null_resource` provisioner.
-- **Firewall**: `hcloud_firewall` does not apply. Use `hrobot_firewall` (other API and rule syntax) or rely on Talos nftables + Nebula; the hcloud firewall mainly covers the initial Talos API exposure window.
-- **Node labels**: Talos CCM reads hcloud metadata for topology labels; Robot servers have none, so set labels in the Talos machine config patches.
-- **Acquisition**: a one-time manual click in the auction. The server then lands in the Robot account with a fixed ID and static IP, and TF takes over.
-
-Scope: 1–2 new `.tf` files and new node entries; no change to existing infra or node logic. The work is the Robot plumbing (provider, rescue-mode install, firewall), and the community `hrobot` provider is less mature than `hcloud`.
-
-## Open questions
-
-- Which spec/price targets would beat adding Cloud VPS?
-- Is `hrobot` maintained well enough, or is scripting safer?
-- Rescue-mode install is more stateful than snapshots: how to re-provision after a drive wipe?
-- Robot firewall vs. Nebula + Talos nftables?
+- Compare refreshed prices with current local capacity. Acquisition was manual.
+  Record the assigned server ID and IP.
+- Check Robot provider maintenance and resource support versus scripted API
+  calls. Declare any provider in [`tf_providers_versions`](../cluster/terraform/main/BUILD.bazel).
+- Plan installation and repeat recovery after disk loss. The old Cloud
+  snapshot path assumed a rescue boot and Image Factory Talos image.
+  Determine the equivalent Robot rescue, reset and install sequence.
+- Cover the initial Talos API exposure window. Compare Robot firewall with
+  Talos nftables and Nebula. Supply topology labels explicitly without
+  Cloud metadata. Check machine config, PKI, mesh membership and bootstrap
+  against current node definitions.
