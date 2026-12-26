@@ -49,7 +49,7 @@ def snapshot_controller(chart: Chart, source: GitRepository, *, version: str) ->
                           containers:
                             - name: snapshot-controller
                               args:
-                                - --v=5
+                                - --v=2
                                 - --leader-election=true
                                 - --feature-gates=CSIVolumeGroupSnapshot=false
                           nodeSelector:
