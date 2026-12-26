@@ -63,8 +63,6 @@ A spec's [`host` section](cli/README.md#host-section) states what the program ma
 1. With `builtins: [ecmascript, window]`, let `typeof window` and `typeof document` move. The facts give the answer, but
    the comparison of two statement orders uses only the `absent` ones for `typeof`.
 2. A reference run that stops at a host read should print the missing line, as refusals do.
-3. The verdict should list each line and whether the proof used it, and warn about unused ones. `hostPromisesUsed` is
-   false for moves that needed `import_meta.require` or `import_meta.resolve`.
 
 ### Selector outcome diagnostics
 

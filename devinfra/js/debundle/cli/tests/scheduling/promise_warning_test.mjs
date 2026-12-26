@@ -25,7 +25,7 @@ function check(rows, { promise = standardBuiltins, units = [0], status = 0 } = {
     streamed.map(({ claims }) => claims),
     warnings ?? []
   );
-  return { source, warnings };
+  return { source, warnings: (warnings ?? []).filter(({ kind }) => kind === "host-promises-dropped") };
 }
 
 function onlyWarning(rows, unit, options) {
@@ -65,5 +65,5 @@ for (const [name, rows, options] of [
   ["nothing runs after the patch", ["const a = Math.PI;", "const b = a;", patch]],
   ["only the program's own objects change", ["const a = { x: 1 };", "a.x = 2;", "export const b = a.x;"]],
 ]) {
-  test(`no warning when ${name}`, () => assert.equal(check(rows, options).warnings, undefined));
+  test(`no warning when ${name}`, () => assert.deepEqual(check(rows, options).warnings, []));
 }

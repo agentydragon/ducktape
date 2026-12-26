@@ -14,6 +14,9 @@ namespace Debundle.Checker.AuthoredSpec
 open CoreJS (HostPromise HostPromises)
 
 structure HostSpec where
+  builtins : List String := []
+  /-- The names in `globals`. Each is absent. -/
+  absent : List String := []
   /-- From `builtins`, `globals` and the `import_meta` entries that hold in every module alike. -/
   promises : HostPromises := {}
   /-- `modules`: the specifiers that the host answers without a file of the graph (`Checker.discover`). An entry that
@@ -46,7 +49,8 @@ private def parseFields (value : Yaml) : Except String HostSpec := do
   for (name, state) in globals do
     unless state == "absent" do throw s!"globals.{name}: expected absent, got {state}"
     if name.isEmpty then throw "globals: expected a name"
-  let mut facts ← HostPromise.startFacts builtins (globals.toList.map (·.1))
+  let absent := globals.toList.map (·.1)
+  let mut facts ← HostPromise.startFacts builtins absent
   let mut resolveByPath := false
   for (key, state) in ← keyed value "import_meta" do
     match key, state with
@@ -64,7 +68,7 @@ private def parseFields (value : Yaml) : Except String HostSpec := do
   let rootUrl ← (← Yaml.find? value "root_url").mapM Yaml.string
   if let some url := rootUrl then
     unless url.startsWith "/" && url.endsWith "/" do throw s!"root_url: expected a path that starts and ends with /, got {url}"
-  return { promises := ← facts.foldlM (·.add ·) {}, modules, rootUrl, resolveByPath }
+  return { builtins, absent, promises := ← facts.foldlM (·.add ·) {}, modules, rootUrl, resolveByPath }
 
 def parse (value : Yaml) : Except String HostSpec :=
   (parseFields value).mapError ("host: " ++ ·)
