@@ -128,6 +128,11 @@ Delivery requires a durable sealed acknowledgement at the exact seal cursor.
 Quiesce acceptance and Close completion are separate boundaries. Repeated Quiesce preserves a
 healthy desired generation; only an error for that current generation may request a retry.
 
+While the shared History connection is down, each Session's Push waits up to 30 seconds for
+transport readiness. Recovery releases pending calls together. A longer outage or failed RPC
+returns to the Session retry loop. After the stream opens, the first acknowledgement has its own
+30-second budget. Runtime cancellation interrupts either wait.
+
 Ordinary unsealed Close drains work without creating a seal. Close preserving a seal waits for exact
 durable History acknowledgements. Runtime cancels and joins History before closing journals, stops
 and joins the engine before joining component workers, and releases its environment owner last.

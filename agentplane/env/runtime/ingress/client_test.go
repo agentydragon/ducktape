@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/retained"
@@ -22,7 +24,9 @@ import (
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -223,6 +227,63 @@ func (s ingressTestStore) checkAcknowledgement(t *testing.T, id string, cursor u
 	if err != nil || ack == nil || ack.Cursor != cursor || ack.Sealed != sealed {
 		t.Fatalf("stored acknowledgement = %+v, err %v, want cursor %d sealed=%t", ack, err, cursor, sealed)
 	}
+}
+
+type unavailableIngress struct{}
+
+func (unavailableIngress) Push(ctx context.Context, _ ...grpc.CallOption) (grpc.BidiStreamingClient[ingresspb.PushRequest, ingresspb.Acknowledgement], error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestPushBoundsTheTransportWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client := NewClient(unavailableIngress{}, nil)
+		start := time.Now()
+		progress, err := client.pushOnce(t.Context(), Source{})
+		if elapsed := time.Since(start); err == nil || progress || elapsed != streamLiveness {
+			t.Fatalf("blocked push returned progress=%v, err=%v after %v", progress, err, elapsed)
+		}
+	})
+}
+
+func TestPushWaitsForTransportRecovery(t *testing.T) {
+	source, store, entries := newTestSource(t, 1)
+	if _, err := source.Journal.Seal(t.Context(), testIncarnation); err != nil {
+		t.Fatal(err)
+	}
+	service := &testIngress{calls: make(chan *pushCall)}
+	target := grpcserver.ServeRegistered(t, func(server *grpc.Server) {
+		ingresspb.RegisterSessionJournalIngressServer(server, service)
+	})
+	var failed atomic.Bool
+	conn := grpcserver.NewClient(t, "passthrough:///"+target,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithConnectParams(grpc.ConnectParams{
+			Backoff:           backoff.Config{BaseDelay: 20 * time.Millisecond, Multiplier: 1, MaxDelay: 20 * time.Millisecond},
+			MinConnectTimeout: time.Second,
+		}),
+		grpc.WithContextDialer(func(ctx context.Context, address string) (net.Conn, error) {
+			if !failed.Swap(true) {
+				return nil, errors.New("History transport unavailable")
+			}
+			return (&net.Dialer{}).DialContext(ctx, "tcp", address)
+		}),
+	)
+	client := NewClient(ingresspb.NewSessionJournalIngressClient(conn), store.Store)
+	ctx, cancel := deliveryContext(t, 5*time.Second)
+	defer cancel()
+
+	// A single attempt must survive the failed dial without a Session retry.
+	delivered := pushOnceAsync(ctx, client, source)
+	call := service.accept(t, ctx, 1)
+	call.acknowledge(t, 0, false)
+	call.expectEntries(t, entries)
+	call.confirmSeal(t, 1)
+	if err := channeltest.Receive(t, ctx, delivered, "push after transport recovery"); err != nil {
+		t.Fatal(err)
+	}
+	store.checkAcknowledgement(t, source.ID, 1, true)
 }
 
 func TestDeliverReconnectsWithFreshAnnouncement(t *testing.T) {
