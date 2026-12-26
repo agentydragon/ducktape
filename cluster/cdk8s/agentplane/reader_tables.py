@@ -87,7 +87,6 @@ READER_TABLES = ReaderTables(
         Database.SESSION_DISPATCHER: (
             "deleted_sandbox",
             "dispatch",
-            "dispatch_tombstone",
             "dispatch_watch_retention",
             "dispatcher_thread_id",
             "historical_thread",

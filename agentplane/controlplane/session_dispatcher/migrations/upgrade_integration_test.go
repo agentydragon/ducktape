@@ -148,3 +148,58 @@ func TestRequireIndexedContinuations(t *testing.T) {
 		t.Fatalf("indexed write with the previous writer shape: %v", err)
 	}
 }
+
+func TestRetireDispatchTombstones(t *testing.T) {
+	ctx := t.Context()
+	db := openMigrationDatabase(t)
+	previous := schema
+	files := fstest.MapFS{}
+	for _, name := range []string{"dispatcher/00056_baseline.sql", "dispatcher/00059_local_handoff.sql", "dispatcher/00060_subscription_writers.sql"} {
+		data, err := scripts.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[name] = &fstest.MapFile{Data: data}
+	}
+	previous.Files = files
+	if err := previous.Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `
+INSERT INTO public.session (session_id, sandbox_name, sandbox_uid, spec, created_at, updated_at, state_value)
+VALUES ('s', 'sandbox', gen_random_uuid(), '', now(), now(), 1);
+INSERT INTO public.dispatch (command_id, session_id, sandbox_name, sandbox_uid, command, created_at, updated_at, operation_value, state_value)
+SELECT id, session_id, sandbox_name, sandbox_uid, 'payload', now(), now(), 1, 3
+FROM public.session CROSS JOIN unnest(ARRAY['retained', 'old']) id;
+DELETE FROM public.dispatch WHERE command_id = 'old';`); err != nil {
+		t.Fatal(err)
+	}
+	if err := Up(ctx, db); err == nil || !strings.Contains(err.Error(), "dispatch_tombstone still contains receipts") {
+		t.Fatalf("nonempty table migration error = %v", err)
+	}
+	if n := postgres.Count(t, db, `SELECT count(*) FROM public.dispatch_tombstone WHERE command_id='old'`); n != 1 {
+		t.Fatal("failed migration lost the tombstone")
+	}
+	var floor int64
+	if err := db.QueryRowContext(ctx, `WITH pruned AS (DELETE FROM public.dispatch_tombstone RETURNING version)
+UPDATE public.dispatch_watch_retention SET pruned_through=(SELECT version FROM pruned) RETURNING pruned_through`).Scan(&floor); err != nil {
+		t.Fatal(err)
+	}
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if err := previous.Up(ctx, db); err != nil {
+		t.Fatalf("previous reader startup after migration: %v", err)
+	}
+	if n := postgres.Count(t, db, `SELECT count(*) FROM public.dispatch_watch_retention
+WHERE singleton AND pruned_through=$1 AND to_regclass('public.dispatch_tombstone') IS NULL
+AND to_regprocedure('public.dispatch_retain_deletion()') IS NULL
+AND to_regprocedure('public.keep_session_command_on_environment_deletion()') IS NULL`, floor); n != 1 {
+		t.Fatal("retirement lost the cursor floor or left deletion machinery installed")
+	}
+	var version int64
+	if err := db.QueryRowContext(ctx, `UPDATE public.dispatch SET reason='settled'
+WHERE command_id='retained' AND command='payload' RETURNING version`).Scan(&version); err != nil || version <= floor {
+		t.Fatalf("retained command version %d after floor %d: %v", version, floor, err)
+	}
+}
