@@ -155,27 +155,27 @@ func TestSuspendAdmissionFencePersistsAcrossIndependentWatchAndGeneration(t *tes
 	}
 	request := openLifecycleSession("suspend-adapter-session", filepath.Join(workspace, "project"))
 	if _, err := host.CreateSession(call(), &harnesshostpb.CreateSessionRequest{
-		SessionId: request.SessionId, Spec: request.Spec, ExecutionIdentity: request.ExecutionIdentity,
+		Guard: initialGuard(), SessionId: request.SessionId, Spec: request.Spec, ExecutionIdentity: request.ExecutionIdentity,
 	}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("HarnessHost CreateSession while prepared = %v, want Unavailable", err)
 	}
 	if _, err := host.SubmitInput(call(), &harnesshostpb.SubmitInputRequest{
-		SessionId: "not-yet-created", CommandId: "suspend-race-command", Text: "hello",
+		Guard: initialGuard(), SessionId: "not-yet-created", CommandId: "suspend-race-command", Text: "hello",
 	}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("HarnessHost SubmitInput while prepared = %v, want Unavailable before store lookup", err)
 	}
 	if _, err := host.ChangeModel(call(), &harnesshostpb.ChangeModelRequest{
-		SessionId: "not-yet-created", CommandId: "suspend-model", Model: "model-next",
+		Guard: initialGuard(), SessionId: "not-yet-created", CommandId: "suspend-model", Model: "model-next",
 	}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("HarnessHost ChangeModel while prepared = %v, want Unavailable before store lookup", err)
 	}
 	if _, err := host.ChangeReasoningEffort(call(), &harnesshostpb.ChangeReasoningEffortRequest{
-		SessionId: "not-yet-created", CommandId: "suspend-effort", Effort: "high",
+		Guard: initialGuard(), SessionId: "not-yet-created", CommandId: "suspend-effort", Effort: "high",
 	}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("HarnessHost ChangeReasoningEffort while prepared = %v, want Unavailable before store lookup", err)
 	}
 	if _, err := host.InterruptTurn(call(), &harnesshostpb.InterruptTurnRequest{
-		SessionId: "not-yet-created", CommandId: "suspend-interrupt", TurnId: "turn-id",
+		Guard: initialGuard(), SessionId: "not-yet-created", CommandId: "suspend-interrupt", TurnId: "turn-id",
 	}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("HarnessHost InterruptTurn while prepared = %v, want Unavailable before store lookup", err)
 	}
@@ -204,7 +204,7 @@ func TestSuspendAdmissionFencePersistsAcrossIndependentWatchAndGeneration(t *tes
 		t.Fatalf("admission did not reopen: %v", err)
 	}
 	if _, err := host.SubmitInput(call(), &harnesshostpb.SubmitInputRequest{
-		SessionId: "not-yet-created", CommandId: "after-resume", Text: "hello",
+		Guard: initialGuard(), SessionId: "not-yet-created", CommandId: "after-resume", Text: "hello",
 	}); status.Code(err) != codes.NotFound {
 		t.Fatalf("HarnessHost SubmitInput after resume = %v, want NotFound from store lookup", err)
 	}

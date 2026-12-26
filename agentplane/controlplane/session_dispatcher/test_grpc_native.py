@@ -408,7 +408,10 @@ async def test_direct_gateway_command_cannot_create_a_session(
             sandbox.destination,
             lambda stub: stub.SubmitInput,
             harness_host_pb2.SubmitInputRequest(
-                session_id=str(uuid4()), command_id="unknown-notice", text="no creation"
+                guard=harness_host_pb2.DeliveryGuard(environment_uid=sandbox.uid, placement_generation=1),
+                session_id=str(uuid4()),
+                command_id="unknown-notice",
+                text="no creation",
             ),
         )
     assert commanded.value.code == grpc.StatusCode.PERMISSION_DENIED

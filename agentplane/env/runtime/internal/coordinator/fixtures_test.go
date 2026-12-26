@@ -186,8 +186,12 @@ func waitRuntime(t *testing.T, r *Runtime, ready func() bool, want string) {
 	}
 }
 
+func initialGuard() *harnesshostpb.DeliveryGuard {
+	return &harnesshostpb.DeliveryGuard{EnvironmentUid: "sandbox-uid", PlacementGeneration: 1}
+}
+
 func openLifecycleSession(id, cwd string) *harnesshostpb.CreateSessionRequest {
-	return &harnesshostpb.CreateSessionRequest{SessionId: id, Spec: &sessionpb.SessionSpec{
+	return &harnesshostpb.CreateSessionRequest{Guard: initialGuard(), SessionId: id, Spec: &sessionpb.SessionSpec{
 		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
 			Environment: &sessionpb.ExactEnvironment{Name: "sandbox", Uid: "sandbox-uid"}, Harness: sessionpb.Harness_HARNESS_CLAUDE,
 		}}}, Cwd: cwd, Model: "test-model",

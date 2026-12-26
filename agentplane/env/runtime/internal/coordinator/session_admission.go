@@ -117,7 +117,7 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 		}
 		return attached, nil
 	}
-	if guard := request.GetGuard(); guard != nil && (guard.PlacementGeneration != 1 || guard.EnvironmentUid != r.config.Launch.GetSandbox().GetUid()) {
+	if guard := request.GetGuard(); guard.GetPlacementGeneration() != 1 || guard.GetEnvironmentUid() != r.config.Launch.GetSandbox().GetUid() {
 		return nil, status.Error(codes.FailedPrecondition, "only initial placement can reserve a new Session")
 	}
 	if request.GetGuard().GetContinuation() != nil {
@@ -403,9 +403,8 @@ func matchPlacement(guard *harnesshostpb.DeliveryGuard, record *retained.Record)
 	if generation == 0 {
 		generation = 1
 	}
-	// A pre-upgrade Dispatcher can only address the original placement.
-	if guard == nil && generation != 1 || guard != nil && (guard.PlacementGeneration != generation ||
-		guard.EnvironmentUid != record.GetPlacement().GetEnvironment().GetUid()) {
+	if guard.GetPlacementGeneration() != generation ||
+		guard.GetEnvironmentUid() != record.GetPlacement().GetEnvironment().GetUid() {
 		return status.Error(codes.FailedPrecondition, "Session placement changed")
 	}
 	pin := guard.GetContinuation()

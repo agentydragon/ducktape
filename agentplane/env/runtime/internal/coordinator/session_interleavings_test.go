@@ -71,7 +71,7 @@ func runLifecycleBarrierTrace(t *testing.T, operation string, trace []string) {
 	admitted := make(chan error, 1)
 	go func() {
 		_, err := (&harnessHost{runtime: r}).SubmitInput(sessionCallContext(r, ctx), &harnesshostpb.SubmitInputRequest{
-			SessionId: s.ID(), CommandId: "held-input", Text: "input",
+			Guard: initialGuard(), SessionId: s.ID(), CommandId: "held-input", Text: "input",
 		})
 		admitted <- err
 	}()
@@ -227,14 +227,14 @@ func TestForwardedInterruptCannotAdmitAfterQuiescedBoundary(t *testing.T) {
 	incoming, _ := metadata.FromIncomingContext(sessionCallContext(r, ctx))
 	callCtx := metadata.NewOutgoingContext(ctx, incoming.Copy())
 	hostClient := harnesshostpb.NewHarnessHostClient(conn)
-	prior := &harnesshostpb.ChangeModelRequest{SessionId: s.ID(), CommandId: "before-deletion", Model: "test-model"}
+	prior := &harnesshostpb.ChangeModelRequest{Guard: initialGuard(), SessionId: s.ID(), CommandId: "before-deletion", Model: "test-model"}
 	receipt, err := hostClient.ChangeModel(callCtx, prior)
 	if err != nil {
 		t.Fatalf("pre-boundary admission: %v", err)
 	}
 	delayed := make(chan error, 1)
 	go func() {
-		_, err := hostClient.InterruptTurn(callCtx, &harnesshostpb.InterruptTurnRequest{SessionId: s.ID(), CommandId: "delayed-interrupt", TurnId: "old-turn"})
+		_, err := hostClient.InterruptTurn(callCtx, &harnesshostpb.InterruptTurnRequest{Guard: initialGuard(), SessionId: s.ID(), CommandId: "delayed-interrupt", TurnId: "old-turn"})
 		delayed <- err
 	}()
 	select {

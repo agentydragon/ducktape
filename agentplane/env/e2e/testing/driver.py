@@ -67,6 +67,9 @@ class SessionFollow:
         self._gateway = gateway
         self._history = history
         self.attached = attached
+        self._guard = harness_host_pb2.DeliveryGuard(
+            environment_uid=attached.spec.placement.environment_hosted.environment.uid, placement_generation=1
+        )
         self.seen: list[event_log_pb2.EventEntry] = []
         self._cursor = after_cursor
         self._pending: list[event_log_pb2.EventEntry] = []
@@ -86,7 +89,9 @@ class SessionFollow:
         """Submit text and return once the runner admitted it."""
         host = await self._gateway.control.host()
         await host.SubmitInput(
-            harness_host_pb2.SubmitInputRequest(session_id=self.attached.session_id, command_id=command_id, text=text)
+            harness_host_pb2.SubmitInputRequest(
+                guard=self._guard, session_id=self.attached.session_id, command_id=command_id, text=text
+            )
         )
         self._ended = False
 
@@ -94,21 +99,23 @@ class SessionFollow:
         host = await self._gateway.control.host()
         await host.InterruptTurn(
             harness_host_pb2.InterruptTurnRequest(
-                session_id=self.attached.session_id, command_id=command_id, turn_id=turn_id
+                guard=self._guard, session_id=self.attached.session_id, command_id=command_id, turn_id=turn_id
             )
         )
 
     async def change_model(self, command_id: str, model: str) -> None:
         host = await self._gateway.control.host()
         await host.ChangeModel(
-            harness_host_pb2.ChangeModelRequest(session_id=self.attached.session_id, command_id=command_id, model=model)
+            harness_host_pb2.ChangeModelRequest(
+                guard=self._guard, session_id=self.attached.session_id, command_id=command_id, model=model
+            )
         )
 
     async def change_reasoning_effort(self, command_id: str, effort: str) -> None:
         host = await self._gateway.control.host()
         await host.ChangeReasoningEffort(
             harness_host_pb2.ChangeReasoningEffortRequest(
-                session_id=self.attached.session_id, command_id=command_id, effort=effort
+                guard=self._guard, session_id=self.attached.session_id, command_id=command_id, effort=effort
             )
         )
 
@@ -256,7 +263,12 @@ class RunnerDriver:
             return self._follow(attached, after_cursor)
         host = await self.gateway.control.host()
         create = harness_host_pb2.CreateSessionRequest(
-            session_id=session_id, spec=spec, execution_identity=self.gateway.execution_identity
+            guard=harness_host_pb2.DeliveryGuard(
+                environment_uid=spec.placement.environment_hosted.environment.uid, placement_generation=1
+            ),
+            session_id=session_id,
+            spec=spec,
+            execution_identity=self.gateway.execution_identity,
         )
         if setup_script is not None:
             create.setup_script = setup_script

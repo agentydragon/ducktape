@@ -81,7 +81,7 @@ func testRuntimeHealthAndFencing(t *testing.T, mode environmentruntimetransport.
 		t.Fatalf("GetStatus for old Environment Runtime boot = %v, want Unavailable", err)
 	}
 	if _, err := hostClient.SubmitInput(callContext("pod-uid-1", "old-runner-boot"), &harnesshostpb.SubmitInputRequest{
-		SessionId: "not-created", CommandId: "stale-boot-input", Text: "must not be admitted",
+		Guard: initialGuard(), SessionId: "not-created", CommandId: "stale-boot-input", Text: "must not be admitted",
 	}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("SubmitInput for old Environment Runtime boot = %v, want retryable rejection before admission", err)
 	}
@@ -205,7 +205,7 @@ func TestForwardRuntimeRetriesSameAdmissionAfterLostReplyAndWatchCancellation(t 
 	submitCtx, cancelSubmit := context.WithCancel(ctx)
 	cancelFirst = cancelSubmit
 	if _, err := hostClient.SubmitInput(callContext(submitCtx, first.GetEnvironmentRuntimeBootId()), &harnesshostpb.SubmitInputRequest{
-		SessionId: "session-1", CommandId: "same-command", Text: "hello",
+		Guard: initialGuard(), SessionId: "session-1", CommandId: "same-command", Text: "hello",
 	}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("first direct SubmitInput error = %v, want the simulated lost reply", err)
 	}
@@ -231,7 +231,7 @@ func TestForwardRuntimeRetriesSameAdmissionAfterLostReplyAndWatchCancellation(t 
 		t.Fatalf("GetStatus after canceled WatchState: %v", err)
 	}
 	retry, err := hostClient.SubmitInput(callContext(ctx, first.GetEnvironmentRuntimeBootId()), &harnesshostpb.SubmitInputRequest{
-		SessionId: "session-1", CommandId: "same-command", Text: "hello",
+		Guard: initialGuard(), SessionId: "session-1", CommandId: "same-command", Text: "hello",
 	})
 	if err != nil {
 		t.Fatalf("retry with the admitted command ID after observer loss: %v", err)
@@ -240,7 +240,7 @@ func TestForwardRuntimeRetriesSameAdmissionAfterLostReplyAndWatchCancellation(t 
 		t.Fatalf("retry cursor=%d, want original %d", retry.GetAdmission().GetCursor(), firstCursor)
 	}
 	next, err := hostClient.SubmitInput(callContext(ctx, first.GetEnvironmentRuntimeBootId()), &harnesshostpb.SubmitInputRequest{
-		SessionId: "session-1", CommandId: "next-command", Text: "world",
+		Guard: initialGuard(), SessionId: "session-1", CommandId: "next-command", Text: "world",
 	})
 	if err != nil {
 		t.Fatalf("next input after observer loss: %v", err)

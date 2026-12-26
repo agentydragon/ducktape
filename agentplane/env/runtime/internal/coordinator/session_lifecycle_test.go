@@ -642,7 +642,7 @@ func TestCloseWaitsForAdmission(t *testing.T) {
 	releaseBatch := holdJournalBatch(t, ctx, s)
 	inputDone := make(chan error, 1)
 	go func() {
-		_, err := host.SubmitInput(sessionCallContext(r, ctx), &harnesshostpb.SubmitInputRequest{SessionId: s.ID(), CommandId: "close-race", Text: "input"})
+		_, err := host.SubmitInput(sessionCallContext(r, ctx), &harnesshostpb.SubmitInputRequest{Guard: initialGuard(), SessionId: s.ID(), CommandId: "close-race", Text: "input"})
 		inputDone <- err
 	}()
 	if err := watchSessionResource(ctx, r.lifecycleState, lifecycle.EnvironmentResourceID, func(input environmentAdmissionCountSpec) (bool, error) {
@@ -671,7 +671,7 @@ func TestCloseWaitsForAdmission(t *testing.T) {
 	}
 	cursor := s.EventJournal().LastCursor()
 	if _, err := host.SubmitInput(sessionCallContext(r, ctx), &harnesshostpb.SubmitInputRequest{
-		SessionId: s.ID(), CommandId: "close-after-barrier", Text: "late input",
+		Guard: initialGuard(), SessionId: s.ID(), CommandId: "close-after-barrier", Text: "late input",
 	}); status.Code(err) != codes.Unavailable {
 		releaseBatch()
 		t.Fatalf("command after Close barrier = %v, want Unavailable", err)
@@ -706,7 +706,7 @@ func TestAdmissionDoesNotObserveAggregateStatusFailure(t *testing.T) {
 	store.failNextStatusRead(r.lifecycleContext, statusReadErr)
 	before := s.EventJournal().LastCursor()
 	response, err := (&harnessHost{runtime: r}).SubmitInput(sessionCallContext(r, context.Background()), &harnesshostpb.SubmitInputRequest{
-		SessionId: s.ID(), CommandId: "admission-with-status-read-failure", Text: "input",
+		Guard: initialGuard(), SessionId: s.ID(), CommandId: "admission-with-status-read-failure", Text: "input",
 	})
 	if err != nil || response == nil || response.Admission == nil || response.Admission.Cursor <= before {
 		t.Fatalf("command admission = response %v, err %v; want durable admission", response, err)
@@ -757,7 +757,7 @@ func TestClosePublicationFailureKeepsAdmissionClosed(t *testing.T) {
 
 	cursor := s.EventJournal().LastCursor()
 	if _, err := (&harnessHost{runtime: r}).SubmitInput(sessionCallContext(r, context.Background()), &harnesshostpb.SubmitInputRequest{
-		SessionId: s.ID(), CommandId: "after-failed-close-publication", Text: "late input",
+		Guard: initialGuard(), SessionId: s.ID(), CommandId: "after-failed-close-publication", Text: "late input",
 	}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("command after failed Close publication = %v, want Unavailable", err)
 	}
@@ -803,7 +803,7 @@ func TestMissingAdmissionStateRejectsDurableWork(t *testing.T) {
 		_ = owner.Close()
 	})
 	cursor := s.EventJournal().LastCursor()
-	_, admissionErr := (&harnessHost{runtime: r}).SubmitInput(sessionCallContext(r, r.lifecycleContext), &harnesshostpb.SubmitInputRequest{SessionId: s.ID(), CommandId: "missing-accounting", Text: "input"})
+	_, admissionErr := (&harnessHost{runtime: r}).SubmitInput(sessionCallContext(r, r.lifecycleContext), &harnesshostpb.SubmitInputRequest{Guard: initialGuard(), SessionId: s.ID(), CommandId: "missing-accounting", Text: "input"})
 	if status.Code(admissionErr) != codes.Unavailable {
 		t.Fatalf("command with missing accounting = %v, want Unavailable", admissionErr)
 	}
@@ -848,7 +848,7 @@ func TestAdmissionCompletionStateFailureIsReported(t *testing.T) {
 	releaseBatch := holdJournalBatch(t, ctx, s)
 	inputDone := make(chan error, 1)
 	go func() {
-		_, err := (&harnessHost{runtime: r}).SubmitInput(sessionCallContext(r, ctx), &harnesshostpb.SubmitInputRequest{SessionId: s.ID(), CommandId: "completion-accounting", Text: "input"})
+		_, err := (&harnessHost{runtime: r}).SubmitInput(sessionCallContext(r, ctx), &harnesshostpb.SubmitInputRequest{Guard: initialGuard(), SessionId: s.ID(), CommandId: "completion-accounting", Text: "input"})
 		inputDone <- err
 	}()
 	if err := watchSessionResource(ctx, r.lifecycleState, lifecycle.EnvironmentResourceID, func(input environmentAdmissionCountSpec) (bool, error) {
