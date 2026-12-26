@@ -1,73 +1,35 @@
-# Agent Credential Passthrough
+# Backend database identity
 
-Database connections using agent credentials for RLS enforcement.
+[`props/backend/auth.py`](../backend/auth.py) resolves machine credentials and
+browser sessions. Routes choose `CallerDb` or `AdminDb` separately from their
+HTTP authorization policy.
 
-## Overview
+## CallerDb
 
-When an agent authenticates to the backend with their Postgres credentials (`agent_{uuid}`), the backend uses those credentials for the database connection. This leverages PostgreSQL RLS policies directly, removing the need to duplicate access control logic in Python.
+Machine callers authenticate with base64-encoded Postgres credentials in a
+`Basic` or `Bearer` header. Agent requests connect as their `agent_{run_id}` role;
+PostgreSQL RLS filters the rows visible to that run. Evaluators use their
+read-only Postgres role. These connections are per request and use `NullPool`.
 
-## Connection Types
+`CallerDb` is used by read routes for definitions, runs, statistics and ground
+truth. The route and its RLS policies define the exact access; see
+[`ground_truth.py`](../backend/routes/ground_truth.py) and
+[`runs.py`](../backend/routes/runs.py).
 
-### CallerDb (Per-Request)
+## AdminDb
 
-```python
-from props.backend.auth import CallerDb
+`AdminDb` is the backend's shared privileged database connection. Run creation
+uses it after route-level authorization; it is not itself an authorization check.
+The `/api/runs/validation`, `/api/runs/optimize` and `/api/runs/improve` routes
+require an admin or evaluator. `/api/runs/critic` also accepts a critic-dev agent
+credential so it can start child critics.
 
-@router.get("/runs")
-async def list_runs(caller_db: CallerDb) -> list[Run]:
-    # Connection uses agent's credentials, RLS filters results
-    with caller_db.session() as session:
-        return session.query(AgentRun).all()
-```
+## Browser authentication
 
-- Uses `Database.per_request()` with NullPool
-- Connection disposed after request
-- RLS policies filter data automatically
-
-### AdminDb (Shared)
-
-```python
-from props.backend.deps import AdminDb, get_admin_db
-
-@router.post("/runs/validation")
-async def trigger_validation(admin_db: AdminDb) -> Job:
-    # Admin connection for launching agents
-    ...
-```
-
-- Uses the backend's single admin `Database` (`app.state.admin_db`), also on NullPool
-- Full database access
-- Required for: launching agents
-
-## Endpoint Classification
-
-**Using CallerDb (RLS-protected):**
-
-| Endpoint                                | Notes                        |
-| --------------------------------------- | ---------------------------- |
-| `GET /api/definitions`                  | RLS filters by agent type    |
-| `GET /api/runs`, `GET /api/runs/active` | RLS filters visible runs     |
-| `GET /api/runs/{id}`                    | RLS enforces access          |
-| `GET /api/runs/{id}/llm_requests`       | RLS filters visible requests |
-| `GET /api/stats/*`                      | RLS filters visible data     |
-| `/api/gt/*`                             | RLS filters visible data     |
-
-**Using AdminDb:**
-
-| Endpoint                    | Reason        |
-| --------------------------- | ------------- |
-| `POST /api/runs/validation` | Launches runs |
-
-## Admin Token Authentication
-
-Backend uses Jupyter-style token authentication (no localhost exception):
-
-1. With `dev_mode = true`, the backend logs the admin token URL on startup
-2. Frontend captures token from URL → `localStorage`
-3. Requests include `Authorization: Bearer {token}` header
-
-## Benefits
-
-1. **Single source of truth**: RLS policies define access control
-2. **Defense in depth**: RLS prevents unauthorized access even if Python ACL is wrong
-3. **Audit trail**: Database logs show actual user performing operations
+When `PROPS_OIDC_ISSUER` is configured, browser users sign in through Authentik.
+Only allowlisted SSO users get admin access, through the shared `AdminDb`. Without
+OIDC, the browser sends a Bearer token containing base64-encoded Postgres
+credentials. In dev mode, the backend logs an admin URL with its database token.
+Localhost alone grants no access.
+See [`oidc.py`](../backend/oidc.py) and
+[`auth_routes.py`](../backend/routes/auth_routes.py).

@@ -18,7 +18,7 @@ allowed-tools: Bash, Read, Grep, Glob, Edit, Write, WebFetch, Task
    and [local LLM](../../../props/docs/local_llm_evaluation/evaluation.md) configurations.
 3. Keep credentials out of transcripts. Use the stack's `PG*` environment and
    `PROPS_BACKEND_URL`. Check `/readyz`. For missing images, verify the push reached
-   the [registry proxy](../../../props/docs/agent_infrastructure.md#registry-proxy)
+   the [registry proxy](../../../props/docs/agent_infrastructure.md#images-and-registry-access)
    and inspect backend and proxy logs.
 
 ## Running Critics

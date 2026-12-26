@@ -55,7 +55,7 @@ Compressing the whole SQL file lets zstd reuse repeated conversation prefixes ac
 2. Apply the same migrations and sync the source models and specimens before importing.
    The [backend startup sequence](../backend/app.py) applies migrations with `auto_migrate`,
    syncs model metadata from configuration and loads specimen bundles with `auto_sync_specimens`.
-   To sync individual specimens, see [database setup](../db/README.md#setup).
+   To sync individual specimens, see [database setup](../db/README.md#schema-and-specimen-setup).
 3. Stop writers, check the destination connection and set `TARGET_DB` to its database name.
    In a new private directory containing only the transferred `results.sql.zst`, run the
    commands below. Decompress first so a truncated archive fails before SQL execution.

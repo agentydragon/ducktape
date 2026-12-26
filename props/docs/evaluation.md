@@ -89,7 +89,7 @@ and can be zero before the critic reports anything. A successful critic with no
 issues needs no edges. A missing row warrants checking the database, run ID and
 synced example. The [snapshot grader](grader.md) stays alive for future work.
 If the count stalls, check supervisor logs and whether the grader image went through
-the [registry proxy](agent_infrastructure.md#registry-proxy).
+the [registry proxy](../registry_proxy/).
 
 Inspect individual matches by occurrence, including zero-credit reviews.
 

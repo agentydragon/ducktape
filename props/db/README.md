@@ -6,11 +6,10 @@ PostgreSQL-based storage for properties evaluation results.
 
 Tests never touch production data: they run against their own databases.
 
-### Production Database: `eval_results`
+### Persistent Database: `eval_results`
 
-- **Purpose**: Real evaluation results, persistent storage
-- **DO NOT DROP/RECREATE**: Contains valuable data
-- **Connection**: Uses standard `PG*` environment variables (set by `props/.envrc`)
+- Stores persistent evaluation results. The name alone does not mean the database is disposable.
+- Connection uses standard `PG*` environment variables (set by `props/.envrc`). Check `PGDATABASE` before database commands.
 
 ### Test Databases: `props_test_<test id>`
 
@@ -18,34 +17,20 @@ Tests never touch production data: they run against their own databases.
 - **FREELY DROP/RECREATE**: Each test gets its own database inside a session-scoped Testcontainers PostgreSQL container (`props/testing/fixtures/db.py`)
 - **Connection**: Provided by the fixtures, not environment variables
 
-## Setup
+## Schema and specimen setup
 
-1. **Start PostgreSQL container**:
+Backend startup applies pending Alembic migrations only when `auto_migrate = true`;
+the checked-in local `config.toml` leaves this off. The deployed config enables it.
+See [local evaluation setup](../docs/evaluation_setup.md) for a fresh isolated stack
+and [migration notes](migrations/README) for compatibility constraints.
 
-   ```bash
-   cd props
-   docker compose up -d
-   ```
+`props db recreate` drops every table, view, policy and function before migrating.
+Use it only for an explicitly disposable database after checking `PGDATABASE`; never
+use `--yes` against persistent evaluation data. Do not use database recreation as a
+substitute for an ordinary schema upgrade.
 
-   This starts the PostgreSQL container in the background.
-
-2. **Initialize database**:
-
-   ```bash
-   # Create database, schema, and RLS policies (does not sync specimens)
-   props db recreate --yes
-   ```
-
-   This automatically:
-   - Creates the `eval_results` database
-   - Runs Alembic migrations to create schema
-   - Sets up the `agent_base` role and RLS policies
-
-   To load or update a specimen without dropping tables:
-
-   ```bash
-   props db sync-specimen --code-tar <specimen_code.tar> --data-yaml <specimen_data.yaml>
-   ```
+To load or update one specimen without dropping tables, use
+`props db sync-specimen --code-tar <specimen_code.tar> --data-yaml <specimen_data.yaml>`.
 
 ## Run startup status and upgrades
 
