@@ -34,14 +34,8 @@ inductive HostPromise where
   /-- Reading the global binding `name` returns the host value `identity` and has
   no observable effects throughout initialization. -/
   | unreplacedBinding (name identity : String)
-  /-- The host starts with the native Array iterator and next descriptors.
-  These two intrinsic prototype records stay unchanged during initialization. -/
-  | nativeArrayIteration
   /-- Named, inspectable rows of stable reference and type observations. -/
   | observations (name : String) (facts : HostPremises)
-  /-- The ordinary-object root has a null prototype and lacks the given own
-  string key throughout initialization. The promise leaves other keys unrestricted. -/
-  | objectPrototypeOwnAbsent (key : String)
   deriving DecidableEq
 
 namespace HostPromise
@@ -52,8 +46,6 @@ def id : HostPromise → String
   | .importMetaAbsent key => s!"import-meta-absent-{key}"
   | .importMetaAbsoluteRequire => "import-meta-absolute-require"
   | .unreplacedBinding name _ => s!"unreplaced-{name}"
-  | .nativeArrayIteration => "native-array-iteration"
-  | .objectPrototypeOwnAbsent key => s!"object-prototype-own-absent:{key}"
 
 /-- The global binding of the intrinsic collection constructor `k` is unreplaced. -/
 def unreplacedCollection (k : CollectionKind) : HostPromise :=
@@ -65,11 +57,7 @@ def Satisfied : HostPromise → World → Prop
   | .importMetaAbsent key, w => w.StableRead (.importMeta key) .undef
   | .importMetaAbsoluteRequire, w => w.StableRead (.importMeta "require") (.identity "import.meta.require")
   | .unreplacedBinding name identity, w => w.StableRead (.binding name) (.identity identity)
-  | .nativeArrayIteration, w =>
-    w.sealedBy arrayProto = some "native-array-iteration" ∧
-      w.sealedBy arrayIteratorProto = some "native-array-iteration"
-  | .objectPrototypeOwnAbsent key, w =>
-    (.str key, (.objectPrototypeOwnAbsent key : HostPromise).id) ∈ w.absentRootKeys
+
 /-- Evidence is a projection from one table of observations; checker rules
 and the executable replay therefore agree on each stable binding read. -/
 abbrev Evidence (facts : HostPremises) (P : World → Prop) :=
@@ -92,7 +80,6 @@ def observationEvidence (facts : HostPremises) :
   | .unreplacedBinding n id => readEvidence facts (.binding n) (.identity id)
   | .importMetaAbsent k => readEvidence facts (.importMeta k) .undef
   | .importMetaAbsoluteRequire => readEvidence facts (.importMeta "require") (.identity "import.meta.require")
-  | .nativeArrayIteration | .objectPrototypeOwnAbsent _ => none
 
 def methodPromises : List HostPromise :=
   [.intrinsic .objectFreeze, .intrinsic .objectDefineProperty, .intrinsic .objectDefineProperties, .intrinsic .mathMin]
@@ -147,10 +134,6 @@ def text : HostPromise → String
     "import-meta-absolute-require: Throughout the run, reading import.meta.require has no observable effects in any module, and calling import.meta.require(path) with an absolute path does the same whichever module calls it: it loads the same file, returns the same value or throws the same error, and does not tell the loaded code who asked. Bun's function does this for ES modules, but a CommonJS file sees its caller in module.parent. Browsers and Node.js have no such function."
   | .unreplacedBinding name identity =>
     s!"unreplaced-{name}: Throughout initialization, reading the global binding {name} returns the unreplaced intrinsic {identity} and has no observable effects."
-  | .nativeArrayIteration =>
-    "native-array-iteration: Initialization starts with the native %Array.prototype%[Symbol.iterator] and %ArrayIteratorPrototype%.next own data properties. Neither prototype object changes during initialization."
-  | .objectPrototypeOwnAbsent key =>
-    s!"Throughout initialization, %Object.prototype% has a null prototype and has no own property named {repr key}."
 
 /-- `ps` and everything they imply. -/
 def closure (ps : List HostPromise) : List HostPromise :=
@@ -178,8 +161,7 @@ theorem intrinsics_worlds {ps : List HostPromise} {w : World} (h : Worlds ps w) 
   | intrinsic d' =>
     cases found
     exact closure_worlds h _ hp
-  | importMetaAbsent _ | importMetaAbsoluteRequire | unreplacedBinding _ _ | nativeArrayIteration
-  | objectPrototypeOwnAbsent _ | observations _ _ => cases found
+  | importMetaAbsent _ | importMetaAbsoluteRequire | unreplacedBinding _ _ | observations _ _ => cases found
 
 /-- Stable intrinsics given as promises hold where the intrinsics do. -/
 theorem ofIntrinsics_worlds {ds : List StableIntrinsic} {w : World} (h : StableIntrinsic.Worlds ds w) :
@@ -205,7 +187,6 @@ def reads : HostPromise → List (HostRef × HostValue)
   | .importMetaAbsent key => [(.importMeta key, .undef)]
   | .importMetaAbsoluteRequire => [(.importMeta "require", .identity "import.meta.require")]
   | .unreplacedBinding name identity => [(.binding name, .identity identity)]
-  | .nativeArrayIteration | .objectPrototypeOwnAbsent _ => []
 
 def omitReads (written : List HostRef) (p : HostPromise) :
     Option ((q : HostPromise) ×' (∀ w, p.Satisfied w → q.Satisfied w)) :=
@@ -285,17 +266,13 @@ def typeofRequireUndefined :=
 /-- The CLI's fixed promise names. Key-specific promises are parsed by `ofId`. Those about `import.meta` are given
 only in a `host` section. -/
 def catalog : List HostPromise :=
-  [ecmascript, ecmascriptGlobal, windowStartup, typeofRequireUndefined, .nativeArrayIteration,
-    .intrinsic .objectFreeze, .intrinsic .mathMin]
+  [ecmascript, ecmascriptGlobal, windowStartup, typeofRequireUndefined, .intrinsic .objectFreeze, .intrinsic .mathMin]
 
 def ofId (name : String) : Except String HostPromise :=
-  let keyPrefix := "object-prototype-own-absent:"
   let typeofPrefix := "typeof-undefined:"
   let windowPrefix := "window-property-undefined:"
   let globalPrefix := "global-property-undefined:"
-  if name.startsWith keyPrefix then
-    pure (.objectPrototypeOwnAbsent (name.drop keyPrefix.length).toString)
-  else if name.startsWith typeofPrefix then do
+  if name.startsWith typeofPrefix then do
     let binding := (name.drop typeofPrefix.length).toString
     if binding.isEmpty then throw s!"host promise `{name}` requires an ambient binding name"
     pure (typeofUndefined binding)
@@ -318,7 +295,7 @@ def ofId (name : String) : Except String HostPromise :=
   else
     match catalog.find? (·.id == name) with
     | some p => pure p
-    | none => throw s!"unknown host promise `{name}` (known: {", ".intercalate (catalog.map (·.id))}, {keyPrefix}<key>, {typeofPrefix}<name>, {windowPrefix}<name>, {globalPrefix}<name>)"
+    | none => throw s!"unknown host promise `{name}` (known: {", ".intercalate (catalog.map (·.id))}, {typeofPrefix}<name>, {windowPrefix}<name>, {globalPrefix}<name>)"
 
 end HostPromise
 

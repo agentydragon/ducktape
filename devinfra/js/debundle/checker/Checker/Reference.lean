@@ -1,8 +1,6 @@
 module
 
 import Checker.ExecutionBudget
-import Checker.Machine.DenseSpread
-import Checker.Machine.Prefix
 public import Checker.Machine.Trace
 public import EsmSplit.CoreJS.Host.HostAdmission
 public import EsmSplit.CoreJS.Modules.LinkWorld
@@ -29,11 +27,10 @@ def referenceWorld (promises : List HostPromise) (errorRealm : Option ErrorRealm
     (allowCompilation := false) : World :=
   let isolated := promises.contains .ecmascriptGlobal && promises.contains .ecmascript
   let realm := ECMAScriptStartup.world {errorRealm} (allowCompilation && isolated)
-  let base := { realm with absentRootKeys := realm.absentRootKeys ++ HostPromise.rootGuards promises }
-  if !isolated then base else
-    { base with
-      hostObject := fun name => if name == "globalThis" then some { identity := name } else base.hostObject name
-      absentRootKeys := HostPromise.globalAbsentRootKeys promises ++ base.absentRootKeys }
+  if !isolated then realm else
+    { realm with
+      hostObject := fun name => if name == "globalThis" then some { identity := name } else realm.hostObject name
+      absentRootKeys := HostPromise.globalAbsentRootKeys promises ++ realm.absentRootKeys }
 
 inductive Stop where
   /-- The evaluator reached unsupported code or the reference world declined a request. -/
@@ -96,68 +93,6 @@ expressions and loop iterations. The timer separately limits total work. -/
 def referenceFuel : Nat :=
   1_000_000
 
-/-- Enforce the two heap seals required by the native iteration premise. -/
-theorem nativeIteration_sealed (base : World) :
-    HostPromise.Worlds [.nativeArrayIteration]
-      {base with sealed := [(arrayProto.index, "native-array-iteration"),
-        (arrayIteratorProto.index, "native-array-iteration")]} := by
-  intro q h
-  obtain rfl := List.mem_singleton.mp h
-  exact ⟨rfl, rfl⟩
-
-/-- A stable read table cannot establish a heap seal. For a checked closed
-spread schedule, run with both native iterator seals enforced from the start.
-The machine checks spread descriptors in the state reached by each unit.
-The trace must still complete in the selected world, including queued jobs. -/
-private def denseWorld? {p : Program} (link : CheckedLink p World.probe []) (base : World) :
-    (ps : List HostPromise) → Option { w : World // HostPromise.Worlds ps w }
-  | [.nativeArrayIteration] =>
-    let units := unitsOf link.linked
-    if base.sealed.isEmpty && MachineDenseSpread.closedSpread units &&
-        (MachinePrefix.prefixBudget? link.ready units).any (·.threshold ≤ referenceFuel) then
-      some ⟨_, nativeIteration_sealed base⟩
-    else none
-  | _ => none
-
-private inductive ReferenceRun.Selection {p : Program} (link : CheckedLink p World.probe [])
-    (promises : List HostPromise) (base : World) where
-  | dense (world : World) (admitted : HostPromise.Worlds promises world)
-  | ordinary (admitted : Except String (PLift
-      (HostPromise.Worlds promises ((HostPromise.premisesFor promises).startupWorld base))))
-
-/-- Select the diagnostic world together with its own admission result.
-The closed dense-spread case uses the sealed world, not the fallback. -/
-private def ReferenceRun.selection {p : Program} (link : CheckedLink p World.probe [])
-    (promises : List HostPromise) (base : World) : ReferenceRun.Selection link promises base :=
-  let premises := HostPromise.premisesFor promises
-  match denseWorld? link base promises with
-  | some ⟨world, admitted⟩ => .dense world admitted
-  | none =>
-    let world := premises.startupWorld base
-    -- Transporting a link changes the display, never the linked heap.
-    .ordinary do
-      let ⟨evidence⟩ ← HostPromise.admitStartup (premises.satisfied_startupWorld base)
-        (link.forWorld world []).ready promises
-      return ⟨evidence.admitted⟩
-
-/-- Project the selected diagnostic world and its admission result. -/
-def ReferenceRun.select {p : Program} (link : CheckedLink p World.probe []) (promises : List HostPromise)
-    (base : World) : (w : World) × Except String (PLift (HostPromise.Worlds promises w)) :=
-  match ReferenceRun.selection link promises base with
-  | .dense world admitted => ⟨world, .ok ⟨admitted⟩⟩
-  | .ordinary admitted => ⟨(HostPromise.premisesFor promises).startupWorld base, admitted⟩
-
-/-- A bounded reference run also retains its concrete completion for the
-ordinary startup world. The option is empty when selection used a different
-world, or when the run did not finish normally. -/
-structure ReferenceRunResult {p : Program} (link : CheckedLink p World.probe [])
-    (promises : List HostPromise) (base : World) (display : Display) (fuel : Nat) where
-  run : ReferenceRun promises p display (ReferenceRun.select link promises base).1 fuel
-  startupExecution : Option (ReferenceExecution promises p display
-    ((HostPromise.premisesFor promises).startupWorld base) fuel)
-  ordinary : startupExecution.isSome = true →
-    (ReferenceRun.select link promises base).1 = (HostPromise.premisesFor promises).startupWorld base
-
 private def ReferenceRun.inWorld {p : Program} (link : CheckedLink p World.probe [])
     (promises : List HostPromise) (world : World)
     (selected : Except String (PLift (HostPromise.Worlds promises world))) (display : Display := []) :
@@ -191,57 +126,42 @@ private def ReferenceRun.inWorld {p : Program} (link : CheckedLink p World.probe
       | .fuel => stopped .fuel
       | .violated promise => stopped (.violated promise), none)
 
-/-- Run once and keep the concrete result only when selection used the
-ordinary startup world. A dense-spread sealed world remains separate. -/
+/-- The concrete world of the reference run. -/
+abbrev startupWorld (promises : List HostPromise) (base : World) : World :=
+  (HostPromise.premisesFor promises).startupWorld base
+
+/-- Run once. A normal end also returns the concrete final state if the promises admit the world. -/
 def ReferenceRun.ofWithExecution {p : Program} (link : CheckedLink p World.probe [])
     (promises : List HostPromise) (base : World := referenceWorld promises) (display : Display := []) :
-    ReferenceRunResult link promises base display referenceFuel := Id.run do
-  match selected : ReferenceRun.selection link promises base with
-  | .dense world admitted =>
-    let (run, _) := inWorld link promises world (.ok ⟨admitted⟩) display
-    have selectedWorld : (select link promises base).1 = world := by
-      simp [ReferenceRun.select, selected]
-    return ⟨selectedWorld ▸ run, none, by simp⟩
-  | .ordinary admitted =>
-    let premises := HostPromise.premisesFor promises
-    let world := premises.startupWorld base
-    let (run, execution) := inWorld link promises world admitted display
-    have selectedWorld : (select link promises base).1 = world := by
-      simp [ReferenceRun.select, selected, world, premises]
-    return ⟨selectedWorld ▸ run, execution, fun _ => selectedWorld⟩
+    ReferenceRun promises p display (startupWorld promises base) referenceFuel ×
+      Option (ReferenceExecution promises p display (startupWorld promises base) referenceFuel) :=
+  inWorld link promises _
+    (HostPromise.admitObservations ((HostPromise.premisesFor promises).satisfied_startupWorld base) promises) display
 
 /-- Run the linked units of `link` in the reference world, unit by unit. A
 completed diagnostic run supplies a certificate only if its world is admitted. -/
 def ReferenceRun.of {p : Program} (link : CheckedLink p World.probe []) (promises : List HostPromise)
     (base : World := referenceWorld promises) (display : Display := []) :
-    ReferenceRun promises p display (select link promises base).1 referenceFuel :=
-  (ofWithExecution link promises base display).run
+    ReferenceRun promises p display (startupWorld promises base) referenceFuel :=
+  (ofWithExecution link promises base display).1
 
-/-- `ReferenceRun.of` on a dedicated thread, given up after `budgetMs`
+/-- `ReferenceRun.ofWithExecution` on a dedicated thread, given up after `budgetMs`
 milliseconds. Fuel bounds machine steps, but the cost of a step varies
 and nested calls and subsequent units run with their own bounds.
 A run given up keeps computing until the process exits (`main` exits
 explicitly). The verdict then depends on timing only for runs near the budget. -/
-def ReferenceRun.boundedWithExecution {p : Program} (link : CheckedLink p World.probe []) (budgetMs : UInt32)
+def ReferenceRun.bounded {p : Program} (link : CheckedLink p World.probe []) (budgetMs : UInt32)
     (promises : List HostPromise) (base : World := referenceWorld promises) (display : Display := []) :
-    IO (ReferenceRunResult link promises base display referenceFuel) := do
+    IO (ReferenceRun promises p display (startupWorld promises base) referenceFuel ×
+      Option (ReferenceExecution promises p display (startupWorld promises base) referenceFuel)) := do
   match ← withinBudget budgetMs (fun _ => ofWithExecution link promises base display) with
   | some finished => return finished
   | none =>
     let units := unitsOf link.linked
-    return { run := { ending := .budget
-                      positions := units.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
-                      units := units.length
-                      certificate := .error "reference startup exceeded its wall-clock budget" }
-             startupExecution := none
-             ordinary := by simp }
-
-/-- `ReferenceRun.of` on a dedicated thread, given up after `budgetMs`.
-The compatibility wrapper discards the optional concrete completion. -/
-def ReferenceRun.bounded {p : Program} (link : CheckedLink p World.probe []) (budgetMs : UInt32)
-    (promises : List HostPromise) (base : World := referenceWorld promises) (display : Display := []) :
-    IO (ReferenceRun promises p display (select link promises base).1 referenceFuel) := do
-  return (← boundedWithExecution link budgetMs promises base display).run
+    return ({ ending := .budget
+              positions := units.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
+              units := units.length
+              certificate := .error "reference startup exceeded its wall-clock budget" }, none)
 
 /-- How much of a move the reference run covers. -/
 inductive Coverage where
@@ -290,40 +210,26 @@ private theorem Coverage.classify_covered {ending positions ids} :
   cases found : ids.mapM positions.get? <;> cases ending <;> simp [classify, empty, found]
   all_goals (repeat' split) <;> simp
 
-private theorem ReferenceRun.inWorld_covered {p ps w v d} (link : CheckedLink p World.probe [])
-    (selected : Except String (PLift (HostPromise.Worlds ps w))) (world : v = w) (ids : List Nat) :
-    let run : ReferenceRun ps p d v referenceFuel := world ▸ (inWorld link ps w selected d).1
-    run.coverage ids = .covered ↔
-      ids ≠ [] ∧ (ids.mapM run.positions.get?).isSome ∧
-        ∃ paused, beforeJobs v d referenceFuel p = .ok () paused := by
-  subst v
-  dsimp only
-  rw [coverage, Coverage.classify_covered, traceStartup_units_iff (link.forWorld w d)]
-  refine and_congr_right fun _ => and_congr_right fun _ => ?_
-  cases hit : traceStartup (link.forWorld w d) referenceFuel with
-  | normal => cases selected <;> simp [inWorld, hit]
-  | drain reason => cases reason <;> simp [inWorld, hit, Id.run]
-  | stopped position unit reason =>
-    cases reason <;> simp [inWorld, hit]
-    split <;> simp
-
 /-- The actual reference diagnostic reports coverage exactly for a
 nonempty selection of known units after successful module evaluation in
-the selected world. Admission and the drain remain separate obligations. -/
+its world. Admission and the drain remain separate obligations. -/
 theorem ReferenceRun.covered_iff {p} (link : CheckedLink p World.probe []) (ps : List HostPromise)
     (base : World) (d : Display) (ids : List Nat) :
     let run := ReferenceRun.of link ps base d
     run.coverage ids = .covered ↔
       ids ≠ [] ∧ (ids.mapM run.positions.get?).isSome ∧
-        ∃ paused, beforeJobs (select link ps base).1 d referenceFuel p = .ok () paused := by
+        ∃ paused, beforeJobs (startupWorld ps base) d referenceFuel p = .ok () paused := by
   unfold ReferenceRun.of ofWithExecution
-  split
-  · rename_i w admitted chosen
-    exact inWorld_covered (d := d) (ps := ps) (w := w) (v := (select link ps base).1)
-      link (.ok ⟨admitted⟩) (by simp [select, chosen]) ids
-  · rename_i admitted chosen
-    exact inWorld_covered (d := d) (v := (select link ps base).1) link admitted
-      (by simp [select, chosen]) ids
+  generalize HostPromise.admitObservations _ ps = selected
+  dsimp only
+  rw [coverage, Coverage.classify_covered, traceStartup_units_iff (link.forWorld (startupWorld ps base) d)]
+  refine and_congr_right fun _ => and_congr_right fun _ => ?_
+  cases hit : traceStartup (link.forWorld (startupWorld ps base) d) referenceFuel with
+  | normal => cases selected <;> simp [inWorld, hit]
+  | drain reason => cases reason <;> simp [inWorld, hit, Id.run]
+  | stopped position unit reason =>
+    cases reason <;> simp [inWorld, hit]
+    split <;> simp
 
 private def unansweredRefJson : HostRef → Lean.Json
   | .binding name => .mkObj [("kind", .str "binding"), ("name", .str name)]

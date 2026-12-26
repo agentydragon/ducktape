@@ -299,7 +299,6 @@ test("an empty WeakMap iterable still reads the adder before the following initi
         },
       });`,
     units: [0, 2],
-    promises: ["ecmascript", "native-array-iteration"],
   });
   assert.deepEqual(result.before, { output: "undefined\n", error: "RangeError" });
   assert.deepEqual(result.after, { output: "function\n", error: "RangeError" });
@@ -375,11 +374,7 @@ test("refuse advancing an enum IIFE ahead of a bundle write to Object.prototype"
   assert.deepEqual(result.after, { output: "before\ntrue\n", exports: {} });
 });
 
-const ordinaryEnumPromises = ["first", "second", "third"].map((key) => `object-prototype-own-absent:${key}`);
-
 const numericInit = 'var Kind = (r => (r[(r.high = 4.5)] = "high", r))(Kind || {});';
-const forwardPromise = "object-prototype-own-absent:high";
-const reversePromise = "object-prototype-own-absent:4.5";
 
 test("a reverse setter observes the completed forward write", () => {
   const result = checkReordering({
@@ -387,7 +382,6 @@ test("a reverse setter observes the completed forward write", () => {
     candidate: [numericInit, callBefore].join("\n"),
     setup: 'Object.defineProperty(Object.prototype, "4.5", { set(name) { console.log(name, this[name]); } });',
     units: [1],
-    promises: [forwardPromise],
   });
   assert.deepEqual(result.before, { output: "before\nhigh 4.5\n", exports: {} });
   assert.deepEqual(result.after, { output: "high 4.5\nbefore\n", exports: {} });
@@ -399,28 +393,26 @@ test("a read-only forward key throws before the reverse write", () => {
     candidate: [numericInit, callBefore].join("\n"),
     setup: 'Object.defineProperty(Object.prototype, "high", { value: 1 });',
     units: [1],
-    promises: [reversePromise],
   });
   assert.deepEqual(result.before, { output: "before\n", error: "TypeError" });
   assert.deepEqual(result.after, { output: "", error: "TypeError" });
 });
 
-test("a numeric enum requires a fresh receiver even with both prototype promises", () => {
+test("a numeric enum requires a fresh receiver", () => {
   const existing = 'Kind = { set "4.5"(name) { hook(name, this[name]); } };';
   const result = checkReordering({
     source: [existing, callBefore, numericInit].join("\n"),
     candidate: [existing, numericInit, callBefore].join("\n"),
     units: [0, 2],
-    promises: [forwardPromise, reversePromise],
   });
   assert.deepEqual(result.before, { output: "before\nhigh 4.5\n", exports: {} });
   assert.deepEqual(result.after, { output: "high 4.5\nbefore\n", exports: {} });
 });
 
-for (const [name, assignments, keys] of [
-  ["repeated numeric value", 'r[(r.low = 4)] = "low", r[(r.high = 4.0)] = "high"', ["low", "high", "4"]],
-  ["static key colliding with a reverse key", 'r["4"] = "old", r[(r.high = 4)] = "high"', ["4", "high"]],
-  ["different reverse label", 'r[(r.high = 4)] = "other"', ["high", "4"]],
+for (const [name, assignments] of [
+  ["repeated numeric value", 'r[(r.low = 4)] = "low", r[(r.high = 4.0)] = "high"'],
+  ["static key colliding with a reverse key", 'r["4"] = "old", r[(r.high = 4)] = "high"'],
+  ["different reverse label", 'r[(r.high = 4)] = "other"'],
 ]) {
   test(`refuse an ordinary enum with ${name}`, () => {
     const init = `var Kind = (r => (${assignments}, r))(Kind || {});`;
@@ -428,19 +420,17 @@ for (const [name, assignments, keys] of [
       source: [callBefore, init].join("\n"),
       candidate: [init, callBefore].join("\n"),
       units: [1],
-      promises: keys.map((k) => `object-prototype-own-absent:${k}`),
     });
   });
 }
 
-test("promises on the prototype do not protect the enum cell from an earlier write", () => {
+test("standard built-ins do not protect the enum cell from an earlier write", () => {
   const existing = "Kind = { set first(value) { hook(value); } };";
   const init = 'var Kind = (e => (e.first = "own", e.second = "two", e.third = "three", e))(Kind || {});';
   const result = checkReordering({
     source: [existing, callBefore, init].join("\n"),
     candidate: [existing, init, callBefore].join("\n"),
     units: [0, 2],
-    promises: ordinaryEnumPromises,
   });
   assert.deepEqual(result.before, { output: "before\nown\n", exports: {} });
   assert.deepEqual(result.after, { output: "own\nbefore\n", exports: {} });
@@ -454,7 +444,6 @@ test("an immediate hook callback can observe the TDZ before a dense spread", () 
     candidate: [declarations, call].join("\n"),
     setup: "globalThis.hook = read => console.log(read()[0]);",
     units: [1, 2],
-    promises: ["native-array-iteration"],
   });
   assert.deepEqual(result.before, { output: "", error: "ReferenceError" });
   assert.deepEqual(result.after, { output: "x\n", exports: {} });
@@ -605,7 +594,7 @@ for (const [name, mutation, spreadUnit] of [
     const visible = "export { formats };";
     const source = [array, mutation, spread, visible].join("\n");
     const candidate = [array, spread, mutation, visible].join("\n");
-    const result = checkReordering({ source, candidate, units: [0, spreadUnit], promises: ["native-array-iteration"] });
+    const result = checkReordering({ source, candidate, units: [0, spreadUnit] });
     assert.deepEqual(result.before, { output: "", exports: { formats: ["other"] } });
     assert.deepEqual(result.after, { output: "", exports: { formats: ["example-format"] } });
   });

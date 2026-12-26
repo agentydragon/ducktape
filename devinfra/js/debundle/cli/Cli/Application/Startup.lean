@@ -180,9 +180,8 @@ def _root_.Debundle.Checker.GraphState.report (state : GraphState) (sink : Repor
   sink.emitFinding "proof" (Json.mkObj [("hostPromisesUsed", .bool state.layout.promised)])
   if equivalence : sink.goal = .equivalence then
     return (⟨by simp [GraphReport, equivalence, PublicationGoal.skipStartup]⟩, none)
-  let retained ← ReferenceRun.boundedWithExecution state.originalLink sink.budgetMs state.promises
+  let (run, execution) ← ReferenceRun.bounded state.originalLink sink.budgetMs state.promises
     (sink.deployment.world state.promises) state.startupDisplay
-  let run := retained.run
   sink.report.set (some { report with
     proved := moved.map fun (operation, moves) => { operation, coverage := coverageOf run state.unitIds moves }
     reference := some (run.toJson state.locate sink.toCheckContext.worldName) })
@@ -192,7 +191,7 @@ def _root_.Debundle.Checker.GraphState.report (state : GraphState) (sink : Repor
   | .error why => sink.failStartup (sourceBlocker run) why
   | .ok ⟨completed⟩ =>
     return (⟨fun _ => ⟨_, _, completed.transfer
-      (state.layout.certified.before _ completed.1 state.startupDisplay referenceFuel)⟩⟩, retained.startupExecution)
+      (state.layout.certified.before _ completed.1 state.startupDisplay referenceFuel)⟩⟩, execution)
 
 end Debundle.Cli
 

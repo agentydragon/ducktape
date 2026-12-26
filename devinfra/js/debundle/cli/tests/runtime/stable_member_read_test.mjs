@@ -10,8 +10,6 @@ test("an opaque call can replace Object.defineProperty before its capture", () =
   const source = "report(0); var defineProperty = Object.defineProperty;";
   refuseSchedule(source, [1], movedLeaf, ["--host-promise", "ecmascript"]);
   refuseSchedule(source, [1], movedLeaf);
-
-  refuseSchedule(source, [1], movedLeaf, ["--host-promise", "object-prototype-own-absent:defineProperty"]);
 });
 
 test("an aliased write cannot cross the capture in either direction", () => {
@@ -98,15 +96,15 @@ for (const [name, record] of Object.entries(refused)) {
   });
 }
 
-test("refuse a missing property read under an unrelated prototype-key promise", () => {
+test("refuse a missing property read after a call that can extend the prototype", () => {
   const source = `report(0); var sizes = { small: 1 }; ${read}`;
-  refuseSchedule(source, [1, 2], movedLeaf, ["--host-promise", "object-prototype-own-absent:other"]);
+  refuseSchedule(source, [1, 2], movedLeaf, ["--host-promise", "ecmascript"]);
 });
 
-test("a prototype-key promise cannot hide an own field or a custom prototype", () => {
+test("standard built-ins cannot hide an own field or a custom prototype", () => {
   for (const fields of ["small: 1, get large() { throw 1; }", "small: 1, __proto__: { get large() { throw 1; } }"]) {
     const source = `report(0); var sizes = { ${fields} }; ${read}`;
-    refuseSchedule(source, [1, 2], movedLeaf, ["--host-promise", "object-prototype-own-absent:large"]);
+    refuseSchedule(source, [1, 2], movedLeaf, ["--host-promise", "ecmascript"]);
   }
 });
 
@@ -195,14 +193,14 @@ for (const [name, source, units] of [
   });
 }
 
-const absentKey = ["--host-promise", "object-prototype-own-absent:key"];
+const ecmascript = ["--host-promise", "ecmascript"];
 
 test("refuse a membership branch when the key could be present", () => {
   for (const [record, intervening, args] of [
     ["{}", "", []],
-    ["{ __proto__: { key: 1 } }", "", absentKey],
-    ["{}", "publish(props);", absentKey],
-    ["{ key: undefined }", "", absentKey],
+    ["{ __proto__: { key: 1 } }", "", ecmascript],
+    ["{}", "publish(props);", ecmascript],
+    ["{ key: undefined }", "", ecmascript],
   ]) {
     const source = `report(0); var props = ${record}; ${intervening}
       var chosen = "key" in props ? fail() : 7; export { chosen };`;

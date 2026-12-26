@@ -101,7 +101,6 @@ private theorem reads_stable {p : HostPromise} {ref : HostRef} {value : HostValu
     split at found
     · rename_i same; cases found; exact (beq_iff_eq.mp same) ▸ h
     · contradiction
-  | nativeArrayIteration | objectPrototypeOwnAbsent _ => cases found
 
 theorem promised?_stable {ref : HostRef} {value : HostValue} (found : promised? ps ref = some value) {w : World}
     (hw : HostPromise.Worlds ps w) : w.StableRead ref value := by

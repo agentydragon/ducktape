@@ -2207,26 +2207,7 @@ any other use of the function, and a module that could replace it (the same
 no new module can take the path that a call loads.
 [Test](tests/publication/import_meta_require_test.mjs)
 
-### Native array iteration
-
-`native-array-iteration` promises that initialization starts with the native
-own data properties on `%Array.prototype%[Symbol.iterator]` and
-`%ArrayIteratorPrototype%.next`, and both prototype objects stay unchanged.
-The promise is independent of `ecmascript`.
-
-The [array spread fixture](fixtures/array_spread/) copies a string array with it.
-
-### Own keys on the ordinary-object root
-
-`--host-promise 'object-prototype-own-absent:<key>'` promises that
-`%Object.prototype%` has a null prototype and lacks the exact named own string
-property throughout initialization. Give each key separately. The reference
-world installs a write guard for each requested key.
-[Startup admission](../EsmSplit/CoreJS/Host/HostAdmission.lean) checks both the
-named guard and the linked root. A supplied world must already have the
-guard. A read returning `undefined` cannot establish absence. Defining a
-property with that value, even temporarily through an alias, violates the
-promise. This guard leaves other keys alone.
+### Promises in the verdict
 
 The verdict adds `hostPromises`: every promise in force, each with `id`,
 `text` and `impliedBy` (the given promise that implies it, or `null` for a

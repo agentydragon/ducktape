@@ -62,8 +62,7 @@ A spec's [`host` section](cli/README.md#host-section) states what the program ma
 1. Merge facts that overlap. `globals.X: absent` should also answer `typeof X` when two orders are compared (today only
    the reference run uses it). `modules` should also replace `--browser-empty-import-map`.
    `builtins: [ecmascript, window]` should replace `window-startup`, which conflicts with `ecmascript-global`. Then
-   remove `--host-promise`; until then it is the only way to name `window-startup`, `native-array-iteration` and
-   `object-prototype-own-absent:K`.
+   remove `--host-promise`; until then it is the only way to name `window-startup`.
 2. Refusals that a fact would lift should print the missing line.
 3. The verdict should list each line and whether the proof used it, and warn about unused ones. `hostPromisesUsed` is
    false for moves that needed `import_meta.require` or `import_meta.resolve`.

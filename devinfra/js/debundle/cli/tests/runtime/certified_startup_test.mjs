@@ -1260,43 +1260,6 @@ test("WeakSet construction cannot skip a replaced adder or iterator", () => {
   }
 });
 
-test("a normal run must establish the selected host premises", () => {
-  const verdict = run(exact, { flags: ["--host-promise", "native-array-iteration"], status: 1 });
-  assert.equal(verdict.guarantee, "all-outcomes");
-  assert.equal(verdict.reference.end, "normal");
-  assert.match(verdict.reason, /do not establish native-array-iteration/);
-});
-
-test("an absence promise guards one linked root key and leaves other slots writable", () => {
-  const flags = ["--host-promise", "ecmascript", "--host-promise", "object-prototype-own-absent:locked"];
-  const setup = "const root = Object.getPrototypeOf({}); const alias = root;";
-  const writable = setup + "alias.hasOwnProperty = 7; if ({}.hasOwnProperty !== 7) throw 1;";
-  runInNewContext(writable);
-  assert.equal(run(exact + writable, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
-
-  const present = run(exact, {
-    flags: [...flags, "--host-promise", "object-prototype-own-absent:toString"],
-    status: 1,
-  });
-  assert.equal(present.reference.end, "normal");
-  assert.match(present.reason, /initially absent.*object-prototype-own-absent:toString/);
-  assert.equal(present.certificateStartup, undefined);
-
-  for (const write of [
-    "alias.locked = 7;",
-    'Object.defineProperty(alias, "locked", { value: undefined, configurable: true });',
-  ]) {
-    const temporary = setup + write + 'if (!("locked" in {})) throw 1; delete alias.locked;';
-    runInNewContext(temporary);
-    const control = run(exact + temporary, { flags: ["--host-promise", "ecmascript"], status: 0 });
-    assert.equal(control.certificateStartup.candidateCertifiedNormal, true);
-    const refused = run(exact + temporary, { flags, status: 1 });
-    assert.equal(refused.reference.cause, "promise-violated");
-    assert.equal(refused.reference.reason, "object-prototype-own-absent:locked");
-    assert.equal(refused.certificateStartup, undefined);
-  }
-});
-
 test("keep-going cannot publish an exact layout that stops", () => {
   const verdict = run(exact + "typeof missingHost;", { flags: ["--keep-going"], status: 1 });
   assert.equal(verdict.guarantee, "all-outcomes");

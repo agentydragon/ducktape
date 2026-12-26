@@ -1654,13 +1654,11 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.Host.HostAdmission"],
     required_theorems = [
         "CoreJS.World.stableRead_iff_respond",
-        "CoreJS.HostPromise.rootOK_iff",
         "CoreJS.HostPromise.observedBinding_after_write",
         "CoreJS.HostPromise.intrinsic_after_write",
         "CoreJS.HostPremises.satisfied_startupWorld",
         "CoreJS.HostPremises.reject_alias_write",
         "CoreJS.HostPremises.unguarded_write",
-        "CoreJS.HostPromise.StartupAdmission.reject_replacement",
     ],
     deps = [":corejs_host_admission"],
 )
