@@ -178,10 +178,10 @@ js_test(
         ":native_js",
         ":typed_differential",
         "//devinfra/js/debundle/cli:native_js_fixtures",
+        "//devinfra/js/debundle/frontend:native_js_fixtures",
         "//devinfra/js/debundle/frontend:parser",
         "//devinfra/js/debundle/integration/kanban:web_ui",
         "//devinfra/js/debundle/integration/library_splits:native_js_fixtures",
-        "//devinfra/js/debundle/frontend:native_js_fixtures",
     ] + glob(["testdata/*.mjs.txt"]),
     entry_point = "differential_test.mjs",
     env = {

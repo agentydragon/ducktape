@@ -20,8 +20,8 @@ js_library(
     name = "annotated_estree",
     srcs = ["annotated_estree.mjs"],
     visibility = [
-        "//devinfra/js/debundle/model:__pkg__",
         "//devinfra/js/debundle/integration/library_splits:__pkg__",
+        "//devinfra/js/debundle/model:__pkg__",
         "//devinfra/js/debundle/native_js:__pkg__",
     ],
     deps = [":scope_metadata"],
