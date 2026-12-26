@@ -244,7 +244,11 @@ def _provider_view(
     exhausted = [i for i, window in enumerate(display_windows) if window.exhausted and window.tint == "hot"]
     index = None
     if exhausted:
-        index = max(exhausted, key=lambda i: (display_windows[i].reset_seconds, i == preferred))
+        # A countdown is meaningful only if every exhausted window has a deadline.
+        index = max(
+            exhausted,
+            key=lambda i: (display_windows[i].reset_at is None, display_windows[i].reset_seconds, i == preferred),
+        )
     elif windows:
         index = (
             preferred

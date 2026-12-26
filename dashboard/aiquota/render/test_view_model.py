@@ -267,6 +267,15 @@ def test_summary_prefers_the_last_exhausted_window_to_reset_among_hot_windows() 
         assert (view.summary_index, view.summary_tint) == (expected, "hot")
 
 
+def test_exhaustion_with_unknown_reset_takes_priority_over_a_countdown() -> None:
+    unknown = QuotaWindow(used_percent=100, reset_seconds=0, window_seconds=18000)
+    known = QuotaWindow(used_percent=100, reset_seconds=1800, window_seconds=604800)
+    for windows in ([unknown, known], [known, unknown]):
+        quotas = _quotas(_provider("codex", FetchSuccess(windows=windows)))
+        view = to_view(quotas, _NOW).providers[0]
+        assert view.summary_index == windows.index(unknown)
+
+
 def test_window_presentation_updates_from_one_snapshot() -> None:
     window = QuotaWindow(
         used_percent=60, reset_seconds=9000, window_seconds=18000, reset_at=_NOW + timedelta(hours=2, minutes=30)
