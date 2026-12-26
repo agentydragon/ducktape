@@ -8,19 +8,17 @@ PolicyService stores Identity permissions and expires PolicyBindings. Kubernetes
 [`config.proto`](config.proto). Unknown keys are logged and ignored. Namespace scopes, listener addresses,
 component service allowlists come from that file. The PostgreSQL URL is supplied through
 `AGENTPLANE_POLICY_CONTROLLER_DATABASE_URL`.
-Kubernetes client configuration and telemetry still use their infrastructure environment.
-Kubernetes runs when `kubernetes` is set.
-Without it, the binary serves the same PostgreSQL
-catalog over TLS without a Kubernetes client or reconciliation manager; the policy namespace is
-only a catalog scope. Database expiry still runs, but native effects and owner collection require
-Kubernetes reconciliation. Sandbox grants, Sandbox revocations and launcher grants require live
-Sandbox evidence from EnvironmentService. Kubernetes mode requires `environment_service`; in API-only
-mode these checks return `UNAVAILABLE`.
+The optional [Kubernetes configuration](README.md#kubernetes-mode) requires an
+EnvironmentService peer for Sandbox owner checks. It can also enable
+workload certificate issuance. In API-only mode, `policy_namespace` is a
+catalog scope and operations requiring live Sandbox evidence return `UNAVAILABLE`.
 
 ## Expiry
 
-PolicyBinding readers filter expired bindings at their deadline. The Policy Controller removes
-expired bindings and reconciles their native effects.
+Readers filter bindings at their deadline. [Database cleanup](internal/controller/database.go)
+runs in both modes. Expiry withdraws that binding's contribution to
+[access](#revocation-timing). The account's [native RBAC](#kubernetes-access)
+persists.
 
 GitOps standing declarations should omit expiry; to recreate a removed record, create a new
 Crossplane declaration with a new UID.
@@ -229,13 +227,13 @@ change. An independent grant can still authorize the same request.
 
 ## Policy resource watches
 
-`PolicyService` serves the policy namespace on every controller replica. `WatchPolicyBindings`
-observes bindings for one ServiceAccount, one exact Identity UID, or every Identity subject;
-`WatchPolicySets` observes PolicySets; `WatchIdentities` observes Identities; `GetIdentity` reads
-one Identity from PostgreSQL for a reader whose watch has not yet seen it; and
-`ListPolicySetNames` returns one sorted snapshot of the PolicySet names visible to the caller. A
-configured reader service may select any explicit ServiceAccount or Identity subject, see every
-set and watch or get Identities. A binding watch requires a selector: the service has no implicit account.
+`PolicyService` serves the policy namespace on every controller replica.
+[`WatchPolicyBindings`](v1/policy_service.proto) selects one legacy ServiceAccount,
+one exact Identity UID, all Identity subjects or all bindings.
+Readers must supply a selector. They can also watch PolicySets and Identities,
+use `GetIdentity` for a record missing from their watch or call
+`ListPolicySetNames` for a sorted snapshot.
+
 An Identity selector compares the binding's stored `identity_uid` foreign key. It never resolves or
 falls back to the subject name. The old name selector's field number and JSON name are reserved;
 the UID selector uses a new field number so mixed-version clients and servers fail closed during rollout.

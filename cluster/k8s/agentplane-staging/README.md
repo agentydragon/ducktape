@@ -113,7 +113,10 @@ the identity that uses the grant. Kubernetes RBAC is detailed in the [current ac
 The Policy Controller reports `agentplane_policy_binding_expiry_overdue_seconds` from PostgreSQL.
 `AgentplanePolicyBindingExpiryOverdue` fires when a binding is five minutes past its deadline;
 `AgentplanePolicyBindingExpiryUnobserved` fires when no replica has reported within five minutes.
-When either fires, inspect the derived native grants as well as PolicyService readiness.
+Check database access and the [expiry loop](../../../agentplane/policy/internal/controller/database.go).
+For continued access, inspect other live bindings and the
+[proxy's revocation checks](../../../agentplane/policy/SPEC.md#revocation-timing).
+Expiry leaves the GitOps RoleBindings in place.
 
 ## Kubernetes accounts
 

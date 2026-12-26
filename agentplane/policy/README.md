@@ -1,9 +1,9 @@
 # Policy Controller
 
-PolicyService owns Identity and policy records, including Kubernetes grant intent,
-in PostgreSQL. Its leader realizes Kubernetes access as native ServiceAccounts, RoleBindings
-and ClusterRoleBindings. See the [API and realization contract](SPEC.md) and the
-[cluster RBAC and account model](../../cluster/docs/agent_rbac.md).
+PolicyService stores Identities and policy records in PostgreSQL. To grant
+[Kubernetes access](SPEC.md#kubernetes-access), bind an Identity to a PolicySet
+that permits use of a GitOps-managed account. [GitOps owns the account and
+its RBAC](../../cluster/docs/agent_rbac.md#kubernetes-accounts).
 
 ## Layout
 
@@ -20,11 +20,10 @@ The other directories are PolicyService's API and the client libraries other ser
 
 ## PolicyBinding storage follow-up
 
-[Review on #23566](https://github.com/agentydragon/ducktape/pull/23566#issuecomment-7646948321)
-raised whether the binding document should remain the source of truth for fields the database
-needs to enforce. `policy_object` stores each record in `record`, an
-`identitystore/records/records.proto` message. Writers project `identity_uid`, `identity_owned` and
-`binding_expires_at` into columns and check binding pins in Go before a write.
+[Binding records](internal/identitystore/records/records.proto) live in
+`policy_object.record`. Writers project `identity_uid`, `identity_owned` and
+`binding_expires_at` into columns and check binding pins in Go.
+[Storage discussion](https://github.com/agentydragon/ducktape/pull/23566#issuecomment-7646948321)
 
 **TODO** Evaluate a binding table with typed subject and expiry fields and a child row per
 PolicySet reference keyed by UID. Preserve reference order and distinguish a missing target
@@ -34,16 +33,13 @@ authorization queries. Verify upgrade, expiry and deletion behavior before movin
 
 ## Running
 
-Staging runs it from
-[`cluster/cdk8s/agentplane/policy_controller.py`](../../cluster/cdk8s/agentplane/policy_controller.py),
-with its YAML settings following [`config.proto`](config.proto). The staging chart
-includes Crossplane resources for the GitOps policy catalog. Locally, write `config.yaml`
-with the service identities admitted to your PolicyService.
+The [staging chart](../../cluster/cdk8s/agentplane/policy_controller.py)
+configures Kubernetes mode. For a local API-only catalog, write
+`config.yaml` with your service identities and TLS paths
+([schema](config.proto)).
 
 ```yaml
 policy_namespace: agentplane-staging
-kubernetes:
-  environment_service: { ... } # see EnvironmentServicePeer in config.proto
 rpc:
   listen_address: "0.0.0.0:8083"
   tls:
@@ -64,41 +60,26 @@ AGENTPLANE_POLICY_CONTROLLER_DATABASE_URL="postgresql://user:password@host/polic
   bb run //agentplane/policy/cmd:policy-controller
 ```
 
-The controller owns a PostgreSQL database (`Database.POLICY`; URL from the runtime Secret input above).
-Startup runs embedded Goose migrations before serving requests. The `--migrate-only`
-invocation applies the same migrations and exits. The policy schema starts with an empty catalog.
-Existing Identity rows, their keys and claims use the same database and tables. Both kinds can be
-read through PolicyService before any policies are created.
+Startup applies embedded Goose migrations to the Policy Controller database
+(`Database.POLICY`). Use `--migrate-only` to exit before serving.
+Every replica serves PolicyService over verified TLS and reads watch
+snapshots from PostgreSQL. Metrics default to `:8080`, probes to `:8081`.
 
-The Policy Controller watches ServiceAccounts, roles and native bindings for PolicyBinding
-reconciliation. It reconciles Kubernetes grant intent from PostgreSQL notifications and a
-periodic sweep, using uncached target reads to confirm cleanup. Only the leader writes native
-effects. Watch RPCs run on every replica and read PostgreSQL snapshots.
-Metrics are served on `:8080`. Health and readiness are served on `:8081`.
-
-The same binary serves `PolicyService` over verified TLS on `:8083`. The App verifies the
-Policy Controller server SVID. Its read watches run on every replica independently of reconciliation
-leader election. `reader_services` admits exact service SPIFFE IDs to read methods;
-`writer_services` admits callers to grant and Identity writes. `policy_manager_services`
-admits callers to create catalog records and to update or delete them by name and record UID.
-`claim_owner_kinds` (service ID to `CLAIM_OWNER_KIND_{SANDBOX,SESSION,CONNECTION}`) selects the callers of the
-[claim methods](SPEC.md#policy-resource-watches).
-Sandbox grants, launcher grants and the Sandbox Controller's registrations check the live Sandbox
-through EnvironmentService (`target`, `request_timeout`, and `tls` presenting the Policy Controller
-SVID to Environments). Kubernetes mode requires `environment_service`. In API-only mode, Sandbox
-checks return `UNAVAILABLE` if it is not configured.
-PolicyService refuses bearer credentials, workload SVIDs and delegation envelopes.
-See the [service contract](SPEC.md#policy-resource-watches).
+Use exact service SPIFFE IDs for `reader_services`, `writer_services`,
+`policy_manager_services` and [`claim_owner_kinds`](SPEC.md#identity-claims). See the [watch](SPEC.md#policy-resource-watches)
+and [grant contracts](SPEC.md#grants) for caller authority.
 
 ### Running the catalog without Kubernetes
 
-Omit `kubernetes` from the settings above. Keep `policy_namespace`
-as the catalog scope; it need not exist in a cluster. The same binary serves Identity and
-policy CRUD and watches using PostgreSQL and the same TLS and caller allowlists. No kubeconfig,
-Kubernetes API server, manager or leader-election Lease is needed. Timed bindings are still
-withdrawn when they expire.
+Omit `kubernetes` as above. The policy namespace scopes the catalog.
+Reads, writes, watches and timed expiry need no cluster. RPCs requiring
+a live Sandbox return `UNAVAILABLE` without EnvironmentService.
 
-In API-only mode, the service does not
-check Kubernetes owners or realize or clean up native effects. Use this mode for a catalog
-that does not rely on those effects or owners. RPCs that must verify a live Sandbox (including
-launcher grants) return `UNAVAILABLE`: EnvironmentService is configured only in `kubernetes`.
+### Kubernetes mode
+
+Configure `kubernetes.environment_service` for Sandbox checks. The
+[leader](cmd/main.go) runs [Sandbox owner cleanup](internal/controller/database.go)
+and optional workload credential issuance. Its [namespaced permissions](../../cluster/cdk8s/agentplane/policy_controller_rbac.py)
+cover leader election, events and, when configured, workload Certificates
+and Secret cleanup. [RBAC tests](../../cluster/cdk8s/agentplane/test_policy_controller_rbac.py)
+guard against granting it ServiceAccount access or role binding authority.
