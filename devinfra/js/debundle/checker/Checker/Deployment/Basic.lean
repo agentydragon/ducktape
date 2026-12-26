@@ -116,12 +116,8 @@ private def parseStringCompilation (json : Json) : Except String Startup.StringC
   | other => throw s!"expected \"allowed\" or \"blocked\", got {repr other}"
 
 private def parseFeatures (json : Json) : Except String WindowEnvironment := do
-  checkFields "features" ["workerType", "clipboard", "topLevel", "windowPresence", "openFilePicker", "outsideEvent",
+  checkFields "features" ["clipboard", "topLevel", "windowPresence", "openFilePicker", "outsideEvent",
     "stringCompilation"] json
-  let workerType ← optionalField "features" json "workerType" fun value => do
-    let text ← value.getStr?
-    let some tag := TypeofTag.ofText? text | throw s!"invalid ECMAScript typeof result {repr text}"
-    pure tag
   let clipboard ← optionalField "features" json "clipboard" parseClipboard
   let topLevel ← optionalField "features" json "topLevel" Json.getBool?
   let openFilePicker ← optionalField "features" json "openFilePicker" Json.getBool?
@@ -136,7 +132,6 @@ private def parseFeatures (json : Json) : Except String WindowEnvironment := do
     unless item == present do
       throw "features.windowPresence.ClipboardItem: conflicts with features.clipboard.item"
   return {
-    workerType := workerType
     clipboard
     topWindow := topLevel.map fun isTopLevel => if isTopLevel then "window" else "top window"
     windowPresence := presence.getD []

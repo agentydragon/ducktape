@@ -567,7 +567,6 @@ bb run //devinfra/js/debundle -- --deployment deployment.json entry.mjs operatio
     "platform": "Linux x86_64"
   },
   "features": {
-    "workerType": "undefined",
     "clipboard": false,
     "topLevel": true,
     "openFilePicker": true
@@ -575,11 +574,10 @@ bb run //devinfra/js/debundle -- --deployment deployment.json entry.mjs operatio
 }
 ```
 
-Only `version` and `profile` are required. `origin` supplies the string read from `location.origin`. `devicePixelRatio` supplies a positive finite number for the viewport scale. `navigator.userAgent` and `navigator.platform` can be supplied independently. `features.workerType` supplies a standard ECMAScript `typeof` result for the ambient `Worker` binding. `features.clipboard` answers `"clipboard" in navigator`. A value of `true` also gives the clipboard a stable object identity. The profile supplies the shared Window startup identities. Omitted optional observations remain unanswered. Unknown fields and mistyped values are refused before publication.
+Only `version` and `profile` are required. `origin` supplies the string read from `location.origin`. `devicePixelRatio` supplies a positive finite number for the viewport scale. `navigator.userAgent` and `navigator.platform` can be supplied independently. `features.clipboard` answers `"clipboard" in navigator`. A value of `true` also gives the clipboard a stable object identity. The profile supplies the shared Window startup identities. Omitted optional observations remain unanswered. Unknown fields and mistyped values are refused before publication.
 
-Neither the Window deployment nor `window-startup` supplies a `console` binding or a
-`window.console` property. An [unanswered lookup](tests/publication/deployment_test.mjs) stops certified startup
-before publication.
+The Window deployment and `window-startup` supply `console`, but not its methods. An
+[unanswered lookup](tests/publication/deployment_test.mjs) stops certified startup before publication.
 
 For a fully lowered authored placement, a `startup` object also requires a deployment replay before publication. Supply the recorded `now`, `random` (16-digit binary64 hex strings), and `arraySorts` inputs used by the graph. Supply implementation-specific number spellings separately as `numberFormatting` entries with `bits`, `radix`, and `text`. The original and candidate must consume them exactly and complete normally with matching post-drain observations. Optional fields describe the HTML root, application reads and expandos, and the observed browser behavior; they do not select ECMAScript builtins. An expando on `window` is a property of the global object, so `globalThis` and `self` see it too. It must not repeat another fixed Window observation, and no host promise may read it. The dynamic import recorder observes the requested specifier at synchronous startup; loading and evaluating the async module are outside this checkpoint.
 
@@ -1237,16 +1235,16 @@ host:
   root_url: /$bunfs/root/
 ```
 
-| Line                                        | Fact                                                                                                                     |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `builtins: [ecmascript]`                    | The standard built-ins are untouched: `ecmascript`, `ecmascript-global` and `native-object-freeze` in the [promise list] |
-| `builtins: [ecmascript, window]`            | The program also starts in a page whose Window is untouched: `window-startup` replaces `ecmascript-global`               |
-| `globals.X: absent`                         | `typeof X` is `"undefined"`; with `builtins`, reading `globalThis.X` also gives `undefined`                              |
-| `import_meta.K: absent`                     | [No module's `import.meta` has `K`](#importmeta-facts)                                                                   |
-| `import_meta.require: same_in_every_module` | [`import.meta.require` of an absolute path does not depend on the caller](#importmeta-facts)                             |
-| `import_meta.resolve: by_path`              | [`import.meta.resolve` of a relative path gives that file's URL](#dynamic-imports-and-importmeta)                        |
-| `modules`                                   | [The host supplies these modules](#host-modules)                                                                         |
-| `root_url`                                  | [The graph root is served at this path](#absolute-import-paths)                                                          |
+| Line                                        | Fact                                                                                                                                                               |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `builtins: [ecmascript]`                    | The standard built-ins are untouched: `ecmascript`, `ecmascript-global` and `native-object-freeze` in the [promise list]                                           |
+| `builtins: [ecmascript, window]`            | The program also starts in a standard page whose [globals](../intrinsics/README.md#globals-of-a-page) are untouched: `window-startup` replaces `ecmascript-global` |
+| `globals.X: absent`                         | `typeof X` is `"undefined"`; with `builtins`, reading `globalThis.X` also gives `undefined`                                                                        |
+| `import_meta.K: absent`                     | [No module's `import.meta` has `K`](#importmeta-facts)                                                                                                             |
+| `import_meta.require: same_in_every_module` | [`import.meta.require` of an absolute path does not depend on the caller](#importmeta-facts)                                                                       |
+| `import_meta.resolve: by_path`              | [`import.meta.resolve` of a relative path gives that file's URL](#dynamic-imports-and-importmeta)                                                                  |
+| `modules`                                   | [The host supplies these modules](#host-modules)                                                                                                                   |
+| `root_url`                                  | [The graph root is served at this path](#absolute-import-paths)                                                                                                    |
 
 [promise list]: #host-promises
 
@@ -2047,14 +2045,14 @@ statement orders, the checker uses a promise only
 because such a statement could replace the global. Two lines that fix one host
 read to different results are refused.
 
-| Promise                                                                 | Statement                                                                                                                                                                                             | What it admits                                                                                                                           |
-| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| [`ecmascript`](../EsmSplit/CoreJS/Runtime/ECMAScript/Premises.lean)     | The built-in objects start with their standard properties. The listed ECMAScript global and intrinsic types and data reads stay stable. Includes the unreplaced Symbol, Math and collection bindings. | The checker derives facts for initializers such as `Math.PI / 12` and `Symbol.for("key")` from the same reads the reference runner uses. |
-| [`window-startup`](../EsmSplit/CoreJS/Runtime/Web/Window/Premises.lean) | The listed Window bindings, method identities and types stay stable. Does not supply deployment-dependent observations such as Worker or clipboard availability.                                      | Supplies Window observations to an executable world without callbacks from an application-specific runner.                               |
+| Promise                                                                 | Statement                                                                                                                                                                                                                                       | What it admits                                                                                                                           |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| [`ecmascript`](../EsmSplit/CoreJS/Runtime/ECMAScript/Premises.lean)     | The built-in objects start with their standard properties. The listed ECMAScript global and intrinsic types and data reads stay stable. Includes the unreplaced Symbol, Math and collection bindings.                                           | The checker derives facts for initializers such as `Math.PI / 12` and `Symbol.for("key")` from the same reads the reference runner uses. |
+| [`window-startup`](../EsmSplit/CoreJS/Runtime/Web/Window/Premises.lean) | Every [global of a standard page](../intrinsics/README.md#globals-of-a-page) exists, has its standard type and stays stable, as do a few listed methods. Does not supply what only some pages or browsers have, such as clipboard availability. | Supplies Window observations to an executable world without callbacks from an application-specific runner.                               |
 
 A modeled deployment can extend its executable world with
 [`WindowEnvironment`](../EsmSplit/CoreJS/Runtime/Web/Window/Environment.lean): the top window,
-viewport scale, current-event observation, Navigator strings, Worker type and clipboard capabilities
+viewport scale, current-event observation, Navigator strings and clipboard capabilities
 that one deployment measured. A read it does not state stays with the underlying world. Its stable
 reads are given as `HostPremises`, so a page built from the environment satisfies them. It is not a
 host promise: a placement is still proved against the promises its spec invocation declares.

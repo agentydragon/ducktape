@@ -1581,7 +1581,22 @@ lean_library(
         ":corejs_runtime_web_mutation_observer",
         ":corejs_runtime_web_names",
         ":corejs_runtime_web_window_globals",
+        ":corejs_runtime_web_window_standard",
     ],
+)
+
+# The globals of a standard page, read from Web IDL (intrinsics/README.md).
+genrule(
+    name = "corejs_runtime_web_window_standard_source",
+    outs = ["EsmSplit/CoreJS/Runtime/Web/Window/Standard.lean"],
+    cmd = "BAZEL_BINDIR=$(BINDIR) $(execpath //devinfra/js/debundle/intrinsics:window) > $@",
+    tools = ["//devinfra/js/debundle/intrinsics:window"],
+)
+
+lean_library(
+    name = "corejs_runtime_web_window_standard",
+    srcs = [":corejs_runtime_web_window_standard_source"],
+    module_system = True,
 )
 
 lean_library(

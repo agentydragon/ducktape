@@ -18,3 +18,22 @@ py_test(
         "@rules_python//python/runfiles",
     ],
 )
+
+py_test(
+    name = "standard_window_test",
+    size = "medium",
+    srcs = ["standard_window_test.py"],
+    data = ["//devinfra/js/debundle/intrinsics:window_json"],
+    env = {"STANDARD_WINDOW": "$(rlocationpath //devinfra/js/debundle/intrinsics:window_json)"},
+    deps = [
+        "//:conftest",
+        "//testing:asgi",
+        "//testing/frontend_visual:context",
+        "//testing/frontend_visual:fixtures",
+        "@pypi//playwright",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//starlette",
+        "@rules_python//python/runfiles",
+    ],
+)
