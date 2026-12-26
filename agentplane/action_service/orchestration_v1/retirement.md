@@ -41,12 +41,12 @@ required inbox grants and roles used by replacement Actions.
 
 Staging discovery offers launch and preset listing only. New launch grants are
 `send_message`, `session_read`, `session_control` and `session_create`. Session commands
-use the [Sessions group](../session_dispatcher/contract/inputs.go). The two active
-Actions replicas (e4da850), previous image (fc7ee78) and oldest retained ReplicaSet
-image (b33a8c3) share the same broker input contract. Each needs the staging
-`hidden_actions: [submit_input]` setting to prevent new broker submissions.
+use the [Sessions group](../session_dispatcher/contract/inputs.go).
 
-Deploy a binary that accepts that setting without offering the retired operation.
-Keep the setting through the old replicas' rollback window. If it has been removed,
-restore it **before** rolling back Actions. Check discovery and the launch grant enum
-again. Never translate a Sandbox approval into access to all Sessions of an Identity.
+On 2026-12-26 UTC both staging Actions replicas (`831b2e2`) and all ten inactive
+ReplicaSets included [#26754](https://github.com/agentydragon/ducktape/pull/26754).
+None offers `orchestration_v1.submit_input`. The staging configuration no longer needs
+to hide it. Only roll back to images that include the retirement. The caller-scoped
+`sessions.submit_input` remains available.
+
+Never translate a Sandbox approval into access to all Sessions of an Identity.

@@ -504,9 +504,7 @@ explicit caller versus service authority, including tools pinned to a single pro
 
 ### `SESSION_TOOL_SURFACE_CONSOLIDATION` — consolidate orchestration and Session delegation
 
-**Launch remains.** Keep the [staging hide rule](../action_service/orchestration_v1/retirement.md#rollout-and-rollback)
-and catalogue exception until rollback images stop offering broker submission.
-Replace launch and preset listing after `AGENT_SANDBOX_LAUNCH`.
+**Launch remains.** Replace launch and preset listing after `AGENT_SANDBOX_LAUNCH`.
 [Check remaining consumers](../action_service/orchestration_v1/retirement.md#recheck-before-retirement)
 and approval policies. Verify positive, denied and revoked access, replacement and lost replies
 via workload CLI and external MCP without the app. Retire broker-only roles, settings and docs
