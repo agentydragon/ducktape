@@ -1,15 +1,12 @@
 # Tooling and local testing
 
-Findings are numbered in discovery order across the whole programme and cited by
-number from cluster manifests, so the IDs are stable and non-contiguous here.
-Index of all findings: [README.md](README.md).
+[Findings index](README.md) · [Open work](../../../plans/personal_agents/TODO.md)
 
-## F12. Docker-in-Kubernetes is the viable path for OpenClaw-under-OpenShell — and k3d gives us a local rig
+## F12. OpenShell Docker driver and local Kubernetes
 
-Two experiments off the back of F11: can a Docker-driver OpenShell run in
-Kubernetes, and can a local cluster replace the temporary production RBAC.
-
-**The gateway has a Docker driver, and it selects.** `openshell-gateway --help`:
+`openshell-gateway --help` explains the in-cluster choice of Kubernetes
+driver ([F11](openshell.md)). With `OPENSHELL_DRIVERS=docker` the stock
+gateway initialized against a local Docker socket.
 
 ```text
 --drivers <DRIVERS>   [env: OPENSHELL_DRIVERS=]
@@ -18,51 +15,26 @@ Kubernetes, and can a local cluster replace the temporary production RBAC.
   environment (Kubernetes → Podman → Docker).
 ```
 
-That auto-detection order is why our in-cluster gateway is on the Kubernetes
-driver, which is the one that discards the entrypoint (F11). Ran the stock gateway
-image against a local Docker socket with `OPENSHELL_DRIVERS=docker`:
-
 ```text
 INFO openshell_server: Using compute driver driver=docker
 INFO openshell_server: Server listening address=0.0.0.0:8080
 ```
 
-Two gotchas getting there, both silent-ish:
+- Image UID/GID `1000:1000`. Set writable `HOME` or `XDG_STATE_HOME`
+  (`failed to create /.local/state/openshell/gateway — Permission denied`).
+  Inaccessible `root:docker` socket produced only
+  `Error in the hyper legacy client: client error (Connect)`.
+- Gateway image lacked the client. Installer returned `502`, release lookup
+  failed. [F13](openshell.md) later reached `SANDBOX_PHASE_READY` via gRPC
+  locally. Cluster admission for a privileged Docker-in-Docker Pod and
+  second gateway remains untested. The old privileged sandbox namespace
+  alone gave no such guarantee.
 
-- The image runs as uid `1000:1000` and dies on `failed to create
-/.local/state/openshell/gateway — Permission denied`. Needs a writable `HOME`
-  or `XDG_STATE_HOME`.
-- It then needs to reach `/var/run/docker.sock`, which is `root:docker` — so
-  running as the image's default uid fails with a bare `Error in the hyper legacy
-client: client error (Connect)` that does not mention permissions.
+### Local cluster
 
-**So the path is: a second OpenShell gateway with `OPENSHELL_DRIVERS=docker`
-alongside a Docker daemon in the pod.** That driver is the one NemoClaw uses and
-the one that honours `OPENSHELL_SANDBOX_COMMAND`, so `openclaw-start` would run and
-the harness would live inside the sandbox — the thing the Kubernetes driver refuses.
-
-**Not proven end to end, and honestly so.** Creating a sandbox needs the
-`openshell` CLI, which this environment cannot fetch: `openshell.ai/install.sh`
-returns 502, the GitHub releases API and page return nothing through the proxy,
-and guessed asset names 404. The gateway image ships only `openshell-gateway`, no
-client. What is established is that the driver exists, selects, and initialises in
-a container; what is not is a sandbox actually starting under it.
-
-**Cost, before anyone gets excited.** This trades the operator's declarative model
-for a privileged Docker-in-Docker pod plus a second gateway to operate. Note
-`openshell-sandboxes` is already labelled
-`pod-security.kubernetes.io/enforce: privileged` — OpenShell sandboxes need it —
-so the precedent exists, but DinD widens it considerably. Whether such a pod is
-admitted here was **not** tested: creating a privileged pod was refused by the
-session's safety classifier, and working around that would have been the wrong
-move.
-
-**Experiment preference:** Use `k3d` when it can answer the question. Use the
-production cluster only when the experiment depends on its real components,
-such as Cilium, Authentik, Flux, or LiteLLM.
-
-**Local rig: `kind` does not work here, `k3d` does.** Worth knowing, because it
-removes the need for time-boxed production RBAC on future experiments.
+Docker `29.3.1`, overlayfs, UID 0 with broad capabilities, cgroup v1.
+Nested systemd in the `kind` node failed to mount its hierarchy.
+`k3s` ran without it.
 
 ```text
 kind v0.30.0 / kindest/node:v1.34.0
@@ -73,22 +45,13 @@ kind v0.30.0 / kindest/node:v1.34.0
 k3d v5.8.3 / k3s v1.31.5  -> cluster up in ~30s, node Ready
 ```
 
-The host is cgroup v1, and kind's node image boots systemd, which cannot mount its
-own hierarchy nested here. k3s does not need systemd, so k3d sidesteps it entirely.
-Docker itself works fine (`29.3.1`, overlayfs, uid 0 with broad caps).
+Use `k3d` unless testing real Cilium, Authentik, Flux or LiteLLM integration.
+Set a separate `KUBECONFIG` first. `k3d cluster create` switches contexts.
 
-**Gotcha:** `k3d cluster create` merges into the default kubeconfig **and switches
-the current context**, so the next unqualified `kubectl` hits the toy cluster
-instead of production. Restore with `kubectl config use-context <prod>` and pass
-`--context` explicitly, or point `KUBECONFIG` somewhere else before creating.
+## F20. Trace attribution and read cost
 
-## F20. Langfuse receives the agent's traces; its read API falls over on modest queries
-
-Two separate results, and it matters that they are separate — one is the
-requirement, the other is the tool used to check it.
-
-**The traces land (C4).** Per-model counts for one day, from the aggregate
-endpoint:
+One day of aggregate counts in `langfuse-litellm-project`. Caller labels
+below inferred from model use in this experiment.
 
 ```text
 glm-5.2              traces=361     the z.ai lane (other agents)
@@ -100,20 +63,15 @@ gpt-5.6-terra        traces=1
 None                 traces=403
 ```
 
-`gemini-embedding-2` is conclusive: nothing else in the cluster embeds with it,
-so both the agent's chat path and its memory search reach Langfuse. A sampled
-trace carried populated `input` and `output`, so the substance C6 wants is
-present in principle.
+Public Coder alone used `gemini-embedding-2` for memory search.
+A sampled trace included both input and output (C4/C6).
+`user_api_key_alias` was absent. The JSON string in
+`metadata.attributes.metadata` included `user_api_key_hash`. Shared models
+make caller inference unreliable.
+[Current export path](../../../cluster/cdk8s/litellm/docs/langfuse_tracing.md).
 
-**Identifying the caller is inference, not lookup.** Everything lands in one
-`langfuse-litellm-project`, and `user_api_key_alias` is **not populated** on the
-traces — the discriminator used above is the model name, which stops working the
-moment two agents share a model. The caller identity does exist, but buried: a
-JSON _string_ at `metadata.attributes.metadata` holding `user_api_key_hash`.
-
-**The read API is the fragile part.** It materialises full request and response
-bodies, and these traces carry whole `CLAUDE.md` payloads. Cost scales with
-window × limit, and the web tier aborts rather than degrading:
+Full bodies included entire `CLAUDE.md` files. `langfuse-web` restarted
+twice during reads. Ingestion on `langfuse-worker` continued.
 
 ```text
 limit=5,  45 min   ->  7s
@@ -123,10 +81,17 @@ limit=100, 8 h     -> "Empty reply from server", same abort
 /api/public/metrics/daily, 1 day  -> 1.4s
 ```
 
-`langfuse-web` restarted **twice** during this investigation, both times from a
-read. Ingestion was unaffected throughout — that path is `langfuse-worker`, a
-different pod — so observability kept working while the API used to inspect it
-did not. Worth keeping the two apart when judging whether Langfuse is healthy.
+Prefer aggregates for counts. For bodies, start with `limit <= 5` and a short window.
 
-**Practical rule until this is fixed:** aggregate endpoints for counts, and
-`limit<=5` with a tight window when trace bodies are actually needed.
+## Context probe cost
+
+[Probe](../../../openai_utils/probe_context_window.py) on the historical
+`glm-5.2-anthropic` route accepted 1,037,527 input tokens. Above ~1.04M,
+HTTP 200 with `input_tokens: 0` triggered `TRUNCATED`. Ceiling unknown.
+The 1,000,000 declaration was unverified on seven sibling routes and
+`maxTokens: 96000` unmeasured on all eight.
+
+A 1M-wide bisection at 2,000-token precision spent ~5M input tokens.
+Three of six `codex-*` searches targeted routes later dropped.
+`--calibrate` **sends** ~1,000 tokens per model. Compare reported usage
+with filler density. The probe varies the prefix to avoid prompt cache hits.

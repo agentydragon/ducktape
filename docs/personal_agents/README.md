@@ -1,49 +1,16 @@
-# Personal Agents
+# Personal agents
 
-Decision record for self-hosted personal-agent infrastructure. The driving case
-is a **public coding agent**: runs in the cluster, reachable behind Authentik
-and restricted to one user, whose job is opening pull requests against public
-repositories as `agentydragon-agent`. Two further agent functions — a
-personal-data agent with network isolation and full traces, and a git-backed
-knowledge garden — are scoped in [requirements.md](requirements.md) but not
-built.
+OpenClaw experiments for a public coding agent, a personal-data agent
+and a git-backed knowledge garden. [Public Coder](../../cluster/parked/public-coder-agent/README.md)
+is parked. Its deployment record owns restoration and access requirements.
 
-`public-coder-agent` (<../../cluster/parked/public-coder-agent/>) previously
-met the four hard requirements: stand up, open a PR end to end unaided, remember
-instructions across sessions, and be confinable to domain-level egress. It is now
-paused; its parked README owns the current status and revival steps. Open work and the personal-data-agent design are tracked in
-<../../plans/personal_agents/README.md>.
-
-## Where things are
-
-| Document                                     | What it holds                                                                                         |
-| -------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| [verdicts.md](verdicts.md)                   | **Start here.** Everything evaluated and closed, with the reason it closed — read before re-proposing |
-| [findings/](findings/README.md)              | The numbered findings F1–F20, grouped by subject, with the measurements behind them                   |
-| [requirements.md](requirements.md)           | The stated wants (C/W/P/H/K), cross-cutting and per-agent-function                                    |
-| [success_criteria.md](success_criteria.md)   | S1–S5: the observable pass conditions, and the S4 waiver for the public coder                         |
-| [credential_proxy.md](credential_proxy.md)   | The credential-substitution design: what shipped and what was rejected                                |
-| [knowledge_garden.md](knowledge_garden.md)   | The K1–K5 knowledge-garden tool evaluation, kept for haku to maybe adopt as a user interface          |
-| [openshell_revival.md](openshell_revival.md) | How to bring OpenShell back for a scoped experiment, and what to do differently                       |
-
-Findings are numbered in discovery order and referenced by number from cluster
-manifests, so `F7` means the same thing here as in a comment on a Deployment.
-Two conventions carry most of the value: **refuted hypotheses stay**, together
-with what refuted them, and **measurements over assertions** — where a finding
-says something works or does not, it carries the command output that
-established it.
-
-## What is knowingly not there
-
-- **The harness/shell split.** The agent's commands run in the same container
-  as the gateway — the documented second choice (C8, S5), not a shortfall. What
-  it costs: a prompt injection that reaches the shell reaches the harness, and
-  the credential-holding boundary is the proxy rather than the process.
-- **Deny-by-default egress for personal data.** This remains a hard
-  requirement for any agent holding personal data; see
-  [success_criteria.md](success_criteria.md) § S4 waiver.
-
-## Rough edges
-
-- **Every config-driven restart costs one prompt** on whatever session was
-  live (F14). Upstream behaviour, self-healing, recurring.
+- [Open work](../../plans/personal_agents/README.md) and [personal-data acceptance](../../plans/personal_agents/personal_data_agent.md#acceptance).
+- [Requirements](requirements.md) and [stand-up tests](success_criteria.md).
+  The public-only S4 waiver never covers personal data.
+- [Verdicts](verdicts.md) — measured outcomes vs the pinned upstream survey.
+  [Knowledge garden](knowledge_garden.md) covers K1–K5.
+- [Findings F1–F20](findings/README.md) — stable IDs referenced in manifests.
+  Preserve measurements, counterexamples and refuted hypotheses. F14 covers
+  the lost prompt after config-driven restarts.
+- [Iron proxy decision](credential_proxy.md) and [OpenShell revival](openshell_revival.md)
+  — historical designs and trial prerequisites.
