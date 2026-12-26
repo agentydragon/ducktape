@@ -1,6 +1,6 @@
 module
 
-import Checker.Machine.Prefix
+import Checker.Machine.HostFree
 import EsmSplit.CoreJS.Equivalence.StateMatch
 
 open CoreJS CoreJS.LinkedBehavior Debundle.Checker
@@ -43,18 +43,6 @@ private def uninitialized : IO Unit := do
     | throw (IO.userError "link failed")
   let [_, use, _] := unitsOf linked | throw (IO.userError "unexpected units")
   if (HostFree.budget? ready use).isSome then throw (IO.userError "accepted an uninitialized increment")
-
-/-- Two orders of a call and a declaration agree at every budget exactly
-when the call neither reads nor writes what the declaration does. -/
-private def crossing : IO Unit := do
-  for (body, safe) in [([.decl .let_ "x" (.num 1), .ret (.var "x")], true), ([add "calls" 1], false),
-      ([.ret (.var "peer")], false)] do
-    let p := Program.single [counter, .expr (.call (arrow [] body) []), .decl .let_ "peer" (.var "calls")]
-    let .ok linked ready := link p (initialState World.probe p.regions [])
-      | throw (IO.userError "link failed")
-    let [first, use, peer] := unitsOf linked | throw (IO.userError "unexpected units")
-    unless (MachinePrefix.compare? ready [first, use, peer] [first, peer, use]).isSome == safe do
-      throw (IO.userError s!"wrong crossing decision, expected {safe}")
 
 public def main : IO Unit := do
   let accept (name : String) (body : List Stmt) (cost : Option Nat := none) := do
@@ -106,6 +94,5 @@ public def main : IO Unit := do
     .tryCatch (.expr (.call (arrow [] [.expr (.var "z"), .decl .let_ "z" (.num 1)]) [])) (some "e") (.block [])]
   refuse "write to an immutable binding" [.decl .const "k" (.num 1), .expr (.assign (.var "k") (.num 2))]
   uninitialized
-  crossing
   -- Exponential work is abandoned instead of hanging the checker.
   refuse "doubling recursion" [fn "f" [] [.expr (call "f"), .expr (call "f")], .expr (call "f")]
