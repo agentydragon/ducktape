@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { standardBuiltins } from "../../check_move.mjs";
 
 const nodeErrors = ["--reference-error-realm", "node"];
 
@@ -25,8 +26,9 @@ function run(text, status, extraFlags = nodeErrors) {
       },
     ])
   );
-  const flags = ["--host-promise", "ecmascript"];
-  const child = spawnSync(process.env.DEBUNDLE, [...flags, ...extraFlags, entry, log, out], { encoding: "utf8" });
+  const child = spawnSync(process.env.DEBUNDLE, [...standardBuiltins, ...extraFlags, entry, log, out], {
+    encoding: "utf8",
+  });
   assert.ifError(child.error);
   assert.equal(child.status, status, child.stdout + child.stderr);
   const verdict = JSON.parse(child.stdout);
@@ -272,11 +274,11 @@ test("unobserved stack properties cannot be mistaken for absent properties", () 
 });
 
 test("native freeze reaches the unobserved stack descriptor", () => {
-  stopped("const error = new TypeError(String(a)); Object.freeze(error);", /freezing unobserved own properties/, [
-    ...nodeErrors,
-    "--host-promise",
-    "native-object-freeze",
-  ]);
+  stopped(
+    "const error = new TypeError(String(a)); Object.freeze(error);",
+    /freezing unobserved own properties/,
+    nodeErrors
+  );
 });
 
 test("a local TypeError uses the replacement constructor", async () => {

@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { createContext, runInNewContext, SourceTextModule } from "node:vm";
+import { hostFlags, standardBuiltins } from "../../check_move.mjs";
 
 const fresh = ["--reference-fresh-global", "__cache"];
 
@@ -69,8 +70,8 @@ test("a fresh slot grants no other globals or dynamic compilation", () => {
   for (const name of ["JSON", "process", "globalThis", "__proto__", "__defineGetter__"]) {
     check(existing, ["--reference-fresh-global", name], /private fresh global/);
   }
-  check(existing, [...fresh, "--host-promise", "typeof-undefined:__cache"], /isolated reference/);
-  check('Function("return true")();', [...fresh, "--host-promise", "ecmascript"], /Function/);
+  check(existing, [...fresh, ...hostFlags({ globals: { __cache: "absent" } })], /isolated reference/);
+  check('Function("return true")();', [...fresh, ...standardBuiltins], /Function/);
 });
 
 test("an inherited setter can observe the attempted initialization", () => {
@@ -82,7 +83,7 @@ test("an inherited setter can observe the attempted initialization", () => {
     () => runInNewContext(body),
     (e) => e === 7
   );
-  check(body, [...fresh, "--host-promise", "ecmascript"], /prototype|promise/);
+  check(body, [...fresh, ...standardBuiltins], /prototype|promise/);
 });
 
 test("an absent bare name differs from an own undefined property", () => {
@@ -132,7 +133,7 @@ test("a selected property gives no evidence about unknown names or global protot
   }
   const change = "Object.setPrototypeOf(globalThis, { __cache: 9 }); if (globalThis.__cache !== 9) throw 1;";
   runInNewContext(change);
-  check(change, [...fresh, "--host-promise", "ecmascript"], /prototype|setPrototypeOf|host/i);
+  check(change, [...fresh, ...standardBuiltins], /prototype|setPrototypeOf|host/i);
 });
 
 const absent = ["--reference-absent-global", "navigator"];
@@ -155,7 +156,7 @@ test("only the selected host name is missing in the isolated reference realm", (
     check(body, [...fresh, "--reference-absent-global", key], /optional host global/);
   }
   check(body, [...absent, "--reference-fresh-global", "navigator"], /private fresh global/);
-  check(body, [...absent, "--host-promise", "typeof-undefined:navigator"], /isolated reference/);
+  check(body, [...absent, ...hostFlags({ globals: { navigator: "absent" } })], /isolated reference/);
 });
 
 test("writes cannot hide behind an absent host observation", () => {
@@ -170,18 +171,17 @@ test("writes cannot hide behind an absent host observation", () => {
   check(bare, absent, /opaque code/);
   const define = 'Object.defineProperty(globalThis, "navigator", { value: 1 }); if (navigator !== 1) throw 1;';
   runInNewContext(define);
-  check(define, [...absent, "--host-promise", "ecmascript"], /host|defineProperty|object/i);
+  check(define, [...absent, ...standardBuiltins], /host|defineProperty|object/i);
   const inherited = 'Object.prototype.navigator = 1; if (typeof navigator !== "number") throw 1;';
   runInNewContext(inherited);
-  check(inherited, [...absent, "--host-promise", "ecmascript"], /absent global prototype/);
+  check(inherited, [...absent, ...standardBuiltins], /absent global prototype/);
 });
 
-const isolated = ["--host-promise", "ecmascript", "--host-promise", "ecmascript-global"];
 const permission = "--reference-string-compilation";
 
 test("explicitly absent realm aliases and private registry on a recovered global", async () => {
   const flags = [
-    ...isolated,
+    ...standardBuiltins,
     permission,
     ...["self", "global", "__core-js_shared__"].flatMap((key) => ["--reference-absent-global", key]),
   ];
@@ -210,7 +210,7 @@ test("explicitly absent realm aliases and private registry on a recovered global
 });
 
 test("a closed function sees the same live global slots only with explicit compilation permission", () => {
-  const flags = [...isolated, ...fresh, ...absent];
+  const flags = [...standardBuiltins, ...fresh, ...absent];
   const body = `
     const make = globalThis.Function;
     const root = new make("return this")();
@@ -227,23 +227,20 @@ test("a closed function sees the same live global slots only with explicit compi
   assert.throws(() => native(false), { name: "EvalError" });
   check(body, flags, /unimplemented host constructor %Function%/);
   check(body, [...flags, permission]);
-  check(body, [...fresh, permission, ...isolated.slice(0, 2)], /isolated reference/);
-  check(body, [...fresh, permission, ...isolated.slice(2)], /isolated reference/);
+  check(body, [...fresh, permission], /isolated reference/);
 });
 
 test("permission cannot authorize writes through a compiled alias or conflicting host observations", () => {
-  const flags = [...isolated, permission, ...fresh, ...absent];
+  const selected = [permission, ...fresh, ...absent];
+  const flags = [...standardBuiltins, ...selected];
   for (const key of ["Function", "navigator"]) {
     const body = `const root = Function("return this")(); root.${key} = () => 7; if (root.${key}() !== 7) throw 1;`;
     runInNewContext(body);
     check(body, flags, /property of host value globalThis/);
   }
-  for (const promise of [
-    "typeof-undefined:__cache",
-    "global-property-undefined:__cache",
-    "global-property-undefined:navigator",
-  ]) {
-    check("globalThis.__cache = seed;", [...flags, "--host-promise", promise], /isolated reference/);
+  for (const name of ["__cache", "navigator"]) {
+    const observed = hostFlags({ builtins: ["ecmascript"], globals: { [name]: "absent" } });
+    check("globalThis.__cache = seed;", [...selected, ...observed], /isolated reference/);
   }
 });
 
@@ -276,8 +273,8 @@ test("strict startup refuses transient inheritance through the VM global prototy
     if (observed === 7) throw 2;
   `;
   for (const [body, flags] of [
-    [read, [...fresh, ...absent, "--host-promise", "ecmascript"]],
-    [write, [...fresh, ...isolated, permission]],
+    [read, [...fresh, ...absent, ...standardBuiltins]],
+    [write, [...fresh, ...standardBuiltins, permission]],
   ]) {
     assert.throws(
       () => runInNewContext('"use strict";' + body),

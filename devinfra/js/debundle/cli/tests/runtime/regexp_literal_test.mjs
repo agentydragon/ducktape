@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import { movedLeaf, certifyMove, stageMove, strictRefusal } from "../../check_move.mjs";
+import { movedLeaf, certifyMove, stageMove, strictRefusal, standardBuiltins } from "../../check_move.mjs";
 
-const flags = ["--host-promise", "ecmascript"];
+const flags = standardBuiltins;
 
 for (const [input, pattern, replacement] of [
   ["circle", /circle/g, "ring"],

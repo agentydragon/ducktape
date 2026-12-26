@@ -6,8 +6,8 @@ import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
 import { ecmascriptPromises, reportedHostPromises } from "../../host_promise_expectations.mjs";
+import { hostFlags, pageBuiltins, standardBuiltins } from "../../check_move.mjs";
 
-const angleLeaf = { target: "angle.mjs", importOrder: [], imports: { "entry.mjs": ["angle.mjs"] } };
 const eLeaf = { target: "e.mjs", importOrder: [], imports: { "entry.mjs": ["e.mjs"] } };
 const freshLeaf = { target: "fresh.mjs", importOrder: [], imports: { "entry.mjs": ["fresh.mjs"] } };
 const guardLeaf = { target: "guard.mjs", importOrder: [], imports: { "entry.mjs": ["guard.mjs"] } };
@@ -60,7 +60,7 @@ for (const [reason, initializer] of [
 ]) {
   test(`${reason} keeps ${initializer} behind the prologue`, () => {
     const source = initializerSource(initializer);
-    const flags = ["--placement-only", "--host-promise", "ecmascript"];
+    const flags = ["--placement-only", ...standardBuiltins];
     const { out } = run(flags, operationsFile(1, valueLeaf), 1, source);
     assert.equal(existsSync(out), false);
   });
@@ -82,14 +82,14 @@ test("a fresh Math lookup cannot move ahead of a call that replaces the global",
   const early = path.join(dir, "early.mjs");
   writeFileSync(early, lookup + program.replace(lookup, ""));
   assert.deepEqual(observeModule(early).exports.result, [Math.PI, Math.PI, true]);
-  const flags = ["--host-promise", "ecmascript"];
+  const flags = standardBuiltins;
   const { verdict, out } = run(flags, operationsFile(3, freshLeaf), 1, source);
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   assert.equal(existsSync(out), false);
 });
 
 test("ecmascript offers no Math.E read", () => {
-  const { verdict } = run(["--host-promise", "ecmascript"], operationsFile(2, eLeaf), 1);
+  const { verdict } = run(standardBuiltins, operationsFile(2, eLeaf), 1);
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   assert.deepEqual(reportedHostPromises(verdict), ecmascriptPromises);
 });
@@ -98,7 +98,7 @@ test("an unanswered typeof is not an undefined reply, and a reply does not suppl
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "typeof-guard-"));
   const source = path.join(dir, "entry.mjs");
   const move = operationsFile(0, guardLeaf);
-  const premise = ["--host-promise", "typeof-undefined:deploymentFlag"];
+  const premise = hostFlags({ globals: { deploymentFlag: "absent" } });
   const guard = 'const kind = typeof deploymentFlag; export const result = kind === "undefined" ? ';
   writeFileSync(source, guard + '"fallback" : typeof loaderHook;');
 
@@ -136,7 +136,7 @@ test("moving a typeof initializer preserves the distinction between a name and a
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "typeof-member-"));
   const source = path.join(dir, "entry.mjs");
   const move = operationsFile(0, probeLeaf);
-  const premise = ["--host-promise", "typeof-undefined:optionalService"];
+  const premise = hostFlags({ globals: { optionalService: "absent" } });
   const program = (operand) =>
     `const result = typeof ${operand} === "undefined" ? 7 : optionalService.value; export { result };`;
   writeFileSync(source, program("optionalService"));
@@ -213,22 +213,6 @@ for (const [present, reply] of [
   });
 }
 
-for (const [name, flags, reason] of [
-  ["an unknown host promise", ["--host-promise", "Math.E"], /unknown host promise `Math.E`/],
-  [
-    "a promise given twice",
-    ["--host-promise", "ecmascript", "--host-promise", "ecmascript"],
-    /host promise `ecmascript` is given twice \(already given\)/,
-  ],
-  // A fact `ecmascript` implies is not a promise of its own.
-  ["an implied fact", ["--host-promise", "unreplaced-Math"], /unknown host promise `unreplaced-Math`/],
-]) {
-  test(`${name} is refused`, () => {
-    const { verdict } = run(flags, operationsFile(1, angleLeaf), 1);
-    assert.match(verdict.reason, reason);
-  });
-}
-
 test("the inherited and global Array constructors dispatch identically", () => {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "array-identity-"));
   const source = path.join(dir, "entry.mjs");
@@ -236,22 +220,19 @@ test("the inherited and global Array constructors dispatch identically", () => {
     source,
     "const marker = 1; export const result = [Array(2).length, [].constructor(2).length, [].constructor === Array];"
   );
-  const { verdict, out } = run(["--host-promise", "ecmascript"], operationsFile(0, markerLeaf), 0, source);
+  const { verdict, out } = run(standardBuiltins, operationsFile(0, markerLeaf), 0, source);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.deepEqual(observeModule(source).exports.result, [2, 2, true]);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(source));
 });
 
-const bareGlobal = [
-  "--host-promise",
-  "ecmascript",
-  "--host-promise",
-  "ecmascript-global",
-  "--reference-string-compilation",
-];
+const compile = "--reference-string-compilation";
+const bareGlobal = [...standardBuiltins, compile];
+const absentGlobal = (name) => [...hostFlags({ builtins: ["ecmascript"], globals: { [name]: "absent" } }), compile];
+const absentService = absentGlobal("optionalService");
 const property = "global-property-undefined:optionalService";
 
-test("an isolated global property needs its own observation, independent of typeof and the binding", () => {
+test("an isolated global property needs its own observation, which does not supply the binding", () => {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "global-property-"));
   const source = path.join(dir, "entry.mjs");
   const move = operationsFile(0, probeLeaf);
@@ -260,12 +241,8 @@ test("an isolated global property needs its own observation, independent of type
     source,
     owner + " Object.prototype.unrelated = 7; export const result = root.optionalService === undefined;"
   );
-  for (const flags of [
-    [],
-    ["--host-promise", "typeof-undefined:optionalService"],
-    ["--host-promise", "global-property-undefined:other"],
-  ]) {
-    const { verdict, out } = run([...bareGlobal, ...flags], move, 1, source);
+  for (const flags of [bareGlobal, absentGlobal("other")]) {
+    const { verdict, out } = run(flags, move, 1, source);
     assert.deepEqual(verdict.reference.unansweredHostRef, {
       kind: "property",
       receiver: "globalThis",
@@ -274,8 +251,7 @@ test("an isolated global property needs its own observation, independent of type
     assert.equal(verdict.certificateStartup, undefined);
     assert.equal(existsSync(out), false);
   }
-  const flags = [...bareGlobal, "--host-promise", property];
-  const { verdict, out } = run(flags, move, 0, source);
+  const { verdict, out } = run(absentService, move, 0, source);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.ok(verdict.hostPromises.some(({ id, impliedBy }) => id === property && impliedBy === null));
   for (const file of [source, path.join(out, "entry.mjs")]) {
@@ -283,7 +259,7 @@ test("an isolated global property needs its own observation, independent of type
   }
   writeFileSync(source, owner + " export const result = optionalService;");
   assert.equal(observeModule(source).error, "ReferenceError");
-  const denied = run(flags, move, 1, source);
+  const denied = run(absentService, move, 1, source);
   assert.deepEqual(denied.verdict.reference.unansweredHostRef, { kind: "binding", name: "optionalService" });
   assert.equal(existsSync(denied.out), false);
 });
@@ -301,7 +277,7 @@ test("a property read promise cannot answer presence checks or authorize global 
   ]) {
     writeFileSync(source, `const root = globalThis; ${body}`);
     assert.deepEqual(observeModule(source).exports, { result: expected });
-    const { verdict, out } = run([...bareGlobal, "--host-promise", property], operationsFile(0, rootLeaf), 1, source);
+    const { verdict, out } = run(absentService, operationsFile(0, rootLeaf), 1, source);
     assert.equal(verdict.reference.reason, reason);
     assert.equal(verdict.certificateStartup, undefined);
     assert.equal(existsSync(out), false);
@@ -317,7 +293,7 @@ test("installing an inherited value or getter invalidates the global observation
   ]) {
     writeFileSync(source, `const root = globalThis; ${setup} export const result = root.optionalService;`);
     assert.deepEqual(observeModule(source).exports, { result: 7 });
-    const { verdict, out } = run([...bareGlobal, "--host-promise", property], operationsFile(0, rootLeaf), 1, source);
+    const { verdict, out } = run(absentService, operationsFile(0, rootLeaf), 1, source);
     assert.equal(verdict.reference.cause, "promise-violated");
     assert.equal(verdict.reference.reason, property);
     assert.equal(verdict.certificateStartup, undefined);
@@ -325,20 +301,11 @@ test("installing an inherited value or getter invalidates the global observation
   }
 });
 
-test("a global observation requires the isolated profile and cannot contradict its known properties", () => {
+test("string compilation needs the built-ins of a bare global object", () => {
   for (const [flags, reason] of [
-    [["--host-promise", property], /requires --host-promise ecmascript-global/],
-    [["--host-promise", "ecmascript-global"], /requires --host-promise ecmascript/],
-    [["--reference-string-compilation"], /requires --host-promise ecmascript-global/],
-    [[...bareGlobal, "--reference-string-compilation"], /only once/],
-    [[...bareGlobal, "--host-promise", "window-startup"], /contradicts/],
-    [["--host-promise", "window-startup", ...bareGlobal], /contradicts/],
-    [[...bareGlobal, "--host-promise", "global-property-undefined:BigInt"], /reference constructor/],
-    [[...bareGlobal, "--host-promise", "global-property-undefined:TypeError"], /reference constructor/],
-    [[...bareGlobal, "--host-promise", "typeof-undefined:globalThis"], /contradicts/],
-    [[...bareGlobal, "--host-promise", "global-property-undefined:toString"], /inherited Object.prototype property/],
-    [[...bareGlobal, "--host-promise", "global-property-undefined:Symbol"], /contradicts .*ecmascript-global/],
-    [[...bareGlobal, "--host-promise", "global-property-undefined:Infinity"], /immutable global property/],
+    [[compile], /requires `builtins: \[ecmascript\]`/],
+    [[...pageBuiltins, compile], /requires `builtins: \[ecmascript\]`/],
+    [[...bareGlobal, compile], /only once/],
   ]) {
     const { verdict, out } = run(flags, operationsFile(0, probeLeaf), 1);
     assert.match(verdict.reason, reason);
@@ -365,7 +332,7 @@ test("an inherited getter installed inside a call invalidates even a temporary o
   `
   );
   assert.deepEqual(observeModule(source).exports, { result: 7 });
-  const { verdict, out } = run([...bareGlobal, "--host-promise", property], operationsFile(0, rootLeaf), 1, source);
+  const { verdict, out } = run(absentService, operationsFile(0, rootLeaf), 1, source);
   assert.equal(verdict.reference.cause, "promise-violated");
   assert.equal(verdict.reference.reason, property);
   assert.equal(verdict.certificateStartup, undefined);
@@ -452,7 +419,6 @@ test("equivalence preserves a thrown startup value", async () => {
   for (const flags of [
     ["--placement-only", "--equivalence-only"],
     ["--equivalence-only", "--placement-only"],
-    ["--equivalence-only", "--host-promise", "ecmascript-global"], // needs `ecmascript`
     ["--equivalence-only", "--keep-going"],
   ]) {
     assert.equal(existsSync(run(flags, move, 1, source).out), false);

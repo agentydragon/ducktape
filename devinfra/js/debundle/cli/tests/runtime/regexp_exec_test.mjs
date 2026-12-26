@@ -5,6 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { standardBuiltins } from "../../check_move.mjs";
 
 // Move the actual RegExp object. The consumer checks every observation during
 // startup, then Node reads the public values from each graph in a fresh process.
@@ -29,7 +30,7 @@ function check(pattern, body, expected, { refusal, error, cause } = {}) {
   );
   const original = observeModule(input);
   assert.deepEqual(original, error ? { error, output: "" } : { exports: expected, output: "" });
-  const run = spawnSync(process.env.DEBUNDLE, ["--host-promise", "ecmascript", input, moves, out], {
+  const run = spawnSync(process.env.DEBUNDLE, [...standardBuiltins, input, moves, out], {
     encoding: "utf8",
   });
   assert.ifError(run.error);

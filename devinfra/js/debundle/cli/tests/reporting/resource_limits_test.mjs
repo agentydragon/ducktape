@@ -4,6 +4,7 @@ import { cpSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { standardBuiltins } from "../../check_move.mjs";
 
 // The importer checks the moved initializer's result inside certified startup.
 // Node separately executes the original and any published graph.
@@ -31,7 +32,7 @@ async function checkMove(body, expected, stop) {
       },
     ])
   );
-  const run = spawnSync(process.env.DEBUNDLE, ["--host-promise", "ecmascript", entry, log, out], {
+  const run = spawnSync(process.env.DEBUNDLE, [...standardBuiltins, entry, log, out], {
     encoding: "utf8",
   });
   assert.ifError(run.error);

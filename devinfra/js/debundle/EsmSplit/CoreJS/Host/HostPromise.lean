@@ -13,7 +13,7 @@ public import EsmSplit.CoreJS.StableIntrinsicDescriptor
 A host promise is one named assumption about the host. All promises are in one
 flat list. A group such as `ecmascript` states its world observations directly.
 Those rows may also establish facts used by individual checker rules. A run assumes the promises it is given
-(a spec's `host` section or `--host-promise`) and everything they imply. Every promise is a hypothesis of
+(from a spec's `host` section) and everything they imply. Every promise is a hypothesis of
 `HostPromise.Worlds`, never an axiom.
 -/
 
@@ -258,44 +258,17 @@ def globalAbsentRootKeys (ps : List HostPromise) : List (PropertyKey × String) 
 def windowPropertyUndefined (key : String) : HostPromise :=
   .observations s!"window-property-undefined:{key}" { refs := [(.property "window" key, .undef)] }
 
-/-- An effect-free ambient `typeof require` observation, as in an ES module
-deployment without a loader-provided `require` binding. -/
-def typeofRequireUndefined :=
-  HostPromise.observations "typeof-require-undefined" { typeofBindings := [("require", .undefined)] }
-
-/-- The CLI's fixed promise names. Key-specific promises are parsed by `ofId`. Those about `import.meta` are given
-only in a `host` section. -/
-def catalog : List HostPromise :=
-  [ecmascript, ecmascriptGlobal, windowStartup, typeofRequireUndefined, .intrinsic .objectFreeze, .intrinsic .mathMin]
-
-def ofId (name : String) : Except String HostPromise :=
-  let typeofPrefix := "typeof-undefined:"
-  let windowPrefix := "window-property-undefined:"
-  let globalPrefix := "global-property-undefined:"
-  if name.startsWith typeofPrefix then do
-    let binding := (name.drop typeofPrefix.length).toString
-    if binding.isEmpty then throw s!"host promise `{name}` requires an ambient binding name"
-    pure (typeofUndefined binding)
-  else if name.startsWith globalPrefix then do
-    let key := (name.drop globalPrefix.length).toString
-    if key.isEmpty then throw s!"host promise `{name}` requires a global property name"
-    if ["NaN", "Infinity"].contains key then
-      throw s!"host promise `{name}` contradicts an immutable global property"
-    -- BigInt is present even without its typeof observation. The optional
-    -- error snapshots can also supply constructors outside ecmascriptBindings.
-    if key == "BigInt" || NativeErrorKind.all.any (·.name == key) then
-      throw s!"host promise `{name}` conflicts with a reference constructor"
-    if (objectPrototype.props.lookup (.str key)).isSome then
-      throw s!"host promise `{name}` names an inherited Object.prototype property"
-    pure (globalPropertyUndefined key)
-  else if name.startsWith windowPrefix then do
-    let key := (name.drop windowPrefix.length).toString
-    if key.isEmpty then throw s!"host promise `{name}` requires a Window property name"
-    pure (windowPropertyUndefined key)
-  else
-    match catalog.find? (·.id == name) with
-    | some p => pure p
-    | none => throw s!"unknown host promise `{name}` (known: {", ".intercalate (catalog.map (·.id))}, {typeofPrefix}<name>, {windowPrefix}<name>, {globalPrefix}<name>)"
+/-- `globalPropertyUndefined key`, unless the standard global object has the key. -/
+def absentGlobalProperty (key : String) : Except String HostPromise := do
+  if ["NaN", "Infinity"].contains key then
+    throw s!"globals.{key}: the global object always has this property"
+  -- BigInt is present even without its typeof observation. The optional
+  -- error snapshots can also supply constructors outside ecmascriptBindings.
+  if key == "BigInt" || NativeErrorKind.all.any (·.name == key) then
+    throw s!"globals.{key}: contradicts the built-in constructor"
+  if (objectPrototype.props.lookup (.str key)).isSome then
+    throw s!"globals.{key}: the global object inherits this property from Object.prototype"
+  return globalPropertyUndefined key
 
 end HostPromise
 

@@ -1,6 +1,6 @@
 # Moving a snapshot across a write to Object.defineProperty
 
-These fixtures run the Debundle CLI with `--host-promise ecmascript`.
+These fixtures run the Debundle CLI with `builtins: [ecmascript]` in the [`host` section](../../README.md#host-section).
 Each module replaces `Object.defineProperty` with a function returning 7.
 The driver imports the original and emitted entries in separate Node processes.
 

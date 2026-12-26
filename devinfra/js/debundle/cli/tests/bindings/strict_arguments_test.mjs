@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { standardBuiltins } from "../../check_move.mjs";
 
 function capture() {
   return arguments;
@@ -80,21 +81,11 @@ test("strict arguments retain ordinary properties but do not map to parameters",
   );
   const expected = { exports: { result: 9 }, output: "" };
   assert.deepEqual(observeModule(entry), expected);
-  for (const freeze of [false, true]) {
-    const flags = ["--host-promise", "ecmascript"];
-    if (freeze) flags.push("--host-promise", "native-object-freeze");
-    const run = spawnSync(process.env.DEBUNDLE, [...flags, entry, moves, out], { encoding: "utf8" });
-    assert.ifError(run.error);
-    assert.equal(run.status, freeze ? 0 : 1, run.stdout + run.stderr);
-    const verdict = JSON.parse(run.stdout);
-    if (!freeze) {
-      assert.equal(verdict.reference.end, "stopped");
-      assert.match(verdict.reference.reason, /%Object%\.freeze/);
-      assert.equal(existsSync(out), false);
-      continue;
-    }
-    assert.equal(verdict.reference.end, "normal");
-    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-    assert.deepEqual(observeModule(path.join(out, "entry.mjs")), expected);
-  }
+  const run = spawnSync(process.env.DEBUNDLE, [...standardBuiltins, entry, moves, out], { encoding: "utf8" });
+  assert.ifError(run.error);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const verdict = JSON.parse(run.stdout);
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), expected);
 });

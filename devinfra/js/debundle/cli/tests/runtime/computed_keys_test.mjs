@@ -3,7 +3,15 @@ import { copyFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import { movedReadingEntry, movedLeaf, certifyMove, refuseMove, stageMove, strictRefusal } from "../../check_move.mjs";
+import {
+  movedReadingEntry,
+  movedLeaf,
+  certifyMove,
+  refuseMove,
+  stageMove,
+  strictRefusal,
+  standardBuiltins,
+} from "../../check_move.mjs";
 
 const earlyLeaf = { target: "early.mjs", importOrder: [], imports: { "entry.mjs": ["early.mjs"] } };
 
@@ -71,7 +79,7 @@ test("move functions named by computed keys with the constants their keys read",
     export const names = [table.k.name, table.k1.name, table.k2.name, table[Symbol.iterator].name];
     export const results = [table.k(1), table.k1(), typeof table.k1.prototype, typeof table.k.prototype];`;
   const { entry, operation, out } = stageMove(source, [0, 1, 2], movedLeaf);
-  certifyMove(entry, operation, out, ["--host-promise", "ecmascript"]);
+  certifyMove(entry, operation, out, standardBuiltins);
   for (const file of [entry, path.join(out, "entry.mjs")]) {
     assert.deepEqual(observeModule(file), {
       output: "",

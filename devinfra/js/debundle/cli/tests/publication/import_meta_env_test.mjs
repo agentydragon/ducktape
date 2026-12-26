@@ -50,8 +50,8 @@ for (const [name, flags, promises] of [
   ["the promise alone", promise, [{ id: "import-meta-absent-env", impliedBy: null }]],
   [
     "the promise beside ecmascript",
-    ["--host-promise", "ecmascript", ...promise],
-    [{ id: "import-meta-absent-env", impliedBy: null }, ...ecmascriptPromises],
+    hostFlags({ builtins: ["ecmascript"], import_meta: { env: "absent" } }),
+    [...ecmascriptPromises, { id: "import-meta-absent-env", impliedBy: null }],
   ],
 ]) {
   test(`import.meta.env readers move under ${name}`, () => {

@@ -4,8 +4,9 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createContext, runInContext } from "node:vm";
+import { standardBuiltins } from "../../check_move.mjs";
 
-const stable = ["--host-promise", "ecmascript"];
+const stable = standardBuiltins;
 
 async function check(body, expected, stop, { measured = true, flags = stable } = {}) {
   const realm = createContext({});

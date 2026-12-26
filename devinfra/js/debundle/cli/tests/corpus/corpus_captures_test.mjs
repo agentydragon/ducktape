@@ -223,13 +223,11 @@ test("a constant cannot advance past a host call that received its reader", () =
   refusedAfterHost("exposed", "exposed");
 });
 
-const assuming = ["--host-promise", "ecmascript"];
-
 test("a counter advances past local calls that read promised built-ins", async () => {
   const modules = ["counter.yaml", "reads.yaml"];
   const { entry, importOutput, verdict } = runSpec("captures_promised_reads", {
     equivalence: "all-outcomes",
-    flags: assuming,
+    ecmascript: true,
     modules,
   });
   assert.ok(verdict.hostPromises.some((row) => row.id === "ecmascript"));
@@ -252,7 +250,7 @@ for (const source of ["direct", "alias", "computed", "called", "callback"]) {
     const suffix = source === "alias" ? "_alias" : "";
     const { verdict } = runSpec("captures_promised_reads", {
       equivalence: "all-outcomes",
-      flags: assuming,
+      ecmascript: true,
       entry: source + ".mjs",
       config: `early${suffix}.yaml`,
       modules: ["choice.yaml", `replacement${suffix}.yaml`],
@@ -290,8 +288,8 @@ for (const [source, reason] of [
 }
 
 test("a built-in read cannot advance past a host call that may replace it", () => {
-  for (const flags of [[], assuming]) {
-    const { verdict } = aheadOfHost("builtin", { expected: 1, flags });
+  for (const ecmascript of [false, true]) {
+    const { verdict } = aheadOfHost("builtin", { expected: 1, ecmascript });
     assert.ok(verdict.refusal?.scheduleFailure, verdict.reason);
   }
 });
@@ -300,7 +298,7 @@ test("a counter advances past local calls of intrinsics that a promise identifie
   const modules = ["counter.yaml", "calls.yaml"];
   const { entry, importOutput, verdict } = runSpec("captures_promised_calls", {
     equivalence: "all-outcomes",
-    flags: assuming,
+    ecmascript: true,
     modules,
   });
   assert.ok(verdict.hostPromises.some((row) => row.id === "ecmascript"));
@@ -321,7 +319,7 @@ test("a counter advances past local calls that construct promised intrinsics", a
   const { entry, importOutput } = runSpec("captures_promised_calls", {
     ...layout,
     equivalence: "all-outcomes",
-    flags: assuming,
+    ecmascript: true,
   });
   for (const api of [await import(entry), await importOutput()]) {
     assert.deepEqual({ ...api }, { cache: new Map(), words: /a+/g, first: 1, calls: 1 });
@@ -337,7 +335,7 @@ for (const [source, config, modules] of [
   test(`a promised call cannot pass the write that it depends on in ${source}.mjs`, () => {
     const { verdict } = runSpec("captures_promised_calls", {
       equivalence: "all-outcomes",
-      flags: assuming,
+      ecmascript: true,
       entry: source + ".mjs",
       config: config + ".yaml",
       modules,

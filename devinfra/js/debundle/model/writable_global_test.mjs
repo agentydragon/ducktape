@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { hostFlags, standardBuiltins } from "../cli/check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures/writable_global/entry.mjs");
 const source = readFileSync(fixture, "utf8");
@@ -248,8 +249,8 @@ for (const deployment of [
   assert.match(split(source, { deployment, status: 1 }).reason, /requires exactly version 1 and profile/);
 }
 for (const [flags, reason] of [
-  [["--host-promise", "ecmascript"], /writable globals.*host promises/],
-  [["--host-promise", "typeof-undefined:Uint8Array"], /writable globals.*host promises/],
+  [standardBuiltins, /writable globals.*host promises/],
+  [hostFlags({ globals: { Uint8Array: "absent" } }), /writable globals.*host promises/],
 ]) {
   assert.match(split(source, { flags, status: 1 }).reason, reason);
 }

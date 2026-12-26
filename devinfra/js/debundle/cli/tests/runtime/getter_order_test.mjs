@@ -4,6 +4,7 @@ import { cpSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { standardBuiltins } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures/getter_order");
 const entry = "entry.mjs";
@@ -16,7 +17,7 @@ function split(phases, expectedExit) {
   const out = path.join(dir, "out");
   const imports = { [entry]: ["provider.mjs", ...phases] };
   writeFileSync(log, JSON.stringify([{ op: "batch", moves, imports }]));
-  const run = spawnSync(process.env.DEBUNDLE, ["--host-promise", "ecmascript", path.join(fixture, entry), log, out], {
+  const run = spawnSync(process.env.DEBUNDLE, [...standardBuiltins, path.join(fixture, entry), log, out], {
     encoding: "utf8",
   });
   assert.ifError(run.error);

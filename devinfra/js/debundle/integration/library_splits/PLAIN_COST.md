@@ -36,7 +36,7 @@ dominated. Keep the original refusal and final checked layout when comparing cha
    (`f0fb4c3ef54c834dae1caf457473e8c4fbd3626f6ebec5b93f6fe4d6f44ad165`).
 2. In a scratch copy of the harness, use `--renames=off` in
    `operations_ladder/replay.mjs`. Keep the config, modules root and chunk binding
-   fixed. Pass either no host flags, `--host-promise ecmascript`, or the exact
+   fixed. Pass either no host flags, a `host` section with `builtins: [ecmascript]`, or the exact
    `zodHost` arguments from `library_split_test.mjs`. Use one complete batch.
 3. Run the built `operations_core` from the test runfiles with
    `MIMALLOC_ALLOW_THP=0`, removing the output directory before each run. Time

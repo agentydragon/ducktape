@@ -166,6 +166,7 @@ js_test(
 js_test(
     name = "icon_jsx_footprint_test",
     data = [
+        "check_move.mjs",
         "tests/scheduling/icon_jsx_fixture.mjs",
         "//devinfra/js/debundle",
         "//devinfra/js/debundle:observe_module",
@@ -290,6 +291,7 @@ js_test(
 js_test(
     name = "writable_intrinsic_direct_test",
     data = [
+        "check_move.mjs",
         "fixtures/writable_intrinsic/direct/entry.mjs",
         "fixtures/writable_intrinsic/direct/operations.json",
         "//devinfra/js/debundle",
@@ -304,6 +306,7 @@ js_test(
 js_test(
     name = "writable_intrinsic_snapshot_test",
     data = [
+        "check_move.mjs",
         "fixtures/writable_intrinsic/alias/entry.mjs",
         "fixtures/writable_intrinsic/alias/operations.json",
         "fixtures/writable_intrinsic/opaque/entry.mjs",
@@ -343,6 +346,7 @@ js_test(
 js_test(
     name = "regexp_exec_test",
     data = [
+        "check_move.mjs",
         "//devinfra/js/debundle",
         "//devinfra/js/debundle:observe_module",
     ],
@@ -363,7 +367,10 @@ js_test(
 
 js_test(
     name = "certified_startup_test",
-    data = ["//devinfra/js/debundle"],
+    data = [
+        "check_move.mjs",
+        "//devinfra/js/debundle",
+    ],
     entry_point = "tests/runtime/certified_startup_test.mjs",
     env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
 )
@@ -393,6 +400,7 @@ js_test(
 js_test(
     name = "getter_order_test",
     data = [
+        "check_move.mjs",
         "fixtures/getter_order/entry.mjs",
         "fixtures/getter_order/provider.mjs",
         "//devinfra/js/debundle",
@@ -404,6 +412,7 @@ js_test(
 js_test(
     name = "primitive_conversion_test",
     data = [
+        "check_move.mjs",
         "moved_result.mjs",
         "//devinfra/js/debundle",
     ],
@@ -414,6 +423,7 @@ js_test(
 js_test(
     name = "known_throws_test",
     data = [
+        "check_move.mjs",
         "moved_result.mjs",
         "//devinfra/js/debundle",
     ],
@@ -443,21 +453,30 @@ js_test(
 
 js_test(
     name = "reference_stop_test",
-    data = ["//devinfra/js/debundle"],
+    data = [
+        "check_move.mjs",
+        "//devinfra/js/debundle",
+    ],
     entry_point = "tests/runtime/reference_stop_test.mjs",
     env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
 )
 
 js_test(
     name = "string_call_test",
-    data = ["//devinfra/js/debundle"],
+    data = [
+        "check_move.mjs",
+        "//devinfra/js/debundle",
+    ],
     entry_point = "tests/runtime/string_call_test.mjs",
     env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
 )
 
 js_test(
     name = "resource_limits_test",
-    data = ["//devinfra/js/debundle"],
+    data = [
+        "check_move.mjs",
+        "//devinfra/js/debundle",
+    ],
     entry_point = "tests/reporting/resource_limits_test.mjs",
     env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
 )
@@ -465,6 +484,7 @@ js_test(
 js_test(
     name = "promise_resolve_test",
     data = [
+        "check_move.mjs",
         "moved_result.mjs",
         "//devinfra/js/debundle",
     ],
@@ -568,6 +588,7 @@ js_test(
 js_test(
     name = "exchanged_export_read_test",
     data = [
+        "check_move.mjs",
         "fixtures/certified_exchanged_export_read/changed_order/entry.mjs",
         "fixtures/certified_exchanged_export_read/changed_order/operations.json",
         "fixtures/certified_exchanged_export_read/entry.mjs",
@@ -787,6 +808,7 @@ js_test(
 js_test(
     name = "exported_values_test",
     data = [
+        "check_move.mjs",
         "//devinfra/js/debundle",
     ] + glob(["fixtures/exported_values/*/*"]),
     entry_point = "tests/runtime/exported_values_test.mjs",
@@ -824,6 +846,7 @@ js_test(
 js_test(
     name = "expression_statement_test",
     data = [
+        "check_move.mjs",
         "fixtures/expression_statements/consumer.mjs",
         "fixtures/expression_statements/entry.mjs",
         "fixtures/expression_statements/host.mjs",
@@ -1004,6 +1027,7 @@ js_test(
 js_test(
     name = "new_target_test",
     data = [
+        "check_move.mjs",
         "fixtures/new_target/consumer.mjs",
         "fixtures/new_target/entry.mjs",
         "fixtures/new_target/operations.json",
@@ -1017,6 +1041,7 @@ js_test(
 js_test(
     name = "tagged_templates_test",
     data = [
+        "check_move.mjs",
         "fixtures/tagged_templates/consumer.mjs",
         "fixtures/tagged_templates/entry.mjs",
         "fixtures/tagged_templates/observe.mjs",
@@ -1043,6 +1068,7 @@ js_test(
 js_test(
     name = "object_super_test",
     data = [
+        "check_move.mjs",
         "fixtures/object_super/consumer.mjs",
         "fixtures/object_super/entry.mjs",
         "fixtures/object_super/operations.json",
@@ -1074,7 +1100,10 @@ js_test(
 
 js_test(
     name = "source_presentation_node_test",
-    data = ["//devinfra/js/debundle"],
+    data = [
+        "check_move.mjs",
+        "//devinfra/js/debundle",
+    ],
     entry_point = "tests/reporting/source_presentation_test.mjs",
     env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
 )
@@ -1121,7 +1150,10 @@ js_test(
 
 js_test(
     name = "reference_object_test",
-    data = ["//devinfra/js/debundle"],
+    data = [
+        "check_move.mjs",
+        "//devinfra/js/debundle",
+    ],
     entry_point = "tests/runtime/reference_object_test.mjs",
     env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
 )
@@ -1139,6 +1171,7 @@ js_test(
 js_test(
     name = "math_member_test",
     data = [
+        "check_move.mjs",
         "fixtures/math_member/consumer.mjs",
         "fixtures/math_member/entry.mjs",
         "//devinfra/js/debundle",
@@ -1164,7 +1197,10 @@ js_test(
 
 js_test(
     name = "fresh_global_test",
-    data = ["//devinfra/js/debundle"],
+    data = [
+        "check_move.mjs",
+        "//devinfra/js/debundle",
+    ],
     entry_point = "tests/bindings/fresh_global_test.mjs",
     env = {
         "NODE_OPTIONS": "--experimental-vm-modules",
@@ -1175,6 +1211,7 @@ js_test(
 js_test(
     name = "host_profile_test",
     data = [
+        "check_move.mjs",
         "fixtures/host_profile/consumer.mjs",
         "fixtures/host_profile/entry.mjs",
         "host_promise_expectations.mjs",
@@ -1188,6 +1225,7 @@ js_test(
 js_test(
     name = "strict_arguments_test",
     data = [
+        "check_move.mjs",
         "//devinfra/js/debundle",
         "//devinfra/js/debundle:observe_module",
     ],
@@ -1198,6 +1236,7 @@ js_test(
 js_test(
     name = "object_freeze_test",
     data = [
+        "check_move.mjs",
         "//devinfra/js/debundle",
         "//devinfra/js/debundle:observe_module",
     ],
@@ -1208,6 +1247,7 @@ js_test(
 js_test(
     name = "dynamic_function_test",
     data = [
+        "check_move.mjs",
         "//devinfra/js/debundle",
         "//devinfra/js/debundle:observe_module",
     ],
@@ -1250,6 +1290,7 @@ js_test(
 js_test(
     name = "fresh_symbol_test",
     data = [
+        "check_move.mjs",
         "fixtures/fresh_symbol/consumer.mjs",
         "fixtures/fresh_symbol/entry.mjs",
         "//devinfra/js/debundle",
@@ -1333,6 +1374,7 @@ js_test(
 js_test(
     name = "class_definitions_test",
     data = [
+        "check_move.mjs",
         "//devinfra/js/debundle",
         "//devinfra/js/debundle:observe_module",
     ],
@@ -1343,6 +1385,7 @@ js_test(
 js_test(
     name = "destructuring_test",
     data = [
+        "check_move.mjs",
         "fixtures/destructuring/consumer.mjs",
         "fixtures/destructuring/operations.json",
         "fixtures/destructuring/provider.mjs",
@@ -1626,7 +1669,10 @@ js_test(
 
 js_test(
     name = "repl_test",
-    data = ["//devinfra/js/debundle"] + glob([
+    data = [
+        "check_move.mjs",
+        "//devinfra/js/debundle",
+    ] + glob([
         "fixtures/cli/bindings_class_relay/**",
         "fixtures/cli/captures_after_host/**",
     ]),
@@ -1658,6 +1704,11 @@ js_test(
         "NO_MATCH_SOURCE": "$(rootpath fixtures/selector_refusal/no_match/main.js)",
         "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
     },
+)
+
+js_library(
+    name = "check_move",
+    srcs = ["check_move.mjs"],
 )
 
 js_library(

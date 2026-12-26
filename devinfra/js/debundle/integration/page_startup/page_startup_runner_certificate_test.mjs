@@ -27,9 +27,11 @@ try {
 }
 export { answer };`
   );
-  writeFileSync(
-    config,
-    `main_chunk_id: main
+  const page = { require: "absent", DO_NOT_EXPORT_CRC: "absent", Buffer: "absent" };
+  const writeConfig = (globals) =>
+    writeFileSync(
+      config,
+      `main_chunk_id: main
 module_roots:
   main: main
 inputs:
@@ -40,9 +42,10 @@ unassigned_mode:
 import_order:
   main: [answer]
 chunk_imports: {main: [{module: answer}]}
-host: {import_meta: {env: absent}}
+host: ${JSON.stringify({ builtins: ["ecmascript", "window"], globals, import_meta: { env: "absent" } })}
 `
-  );
+    );
+  writeConfig(page);
   writeFileSync(
     path.join(modules, "main", "answer.yaml"),
     `imports: []
@@ -56,14 +59,13 @@ members:
   const writeDeployment = (random) =>
     writeFileSync(deployment, JSON.stringify({ profile: "window", version: 1, startup: { random } }));
   writeDeployment([]);
-  const certify = (out, promises) =>
+  const certify = (out) =>
     spawnSync(
       process.env.DEBUNDLE,
       [
         "--deployment",
         deployment,
         "--lower-all",
-        ...promises.flatMap((id) => ["--host-promise", id]),
         "--spec-config",
         config,
         "--modules-root",
@@ -75,18 +77,11 @@ members:
       ],
       { encoding: "utf8" }
     );
-  const pagePromises = [
-    "ecmascript",
-    "window-startup",
-    "typeof-require-undefined",
-    "typeof-undefined:DO_NOT_EXPORT_CRC",
-    "typeof-undefined:Buffer",
-  ];
   const original = spawnSync(process.env.PAGE_STARTUP_RUNNER, [entry], { encoding: "utf8" });
   assert.equal(original.status, 0, original.stderr || original.stdout);
   assert.equal(JSON.parse(original.stdout).end, "normal", original.stdout);
   const certifiedOutput = path.join(certificateFixture, "certified");
-  const certified = certify(certifiedOutput, pagePromises);
+  const certified = certify(certifiedOutput);
   assert.equal(certified.status, 0, certified.stderr || certified.stdout);
   const verdict = JSON.parse(certified.stdout);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
@@ -118,7 +113,7 @@ const args = {
 if (Object.assign.apply(null, args).value !== answer || markers.length !== 1) throw "lost host frame";
 export { answer };`
   );
-  const crossed = certify(path.join(certificateFixture, "crossed-layers"), pagePromises);
+  const crossed = certify(path.join(certificateFixture, "crossed-layers"));
   assert.equal(crossed.status, 0, crossed.stderr || crossed.stdout);
   assert.deepEqual(JSON.parse(crossed.stdout).certificateStartup.registrations, [{ target: "window", type: "change" }]);
 
@@ -128,11 +123,10 @@ export { answer };`
 if (typeof require !== "undefined") throw "unexpected loader";
 export { answer };`
   );
-  const rejectedOutput = path.join(certificateFixture, "incorrect-promises");
-  const rejected = certify(
-    rejectedOutput,
-    pagePromises.filter((id) => id !== "typeof-require-undefined")
-  );
+  const rejectedOutput = path.join(certificateFixture, "missing-fact");
+  writeConfig({ ...page, require: undefined });
+  const rejected = certify(rejectedOutput);
+  writeConfig(page);
   assert.equal(rejected.status, 1, rejected.stderr || rejected.stdout);
   assert.match(JSON.parse(rejected.stdout).reason, /reference startup stopped.*typeof require/);
   assert.equal(existsSync(rejectedOutput), false);
@@ -150,7 +144,7 @@ export { answer };`
   assert.equal(observed.status, 0, observed.stderr || observed.stdout);
   assert.equal(JSON.parse(observed.stdout).end, "normal");
   const observerOutput = path.join(certificateFixture, "observer-delivery");
-  const observer = certify(observerOutput, pagePromises);
+  const observer = certify(observerOutput);
   assert.equal(observer.status, 1, observer.stderr || observer.stdout);
   assert.match(JSON.parse(observer.stdout).reason, /MutationObserver delivery outside startup certification/);
   assert.equal(existsSync(observerOutput), false);
@@ -159,7 +153,7 @@ export { answer };`
   // cannot supply. An equal prefix cannot authorize publication.
   writeFileSync(entry, "const answer = 42; Math.random(); export { answer };");
   const stoppedOutput = path.join(certificateFixture, "stopped");
-  const stopped = certify(stoppedOutput, pagePromises);
+  const stopped = certify(stoppedOutput);
   assert.equal(stopped.status, 1, stopped.stderr || stopped.stdout);
   const refusal = JSON.parse(stopped.stdout);
   assert.equal(refusal.status, "rejected");
@@ -168,7 +162,7 @@ export { answer };`
 
   writeDeployment(["3fe0000000000000"]);
   const replayedOutput = path.join(certificateFixture, "replayed");
-  const replayed = certify(replayedOutput, pagePromises);
+  const replayed = certify(replayedOutput);
   assert.equal(replayed.status, 0, replayed.stderr || replayed.stdout);
   const replayedVerdict = JSON.parse(replayed.stdout);
   assert.equal(replayedVerdict.guarantee, "all-outcomes");
@@ -179,7 +173,7 @@ export { answer };`
 
   writeFileSync(entry, "const answer = 42; export { answer };");
   const unusedOutput = path.join(certificateFixture, "unused-observation");
-  const unused = certify(unusedOutput, pagePromises);
+  const unused = certify(unusedOutput);
   assert.equal(unused.status, 1, unused.stderr || unused.stdout);
   assert.match(JSON.parse(unused.stdout).reason, /unused Math.random deployment inputs/);
   assert.equal(existsSync(unusedOutput), false);

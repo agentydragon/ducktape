@@ -12,6 +12,7 @@ import {
   refuseStagedSchedule,
   stageMove,
   strictRefusal,
+  standardBuiltins,
 } from "../../check_move.mjs";
 
 // Top-level statements that are neither declarations nor expression statements
@@ -150,7 +151,7 @@ test("retained throw: strict startup refuses the throw, both Node modules throw 
     [0],
     movedLeaf
   );
-  const flags = ["--host-promise", "ecmascript", "--reference-error-realm", "node"];
+  const flags = [...standardBuiltins, "--reference-error-realm", "node"];
   const args = [...flags, entry, operation];
   const strict = strictRefusal([...args, out + "-strict"]);
   assert.equal(strict.referenceErrorRealm, "node");

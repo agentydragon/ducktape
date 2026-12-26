@@ -39,25 +39,10 @@ def NodeObservations.install (o : NodeObservations) (base : World) : World :=
 def NodeObservations.world (o : NodeObservations) (base : World) : World :=
   NativeSource.world (o.install base) o.sources
 
-/-- A stable ambient type does not supply a property read. In the isolated
-VM, reject writes that could introduce an inherited binding, even if a
-later deletion would restore the original observation. Retain the id of
-the explicit promise that supplied the row. -/
-def nodeVmTypeofGuards (ps : List HostPromise) : List (PropertyKey × String) :=
-  ps.flatMap fun
-    | .observations id facts => facts.typeofBindings.filterMap fun
-      | (name, .undefined) => some (.str name, id)
-      | _ => none
-    | _ => []
-
 /-- The isolated VM uses its own native observations and compilation
-permission. Reference startup still requires both ambient promises. -/
-def nodeVmBase (ps : List HostPromise) : World :=
-  let base := referenceWorld ps none true
-  { base with absentRootKeys := base.absentRootKeys ++ nodeVmTypeofGuards ps }
-
+permission. -/
 def nodeVmWorld (ps : List HostPromise) (o : NodeObservations) : World :=
-  o.world (nodeVmBase ps)
+  o.world (referenceWorld ps none true)
 
 end Debundle.Checker
 

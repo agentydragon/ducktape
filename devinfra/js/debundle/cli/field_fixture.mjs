@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { standardBuiltins } from "./check_move.mjs";
 
 const tmp = process.env.TEST_TMPDIR;
 export function write(name, source) {
@@ -59,11 +60,9 @@ export function split(name, units, status) {
     ])
   );
   const out = path.join(tmp, name);
-  const run = spawnSync(
-    process.env.DEBUNDLE,
-    ["--placement-only", "--host-promise", "ecmascript", entry, request, out],
-    { encoding: "utf8" }
-  );
+  const run = spawnSync(process.env.DEBUNDLE, ["--placement-only", ...standardBuiltins, entry, request, out], {
+    encoding: "utf8",
+  });
   assert.ifError(run.error);
   assert.equal(run.status, status, `${name}: ${run.stdout}${run.stderr}`);
   assert.equal(existsSync(out), status === 0);

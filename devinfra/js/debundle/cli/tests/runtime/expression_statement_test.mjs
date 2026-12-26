@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
 import { parseModule } from "../../../native_js/parse_module.mjs";
+import { standardBuiltins } from "../../check_move.mjs";
 
 function split(source, operations, out, expectedExit, flags = []) {
   const run = spawnSync(process.env.DEBUNDLE, [...flags, source, operations, out], { encoding: "utf8" });
@@ -46,7 +47,7 @@ test("keep native captured accessor registrations in same-target key order", () 
   const source = path.join(accessorOrder, "entry.mjs");
   const consumer = path.join(accessorOrder, "consumer.mjs");
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "accessor-order-")), "out");
-  const verdict = split(source, path.join(accessorOrder, "operations.json"), out, 0, ["--host-promise", "ecmascript"]);
+  const verdict = split(source, path.join(accessorOrder, "operations.json"), out, 0, standardBuiltins);
   assert.equal(verdict.status, "accepted");
   assert.ok(existsSync(path.join(out, "accessors.mjs")));
   const emittedConsumer = path.join(out, "consumer.mjs");
@@ -87,7 +88,7 @@ test("refuse reversing registrations that mutate the same registry", () => {
       },
     ])
   );
-  const verdict = split(source, request, out, 1, ["--host-promise", "ecmascript"]);
+  const verdict = split(source, request, out, 1, standardBuiltins);
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   assert.equal(existsSync(out), false);
 });

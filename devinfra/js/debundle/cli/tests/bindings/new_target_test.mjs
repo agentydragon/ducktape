@@ -4,11 +4,12 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } fr
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { standardBuiltins } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "new_target");
 
 function move(source, operations, out, expectedExit) {
-  const run = spawnSync(process.env.DEBUNDLE, ["--host-promise", "ecmascript", source, operations, out], {
+  const run = spawnSync(process.env.DEBUNDLE, [...standardBuiltins, source, operations, out], {
     encoding: "utf8",
   });
   assert.ifError(run.error);

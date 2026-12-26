@@ -55,7 +55,7 @@ def _root_.Debundle.Checker.Deployment.profile : Deployment → CoreJS.HostProfi
   match d with
   | .window d => d.world
   | .nodeVm observations => nodeVmWorld ps observations
-  | .nodeNativeSource observations => observations.world (referenceWorld [])
+  | .nodeNativeSource observations => observations.world (referenceWorld ps)
   | .reference errorRealm allowCompilation keys absent =>
     let base := referenceWorld ps errorRealm allowCompilation
     if keys.isEmpty && absent.isEmpty then base

@@ -37,6 +37,12 @@ export function hostFlags(section) {
   return ["--host", file];
 }
 
+// The JS built-ins start untouched.
+export const standardBuiltins = hostFlags({ builtins: ["ecmascript"] });
+
+// The same in a page.
+export const pageBuiltins = hostFlags({ builtins: ["ecmascript", "window"] });
+
 function invoke(args, status) {
   const result = spawnSync(process.env.DEBUNDLE, args, { encoding: "utf8" });
   assert.ifError(result.error);

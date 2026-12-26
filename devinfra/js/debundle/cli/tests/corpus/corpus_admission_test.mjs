@@ -41,8 +41,7 @@ test("moving a top-level import.meta.env read needs absence in every module", as
   assert.match(verdict.reason, /uses import\(\) or import\.meta and must stay/);
   const { importOutput } = runSpec("admission_context", {
     entry: "env.mjs",
-    ecmascript: true,
-    config: "config-env.yaml",
+    host: { builtins: ["ecmascript"], import_meta: { env: "absent" } },
   });
   // The namespace has the key even when its value is undefined.
   const ns = await importOutput();

@@ -28,10 +28,6 @@ structure HostSpec where
 
 namespace HostSpec
 
-/-- The section with further promises, which must not contradict or repeat its own. -/
-def withPromises (host : HostSpec) (more : List HostPromise) : Except String HostSpec := do
-  return { host with promises := ← more.foldlM (·.add ·) host.promises }
-
 private def keyed (value : Yaml) (key : String) : Except String (Array (String × String)) := do
   let some entries ← Yaml.find? value key | return #[]
   (← Yaml.entries entries).mapM fun (name, state) => return (name, ← Yaml.string state)
@@ -59,7 +55,7 @@ private def parseFields (value : Yaml) : Except String HostSpec := do
     facts := facts ++ [HostPromise.typeofUndefined name]
     -- A statement about the global object needs its identity, which `builtins` supplies.
     if window then facts := facts ++ [.windowPropertyUndefined name]
-    else if ecmascript then facts := facts ++ [← HostPromise.ofId (HostPromise.globalPropertyUndefined name).id]
+    else if ecmascript then facts := facts ++ [← HostPromise.absentGlobalProperty name]
   let mut resolveByPath := false
   for (key, state) in ← keyed value "import_meta" do
     match key, state with
@@ -77,7 +73,7 @@ private def parseFields (value : Yaml) : Except String HostSpec := do
   let rootUrl ← (← Yaml.find? value "root_url").mapM Yaml.string
   if let some url := rootUrl then
     unless url.startsWith "/" && url.endsWith "/" do throw s!"root_url: expected a path that starts and ends with /, got {url}"
-  withPromises { modules, rootUrl, resolveByPath } facts
+  return { promises := ← facts.foldlM (·.add ·) {}, modules, rootUrl, resolveByPath }
 
 def parse (value : Yaml) : Except String HostSpec :=
   (parseFields value).mapError ("host: " ++ ·)

@@ -2,23 +2,22 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import { certifyMove, stageMove, strictRefusal } from "../../check_move.mjs";
+import { certifyMove, stageMove, standardBuiltins, strictRefusal } from "../../check_move.mjs";
 
 const methodLeaf = { target: "method.mjs", importOrder: [], imports: { "entry.mjs": ["method.mjs"] } };
 
 // Move the saved method into a dependency. Each module checks its own results
 // so the native input and output also fail on a wrong Boolean or a missing throw.
-function check(body, { end = "normal", error, promise = "ecmascript" } = {}) {
+function check(body, { end = "normal", error } = {}) {
   const { entry, operation, out } = stageMove(`const owns = Object.hasOwn;\n${body}`, [0], methodLeaf);
   const native = observeModule(entry);
   assert.deepEqual(native, error ? { output: "", error } : { output: "", exports: {} });
-  const flags = ["--host-promise", promise];
   if (end === "normal") {
-    const verdict = certifyMove(entry, operation, out, flags);
+    const verdict = certifyMove(entry, operation, out, standardBuiltins);
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")), native);
     return verdict.reference;
   }
-  const verdict = strictRefusal([...flags, entry, operation, out]);
+  const verdict = strictRefusal([...standardBuiltins, entry, operation, out]);
   assert.equal(verdict.reference.end, end, JSON.stringify(verdict));
   return verdict.reference;
 }
@@ -74,9 +73,7 @@ test("Object.hasOwn stops at effectful key conversion and descriptor traps", () 
   }
 });
 
-test("Object.hasOwn needs its own observation and cannot assume stability across a host write", () => {
-  const missing = check('if (!owns({ x: 1 }, "x")) throw 1;', { end: "stopped", promise: "native-object-freeze" });
-  assert.deepEqual(missing.unansweredHostRef, { kind: "property", receiver: "%Object%", key: "hasOwn" });
+test("Object.hasOwn cannot be assumed stable across a host write", () => {
   const changed = check(
     `
     Object.hasOwn = () => false;

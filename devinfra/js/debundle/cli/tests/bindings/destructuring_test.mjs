@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { standardBuiltins } from "../../check_move.mjs";
 
 function run(entry, ops, flags = []) {
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "destructuring-")), "split");
@@ -45,13 +46,13 @@ for (const [name, source, units, flags = []] of [
     "an array pattern with a hole and a rest element over an observable iterator",
     `${iterable} let [p, , q, ...rest] = items; export const seen = [p, q, rest, log]; export { p, q, rest };`,
     [0, 1, 2],
-    ["--host-promise", "ecmascript"],
+    standardBuiltins,
   ],
   [
     "an array pattern that closes its iterator early",
     `${iterable} const [p, , q] = items; export const seen = [p, q, log]; export { p, q };`,
     [0, 1, 2],
-    ["--host-promise", "ecmascript"],
+    standardBuiltins,
   ],
   [
     "getters read in pattern order with an effect after them",
@@ -72,7 +73,7 @@ for (const [name, source, units, flags = []] of [
     "array assignments that swap, skip a hole and write the array they read",
     "const seen = (() => { let a = 1, b = 2, c = 3; [a, b] = [b, a]; [, c] = [5]; const live = [1, 2]; [live[1], live[2]] = live; return [a, b, c, live]; })(); const x = 1; export { seen, x };",
     [0, 1],
-    ["--host-promise", "ecmascript"],
+    standardBuiltins,
   ],
   [
     "one declarator list mixing patterns and a name",
