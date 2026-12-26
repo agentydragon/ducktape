@@ -332,8 +332,6 @@ def main : IO Unit := do
   for key in ["", "toString", "__proto__", "Infinity", "NaN"] do
     require (HostPromise.ofId (HostPromise.globalPropertyUndefined key).id).toOption.isNone
       s!"invalid isolated global observation for {key}"
-  let rootKey : HostPromise := .objectPrototypeOwnAbsent "key:with:colons"
-  require ((HostPromise.ofId rootKey.id).toOption == some rootKey) "an absence promise preserves its exact key"
   require ((HostPromise.ofId StableIntrinsic.objectDefineProperty.id).toOption.isNone)
     "the native defineProperty read is derived from ecmascript"
   require ((HostPromise.ofId StableIntrinsic.objectDefineProperties.id).toOption.isNone)

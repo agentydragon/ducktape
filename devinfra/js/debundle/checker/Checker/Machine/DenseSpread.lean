@@ -363,28 +363,6 @@ def arrayBudget? (s : State World.probe) (u : LinkedUnit) : Option (UnitBudget s
   let ⟨next, run⟩ ← linked? plan
   return ⟨plan.frames + 3 + max 3 plan.need, next, fun fuel w _ d => budgetOfRun run fuel w d⟩
 
-/-- Closed [ArrayAccumulation](https://tc39.es/ecma262/#sec-runtime-semantics-arrayaccumulation)
-syntax: string tables and scalar literals, with at least one declaration
-spreading a binding. The machine checks each binding and its live array
-descriptors at the point of use, including reused spread results. -/
-def closedSpread (units : List LinkedUnit) : Bool := Id.run do
-  let mut declared := false
-  for u in units do
-    let (binding, expr) ← match u.stmt with
-      | .decl .const _ e => pure (true, e)
-      | .expr e => pure (false, e)
-      | _ => return false
-    match expr with
-    | .str _ | .num _ => pure ()
-    | .arr es =>
-      for arg in es do
-        match arg with
-        | .str _ => pure ()
-        | .spreadArg (.var _) => declared := declared || binding
-        | _ => return false
-    | _ => return false
-  return declared
-
 end Debundle.Checker.MachineDenseSpread
 
 end

@@ -118,15 +118,14 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
   let execution : ReferenceExecution state.promises state.installed state.startupDisplay world referenceFuel ← match reused with
     | some execution => pure execution
     | none => do
-      let ⟨evidence⟩ ← HostPromise.admitStartup (premises.satisfied_startupWorld deployment.world)
-        link.ready state.promises
+      let ⟨admitted⟩ ← HostPromise.admitObservations (premises.satisfied_startupWorld deployment.world) state.promises
       match traceStartup link referenceFuel with
       | .stopped _ unit stop =>
         let source ← state.locateUnitSource (GraphUnitId.ofNat unit.id)
         throw s!"startup did not certify normal completion at {source.module}#{source.ordinal.toNat}: {traceStopText stop}"
       | .drain _ => throw "deployment job drain did not complete normally"
       | .normal units final completed =>
-        pure ⟨evidence.admitted, units, final, completed⟩
+        pure ⟨admitted, units, final, completed⟩
   let originalSites ← collectionSites premises (unitsOf link.linked)
   checkConsumed deployment.replay execution.final.world.state
   match installed : LinkedInput.installTemplates state.checked.program state.templates with

@@ -2303,11 +2303,7 @@ lean_library(
     testonly = False,
     srcs = ["Checker/Reference.lean"],
     module_system = True,
-    private_deps = [
-        ":checker_execution_budget",
-        ":checker_machine_dense_spread",
-        ":checker_machine_prefix",
-    ],
+    private_deps = [":checker_execution_budget"],
     deps = [
         ":checker_machine_trace",
         "//devinfra/js/debundle:corejs_host_admission",
@@ -2320,17 +2316,13 @@ executable_test(
     name = "reference_coverage_test",
     src = "Checker/Test/ReferenceCoverageTest.lean",
     module_system = True,
-    deps = [
-        ":checker_machine_prefix",
-        ":checker_reference",
-    ],
+    deps = [":checker_reference"],
 )
 
 lean_proof_test(
-    name = "dense_reference_axioms_test",
+    name = "reference_axioms_test",
     modules = ["Checker.Reference"],
     required_theorems = [
-        "Debundle.Checker.nativeIteration_sealed",
         "Debundle.Checker.machineTrace_bind",
         "Debundle.Checker.machineTrace_beforeJobs",
         "Debundle.Checker.machineTrace_program",

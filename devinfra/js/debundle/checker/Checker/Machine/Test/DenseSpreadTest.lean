@@ -67,10 +67,6 @@ public def main : IO Unit := do
     checkCopy copy "copy" done []
 
   let .ok () reached := Machine.runUnits 72 producers ready | throw (IO.userError "prefix")
-  let closed := [a, b, empty, marker, keep, combined, prefixed, copy]
-  require (MachineDenseSpread.closedSpread closed) "missed a dense table"
-  require (!MachineDenseSpread.closedSpread before) "admitted a separate alias declaration"
-  require (!MachineDenseSpread.closedSpread [a, b, keep]) "no spread declaration"
   -- Check both sides of each absolute cutoff. The long second iterator
   -- outlasts the frames; the empty spread and discarded literal do not.
   for (u, cutoff) in [(empty, 6), (keep, 10), (copy, 10), (prefixed, 14), (combined, 19)] do
