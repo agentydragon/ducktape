@@ -210,20 +210,12 @@ inductive Prim where
   | globalObject
   /-- `import.meta.<key>`, the same host read in every module (`HostRef.importMeta`). -/
   | importMeta (key : String)
-  /-- TODO: lower `Symbol.<member>` under `browser-page` as the ordinary read of the `Symbol`
-  binding (identity `%Symbol%`) and its member (`symbolMember`), as the other profiles do,
-  then retire this separate `.property "Symbol" member` observation and its premise. -/
-  | wellKnownSymbol (sym : WellKnownSymbol)
   /-- The value `%Symbol.iterator%`, for the property key of GetIterator. It reads no binding. -/
   | iteratorSymbol
   /-- The iterator protocol's check that an iterator, or a result of its methods, is an object. -/
   | iteratorObject
-  | freshSymbol
   | privateSlot (op : PrivateOp)
   | callWithReceiver
-  | opaqueAmbientRef (binding : String)
-  | opaqueConstructorRef (binding : String)
-  | opaqueAmbientMemberRef (receiver member : String)
   | instanceOf
   /-- Construct the immutable dense array used for a template site. The cooked array receives the raw array first. -/
   | templateArray (cooked : Bool)
@@ -237,8 +229,6 @@ inductive Prim where
   | replayArraySort (property : String) (keys : List (List Nat)) (order : List Nat)
   /-- Split a primitive string, observing the separator's @@split hook. -/
   | stringSplit
-  | checkArrayFrom
-  | templateIterable
   | forInKeys
   | checkForInKeys
   | log

@@ -2,8 +2,8 @@ module
 
 public import EsmSplit.CoreJS.Runtime.ECMAScript.NativeCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
-public import EsmSplit.CoreJS.Runtime.Host.Interaction
-public import EsmSplit.CoreJS.Runtime.Web.Window.Globals
+public import EsmSplit.CoreJS.Runtime.ECMAScript.SpecRealm.Table
+public import EsmSplit.CoreJS.Runtime.Web.Window.Standard
 
 @[expose] public section
 
@@ -16,8 +16,10 @@ namespace CoreJS.NodeGlobals
 
 /-- The globals the world binds, each to a host value of the same name unless `HostPremises.ecmascript` names it. -/
 def binds (name : String) : Bool :=
-  name == "eval" || hostFunctions.contains name || (hostNamespaces.lookup name).isSome ||
-    BrowserGlobals.functions.contains name || BrowserGlobals.objects.contains name
+  StandardWindow.functions.contains name || StandardWindow.objects.contains name ||
+    SpecRealm.globalProperties.any fun
+      | .data (.str key) .. | .accessor (.str key) .. => key == name
+      | _ => false
 
 def consoleLog : String := "console.log"
 

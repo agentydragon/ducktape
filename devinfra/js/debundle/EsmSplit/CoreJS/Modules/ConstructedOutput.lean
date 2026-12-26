@@ -57,7 +57,7 @@ A module in `standIns` is an opaque stand-in (`CoreJS.StandIn`) whose staged
 bytes the frontend compared with its input, so it rereads as the stand-in
 built from that input. -/
 def decodePhysical (files : ESTree.Files) (constructed : Program)
-    (profile : HostProfile := .worldReferences) (sourceNodes : Option LinkedInput.OriginalUnits := none)
+    (profile : HostProfile := .openWorldReferences) (sourceNodes : Option LinkedInput.OriginalUnits := none)
     (pinned : List String := []) (standIns : List Module := []) (sharedMeta : List SharedMeta := []) (staticResolve := false) :
     Except String Program := do
   let names := files.keys
@@ -83,7 +83,7 @@ def finish (standIns : List Module) (physical : Except String Program) : Except 
 its frozen target in the physical program, before this step. -/
 @[expose]
 def decodeConstructedOutput (files : ESTree.Files) (constructed : Program)
-    (profile : HostProfile := .worldReferences) (sourceNodes : Option LinkedInput.OriginalUnits := none)
+    (profile : HostProfile := .openWorldReferences) (sourceNodes : Option LinkedInput.OriginalUnits := none)
     (pinned : List String := []) (standIns : List Module := []) (sharedMeta : List SharedMeta := []) (staticResolve := false) :
     Except String Program :=
   finish standIns (decodePhysical files constructed profile sourceNodes pinned standIns sharedMeta staticResolve)
@@ -101,7 +101,7 @@ def checkDecodedOutput (decoded : Except String Program) (constructed : Program)
 /-- Check exact CoreJS identity at the artifact boundary. This checks the
 representation of the constructed program without evaluating either layout. -/
 def checkConstructedOutput (files : ESTree.Files) (constructed : Program)
-    (profile : HostProfile := .worldReferences) (sourceNodes : Option LinkedInput.OriginalUnits := none)
+    (profile : HostProfile := .openWorldReferences) (sourceNodes : Option LinkedInput.OriginalUnits := none)
     (pinned : List String := []) (standIns : List Module := []) (sharedMeta : List SharedMeta := []) (staticResolve := false) :
     Except String
       (PLift (decodeConstructedOutput files constructed profile sourceNodes pinned standIns sharedMeta staticResolve = .ok constructed)) :=

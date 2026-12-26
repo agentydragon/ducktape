@@ -37,7 +37,7 @@ def main (args : List String) : IO Unit := do
   let ast := (← loadModule input).program
   let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes ast source)
   let decoded ← IO.ofExcept
-    (LinkedInput.decodeSingletonSourceNodes nodes "entry.mjs" (profile := .worldReferences))
+    (LinkedInput.decodeSingletonSourceNodes nodes "entry.mjs")
   match Machine.runProgram World.probe [] 256 decoded.program with
   | .ok () state => IO.println (← IO.ofExcept (observe decoded.program state)).compress
   | .unknown why _ => IO.println (Json.mkObj [("unknown", toJson why.message)]).compress

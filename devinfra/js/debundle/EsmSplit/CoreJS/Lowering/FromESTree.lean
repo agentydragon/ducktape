@@ -103,7 +103,7 @@ private def literal (key : String) : Except String Expr := do
 /-- Read a scope-annotated reference. The linked fragment also accepts local references
 inside function bodies. -/
 private def reference (imports : List Name) (inFunction : Bool) (id : ESTree.Identifier)
-    (profile : HostProfile := .empty) : Except LoweringError Expr := do
+    (profile : HostProfile) : Except LoweringError Expr := do
   let x ← (ESTreeName.identifier id).mapError LoweringError.unclassified
   match id.binding with
   | some .module =>
@@ -122,11 +122,6 @@ private def reference (imports : List Name) (inFunction : Bool) (id : ESTree.Ide
     -- of use so a saved value and a later global lookup can differ.
     if profile.writableGlobal x then
       return .get (.prim .globalObject []) (.str x)
-    if profile.readsBinding x then
-      return .prim (.globalRef x) []
-    -- A successful typeof guard does not establish what a direct lookup would do.
-    if profile.opaqueBinding x then
-      return .prim (.opaqueAmbientRef x) []
     match x with
     | "undefined" =>
       return .undef
@@ -135,30 +130,9 @@ private def reference (imports : List Name) (inFunction : Bool) (id : ESTree.Ide
     | "NaN" =>
       return .num Num.nan
     | _ =>
-      .error (.caused (.unsupportedGlobal x) s!"unsupported global {x}")
+      return .prim (.globalRef x) []
   | none =>
     throw s!"identifier {x} has no scope annotation"
-
-private def unary (op : ESTree.UnaryOperator) (argument : ESTree.Expr) (lower : Unit → Except String Expr) :
-    Except String Expr := do
-  match op with
-  | .not =>
-    return .unary .not (← lower ())
-  | .minus =>
-    let .literal l := argument | throw "expected a numeric literal after unary minus"
-    let .num n ← literal (← literalKey l) | throw "expected a numeric literal after unary minus"
-    return .unary .neg (.num n)
-  | _ =>
-    throw s!"unsupported unary operator {op.toString}"
-
-private def exprWithImports (imports : List Name) : ESTree.Expr → Except String Expr
-  | .literal l => do literal (← literalKey l)
-  | .identifier id => (reference imports false id).mapError LoweringError.reason
-  | .unary op argument => unary op argument fun _ => exprWithImports imports argument
-  | e => throw s!"unsupported expression {exprType e}"
-
-def expr :=
-  exprWithImports []
 
 def moduleBinding (id : ESTree.Identifier) : Except String Name := do
   let x ← ESTreeName.identifier id
@@ -166,67 +140,11 @@ def moduleBinding (id : ESTree.Identifier) : Except String Name := do
     throw "expected a module binding"
   return x
 
-/-- `named id x`: the name a function or class initializing the binding `id`, spelled `x`, gets. -/
-private def declaratorWith (binder : ESTree.Identifier → Except String Name)
-    (named : ESTree.Identifier → Name → DisplayName)
-    (initializer : DisplayName → ESTree.Expr → Except String Expr) (kind : ESTree.VariableKind)
-    (d : ESTree.VariableDeclarator) : Except String (Name × Stmt) := do
-  let id ← patternIdentifier d.id
-  let x ← binder id
-  match kind, d.init with
-  | .var, none =>
-    return (x, .varDecl x)
-  | .let_, none =>
-    return (x, .decl .let_ x .undef)
-  | .var, some e =>
-    return (x, .decl .var x (← initializer (named id x) e))
-  | .let_, some e =>
-    return (x, .decl .let_ x (← initializer (named id x) e))
-  | .const, none =>
-    throw "const declaration needs an initializer"
-  | .const, some e =>
-    return (x, .decl .const x (← initializer (named id x) e))
-  | kind, _ =>
-    throw s!"unsupported declaration {kind.toString}"
-
 private def parseDeclKind : ESTree.VariableKind → Except String DeclKind
   | .var => pure .var
   | .let_ => pure .let_
   | .const => pure .const
   | kind => throw s!"unsupported declaration {kind.toString}"
-
-private def declarationWith (binder : ESTree.Identifier → Except String Name)
-    (named : ESTree.Identifier → Name → DisplayName)
-    (initializer : DisplayName → ESTree.Expr → Except String Expr) (d : ESTree.VariableDeclaration) :
-    Except String (Name × Stmt) := do
-  let #[v] := d.declarations | throw "expected a single declarator"
-  declaratorWith binder named initializer d.kind v
-
-/-- Decode an emitted declaration. Retained references to module bindings keep their source
-annotation and resolve by name in the emitted module's scope. -/
-def declaration (imports : List Name) (d : ESTree.VariableDeclaration) : Except String (Name × Stmt) :=
-  declarationWith moduleBinding (fun _ x => .fixed x) (fun _ => exprWithImports imports) d
-
-private def statementWith (lower : ESTree.Expr → Except String Expr)
-    (decl : ESTree.VariableDeclaration → Except String (Name × Stmt)) (inFunction : Bool) (s : ESTree.Stmt) :
-    Except String Stmt := do
-  match s with
-  | .declaration (.variable d) =>
-    return (← decl d).2
-  | .expression e _ =>
-    return .expr (← lower e)
-  | .throw e =>
-    return .throw (← lower e)
-  | .return_ argument =>
-    unless inFunction do
-      throw "unexpected module-level return"
-    let value ←
-      match argument with
-      | none => pure .undef
-      | some e => lower e
-    return .ret value
-  | s =>
-    throw s!"unsupported statement {stmtType s}"
 
 private def localBinding (id : ESTree.Identifier) : Except String Name := do
   let name ← ESTreeName.identifier id
@@ -412,11 +330,6 @@ private def linkedTemplate (lower : ESTree.Expr → Except LoweringError Expr) (
     result := .binary .add result (← cooked quasi)
   return result
 
-/-- The member name of `o.name`; a private name is not one. -/
-private def memberName : ESTree.MemberProperty → Except String Name
-  | .identifier id => ESTreeName.identifier id
-  | _ => throw "expected an identifier"
-
 private def ambientSymbolMember? : ESTree.Expr → Option Name
   | .member { object := .identifier receiver, property := .identifier prop, optional := false } => do
     guard (receiver.binding == some .global && (ESTreeName.identifier receiver).toOption == some "Symbol")
@@ -541,11 +454,7 @@ private def linkedMember (privates : List String) (lower : ESTree.Expr → Excep
     throw "unsupported optional member access"
   if m.object matches .super then
     throw "unsupported super member access"
-  let base ← (lower m.object).mapError fun error =>
-    match ambientSymbolMember? (.member m) with
-    | some member => .unclassified s!"unsupported ambient member Symbol.{member}"
-    | none => error
-  return (base, ← memberKey privates lower m)
+  return (← lower m.object, ← memberKey privates lower m)
 
 private structure LinkedExprScope where
   inFunction : Bool
@@ -909,12 +818,6 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
       if ModuleInput.isImportMetaUrl e then
         -- The module's URL, uninspectable: only the deployment knows its base.
         return .host s!"import.meta.url {location.path}"
-    if let some sym := (ambientSymbolMember? e).bind WellKnownSymbol.ofMember? then
-      if profile.observesSymbolMembers then
-        return .prim (.wellKnownSymbol sym) []
-      -- Otherwise a profile that reads the `Symbol` binding reads the member from it (`symbolMember`).
-      if scope.inFunction && !profile.readsBinding "Symbol" then
-        return .prim (.opaqueAmbientMemberRef "Symbol" sym.member) []
     let lower := linkedExprScoped cx scope (.fixed "")
     if let some name := privateMember? cx.privates e then
       return .prim (.privateSlot .get) [.var (privateTable name), ← lower m.object]
@@ -1073,7 +976,7 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
       if let .identifier id := argument then
         if id.binding == some .global then
           let name ← liftStringError (ESTreeName.identifier id)
-          if profile.observesGlobalTypeof name then
+          if profile.observesAmbient name then
             return .prim (.globalTypeof name) []
     return .unary op (← lower argument)
   | .binary op leftExpr rightExpr =>
@@ -1151,13 +1054,6 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
   | .new callee arguments =>
     let lower := linkedExprScoped cx scope (.fixed "")
     let args := arguments.toList.map some
-    if let .identifier id := callee then
-      if id.binding == some .global then
-        let name ← liftStringError (ESTreeName.identifier id)
-        if profile.opaqueConstructor name then
-          -- Evaluation stops at the callee, before an argument can throw or mutate state.
-          -- Retain argument syntax and binding references in the deferred function.
-          return .new (.prim (.opaqueConstructorRef name) []) (← args.mapM (linkedArgument lower))
     return .new (← lower callee) (← args.mapM (linkedArgument lower))
   | .call callee arguments optional =>
     if optional then
@@ -1173,26 +1069,6 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
           -- Under the static resolver contract, this literal resolves back to the
           -- original module URL. Model it as the same opaque host read as import.meta.url.
           return .host s!"import.meta.url {target}"
-    if profile == .browserPage then
-      if let .member { object := .identifier owner, property := .identifier method, .. } := callee then
-        if owner.binding == some .global && (ESTreeName.identifier owner).toOption == some "Array" &&
-            (ESTreeName.identifier method).toOption == some "from" then
-          if let [.expr source] := args then
-            -- Observe the constructor and method before evaluating the argument. On the
-            -- supported fresh-realm template iterable, Array.from creates a mutable copy.
-            return .seq (.prim .checkArrayFrom [])
-                (.arr [.spreadArg (.prim .templateIterable [← lower source])])
-    if profile.ambientSymbols then
-      if let .identifier symbol := callee then
-        if symbol.binding == some .global && (ESTreeName.identifier symbol).toOption == some "Symbol" then
-          match args with
-          | [] =>
-            return .prim .freshSymbol []
-          | [.expr (.literal l)] =>
-            if let .ok description := ESTreeName.stringLiteral l then
-              return .prim .freshSymbol [.str description]
-          | _ =>
-            pure ()
     match callee with
     | .member calleeMember =>
       if let some name := privateMember? cx.privates callee then
@@ -1204,12 +1080,6 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
             [← lower calleeMember.object]
       if isSuperMember callee then
         return .callSuper (← memberKey cx.privates lower calleeMember) (← args.mapM (linkedArgument lower ∘ some))
-      if ambientSymbolMember? callee == some "for" && !profile.readsBinding "Symbol" then
-        -- Retain deferred arguments and their captures. Initialization stops at
-        -- the opaque callee reference before it can evaluate an argument. A profile that
-        -- reads the `Symbol` binding calls the member it reads (`symbolFor`).
-        return .call (.prim (.opaqueAmbientMemberRef "Symbol" "for") [])
-            (← args.mapM (linkedArgument lower ∘ some))
       let (base, key) ← linkedMember cx.privates lower calleeMember
       return .callMethod base key (← args.mapM (linkedArgument lower ∘ some))
     | .chain inner =>
@@ -2146,7 +2016,7 @@ end
 /-- Lower one module declaration and list its declared names in binding order.
 Function declarations initialize their cells at link time. `location` is as for `Lowering.location`. -/
 def linkedDeclaration (imports : List Name) (declaring : Std.HashMap Name Nat) (d : ESTree.Declaration)
-    (profile : HostProfile := .empty) (location : Option ModuleInput.Location := none)
+    (profile : HostProfile) (location : Option ModuleInput.Location := none)
     (shared : List SharedMeta := []) : Except LoweringError (List Name × Stmt) := do
   (validateLabelTargets [] (.ofDeclaration d)).mapError LoweringError.unclassified
   let cx : Lowering := { profile, imports, declaring, location, shared }
@@ -2171,7 +2041,7 @@ function or class keeps its binding. Otherwise the binding is `default`, a reser
 source identifier can name: an anonymous function is hoisted, an anonymous class and an expression
 are initialized where they stand, and an anonymous definition is named `default`. -/
 def linkedDefaultExport (imports : List Name) (declaring : Std.HashMap Name Nat) (d : ESTree.DefaultExport)
-    (profile : HostProfile := .empty) (location : Option ModuleInput.Location := none)
+    (profile : HostProfile) (location : Option ModuleInput.Location := none)
     (shared : List SharedMeta := []) : Except LoweringError (Name × Stmt) := do
   let cx : Lowering := { profile, imports, declaring, location, shared }
   match d with
@@ -2192,29 +2062,11 @@ def linkedDefaultExport (imports : List Name) (declaring : Std.HashMap Name Nat)
 
 /-- A top-level executable statement of the linked fragment. `location` is as for `Lowering.location`. -/
 def linkedUnit (imports : List Name) (declaring : Std.HashMap Name Nat) (s : ESTree.Stmt)
-    (profile : HostProfile := .empty) (location : Option ModuleInput.Location := none)
+    (profile : HostProfile) (location : Option ModuleInput.Location := none)
     (shared : List SharedMeta := []) : Except LoweringError Stmt := do
   (validateLabelTargets [] (.stmt s)).mapError LoweringError.unclassified
   if let .declaration d := s then
     return (← linkedDeclaration imports declaring d profile location shared).2
   linkedStatement { profile, imports, declaring, location, shared } .module s
-
-def unit (item : ESTree.ModuleItem) : Except String (Option Stmt × List (Name × Name)) := do
-  match item with
-  | .statement .empty | .statement .debugger =>
-    return (none, [])
-  | .exportNamed e =>
-    if e.source.isSome then
-      throw "re-export from another module"
-    if let some d := e.declaration then
-      let .variable v := d | throw "unsupported exported declaration"
-      let (x, s) ← declaration [] v
-      return (some s, [(x, x)])
-    let names ← e.specifiers.toList.mapM ESTreeName.exportSpecifier
-    return (none, names)
-  | .statement s =>
-    return (some (← statementWith expr (declaration []) false s), [])
-  | item =>
-    throw s!"unsupported statement {(Node.ofModuleItem item).type}"
 
 end CoreJS.FromESTree

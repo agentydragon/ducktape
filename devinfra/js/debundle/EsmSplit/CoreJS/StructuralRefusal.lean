@@ -12,7 +12,6 @@ namespace CoreJS
 failure that produced the readable reason; census consumers must not recover
 them by interpreting that reason. -/
 inductive LoweringRefusalCause where
-  | unsupportedGlobal (name : String)
   | unsupportedLinkedExpressionImport
   | unsupportedLinkedExpressionMeta
   deriving DecidableEq, Repr, Inhabited

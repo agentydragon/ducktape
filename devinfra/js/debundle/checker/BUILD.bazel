@@ -1945,7 +1945,10 @@ lean_library(
     testonly = False,
     srcs = ["Checker/Deployment/Request.lean"],
     module_system = True,
-    private_deps = ["//devinfra/js/debundle:corejs_runtime_ecmascript_function_native_source"],
+    private_deps = [
+        "//devinfra/js/debundle:corejs_host_profile",
+        "//devinfra/js/debundle:corejs_runtime_ecmascript_function_native_source",
+    ],
     deps = [
         ":checker_deployment",
         ":checker_node_vm",

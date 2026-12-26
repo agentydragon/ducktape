@@ -723,7 +723,7 @@ reparsed scope-annotated syntax of opaque statements and moved closures against
 the original unit at each ordinal. Only operations output may reference template
 sites, which keep their original bindings; the checker installs the registry. -/
 def parseLinkedModuleWithOrdinals (name : String) (nodes : Array ESTree.TopLevel) (ids : List Nat)
-    (profile : HostProfile := .empty) (sourceNodes : Option OriginalUnits := none)
+    (profile : HostProfile := .openWorldReferences) (sourceNodes : Option OriginalUnits := none)
     (pinned := false) (sharedMeta : List SharedMeta := []) (staticResolve := false) : Except String Module := do
   let location := ModuleLocation.ofModule sharedMeta name staticResolve nodes
   let format :=
@@ -921,7 +921,7 @@ private def decodeSourceNodes (format : BodyFormat) (profile : HostProfile)
 /-- Classify already extracted nodes. Callers requiring authenticated source
 must obtain them from `ESTreeUnits.checkedNodes`. -/
 def decodeSingletonSourceNodes (nodes : Array ESTree.TopLevel) (entry : String) (importer := "bundle.mjs")
-    (profile : HostProfile := .empty) : Except String DecodedSource :=
+    (profile : HostProfile := .openWorldReferences) : Except String DecodedSource :=
   decodeSourceNodes .linked profile nodes entry importer
 
 /-- Decode an unchanged member of an operations input graph. Its source slots

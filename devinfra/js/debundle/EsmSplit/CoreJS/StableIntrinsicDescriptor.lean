@@ -1,6 +1,5 @@
 module
 
-public import EsmSplit.CoreJS.Host.HostProfile
 public import EsmSplit.CoreJS.Syntax
 public import EsmSplit.CoreJS.Runtime.Host.Properties
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
@@ -165,22 +164,6 @@ def registryMatch (d : StableIntrinsic) :
       some ⟨text, by rw [h.1, h.2]; rfl⟩
     else none
   | _ => none
-
-/-- Parse exactly the production contracts used by certification. The returned
-premises are still enforced by the caller when selecting a proof strategy. -/
-def readContract (j : Lean.Json) : Except String (HostProfile × List StableIntrinsic) := do
-  let presets : List (HostProfile × StableIntrinsic) :=
-    [(.ecmascript, .objectDefineProperty)]
-  match
-    presets.find?
-      (fun (p, d) =>
-        j ==
-          Lean.Json.mkObj
-            [("profile", Lean.toJson p.label), ("stableIntrinsicValues", Lean.toJson [d.id])]) with
-  | some (p, d) =>
-    return (p, [d])
-  | none =>
-    return (← HostProfile.read j, [])
 
 end StableIntrinsic
 

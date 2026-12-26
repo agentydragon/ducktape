@@ -576,31 +576,11 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
       (safeVal_obj.2 (intrinsic _))
   | globalRef name => exact reachFrame_readObservedRef intrinsic (.binding name)
   | importMeta key => exact reachFrame_readHostRef r R cells A (.importMeta key)
-  | wellKnownSymbol
-    sym =>
-    apply (reachFrame_readHostRef r R cells A (.property "Symbol" sym.member)).bind
-    intro value _
-    split
-    · exact
-        reachFrame_pure r R cells A (P := SafeVal A) (.symbol (.wellKnown sym))
-          (by simp [SafeVal, Val.nodes])
-    · exact reachFrame_unknown r R cells A _ _
   | iteratorSymbol =>
     exact reachFrame_pure r R cells A (P := SafeVal A) (.symbol (.wellKnown .iterator)) (by simp [SafeVal, Val.nodes])
   | iteratorObject =>
     exact (reachFrame_requireIteratorObject _ _ (safe_arg safe 0)).bind fun _ ha =>
       reachFrame_pure r R cells A _ (safeVal_obj.2 ha)
-  | freshSymbol =>
-    apply (reachFrame_readHostRef r R cells A (.binding "Symbol")).bind
-    intro value _
-    repeat'
-      first
-      | exact reachFrame_allocSymbol objects
-      | exact reachFrame_unknown r R cells A _ _
-      | split
-  | opaqueAmbientRef name
-  | opaqueConstructorRef name => exact reachFrame_unknown r R cells A _ _
-  | opaqueAmbientMemberRef receiver member => exact reachFrame_unknown r R cells A _ _
   | instanceOf =>
     exact reachFrame_instanceOf away call hf root arrayRoot intrinsic _ _ (safe_arg safe 0) (safe_arg safe 1)
   | privateSlot op =>
@@ -608,32 +588,6 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
       (safe_arg safe 2) (safe_arg safe 3)
   | callWithReceiver =>
     exact hf _ _ _ (safe_arg safe 0) (safe_arg safe 1) (fun v h => safe v (List.mem_of_mem_drop h))
-  | checkArrayFrom =>
-    apply (reachFrame_readHostRef r R cells A (.binding "Array")).bind
-    intro receiver _
-    split <;> try exact reachFrame_unknown r R cells A _ _
-    apply (reachFrame_readHostRef r R cells A (.property IntrinsicName.array "from")).bind
-    intro method _
-    split <;>
-      first
-      | exact reachFrame_unknown r R cells A _ _
-      | exact reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
-  | templateIterable =>
-    have sv := safe_arg safe 0
-    simp only [prim]
-    generalize eq : args.getD 0 .undef = v at sv ⊢
-    cases v <;> try exact reachFrame_unknown r R cells A _ _
-    case obj a =>
-      apply (reachFrame_getNonProxyObj away (safeVal_obj.1 sv)).bind
-      intro o _
-      split
-      · exact reachFrame_unknown r R cells A _ _
-      · apply (reachFrame_lookupProp away (safeVal_obj.1 sv) (.symbol (.wellKnown .iterator))).bind
-        intro method _
-        split <;>
-          first
-          | exact reachFrame_unknown r R cells A _ _
-          | exact reachFrame_pure r R cells A _ sv
   | templateArray
     cooked =>
     apply (reachFrame_alloc _ (templateArray_nodes arrayRoot _ _ ?_ ?_) objects).bind

@@ -4,7 +4,6 @@ public import EsmSplit.CoreJS.Runtime.Web.Names
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
 public import EsmSplit.CoreJS.Runtime.Web.DOMException
 public import EsmSplit.CoreJS.Runtime.Web.MutationObserver
-public import EsmSplit.CoreJS.Runtime.Web.Window.Globals
 public import EsmSplit.CoreJS.Runtime.Web.Window.Standard
 
 @[expose] public section
@@ -23,7 +22,7 @@ def windowStartup : HostPremises := Id.run do
     [("DOMException", DOMException.identity)] ++
     StandardWindow.eventTargetOperations.map fun name => (name, "EventTarget.prototype." ++ name)
   let objects := sameNames StandardWindow.objects
-  let aliases := ("frames" :: BrowserGlobals.aliases).map fun name => (name, "window")
+  let aliases := ["frames", "window", "globalThis", "self"].map fun name => (name, "window")
   let globals := aliases ++ objects ++ functions
   let windowMembers := globals ++
     ecmascriptBindings.filter (fun (name, _) => ["Object", "Error", "Promise"].contains name)
