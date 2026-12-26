@@ -13,3 +13,12 @@
 
 - [ ] Warn on large files and virtualize long files.
 - [ ] Detect binary files and show an appropriate view.
+
+## Aggregate and comparison views
+
+- [ ] Show cumulative spend against budget across parent/child runs and totals
+      across run history. Run detail shows each run's configured budget and
+      direct LLM cost totals.
+- [ ] Show optimize/improve iteration history with metric trends; run details
+      currently link parent and child runs without summarizing their results.
+- [ ] Compare critic definitions side by side.
