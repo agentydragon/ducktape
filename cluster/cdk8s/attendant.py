@@ -32,7 +32,12 @@ _NGINX = "mirror.gcr.io/nginxinc/nginx-unprivileged:1.31-alpine@sha256:c3bcf3d1a
 _CONFIG = Config(
     # TODO: Rename alternate to openai-alt and, if primary stays Anthropic-only, primary to anthropic.
     # Move the corresponding profile directories with Chrome stopped to preserve logins and preferences.
-    profiles={"primary": ProfileConfig(), "openai-main": ProfileConfig(), "alternate": ProfileConfig()},
+    profiles={
+        "primary": ProfileConfig(),
+        "openai-main": ProfileConfig(),
+        "alternate": ProfileConfig(),
+        "thrive": ProfileConfig(),
+    },
     providers={
         "openai": ProviderConfig(
             module=Path("/providers/openai.js"),
@@ -45,6 +50,12 @@ _CONFIG = Config(
             url=AnyHttpUrl("https://chatgpt.com/"),
             api_base=AnyHttpUrl("https://chatgpt.com/"),
         ),
+        "thrive": ProviderConfig(
+            module=Path("/providers/thrive.js"),
+            url=AnyHttpUrl("https://thrivemarket.com/account/orders"),
+            login_url=AnyHttpUrl("https://thrivemarket.com/login"),
+            api_base=AnyHttpUrl("https://thrivemarket.com/"),
+        ),
         "anthropic": ProviderConfig(
             module=Path("/providers/anthropic.js"),
             url=AnyHttpUrl("https://platform.claude.com/settings/billing"),
@@ -56,6 +67,7 @@ _CONFIG = Config(
         # Allow the first interactive sign-in before opening a managed tab.
         "openai": ConnectionConfig(provider="openai", profile="openai-main", enabled=False),
         "chatgpt": ConnectionConfig(provider="chatgpt", profile="openai-main", enabled=False, allow_query=True),
+        "thrive": ConnectionConfig(provider="thrive", profile="thrive", enabled=False, allow_query=True),
         "openai-alt": ConnectionConfig(provider="openai", profile="alternate"),
         "anthropic": ConnectionConfig(provider="anthropic", profile="primary"),
     },

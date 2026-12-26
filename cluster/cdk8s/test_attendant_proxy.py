@@ -69,6 +69,8 @@ def test_billing_proxy(tmp_path: Path) -> None:
             "/proxy/chatgpt/backend-api/conversations",
             "/proxy/chatgpt/backend-api/conversations?offset=0&limit=1",
             "/proxy/chatgpt/v1/dashboard/billing/credit_grants",
+            "/proxy/thrive/api/v1/account/orders",
+            "/proxy/thrive/api/v1/account/orders?cur_page=1&page_size=1&reqsource=web",
             _ORGS + "/foo/prepaid/credits",
             _ORGS + "/",
             _ORGS.upper(),
