@@ -8,22 +8,15 @@
 }:
 let
   diskImage = self.nixosConfigurations.${guest}.config.system.build.images.qemu-efi;
-  diskRoot = pkgs.runCommand "${guest}-container-disk-root" { } ''
-    mkdir -p $out/disk
-    cp ${diskImage}/*.qcow2 $out/disk/disk.qcow2
-  '';
 in
 pkgs.dockerTools.buildLayeredImage {
   inherit name;
-  contents = [ diskRoot ];
+  contents = [ ];
   includeStorePaths = false;
   maxLayers = 2;
-  # dockerTools joins contents with symlinks. Replace the build-time link with
-  # a regular file before archiving the layer without the Nix store.
   extraCommands = ''
-    cp --dereference disk/disk.qcow2 disk/disk.qcow2.real
-    rm disk/disk.qcow2
-    mv disk/disk.qcow2.real disk/disk.qcow2
+    mkdir -p disk
+    cp --dereference -- ${diskImage}/*.qcow2 disk/disk.qcow2
   '';
   # KubeVirt runs QEMU as 107. Apply ownership inside the layer only.
   fakeRootCommands = ''
