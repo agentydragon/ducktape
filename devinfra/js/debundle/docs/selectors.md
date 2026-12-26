@@ -274,6 +274,30 @@ Check that each key occurs only once. In
 so reading `alpha` returns the function that closes over `d`. If a key repeats,
 use a more distinctive anchor before assigning a readable name.
 
+### Pinning by public export name
+
+If the chunk exports a declaration under a stable name, select it by that name. Given `export { a as median }`, this
+claims `a` and calls it `median` unless `name:` beside `selector` says otherwise:
+
+```yaml
+members:
+  - selector: { export: median }
+```
+
+A private binding with that name does not match. Select only one alias per binding.
+
+A template can use a public name as an anchor too. End it with a local export list:
+
+```yaml
+source_matches:
+  - match: "function plain() { return apply(arg); } export {plain as second};"
+    bindings: [arg]
+```
+
+Here `plain` must be the declaration that the chunk exports as `second`. The list claims nothing, and the chunk's
+`export` statement can be anywhere. It must be the last thing in the template, name only local declarations, and not
+appear in a `claim_statement` template.
+
 ## Binding claims and context windows
 
 Use `bindings[]` when the readable selector includes more than one binding but

@@ -39,7 +39,7 @@ In this standalone profile, the four modeled integer typed-array names refer
 to writable data properties in a private object record. The profile assumes
 a fresh realm with no global object alias. It leaves `globalThis` unsupported.
 The Debundle CLI uses world observations for these names by default.
-Its [standalone deployment](../cli/README.md#standalone-ecmascript-deployment)
+Its [standalone deployment](../cli/STARTUP.md#standalone-ecmascript-deployment)
 selects the same writable bindings for every module and for output readback.
 
 | Landed model feature                                              | Hand-written oracle                                                                                                                                                                                                                                                    | Generated execution                                                                                                                                  |
