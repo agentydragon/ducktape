@@ -307,11 +307,9 @@ See the facade Deployment in `cluster/cdk8s/tana_mcp.py` for a working example
   <../archive/2026_07_kagent/README.md>.
 - **OpenClaw gateway / OpenShell** (2026-07-31): manifests deleted rather than parked.
   The gateway was unused and wedged (no exec traffic, idle orphaned sandboxes), and the
-  operator could not be egress-confined (`docs/personal_agents/findings/` F3). OpenClaw
-  as an agent runtime is alive: `public-coder-agent` (the reference agent — its own
-  OpenClaw build, `registry-gitlab.allegedly.works/agentydragon/ducktape/public-coder-agent`, plain Deployment,
-  `sandbox.mode: "off"`) remains active. The separate `haku-openclaw-spike` was later
-  retired; see [Haku OpenClaw spike retirement](#haku-openclaw-spike-retirement).
+  operator could not be egress-confined (`docs/personal_agents/findings/` F3).
+  The independent [Public Coder deployment](../parked/public-coder-agent/README.md#paused)
+  and [Haku spike](#haku-openclaw-spike-retirement) have since stopped.
   The former `openclaw-gateway` and `openclaw-sandbox` namespaces were retired after their
   retained credentials moved to `agents/shared-secrets`; see
   <../archive/2026_08_openclaw_namespace_retirement.md>.
@@ -359,12 +357,8 @@ applications").
   [source filtering](https://github.com/cilium/tetragon/pull/6232), exclude
   `node_labels` and verify raw exports. Restore the generated path and artifact
   generator entry and set `suspend=False` on the Flux Kustomization.
-- **OpenClaw (public-coder-agent)**: `cluster/parked/public-coder-agent/` — nothing runs
-  and no PVC remains; the last state snapshot is a Restic repository in the retained
-  `public-coder-agent-backups` bucket. The app and backup Kustomizations, KubeVirt devbox,
-  Iron proxy, Namespace, its access Roles, Agentplane's gateway-side OpenClaw attachment,
-  its Authentik route and SSO application, Matrix bot and SeaweedFS tenant grant are
-  removed; the parked README lists what resuming needs.
+- **[OpenClaw (public-coder-agent)](../parked/public-coder-agent/README.md#resuming)**:
+  fully unwired. No PVC remains. Recover from the retained Restic bucket.
 - **postscanmail-mcp**: `cluster/parked/postscanmail-mcp/` — decommissioned; its
   ducktape-owned source (`x/postscanmail_mcp_server/`) stays live and unparked, only
   the k8s manifests moved. Its Flux Kustomization is removed from the active bundle;
@@ -435,15 +429,11 @@ applications").
   roster and not tracked by Flux, and a revival restores the wrapper from `ca1ec04d75`.
   Already unwired from haku-console's tool config since 2026-07-19
   (routing-profile bug), so it had no live consumer.
-- **codex-nix-pod, codex-nix-image-pod, codex-nix-pvc-uid-pod**:
-  `cluster/parked/<name>/` — three successive Codex-in-a-pod experiments, previously
-  under `cluster/k8s/agents/x/`; none were wired into root or Flux-reconciled (pure
-  manual-`kubectl apply` spikes). **codex-pod**: `x/codex_pod_image/deploy/` — its
-  manifests now live beside their ducktape-owned Nix image source; it was Flux-wired
-  once, but its Flux Kustomization had already been retired. The image source remains
-  in place for possible revival, though its flake evaluation currently fails. Its two
-  SOPS Secret manifests remain parked at `cluster/parked/codex-pod/`; replace
-  them with runtime-managed credentials before reactivation. Its Forgejo service user,
+- **[Codex Nix store experiments](../parked/codex-nix-pod/README.md)**:
+  three manual Pods, never Flux-managed. The later
+  [Codex image and deployment](../../x/codex_pod_image/deploy/README.md)
+  lost Flux and publishing. Its [parked credentials](../parked/codex-pod/README.md)
+  need replacement. Its Forgejo service user,
   SSH key, read grant on `ducktape` and token-mint Secret are no longer provisioned
   (formerly `tf/gitops/forgejo-agentydragon-repos`; restore from `d36a089448`), and neither is its
   rotated Forgejo tea token (`secrets/codex-pod-forgejo-tea-token.yaml`, last rotated
