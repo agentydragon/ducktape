@@ -503,7 +503,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
 
         for child in (native, central):
             expected: list[str] = []
-            inputs: list[str] = []
+            inputs: list[tuple[str, str]] = []
             # Dispatcher creation can return before History records the child, which History's reads
             # do not find until then.
             async with asyncio.timeout(15):
@@ -535,9 +535,10 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                 summary = await succeeded("history", "get_session_summary", session_id=child)
                 assert summary["session_id"] == child
                 expected.append(answer)
-                inputs.append(child_input)
+                inputs.append((child_input, command_id))
                 listed = await list_turns(child)
                 turns = list(reversed(listed.turns))
+                assert turns[-1].turn_id == waited["turn"]["turn_id"]
                 assert [turn.status for turn in turns] == [event_pb2.TURN_STATUS_COMPLETED] * len(expected)
                 # The CLI's output reaches the test through the parent's exec_command output, which
                 # Codex truncates, so the read leaves out the bulky kinds (boundary records, deltas).
@@ -552,6 +553,12 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                 page = Parse(json.dumps(read), history_service_pb2.ReadSessionEventsResponse())
                 assert len(page.entries) < 1000
                 assert (turn_answers(page), confirmed_inputs(page)) == (expected, inputs)
+                if child == central:
+                    assert any(
+                        entry.event.HasField("item_started")
+                        and entry.event.item_started.kind == event_pb2.ITEM_KIND_TOOL_CALL
+                        for entry in page.entries
+                    )
 
 
 TURN_SUMMARY_KINDS = [
@@ -578,13 +585,17 @@ def turn_answers(page: history_service_pb2.ReadSessionEventsResponse) -> list[st
     return answers
 
 
-def confirmed_inputs(page: history_service_pb2.ReadSessionEventsResponse) -> list[str]:
+def confirmed_inputs(page: history_service_pb2.ReadSessionEventsResponse) -> list[tuple[str, str]]:
     """The inputs the harness confirmed, once each: a harness can confirm one message again."""
-    inputs: dict[str, str] = {}
+    inputs: dict[str, tuple[str, str]] = {}
     for entry in page.entries:
         if entry.event.HasField("harness_user_message_confirmed"):
             confirmed = entry.event.harness_user_message_confirmed
-            inputs.setdefault(confirmed.harness_message_id or str(entry.cursor), confirmed.text)
+            (command_id,) = confirmed.origin_command_ids
+            key = confirmed.harness_message_id or str(entry.cursor)
+            value = (confirmed.text, command_id)
+            previous = inputs.setdefault(key, value)
+            assert previous == value
     return list(inputs.values())
 
 
