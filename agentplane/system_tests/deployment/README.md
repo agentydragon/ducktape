@@ -373,7 +373,9 @@ including the guest kernel, systemd, Runner and native service diagnostics. Open
 output across launcher deletion, suspension, replacement and container restarts.
 On successful VM test teardown, each retained launcher incarnation must contain
 `AGENTPLANE_GUEST_SHUTDOWN_COMPLETE`, emitted by a systemd unit after runner exit and successful
-workspace/state unmounts. Rotated logs are checked together per launcher. Existing test failures
+workspace/state unmounts. Rotated logs are checked together per launcher. If console forwarding
+ends early, a single raw QEMU serial file from the same launcher Pod UID must show the shutdown
+request, completion marker and kernel power-down in order. Existing test failures
 skip this additional assertion while retaining their logs. Launcher `compute` logs and the KubeVirt
 namespace's `virt-handler` logs are retained under `vm-artifacts/launchers/` and
 `vm-artifacts/handlers/`, respectively, for graceful-shutdown and domain-exit evidence.

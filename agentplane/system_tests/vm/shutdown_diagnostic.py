@@ -120,7 +120,7 @@ def _powerdown_lines(path: Path) -> list[str]:
     ]
 
 
-def _ordered_shutdown_proof(serial_files: list[Path]) -> bool:
+def ordered_shutdown_proof(serial_files: list[Path]) -> bool:
     """Require all three markers in order in one raw serial stream."""
     for path in serial_files:
         try:
@@ -233,7 +233,7 @@ def record(artifact_root: Path, output_dir: Path, namespace: str) -> ShutdownDia
                     line for path in serial_files for line in _exact_lines(path, SHUTDOWN_COMPLETE)
                 ],
                 "domain_powerdown_lines": [line for path in serial_files for line in _powerdown_lines(path)],
-                "ordered_shutdown_proof": _ordered_shutdown_proof(serial_files),
+                "ordered_shutdown_proof": ordered_shutdown_proof(serial_files),
                 "host_lifecycle": _domain_events(artifact_root, vmi_uid) if vmi_uid is not None else None,
             }
         )

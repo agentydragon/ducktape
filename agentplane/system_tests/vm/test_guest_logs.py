@@ -20,7 +20,7 @@ from agentplane.system_tests.vm.guest_logs import (
     check_boot,
     systemd_supervision_passed,
 )
-from agentplane.system_tests.vm.shutdown_diagnostic import SHUTDOWN_COMPLETE
+from agentplane.system_tests.vm.shutdown_diagnostic import DOMAIN_POWERDOWN, SHUTDOWN_COMPLETE, SHUTDOWN_REQUESTED
 
 MARKER = "2026-10-27T21:41:13.112914838Z stdout F " + SHUTDOWN_COMPLETE.decode() + "\n"
 BOOT_EVIDENCE = """2026-10-27T21:41:13Z stdout F AGENTPLANE_BOOT_EVIDENCE_BEGIN
@@ -155,6 +155,26 @@ def test_requires_shutdown_for_each_launcher(logs: Path, capture_logs: CaptureLo
         capture_logs(validate_shutdown=lambda: True),
     ):
         pass
+
+
+def test_truncated_console_accepts_ordered_serial_proof_only_for_its_launcher(
+    logs: Path, kubelet_pods: Path, capture_logs: CaptureLogs
+) -> None:
+    for uid in ("one", "two"):
+        console = logs / f"systest_virt-launcher-test_uid-{uid}" / "guest-console-log" / "0.log"
+        console.parent.mkdir(parents=True)
+        console.write_text("2026-10-27T21:41:13Z stdout F Stopping services\n")
+        serial = kubelet_pods / f"uid-{uid}/volumes/kubernetes.io~empty-dir/private/vmi-{uid}/virt-serial0-log"
+        serial.parent.mkdir(parents=True)
+        proof = SHUTDOWN_REQUESTED + b"\r\n" + SHUTDOWN_COMPLETE + b"\r\n"
+        if uid == "one":
+            proof += b"[  137.573172] " + DOMAIN_POWERDOWN + b"\r\n"
+        serial.write_bytes(proof)
+
+    with pytest.raises(GuestShutdownError) as failure, capture_logs(validate_shutdown=lambda: True):
+        pass
+    assert "uid-one" not in str(failure.value)
+    assert "uid-two" in str(failure.value)
 
 
 @pytest.mark.parametrize("raw_serial", [False, True])
