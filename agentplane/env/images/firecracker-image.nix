@@ -61,26 +61,18 @@ let
         '
       '';
   kernel = guest.config.boot.kernelPackages.kernel;
-  bootFiles = pkgs.runCommand "agentplane-environment-firecracker-boot-files" { } ''
-    mkdir -p "$out"
-    # Nixpkgs exposes the uncompressed ELF at the kernel dev output root,
-    # where 26.11 links to the copy in the retained build tree.
-    install -m 0644 ${kernel.dev}/vmlinux "$out/vmlinux"
-    cp ${rootFilesystem}/rootfs.ext4 "$out/rootfs.ext4"
-    printf '%s\n' ${toplevel}/init > "$out/init"
-  '';
 in
 pkgs.dockerTools.buildLayeredImage {
   name = "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environment-firecracker";
-  contents = [ bootFiles ];
-  # buildLayeredImage uses symlinkJoin for contents. Dereference those links
-  # into the custom layer: includeStorePaths=false intentionally omits the
-  # Nix store layer, so the image volume must contain the actual boot files.
+  contents = [ ];
+  # Keep the mounted boot files in the custom layer without an intermediate
+  # derivation. These copies dereference the source paths into regular files.
   extraCommands = ''
-    for file in vmlinux rootfs.ext4 init; do
-      cp --dereference -- "$file" "$file.real"
-      mv -f -- "$file.real" "$file"
-    done
+    # Nixpkgs exposes vmlinux at the kernel dev output root as a symlink.
+    install -m 0444 ${kernel.dev}/vmlinux vmlinux
+    cp --dereference -- ${rootFilesystem}/rootfs.ext4 rootfs.ext4
+    printf '%s\n' ${toplevel}/init > init
+    chmod 0444 init
   '';
   includeStorePaths = false;
   maxLayers = 2;
