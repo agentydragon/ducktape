@@ -182,77 +182,44 @@ Details: [command admission](../controlplane/session_dispatcher/dispatcher/READM
 
 ### `ACTION_WAKE_AS_IDENTITY` — authorize Action-originated automatic wake as caller Identity
 
-**Unscheduled; follows [`WAKE_ON_DELIVERY_DESIGN`](#wake_on_delivery_design--whether-delivering-session-work-wakes-its-environment).**
-Dispatcher temporarily assesses Action-attributed sends through the Actions service broker grant.
-Replace that mapping with authorization as the Identity that called the Action, under the wake rule
-that design selects. Keep the effective Identity
-and service actor separate in row attribution. Then remove Actions from the Environments
-`wake_service_callers` setting and remove the Action-proof mapping to `ServiceWakeCaller`.
-
-**Exit:** Action-attributed sends wake under the caller Identity's reviewed grant and are denied
-without it; no Actions service wake broker or Action-specific mapping remains.
-
-Event-specific automatic wake is [deferred](task_freezer.md#sandbox_event_wake_policy--event-specific-automatic-wake)
-until there is a concrete need.
+**Unscheduled.** After [wake policy review](#wake_on_delivery_design--whether-delivering-session-work-wakes-its-environment),
+check the effective Identity on Action sends. Preserve separate actor attribution. Test allowed and
+denied wake before retiring the [broker mapping](../controlplane/environments/lifecycle/SPEC.md#authority)
+and Actions entry in `wake_service_callers`.
+[Per-source switches](task_freezer.md#sandbox_event_wake_policy--event-specific-automatic-wake) stay deferred.
 
 ### `SCHEDULED_AGENT_WAKE_DESIGN` — choose the durable scheduled-wake contract
 
-**Unscheduled design.** For a daily CI agent that also follows GitHub,
-should we limit new notices to one per ten minutes after confirmation,
-coalesce missed ticks, restore required watches on reconciliation and
-preserve existing wake checks? The [proposal](persistent_agents.md)
-ranks the questions and records the operator's 2026-11-17 decisions on
-declaration and cancellation. It supersedes [#13552](https://github.com/agentydragon/ducktape/pull/13552).
-
-**Exit** — operator review of cadence, duplicate/restart and overlap
-semantics, managed lifetime and authority. Map configuration to backend
-owners, APIs and grants. Leave command execution, general Session lifetime,
-subscription authorization and wake policy at their own gates.
-No new implementation nodes before review.
+**Unscheduled.** Review [persistent agents](persistent_agents.md) with the operator.
+For daily CI plus GitHub watches, consider ten-minute pacing after confirmation, coalescing
+missed ticks and restoring required watches. Decide overlap, restart, lifetime, authority and
+API ownership. Leave command execution, general Session lifetime, subscriptions and wake policy
+at their own gates. Add no further implementation nodes until review.
 
 ### `SCHEDULED_AGENT_WAKE` — wake a standing agent on a durable schedule
 
-**Unscheduled; implementation blocked on `SCHEDULED_AGENT_WAKE_DESIGN` and operator selection.** Implement the selected
-restart-safe scheduling and authorized delivery contract from [persistent agents](persistent_agents.md),
-with retained run identities and receipts.
-Exercise missed/duplicate delivery, overlap and restart reconciliation proportionally. Reuse
-service-owned command delivery and the chosen wake policy; no second command queue. The
-`DAILY_CI_AGENT` capstone proves useful agent behavior, while this node owns reusable scheduling.
+**Unscheduled. Requires design review and operator selection.** Use Dispatcher delivery and
+the reviewed wake policy. Prove missed, duplicate and overlapping runs reconcile on restart.
+Keep run identities and receipts. `DAILY_CI_AGENT` separately verifies useful work.
 
 ### `MANAGED_SUBSCRIPTION_PROTECTION` — managed subscriptions the owning Session cannot cancel
 
-**Unscheduled hardening; managed agents do not need it.** Operator, 2026-11-17 14:15 UTC: "yeah,
-theoretically A might be nice to have, e.g. having rbacs or whatever to say "this can't be deleted,
-flux manages this", but we can do that kind of hardening later/independently." Managed agents use
-option B of [persistent agents](persistent_agents.md): the owning Identity may cancel a managed
-subscription, and the reconciler restores it. This node adds option A: record the manager on each
-managed subscription, and have the Dispatcher's `CancelSubscription` and `RenewSubscription`
-refuse the owning Identity on those rows while the manager's calls succeed. It needs the reconciler's
-Dispatcher mutation path from `SCHEDULED_AGENT_WAKE`. **Exit:** Dispatcher tests show the owner's
-cancel and renew of a managed row refused with a defined code, and the manager's accepted.
+**Optional after `SCHEDULED_AGENT_WAKE`** (operator, 2026-11-17). The
+[initial design](persistent_agents.md#user-facing-configuration-and-ownership) allows cancellation
+until reconciliation. For stricter protection record the manager. Verify `CancelSubscription`
+and `RenewSubscription` accept that manager and return a defined refusal to the owning Identity.
 
 ### `GITHUB_OBSERVATION_SERVICE` — shared GitHub observations
 
-**Unscheduled design decision.** [GitHub Observer](../github_observer/README.md) (formerly
-Notifications) ingests signed GitHub webhooks and refreshes repository, App-access and subject
-observations. Since [#26854](https://github.com/agentydragon/ducktape/pull/26854) it also answers
-Actions' anonymous public-repository checks and runs the linked reader for Actions previews.
-Egress still reads PR details and stack membership itself before forwarding writes. Decide
-whether egress should share GitHub webhook ingestion, normalization, reads, refresh, backoff and
-invalidation with GitHub Observer.
+**Unscheduled decision.** Should egress use [GitHub Observer](../github_observer/README.md)
+for webhooks, reads, refresh, backoff and invalidation, share only client or normalization code,
+or stay independent? Specify owners, consumers, freshness, failures and revocation before planning rollout.
 
-Compare a shared service with keeping the services independent and sharing client or normalization
-code where useful. Start with a narrow observation contract: record which credential context
-produced each fact and when, and keep anonymous visibility, App-installation access, operator
-access and scoped egress credentials distinct. Actions and egress retain their policy decisions;
-Dispatcher owns subscription records and delivery eligibility; GitHub Observer keeps GitHub matching,
-scheduling and source progress; Actions publishes its own request events. An observation from a webhook or another credential must not
-authorize an egress write. Keep fresh credentialed checks for mutable facts such as stack
-membership and auto-merge unless the reviewed design establishes an equivalent guarantee.
-
-**Exit:** decide whether to extract a service, share code or keep the current boundaries. For
-anything shared, name the owner and consumers, define credential scope and freshness, and specify
-failure and revocation behavior. Create implementation and rollout nodes only for the chosen design.
+Keep source progress and matching in Observer, subscriptions and delivery eligibility in Dispatcher,
+and policy decisions in Actions and egress. Actions publishes its own request events. Record when
+each fact was observed and under which credential (anonymous, App, operator or scoped egress).
+Webhooks and other credentials cannot authorize writes. Keep fresh credentialed checks for stack
+membership and auto-merge until an equivalent guarantee passes review.
 
 ### `THREAD_DIRECT_INBOX_DELIVERY` — deliver Thread changes directly to Session inboxes
 
@@ -263,24 +230,14 @@ access and avoid lost or duplicate notices if a write fails or is retried.
 
 ### `DISPATCHER_INBOX_APPEND_CONVERGENCE` — unify event and direct-message append
 
-**Deferred; premise changed.** Providers now deliver events through the Dispatcher's
-`DeliverProviderObservation` (Notifications through its `mailbox.Observations` adapter), so the
-Dispatcher's `AppendMailboxEvent` RPC has no production caller; the CLI's `AppendMailboxMessage`
-is the only client append. Reassess whether convergence is still wanted or `AppendMailboxEvent` is
-dead code, then rebase or close the three open PRs, which predate this change.
-The [Dispatcher change](https://github.com/agentydragon/ducktape/pull/23826)
-adds `AppendMailboxEntry` with typed event and message variants. Roll it out to every replica
-before switching [Notifications and the CLI](https://github.com/agentydragon/ducktape/pull/23827).
-[Remove the separate RPCs](https://github.com/agentydragon/ducktape/pull/23829) only after
-supported rollback images and CLIs in running Sandboxes no longer need `AppendMailboxEvent` or
-`AppendMailboxMessage`. This does not change who may send mail.
+**Deferred.** Reassess unifying the RPCs versus retiring unused `AppendMailboxEvent`.
+[GitHub Observer](../github_observer/internal/mailbox/mailbox.go) now routes provider events through
+`DeliverProviderObservation`. The CLI uses `AppendMailboxMessage`.
 
-Keep event deduplication and subscription matching separate from sender authorization,
-idempotency and quota. Check concurrent appends, duplicate events, conflicting sender keys,
-quota exhaustion and cursor continuity across restart.
-
-**Exit:** one Dispatcher append boundary serves provider events and direct messages without erasing
-their distinct provenance or retry semantics.
+If reviving [the unified append](https://github.com/agentydragon/ducktape/pull/23826), roll out
+Dispatcher first, then clients. Check rollback images and CLIs in running Sandboxes before removing
+either RPC. Preserve sender authority, provenance and cursor continuity. Test concurrent appends,
+event deduplication and subscription matching separately from sender key conflicts, quotas and restart.
 
 ### `DISPATCHER_MAILBOX_LIMITS` — consider mailbox entry limits and retention
 
@@ -291,18 +248,10 @@ what a sender sees when a mailbox is full. Decide from observed mailbox growth.
 
 ### `SESSION_ADMISSION_CLOSE_REOPEN` — host stop on close
 
-The app's Session menu implements [close and reopen](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-admission-state).
-
-Left: closing interrupts only the turn the Session's live activity shows. It does not stop the host or
-the harness, so a turn that starts after the close, or one the activity did not show, runs on. Decide
-whether close should ask the selected host to stop the Session, and what a Session whose Sandbox is not
-Ready should do when it wakes.
-
-Reconsider the queue-bypassing interrupt (operator, 2026-11-30): close sends its abort around the held
-queue, which sits wrong with the operator. The tension is that draining the queue first would make
-closing annoying, while a command that skips the queue breaks the rule that the queue orders everything
-a Session is asked to do. Revisit when the host-stop decision above is made; both ask how a close
-reaches the running turn.
+**Decision.** Should [close](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-admission-state)
+stop the host's Session? Today an interrupt can miss an unobserved or newly starting turn.
+Define wake behavior for an unready Sandbox. Reconsider sending the interrupt around the held
+queue (operator, 2026-11-30). Draining first delays close. Bypassing the queue breaks ordering.
 
 ### `SESSION_CLOSE_SUBSCRIPTIONS` — cancel subscriptions on close
 
@@ -323,77 +272,39 @@ does not authorize command execution or release this source's implementation.
 
 ### `SESSION_GOAL_LOOP` — keep a Session working toward a goal
 
-**Unscheduled nice-to-have; no design chosen.** Operator, 2026-12-23 14:48 UTC: "it would be nice
-to have something in agentplane for loops a-la /goal in Claude or codex". A goal loop starts another
-turn whenever the Session goes idle, until a completion condition holds or a budget runs out. The
-sampler's [Codex parity plan](../sampler/plans/codex_parity.md#selected-workflow-work) lists the
-same feature as "Goals".
-
-Prior art, looked up 2026-12-23:
-
-- **Claude Code [`/goal`](https://code.claude.com/docs/en/goal):** a Session-scoped, prompt-based
-  Stop hook. After each turn a small model judges the condition against the transcript: met, not
-  yet, or impossible. There is no built-in budget. Evaluation waits while background work runs.
-- **Codex** (`openai/codex` `11be221`, `codex-rs/ext/goal`): a `thread_goals` row holds the
-  objective, a status (`active`, `paused`, `blocked`, `usage_limited`, `budget_limited`,
-  `complete`), a `token_budget` and usage. `continue_if_idle` starts a continuation turn when the
-  thread is idle. The agent reports progress with `update_goal`; the host enforces the budget. The
-  app-server has `thread/goal/{set,get,clear}` ([protocol roster](../native/docs/protocol_roster.md)),
-  and Codex Sessions already offer the model `get_goal`, `create_goal` and `update_goal`. Nothing in
-  Agentplane sets a goal.
-
-**Proposal, not a decision:** a goal record per Session; the Session Dispatcher queues the next turn
-as an ordinary input command when the Session is idle; a hard budget from the start; an optional
-separate judge.
-
-**Open questions:** whether Codex's own idle continuation starts turns outside the Dispatcher's
-queue once an agent calls `create_goal` (unchecked); who may set or clear a goal; how close,
-interrupt and suspend stop the loop ([`SESSION_ADMISSION_CLOSE_REOPEN`](#session_admission_close_reopen--host-stop-on-close));
-where the idle signal comes from (shared with
-[`SESSION_ACTIVITY_STREAM`](#session_activity_stream--schedule-inbox-notices-by-session-idleness));
-how one budget counts usage across harnesses. **Exit:** a chosen contract for these questions and
-implementation nodes for it.
+**Unscheduled, operator 2026-12-23.** Consider a per-Session goal, hard budget and optional judge.
+Have Dispatcher enqueue ordinary input on [idle](#session_activity_stream--schedule-inbox-notices-by-session-idleness)
+until completion or exhaustion. Review [harness behavior](persistent_agents.md#session-goal-loops),
+who sets or clears goals, idle detection and cross-harness accounting. Define how
+[close](#session_admission_close_reopen--host-stop-on-close), interrupt and suspend stop the loop.
+Plan implementation only after choosing the contract.
 
 ### `SESSION_INPUT_METADATA` — later typed annotations on input commands
 
-**Unscheduled; operator's lean, 2026-10-12 PDT.**
-Typed metadata and restricted trusted producer provenance on input commands, so a notice the
-Dispatcher sends is not rendered as a user message. The field must ride the durable
-Session Dispatcher path to the Session owner. For native Sessions the Runner journals it; the
-central sampler should similarly pass it through to History (operator, 2026-11-04), without needing an
-Environment. Its trusted producer provenance and narrow authorization are open design points. The
-harness/model never sees it. Keep that authorization outside the generic command-admission path;
-attachments are invalid on controls. No untyped extension dictionary. The native path can land
-independently; central support follows the applicable central Session path. See
-[metadata ownership](notification_presentation.md#history-and-read-path).
+**Unscheduled operator preference, 2026-10-12.** Review [typed metadata](notification_presentation.md)
+and restricted producer authority. Carry annotations durably through Dispatcher and the native
+journal. Keep them out of controls and model input. Native work can proceed independently.
 
 ### `CENTRAL_SESSION_INPUT_METADATA` — pass central Session input metadata to History
 
-**Blocked on `SESSION_INPUT_METADATA` and `CENTRAL_SESSION_WITHOUT_ENVIRONMENT`.** The central
-sampler passes authorized input metadata through to History alongside the input, with the same
-provenance, command-ID correlation and retry/conflict contract as the native path. It must work
-without an Environment and keep metadata out of model input. Cover authorization denial, retained
-metadata after inbox expiry, duplicate/conflicting submissions and recovery. This is a separate
-backend slice; native annotations and same-principal central Session creation need not wait for it.
+**Blocked on `SESSION_INPUT_METADATA` and `CENTRAL_SESSION_WITHOUT_ENVIRONMENT`.**
+Pass the same provenance and command IDs through the sampler without an executor.
+Verify denial, recovery, duplicate and conflicting inputs and retention after inbox expiry.
 
 ### `SESSION_INPUT_METADATA_READ` — authorized annotation reads
 
-**Blocked on typed input metadata.** Carry the echoed metadata into the Thread fold, joined to
-the message by `origin_command_ids`, including pending and failed inputs and replay, without
-requiring a live notification inbox.
+**Blocked on typed metadata.** [Join by originating command](notification_presentation.md#history-and-read-path)
+on authorized reads, including pending and failed inputs and replay without the live inbox.
 
 ### `NOTIFICATION_NOTICE_METADATA` — producer integration
 
-**Blocked on typed input metadata.** Attach notice identity/range metadata using existing delivery
-command IDs. Preserve receipt reconciliation and explicit inbox acknowledgement. Verify the backend
-path without the app; use automated integration coverage rather than requiring a provider outage.
+**Blocked on typed metadata.** Attach notice identity and range to existing command IDs.
+Verify receipt reconciliation and explicit acknowledgement without the app.
 
 ### `NOTIFICATION_PRESENTATION` — compact notification rendering
 
-**Blocked on producer and metadata read integration.** Compact authenticated notification-only
-inputs, expand full text and render mixed human/notice messages normally with annotations. Missing
-metadata falls back to text. Include visual coverage and one bounded real-notice check; no inbox
-acknowledgement on render and no text-prefix provenance heuristic.
+**Blocked on producer and read integration.** Compact only verified notices. Preserve mixed inputs
+and ordinary text fallback. Run [visual and real-notice checks](notification_presentation.md#implementation-sequence-and-acceptance).
 
 ### Subscription authorization before broader sources
 
@@ -422,45 +333,18 @@ activity never appears.
 
 ### `SUBSCRIPTION_AUTHORIZATION_DESIGN` — auto-allow and operator-approved subscriptions
 
-**Deferred by the operator.** The [persistent-agents proposal](persistent_agents.md#authority-wake-and-lifetime)
-identifies managed creation, mutation, renewal and revocation boundaries without selecting their
-authorization mechanism. When resumed, compare an Action-backed subscribe operation using existing auto-allow/operator
-approval with authorization inside the Dispatcher; do not preselect another policy engine.
-Review which callers may subscribe to which sources, targets, fields/filters, destinations and
-lifetimes, and who can approve/delegate that access. Subscription creation approval is distinct
-from continuing source access and from ownership of the destination inbox. Define renewal, scope
-expansion, policy changes/revocation and what happens to already-retained entries.
-
-For Session updates, the operator favors automatic approval within one Identity, as with
-inbox messages. Review how subscriptions fit existing permission and RBAC checks, including
-which updates a caller may read, when a cross-Identity request needs approval and when
-it must be denied. Permission to send inbox mail alone does not confer access to Session history.
-
-Use Kubernetes as a concrete design case: namespace/resource/UID scope, object/status/event/log
-content, name reuse and whether grants delegate the caller's existing read authority or explicitly
-allow additional observation. A privileged watcher must not expose arbitrary cluster data merely
-because the agent owns an inbox. Review argument examples that auto-allow narrow approved scopes,
-require operator approval for additional scopes, and reject requests nobody can delegate.
-Define immutable normalized approval arguments, stable request keys and idempotent execution/recovery;
-waiting for approval must not create a subscription. Decide who administers policies, what the
-approver can delegate, and whether continuing authority uses a bounded grant or standing policy.
-Cancellation cannot recall retained entries. Avoid per-event approval unless explicitly required.
-This is independent of selecting a messaging transport or fixing existing GitHub delivery gaps.
+**Deferred by the operator.** Compare an Action with auto-allow and operator approval against
+Dispatcher policy. Review [source and renewal cases](persistent_agents.md#subscription-authority)
+including same-Identity Session updates and bounded Kubernetes observation. Separate initial
+approval, continuing access and destination ownership. Existing GitHub gap recovery can proceed.
 
 ### `SUBSCRIPTION_AUTHORIZATION` — creation gate and continuing enforcement
 
-**Blocked on the authorization decision.** If Actions is selected, implement its subscribe operation
-and reviewed policy bindings; otherwise implement the chosen direct policy path. Keep the Dispatcher
-the subscription/delivery authority in either case. Carry verified caller/decision scope
-across the service boundary rather than substituting the executor's broad identity. Enforce the
-same access contract on direct APIs, renewals and updates; no approval bypass by another endpoint.
-
-Test auto-allow, pending approval, denial, restricted destinations, scope escalation and expiry/
-revocation with controlled identities, plus one bounded deployed identity/policy check for the
-selected integration. No entry may be delivered beyond the reviewed source scope;
-approval is not permission to wake a Sandbox or execute source content. Future Kubernetes sources
-must depend on this contract/enforcement when promoted from the freezer. Ordinary authorized
-subscription reads/cancellation and existing GitHub gap recovery need not wait for a broad redesign.
+**Blocked on design.** Implement the selected Action and bindings or direct policy path.
+Dispatcher owns subscriptions and delivery. Enforce verified scope on every entry point,
+renewal and update. Test automatic and pending approval, denial, destination restrictions,
+escalation, expiry and revocation. Include a bounded deployed check. Keep Kubernetes sources
+frozen until enforcement works. Ordinary authorized reads and cancellation can proceed.
 
 ### `GITHUB_MERGEABILITY_FRESHNESS` — obtain a current result after base-only changes
 
@@ -486,14 +370,9 @@ a general CI/comment/review replay mechanism.
 
 ### `GITHUB_SUBSCRIBE_COMMENT_REMINDER` — remind agents to read existing PR feedback
 
-**Unscheduled, 2026-12-10.** Ordinary PR comments sent before a subscription starts are not
-replayed. The [GitHub subscription guide](../subscriptions/docs/agents/github.md) tells
-agents to subscribe first, then read existing conversation comments, inline review comments, and
-submitted reviews. Put that reminder in the CLI's human-readable PR subscription confirmation too,
-so an agent sees it even when it goes straight to the command.
-
-**Exit:** the confirmation prompts the agent to read current feedback on the named PR. It leaves
-the machine-readable receipt and notification matching unchanged.
+**Unscheduled, 2026-12-10.** After subscribing, prompt CLI users to read existing conversation
+comments, inline comments and reviews on the named PR. [Earlier comments are not replayed](../subscriptions/docs/agents/github.md).
+Leave the machine-readable receipt and matching unchanged.
 
 ## 3. Multiagent decisions before implementations
 

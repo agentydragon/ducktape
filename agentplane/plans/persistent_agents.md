@@ -117,3 +117,41 @@ Kubernetes RBAC and configuration alone grant no backend or source access.
 - Keep Dispatcher notice delivery and wake checks. Test requested suspension,
   `wakeOnSend`, budget and exact placement. Never borrow Action provenance
   to wake. Recipient wake preferences stay with `WAKE_ON_DELIVERY_DESIGN`.
+
+## Subscription authority
+
+[Deferred review](task_dag.md#subscription_authorization_design--auto-allow-and-operator-approved-subscriptions).
+Compare authority in Actions and Dispatcher. For each caller, list sources, fields and filters,
+target incarnations, destination and lifetime. Who administers policy and what can an approver
+delegate? Distinguish automatic approval, review and nondelegable access.
+
+- **Session updates.** The operator favors automatic approval within an Identity.
+  Decide which fields may cross Identities and when to require approval or refuse.
+  Sending mail grants no History access.
+- **Kubernetes.** Scope by namespace, resource and UID. Review object, status, event and log
+  access separately, including name reuse. Does the watcher inherit the caller's reads or use
+  an explicit wider grant? Inbox ownership cannot authorize observation.
+
+Freeze normalized arguments at approval. Use stable keys and idempotent recovery. Create nothing
+while pending. Verify caller and decision scope independently of the executor. Choose bounded
+grants or standing policy for ongoing access. Avoid per-event approval unless required.
+Specify renewal, expansion, policy edits, revocation and retained entries. Cancellation cannot
+recall mail. Approval alone never authorizes wake or command execution.
+
+## Session goal loops
+
+[Goal review](task_dag.md#session_goal_loop--keep-a-session-working-toward-a-goal).
+Compare two approaches to continuation on idle (2026-12-23 observations).
+
+- [Claude Code](https://code.claude.com/docs/en/goal) uses a Session Stop hook. A small model
+  judges the transcript for completion, more work or impossibility. Evaluation waits for
+  background work. The hook has no built-in budget.
+- Codex (`openai/codex` at `11be221`, `codex-rs/ext/goal`) stores the objective, status,
+  token budget and usage in `thread_goals`. The host enforces the budget and
+  `continue_if_idle` starts another turn. Compare active, paused, blocked, usage-limited,
+  budget-limited and complete states.
+
+Check whether native `create_goal` can start turns outside Dispatcher ordering. Trace
+`get_goal`, `update_goal` and [`thread/goal/{set,get,clear}`](../native/docs/protocol_roster.md).
+Keep [sampler parity](../sampler/plans/codex_parity.md#selected-workflow-work) and the shared
+Session contract aligned.
