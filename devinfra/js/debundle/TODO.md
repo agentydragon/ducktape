@@ -46,7 +46,7 @@ shows where each check lives.
    Distinguish exhaustion, unsupported semantics and a real throw.
 5. **Measure scaling on changed orders.** Vary shared prefix length, crossings
    and live objects independently. Include a late refusal. Measure time and
-   peak memory on [complete entries](integration/library_splits/PLAIN_COST.md#repeating-the-measurement).
+   peak memory on [complete entries](debug/operations_perf/README.md#compare-two-builds).
    Optimize the dominant stage with identical verdicts and output.
    [CLI experiments to try](cli/plans/performance.md) · [Profiling](debug/operations_perf/README.md)
 6. **Check later loads in the deployed app.** Pick a public

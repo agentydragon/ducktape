@@ -7,12 +7,11 @@ peak RSS, verdicts, ordered refusal details and emitted bytes. Keep output
 readback and certification. Separate cold builds, spec-only edits and
 [trials on one loaded graph](../README.md#try-layouts-interactively).
 
-[Profiling tools](../../debug/operations_perf/README.md) · [Historical trials](../../debug/operations_perf/2026_12_06_pipeline.md)
+[Profiling tools](../../debug/operations_perf/README.md)
 
 ## Choose from the measured costs
 
-- **Move checks.** Attribute free-name scans to callers after the
-  [non-importer change](../../debug/operations_perf/2026_12_06_pipeline.md#non-importer-scans).
+- **Move checks.** Attribute free-name scans to callers.
   Test incremental linking only if unchanged regions dominate. Bind
   certificates to the actual candidate and preserve linkage, schedule
   and refusal guarantees. A schedule frame alone includes its callees.

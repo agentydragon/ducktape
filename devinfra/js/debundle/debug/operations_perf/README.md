@@ -1,7 +1,6 @@
 # Debundle CLI profiling
 
-[Experiment plan](../../cli/plans/performance.md) · [December pipeline measurements](2026_12_06_pipeline.md)
-· [November production app](../../cli/debug/production_app_inventory/README.md#timing-and-memory)
+[Experiment plan](../../cli/plans/performance.md)
 
 For timings, use the default build and a fixed workload. Copy `debundle_core`
 out of the output base before a concurrent rebuild can replace it.
@@ -14,6 +13,16 @@ Match the [launcher](../../launcher.sh) with `MIMALLOC_ALLOW_THP=0`.
   matching phase in a historical symbol list. Check the names against
   the build. [`sub.py SAMPLES KEY [DEPTH]`](sub.py) groups inner Lean
   frames for snapshots containing `KEY`. Both consume GDB output.
+
+## Compare two builds
+
+1. Fix the entry bytes, spec, host promises and flags. Complete bundles with checked-in specs:
+   [library splits](../../integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles).
+2. Give each run a fresh output path. Discard one warm-up per build.
+3. Alternate the builds on one host and compare pairs. Differences between remote runners are larger than most gains.
+4. Measure from CLI launch to exit. On Linux a fresh Python wrapper per run can read
+   `getrusage(RUSAGE_CHILDREN).ru_maxrss` for peak memory.
+5. Require the same verdict, exit status and emitted bytes from both.
 
 ## Lean caller stacks with perf on Linux
 
