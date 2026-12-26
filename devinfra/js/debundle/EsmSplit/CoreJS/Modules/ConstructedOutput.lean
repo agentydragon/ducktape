@@ -1,6 +1,5 @@
 module
 
-public import EsmSplit.CoreJS.ConstWriterLowering
 public import EsmSplit.CoreJS.Modules.LinkedInput
 public import EsmSplit.CoreJS.Transformation.Split.PlanPlacement
 public import EsmSplit.CoreJS.Equivalence.SyntaxMatch
@@ -14,40 +13,15 @@ namespace CoreJS.ConstructedOutput
 
 /-- The independent parser also records writes inside retained JavaScript that
 can be opaque to the CoreJS decoder: the imported bindings each module assigns. -/
-def checkNoWrittenImports (written : Std.TreeMap String (List String)) : Except String Unit := do
-  for (path, names) in written do
-    if let name :: _ := names then
-      throw s!"{path}: assignment to imported binding {name}"
+@[expose]
+def NoWrittenImports (written : Std.TreeMap String (List String)) : Prop :=
+  ∀ row ∈ written.toList, row.2 = []
 
-/-- Physical evidence for one literal writer. The parser reports names per file,
-not statement ordinals. Recover the ordinal from the independently lowered
-module, whose entire executable body must be this one declaration. This
-witness says where the write is; it does not authorize publishing the split. -/
-structure LiteralImportWrite (written : Std.TreeMap String (List String)) (actual : Program)
-    (owner : String) (ordinal : Nat) (target : Name) : Prop where
-  reports : written.toList.filter (fun row => !row.2.isEmpty) = [(owner, [target])]
-  body : ∃ m label value site, actual.find owner = some m ∧
-    m.body = [(ordinal, .funDecl (.mk label .normal false []
-      [.expr (.assign (.frozen target) (.num value))] site))]
-
-/-- Check both independent descriptions without deleting a path from the
-parser report or changing the raw program to match the proposed layout. -/
-def checkLiteralImportWrite (written : Std.TreeMap String (List String)) (actual : Program)
-    (owner : String) (ordinal : Nat) (target : Name) :
-    Except String (PLift (LiteralImportWrite written actual owner ordinal target)) := do
-  if reports : written.toList.filter (fun row => !row.2.isEmpty) = [(owner, [target])] then
-    match found : actual.find owner with
-    | none => throw "missing writer module"
-    | some m =>
-      match body : m.body with
-      | [(i, .funDecl (.mk label .normal false [] [.expr (.assign (.frozen x) (.num v))] site))] =>
-        if hi : i = ordinal then
-          if hx : x = target then
-            return ⟨⟨reports, m, label, v, site, found, hi ▸ hx ▸ body⟩⟩
-          else throw "wrong written import"
-        else throw "wrong writer ordinal"
-      | _ => throw "expected one direct literal assignment to an import"
-  else throw "written imports do not match the writer site"
+def checkNoWrittenImports (written : Std.TreeMap String (List String)) :
+    Except String (PLift (NoWrittenImports written)) :=
+  match failed : written.toList.find? (!·.2.isEmpty) with
+  | some (path, names) => throw s!"{path}: assignment to imported binding {", ".intercalate names}"
+  | none => return ⟨by simpa [NoWrittenImports] using failed⟩
 
 /-- Lower the independently parsed files using the constructor's file names
 and source ordinals. Bodies, binding names, imports and exports come from the
@@ -56,7 +30,7 @@ Only the `pinned` modules may lower units with nonrelocatable `import()` or `imp
 A module in `standIns` is an opaque stand-in (`CoreJS.StandIn`) whose staged
 bytes the frontend compared with its input, so it rereads as the stand-in
 built from that input. -/
-def decodePhysical (files : ESTree.Files) (constructed : Program)
+def decodeConstructedOutput (files : ESTree.Files) (constructed : Program)
     (profile : HostProfile := .openWorldReferences) (sourceNodes : Option LinkedInput.OriginalUnits := none)
     (pinned : List String := []) (standIns : List Module := []) (sharedMeta : List SharedMeta := []) (staticResolve := false) :
     Except String Program := do
@@ -73,20 +47,6 @@ def decodePhysical (files : ESTree.Files) (constructed : Program)
       (pinned := pinned.contains m.name) (sharedMeta := sharedMeta) (staticResolve := staticResolve)
   let modules : List Module ← lowered.mapM Task.get
   return { entry := constructed.entry, modules }
-
-/-- Apply common lowering once the complete physical graph is available. -/
-def finish (standIns : List Module) (physical : Except String Program) : Except String Program := do
-  let raw ← physical
-  return if standIns.isEmpty then ConstWriterLowering.lower raw else raw
-
-/-- Common lowering is a separate step. A moved import must already have
-its frozen target in the physical program, before this step. -/
-@[expose]
-def decodeConstructedOutput (files : ESTree.Files) (constructed : Program)
-    (profile : HostProfile := .openWorldReferences) (sourceNodes : Option LinkedInput.OriginalUnits := none)
-    (pinned : List String := []) (standIns : List Module := []) (sharedMeta : List SharedMeta := []) (staticResolve := false) :
-    Except String Program :=
-  finish standIns (decodePhysical files constructed profile sourceNodes pinned standIns sharedMeta staticResolve)
 
 /-- Share the independent decode with clients that also install templates. -/
 def checkDecodedOutput (decoded : Except String Program) (constructed : Program) :

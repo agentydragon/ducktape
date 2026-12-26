@@ -26,15 +26,9 @@ structure OutputLayout where
   /-- Original paths, where location-dependent units can stay. -/
   pinned : List String
   standIns : List CoreJS.Module := []
-  literalWriter : Option LiteralWriterRoute.Request := none
 
 abbrev OutputLayout.For (state : GraphState) :=
   { layout : OutputLayout // layout.program = state.checked.program }
-
-def OutputLayout.physical (layout : OutputLayout) (sharedMeta : List CoreJS.SharedMeta) (staticResolve : Bool)
-    (files : ESTree.Files) : Except String CoreJS.Program :=
-  CoreJS.ConstructedOutput.decodePhysical files layout.program layout.profile
-    (some layout.nodes) layout.pinned layout.standIns sharedMeta staticResolve
 
 def OutputLayout.decode (layout : OutputLayout) (sharedMeta : List CoreJS.SharedMeta) (staticResolve : Bool)
     (files : ESTree.Files) : Except String CoreJS.Program :=
@@ -46,15 +40,14 @@ the caller's checks on that same decode before publishing any files. -/
 def OutputLayout.stage {α : Type} (layout : OutputLayout) (out work : System.FilePath)
     (sharedMeta : List CoreJS.SharedMeta) (staticResolve : Bool)
     (check : (tree : Readback) → (actual : Except String CoreJS.Program) →
-      GraphRealization.VerifiedDecode tree (layout.physical sharedMeta staticResolve (layout.restoredFiles tree))
-        layout.standIns layout.program layout.literalWriter actual → Except String α)
+      GraphRealization.VerifiedDecode tree (layout.decode sharedMeta staticResolve (layout.restoredFiles tree))
+        layout.program actual → Except String α)
     (collectOffsets := false) (onSuccess : Readback → ESTree.Files → IO Unit := fun _ _ => pure ()) :
     IO (Except String α) :=
   certifyOutput layout.parts out work (collectConstructorOffsets := collectOffsets) fun tree => do
     let files := layout.restoredFiles tree
     let verified := do
-      let ⟨actual, read⟩ ← GraphRealization.verifyDecode tree (layout.physical sharedMeta staticResolve files)
-        layout.standIns layout.program layout.literalWriter
+      let ⟨actual, read⟩ ← GraphRealization.verifyDecode tree (layout.decode sharedMeta staticResolve files) layout.program
       check tree actual read
     if verified.isOk then onSuccess tree files
     pure verified
@@ -116,7 +109,6 @@ def graphOutput (input : GraphInput) (state : GraphState) (parts : List OutputPa
      nodes := GraphRealization.originals input
      pinned := GraphRealization.pinned input
      restoredFiles := GraphRealization.restoredFiles state
-     literalWriter := literalSplit? state.parts
      standIns := if input.standIns = [] then [] else
        state.checked.parts.filterMap fun part => if part.standIn then some part.original else none }, rfl⟩
 

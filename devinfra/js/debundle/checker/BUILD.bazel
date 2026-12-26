@@ -157,7 +157,6 @@ lean_library(
     deps = [
         ":checker_graph_identity",
         ":checker_graph_module",
-        ":checker_literal_writer_route",
         "//devinfra/js/debundle:corejs_linked_input",
         "//devinfra/js/debundle:corejs_stand_in",
         "//devinfra/js/debundle:estree_stand_in_summary",
@@ -210,7 +209,6 @@ lean_library(
     deps = [
         ":checker_graph_identity",
         ":checker_graph_module",
-        ":checker_literal_writer_route",
         ":checker_move",
         ":checker_rename",
         "//devinfra/js/debundle:corejs_module_input",
@@ -301,29 +299,6 @@ lean_library(
 )
 
 lean_library(
-    name = "checker_literal_writer_route",
-    testonly = False,
-    srcs = ["Checker/LiteralWriterRoute.lean"],
-    module_system = True,
-    private_deps = ["//devinfra/js/debundle:corejs_binding_update"],
-    deps = [
-        "//devinfra/js/debundle:corejs_const_writer_lowering",
-        "//devinfra/js/debundle:corejs_constructed_output",
-        "//devinfra/js/debundle:corejs_state_match",
-    ],
-)
-
-lean_proof_test(
-    name = "literal_writer_route_axioms_test",
-    modules = ["Checker.LiteralWriterRoute"],
-    required_theorems = [
-        "Debundle.Checker.LiteralWriterRoute.account",
-        "Debundle.Checker.LiteralWriterRoute.route?",
-    ],
-    deps = [":checker_literal_writer_route"],
-)
-
-lean_library(
     name = "checker_public_exports",
     testonly = False,
     srcs = ["Checker/PublicExports.lean"],
@@ -350,7 +325,6 @@ lean_library(
         ":checker_graph_input",
         ":checker_graph_module",
         ":checker_graph_plan",
-        ":checker_literal_writer_route",
         ":checker_move",
         ":checker_placement_intent",
         ":checker_public_exports",

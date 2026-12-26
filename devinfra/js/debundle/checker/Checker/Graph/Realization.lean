@@ -43,12 +43,6 @@ def originals (input : GraphInput) : LinkedInput.OriginalUnits :=
 def pinned (input : GraphInput) : List String := input.files.toList.map fun (file, _, _) => file.name
 
 @[expose]
-def physical (input : GraphInput) (final : GraphState) (tree : Readback) : Except String Program :=
-  ConstructedOutput.decodePhysical (restoredFiles final tree) final.checked.program
-    input.profile (some (originals input)) (pinned input) []
-    input.sharedMeta input.staticResolve
-
-@[expose]
 def decode (input : GraphInput) (final : GraphState) (tree : Readback) : Except String Program :=
   ConstructedOutput.decodeConstructedOutput (restoredFiles final tree) final.checked.program
     input.profile (some (originals input)) (pinned input) []
@@ -158,27 +152,25 @@ private def scan (initial final : GraphState) (tree : Readback) (m : CoreJS.Modu
 
 structure Checked (input : GraphInput) (initial final : GraphState) (tree : Readback) : Prop where
   decoded : decode input final tree = .ok final.checked.program
-  writes : LiteralWriterRoute.Accounted tree.writtenImports (physical input final tree) final.checked.program (literalSplit? final.parts)
+  writes : ConstructedOutput.NoWrittenImports tree.writtenImports
   sites : ∀ m ∈ final.checked.program.modules, Scanned initial final tree m
 
-/-- Equality to the decoded graph and write accounting are about the same raw
-program and parser report. Retain the finished value for installation. -/
-structure VerifiedDecode (tree : Readback) (raw : Except String Program) (standIns : List CoreJS.Module)
-    (target : Program) (writer : Option LiteralWriterRoute.Request) (actual : Except String Program) : Prop where
-  finished : actual = ConstructedOutput.finish standIns raw
-  decoded : actual = .ok target
-  writes : LiteralWriterRoute.Accounted tree.writtenImports raw target writer
+/-- The files decode to the constructed program, and no module assigns an import.
+Retain the decoded value for installation. -/
+structure VerifiedDecode (tree : Readback) (decoded : Except String Program)
+    (target : Program) (actual : Except String Program) : Prop where
+  source : actual = decoded
+  accepted : actual = .ok target
+  writes : ConstructedOutput.NoWrittenImports tree.writtenImports
 
-def verifyDecode (tree : Readback) (raw : Except String Program) (standIns : List CoreJS.Module)
-    (target : Program) (writer : Option LiteralWriterRoute.Request) :
-    Except String { actual // VerifiedDecode tree raw standIns target writer actual } := do
-  let actual := ConstructedOutput.finish standIns raw
-  let ⟨decoded⟩ ← ConstructedOutput.checkDecodedOutput actual target
-  let ⟨writes⟩ ← LiteralWriterRoute.account writer tree.writtenImports raw target
-  return ⟨actual, rfl, decoded, writes⟩
+def verifyDecode (tree : Readback) (decoded : Except String Program) (target : Program) :
+    Except String { actual // VerifiedDecode tree decoded target actual } := do
+  let ⟨accepted⟩ ← ConstructedOutput.checkDecodedOutput decoded target
+  let ⟨writes⟩ ← ConstructedOutput.checkNoWrittenImports tree.writtenImports
+  return ⟨decoded, rfl, accepted, writes⟩
 
 abbrev FullDecode (input : GraphInput) (final : GraphState) (tree : Readback) (actual : Except String Program) :=
-  VerifiedDecode tree (physical input final tree) [] final.checked.program (literalSplit? final.parts) actual
+  VerifiedDecode tree (decode input final tree) final.checked.program actual
 
 /-- Only physical sites and printed spelling remain after the staged decoder.
 The decoded program and write certificate must belong to this exact tree. -/
@@ -186,12 +178,12 @@ def checkSites (input : GraphInput) (initial final : GraphState) (tree : Readbac
     (_full : input.standIns = []) {actual} (read : FullDecode input final tree actual) :
     Except String (PLift (Checked input initial final tree)) := do
   let ⟨sites⟩ ← (spawnEach (p := Scanned initial final tree) (scan initial final tree) final.checked.program.modules).get
-  return ⟨⟨read.finished.symm.trans read.decoded, read.writes, sites⟩⟩
+  return ⟨⟨read.source.symm.trans read.accepted, read.writes, sites⟩⟩
 
 def check (input : GraphInput) (initial final : GraphState) (tree : Readback) :
     Except String (PLift (Checked input initial final tree)) := do
   if full : input.standIns = [] then
-    let ⟨_, read⟩ ← verifyDecode tree (physical input final tree) [] final.checked.program (literalSplit? final.parts)
+    let ⟨_, read⟩ ← verifyDecode tree (decode input final tree) final.checked.program
     checkSites input initial final tree full read
   else throw "physical placement requires fully decoded modules"
 

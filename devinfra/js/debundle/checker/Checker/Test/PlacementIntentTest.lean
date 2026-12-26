@@ -78,42 +78,8 @@ private def wrongOwner : IO Unit := do
       if (verify [other] changed).isOk then
         throw (IO.userError "equal values disguised a change of binding at an ordinal")
 
-/-- Parse the generated file independently: the parser reports a name and the
-lowerer retains the frozen target. Neither fact by itself identifies a site. -/
-private def literalImportReport : IO Unit := do
-  let owner := "writer.mjs"
-  let writer ← IO.ofExcept (NativeJs.resolveSource
-    "import { initial } from './entry.mjs'; export function write() { initial = 3; }")
-  let provider ← IO.ofExcept (NativeJs.resolveSource "export const initial = 1;")
-  let files : ESTree.Files := .ofList [(owner, writer.program), (entry, provider.program)]
-  -- Only names and ordinals are inputs to this decoder. The placeholder
-  -- statement cannot supply the assignment that the witness must recover.
-  let shape : Program := ⟨entry, [⟨entry, [], [(0, .expr (.num 0))], []⟩, ⟨owner, [], [(1, .expr (.num 0))], []⟩]⟩
-  let raw ← IO.ofExcept (ConstructedOutput.decodeConstructedOutput files shape)
-  let reports : Std.TreeMap String (List String) :=
-    .ofList [(entry, provider.writtenImports.toList), (owner, writer.writtenImports.toList)]
-  let check := ConstructedOutput.checkLiteralImportWrite
-  let _ ← IO.ofExcept (check reports raw owner 1 "initial")
-  if (check reports raw owner 0 "initial").isOk || (check reports raw entry 1 "initial").isOk ||
-      (check reports raw owner 1 "other").isOk || (check (reports.insert entry ["extra"]) raw owner 1 "initial").isOk ||
-      (check (reports.erase owner) raw owner 1 "initial").isOk then
-    throw (IO.userError "wrong or unaccounted import write")
-  if (check (reports.insert owner ["other"]) raw owner 1 "other").isOk then
-    throw (IO.userError "a matching report hid a different parsed target")
-  for fn in ["write() { initial = 3; initial = 4; }", "write(rhs) { initial = rhs(); }"] do
-    let parsed ← IO.ofExcept (NativeJs.resolveSource
-      ("import { initial } from './entry.mjs'; export function " ++ fn))
-    unless parsed.writtenImports.toList == ["initial"] do
-      throw (IO.userError "expected the same parser report for the changed body")
-    let changed ← IO.ofExcept (ConstructedOutput.decodeConstructedOutput (files.insert owner parsed.program) shape)
-    if (check reports changed owner 1 "initial").isOk then
-      throw (IO.userError "a name report hid an unsupported function body")
-  if (ConstructedOutput.checkNoWrittenImports reports).isOk then
-    throw (IO.userError "site identification unexpectedly authorized publishing")
-
 end Debundle.Checker
 
 public def main : IO Unit := do
   Debundle.Checker.interleaved
   Debundle.Checker.wrongOwner
-  Debundle.Checker.literalImportReport

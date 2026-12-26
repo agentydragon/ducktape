@@ -1204,49 +1204,10 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_const_writer_bridge",
-    srcs = ["EsmSplit/CoreJS/ConstWriterBridge.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_const_writer_entry",
-        ":corejs_state_match",
-    ],
-)
-
-lean_library(
-    name = "corejs_const_writer_lowering",
-    srcs = ["EsmSplit/CoreJS/ConstWriterLowering.lean"],
-    module_system = True,
-    deps = [":corejs_const_writer_bridge"],
-)
-
-lean_proof_test(
-    name = "corejs_const_writer_lowering_axioms_test",
-    modules = ["EsmSplit.CoreJS.ConstWriterLowering"],
-    required_theorems = [
-        "CoreJS.ConstWriterLowering.check?",
-    ],
-    deps = [":corejs_const_writer_lowering"],
-)
-
-executable_test(
-    name = "corejs_const_writer_lowering_test",
-    src = "EsmSplit/CoreJS/Test/ConstWriterLoweringTest.lean",
-    module_system = True,
-    deps = [
-        ":corejs_const_writer_lowering",
-        ":corejs_constructed_output",
-        ":corejs_syntax_match",
-        "//devinfra/js/debundle/native_js:input",
-    ],
-)
-
-lean_library(
     name = "corejs_constructed_output",
     srcs = ["EsmSplit/CoreJS/Modules/ConstructedOutput.lean"],
     module_system = True,
     deps = [
-        ":corejs_const_writer_lowering",
         ":corejs_linked_input",
         ":corejs_plan_placement",
         ":corejs_syntax_match",
@@ -1261,7 +1222,6 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.ConstructedOutput.checkConstructedOutput_sound",
         "CoreJS.ConstructedOutput.checkDecodedOutput",
-        "CoreJS.ConstructedOutput.checkLiteralImportWrite",
         "CoreJS.ConstructedOutput.checkRealizedOutput_sound",
     ],
     deps = [":corejs_constructed_output"],
@@ -4681,33 +4641,3 @@ test_runner(
     ],
 )
 
-lean_library(
-    name = "corejs_const_writer_entry",
-    srcs = ["EsmSplit/CoreJS/ConstWriterEntry.lean"],
-    module_system = True,
-    private_deps = [
-        ":corejs_binding_update",
-        ":corejs_machine_call",
-        ":corejs_syntax_match",
-    ],
-    deps = [
-        ":corejs_cell_assignment",
-        ":corejs_link_world",
-        ":corejs_machine",
-    ],
-)
-
-lean_proof_test(
-    name = "corejs_const_writer_entry_axioms_test",
-    modules = ["EsmSplit.CoreJS.ConstWriterEntry"],
-    required_theorems = [
-    ],
-    deps = [":corejs_const_writer_entry"],
-)
-
-executable_test(
-    name = "corejs_const_writer_entry_test",
-    src = "EsmSplit/CoreJS/Test/ConstWriterEntryTest.lean",
-    module_system = True,
-    deps = [":corejs_const_writer_entry"],
-)
