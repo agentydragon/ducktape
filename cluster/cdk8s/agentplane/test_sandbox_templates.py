@@ -85,7 +85,7 @@ def test_sandbox_harnesses_inherit_runtime_timezone(staging_manifests: list[dict
 def test_staging_pod_templates_offer_local_ssd_for_new_claims(staging_manifests: list[dict[str, Any]]) -> None:
     hdd = find_resource(staging_manifests, "EnvironmentTemplate", staging.POD_TEMPLATE)["spec"]["forProvider"]
     ssd = find_resource(staging_manifests, "EnvironmentTemplate", staging.SSD_POD_TEMPLATE)["spec"]["forProvider"]
-    for volume in ("stateVolume", "workspaceVolume"):
+    for volume in ("stateVolume", "runtimeVolume", "workspaceVolume"):
         assert hdd[volume]["claim"]["storageClassName"] == "piraeus-hdd-local"
         assert ssd[volume] == {
             **hdd[volume],
@@ -131,7 +131,8 @@ def test_runner_pod_gives_codex_a_private_executor_with_shared_paths(
     executor_mounts = {mount["mountPath"]: mount["name"] for mount in executor["volumeMounts"]}
     # Runtime and harness state (journals, CODEX_HOME, Claude config) stays out of reach of commands.
     assert runner_mounts["/state"] == "state"
-    assert "state" not in executor_mounts.values()
+    assert runner_mounts[config["runtime_dir"]] == "runtime"
+    assert {"state", "runtime"}.isdisjoint(executor_mounts.values())
     for path in (
         "/state/workspaces",
         "/run/agentplane/environment",

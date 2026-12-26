@@ -76,6 +76,9 @@ func projectDetails(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sandbo
 		if c := v.Workspace; c != nil {
 			d.Volumes.Workspace = claim(c.Name, c.UID, c.Layout)
 		}
+		if c := v.Runtime; c != nil {
+			d.Volumes.Runtime = claim(c.Name, c.UID, c.Layout)
+		}
 	}
 	raw, err := proto.Marshal(d)
 	if err != nil {
@@ -201,6 +204,9 @@ func typedSandbox(row sqlcdb.ReadEnvironmentsRow) (*sandboxapi.Sandbox, error) {
 		}
 		if c := v.Workspace; c != nil {
 			st.Volumes.Workspace = &sandboxapi.WorkspaceBinding{Name: c.Name, UID: c.Uid, Layout: claimLayout(c)}
+		}
+		if c := v.Runtime; c != nil {
+			st.Volumes.Runtime = &sandboxapi.StateBinding{Name: c.Name, UID: c.Uid, Layout: claimLayout(c)}
 		}
 	}
 	return &s, nil

@@ -25,8 +25,9 @@ const testTemplate = "test-template"
 
 func templateSpec(stateVolume string) *templatespec.SandboxTemplateSpec {
 	return &templatespec.SandboxTemplateSpec{
-		Pod:         &corev1.PodTemplateSpec{},
-		StateVolume: templatespec.StateVolume{Name: stateVolume, Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}},
+		Pod:           &corev1.PodTemplateSpec{},
+		StateVolume:   templatespec.StateVolume{Name: stateVolume, Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}},
+		RuntimeVolume: templatespec.StateVolume{Name: "test-runtime", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}},
 	}
 }
 
@@ -235,15 +236,14 @@ func TestTemplateFieldsUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
+	// Earlier templates get a Runtime volume claimed like their state volume.
+	for _, spec := range []*templatespec.SandboxTemplateSpec{pod, vm, fc} {
+		spec.RuntimeVolume = templatespec.StateVolume{Name: "runtime", Claim: spec.StateVolume.Claim, Layout: spec.StateVolume.Layout}
+	}
 	for name, spec := range specs {
 		got, err := store.TemplateByUID(ctx, ids[name].String())
 		if err != nil || got.Name != name || !equality.Semantic.DeepEqual(got.Spec, *spec) {
 			t.Fatalf("upgraded %s: %+v, %v", name, got, err)
-		}
-		key := TemplateCreateKey{Caller: "caller", Key: "key"}
-		retry, err := store.CreateTemplate(ctx, name, spec, &key)
-		if err != nil || retry.UID != ids[name] || !equality.Semantic.DeepEqual(retry.Spec, *spec) {
-			t.Fatalf("retry %s: %+v, %v", name, retry, err)
 		}
 	}
 

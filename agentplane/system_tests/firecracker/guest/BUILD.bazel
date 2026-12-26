@@ -1,6 +1,6 @@
 load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
-load("//devinfra/python:defs.bzl", "py_binary", "py_library")
+load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 package(
     default_testonly = True,
@@ -18,6 +18,26 @@ py_binary(
     name = "build_rootfs_bin",
     main_module = "agentplane.system_tests.firecracker.guest.build_rootfs",
     deps = [":build_rootfs"],
+)
+
+py_test(
+    name = "test_fstab",
+    srcs = ["test_fstab.py"],
+    data = [
+        ":fstab",
+        "//agentplane/env/images:firecracker_guest_contract.json",
+    ],
+    env = {
+        "FIRECRACKER_GUEST_CONTRACT_RLOCATION": "$(rlocationpath //agentplane/env/images:firecracker_guest_contract.json)",
+        "FSTAB_RLOCATION": "$(rlocationpath :fstab)",
+    },
+    deps = [
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
+    ],
 )
 
 pkg_tar(
@@ -111,6 +131,7 @@ pkg_tar(
         "proc",
         "root",
         "run",
+        "runtime",
         "state",
         "sys",
         "tmp",

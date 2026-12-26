@@ -2,6 +2,7 @@ package sandboxcontroller
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
@@ -50,12 +51,19 @@ func TestSandboxRunsFromItsRow(t *testing.T) {
 		}
 		return rows.RequestDeletion(ctx, row) == nil
 	})
-	stateKey := client.ObjectKey{Namespace: ns, Name: StateVolumeName(sandbox.Name)}
-	eventually.Eventually(t, "the row, its Pod, its state PVC and its registration to go", func() bool {
-		releaseDeletedClaim(t, f, stateKey)
+	claims := []client.ObjectKey{
+		{Namespace: ns, Name: StateVolumeName(sandbox.Name)},
+		{Namespace: ns, Name: RuntimeVolumeName(sandbox.Name)},
+	}
+	eventually.Eventually(t, "the row, its Pod, its PVCs and its registration to go", func() bool {
+		for _, claim := range claims {
+			releaseDeletedClaim(t, f, claim)
+		}
 		_, err := rows.Get(ctx, key)
 		return apierrors.IsNotFound(err) && apierrors.IsNotFound(f.objects.Get(ctx, key, &corev1.Pod{})) &&
-			apierrors.IsNotFound(f.objects.Get(ctx, stateKey, &corev1.PersistentVolumeClaim{})) &&
+			!slices.ContainsFunc(claims, func(claim client.ObjectKey) bool {
+				return !apierrors.IsNotFound(f.objects.Get(ctx, claim, &corev1.PersistentVolumeClaim{}))
+			}) &&
 			func() bool {
 				_, err := f.policy.WorkloadRecords().Get(ctx, key.Namespace, key.Name)
 				return errors.Is(err, registration.ErrNotFound)

@@ -38,6 +38,7 @@ def guest_config_data(
     namespace = env.namespace
     disks = guest_contract["disks"]
     state = guest_contract["state"] if "state" in guest_contract else disks["state"]
+    runtime_volume = guest_contract["runtime_volume"] if "runtime_volume" in guest_contract else disks["runtime_volume"]
     runtime_tls = guest_contract["environment_runtime_tls"]
     runtime_trust = guest_contract["environment_runtime_trust"]
     files = guest_contract["files"]
@@ -58,6 +59,7 @@ def guest_config_data(
         session_reconcile_concurrency=session_reconcile_concurrency,
         codex_readiness=codex_readiness,
         state_dir=state["mount"],
+        runtime_dir=runtime_volume["mount"],
         workspace_root=disks["workspace"]["mount"],
         initialization_cwd=disks["workspace"]["mount"],
         control=config_pb2.EnvironmentRuntimeControl(

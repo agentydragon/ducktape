@@ -1072,7 +1072,7 @@ def environment() -> Environment:
         vm_sandboxes=True,
         workspace_claim_size="50Gi",
         firecracker_sandboxes=True,
-        firecracker_image_sizes=FirecrackerImageSizes(state_mib=2048, workspace_mib=8192),
+        firecracker_image_sizes=FirecrackerImageSizes(state_mib=2048, workspace_mib=8192, runtime_mib=1024),
         # The replicated class pins its copies and its diskless attachments to
         # topology.kubernetes.io/zone=hil-ovh, which kept VM and Firecracker guests off wyrm2 and
         # optiplex. The single-copy local class admits them, so these Sandboxes stay on the node that

@@ -55,14 +55,24 @@ func scanTemplate(row sqlcdb.TemplateField, err error) (Template, error) {
 	if err != nil {
 		return t, err
 	}
-	state := &t.Spec.StateVolume
-	state.Name = row.StateName
-	state.Layout.Type = templatespec.VolumeLayoutType(row.StateLayout)
-	if row.StateFilesystem != nil {
-		state.Layout.Filesystem = *row.StateFilesystem
-	}
-	if err := json.Unmarshal(row.StateClaim, &state.Claim); err != nil {
-		return t, err
+	for _, v := range []struct {
+		volume     *templatespec.StateVolume
+		name       string
+		claim      []byte
+		layout     string
+		filesystem *string
+	}{
+		{&t.Spec.StateVolume, row.StateName, row.StateClaim, row.StateLayout, row.StateFilesystem},
+		{&t.Spec.RuntimeVolume, row.RuntimeName, row.RuntimeClaim, row.RuntimeLayout, row.RuntimeFilesystem},
+	} {
+		v.volume.Name = v.name
+		v.volume.Layout.Type = templatespec.VolumeLayoutType(v.layout)
+		if v.filesystem != nil {
+			v.volume.Layout.Filesystem = *v.filesystem
+		}
+		if err := json.Unmarshal(v.claim, &v.volume.Claim); err != nil {
+			return t, err
+		}
 	}
 	if row.WorkspaceName != nil {
 		w := &templatespec.WorkspaceVolume{Name: *row.WorkspaceName}
@@ -131,13 +141,23 @@ func (s *Store) TemplateCreatedBy(ctx context.Context, name string, key Template
 }
 
 func templateFields(name string, uid uuid.UUID, spec *templatespec.SandboxTemplateSpec) (sqlcdb.WriteTemplateParams, error) {
-	state := &spec.StateVolume
-	row := sqlcdb.WriteTemplateParams{Name: name, UID: uid, StateName: state.Name, StateLayout: string(state.Layout.Type)}
+	state, runtime := &spec.StateVolume, &spec.RuntimeVolume
+	row := sqlcdb.WriteTemplateParams{
+		Name: name, UID: uid,
+		StateName: state.Name, StateLayout: string(state.Layout.Type),
+		RuntimeName: runtime.Name, RuntimeLayout: string(runtime.Layout.Type),
+	}
 	if state.Layout.Filesystem != "" {
 		row.StateFilesystem = &state.Layout.Filesystem
 	}
+	if runtime.Layout.Filesystem != "" {
+		row.RuntimeFilesystem = &runtime.Layout.Filesystem
+	}
 	var err error
 	if row.StateClaim, err = json.Marshal(state.Claim); err != nil {
+		return row, err
+	}
+	if row.RuntimeClaim, err = json.Marshal(runtime.Claim); err != nil {
 		return row, err
 	}
 	if w := spec.WorkspaceVolume; w != nil {
@@ -177,7 +197,6 @@ func templateFields(name string, uid uuid.UUID, spec *templatespec.SandboxTempla
 func (s *Store) CreateTemplate(ctx context.Context, name string, spec *templatespec.SandboxTemplateSpec, key *TemplateCreateKey) (created Template, err error) {
 	var digest string
 	if key != nil {
-		// Keep matching receipts made before the typed store.
 		encoded, err := json.Marshal(spec)
 		if err != nil {
 			return created, err

@@ -21,7 +21,10 @@ import (
 )
 
 const (
-	stateDirectory        = "/var/lib/agentplane/state"
+	stateDirectory = "/var/lib/agentplane/state"
+	// runtimeDirectory is the Sandbox's own Runtime claim. The guest's Runtime disk and the
+	// launcher's checkpoints stay there when the state claim moves to another Sandbox.
+	runtimeDirectory      = "/var/lib/agentplane/runtime"
 	workspaceImage        = "/var/lib/agentplane/workspace/disk.img"
 	workspaceBlock        = "/dev/agentplane-workspace"
 	configSourceDirectory = "/run/agentplane/config"
@@ -60,7 +63,7 @@ type Storage struct {
 }
 
 func NewStorage(config *firecrackerconfig.Config, binary string) *Storage {
-	work := filepath.Join(stateDirectory, "firecracker")
+	work := filepath.Join(runtimeDirectory, "firecracker")
 	workspace := workspaceImage
 	if config.GetWorkspaceKind() == WorkspaceKindBlockFilesystem {
 		workspace = workspaceBlock
@@ -77,14 +80,15 @@ func NewStorage(config *firecrackerconfig.Config, binary string) *Storage {
 		launchSourceDirectory: launchSourceDirectory,
 		trustSourceDirectory:  trustSourceDirectory,
 		Paths: map[string]string{
-			"kernel":    filepath.Join(live, "vmlinux"),
-			"rootfs":    filepath.Join(live, "rootfs.ext4"),
-			"runner":    filepath.Join(live, "runner.img"),
-			"state":     filepath.Join(stateDirectory, "disk.img"),
-			"workspace": workspace,
-			"config":    filepath.Join(live, "config.iso"),
-			"launch":    filepath.Join(live, "launch.iso"),
-			"trust":     filepath.Join(live, "trust.iso"),
+			"kernel":         filepath.Join(live, "vmlinux"),
+			"rootfs":         filepath.Join(live, "rootfs.ext4"),
+			"runner":         filepath.Join(live, "runner.img"),
+			"state":          filepath.Join(stateDirectory, "disk.img"),
+			"runtime_volume": filepath.Join(runtimeDirectory, "disk.img"),
+			"workspace":      workspace,
+			"config":         filepath.Join(live, "config.iso"),
+			"launch":         filepath.Join(live, "launch.iso"),
+			"trust":          filepath.Join(live, "trust.iso"),
 		},
 	}
 	return storage
@@ -158,6 +162,9 @@ func (storage *Storage) Prepare(ctx context.Context) error {
 		}
 	}
 	if err := createExt4(ctx, storage.Paths["state"], int64(storage.config.GetStateSizeMib())*bytesPerMiB, "APSTATE"); err != nil {
+		return err
+	}
+	if err := createExt4(ctx, storage.Paths["runtime_volume"], int64(storage.config.GetRuntimeSizeMib())*bytesPerMiB, "APRUNTIME"); err != nil {
 		return err
 	}
 	if storage.config.GetWorkspaceKind() == WorkspaceKindRawDiskImage {

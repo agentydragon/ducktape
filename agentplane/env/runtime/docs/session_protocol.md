@@ -177,8 +177,8 @@ that checkpoint, including after restart. An uncommitted outcome cannot publish 
 a committed outcome needs no second-store repair. Dispatch markers remain durable on rollback, so
 an uncertain native effect is not retried to reconcile configuration.
 
-- Runtime holds the exclusive lock on `<state_dir>/runtime-resources.db` throughout the environment
-  lifetime, including Host native cleanup, worker joins and journal close. Runtime alone owns the
+- Runtime holds the exclusive locks on `runtime-resources.db` and `session-resources.db` throughout
+  the environment lifetime, including Host native cleanup, worker joins and journal close. Runtime alone owns the
   `EnvironmentSeals` COSI resource; Host never clears or adopts that resource. Runtime releases the
   database only after its child domains are fenced.
 - Production Pods explicitly select PID1 supervision and reject Runtime startup outside container

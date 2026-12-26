@@ -171,7 +171,7 @@ func testStorage(t *testing.T) *Storage {
 		RelayPort:        proto.Int32(3128),
 	}
 	storage := NewStorage(config, binary)
-	storage.Work = filepath.Join(root, "state", "firecracker")
+	storage.Work = filepath.Join(root, "runtime", "firecracker")
 	storage.ManifestPath = filepath.Join(storage.Work, "manifest.json")
 	storage.ActivePath = filepath.Join(storage.Work, "active")
 	storage.liveDirectory = filepath.Join(storage.Work, "live")
@@ -190,14 +190,15 @@ func testStorage(t *testing.T) *Storage {
 		t.Fatal(err)
 	}
 	storage.Paths = map[string]string{
-		"kernel":    filepath.Join(storage.liveDirectory, "vmlinux"),
-		"rootfs":    filepath.Join(storage.liveDirectory, "rootfs.ext4"),
-		"runner":    filepath.Join(storage.liveDirectory, "runner.img"),
-		"state":     filepath.Join(state, "disk.img"),
-		"workspace": workspace,
-		"config":    filepath.Join(storage.liveDirectory, "config.iso"),
-		"launch":    filepath.Join(storage.liveDirectory, "launch.iso"),
-		"trust":     filepath.Join(storage.liveDirectory, "trust.iso"),
+		"kernel":         filepath.Join(storage.liveDirectory, "vmlinux"),
+		"rootfs":         filepath.Join(storage.liveDirectory, "rootfs.ext4"),
+		"runner":         filepath.Join(storage.liveDirectory, "runner.img"),
+		"state":          filepath.Join(state, "disk.img"),
+		"runtime_volume": filepath.Join(root, "runtime", "disk.img"),
+		"workspace":      workspace,
+		"config":         filepath.Join(storage.liveDirectory, "config.iso"),
+		"launch":         filepath.Join(storage.liveDirectory, "launch.iso"),
+		"trust":          filepath.Join(storage.liveDirectory, "trust.iso"),
 	}
 	for name, path := range storage.Paths {
 		if err := os.WriteFile(path, []byte(name), 0o600); err != nil {

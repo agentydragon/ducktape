@@ -140,7 +140,9 @@ process-domain fence.
 | `IngressAcks`         | Latest durably acknowledged cursor and seal bit                |
 | `EnvironmentSeals`    | Sealed incarnation UID                                         |
 
-These registered protobuf resources persist their metadata and spec in `runtime-resources.db`.
+These registered protobuf resources persist their metadata and spec. The bootstrap resources are in
+`runtime-resources.db` on the Runtime volume; the others are in `session-resources.db` on the state
+volume ([durable state](../SPEC.md#durable-state-and-recovery)).
 The SQLite Session journals remain authoritative for admitted commands, frames, events,
 configuration checkpoints and final sealed cursors. Native continuation evidence remains in the
 harnesses' durable files. See [retained state](retained_state.md).

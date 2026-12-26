@@ -173,6 +173,7 @@ async def test_production_runner_selects_pid1(
     config = config_pb2.Configuration(
         version=3,
         state_dir="/proof/state",
+        runtime_dir="/proof/runtime",
         initialization_cwd="/proof/state",
         control=host_control,
         ingress=config_pb2.Endpoint(target="127.0.0.1:8081", bearer="unused-ingress-token"),
@@ -207,7 +208,7 @@ async def test_production_runner_selects_pid1(
             assert len(descendants) == 2
         else:
             descendants = []
-        with (state / "runtime-resources.db").open("rb") as probe:
+        with (state / "session-resources.db").open("rb") as probe:
             with pytest.raises(BlockingIOError):
                 fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
             await asyncio.to_thread(wrapped.kill, signal="SIGKILL" if abrupt else "SIGTERM")
@@ -239,6 +240,7 @@ async def test_production_pid1_embedded_host_reaps_setup(
     config = config_pb2.Configuration(
         version=3,
         state_dir="/proof/state",
+        runtime_dir="/proof/runtime",
         initialization_cwd="/proof/state",
         workspace_root="/proof/state/workspaces",
         control=control,

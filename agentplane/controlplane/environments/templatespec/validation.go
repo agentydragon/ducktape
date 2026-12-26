@@ -12,7 +12,7 @@ type TemplateInvalidError struct{ Message string }
 
 func (e *TemplateInvalidError) Error() string { return e.Message }
 
-// VolumeLayoutError is why a template's state or workspace volume cannot hold its declared layout.
+// VolumeLayoutError is why a template's state, Runtime or workspace volume cannot hold its declared layout.
 type VolumeLayoutError struct{ Message string }
 
 func (e *VolumeLayoutError) Error() string { return e.Message }
@@ -28,7 +28,7 @@ func ClaimMode(spec corev1.PersistentVolumeClaimSpec) corev1.PersistentVolumeMod
 }
 
 // ValidateTemplateSpec checks what a template must hold to start a Sandbox: exactly one of Pod, VM and Firecracker,
-// and state and workspace volumes whose layouts that kind can attach. It returns a TemplateInvalidError or a
+// and state, Runtime and workspace volumes whose layouts that kind can attach. It returns a TemplateInvalidError or a
 // VolumeLayoutError.
 func ValidateTemplateSpec(spec *SandboxTemplateSpec) error {
 	kinds := 0
@@ -48,27 +48,34 @@ func ValidateTemplateSpec(spec *SandboxTemplateSpec) error {
 			return &TemplateInvalidError{Message: "firecracker needs 1 to 32 vCPUs and at least 128 MiB"}
 		}
 	}
-	if err := validateStateVolume(spec); err != nil {
-		return err
+	for _, v := range []struct {
+		role   string
+		volume StateVolume
+	}{{"state", spec.StateVolume}, {"Runtime", spec.RuntimeVolume}} {
+		if err := validateRetainedVolume(spec, v.role, v.volume); err != nil {
+			return err
+		}
+	}
+	if spec.RuntimeVolume.Name == spec.StateVolume.Name {
+		return layoutMismatch("Runtime volume name conflicts with the state volume")
 	}
 	return validateWorkspace(spec)
 }
 
-func validateStateVolume(spec *SandboxTemplateSpec) error {
-	state := spec.StateVolume
-	if state.Name == "" {
-		return layoutMismatch("state volume name is empty")
+func validateRetainedVolume(spec *SandboxTemplateSpec, role string, volume StateVolume) error {
+	if volume.Name == "" {
+		return layoutMismatch(role + " volume name is empty")
 	}
-	layout := state.Layout
-	if ClaimMode(state.Claim) != corev1.PersistentVolumeFilesystem {
-		return layoutMismatch("state volume requires a Filesystem claim")
+	layout := volume.Layout
+	if ClaimMode(volume.Claim) != corev1.PersistentVolumeFilesystem {
+		return layoutMismatch(role + " volume requires a Filesystem claim")
 	}
 	if spec.Firecracker != nil {
 		if layout.Type != RawDiskImage || layout.Filesystem != "ext4" {
-			return layoutMismatch("Firecracker state requires an ext4 RawDiskImage")
+			return layoutMismatch("Firecracker " + role + " volume requires an ext4 RawDiskImage")
 		}
 	} else if layout.Type != DirectoryTree || layout.Filesystem != "" {
-		return layoutMismatch("Pod and VM state require DirectoryTree")
+		return layoutMismatch("Pod and VM " + role + " volumes require DirectoryTree")
 	}
 	return nil
 }
@@ -81,8 +88,8 @@ func validateWorkspace(spec *SandboxTemplateSpec) error {
 		}
 		return nil
 	}
-	if w.Name == "" || w.Name == spec.StateVolume.Name {
-		return layoutMismatch("workspace volume name is empty or conflicts with the state volume")
+	if w.Name == "" || w.Name == spec.StateVolume.Name || w.Name == spec.RuntimeVolume.Name {
+		return layoutMismatch("workspace volume name is empty or conflicts with the state or Runtime volume")
 	}
 	switch w.Layout.Type {
 	case DirectoryTree:

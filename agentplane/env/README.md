@@ -10,7 +10,7 @@ staging.
 
 `//agentplane/env/runtime/cmd:agentplane-environment-runtime` constructs those components in one
 process and one COSI engine. Session records and acknowledgements have Runtime-owned persistent
-COSI backing; Session journals retain SQLite storage under `<state_dir>/sessions`, and the shared
+COSI backing on the state volume, and bootstrap records on the Runtime volume; Session journals retain SQLite storage under `<state_dir>/sessions`, and the shared
 Codex home stays under `<state_dir>/codex`. `CreateSession` acknowledges a durable reservation;
 harness startup follows admitted execution work.
 

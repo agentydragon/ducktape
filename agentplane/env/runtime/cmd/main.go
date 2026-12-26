@@ -110,7 +110,7 @@ func runService(ctx context.Context, args []string, logLevel zap.AtomicLevel) er
 	}
 	defer shutdownTracing()
 	instance, err := newRuntime(coordinator.Config{
-		Control: settings.Control, StateDir: settings.StateDir, Launch: settings.Launch,
+		Control: settings.Control, StateDir: settings.StateDir, RuntimeDir: settings.RuntimeDir, Launch: settings.Launch,
 		HarnessStoreUID: settings.HarnessStoreUID, PlatformInstructions: settings.PlatformInstructions,
 		Supervision: settings.Supervision, SystemdLauncher: settings.SystemdLauncher,
 		ExecutionBackend:   settings.ExecutionBackend,

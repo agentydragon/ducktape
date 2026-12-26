@@ -1055,8 +1055,8 @@ coding Session.
 **Decision; unscheduled; operator, 2026-12-17: the state claim is shared with processes that need
 only part of it.** #25661 removed the executor case. What remains:
 
-- Claude's tool commands run in `environment-runtime` and can read and write all of `/state`:
-  Runtime journals, `runtime-resources.db`, `CODEX_HOME` and every Session's Claude configuration.
+- Claude's tool commands run in `environment-runtime` and can read and write all of `/state` and
+  `/runtime`: Runtime journals, both COSI stores, `CODEX_HOME` and every Session's Claude configuration.
 - Each Claude Session and the shared Codex app-server can see every other Session's state.
 - In VMs, harness `HOME` sits on the state claim.
 

@@ -41,6 +41,12 @@
       "mount": "/run/agentplane/trust",
       "filesystem": "iso9660",
       "read_only": true
+    },
+    "runtime_volume": {
+      "device": "/dev/vdh",
+      "mount": "/runtime",
+      "filesystem": "ext4",
+      "read_only": false
     }
   },
   "files": {

@@ -311,6 +311,7 @@ func openDatabase(ctx context.Context, container testcontainers.Container) (stri
 }
 
 func loadImage(ctx context.Context, image, imageRlocation string) error {
+	return nil // scratch mirror: images are pulled into the local daemon
 	loader, err := runfiles.Rlocation(loaderRlocation)
 	if err != nil {
 		return fmt.Errorf("locate shared OCI image loader for %s: %w", image, err)

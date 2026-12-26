@@ -48,6 +48,7 @@ async def test_generated_crds_validate_the_agentplane_specs() -> None:
         }
         pod_template = {"spec": {"containers": [{"name": "test-runtime", "image": "test-image:1"}]}}
         state_volume = {"name": "test-state", "claim": {}, "layout": {"type": "DirectoryTree"}}
+        runtime_volume = {"name": "test-runtime", "claim": {}, "layout": {"type": "DirectoryTree"}}
         for kind, plural, valid, invalid in (
             ("Identity", "identities", {"description": "A test agent"}, {"description": ""}),
             (
@@ -60,8 +61,8 @@ async def test_generated_crds_validate_the_agentplane_specs() -> None:
             (
                 "EnvironmentTemplate",
                 "environmenttemplates",
-                {"pod": pod_template, "stateVolume": state_volume},
-                {"pod": pod_template, "vm": {}, "stateVolume": state_volume},
+                {"pod": pod_template, "stateVolume": state_volume, "runtimeVolume": runtime_volume},
+                {"pod": pod_template, "vm": {}, "stateVolume": state_volume, "runtimeVolume": runtime_volume},
             ),
         ):
             admitted = await api.create_namespaced_custom_object(

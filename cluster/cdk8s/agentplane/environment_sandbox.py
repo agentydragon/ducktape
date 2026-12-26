@@ -81,6 +81,7 @@ _ENVIRONMENT_DIR = "/run/agentplane/environment"
 _ENVIRONMENT_RUNTIME_BINARY = f"{_ENVIRONMENT_DIR}/bin/agentplane-environment-runtime"
 _EXECUTION_SERVICE_BINARY = f"{_ENVIRONMENT_DIR}/bin/agentplane-execution-service"
 _STATE_DIR = "/state"
+_RUNTIME_DIR = "/runtime"
 _WORKSPACE_DIR = WORKSPACE_ROOT
 _HOME_VOLUME_NAME = "home"
 _HOME_DIR = "/home/runner"
@@ -263,6 +264,7 @@ class EnvironmentSandboxTemplate(Construct):
             session_reconcile_concurrency=self.session_reconcile_concurrency,
             codex_readiness=self.codex_readiness,
             state_dir=_STATE_DIR,
+            runtime_dir=_RUNTIME_DIR,
             # Session working directories must be on the workspace claim: the executor sees no other claim.
             workspace_root=_WORKSPACE_DIR,
             initialization_cwd=_STATE_DIR,
@@ -348,6 +350,7 @@ class EnvironmentSandboxTemplate(Construct):
             ports=[k8s.ContainerPort(name="env-runtime", container_port=ENVIRONMENT_RUNTIME_SERVICE_PORT)],
             volume_mounts=[
                 k8s.VolumeMount(name=template_storage.STATE, mount_path=_STATE_DIR),
+                k8s.VolumeMount(name=template_storage.RUNTIME, mount_path=_RUNTIME_DIR),
                 *self._execution_mounts(),
                 k8s.VolumeMount(
                     name=_CONFIG_VOLUME, mount_path=CONFIG_FILE, sub_path="environment-runtime.json", read_only=True
@@ -439,6 +442,7 @@ class EnvironmentSandboxTemplate(Construct):
         spec = EnvironmentTemplateSpecForProvider(
             pod=pod,
             state_volume=template_storage.state_volume(self.storage_class),
+            runtime_volume=template_storage.runtime_volume(self.storage_class),
             workspace_volume=template_storage.workspace_volume(
                 self.storage_class,
                 EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType.DIRECTORY_TREE,

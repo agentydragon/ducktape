@@ -33,14 +33,17 @@ fences. See [supervision](../supervision/docs/supervision.md).
 
 ## State and identity
 
-| State                                        | Owner and storage                                                                    |
-| -------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Environment ownership                        | Runtime; exclusive lock on `<state_dir>/runtime-resources.db`                        |
-| Incarnation seal                             | Runtime; `EnvironmentSeals` in `runtime-resources.db`                                |
-| Bootstrap selection and events               | Runtime; `BootstrapSelections` and `BootstrapEvents` in `runtime-resources.db`       |
-| Session records and History acknowledgements | Runtime retained store; `SessionRecords` and `IngressAcks` in `runtime-resources.db` |
-| Session journals and native continuations    | Runtime Session components; `<state_dir>/sessions/`                                  |
-| Shared Codex native home                     | Shared app-server component; `<state_dir>/codex/`                                    |
+| State                                        | Owner and storage                                                                            |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Environment ownership                        | Runtime; exclusive locks on `<runtime_dir>/runtime-resources.db` and `session-resources.db`  |
+| Incarnation seal                             | Runtime; `EnvironmentSeals` in `session-resources.db`                                        |
+| Bootstrap selection and events               | Runtime; `BootstrapSelections` and `BootstrapEvents` in `<runtime_dir>/runtime-resources.db` |
+| Session records and History acknowledgements | Runtime retained store; `SessionRecords` and `IngressAcks` in `session-resources.db`         |
+| Session journals and native continuations    | Runtime Session components; `<state_dir>/sessions/`                                          |
+| Shared Codex native home                     | Shared app-server component; `<state_dir>/codex/`                                            |
+
+`session-resources.db` is in `<state_dir>`, or in `<state_dir>/environments/<sandbox-uid>/` when the
+launch scopes it.
 
 `EnvironmentRuntimeDesiredStates` is the sole environment lifecycle desire. Its mode, incarnation,
 seal UID and generation are distinct from observations. Runtime boot ID fences an external process

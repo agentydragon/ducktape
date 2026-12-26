@@ -357,7 +357,7 @@ func TestRuntimeRestartDoesNotReplayRetainedSetup(t *testing.T) {
 	if err := retained.EnsureDirectory(config.StateDir); err != nil {
 		t.Fatal(err)
 	}
-	resources, backing, err := cosistate.Open(config.StateDir, lifecycle.Namespace, retained.SessionRecordRegistration(), retained.IngressAckRegistration())
+	resources, backing, err := cosistate.Open(lifecycle.Namespace, sessionStore(config.StateDir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,7 +392,7 @@ func TestRuntimeRestartDoesNotReplayRetainedSetup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	resources, reopenedBacking, err := cosistate.Open(config.StateDir, lifecycle.Namespace, retained.SessionRecordRegistration(), retained.IngressAckRegistration())
+	resources, reopenedBacking, err := cosistate.Open(lifecycle.Namespace, sessionStore(config.StateDir))
 	if err != nil {
 		t.Fatal(err)
 	}

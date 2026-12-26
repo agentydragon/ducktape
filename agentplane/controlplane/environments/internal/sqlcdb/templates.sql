@@ -16,8 +16,9 @@ WHERE k.name = $1 AND k.caller = $2 AND (k.key = $3 OR k.key_bytes = $4);
 INSERT INTO environment_template (
     name, uid, backend, pod, vm, boot_image, runner_image, vcpu_count, memory_mib,
     state_name, state_claim, state_layout, state_filesystem,
-    workspace_name, workspace_claim, workspace_layout, workspace_filesystem
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+    workspace_name, workspace_claim, workspace_layout, workspace_filesystem,
+    runtime_name, runtime_claim, runtime_layout, runtime_filesystem
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
 ON CONFLICT (name) DO UPDATE SET
     backend = EXCLUDED.backend,
     pod = EXCLUDED.pod,
@@ -33,7 +34,11 @@ ON CONFLICT (name) DO UPDATE SET
     workspace_name = EXCLUDED.workspace_name,
     workspace_claim = EXCLUDED.workspace_claim,
     workspace_layout = EXCLUDED.workspace_layout,
-    workspace_filesystem = EXCLUDED.workspace_filesystem
+    workspace_filesystem = EXCLUDED.workspace_filesystem,
+    runtime_name = EXCLUDED.runtime_name,
+    runtime_claim = EXCLUDED.runtime_claim,
+    runtime_layout = EXCLUDED.runtime_layout,
+    runtime_filesystem = EXCLUDED.runtime_filesystem
 WHERE sqlc.arg(replace_existing)::boolean AND environment_template.uid = EXCLUDED.uid;
 
 -- name: InsertTemplateKey :exec

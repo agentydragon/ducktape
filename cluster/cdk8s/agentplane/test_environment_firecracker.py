@@ -70,6 +70,7 @@ def test_firecracker_preserves_host_guest_isolation(
     assert runtime["environment"]["block_devices"] == [disks["workspace"]["device"]]
     assert runtime["environment"]["executor"]["shell"] == {"name": "bash", "path": "/run/current-system/sw/bin/bash"}
     assert runtime["state_dir"] == disks["state"]["mount"]
+    assert runtime["runtime_dir"] == disks["runtime_volume"]["mount"]
     assert runtime["workspace_root"] == disks["workspace"]["mount"] == WORKSPACE_ROOT
     assert WORKSPACE_ROOT == "/state/workspaces"
     assert runtime["initialization_cwd"] == disks["workspace"]["mount"]
@@ -137,7 +138,7 @@ def test_firecracker_launcher_has_kvm_and_guest_storage(rendered: dict[str, Any]
     memory_limit = launcher["resources"]["limits"]["memory"]
     assert memory_request > guest_memory
     assert memory_limit - memory_request >= guest_memory
-    for volume in ("stateVolume", "workspaceVolume"):
+    for volume in ("stateVolume", "runtimeVolume", "workspaceVolume"):
         assert rendered["spec"]["forProvider"][volume]["claim"]["storageClassName"] == "guest-storage"
         assert rendered["spec"]["forProvider"][volume]["layout"] == {"type": "RawDiskImage", "filesystem": "ext4"}
 

@@ -51,7 +51,7 @@ type Config struct {
 	// ControlInterceptor is an in-process control transport interceptor.
 	ControlInterceptor          grpc.UnaryServerInterceptor
 	Control                     *envconfig.EnvironmentRuntimeControl
-	StateDir                    string
+	StateDir, RuntimeDir        string
 	Launch                      *envconfig.Launch
 	HarnessStoreUID             string
 	PlatformInstructions        string
@@ -168,12 +168,30 @@ func New(config Config) (*Runtime, error) {
 	return newRuntime(config, nil, runtimeDeps{})
 }
 
+// runtimeStore holds the Runtime's own records on the Runtime volume: the run-once bootstrap's
+// selection and output. They belong to this Environment and never move with the state volume.
+func runtimeStore(runtimeDir string) cosistate.Store {
+	return cosistate.Store{
+		Path:          filepath.Join(runtimeDir, cosistate.RuntimeStoreFile),
+		Registrations: []cosistate.Registration{bootstrap.SelectionRegistration(), bootstrap.EventRegistration()},
+	}
+}
+
+// sessionStore holds what a successor on the same state volume needs to continue its Sessions:
+// their admission records, History acknowledgements and the incarnation seal.
+func sessionStore(dir string) cosistate.Store {
+	return cosistate.Store{
+		Path:          filepath.Join(dir, cosistate.SessionStoreFile),
+		Registrations: []cosistate.Registration{retained.SessionRecordRegistration(), retained.IngressAckRegistration(), cosistate.EnvironmentSealRegistration()},
+	}
+}
+
 // newRuntime is the deterministic test seam used by lifecycle/forwarding tests. A nil COSI state
 // selects the production Runtime lifecycle store; a nonnil one lets focused tests inject controller
 // state without changing the production process topology.
 func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Runtime, error) {
-	if !filepath.IsAbs(config.StateDir) {
-		return nil, errors.New("environment state directory must be absolute")
+	if !filepath.IsAbs(config.StateDir) || !filepath.IsAbs(config.RuntimeDir) {
+		return nil, errors.New("environment state and Runtime directories must be absolute")
 	}
 	if config.Launch.GetSandbox().GetNamespace() == "" || config.Launch.GetSandbox().GetName() == "" || config.Launch.GetSandbox().GetUid() == "" {
 		return nil, errors.New("environment Runtime requires Sandbox namespace, name and UID")
@@ -197,8 +215,10 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 	if config.ExecutionBackend != nil && (config.HarnessEnvironment == nil) {
 		return nil, errors.New("execution service requires a resolved harness environment")
 	}
-	if err := retained.EnsureDirectory(config.StateDir); err != nil {
-		return nil, err
+	for _, dir := range []string{config.StateDir, config.RuntimeDir} {
+		if err := retained.EnsureDirectory(dir); err != nil {
+			return nil, err
+		}
 	}
 	security, err := controlSecurity.Open(context.Background())
 	if err != nil {
@@ -224,26 +244,25 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 			return nil, errors.New("Environment Runtime control certificate does not name the configured Sandbox namespace and name")
 		}
 	}
-	// Acquire the backing store before preparing any native supervision. The
-	// BoltDB lock excludes another Runtime for the lifetime of this state.
+	// Acquire the backing stores before preparing any native supervision. The
+	// BoltDB locks exclude another Runtime for the lifetime of this state.
 	lifecycleState := injectedState
 	var lifecycleStore io.Closer
 	if lifecycleState == nil {
-		// A retained store can move between Environments. Each needs its own
-		// bootstrap selection, session admission records and quiescence seal.
-		// Preserve the original path for existing and in-place migrated hosts.
-		lifecycleDir := config.StateDir
+		// A retained state volume can move between Environments. Each needs its
+		// own Session records and quiescence seal there.
+		sessionDir := config.StateDir
 		if config.Launch.GetScopeRuntimeState() {
 			id, err := uuid.Parse(config.Launch.GetSandbox().GetUid())
 			if err != nil || id == uuid.Nil {
-				return nil, errors.New("scoped runtime state requires a Sandbox UUID")
+				return nil, errors.New("scoped Session records require a Sandbox UUID")
 			}
-			lifecycleDir = filepath.Join(lifecycleDir, "environments", id.String())
-			if err := retained.EnsureDirectory(lifecycleDir); err != nil {
+			sessionDir = filepath.Join(sessionDir, "environments", id.String())
+			if err := retained.EnsureDirectory(sessionDir); err != nil {
 				return nil, err
 			}
 		}
-		lifecycleState, lifecycleStore, err = cosistate.Open(lifecycleDir, lifecycle.Namespace, bootstrap.SelectionRegistration(), bootstrap.EventRegistration(), retained.SessionRecordRegistration(), retained.IngressAckRegistration(), cosistate.EnvironmentSealRegistration())
+		lifecycleState, lifecycleStore, err = cosistate.Open(lifecycle.Namespace, runtimeStore(config.RuntimeDir), sessionStore(sessionDir))
 		if err != nil {
 			return nil, fmt.Errorf("open Runtime COSI state: %w", err)
 		}

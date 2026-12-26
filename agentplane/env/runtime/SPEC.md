@@ -8,19 +8,27 @@ Sandbox lifecycle and process diagnostics; `HarnessHost` carries Session creatio
 
 ## Durable state and recovery
 
-Runtime opens `StateDir/runtime-resources.db` with an exclusive lock before preparing native
-supervision and holds it until native cleanup, delivery/worker joins and journal closure complete.
-Prior process exit or lock acquisition alone does not prove that an abnormal container's native
-descendants were fenced.
+Runtime keeps its retained state on two volumes. The Runtime volume (`RuntimeDir`) belongs to one
+Environment and is deleted with it. The state volume (`StateDir`) holds Session journals, harness
+homes and the records a successor Environment needs to continue those Sessions; it can outlive the
+Environment and move to another one.
 
-The selective COSI store in `StateDir/runtime-resources.db` persists these protobuf resources,
+Runtime opens one selective COSI store on each volume, each with an exclusive lock, before
+preparing native supervision, and holds both until native cleanup, delivery/worker joins and
+journal closure complete. Prior process exit or lock acquisition alone does not prove that an
+abnormal container's native descendants were fenced. The stores persist these protobuf resources,
 including their metadata, versions and finalizers:
 
-- `BootstrapSelections`: the exact selected bootstrap bytes, committed before launching them.
-- `BootstrapEvents`: dense ordered stdout/stderr chunks and the terminal result or interruption.
-- `SessionRecords`: durable reservations, setup source and native Session identity.
-- `IngressAcks`: the last durably acknowledged journal cursor and seal bit.
-- `EnvironmentSeals`: the sealed incarnation UID.
+- `RuntimeDir/runtime-resources.db`:
+  - `BootstrapSelections`: the exact selected bootstrap bytes, committed before launching them.
+  - `BootstrapEvents`: dense ordered stdout/stderr chunks and the terminal result or interruption.
+- `StateDir/session-resources.db`, or `StateDir/environments/<sandbox-uid>/session-resources.db`
+  when the launch sets `scope_runtime_state`:
+  - `SessionRecords`: durable reservations, setup source and native Session identity.
+  - `IngressAcks`: the last durably acknowledged journal cursor and seal bit.
+  - `EnvironmentSeals`: the sealed incarnation UID, which a successor checks before taking over.
+
+Each store accepts only its own resource types; a record of another type in either file fails startup.
 
 Each bootstrap request selects 1–65536 bytes; later requests must match byte for byte. Output is
 retained without truncation, in script-runner chunks up to 64 KiB, with no existing-output-prefix

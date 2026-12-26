@@ -21,6 +21,7 @@ const (
 	FirecrackerRunningAnnotation   = sandboxapi.FirecrackerRunningAnnotation
 	FirecrackerIntentMountPath     = "/run/agentplane/firecracker-intent"
 	FirecrackerStateMountPath      = "/var/lib/agentplane/state"
+	FirecrackerRuntimeMountPath    = "/var/lib/agentplane/runtime"
 	FirecrackerWorkspaceMountPath  = "/var/lib/agentplane/workspace"
 	FirecrackerWorkspaceDevicePath = "/dev/agentplane-workspace"
 	FirecrackerBootMountPath       = "/images/boot"
@@ -88,7 +89,7 @@ func withFirecracker(sandbox *sandboxapi.Sandbox, template *recordstore.Template
 			return &unready{reason: "TemplateInvalid", message: fmt.Sprintf("Firecracker template defines managed volume %s", name)}
 		}
 	}
-	for _, path := range []string{FirecrackerIntentMountPath, FirecrackerStateMountPath, FirecrackerBootMountPath, FirecrackerRunnerMountPath, FirecrackerWorkspaceMountPath} {
+	for _, path := range []string{FirecrackerIntentMountPath, FirecrackerStateMountPath, FirecrackerRuntimeMountPath, FirecrackerBootMountPath, FirecrackerRunnerMountPath, FirecrackerWorkspaceMountPath} {
 		if slices.ContainsFunc(spec.Containers[i].VolumeMounts, func(m corev1.VolumeMount) bool { return m.MountPath == path }) {
 			return &unready{reason: "TemplateInvalid", message: fmt.Sprintf("Firecracker template defines managed mount %s", path)}
 		}
@@ -109,6 +110,7 @@ func withFirecracker(sandbox *sandboxapi.Sandbox, template *recordstore.Template
 		corev1.VolumeMount{Name: firecrackerBootVolume, MountPath: FirecrackerBootMountPath, ReadOnly: true},
 		corev1.VolumeMount{Name: firecrackerRunnerVolume, MountPath: FirecrackerRunnerMountPath, ReadOnly: true},
 		corev1.VolumeMount{Name: template.Spec.StateVolume.Name, MountPath: FirecrackerStateMountPath},
+		corev1.VolumeMount{Name: template.Spec.RuntimeVolume.Name, MountPath: FirecrackerRuntimeMountPath},
 	)
 	if workspace := template.Spec.WorkspaceVolume; workspace != nil {
 		if workspace.Layout.Type == templatespec.BlockFilesystem {

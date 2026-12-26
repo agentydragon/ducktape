@@ -7,9 +7,12 @@ state and the workspace, or refuse the change before starting an incompatible wo
 
 ## Roles, layouts and attachments
 
-`stateVolume` holds runner journals and native harness persistence. `workspaceVolume` holds the
-agent's working files independently of that state. For templates declaring `workspaceVolume`, the
-Sandbox owns both PVCs; stopping or replacing an incarnation never deletes them. Deleting the Sandbox removes its owned PVCs after quiesce.
+`stateVolume` holds runner journals, native harness persistence and the Session records a
+successor Environment needs; a HarnessStore Volume can fill it and move between Environments.
+`runtimeVolume` holds the Runtime's own records and, for Firecracker, the launcher's checkpoints; it
+is always the Sandbox's own claim. `workspaceVolume` holds the agent's working files independently
+of that state. The Sandbox owns each of these PVCs that it created; stopping or replacing an
+incarnation never deletes them. Deleting the Sandbox removes its owned PVCs after quiesce.
 
 `workspaceVolume.layout` declares the contents, separately from the claim's StorageClass and
 `volumeMode`:
@@ -29,10 +32,11 @@ controller adds a virtiofs filesystem. The guest must mount the corresponding di
 the checked-in runner guest currently expects a disk workspace, so a VM directory-tree workspace
 also needs suitable guest configuration before activation.
 
-The state volume requires an explicit `stateVolume.layout: {type: DirectoryTree}` on a
-`Filesystem` claim: a Pod mounts its PVC and a VM mounts it through virtiofs at `/state`. The
-controller records the layout on the PVC and pins that PVC's name, UID and layout in
-`Sandbox.status.volumes.state` before attaching it.
+The state and Runtime volumes require an explicit `layout: {type: DirectoryTree}` on a
+`Filesystem` claim, or an ext4 `RawDiskImage` for Firecracker: a Pod mounts each PVC and a VM
+mounts them through virtiofs at `/state` and `/runtime`. The controller records the layout on each
+PVC and pins its name, UID and layout in `Sandbox.status.volumes.{state,runtime}` before attaching
+it.
 
 A foreign or deleting PVC, a non-filesystem claim, a missing or invalid creation record, or a
 changed PVC UID blocks workload start without replacing the claim. An unrecorded owned PVC is
@@ -48,8 +52,8 @@ and [KubeVirt PVC disks](https://kubevirt.io/user-guide/storage/disks_and_volume
 
 ## Template examples
 
-These are workspace excerpts; the surrounding template still declares its Pod or VM and state
-volume. They do not change deployed templates or existing PVCs.
+These are workspace excerpts; the surrounding template still declares its Pod or VM, state
+volume and Runtime volume. They do not change deployed templates or existing PVCs.
 
 After the accepting CRD schema and controller images are pinned, a state volume can declare its
 currently supported layout explicitly:

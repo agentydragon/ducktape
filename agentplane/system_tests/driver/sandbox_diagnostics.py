@@ -18,7 +18,7 @@ from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 CLEANUP_DIAGNOSTICS_SECONDS = 30
 RUNNER_DATA_CAPTURE_SECONDS = 120
-RUNNER_DATA_MOUNTS = ("/state", "/state/workspaces", "/home/runner", "/tmp")
+RUNNER_DATA_MOUNTS = ("/state", "/runtime", "/state/workspaces", "/home/runner", "/tmp")
 
 
 async def container_mount_sources(

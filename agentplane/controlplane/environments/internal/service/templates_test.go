@@ -38,8 +38,9 @@ func serveTemplates(t *testing.T) environmentpb.EnvironmentServiceClient {
 func podTemplateSpec(t *testing.T, image string, extra map[string]any) *structpb.Struct {
 	t.Helper()
 	fields := map[string]any{
-		"pod":         map[string]any{"spec": map[string]any{"containers": []any{map[string]any{"name": "test-runtime", "image": image}}}},
-		"stateVolume": map[string]any{"name": "test-state", "claim": map[string]any{}, "layout": map[string]any{"type": "DirectoryTree"}},
+		"pod":           map[string]any{"spec": map[string]any{"containers": []any{map[string]any{"name": "test-runtime", "image": image}}}},
+		"stateVolume":   map[string]any{"name": "test-state", "claim": map[string]any{}, "layout": map[string]any{"type": "DirectoryTree"}},
+		"runtimeVolume": map[string]any{"name": "test-runtime", "claim": map[string]any{}, "layout": map[string]any{"type": "DirectoryTree"}},
 	}
 	for key, value := range extra {
 		fields[key] = value

@@ -49,7 +49,7 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
   against its own Kubernetes dependencies. Bazel runs the pinned `controller-gen` and Go SDK to
   generate deep-copy methods from declared inputs.
 - [`controller.go`](internal/controller/controller.go): one reconcile per `Sandbox`. Its VM, VMI, ConfigMap,
-  Pods and state PVC (by the Sandbox label) map back to it; a template's record store notice
+  Pods and state and Runtime PVCs (by the Sandbox label) map back to it; a template's record store notice
   ([`templates.go`](internal/controller/templates.go)) retries the Sandboxes naming it, and an Identity change
   retries every Sandbox. A start waiting for its credential retries until PolicyService reports it issued.
   Every object the controller makes for a Sandbox also carries the Sandbox's UID label (`agentplane.allegedly.works/sandbox-uid`), which names its

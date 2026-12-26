@@ -36,6 +36,7 @@ func firecrackerTemplate() *recordstore.Template {
 	}
 	template.Spec.Pod = nil
 	template.Spec.StateVolume.Layout = templatespec.VolumeLayout{Type: templatespec.RawDiskImage, Filesystem: "ext4"}
+	template.Spec.RuntimeVolume.Layout = template.Spec.StateVolume.Layout
 	template.Spec.WorkspaceVolume = &templatespec.WorkspaceVolume{
 		Name: "workspace", Claim: *template.Spec.StateVolume.Claim.DeepCopy(),
 		Layout: templatespec.VolumeLayout{Type: templatespec.RawDiskImage, Filesystem: "ext4"},
@@ -59,7 +60,7 @@ func TestFirecrackerRenderAndLayout(t *testing.T) {
 		t.Fatal("launcher lacks both immutable image volumes")
 	}
 	c := pod.Spec.Containers[0]
-	for _, path := range []string{FirecrackerIntentMountPath, FirecrackerStateMountPath, FirecrackerBootMountPath, FirecrackerRunnerMountPath, LaunchMountPath, EnvironmentRuntimeTLSMountPath} {
+	for _, path := range []string{FirecrackerIntentMountPath, FirecrackerStateMountPath, FirecrackerRuntimeMountPath, FirecrackerBootMountPath, FirecrackerRunnerMountPath, LaunchMountPath, EnvironmentRuntimeTLSMountPath} {
 		if !slices.ContainsFunc(c.VolumeMounts, func(m corev1.VolumeMount) bool { return m.MountPath == path }) {
 			t.Errorf("missing mount %s", path)
 		}

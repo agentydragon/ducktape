@@ -36,7 +36,10 @@ import (
 )
 
 func openTestState(stateDir string) (state.State, io.Closer, error) {
-	return cosistate.Open(stateDir, lifecycle.Namespace, SelectionRegistration(), EventRegistration(), retained.SessionRecordRegistration(), retained.IngressAckRegistration())
+	return cosistate.Open(lifecycle.Namespace,
+		cosistate.Store{Path: filepath.Join(stateDir, cosistate.RuntimeStoreFile), Registrations: []cosistate.Registration{SelectionRegistration(), EventRegistration()}},
+		cosistate.Store{Path: filepath.Join(stateDir, cosistate.SessionStoreFile), Registrations: []cosistate.Registration{retained.SessionRecordRegistration(), retained.IngressAckRegistration()}},
+	)
 }
 
 const bootstrapTestTimeout = 10 * time.Second

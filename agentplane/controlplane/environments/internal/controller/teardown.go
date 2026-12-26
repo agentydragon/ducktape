@@ -102,6 +102,9 @@ func skipClaim(sb *sandboxapi.Sandbox, pvc *corev1.PersistentVolumeClaim) bool {
 	if state := volumes.State; state != nil && state.Name == pvc.Name {
 		return sb.Spec.HarnessStoreUID != "" || state.UID != string(pvc.UID)
 	}
+	if runtime := volumes.Runtime; runtime != nil && runtime.Name == pvc.Name {
+		return runtime.UID != string(pvc.UID)
+	}
 	workspace := volumes.Workspace
 	return workspace != nil && workspace.Name == pvc.Name && (sb.Spec.WorkspaceVolumeUID != "" || workspace.UID != string(pvc.UID))
 }

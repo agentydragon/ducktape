@@ -50,7 +50,8 @@ Environment Runtime environment changes or state ownership begins.
 | Field                             | Meaning                                                                                                                                                                                                                                     |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `session_reconcile_concurrency`   | Optional positive count of concurrent Session COSI reconciliations; defaults to `16` and does not limit Session admission.                                                                                                                  |
-| `state_dir`                       | Required absolute persistent state path; deployed as `/state`.                                                                                                                                                                              |
+| `state_dir`                       | Required absolute path of the state volume: Session journals, harness homes and Session records; deployed as `/state`.                                                                                                                      |
+| `runtime_dir`                     | Required absolute path of the Runtime volume, distinct from `state_dir`: bootstrap records, which stay with the Environment; deployed as `/runtime`.                                                                                        |
 | `initialization_cwd`              | Required absolute bootstrap working directory.                                                                                                                                                                                              |
 | `workspace_root`                  | Optional absolute directory constraining Session working directories. Omission permits requested absolute paths directly.                                                                                                                   |
 | `control`                         | Required Environment Runtime listener with `listen_address` (`host:port`) and explicit `security` (`mtls` or `insecure`).                                                                                                                   |
@@ -199,6 +200,7 @@ The paths consumed by Runtime and tools are identical.
 | `/run/agentplane/environment/bin/agentplane-environment-runtime` | Environment, Session and Execution owner; Pod PID 1. |
 | `/run/agentplane/environment/bin/agentplane-execution-service`   | Pod execution companion entrypoint.                  |
 | `/state`                                                         | Durable Session journals and native persistence.     |
+| `/runtime`                                                       | Runtime volume: the Environment's bootstrap records. |
 | `/state/workspaces`                                              | Sandbox-owned workspace storage.                     |
 
 The Pod also mounts the CA at the system trust location for clients which do not read CA environment

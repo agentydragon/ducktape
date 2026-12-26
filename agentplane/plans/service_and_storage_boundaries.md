@@ -783,23 +783,23 @@ in the same place." A box command then runs through the Environment's
 than through Kubernetes `pods/exec`. Quiesce would not make sense for a box-style Environment.
 Running one without a harness data volume would.
 
-The operator also raised a possible split, not decided: "unless there ends up being some file that
-we do want the runtime to keep, maybe cosi state or something. that might imply we might want to
-split, say, volume belonging to the env runtime from volumes belonging to harness states".
+The operator decided the split on 2026-12-26: "let's split it. we can do it incompatibly ... cause
+we wanted the harness stuff to be movable between environments". Every template now has two
+retained volumes ([template schema](../controlplane/environments/templatespec/types.go),
+[durable state](../env/runtime/SPEC.md#durable-state-and-recovery)):
 
-Today one state volume holds both kinds of data:
+- **Runtime volume:** always the Environment's own claim, deleted with it.
+  `runtime-resources.db` holds the bootstrap selection and events. A Firecracker launcher also
+  keeps its staged images and checkpoints there.
+- **State volume:** `session-resources.db` (Session admission records, History ingress
+  acknowledgements and the Environment seal, under `environments/<environment>/` when scoped);
+  `sessions/<session>/journal.sqlite` and `sessions/<session>/claude/` (`CLAUDE_CONFIG_DIR`);
+  `codex/` (`CODEX_HOME`); in a VM, the harness `HOME` at `/state/home`. A HarnessStore Volume
+  fills this slot and can move to another Environment.
 
-- **Runtime:** `runtime-resources.db`, the COSI store for bootstrap selection and events, Session
-  admission records, History ingress acknowledgements and the Environment seal
-  ([`cosistate`](../env/runtime/internal/cosistate/state.go)); `execution/` and `commands/` for
-  Execution Service and command supervision.
-- **Harness:** `sessions/<session>/journal.sqlite` and `sessions/<session>/claude/`
-  (`CLAUDE_CONFIG_DIR`); `codex/` (`CODEX_HOME`); in a VM, the harness `HOME` at `/state/home`.
-
-A HarnessStore Volume fills the same template slot, so it carries both. With scoped Runtime state,
-the Runtime's COSI store moves to `environments/<environment>/` on that Volume, which separates
-it by directory, not by volume. The workspace volume is separate; the executor mounts it and not
-the state volume ([Pod template](../../cluster/cdk8s/agentplane/environment_sandbox.py)).
+`execution/` and `commands/` under the state directory are not stored data: the Runtime hashes
+those paths into its systemd scope names. The workspace volume is separate; the executor mounts it
+and neither retained volume ([Pod template](../../cluster/cdk8s/agentplane/environment_sandbox.py)).
 
 **Operator direction, clarified 2026-12-14.** Action boxes and Session hosts should use
 the same type of compute resource and the same mechanism for binding that resource to
@@ -814,10 +814,9 @@ migration are still open.
   such as the central sampler. How does a caller run a box command on an Environment's
   Executor without a Session, under the
   [acting Identity rule](#who-can-run-commands-in-an-environment)?
-- **Runtime state without a harness volume.** Every Environment template requires a state
-  volume today ([template schema](../controlplane/environments/templatespec/types.go)), and the
-  Runtime opens its COSI store there before it starts supervision. Does a box's Runtime need any
-  of that state to survive a restart? If so, is that the separate Runtime volume raised above?
+- **Runtime state without a harness volume.** Every Environment template still requires a state
+  volume, and the Runtime opens its Session store there before it starts supervision. Could a box
+  run with only its Runtime volume?
 - **Suspend and resume.** Do they apply to a box?
 
 **Working preference.** When the last compute and storage resources are gone, avoid

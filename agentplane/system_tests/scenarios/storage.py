@@ -276,9 +276,10 @@ async def _volumes(
 ) -> dict:
     name, uid = target.name, target.uid
     state = await cluster.get_object("pvc", f"{name}-state")
+    runtime = await cluster.get_object("pvc", f"{name}-runtime")
     workspace = await cluster.get_object("pvc", f"{name}-workspace")
-    assert state["status"]["phase"] == workspace["status"]["phase"] == "Bound"
-    assert state["metadata"]["labels"][SANDBOX_UID_LABEL] == uid
+    assert state["status"]["phase"] == runtime["status"]["phase"] == workspace["status"]["phase"] == "Bound"
+    assert state["metadata"]["labels"][SANDBOX_UID_LABEL] == runtime["metadata"]["labels"][SANDBOX_UID_LABEL] == uid
     record = workspace["metadata"].get("annotations", {}).get(RECORD)
     assert workspace["metadata"]["labels"][SANDBOX_UID_LABEL] == uid
     assert record is not None
@@ -294,6 +295,7 @@ async def _volumes(
             "storage_class": state["spec"]["storageClassName"],
             "volume_mode": state["spec"].get("volumeMode", "Filesystem"),
         },
+        "runtime": {"name": runtime["metadata"]["name"], "uid": runtime["metadata"]["uid"]},
         "workspace": {
             "name": workspace["metadata"]["name"],
             "uid": workspace["metadata"]["uid"],
@@ -430,7 +432,13 @@ async def fresh_workspace_storage_survives_replacement(storage: StorageStack, ex
 
         async def cleanup_sandbox() -> None:
             with stage("cleanup_sandbox"):
-                await _cleanup(cluster, environment, target, [f"{name}-state", f"{name}-workspace"], case=case)
+                await _cleanup(
+                    cluster,
+                    environment,
+                    target,
+                    [f"{name}-{claim}" for claim in ("state", "runtime", "workspace")],
+                    case=case,
+                )
 
         stack.push_async_callback(cleanup_sandbox)
         save()
@@ -657,7 +665,8 @@ async def retained_volumes_survive_environment_deletion(storage: StorageStack, t
                     initialize=suffix == "original",
                 )
             finally:
-                await _cleanup(cluster, environment, target, [], case="retained")
+                # The Environment's own Runtime claim goes with it; the retained Volumes stay.
+                await _cleanup(cluster, environment, target, [f"{target.name}-runtime"], case="retained")
             await check_reservation("")
 
         # The probes created durable Sessions. Even detached Sessions must keep their HarnessStore.
