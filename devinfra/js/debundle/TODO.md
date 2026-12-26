@@ -91,7 +91,7 @@ scope), held to the interactive budget in <docs/selector_resolution.md>
    For groups that need reference propagation to explain the failure, retain
    premises with domain reductions before attributing a smaller conflict.
    Assumption-core localization remains rejected for its measured cost
-   (<docs/selector_resolution.md> § Unsatisfiable programs).
+   (<docs/selector_resolution.md> § Rejected: finding the smallest conflicting set).
 
 ## Implementation limits that can block a certificate
 

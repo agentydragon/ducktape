@@ -1,135 +1,45 @@
-# Debundle Module Shape
+# Module shape
 
-The goal is a generated tree that reads like a natural JavaScript codebase, not
-a mechanically split bundle.
-
-Current module boundaries, names, and paths are evidence, not ground truth.
-They may reflect previous architecture work, but they may also be confused,
-stale, or mechanically convenient. Infer architecture from decompiled source
-behavior: graph edges, call sites, source proximity, ownership patterns, and
-repeated internal structure. Use pulled-out modules as a readable lens over the
-JavaScript, not as proof that the current taxonomy is correct.
-
-Never accept a directory tree as architectural evidence by itself. If paths and
-names make code look like one kind of app, but source bodies and graph
-neighborhoods show another structure, prefer the source/graph evidence and
-record the mismatch.
+The output should read like code that a person wrote. The current files and names of a spec are only a guess about the
+original: they may be stale or merely convenient. Judge by the code itself: who calls what, what shares state, and what
+stands close together in the bundle.
 
 ## Seams
 
-A good module seam has at least one of:
+A module needs at least one reason to exist:
 
-- stable public surface
-- internal references dominating external references
-- multiple meaningful consumers
-- clear layer or subsystem ownership
-- substantial standalone behavior
+- a stable public surface, or several real consumers;
+- more references inside than to the outside;
+- clear ownership of a layer or subsystem; or
+- substantial behavior of its own.
 
-Member count is not the rule. A single substantial service, state machine, or
-component can be a module. A one-line constant with one consumer usually is
-not.
+The number of members does not matter. One big service or component is a module. A constant with one consumer is not.
 
-## Tiny Modules Are a Smell — Try to Fold Them
+## Fold small modules
 
-A debundle over-splits when the chunker (or atomic-group granularity) emits a
-separate module for what a developer would have written inline in a larger
-file. Actively look for small modules and try to fold each into its true unit:
-its single real consumer, or a sibling that was clearly the same original
-source file.
+Splits tend to produce too many files. Look for files of one to three lines, such as an accessor, predicate, constant or
+wrapper, and count lines, not members: a component of 500 lines with one binding is fine.
 
-Judge by LINES OF CODE, not member count. A one-binding module that is a
-500-line React component is a perfectly idiomatic file and must be left alone.
-The smell is small-LOC standalone files: a 1-3 line accessor, predicate,
-constant, or wrapper sitting in its own module.
+Fold a small file into
 
-Fold a small-LOC module when either holds:
+- its only real consumer, not counting files that only re-export; or
+- a sibling that was clearly in the same original file. Neighbouring source units and a shared CSS module prefix are the
+  strongest signs.
 
-- it has a single real consumer (exclude non-semantic re-export catalogs /
-  bundle barrels) — fold into that consumer
-- it is a co-located helper/style/type of a sibling that was clearly the same
-  original source file — use `source_location` adjacency / shared CSS-module
-  class prefixes as evidence
+Keep it if many modules use it (a context, a shared constant), if it is a real API boundary, if folding would mix layers,
+or if the checker refuses.
 
-Do NOT fold:
+Ownership beats closeness. Do not move domain, storage or network logic into a component because only that component calls
+it. A reducer belongs with its action constants, and a parser table with its parser.
 
-- small-LOC modules that are widely-consumed shared primitives (a shared
-  constant, a React context, a public predicate used across the app)
-- real public-API / service / class boundaries
-- anything whose fold would cross a layer boundary or break the realizability
-  gate
+## Directories
 
-Source-proximity — adjacent source units by statement ordinal or line range in the
-upstream blob — is the strongest signal that several small modules were one
-original file.
+The tree is part of the result. Check each complaint about it against the source. Watch for
 
-## Locality vs Layer Ownership
+- directories with one child, unless they mark a package, route, public API or a family that is still being recovered;
+- crowded directories whose files share no rule;
+- siblings at different depths, or one concept spread over several roots;
+- `foo/foo.js`;
+- `utils`, `misc`, `core` and `helpers` without a project rule that gives them meaning.
 
-Co-consumption is evidence, but architecture ownership is stronger. Do not
-co-locate an artifact with its only consumer if that moves domain, policy,
-persistence, integration, or infrastructure logic into the wrong layer.
-
-Examples of conventions an architect may infer, not global policy:
-
-- React-like component-local presentation helpers or styling artifacts may
-  belong with their sole component consumer.
-- Reducers, action constants, and selectors may form a state-management module
-  when they share a public contract.
-- Parser tables and token predicates may belong with a parser when they are
-  internal implementation details.
-- Command metadata may belong with a command handler unless it has an
-  independent registry or policy role.
-
-Record the scope and exceptions for every inferred convention.
-
-## Directory Shape
-
-The emitted tree is part of the recovered architecture. Architects are
-responsible for keeping its taxonomy coherent, not just for judging isolated
-module seams.
-
-Directory-shape findings must be grounded in source and graph behavior. A
-single-child directory is only a problem when there is no source/graph evidence
-for a namespace, route/package, public API, or pending family. A crowded
-directory is only a problem when source/graph neighborhoods show multiple
-concepts sharing one bucket.
-
-When available, use `reports/tree/<emitted-dir>/index.json` as the first
-quantitative view of hierarchy health. Its incoming/outgoing symbol, file, and
-edge-kind attribution maps identify which boundary crossings make a directory
-leaky. Do not compare directories only by equal depth; evaluate each recursive
-directory boundary on its own incoming/outgoing pressure and then read the
-source behind the highest-attribution symbols.
-
-Bad directory shapes include:
-
-- too few items: a directory that contains exactly one child, unless it marks a
-  stable namespace, route/package boundary, public API boundary, or clearly
-  pending family
-- too many items: a broad bucket whose sibling list no longer communicates a
-  grouping rule
-- inconsistent depth: sibling concepts represented with different path depth
-  without a project-local reason
-- duplicate axes: one concept family spread across competing roots or layers
-- mechanical wrappers: `foo/foo.js`-style paths or wrapper directories that
-  repeat a name without adding navigational meaning
-
-These are convention problems, not only cleanup chores. When a pattern recurs,
-the architect should document the target convention and propose worker-ready
-reorg tasks that steer future peels toward it.
-
-## Anti-Patterns
-
-- grab-bag paths like `utils`, `misc`, `core`, or `helpers` without a project
-  convention that makes them meaningful
-- standalone primitive constants with one consumer
-- style/config/data fragments orphaned from the only code that gives them
-  meaning
-- singleton directory wrappers with no namespace, API, route, or pending-family
-  justification
-- overloaded directories whose contents span multiple concepts without a
-  documented subdivision rule
-- parallel homes for the same concept family, such as a domain root, feature
-  root, and top-level subject root all owning indistinguishable modules
-- preserving chunker accidents as if they were source architecture
-- moving lower-layer semantics into a presenter just because the presenter is
-  currently the only caller
+Write down a convention, its scope and its exceptions when a pattern repeats, so that later work follows it.
