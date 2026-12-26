@@ -25,16 +25,18 @@ When comparing the replacement cable at the original speed, explicitly set
 Removing the attribute does not reset the switch: the provider preserves
 unconfigured Ethernet properties.
 
-`netwatch.tf` configures switch-originated ICMP probes to the AT&T gateway and
-OptiPlex's fixed LAN address. Each runs a full 200-packet batch at 150 ms intervals
-once per minute, independently of the Kubernetes smokeping probes. No scripts or
-network configuration changes run on probe failure. mktxp scrapes Netwatch every
-30 seconds; the Home network overview dashboard shows the latest batch's loss and
-RTT, plus failed batches per hour. A failed batch is a threshold failure, not a
-distinct outage episode: it uses a 5% loss threshold and one-second RTT thresholds.
-Scrapes sample the latest reported batch; collection outages can leave gaps and
-cannot reconstruct every batch's loss or RTT. The cumulative failed-test count
-preserves the failure total across missed scrapes unless the probe resets.
+Use the independent OptiPlex and wyrm2 pings on **Home network overview** for
+loss and latency. [Receiver captures](../../../cluster/debug/home_netwatch_checksums.md)
+showed that Netwatch on the CRS310 sent malformed ICMP requests.
+
+TODO: Consider restoring the switch probes, exporter collection and dashboard
+panels once [Ducktape #27971](https://github.com/agentydragon/ducktape/issues/27971)
+is resolved. Verify checksums and loss at the receivers with one probe running
+and with both running.
+
+For the [removal plan](#approving-a-plan), expect only two destroys,
+`routeros_tool_netwatch.lan["att-gateway"]` and
+`routeros_tool_netwatch.lan["optiplex-lan"]`. Review unrelated drift separately.
 
 tofu-controller plans it every 15 minutes, from a runner pod on either `optiplex` or `wyrm2`
 (`topology.kubernetes.io/zone: home-lan` or `atlas`), but unlike the other `tf/gitops` modules applies only a
@@ -65,7 +67,7 @@ renewal within that window. The switch must hold only that one certificate for i
 ## Crossplane migration
 
 As of 2026-11-10, [provider-routeros v0.28.0](https://github.com/sindrip/provider-routeros/tree/v0.28.0)
-has CRDs for all 10 RouterOS resource kinds this module uses. Those CRDs passed a Kubernetes
+has CRDs for all 9 RouterOS resource kinds this module uses. Those CRDs passed a Kubernetes
 server-side dry run; the provider has not been tested against this switch. Before replacing
 tofu-controller:
 
@@ -74,9 +76,8 @@ tofu-controller:
   is plain text in the managed resource, rather than a Secret reference.
 - Preserve plan review and approval, and coordinate certificate renewal so overlapping
   certificates do not leave the switch's TLS broken.
-- Test adoption and recovery for logging rules and actions, SSH keys, and Netwatch probes,
-  which use RouterOS IDs that can change when objects are recreated. The two Netwatch probes
-  share a comment, so it cannot uniquely identify them. Keep one writer per resource.
+- Test adoption and recovery for logging rules, logging actions and SSH keys. Their RouterOS
+  IDs can change when objects are recreated. Keep one writer per resource.
 - Decide how to handle the provider's 508 managed resource definitions: the cluster's current
   Crossplane activation policy activates all managed types.
 - Test the `apis://` TLS connection, cluster CA and home-LAN placement on a disposable
