@@ -157,10 +157,7 @@ def add_sidecar_settings(
     workload_routes: Mapping[str, WorkloadRoute] | None = None,
     listen_address: str | None = None,
 ) -> SettingsFile:
-    """Keep the legacy ConfigMap and return the PostgreSQL-enabled map for new Pods.
-
-    Every Pod of a template gets the same settings file; nothing in it is per Pod.
-    """
+    """All Pods of this template mount the same settings file."""
     settings = Settings(
         idle_timeout=Duration(seconds=egress.IDLE_TIMEOUT_SECONDS),
         read_header_timeout=Duration(seconds=egress.READ_HEADER_TIMEOUT_SECONDS),
@@ -176,24 +173,6 @@ def add_sidecar_settings(
         platform_routes=platform_routes,
         workload_routes=workload_routes or {},
     )
-    # Keep the old name and content available to existing Pods. An old Sandbox can be restarted
-    # from a template that still reads this map, so only newly rendered templates use the suffixed
-    # map below. Legacy sidecars also reject server-only routes such as docs.
-    legacy_settings = Settings()
-    legacy_settings.CopyFrom(settings)
-    legacy_settings.ClearField("postgres_listen_address")
-    for key, route in settings.workload_routes.items():
-        if route.server_only:
-            del legacy_settings.workload_routes[key]
-    SettingsFile(
-        scope,
-        f"{name}-settings",
-        metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
-        content=yaml_config(legacy_settings),
-        path=_SIDECAR_SETTINGS_PATH,
-    )
-    # TODO(SERVICE_SETTINGS_RETHINK): Retire legacy maps after no old Sandbox incarnations can use
-    # them; see agentplane/plans/task_dag.md#service_settings_rethink--how-agentplane-services-are-configured.
     return SettingsFile(
         scope,
         f"{name}-postgres-settings",
