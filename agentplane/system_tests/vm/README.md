@@ -31,6 +31,17 @@ from `/state`. Runtime already logs to `journal+console`. An observer starts at 
 on a FIFO; ACPI wakes it to report PID 1 kernel state, descriptors, processes and pending jobs. See the active
 [shutdown investigation](../debug/vm_shutdown_stalls/README.md) for reproduction evidence.
 
+On KVM, the test kernel sends warnings and more severe messages directly to the serial
+console (`loglevel=5`). Synchronous output to the nested serial port slows boot. Once
+journald starts, it reads the kernel ring buffer and the guest replays the log to serial.
+For original boot times, use `_SOURCE_MONOTONIC_TIMESTAMP` in the retained journal,
+not the time the console sidecar received the replay.
+
+If the kernel stalls before journald starts, routine messages may be missing. Rerun
+with `--test_env=AGENTPLANE_VM_BOOT_RCU_OBSERVER=1` to get full kernel console output
+and the boot observer. Boot evidence and shutdown SysRq runs also keep full output,
+as do emulated guests.
+
 If a retained raw serial log records the exact guest shutdown request and no exact completion
 proof follows within five seconds, `vm-artifacts/host-qemu/` retains at most two timestamped host
 QEMU and read-only libvirt/QMP snapshots for that launcher. Each also retains the matching

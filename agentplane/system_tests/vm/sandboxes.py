@@ -55,28 +55,14 @@ def select_boot_evidence(objects: list[dict[str, Any]], *, enabled: bool) -> Non
     boot["kernelArgs"] += " agentplane.boot-evidence=1"
 
 
-def select_boot_rcu_observer(objects: list[dict[str, Any]], *, enabled: bool) -> None:
-    """Enable a bounded 360-sample boot observer on every test VM template."""
-    if not enabled:
-        return
+def add_kernel_args(objects: list[dict[str, Any]], *arguments: str) -> None:
+    """Append the selected arguments once to every VM template."""
     for vm in _vms(objects):
         boot = vm["template"]["spec"]["domain"]["firmware"]["kernelBoot"]
         args = boot["kernelArgs"].split()
-        for argument in (BOOT_RCU_OBSERVER_ARG, BOOT_RCU_WINDOW_ARG):
+        for argument in arguments:
             if argument not in args:
                 args.append(argument)
-        boot["kernelArgs"] = " ".join(args)
-
-
-def select_shutdown_sysrq(objects: list[dict[str, Any]], *, enabled: bool) -> None:
-    """Enable the experimental shutdown dump only on this test action's VMs."""
-    if not enabled:
-        return
-    for vm in _vms(objects):
-        boot = vm["template"]["spec"]["domain"]["firmware"]["kernelBoot"]
-        args = boot["kernelArgs"].split()
-        if SHUTDOWN_SYSRQ_ARG not in args:
-            args.append(SHUTDOWN_SYSRQ_ARG)
         boot["kernelArgs"] = " ".join(args)
 
 

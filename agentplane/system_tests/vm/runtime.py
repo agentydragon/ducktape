@@ -34,9 +34,17 @@ class VmRuntime:
 
     def configure(self, objects: list[dict[str, Any]]) -> None:
         self._boot_rcu_observer = strict_env_flag(BOOT_RCU_OBSERVER_ENV)
-        vm_sandboxes.select_boot_rcu_observer(objects, enabled=self._boot_rcu_observer)
-        vm_sandboxes.select_shutdown_sysrq(objects, enabled=strict_env_flag(SHUTDOWN_SYSRQ_ENV))
-        vm_sandboxes.select_boot_evidence(objects, enabled=os.environ.get("AGENTPLANE_VM_BOOT_EVIDENCE") == "1")
+        boot_evidence = os.environ.get("AGENTPLANE_VM_BOOT_EVIDENCE") == "1"
+        shutdown_sysrq = strict_env_flag(SHUTDOWN_SYSRQ_ENV)
+        if vm_infrastructure.requires_kvm() and not (self._boot_rcu_observer or boot_evidence or shutdown_sysrq):
+            # Synchronous printk to nested serial is expensive. Keep warnings immediate.
+            # The guest journal retains the full kernel log, including pre-userspace messages.
+            vm_sandboxes.add_kernel_args(objects, "loglevel=5")
+        if self._boot_rcu_observer:
+            vm_sandboxes.add_kernel_args(objects, vm_sandboxes.BOOT_RCU_OBSERVER_ARG, vm_sandboxes.BOOT_RCU_WINDOW_ARG)
+        if shutdown_sysrq:
+            vm_sandboxes.add_kernel_args(objects, vm_sandboxes.SHUTDOWN_SYSRQ_ARG)
+        vm_sandboxes.select_boot_evidence(objects, enabled=boot_evidence)
         vm_sandboxes.select_libvirt_monitor_debug(
             objects, enabled=os.environ.get("AGENTPLANE_VM_LIBVIRT_MONITOR_DEBUG") == "1"
         )

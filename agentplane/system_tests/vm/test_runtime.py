@@ -16,6 +16,7 @@ from agentplane.system_tests.vm import (
     infrastructure as vm_infrastructure,
     sandboxes as vm_sandboxes,
 )
+from agentplane.system_tests.vm.configuration import OOM_TEMPLATE, SUPERVISION_TEMPLATE
 from agentplane.system_tests.vm.runtime import VmRuntime, runtime as vm_runtime
 
 
@@ -129,6 +130,31 @@ def _kernel_args(obj: dict[str, Any]) -> str:
     value = obj["spec"]["forProvider"]["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
     assert isinstance(value, str)
     return value
+
+
+@pytest.mark.parametrize(
+    ("kvm", "diagnostic", "limit_serial"),
+    [
+        ("0", None, False),
+        ("1", None, True),
+        ("1", "AGENTPLANE_VM_BOOT_RCU_OBSERVER", False),
+        ("1", "AGENTPLANE_VM_BOOT_EVIDENCE", False),
+        ("1", "AGENTPLANE_VM_SHUTDOWN_SYSRQ", False),
+    ],
+)
+def test_kernel_console_policy(
+    monkeypatch: pytest.MonkeyPatch, kvm: str, diagnostic: str | None, limit_serial: bool
+) -> None:
+    monkeypatch.setenv("AGENTPLANE_K3S_REQUIRE_KVM", kvm)
+    if diagnostic:
+        monkeypatch.setenv(diagnostic, "1")
+    objects = [_vm_template("base"), _vm_template(OOM_TEMPLATE), _vm_template(SUPERVISION_TEMPLATE)]
+    runtime = VmRuntime()
+    runtime.configure(objects)
+    for obj in objects:
+        args = _kernel_args(obj).split()
+        assert "console=ttyS0" in args
+        assert args.count("loglevel=5") == int(limit_serial)
 
 
 def test_boot_rcu_observer_is_off_by_default_for_all_full_suite_templates(
