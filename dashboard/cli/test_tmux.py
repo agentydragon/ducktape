@@ -57,8 +57,10 @@ def test_render_provider_uses_shared_summary_window() -> None:
 
 def test_exhausted_without_reset_time_has_no_countdown() -> None:
     window = QuotaWindow(used_percent=100, reset_seconds=0, window_seconds=18000)
-    rendered = _render(_provider("codex", FetchSuccess(windows=[window])))
-    assert "O:↻?" in rendered
+    known = QuotaWindow(used_percent=100, reset_seconds=1800, window_seconds=604800)
+    for windows in ([window], [window, known], [known, window]):
+        rendered = _render(_provider("codex", FetchSuccess(windows=windows)))
+        assert "O:↻?" in rendered
 
 
 def test_paid_marker_is_hidden_when_reset_is_pending() -> None:

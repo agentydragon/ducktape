@@ -54,12 +54,9 @@ function quotaView(): AllQuotasView {
   } as unknown as AllQuotasView;
 }
 
-let container: HTMLDivElement;
-
-beforeEach(async () => {
+beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(START);
-  container = await renderWithMantine(<QuotaSummary view={quotaView()} />);
 });
 
 afterEach(async () => {
@@ -68,7 +65,20 @@ afterEach(async () => {
 });
 
 describe("quota overview timing", () => {
+  it("uses the selected exhausted window even when only another window has a countdown", async () => {
+    const view = quotaView();
+    const provider = view.providers[0]!;
+    const known = { ...provider.display_windows[0]!, used: 100, exhausted: true };
+    const unknown = { ...known, label: "7d", reset: "unknown", reset_at: null, reset_seconds: 0 };
+    provider.display_windows = [known, unknown];
+    provider.summary_index = 1;
+    const container = await renderWithMantine(<QuotaSummary view={view} />);
+    expect(container.textContent).toContain("7d · 100% used · reset time unknown");
+    expect(container.textContent).not.toContain("resets in");
+  });
+
   it("updates reset and freshness from the retained payload without changing reported usage", async () => {
+    const container = await renderWithMantine(<QuotaSummary view={quotaView()} />);
     expect(container.textContent).toContain("resets in 1m");
     expect(container.textContent).toContain("Codex primary");
 
