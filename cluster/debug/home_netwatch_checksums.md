@@ -81,3 +81,51 @@ were captured; each batch independently matched the exported reply/loss counts.
 Every valid request received a reply, and every invalid request went unanswered.
 Both probes were restored and verified enabled with 150 ms spacing at
 06:20:32 UTC. No Terraform approval or persistent network setting changed.
+
+## Follow-up — 2026-12-26 UTC
+
+With both probes still active on 7.24.5, a passive capture at OptiPlex
+(`eno1`, 00:04:05–00:06:50) found **251 malformed requests out of 500**.
+The receiving host saw consecutive sequences 8350–8849, one ICMP identifier,
+identical 56-byte payloads and valid IPv4 headers. tshark and an independent
+[one's-complement sum](https://www.rfc-editor.org/rfc/rfc1071.html) agreed on
+every request. Only sanitized results are retained.
+
+| Sequence range | Batch    | Invalid ICMP | Reported OptiPlex loss | Reported gateway loss |
+| -------------- | -------- | ------------ | ---------------------- | --------------------- |
+| 8350–8400      | Tail     | 51/51        |                        |                       |
+| 8401–8600      | Complete | 0/200        | 0%                     | 100%                  |
+| 8601–8800      | Complete | 200/200      | 100%                   | 0%                    |
+| 8801–8849      | Start    | 0/49         |                        |                       |
+
+For each request, zero the ICMP checksum and recompute it over the 64 ICMP
+bytes. In network order, `(correct checksum + sequence) mod 65535` was always
+`0x8cb7`, also true of October's four examples. For **every** bad request,
+`(stored − correct) mod 65535` was `0x0054`. At sequence 8632, adding 84 to
+`0x6aff` gives the stored `0x6b53`, including the carry out of the low byte.
+Reading both words little-endian gives a residual of `0x5400` after end-around
+carry. The 84 matches the IPv4 packet length. [ICMPv4](https://www.rfc-editor.org/rfc/rfc792.html)
+excludes the IP header from this checksum, so the size match needs testing.
+
+At one-minute steps from 23:06:29 on Dec 25 through 00:05:29 on Dec 26,
+the two `mktxp_netwatch_icmp_loss_percent` readings summed to 100% in all
+60 pairs. The higher-loss target switched every minute. One possible explanation is
+an alternating error across the combined stream of transmissions. The
+October run shows the fault also occurs with a single probe.
+The capture covers only OptiPlex-bound requests. It cannot locate the
+error in the transmit path or establish the cause of gateway loss.
+
+### Retest on an isolated switch
+
+[MikroTik's 7.26rc notes](https://forum.mikrotik.com/t/7-26rc-testing-is-released/274918)
+cover the first echo on TILE. This [CRS310 is ARM32](https://manual.mikrotik.com/hardware/crs310-8g-plus-2s-plus-in/)
+and the failure spans entire batches. Verify a candidate release at the
+receiver before restoring the probes.
+
+1. Reproduce the [probe settings](../../tf/gitops/home-switch/netwatch.tf) on
+   one LAN peer, then two concurrently. Capture requests at both receivers
+   and correlate each checksum residual with send order and per-target sequence.
+2. Change only the configured packet size from 84 to 64, then 100. Residuals
+   of `0x0040` and `0x0064` would support a length-dependent error.
+3. Require valid checksums through several full batches in both configurations
+   and agreement between captured replies and Netwatch counts.
