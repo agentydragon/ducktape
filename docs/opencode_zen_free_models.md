@@ -1,55 +1,32 @@
-# OpenCode Zen — Free LLM Proxy
+# OpenCode Zen — April 2026 snapshot
 
-OpenCode (`github.com/anomalyco/opencode`) ships a free model proxy at
-`https://opencode.ai/zen/v1/`. No account, API key, or subscription required —
-auth is the literal string `"public"`.
+[Original survey](https://github.com/agentydragon/ducktape/commit/5b6e68560b8)
+of `https://opencode.ai/zen/v1/`. The free roster, access and quotas can change.
+Recheck them before reuse. The survey considered only optional CI tasks
+such as PR summaries. Shared runner IPs can exhaust a daily allowance.
 
-## Available Free Models
+## Recorded free models
 
-| Model                        | Provider       | Context | Notes                |
-| ---------------------------- | -------------- | ------- | -------------------- |
-| `big-pickle`                 | MiniMax (M2.5) | 200k    |                      |
-| `gpt-5-nano`                 | OpenAI         | 400k    |                      |
-| `grok-code`                  | xAI            | 256k    |                      |
-| `qwen3.6-plus-free`          | Alibaba        | 1M      |                      |
-| `mimo-v2-pro-free`           | Moonshot       | 1M      |                      |
-| `mimo-v2-flash-free`         | Moonshot       | 262k    |                      |
-| `mimo-v2-omni-free`          | Moonshot       | 262k    |                      |
-| `kimi-k2.5-free`             | Moonshot       | 262k    |                      |
-| `glm-5-free`                 | Zhipu AI       | 205k    |                      |
-| `glm-4.7-free`               | Zhipu AI       | 205k    |                      |
-| `minimax-m2.5-free`          | MiniMax        | 205k    |                      |
-| `minimax-m2.1-free`          | MiniMax        | 205k    |                      |
-| `nemotron-3-super-free`      | NVIDIA         | 205k    |                      |
-| `trinity-large-preview-free` | ?              | 131k    | No reasoning support |
+| Advertised context | IDs                                                                                             |
+| ------------------ | ----------------------------------------------------------------------------------------------- |
+| 1M                 | `qwen3.6-plus-free`, `mimo-v2-pro-free`                                                         |
+| 400k               | `gpt-5-nano`                                                                                    |
+| 262k               | `mimo-v2-flash-free`, `mimo-v2-omni-free`, `kimi-k2.5-free`                                     |
+| 256k               | `grok-code`                                                                                     |
+| 205k               | `glm-5-free`, `glm-4.7-free`, `minimax-m2.5-free`, `minimax-m2.1-free`, `nemotron-3-super-free` |
+| 200k               | `big-pickle`                                                                                    |
+| 131k               | `trinity-large-preview-free` (no reasoning listed)                                              |
 
-All except `trinity-large-preview-free` support tool calling and reasoning.
+The survey listed tools and reasoning for all other entries. It recorded
+daily per-IP limits, a roughly week-long 2× allowance for new IPs and
+token-based promotions. Exact thresholds were unknown.
 
-## API Protocols
+## Recorded request formats
 
-The proxy speaks four API formats at the same base URL. Example: the Python `openai`
-chat-completions client with `model="big-pickle"`.
+The survey used the literal `public` without interactive login.
 
-| Format                  | Endpoint                               | Auth Header                    |
-| ----------------------- | -------------------------------------- | ------------------------------ |
-| OpenAI Chat Completions | `POST /chat/completions`               | `Authorization: Bearer public` |
-| Anthropic Messages      | `POST /messages`                       | `x-api-key: public`            |
-| OpenAI Responses        | `POST /responses`                      | `Authorization: Bearer public` |
-| Google GenAI            | `POST /models/{model}:generateContent` | `x-goog-api-key: public`       |
-
-## Rate Limiting
-
-- Per-IP daily request limit (exact numbers configured server-side, not public)
-- New IPs get 2x the daily limit for ~7 days
-- Token-based promo limits also tracked
-
-## CI Considerations
-
-Usable headlessly — no interactive auth or browser flow needed. The OpenAI Chat
-Completions endpoint is the most universal choice. Best suited for non-critical CI tasks
-(PR summary generation, commit message drafting, optional code review suggestions), never
-for anything where a failure should block merges. Risks:
-
-- **Rate limits**: shared CI runner IPs may exhaust daily quotas quickly
-- **Availability**: free tier with no SLA
-- **Model churn**: free model list may change without notice
+| POST path under `/zen/v1/`       | Header                         |
+| -------------------------------- | ------------------------------ |
+| `chat/completions`, `responses`  | `Authorization: Bearer public` |
+| `messages`                       | `x-api-key: public`            |
+| `models/{model}:generateContent` | `x-goog-api-key: public`       |
