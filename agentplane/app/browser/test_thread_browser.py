@@ -976,8 +976,12 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(thread_brows
     await expect(pencil).to_have_count(0)
 
     second = await page.context.new_page()
+    listing_path = "**/upstream/app/agentplane.app.AppService/ListThreadDrafts"
     try:
-        await second.goto(page.url)
+        # Like a reload, the new tab must verify the account before showing the saved draft.
+        async with second.expect_response(listing_path) as listing:
+            await second.goto(page.url)
+        assert (await listing.value).ok
         second_composer = message_composer(second)
         second_drafts = second.get_by_role("button", name=re.compile(r"^Drafts"))
         await expect(second_drafts).to_have_accessible_name("Drafts (1)")
@@ -1011,7 +1015,7 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(thread_brows
         await expect(composer).to_have_value("Online edit in the first tab")
 
         # A fresh online document verifies the account before restoring the tab's selection.
-        async with second.expect_response("**/upstream/app/agentplane.app.AppService/ListThreadDrafts") as listing:
+        async with second.expect_response(listing_path) as listing:
             await second.reload()
         assert (await listing.value).ok
         await expect(second_composer).to_have_value("Independent edit in the second tab")
