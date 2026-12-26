@@ -153,8 +153,8 @@ Every consumer derives from this enum:
 settings free of SPIFFE spelling. A new service is one enum value plus its Certificate. The cost is that config
 can't name an identity the binary doesn't know, which is already true today: `IsServiceURI` rejects any other URI.
 
-`live staging` carries 15 distinct service URIs on Certificates. Two values in today's Go list, `environments` and
-`runner-gateway`, appear on no Certificate. Q4 asks whether they get enum values.
+`live staging` carries 15 distinct service URIs on Certificates. One value in today's Go list, `environments`,
+appears on no Certificate. Q4 asks whether it gets an enum value.
 
 ### Where identities live in Go
 
@@ -628,7 +628,7 @@ reader image. Step 3 reserves the old fields and deletes the fallback, once step
 - **Q3. Multi-role binaries.** The Session Dispatcher (serves as `session-dispatcher`, dials as `sessions`) and
   Environments (`sandbox-controller`, plus `runtime-proxy` for Runner control) need two `ServiceIdentity` fields each.
   Keep the role split (it follows the planned binary split), or collapse the dispatcher to one identity?
-- **Q4. Enum contents.** Drop `environments` and `runner-gateway`, which no Certificate carries? Keep the test-only
+- **Q4. Enum contents.** Drop `environments`, which no Certificate carries? Keep the test-only
   `system-test-runtime-proxy-reader` in the production enum, or give test identities their own enum?
 - **Q5. Plaintext in the cluster.** MCP edge reads docs over plaintext today, although docs serves its certificate on 8443. Keep `plaintext` (made explicit), or move it to `mutual_tls`? More generally, should `plaintext` be allowed
   outside loopback in production settings, or only for tests? `Sampler.DirectExecutor` already restricts itself to

@@ -12,7 +12,7 @@ from cryptography import x509
 
 from agentplane.env.runtime.control import environment_runtime_pb2
 from agentplane.net.peertls import config_pb2
-from agentplane.net.peertls.config import GATEWAY_RUNTIME_PROXY_URI, SANDBOX_CONTROLLER_URI
+from agentplane.net.peertls.config import RUNTIME_PROXY_URI, SANDBOX_CONTROLLER_URI
 from agentplane.proto import environment_runtime_state_pb2
 
 # gazelle:include_dep @pypi//protobuf
@@ -45,7 +45,7 @@ class _WatchStateInterceptor(grpc.aio.ServerInterceptor):
             request: environment_runtime_pb2.WatchStateRequest, context: grpc.aio.ServicerContext
         ) -> AsyncIterator[environment_runtime_pb2.WatchStateResponse]:
             peer = _peer_uri(context)
-            if peer != GATEWAY_RUNTIME_PROXY_URI and not (peer == SANDBOX_CONTROLLER_URI and request.observe_only):
+            if peer != RUNTIME_PROXY_URI and not (peer == SANDBOX_CONTROLLER_URI and request.observe_only):
                 await context.abort(grpc.StatusCode.PERMISSION_DENIED, "unauthorized Runtime observer")
             if not request.environment_uid or not request.incarnation_uid:
                 await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Sandbox and incarnation are required")

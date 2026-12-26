@@ -17,7 +17,7 @@ from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.egress.testing.sidecar_process import workload_cli_origin
 from agentplane.history_service.testing.fixtures import workload_policy_controllers
-from agentplane.net.peertls.config import GATEWAY_SESSIONS_URI, SESSION_DISPATCHER_URI
+from agentplane.net.peertls.config import SESSION_DISPATCHER_URI, SESSIONS_URI
 from agentplane.policy.testing.policy_controller_process import POLICY_MANAGER_URI
 from agentplane.proto import session_pb2
 
@@ -27,7 +27,7 @@ from agentplane.proto import session_pb2
 pytest_plugins = ("agentplane.testing.native_gateway_fixtures", "agentplane.history_service.testing.fixtures")
 
 
-policy_controllers = workload_policy_controllers(GATEWAY_SESSIONS_URI)
+policy_controllers = workload_policy_controllers(SESSIONS_URI)
 
 
 @pytest.fixture

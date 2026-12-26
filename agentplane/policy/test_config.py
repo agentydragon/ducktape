@@ -13,10 +13,10 @@ from google.protobuf import json_format
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     EGRESS_PROXY_URI,
-    GATEWAY_SESSIONS_URI,
     LLM_INGRESS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
+    SESSIONS_URI,
 )
 from agentplane.policy import config_pb2
 
@@ -72,7 +72,7 @@ _ISSUING: dict[str, Any] = {
         pytest.param({}, id="Kubernetes mode"),
         pytest.param(_API_ONLY, id="API only"),
         pytest.param(
-            {"reader_services": [ACTIONS_URI], "claim_owner_kinds": {GATEWAY_SESSIONS_URI: "CLAIM_OWNER_KIND_SESSION"}},
+            {"reader_services": [ACTIONS_URI], "claim_owner_kinds": {SESSIONS_URI: "CLAIM_OWNER_KIND_SESSION"}},
             id="service callers",
         ),
         pytest.param(
@@ -113,8 +113,7 @@ def test_valid_settings(overrides: dict[str, Any]) -> None:
         ),
         pytest.param({"rpc": None}, id="no listener"),
         pytest.param(
-            {"claim_owner_kinds": {GATEWAY_SESSIONS_URI: "CLAIM_OWNER_KIND_UNSPECIFIED"}},
-            id="unspecified claim owner kind",
+            {"claim_owner_kinds": {SESSIONS_URI: "CLAIM_OWNER_KIND_UNSPECIFIED"}}, id="unspecified claim owner kind"
         ),
         # health_probe_bind_address defaults to :8081.
         pytest.param({"rpc": _RPC | {"listen_address": ":8081"}}, id="gRPC on the health listener"),

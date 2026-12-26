@@ -2,7 +2,7 @@
 
 A Certificate anyone may request from `cluster-internal-ca`, naming a live Sandbox's exact Runtime
 URI, its WorkloadCredential's, with client auth, must not authenticate to the egress proxy's forward
-listener; one naming the Runner Gateway must not authenticate to a runner's control listener; one
+listener; one naming the Runtime proxy must not authenticate to a runner's control listener; one
 naming a runner, served at that runner's address, must not authenticate to the Environments proxy dialing it.
 The real credential, presented the same way, is the positive anchor: it shows the probe reaches the
 verifier and that only the issuer differs.

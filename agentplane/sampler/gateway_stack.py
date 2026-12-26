@@ -44,9 +44,9 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
-    GATEWAY_RUNTIME_PROXY_URI,
-    GATEWAY_SESSIONS_URI,
+    RUNTIME_PROXY_URI,
     SANDBOX_CONTROLLER_URI,
+    SESSIONS_URI,
 )
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import session_pb2
@@ -252,7 +252,7 @@ async def gateway_stack(
                     control_target=environments.target,
                     host_target=environments.runtime_target,
                     request_timeout_s=10,
-                    channel_credentials=environments.channel_credentials(GATEWAY_SESSIONS_URI),
+                    channel_credentials=environments.channel_credentials(SESSIONS_URI),
                 )
                 await environments.wait_for_runner(remote, sandbox)
                 sampler_settings = settings(
@@ -263,7 +263,7 @@ async def gateway_stack(
                     undeclared_outputs_dir(),
                     gateway=sampler_config_pb2.Gateway(
                         target=environments.runtime_target,
-                        tls=environments.tls_for(CENTRAL_SAMPLER_URI, server_uri=GATEWAY_RUNTIME_PROXY_URI),
+                        tls=environments.tls_for(CENTRAL_SAMPLER_URI, server_uri=RUNTIME_PROXY_URI),
                     ),
                     history_target=history.ingress_target,
                     history_tls=history.history_tls,

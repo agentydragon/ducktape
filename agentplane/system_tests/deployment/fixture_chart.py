@@ -80,13 +80,13 @@ from agentplane.net.peertls.config import (
     CENTRAL_SAMPLER_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     EGRESS_PROXY_URI,
-    GATEWAY_SESSIONS_URI,
     GITHUB_OBSERVER_URI,
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
+    SESSIONS_URI,
 )
 from agentplane.policy import config_pb2
 
@@ -1040,7 +1040,7 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         workload_reader_namespaces={
             ACTIONS_URI: {NAMESPACE},
             EGRESS_PROXY_URI: {NAMESPACE},
-            GATEWAY_SESSIONS_URI: {NAMESPACE},
+            SESSIONS_URI: {NAMESPACE},
             HISTORY_SERVICE_URI: {NAMESPACE},
             LLM_INGRESS_URI: {NAMESPACE},
             GITHUB_OBSERVER_URI: {NAMESPACE},

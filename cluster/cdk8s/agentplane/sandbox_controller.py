@@ -19,10 +19,10 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
-    GATEWAY_RUNTIME_PROXY_URI,
-    GATEWAY_SESSIONS_URI,
     POLICY_CONTROLLER_URI,
+    RUNTIME_PROXY_URI,
     SANDBOX_CONTROLLER_URI,
+    SESSIONS_URI,
 )
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium
@@ -62,7 +62,7 @@ _ENVIRONMENT_SERVICE_DELEGATED_METHODS = (
 OPERATOR_SERVICE_CALLERS = frozenset({APP_URI})
 # Service requesters whose sends may wake a Sandbox: the App, Action-attributed sends (the Actions
 # broker grant), and the Session Dispatcher's own mailbox notices.
-WAKE_SERVICE_CALLERS = frozenset({APP_URI, ACTIONS_URI, GATEWAY_SESSIONS_URI})
+WAKE_SERVICE_CALLERS = frozenset({APP_URI, ACTIONS_URI, SESSIONS_URI})
 
 
 @dataclass(frozen=True)
@@ -99,7 +99,7 @@ def environment_service_authority(
     return EnvironmentServiceAuthority(
         # The Session Dispatcher reads its Sandbox inventory, bindings and inbox tags here; the Policy Controller reads
         # the Environments its launcher grants, Sandbox grants and registrations name.
-        service_readers=frozenset({APP_URI, GATEWAY_SESSIONS_URI, POLICY_CONTROLLER_URI})
+        service_readers=frozenset({APP_URI, SESSIONS_URI, POLICY_CONTROLLER_URI})
         | orchestration
         | action_service_profiles,
         service_managers=frozenset({APP_URI}),
@@ -112,7 +112,7 @@ def environment_service_authority(
         ),
         wake_service_callers=wake_service_callers,
         # The Session Dispatcher reserves its wake budget, then asks WakeEnvironment to wake.
-        wake_executors=frozenset({GATEWAY_SESSIONS_URI}),
+        wake_executors=frozenset({SESSIONS_URI}),
         service_delegation=(
             delegation_pb2.ServiceDelegation(
                 actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),),
@@ -158,7 +158,7 @@ class ControllerResources(Construct):
             env,
             name="environments-runtime-proxy-client-workload",
             secret_name="environments-runtime-proxy-client-workload-tls",
-            uri=GATEWAY_RUNTIME_PROXY_URI,
+            uri=RUNTIME_PROXY_URI,
         )
 
         environments_scope = Construct(self, "environments")

@@ -496,10 +496,6 @@ func TestControllerBindsRuntimeForIndependentAuthenticatedProxyReplicas(t *testi
 	if status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("Runtime proxy must not inherit Controller passive watch: %v", err)
 	}
-	legacy := environmentruntimepb.NewEnvironmentRuntimeClient(peers.dial(t, environmentruntimetransport.GatewayURI))
-	if _, err := legacy.GetStatus(callCtx, &sessionpb.GetStatusRequest{}); status.Code(err) != codes.Unavailable {
-		t.Fatalf("retired Gateway peer bypassed the Runtime TLS allowlist: %v", err)
-	}
 	unlisted := environmentruntimepb.NewEnvironmentRuntimeClient(peers.dial(t, environmentruntimetransport.SessionsURI))
 	if _, err := unlisted.GetStatus(callCtx, &sessionpb.GetStatusRequest{}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("Sessions bypassed the Runtime proxy TLS allowlist: %v", err)

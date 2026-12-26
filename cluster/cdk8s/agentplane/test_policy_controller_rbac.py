@@ -12,10 +12,10 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     EGRESS_PROXY_URI,
-    GATEWAY_SESSIONS_URI,
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
     SANDBOX_CONTROLLER_URI,
+    SESSIONS_URI,
     THREADS_URI,
 )
 from agentplane.policy import config_pb2
@@ -115,7 +115,7 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     assert _reader_scopes(settings) == {
         ACTIONS_URI: {STAGING_NAMESPACE, "haku-sandbox"},
         EGRESS_PROXY_URI: {STAGING_NAMESPACE, "haku-sandbox", "haku-gitlab-ci"},
-        GATEWAY_SESSIONS_URI: {STAGING_NAMESPACE},
+        SESSIONS_URI: {STAGING_NAMESPACE},
         HISTORY_SERVICE_URI: {STAGING_NAMESPACE},
         THREADS_URI: {STAGING_NAMESPACE},
         LLM_INGRESS_URI: {STAGING_NAMESPACE},
@@ -205,7 +205,7 @@ def test_notifications_has_no_policy_peer_or_direct_reads(staging_manifests: lis
     ("read_settings", "section", "client_uri"),
     [
         (mounted_settings.environments, "environment_service", SANDBOX_CONTROLLER_URI),
-        (mounted_settings.sessions, None, GATEWAY_SESSIONS_URI),
+        (mounted_settings.sessions, None, SESSIONS_URI),
     ],
 )
 def test_staged_grant_matches_the_outbound_client(

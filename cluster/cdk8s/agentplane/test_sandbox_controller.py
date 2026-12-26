@@ -19,11 +19,11 @@ from agentplane.controlplane.environments.config_pb2 import RuntimeGatewaySettin
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
-    GATEWAY_RUNTIME_PROXY_URI,
-    GATEWAY_SESSIONS_URI,
     POLICY_CONTROLLER_URI,
+    RUNTIME_PROXY_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
+    SESSIONS_URI,
 )
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import crossplane_provider_agentplane
@@ -183,7 +183,7 @@ def test_environment_receiver_owns_authority_on_shared_listener(
     assert controller_settings.HasField("environment_service")
     receiver = controller_settings.environment_service
     assert controller_settings.lifecycle_gateway_target
-    assert set(receiver.service_readers) == {ACTIONS_URI, APP_URI, GATEWAY_SESSIONS_URI, POLICY_CONTROLLER_URI}
+    assert set(receiver.service_readers) == {ACTIONS_URI, APP_URI, SESSIONS_URI, POLICY_CONTROLLER_URI}
     assert set(receiver.service_managers) == {APP_URI}
     assert set(receiver.service_launchers) == {ACTIONS_URI}
     # The direct operator role admits only ResumeEnvironment; service managers own other lifecycle writes.
@@ -358,7 +358,7 @@ def test_runtime_proxy_receiver_limits_service_grants_and_separates_binding_iden
     assert controller_settings.runner_security.HasField("mtls")
     assert proxy.runner_security.mtls.cert_file != controller_settings.runner_security.mtls.cert_file
     certificate = find_resource(staging_manifests, "Certificate", f"{name}-runtime-proxy-client-workload")
-    assert certificate["spec"]["uris"] == [GATEWAY_RUNTIME_PROXY_URI]
+    assert certificate["spec"]["uris"] == [RUNTIME_PROXY_URI]
     deployment = find_resource(staging_manifests, "Deployment", runner_gateway.NAME)
     pod = deployment["spec"]["template"]["spec"]
     volume = one(
@@ -433,14 +433,14 @@ def test_runtime_gateway_allows_runtime_clients_without_controller_authority(
         mounted_config_yaml(staging_manifests, name, name, runtime_gateway.CONFIG_FILE_ENV), RuntimeGatewaySettings()
     )
     assert settings.environments_target == runner_gateway.sessions_service(staging.ENV.namespace).authority
-    assert settings.environments_tls.client_uri == GATEWAY_RUNTIME_PROXY_URI
+    assert settings.environments_tls.client_uri == RUNTIME_PROXY_URI
     assert settings.environments_tls.server_uri == SESSION_DISPATCHER_URI
     assert settings.runner_security.mtls.cert_file == settings.environments_tls.cert_file
     pod = find_resource(staging_manifests, "Deployment", name)["spec"]["template"]["spec"]
     assert pod["automountServiceAccountToken"] is False
     assert pod["serviceAccountName"] != sandbox_controller.NAME
     certificate = find_resource(staging_manifests, "Certificate", f"{name}-workload")["spec"]
-    assert certificate["uris"] == [GATEWAY_RUNTIME_PROXY_URI]
+    assert certificate["uris"] == [RUNTIME_PROXY_URI]
     assert {v["secret"]["secretName"] for v in pod["volumes"] if "secret" in v} == {certificate["secretName"]}
 
     gateway = runtime_gateway.service(staging.ENV.namespace)

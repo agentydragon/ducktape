@@ -791,7 +791,7 @@ func callContext(t *testing.T) (context.Context, context.CancelFunc) {
 
 func TestRuntimeProxyRejectsBindingObserverCredentials(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
-	for _, uri := range []string{peertls.RuntimeProxyURI, peertls.SandboxControllerURI, peertls.GatewayURI} {
+	for _, uri := range []string{peertls.RuntimeProxyURI, peertls.SandboxControllerURI} {
 		t.Run(uri, func(t *testing.T) {
 			leaf := ca.Issue(t, uri)
 			err := validateRuntimeProxyCredentials(peertls.SecurityFromConfig(mutualTLS(leaf)))

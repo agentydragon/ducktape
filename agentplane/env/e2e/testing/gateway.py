@@ -18,7 +18,7 @@ from agentplane.env.runtime.control import environment_runtime_pb2, environment_
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.proto import environment_runtime_state_pb2, identity_pb2
-from agentplane.testing.tls import RUNNER_GATEWAY_TEST_DNS, CertificateAuthority, issue_workload_leaf, make_ca, write_ca
+from agentplane.testing.tls import TEST_SERVER_DNS, CertificateAuthority, issue_workload_leaf, make_ca, write_ca
 
 # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
 # gazelle:include_dep @pypi//protobuf
@@ -55,7 +55,7 @@ async def observe_incarnation(
     if endpoint.security.HasField("insecure"):
         raise ValueError("the test Runner must present its Sandbox workload SVID")
     async with grpc.aio.secure_channel(
-        endpoint.listen_address, credentials, options=(("grpc.ssl_target_name_override", RUNNER_GATEWAY_TEST_DNS),)
+        endpoint.listen_address, credentials, options=(("grpc.ssl_target_name_override", TEST_SERVER_DNS),)
     ) as channel:
         watch = environment_runtime_pb2_grpc.EnvironmentRuntimeStub(channel).WatchState(
             environment_runtime_pb2.WatchStateRequest(
@@ -180,7 +180,7 @@ class ControlListener:
         return grpc.aio.secure_channel(
             endpoint.listen_address,
             self._client_credentials if credentials is None else credentials,
-            options=(("grpc.ssl_target_name_override", RUNNER_GATEWAY_TEST_DNS), *options),
+            options=(("grpc.ssl_target_name_override", TEST_SERVER_DNS), *options),
             interceptors=interceptors,
         )
 

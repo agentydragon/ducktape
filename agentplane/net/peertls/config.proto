@@ -23,7 +23,7 @@ message ClientTLS {
   ];
   string server_uri = 2 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.pattern = "^spiffe://agentplane/(docs|runner-gateway|egress-proxy|history-ingress|threads|github-observer|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|mcp-edge|runtime-proxy|sandbox-controller)$"
+    (buf.validate.field).string.pattern = "^spiffe://agentplane/(docs|egress-proxy|history-ingress|threads|github-observer|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|mcp-edge|runtime-proxy|sandbox-controller)$"
   ];
   string cert_file = 3 [(buf.validate.field).string.prefix = "/"];
   string key_file = 4 [(buf.validate.field).string.prefix = "/"];

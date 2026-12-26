@@ -17,11 +17,11 @@ from more_itertools import one
 
 from agentplane.net.peertls.config import (
     CENTRAL_SAMPLER_URI,
-    GATEWAY_RUNTIME_PROXY_URI,
-    GATEWAY_SESSIONS_URI,
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
     POLICY_CONTROLLER_URI,
+    RUNTIME_PROXY_URI,
+    SESSIONS_URI,
 )
 from agentplane.proto import session_pb2
 from agentplane.sampler import config_pb2
@@ -123,7 +123,7 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     config = json.loads(mounted_settings.central_sampler_json(staging_manifests))
     assert config["history_export_page_entries"] == 512
     assert config["history_export_pages_per_turn"] == 4
-    assert config["service_callers"] == [GATEWAY_SESSIONS_URI]
+    assert config["service_callers"] == [SESSIONS_URI]
     assert "admin_service_callers" not in config
     assert config["health_listen"] == f"0.0.0.0:{central_sampler.HEALTH_PORT}"
     assert config["rpc"] == {
@@ -174,7 +174,7 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     mounts = {PurePosixPath(m["mountPath"]): volumes[m["name"]] for m in container["volumeMounts"]}
     for tls, server_uri in (
         (config["history_tls"], HISTORY_SERVICE_URI),
-        (config["gateway"]["tls"], GATEWAY_RUNTIME_PROXY_URI),
+        (config["gateway"]["tls"], RUNTIME_PROXY_URI),
         (llm_connection["tls"], LLM_INGRESS_URI),
     ):
         assert tls["server_uri"] == server_uri
@@ -205,7 +205,7 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     target = gateway["central_sampler"]
     assert target["target"] == central_sampler.service(namespace).authority
     assert target["tls"]["server_uri"] == CENTRAL_SAMPLER_URI
-    assert target["tls"]["client_uri"] == GATEWAY_SESSIONS_URI
+    assert target["tls"]["client_uri"] == SESSIONS_URI
     for field in ("cert_file", "key_file", "ca_file"):
         assert target["tls"][field] == gateway["gateway_tls"][field]
 

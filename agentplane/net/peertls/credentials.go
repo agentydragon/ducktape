@@ -25,10 +25,6 @@ import (
 	"google.golang.org/grpc/peer"
 )
 
-// GatewayURI is the fixed identity of the Runner Gateway in the runner
-// control mutual-TLS trust domain.
-const GatewayURI = "spiffe://agentplane/runner-gateway"
-
 // SandboxControllerURI is the Sandbox Controller's passive Runtime observer identity.
 const SandboxControllerURI = "spiffe://agentplane/sandbox-controller"
 
@@ -45,7 +41,7 @@ const (
 // IsServiceURI accepts the fixed first-party service identities. Workload credential
 // URIs have a separate grammar and are never service identities.
 func IsServiceURI(uri string) bool {
-	return uri == SessionsURI || uri == RuntimeProxyURI || uri == EnvironmentsURI || uri == AppURI || uri == GatewayURI || isWorkloadServiceURI(uri)
+	return uri == SessionsURI || uri == RuntimeProxyURI || uri == EnvironmentsURI || uri == AppURI || isWorkloadServiceURI(uri)
 }
 
 // EgressProxyURI is the fixed identity of the optional workload-authenticated
@@ -149,7 +145,7 @@ func parseWorkloadAPISocket(raw string) (string, error) {
 }
 
 // ClientCredentials creates mTLS client credentials pinned to the exact
-// GatewayURI or a workload URI supplied as expectedPeerURI.
+// service URI or workload URI supplied as expectedPeerURI.
 func (c Config) ClientCredentials(expectedPeerURI string) (credentials.TransportCredentials, error) {
 	if c.WorkloadAPISocket != "" {
 		return nil, errors.New("Workload API TLS configuration requires Security.Open(ctx)")
@@ -549,7 +545,7 @@ func requireEKU(certificate *x509.Certificate, usage x509.ExtKeyUsage) error {
 func parseIdentity(identity string) (spiffeid.ID, error) {
 	if !IsServiceURI(identity) {
 		if _, err := workloadid.Parse(identity); err != nil {
-			return spiffeid.ID{}, fmt.Errorf("identity must be GatewayURI or a valid workload URI: %w", err)
+			return spiffeid.ID{}, fmt.Errorf("identity must be a service URI or a valid workload URI: %w", err)
 		}
 	}
 	return spiffeid.FromString(identity)

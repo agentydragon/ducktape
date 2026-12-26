@@ -19,7 +19,7 @@ func TestOpenJournalMaintenanceConnRequiresVerifiedSamplerTLS(t *testing.T) {
 		t.Fatal("accepted another service actor as central sampler")
 	}
 
-	wrongServer := ca.IssueClientTLS(t, peertls.CentralSamplerURI, peertls.GatewayURI)
+	wrongServer := ca.IssueClientTLS(t, peertls.CentralSamplerURI, peertls.ActionsURI)
 	if _, err := OpenJournalMaintenanceConn("no-dial", wrongServer, time.Second); err == nil {
 		t.Fatal("accepted a non-History TLS server")
 	}

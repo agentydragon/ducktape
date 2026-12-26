@@ -32,7 +32,7 @@ from agentplane.grpc.calls import ServiceError, dial
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.testing.fixtures import workload_policy_controllers
 from agentplane.history_service.testing.go_service import wait_for_history_session, wait_for_history_snapshot
-from agentplane.net.peertls.config import APP_URI, GATEWAY_SESSIONS_URI, HISTORY_SERVICE_URI
+from agentplane.net.peertls.config import APP_URI, HISTORY_SERVICE_URI, SESSIONS_URI
 from agentplane.proto import command_pb2, event_log_pb2, session_pb2
 from agentplane.proto.identity_pb2 import Identity, SandboxDestination
 from agentplane.subjects import ServiceAccountRef
@@ -45,7 +45,7 @@ from agentplane.testing.scripted_model import ScriptedModel, Text
 pytest_plugins = ("agentplane.controlplane.session_dispatcher.runner_client_fixtures",)
 
 
-policy_controllers = workload_policy_controllers(GATEWAY_SESSIONS_URI, HISTORY_SERVICE_URI)
+policy_controllers = workload_policy_controllers(SESSIONS_URI, HISTORY_SERVICE_URI)
 
 
 @pytest.fixture

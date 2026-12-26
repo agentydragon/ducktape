@@ -37,13 +37,13 @@ from agentplane.env.runtime.execution.testing.executor_companion import Executor
 from agentplane.env.runtime.execution.testing.process_output import ProcessOutput
 from agentplane.grpc.calls import ServiceError
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
-from agentplane.net.peertls.config import APP_URI, CENTRAL_SAMPLER_URI, GATEWAY_RUNTIME_PROXY_URI, GATEWAY_SESSIONS_URI
+from agentplane.net.peertls.config import APP_URI, CENTRAL_SAMPLER_URI, RUNTIME_PROXY_URI, SESSIONS_URI
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import session_pb2
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.native_gateway_fixtures import runtime_client as sandbox_control
 from agentplane.testing.retry import assertion_attempts
-from agentplane.testing.tls import RUNNER_GATEWAY_TEST_DNS
+from agentplane.testing.tls import TEST_SERVER_DNS
 
 # gazelle:include_dep @pypi//protobuf
 # gazelle:include_dep //agentplane/testing:runtime_fixtures
@@ -97,14 +97,14 @@ class TestGatewayContinuity:
             assignment_timeout_s=8,
             caller_uri=APP_URI,
             environment_runtime_ca=gateway_service.environment_service.ca,
-            runtime_proxy_readers=(GATEWAY_SESSIONS_URI,),
+            runtime_proxy_readers=(SESSIONS_URI,),
             runtime_proxy_executor_callers=(CENTRAL_SAMPLER_URI,),
         ) as replica:
             replica_client = SandboxControlClient(
                 control_target=replica.target,
                 host_target=replica.runtime_target,
                 request_timeout_s=20,
-                channel_credentials=replica.channel_credentials(GATEWAY_SESSIONS_URI),
+                channel_credentials=replica.channel_credentials(SESSIONS_URI),
             )
             await replica.wait_for_runner(replica_client, sandbox)
             yield replica
@@ -115,10 +115,8 @@ class TestGatewayContinuity:
         peer = sibling_environment_service
         metadata = ((ENVIRONMENT_UID_HEADER, sandbox.uid),)
         async with (
-            grpc.aio.secure_channel(
-                peer.runtime_target, peer.channel_credentials(GATEWAY_SESSIONS_URI)
-            ) as gateway_channel,
-            grpc.aio.secure_channel(peer.target, peer.channel_credentials(GATEWAY_SESSIONS_URI)) as runtime_channel,
+            grpc.aio.secure_channel(peer.runtime_target, peer.channel_credentials(SESSIONS_URI)) as gateway_channel,
+            grpc.aio.secure_channel(peer.target, peer.channel_credentials(SESSIONS_URI)) as runtime_channel,
             grpc.aio.secure_channel(peer.target, peer.channel_credentials(APP_URI)) as channel,
         ):
             # A reconnected watch must start with this exact Sandbox.
@@ -196,7 +194,7 @@ class TestGatewayContinuity:
             control_target=sibling_environment_service.target,
             host_target=sibling_environment_service.runtime_target,
             request_timeout_s=20,
-            channel_credentials=sibling_environment_service.channel_credentials(GATEWAY_SESSIONS_URI),
+            channel_credentials=sibling_environment_service.channel_credentials(SESSIONS_URI),
         )
         gateway_a_runner = gateway_a_client.runner(sandbox.destination)
         gateway_b_runner = gateway_b_client.runner(sandbox.destination)
@@ -287,7 +285,7 @@ class TestGatewayContinuity:
 
             # Real Runtime auth rejects stale values before Executor.StartProcess can create a process.
             runtime_client_tls = sibling_environment_service.issue_workload_tls(
-                GATEWAY_RUNTIME_PROXY_URI, tmp_path / "direct-runtime-proxy-client"
+                RUNTIME_PROXY_URI, tmp_path / "direct-runtime-proxy-client"
             )
             assert runtime_client_tls.cert_file is not None
             assert runtime_client_tls.key_file is not None
@@ -303,7 +301,7 @@ class TestGatewayContinuity:
             async with grpc.aio.secure_channel(
                 runner.control_endpoint.listen_address,
                 runtime_credentials,
-                options=(("grpc.ssl_target_name_override", RUNNER_GATEWAY_TEST_DNS),),
+                options=(("grpc.ssl_target_name_override", TEST_SERVER_DNS),),
             ) as runtime_channel:
                 await asyncio.wait_for(runtime_channel.channel_ready(), timeout=10)
                 direct_executor = executor_pb2_grpc.ExecutorStub(runtime_channel)

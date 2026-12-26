@@ -21,7 +21,7 @@ from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.identity.auth import listener_pb2
 from agentplane.native.testing.model_endpoint import ModelEndpoint, ModelExchange
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
-from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, GATEWAY_SESSIONS_URI
+from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, SESSIONS_URI
 from agentplane.postgres.background import runner_pb2
 from agentplane.proto import event_pb2, identity_pb2, session_pb2
 from agentplane.sampler import config_pb2
@@ -110,8 +110,8 @@ def settings(
         },
         models={"test-model": responses_model("test-model"), "second-model": responses_model("second-model")},
         platform_instructions="Fixture Agentplane guidance.",
-        service_callers=[GATEWAY_SESSIONS_URI],
-        admin_service_callers=[GATEWAY_SESSIONS_URI],
+        service_callers=[SESSIONS_URI],
+        admin_service_callers=[SESSIONS_URI],
         code_mode_host=host,
         executor_codex=codex_binary,
         logs=str(logs),
@@ -200,7 +200,7 @@ async def go_sampler(
         server_directory.mkdir()
         client_directory.mkdir()
         server_cert, server_key = issue_workload_leaf(ca, CENTRAL_SAMPLER_URI, server_directory, dns_name="localhost")
-        client_cert, client_key = issue_workload_leaf(ca, GATEWAY_SESSIONS_URI, client_directory, dns_name="localhost")
+        client_cert, client_key = issue_workload_leaf(ca, SESSIONS_URI, client_directory, dns_name="localhost")
         client_credentials = grpc.ssl_channel_credentials(
             root_certificates=ca.cert_pem,
             private_key=client_key.read_bytes(),
@@ -214,7 +214,7 @@ async def go_sampler(
             "tls": {"cert_file": str(server_cert), "key_file": str(server_key)},
             "spiffe": {"ca_file": str(ca_file)},
         }
-        values["service_callers"] = [GATEWAY_SESSIONS_URI]
+        values["service_callers"] = [SESSIONS_URI]
         for index, (connection, connection_config) in enumerate(config.connections.items()):
             auth = connection_config.auth
             for method, source in (("bearer", auth.bearer), ("anthropic_api_key", auth.anthropic_api_key)):
@@ -274,7 +274,7 @@ async def go_sampler(
                         server_uri=CENTRAL_SAMPLER_URI,
                         cert_file=str(client_cert),
                         key_file=str(client_key),
-                        client_uri=GATEWAY_SESSIONS_URI,
+                        client_uri=SESSIONS_URI,
                     ),
                     process=process,
                     _restart=restart,

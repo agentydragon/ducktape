@@ -52,7 +52,7 @@ func svid(server string) *peertlsconfig.ClientTLS {
 
 func useGateway(c *samplerconfig.Settings) *samplerconfig.Gateway {
 	c.Executor = &samplerconfig.Settings_Gateway{
-		Gateway: &samplerconfig.Gateway{Target: proto.String("runner-gateway.fixture.invalid:8080"), Tls: svid(peertls.RuntimeProxyURI)},
+		Gateway: &samplerconfig.Gateway{Target: proto.String("test-gateway.fixture.invalid:8080"), Tls: svid(peertls.RuntimeProxyURI)},
 	}
 	return c.GetGateway()
 }
@@ -204,7 +204,7 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		{"History target without caller", func(c *samplerconfig.Settings) { c.HistoryTarget = proto.String("history.fixture.invalid:8080") }, "", "settings.history_caller"},
 		{"History wrong server", func(c *samplerconfig.Settings) {
 			c.HistoryTarget = proto.String("history.fixture.invalid:8080")
-			c.HistoryTls = svid(peertls.GatewayURI)
+			c.HistoryTls = svid(peertls.ActionsURI)
 		}, "", "settings.history_server"},
 		{"initial backoff above maximum", func(c *samplerconfig.Settings) {
 			c.ProviderRetry = &backoffpb.ExponentialBackoff{Initial: durationpb.New(1500 * time.Millisecond), Max: durationpb.New(time.Second)}
@@ -474,10 +474,10 @@ func TestExecutorRules(t *testing.T) {
 			useGateway(c).Tls.ClientUri = proto.String(peertls.AppURI)
 		}, []string{"gateway.caller"}},
 		{"gateway wrong server", func(c *samplerconfig.Settings) {
-			useGateway(c).Tls = svid(peertls.GatewayURI)
+			useGateway(c).Tls = svid(peertls.ActionsURI)
 		}, []string{"gateway.server"}},
 		{"gateway target placeholder", func(c *samplerconfig.Settings) {
-			useGateway(c).Target = proto.String("runner-gateway.{namespace}.svc:8080")
+			useGateway(c).Target = proto.String("test-gateway.{namespace}.svc:8080")
 		}, []string{"string.pattern"}},
 		{"direct executor without target", func(c *samplerconfig.Settings) {
 			c.GetInsecureLocaltestDirectExecutor().Target = nil

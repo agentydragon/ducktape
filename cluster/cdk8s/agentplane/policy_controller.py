@@ -16,12 +16,12 @@ from agentplane.net.peertls.config import (
     APP_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     EGRESS_PROXY_URI,
-    GATEWAY_SESSIONS_URI,
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
     MCP_EDGE_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
+    SESSIONS_URI,
     THREADS_URI,
 )
 from agentplane.policy import config_pb2
@@ -125,7 +125,7 @@ class PolicyController(Construct):
                     ACTIONS_URI,
                     APP_URI,
                     EGRESS_PROXY_URI,
-                    GATEWAY_SESSIONS_URI,
+                    SESSIONS_URI,
                     HISTORY_SERVICE_URI,
                     *([THREADS_URI] if THREADS_URI in workload_reader_namespaces else []),
                     LLM_INGRESS_URI,
@@ -140,7 +140,7 @@ class PolicyController(Construct):
             # Each owner claims the Identities its objects name; the Dispatcher uses the gateway Sessions SVID.
             claim_owner_kinds={
                 SANDBOX_CONTROLLER_URI: config_pb2.CLAIM_OWNER_KIND_SANDBOX,
-                GATEWAY_SESSIONS_URI: config_pb2.CLAIM_OWNER_KIND_SESSION,
+                SESSIONS_URI: config_pb2.CLAIM_OWNER_KIND_SESSION,
                 MCP_EDGE_URI: config_pb2.CLAIM_OWNER_KIND_CONNECTION,
             },
             database_max_connections=_DATABASE_CONNECTIONS,

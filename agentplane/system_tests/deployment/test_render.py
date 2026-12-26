@@ -19,14 +19,14 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     CENTRAL_SAMPLER_URI,
     EGRESS_PROXY_URI,
-    GATEWAY_RUNTIME_PROXY_URI,
-    GATEWAY_SESSIONS_URI,
     GITHUB_OBSERVER_URI,
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
     MCP_EDGE_URI,
+    RUNTIME_PROXY_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
+    SESSIONS_URI,
 )
 from agentplane.proto import session_pb2
 from agentplane.sampler import config_pb2
@@ -449,10 +449,10 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(full_fixture: rend
     sessions_tls_path = PurePosixPath(sessions_tls_mount["mountPath"])
     assert sessions_config["gateway_tls"] == {
         "ca_file": workload_tls.TRUST_BUNDLE_FILE,
-        "server_uri": GATEWAY_RUNTIME_PROXY_URI,
+        "server_uri": RUNTIME_PROXY_URI,
         "cert_file": str(sessions_tls_path / "tls.crt"),
         "key_file": str(sessions_tls_path / "tls.key"),
-        "client_uri": GATEWAY_SESSIONS_URI,
+        "client_uri": SESSIONS_URI,
     }
     assert not any(key.startswith("environment_") for key in sessions_config)
     assert sessions_config["rpc"]["listen_address"] == "0.0.0.0:8080"
@@ -507,7 +507,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(full_fixture: rend
     assert actions_config["environment_service"]["tls"]["server_uri"] == SESSION_DISPATCHER_URI
     assert "resolve_workloads_via_policy_service" not in sessions_config
     policy_config = mounted_settings.policy_controller(docs)
-    assert policy_config["workload_reader_scopes"][GATEWAY_SESSIONS_URI] == {"namespaces": [NAMESPACE]}
+    assert policy_config["workload_reader_scopes"][SESSIONS_URI] == {"namespaces": [NAMESPACE]}
     # The fixture's one Pod execution environment, on its local-path storage.
     template = _template(docs, fixture_chart.POD_TEMPLATE)
     assert template["stateVolume"]["claim"]["storageClassName"] == "local-path"
@@ -586,7 +586,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(full_fixture: rend
     assert controller["workload_reader_scopes"] == {
         ACTIONS_URI: {"namespaces": [NAMESPACE]},
         EGRESS_PROXY_URI: {"namespaces": [NAMESPACE]},
-        GATEWAY_SESSIONS_URI: {"namespaces": [NAMESPACE]},
+        SESSIONS_URI: {"namespaces": [NAMESPACE]},
         HISTORY_SERVICE_URI: {"namespaces": [NAMESPACE]},
         LLM_INGRESS_URI: {"namespaces": [NAMESPACE]},
         GITHUB_OBSERVER_URI: {"namespaces": [NAMESPACE]},
@@ -831,7 +831,7 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     sampler_target = gateway_config["central_sampler"]
     assert sampler_target["target"] == central_sampler.service(NAMESPACE).authority
     assert sampler_target["tls"]["server_uri"] == CENTRAL_SAMPLER_URI
-    assert sampler_target["tls"]["client_uri"] == GATEWAY_SESSIONS_URI
+    assert sampler_target["tls"]["client_uri"] == SESSIONS_URI
     for field in ("cert_file", "key_file", "ca_file"):
         assert sampler_target["tls"][field] == gateway_config["gateway_tls"][field]
     sampler_certificate = find_resource(docs, "Certificate", f"{central_sampler.NAME}-workload")["spec"]
