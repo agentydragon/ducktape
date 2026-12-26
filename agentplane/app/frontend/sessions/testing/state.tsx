@@ -12,8 +12,8 @@ import {
   FeedStatus,
   type SessionSummary,
   SessionSummarySchema,
-} from "../../../../history_service/api/history/history_service_pb";
-import { ThreadMetadataSchema, type ThreadMetadata } from "../../../app_service_pb";
+} from "../../../../history_service/api/history_service_pb";
+import { ThreadMetadataSchema, type ThreadMetadata } from "../../../api/app_service_pb";
 import {
   AttachedSchema,
   type Attached,
@@ -32,7 +32,7 @@ import {
   SessionStatus_Materialization,
   SessionStatus_RequiredEnvironment,
   SessionStatusSchema,
-} from "../../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 // The Dispatcher package also exports Session, so name this host-side Session schema explicitly.
 import {
   HarnessAttachment_State,

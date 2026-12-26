@@ -7,7 +7,7 @@ import { TimeAgo } from "../ui/time_ago";
 import { ClampedBlock, lineCount, TEXT_MAX_HEIGHT_REM } from "../../../../util/frontend/clamped_block";
 import { JsonBlock } from "../ui/text_block";
 import { RawSwitch } from "../ui/raw_switch";
-import { ActionState, type ActionRequest } from "../../../action_service/api/contracts/action_service_pb";
+import { ActionState, type ActionRequest } from "../../../action_service/api/action_service_pb";
 import { timestampText } from "../transport/response_fields";
 import { actionArguments, actionCaller, actionIdentity, executionPrincipal, type ActionCaller } from "./presentation";
 import { ACTION_RENDERERS, useActionRendering, type RenderedActionCall } from "./rendering/dispatch";

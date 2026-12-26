@@ -1,5 +1,5 @@
-# gazelle:resolve py agentplane.controlplane.environments.v1.environment_service_pb2 //agentplane/controlplane/environments/v1:environment_service_pb2
-# gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
+# gazelle:resolve py agentplane.controlplane.environments.api.environment_service_pb2 //agentplane/controlplane/environments/api:environment_service_pb2
+# gazelle:resolve py agentplane.policy.api.policy_service_pb2 //agentplane/policy/api:policy_service_pb2
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 package(
@@ -19,10 +19,10 @@ py_library(
     srcs = ["kubernetes.py"],
     deps = [
         ":identity",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/controlplane/environments/testing:controller_site",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
+        "//agentplane/policy/api:policy_service_pb2",
         "//agentplane/policy/testing:policy_controller_process",
-        "//agentplane/policy/v1:policy_service_pb2",
         "//agentplane/proto:identity_pb2",
         "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:tls",

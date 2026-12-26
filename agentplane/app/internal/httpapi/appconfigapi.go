@@ -7,11 +7,11 @@ import (
 	"net/http"
 	"sort"
 
-	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
+	apppb "github.com/agentydragon/ducktape/agentplane/app/api/appservicepb"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
-	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"

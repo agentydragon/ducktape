@@ -12,8 +12,8 @@ import {
   type ActionRequest,
   type Decision,
   type ListActionRequestHistoryResponse,
-} from "../../../action_service/api/contracts/action_service_pb";
-import { ExecutorKind } from "../../../action_service/api/contracts/executor_kind_pb";
+} from "../../../action_service/api/action_service_pb";
+import { ExecutorKind } from "../../../action_service/api/executor_kind_pb";
 import {
   type GetGitHubLabelSummariesResponse,
   type GetGitHubPushFilesPreviewResponse,
@@ -21,7 +21,7 @@ import {
   type GetGoogleCalendarEventPreviewResponse,
   type GrocyReferenceSummary,
   type GetShellCommandPreviewResponse,
-} from "../../../action_service/api/contracts/operator_action_service_pb";
+} from "../../../action_service/api/operator_action_service_pb";
 
 function validateDecision(value: Decision): void {
   switch (value.verdict) {

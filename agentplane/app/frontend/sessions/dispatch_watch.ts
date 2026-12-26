@@ -1,9 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
-import {
-  DeliveryState,
-  DispatchSchema,
-} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { DeliveryState, DispatchSchema } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { followConnect } from "../transport/connect";
 import type { StreamConnection } from "../transport/stream_reader";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";

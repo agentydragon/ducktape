@@ -14,13 +14,13 @@ import {
   McpLifecycle,
   McpUnavailableReason,
   type ActionGroup,
-} from "../../../../action_service/api/contracts/action_service_pb";
-import { ExecutorKind } from "../../../../action_service/api/contracts/executor_kind_pb";
+} from "../../../../action_service/api/action_service_pb";
+import { ExecutorKind } from "../../../../action_service/api/executor_kind_pb";
 import {
   McpLinkageStatus,
   McpRefreshAction,
   type McpServerLinkage,
-} from "../../../../action_service/api/contracts/operator_action_service_pb";
+} from "../../../../action_service/api/operator_action_service_pb";
 import { followMcpActionGroups } from "../client";
 import { mcpLifecycleLabel, mcpUnavailableReasonLabel } from "../presentation";
 import { TimeAgo } from "../../ui/time_ago";

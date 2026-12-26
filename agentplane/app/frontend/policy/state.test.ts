@@ -5,8 +5,8 @@ import {
   EgressBindingDiagnosticsSchema,
   PolicyBindingSchema,
   PolicySetSchema,
-} from "../../../policy/v1/policy_service_pb";
-import { SetReferenceSchema } from "../../../policy/api/resourcev1/policy_types_pb";
+} from "../../../policy/api/policy_service_pb";
+import { SetReferenceSchema } from "../../../policy/api/policy_types_pb";
 import { bindingState } from "./state";
 
 const sets = new Map([

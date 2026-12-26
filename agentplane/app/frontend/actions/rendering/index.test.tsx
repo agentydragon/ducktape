@@ -1,6 +1,6 @@
 /// <reference types="node" />
 // @vitest-environment happy-dom
-import { OperatorActionService } from "../../../../action_service/api/contracts/operator_action_service_pb";
+import { OperatorActionService } from "../../../../action_service/api/operator_action_service_pb";
 import { rpcRoute } from "../../testing/connect_fetch";
 import { env } from "node:process";
 import { describe, expect, it, vi } from "vitest";
@@ -11,7 +11,7 @@ import {
   ActionIdentitySchema,
   ActionState,
   type ActionIdentity,
-} from "../../../../action_service/api/contracts/action_service_pb";
+} from "../../../../action_service/api/action_service_pb";
 import { CallToolResultView, type CallToolResult } from "../call_tool_result";
 import { installActionRpc, button, mount, SSH_EXEC_ARGUMENTS, sshExec, toolResult } from "../testing/harness";
 import { ACTION_NOTIFICATION_FORMATTERS } from "../notifications";

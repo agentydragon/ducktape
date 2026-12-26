@@ -6,7 +6,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/access",
     visibility = ["//agentplane:__subpackages__"],
     deps = [
-        "//agentplane/policy/api/resourcev1:policy_types_go_proto",
+        "//agentplane/policy/api:policy_types_go_proto",
         "//agentplane/policy/reader",
         "//agentplane/policy/resolution",
         "@io_k8s_apimachinery//pkg/types",
@@ -19,9 +19,9 @@ go_test(
     embed = [":access"],
     deps = [
         "//agentplane/identity/auth",
-        "//agentplane/policy/api/resourcev1:policy_types_go_proto",
+        "//agentplane/policy/api:policy_service_go_proto",
+        "//agentplane/policy/api:policy_types_go_proto",
         "//agentplane/policy/reader",
-        "//agentplane/policy/v1:policy_service_go_proto",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@io_k8s_apimachinery//pkg/types",
         "@org_golang_google_protobuf//proto",

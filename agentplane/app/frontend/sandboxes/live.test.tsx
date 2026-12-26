@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { rpcFetch } from "../testing/connect_fetch";
 import { rpcWatchRoute, stubRpcWatchFetch } from "../testing/rpc_watch";
 import { testSandbox } from "../testing/sandbox";
-import { EnvironmentService } from "../../../controlplane/environments/v1/environment_service_pb";
+import { EnvironmentService } from "../../../controlplane/environments/api/environment_service_pb";
 
 import type { EnvironmentRef } from "./client";
 import { SandboxesLiveProvider, useEnvironmentWatch, useRequiredSandboxesLive } from "./live";

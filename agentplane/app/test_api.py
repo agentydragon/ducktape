@@ -15,8 +15,8 @@ from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.connect_stream import results, rpc_stream
 from agentplane.app.testing.replication_process import AppProcess, spawn_go_app
 from agentplane.app.testing.thread_test_support import ThreadHTTP
+from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
-from agentplane.controlplane.environments.v1 import environment_service_pb2
 from util.net import listen_tcp
 
 # gazelle:include_dep //agentplane/app/testing:integration_fixtures

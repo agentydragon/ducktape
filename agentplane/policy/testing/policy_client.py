@@ -11,7 +11,7 @@ from google.protobuf.message import Message
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.grpc.calls import ServiceError, call_unary
-from agentplane.policy.v1 import policy_service_pb2, policy_service_pb2_grpc
+from agentplane.policy.api import policy_service_pb2, policy_service_pb2_grpc
 
 # gazelle:include_dep @pypi//protobuf
 

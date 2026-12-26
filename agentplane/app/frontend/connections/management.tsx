@@ -25,7 +25,7 @@ import {
 import { CallerGrants } from "./caller_grants";
 import { InlineName } from "../ui/inline_name";
 import { ChangeFailure } from "../ui/change_failure";
-import { GrantStatus, type Connection } from "../../../mcp_edge/api/connection/connection_service_pb";
+import { GrantStatus, type Connection } from "../../../mcp_edge/api/connection_service_pb";
 import type { Identity } from "../../../proto/identity_pb";
 import { followConnect } from "../transport/connect";
 import { itemMutation, useMutationProgress } from "../transport/query";

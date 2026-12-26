@@ -1,6 +1,6 @@
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
-# gazelle:resolve py agentplane.controlplane.environments.v1.environment_service_pb2 //agentplane/controlplane/environments/v1:environment_service_pb2
+# gazelle:resolve py agentplane.controlplane.environments.api.environment_service_pb2 //agentplane/controlplane/environments/api:environment_service_pb2
 # gazelle:map_kind py_test py_test //devinfra/python:defs.bzl
 
 package(
@@ -58,7 +58,7 @@ py_test(
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/env/native/claude:wire",
         "//agentplane/env/native/codex:wire",
-        "//agentplane/history_service/api/history:history_service_pb2",
+        "//agentplane/history_service/api:history_service_pb2",
         "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:session_pb2",

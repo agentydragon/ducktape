@@ -12,9 +12,9 @@ import {
   ExecutionProfileSchema,
   Verdict as ProtoVerdict,
   type ActionRequest,
-} from "../../../../../action_service/api/contracts/action_service_pb";
-import { ExecutionProfileMode } from "../../../../../action_service/api/contracts/execution_profile_mode_pb";
-import { OperatorActionService } from "../../../../../action_service/api/contracts/operator_action_service_pb";
+} from "../../../../../action_service/api/action_service_pb";
+import { ExecutionProfileMode } from "../../../../../action_service/api/execution_profile_mode_pb";
+import { OperatorActionService } from "../../../../../action_service/api/operator_action_service_pb";
 import { rpcFetch, rpcRoute } from "../../../testing/connect_fetch";
 import { actionRequest } from "../../testing/proto_fixtures";
 

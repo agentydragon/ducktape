@@ -3,7 +3,7 @@ package notifications
 import (
 	"time"
 
-	d "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	d "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	n "github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
 	"google.golang.org/protobuf/proto"
 )

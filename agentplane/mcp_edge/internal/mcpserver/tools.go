@@ -12,7 +12,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionresult"
-	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 )
 
 // tools serve Action calls and static guide reads. Action calls reach core with the verified caller's context;

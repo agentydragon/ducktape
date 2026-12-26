@@ -4,7 +4,7 @@ import {
   EnvironmentPhase,
   OperatingMode,
   type EnvironmentDescriptor,
-} from "../../../controlplane/environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/api/environment_service_pb";
 
 import { testSandbox } from "../testing/sandbox";
 import { groupThreads } from "./thread_groups";

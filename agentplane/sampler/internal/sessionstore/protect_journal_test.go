@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/journalproof"
-	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
+	"github.com/agentydragon/ducktape/agentplane/history_service/api/journalproof"
+	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"

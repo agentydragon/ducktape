@@ -11,7 +11,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/jsonwire"
 
-	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
+	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/outputbuffer"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"

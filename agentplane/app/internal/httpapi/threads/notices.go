@@ -9,7 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
+	apppb "github.com/agentydragon/ducktape/agentplane/app/api/appservicepb"
 	threadstore "github.com/agentydragon/ducktape/agentplane/app/internal/threads"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"

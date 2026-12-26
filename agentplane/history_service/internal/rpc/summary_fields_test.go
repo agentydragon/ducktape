@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"

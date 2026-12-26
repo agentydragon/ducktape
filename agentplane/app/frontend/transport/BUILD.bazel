@@ -41,7 +41,7 @@ ts_library(
     deps = [
         ":connect",
         "//:node_modules/@connectrpc/connect",
-        "//agentplane/app:app_service_pb",
+        "//agentplane/app/api:app_service_pb",
     ],
 )
 
@@ -158,7 +158,7 @@ ts_library(
         ":app_service_client",
         ":connect",
         ":stream_reader",
-        "//agentplane/app:app_service_pb",
+        "//agentplane/app/api:app_service_pb",
     ],
 )
 
@@ -257,7 +257,7 @@ ts_library(
         ":stream_reader",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@connectrpc/connect",
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/history_service/api:history_service_pb",
     ],
 )
 
@@ -281,7 +281,7 @@ ts_library(
         ":connect",
         ":stream_reader",
         "//:node_modules/@connectrpc/connect",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
     ],
 )
 
@@ -293,7 +293,7 @@ agentplane_vitest_test(
         "//:node_modules/@connectrpc/connect",
         "//:node_modules/vitest",
         "//agentplane/app/frontend/testing:rpc_watch",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
     ],
 )
 
@@ -306,7 +306,7 @@ ts_library(
     deps = [
         ":connect",
         "//:node_modules/@connectrpc/connect",
-        "//agentplane/controlplane/environments/v1:environment_service_pb",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
     ],
 )
 
@@ -317,7 +317,7 @@ ts_library(
     deps = [
         ":connect",
         "//:node_modules/@connectrpc/connect",
-        "//agentplane/policy/v1:policy_service_pb",
+        "//agentplane/policy/api:policy_service_pb",
     ],
 )
 
@@ -328,7 +328,7 @@ ts_library(
     deps = [
         ":connect",
         "//:node_modules/@connectrpc/connect",
-        "//agentplane/mcp_edge/api/connection:connection_service_pb",
+        "//agentplane/mcp_edge/api:connection_service_pb",
     ],
 )
 
@@ -339,7 +339,7 @@ ts_library(
     deps = [
         ":connect",
         "//:node_modules/@connectrpc/connect",
-        "//agentplane/egress/api/admin:egress_admin_pb",
+        "//agentplane/egress/api:egress_admin_pb",
     ],
 )
 
@@ -351,7 +351,7 @@ ts_library(
         ":client",
         ":connect",
         "//:node_modules/@connectrpc/connect",
-        "//agentplane/action_service/api/contracts:action_service_pb",
-        "//agentplane/action_service/api/contracts:operator_action_service_pb",
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/action_service/api:operator_action_service_pb",
     ],
 )

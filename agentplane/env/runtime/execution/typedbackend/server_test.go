@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	pb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
+	pb "github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native"
 )
 

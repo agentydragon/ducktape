@@ -17,14 +17,11 @@ import yaml
 from google.protobuf.duration_pb2 import Duration
 from kubernetes_asyncio import client as k8s
 
-from agentplane.controlplane.environments.v1 import (
+from agentplane.controlplane.environments.api import (
     environment_service_pb2 as environments_pb,
     environment_service_pb2_grpc,
 )
-from agentplane.controlplane.session_dispatcher.dispatcher.api.session import (
-    session_dispatcher_pb2 as pb,
-    session_dispatcher_pb2_grpc,
-)
+from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2 as pb, session_dispatcher_pb2_grpc
 from agentplane.env.runtime.journal.testing.reader import read_entries
 from agentplane.grpc.calls import dial
 from agentplane.proto import environment_lifecycle_pb2 as lifecycle_pb, identity_pb2, session_pb2

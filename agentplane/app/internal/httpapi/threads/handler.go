@@ -14,8 +14,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 
-	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	apppb "github.com/agentydragon/ducktape/agentplane/app/api/appservicepb"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"

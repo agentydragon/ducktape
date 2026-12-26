@@ -9,9 +9,9 @@ import (
 
 	serviceexec "github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"

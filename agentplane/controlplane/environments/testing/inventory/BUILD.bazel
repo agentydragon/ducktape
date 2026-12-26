@@ -7,6 +7,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/inventory",
     visibility = ["//agentplane/mcp_edge:__subpackages__"],
     deps = [
+        "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/environments/internal/recordstore",
         "//agentplane/controlplane/environments/internal/resume",
         "//agentplane/controlplane/environments/internal/sandboxclaims",
@@ -15,7 +16,6 @@ go_library(
         "//agentplane/controlplane/environments/observedstate",
         "//agentplane/controlplane/environments/runtimeconfig",
         "//agentplane/controlplane/environments/sandboxapi",
-        "//agentplane/controlplane/environments/v1:environment_service_go_proto",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",

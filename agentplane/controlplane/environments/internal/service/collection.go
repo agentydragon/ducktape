@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxreader"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"

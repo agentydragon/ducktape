@@ -7,7 +7,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/testing/executor",
     visibility = ["//agentplane:__subpackages__"],
     deps = [
-        "//agentplane/env/runtime/execution:executor_go_proto",
+        "//agentplane/env/api:executor_go_proto",
         "@org_golang_google_grpc//:grpc",
     ],
 )

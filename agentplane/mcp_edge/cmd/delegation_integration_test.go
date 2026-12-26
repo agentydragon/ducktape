@@ -9,9 +9,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
 	"google.golang.org/protobuf/types/known/structpb"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/inventory"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/testing/delegation"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"

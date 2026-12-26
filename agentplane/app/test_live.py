@@ -24,15 +24,15 @@ from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.peer_tls import app_peer_tls
 from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, SandboxesAccess, app_process
 from agentplane.app.testing.thread_test_support import ThreadHTTP
+from agentplane.controlplane.environments.api.environment_service_pb2 import SetEnvironmentIdentityRequest
 from agentplane.controlplane.environments.testing.sandboxcluster.sandbox_namespace import SandboxNamespace
-from agentplane.controlplane.environments.v1.environment_service_pb2 import SetEnvironmentIdentityRequest
-from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import (
     DispatcherProcess,
     run_dispatcher_with_environment,
 )
-from agentplane.egress.api.admin import egress_admin_pb2, egress_admin_pb2_grpc
+from agentplane.egress.api import egress_admin_pb2, egress_admin_pb2_grpc
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
 from agentplane.net.peertls.config import EGRESS_PROXY_URI

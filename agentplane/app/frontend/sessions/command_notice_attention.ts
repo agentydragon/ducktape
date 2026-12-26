@@ -1,15 +1,15 @@
 import { create } from "@bufbuild/protobuf";
 import { useEffect, useEffectEvent, useState } from "react";
 
-import { CommandNoticeRevisionSchema, type CommandNoticeRevision } from "../../app_service_pb";
+import { CommandNoticeRevisionSchema, type CommandNoticeRevision } from "../../api/app_service_pb";
 import {
   DeliveryState,
   type DispatchWorksetItem,
-} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { displayableError } from "../transport/client";
 import { acknowledgeCommandNotice, getCommandNoticeAcknowledgements } from "./command_notice_client";
 import type { LocalCommand } from "./local_commands";
-import { ThreadCommandOutcome, type ThreadEntity } from "../../../history_service/api/history/history_service_pb";
+import { ThreadCommandOutcome, type ThreadEntity } from "../../../history_service/api/history_service_pb";
 
 /** Read immediately and on return to the tab. Superseded reads must ignore late results. */
 export function refreshNoticeReads(read: (signal: AbortSignal) => void): () => void {

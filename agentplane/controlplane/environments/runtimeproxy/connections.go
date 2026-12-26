@@ -5,7 +5,7 @@ import (
 	"sync/atomic"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxreader"
-	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
+	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"

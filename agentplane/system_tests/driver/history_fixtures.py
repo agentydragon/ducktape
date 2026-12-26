@@ -1,4 +1,4 @@
-from agentplane.history_service.api.history import history_service_pb2
+from agentplane.history_service.api import history_service_pb2
 from agentplane.proto import event_pb2
 
 # gazelle:include_dep @pypi//protobuf

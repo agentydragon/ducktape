@@ -1,6 +1,6 @@
 import { type ThreadView } from "../sessions/client";
 import { Harness, HarnessState, LaunchOutcome, SetupState } from "../../../proto/session_pb";
-import { FeedStatus } from "../../../history_service/api/history/history_service_pb";
+import { FeedStatus } from "../../../history_service/api/history_service_pb";
 import { HOUR } from "./clock";
 import {
   ARCHIVED_THREAD,

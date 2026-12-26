@@ -1,8 +1,8 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate, timestampFromMs } from "@bufbuild/protobuf/wkt";
 
-import { Verdict } from "../../../action_service/api/contracts/action_service_pb";
-import { EgressAdmin, WatchCredentialsResponseSchema } from "../../../egress/api/admin/egress_admin_pb";
+import { Verdict } from "../../../action_service/api/action_service_pb";
+import { EgressAdmin, WatchCredentialsResponseSchema } from "../../../egress/api/egress_admin_pb";
 import {
   ConnectionService,
   ConnectionSchema,
@@ -10,7 +10,7 @@ import {
   GrantStatus,
   ListConnectionIdentitiesResponseSchema,
   type Connection,
-} from "../../../mcp_edge/api/connection/connection_service_pb";
+} from "../../../mcp_edge/api/connection_service_pb";
 import { IdentitySchema as PrincipalIdentitySchema } from "../../../proto/identity_pb";
 import { PERSONAL_IDENTITY_UID, sampleConnection } from "../connections/testing/fixture";
 import { NOW } from "./clock";

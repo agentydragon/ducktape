@@ -15,7 +15,7 @@ from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import
 from agentplane.env.e2e.testing import events
 from agentplane.env.e2e.testing.process_fixtures import RunnerProcess
 from agentplane.harness_host import harness_host_pb2
-from agentplane.history_service.api.history import history_service_pb2
+from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.proto import event_log_pb2, event_pb2, session_pb2
 from agentplane.system_tests.driver.session import Session

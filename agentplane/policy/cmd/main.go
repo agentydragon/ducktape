@@ -27,7 +27,7 @@ import (
 	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
-	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
@@ -36,12 +36,12 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	policycontroller "github.com/agentydragon/ducktape/agentplane/policy/internal/controller"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	policyrpc "github.com/agentydragon/ducktape/agentplane/policy/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/workloadprovisioner"
 	"github.com/agentydragon/ducktape/agentplane/policy/policycontrollerconfig"
-	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 )
 

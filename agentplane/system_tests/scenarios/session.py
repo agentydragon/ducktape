@@ -6,9 +6,9 @@ from contextlib import aclosing
 
 import grpc
 
-from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.grpc.calls import ServiceError
-from agentplane.history_service.api.history import history_service_pb2
+from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.client import EVERY_SUMMARY_FIELD
 from agentplane.proto import event_log_pb2, event_pb2, session_pb2
 from agentplane.system_tests.driver.central_sampler import CentralStack

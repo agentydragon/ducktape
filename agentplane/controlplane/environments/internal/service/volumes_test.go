@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
+	pb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
-	pb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"github.com/google/uuid"

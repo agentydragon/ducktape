@@ -1,5 +1,5 @@
-import { HistoryService } from "../../../../history_service/api/history/history_service_pb";
-import { SessionDispatcher } from "../../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { HistoryService } from "../../../../history_service/api/history_service_pb";
+import { SessionDispatcher } from "../../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import type { ThreadView } from "../client";
 import { rpcWatchRoute, type ServedRpcWatch } from "../../testing/rpc_watch";
 import type { RpcRoute } from "../../testing/connect_fetch";

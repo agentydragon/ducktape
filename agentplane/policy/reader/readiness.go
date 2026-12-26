@@ -6,9 +6,9 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
-	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )

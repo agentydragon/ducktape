@@ -4,7 +4,7 @@ import * as z from "zod";
 
 import { grocyTitles } from "../schemas/grocy_titles";
 import { Line } from "../../ui/line";
-import type { GrocyReferenceSummary } from "../../../../action_service/api/contracts/operator_action_service_pb";
+import type { GrocyReferenceSummary } from "../../../../action_service/api/operator_action_service_pb";
 import { Disclosure, DisclosureBody } from "../../../../../util/frontend/disclosure";
 
 import { definePreview, defineReceiptPreview, type PreviewProps } from "./entry";

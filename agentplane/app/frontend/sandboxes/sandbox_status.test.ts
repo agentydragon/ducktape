@@ -9,7 +9,7 @@ import {
   ReadinessSchema,
   ReadinessState,
   type EnvironmentDescriptor,
-} from "../../../controlplane/environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/api/environment_service_pb";
 
 import { changedSandbox, type SandboxChanges, testSandbox } from "../testing/sandbox";
 import {

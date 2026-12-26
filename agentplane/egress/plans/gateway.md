@@ -17,7 +17,7 @@ against the [standalone network policy](../../../cluster/cdk8s/agentplane/llm_in
 1. Validate the [opt-in endpoint](https://github.com/agentydragon/ducktape/pull/21805)
    beside the existing Service. Test egress alone without a model key or catalog,
    inference alone without a CA for interception or an egress database. Leave
-   budgets and routing to LiteLLM. Keep [ModelConfig](../../llm_ingress/v1/model_config.proto)
+   budgets and routing to LiteLLM. Keep [ModelConfig](../../llm_ingress/api/model_config.proto)
    and the Codex catalog readable from local configuration during a LiteLLM outage.
 2. Check both [authentication paths](../../llm_ingress/README.md#trusted-central-session-attribution)
    before switching backends. Hosted Codex uses HTTP with `/v1` through the sidecar,

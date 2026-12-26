@@ -11,7 +11,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
-	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"

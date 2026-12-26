@@ -26,7 +26,7 @@ needed for current-state reconciliation: the host retains Sessions while serving
 retained change log to replay. A host removing Sessions must end its watches for resnapshot.
 
 The public wire definitions are [`harness_host.proto`](../../../harness_host/harness_host.proto),
-[`environment_runtime.proto`](../control/environment_runtime.proto),
+[`environment_runtime.proto`](../../api/environment_runtime.proto),
 [`session.proto`](../../../proto/session.proto), and
 [`environment_runtime_state.proto`](../../../proto/environment_runtime_state.proto).
 

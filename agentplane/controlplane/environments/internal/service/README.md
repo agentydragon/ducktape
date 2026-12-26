@@ -3,7 +3,7 @@
 `EnvironmentService` owns managed Sandbox creation, template listing, discovery, watches, and
 separately authorized lifecycle and policy mutations. It is a separate gRPC service from the Session Dispatcher,
 served by every Control Plane replica on the shared listener at `sessions:8080`. Its public contract is defined in
-[`agentplane/controlplane/environments/v1/environment_service.proto`](../../v1/environment_service.proto).
+[`agentplane/controlplane/environments/api/environment_service.proto`](../../api/environment_service.proto).
 Its discovery and resume method paths are:
 
 - `/agentplane.environments.v1.EnvironmentService/ListEnvironments`

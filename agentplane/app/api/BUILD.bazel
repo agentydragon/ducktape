@@ -1,0 +1,60 @@
+load("@aspect_rules_ts//ts:proto.bzl", "ts_proto_library")
+load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("//devinfra/python:proto.bzl", "py_proto_library_with_mypy_stubs")
+
+package(default_visibility = [
+    "//agentplane/app:__subpackages__",
+    "//agentplane/system_tests:__subpackages__",
+])
+
+proto_library(
+    name = "app_service_proto",
+    srcs = ["app_service.proto"],
+    deps = [
+        "//agentplane/app:public_config_proto",
+        "//agentplane/controlplane/environments/runtimeconfig:catalog_proto",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_proto",
+        "//agentplane/journal/stats:journal_stats_proto",
+        "//agentplane/proto:session_proto",
+        "@protobuf//:empty_proto",
+        "@protobuf//:struct_proto",
+        "@protobuf//:timestamp_proto",
+    ],
+)
+
+go_proto_library(
+    name = "app_service_go_proto",
+    compilers = [
+        "@io_bazel_rules_go//proto:go_proto",
+        "@io_bazel_rules_go//proto:go_grpc_v2",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/app/api/appservicepb",
+    proto = ":app_service_proto",
+    deps = [
+        "//agentplane/app:public_config_go_proto",
+        "//agentplane/controlplane/environments/runtimeconfig:catalog_go_proto",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
+        "//agentplane/journal/stats:journal_stats_go_proto",
+        "//agentplane/proto:session_go_proto",
+    ],
+)
+
+ts_proto_library(
+    name = "app_service_pb",
+    copy_files = False,
+    node_modules = "//:node_modules",
+    proto = ":app_service_proto",
+    deps = [
+        "//agentplane/app:public_config_pb",
+        "//agentplane/controlplane/environments/runtimeconfig:catalog_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/journal/stats:journal_stats_pb",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+py_proto_library_with_mypy_stubs(
+    name = "app_service_pb2",
+    deps = [":app_service_proto"],
+)

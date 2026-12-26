@@ -20,11 +20,11 @@ from kubernetes_asyncio import client as k8s_client
 from kubernetes_asyncio.config import new_client_from_config
 from python.runfiles import Runfiles
 
+from agentplane.controlplane.environments.api import environment_service_pb2_grpc as rpc
 from agentplane.controlplane.environments.testing.environment_service_endpoint import (
     EnvironmentServiceEndpoint,
     environment_service_endpoint,
 )
-from agentplane.controlplane.environments.v1 import environment_service_pb2_grpc as rpc
 from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import (
@@ -38,9 +38,9 @@ from agentplane.net.peertls.config import (
     SESSIONS_URI,
 )
 from agentplane.policy import config_pb2
+from agentplane.policy.api import policy_service_pb2
 from agentplane.policy.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
 from agentplane.policy.testing.policy_client import PolicyClient
-from agentplane.policy.v1 import policy_service_pb2
 from agentplane.testing.certificate_crd import install_certificate_crd
 from agentplane.testing.go_process import HttpReadiness, SupervisedGoProcess, supervised_go_process
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, write_ca

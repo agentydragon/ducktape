@@ -1,4 +1,4 @@
-import type { BatchGetDispatchesResponse_Result } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import type { BatchGetDispatchesResponse_Result } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { MAX_DISPATCH_BATCH } from "./client";
 import type { ReadDispatchReceipts } from "./dispatch_workset";
 import type { LocalCommands } from "./local_commands";

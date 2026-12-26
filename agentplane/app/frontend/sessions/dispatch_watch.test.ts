@@ -11,7 +11,7 @@ import {
   DispatchSchema,
   SessionDispatcher,
   type Dispatch,
-} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { type ServedRpcWatch, stubRpcWatchFetch } from "../testing/rpc_watch";
 import { watchDispatches } from "./dispatch_watch";
 import { LocalCommands } from "./local_commands";

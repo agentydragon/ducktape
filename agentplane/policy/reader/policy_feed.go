@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
-	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 )
 

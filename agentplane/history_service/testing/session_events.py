@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from agentplane.history_service.api.history import history_service_pb2
+from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.testing.unstored_ranges import unstored_ranges
 from agentplane.proto import event_log_pb2
 

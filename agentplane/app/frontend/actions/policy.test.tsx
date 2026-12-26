@@ -10,7 +10,7 @@ import {
   CallerActionPolicySchema,
   WatchActionPolicyResponseSchema,
   type WatchActionPolicyResponse,
-} from "../../../action_service/api/contracts/action_service_pb";
+} from "../../../action_service/api/action_service_pb";
 import { ActionPolicySection, ActionPolicyWatch } from "./policy";
 import type { FrameHandlers } from "../transport/stream_reader";
 

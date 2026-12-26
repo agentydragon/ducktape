@@ -8,8 +8,8 @@ import (
 	"math"
 	"time"
 
+	pb "github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/envpolicy"
-	pb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"

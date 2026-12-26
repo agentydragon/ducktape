@@ -10,10 +10,7 @@ from google.protobuf.message import Message
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from tenacity import retry, retry_if_exception_type, stop_after_delay, wait_fixed
 
-from agentplane.controlplane.session_dispatcher.dispatcher.api.session import (
-    session_dispatcher_pb2,
-    session_dispatcher_pb2_grpc,
-)
+from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2, session_dispatcher_pb2_grpc
 from agentplane.grpc.calls import call_unary, dial
 from agentplane.proto import identity_pb2, session_pb2
 

@@ -20,7 +20,7 @@ import {
   type MailboxStatusSchema,
   type MailboxSubscriptionSchema,
   SessionDispatcher,
-} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { SourceFailureKind, type SubscriptionSchema } from "../../../subscriptions/api/notifications_pb";
 
 type MailboxStatusInit = MessageInitShape<typeof MailboxStatusSchema>;

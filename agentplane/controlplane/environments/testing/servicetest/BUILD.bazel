@@ -15,6 +15,7 @@ go_library(
         "//agentplane/controlplane/session_dispatcher/internal/sandboxinventory:__pkg__",
     ],
     deps = [
+        "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/environments/internal/recordstore",
         "//agentplane/controlplane/environments/internal/recordstore/testing",
         "//agentplane/controlplane/environments/internal/resume",
@@ -25,7 +26,6 @@ go_library(
         "//agentplane/controlplane/environments/runtimeconfig",
         "//agentplane/controlplane/environments/sandboxapi",
         "//agentplane/controlplane/environments/templatespec",
-        "//agentplane/controlplane/environments/v1:environment_service_go_proto",
         "//agentplane/net/peertls",
         "//agentplane/policy/testing/policyservice",
         "//agentplane/proto:identity_go_proto",

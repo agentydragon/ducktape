@@ -11,13 +11,13 @@ import pytest_bazel
 
 from agentplane.grpc.calls import ServiceError
 from agentplane.net.peertls.config import ACTIONS_URI, EGRESS_PROXY_URI
+from agentplane.policy.api import policy_service_pb2 as pb, policy_service_pb2_grpc as rpc
 from agentplane.policy.testing.policy_controller_process import (
     POLICY_MANAGER_URI,
     WRITER_URI,
     PolicyController,
     policy_controller,
 )
-from agentplane.policy.v1 import policy_service_pb2 as pb, policy_service_pb2_grpc as rpc
 from agentplane.testing.postgres_url import go_postgres_url
 
 # gazelle:include_dep //testing:postgres_fixtures

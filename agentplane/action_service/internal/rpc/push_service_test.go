@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/web_push/web_push_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/web_push_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/push"
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"

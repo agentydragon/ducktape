@@ -16,7 +16,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionresult"
-	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/executionprofile"
 )
 

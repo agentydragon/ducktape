@@ -10,7 +10,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/action_service/testing/executortest",
     visibility = ["//agentplane/action_service:__subpackages__"],
     deps = [
-        "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/action_service/internal/store",
     ],
 )

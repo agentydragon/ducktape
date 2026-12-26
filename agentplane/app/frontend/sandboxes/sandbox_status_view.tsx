@@ -8,7 +8,7 @@ import {
   OperatingMode,
   type EnvironmentDescriptor,
   EnvironmentPhase,
-} from "../../../controlplane/environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/api/environment_service_pb";
 
 import type { Headlamp } from "../../public_config_pb";
 import { followConnect } from "../transport/connect";

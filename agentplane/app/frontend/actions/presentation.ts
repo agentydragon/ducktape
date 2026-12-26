@@ -8,8 +8,8 @@ import {
   type ActionIdentity,
   type ActionRequest,
   type Execution,
-} from "../../../action_service/api/contracts/action_service_pb";
-import { ExecutionProfileMode } from "../../../action_service/api/contracts/execution_profile_mode_pb";
+} from "../../../action_service/api/action_service_pb";
+import { ExecutionProfileMode } from "../../../action_service/api/execution_profile_mode_pb";
 
 /** The tool renderers and notification text consume the argument JSON the caller submitted. */
 export function actionArguments(request: ActionRequest): JsonObject {

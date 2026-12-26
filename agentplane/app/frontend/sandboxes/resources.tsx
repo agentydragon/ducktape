@@ -9,7 +9,7 @@ import {
   type GetEnvironmentResourcesResponse,
   type ResourceReading,
   type EnvironmentResourceWarning,
-} from "../../../controlplane/environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/api/environment_service_pb";
 import type { EnvironmentRef } from "./client";
 import { followConnect } from "../transport/connect";
 import { environments } from "../transport/environments_client";

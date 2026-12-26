@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
+	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/session_ingresspb"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"

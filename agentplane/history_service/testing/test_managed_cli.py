@@ -15,8 +15,8 @@ from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_p
 from agentplane.env.e2e.testing.history_ingress import history_ingress
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService
 from agentplane.net.peertls.config import EGRESS_PROXY_URI, HISTORY_SERVICE_URI
+from agentplane.policy.api import policy_service_pb2
 from agentplane.policy.testing.policy_controller_process import POLICY_MANAGER_URI
-from agentplane.policy.v1 import policy_service_pb2
 from agentplane.proto import event_log_pb2, event_pb2, identity_pb2, session_pb2
 from agentplane.testing.tls import issue_workload_leaf, server_tls_context
 

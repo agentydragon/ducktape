@@ -13,7 +13,7 @@ from uuid import uuid4
 from google.protobuf.json_format import MessageToDict
 
 from agentplane.app.testing.client import Client
-from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.proto import event_pb2, session_pb2
 from agentplane.system_tests.driver.action_cli import CLI

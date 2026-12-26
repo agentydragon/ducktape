@@ -11,7 +11,7 @@ import {
   PolicySetSchema,
   type Identity,
   type PolicyBinding,
-} from "../../../policy/v1/policy_service_pb";
+} from "../../../policy/api/policy_service_pb";
 import { liveStream, streamOutage } from "../testing/stream_status";
 import { EnvironmentIdentity } from "./environment_identity";
 

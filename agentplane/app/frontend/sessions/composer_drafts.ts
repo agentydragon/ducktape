@@ -3,7 +3,7 @@ import { create } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
-import { DraftAttachmentSchema, type DraftAttachment } from "../../app_service_pb";
+import { DraftAttachmentSchema, type DraftAttachment } from "../../api/app_service_pb";
 import { followConnect } from "../transport/connect";
 import { appServiceClient } from "../transport/app_service_client";
 import { Listeners } from "../transport/listeners";

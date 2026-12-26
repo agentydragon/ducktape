@@ -25,7 +25,7 @@ import {
   type ReadSessionEventsResponse,
   type ThreadEntity,
   type ThreadPayloadReference,
-} from "../../../../history_service/api/history/history_service_pb";
+} from "../../../../history_service/api/history_service_pb";
 import { EventEntrySchema, type EventEntry } from "../../../../proto/event_log_pb";
 import { ThreadFold } from "../fold/thread_fold";
 import type { SavedEvents, ThreadCache } from "../thread_cache";

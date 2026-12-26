@@ -603,7 +603,7 @@ Keep [delivery authority](../docs/runner_delivery_and_harness_design.md#destinat
 separate from address lookup. Broader provisioning, service regrouping and
 multi-target UI need not block initial zero-Environment support.
 
-- [Dispatcher](../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher.proto)
+- [Dispatcher](../controlplane/session_dispatcher/api/session_dispatcher.proto)
   and [HarnessHost](../harness_host/harness_host.proto) — route to the sampler
   independently of an executor. Preserve privileged and delegated checks,
   exact retry identity and the original fences of accepted work.
@@ -622,14 +622,14 @@ multi-target UI need not block initial zero-Environment support.
 - [History ingress](../history_service/internal/ingress/ingress.go) —
   coordinate writer authorization, optional and multiple target provenance,
   legacy records and [filters](../history_service/internal/reads/summaries.go).
-  Keep [reads](../history_service/api/history/history_service.proto) available
+  Keep [reads](../history_service/api/history_service.proto) available
   by Session ID without live placement. Preserve [Action authority](../action_service/history/contract/inputs.go).
 - [App listings](../app/TODO.md#session-and-environment-listings) —
   adapt [Thread views](../app/frontend/sessions/client.ts),
   [grouping](../app/frontend/sessions/thread_groups.ts), pagination and
   [History presentation](task_dag.md#session_history_presentation--represent-sessions-without-a-required-sandbox).
 - [Gateway](../controlplane/environments/runtimeproxy/sandboxes.go),
-  [Runtime](../env/runtime/control/environment_runtime.proto) and
+  [Runtime](../env/api/environment_runtime.proto) and
   [system tests](../system_tests/driver/agent.py) — retain exact Environment
   and workload fences on lifecycle, quiesce and execution. Reject unauthorized
   attach, wake or execute and same-name replacements. Test the

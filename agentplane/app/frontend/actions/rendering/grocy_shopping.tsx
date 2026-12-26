@@ -3,7 +3,7 @@ import type { JSX, ReactNode } from "react";
 import * as z from "zod";
 
 import { Line } from "../../ui/line";
-import type { GrocyReferenceSummary } from "../../../../action_service/api/contracts/operator_action_service_pb";
+import type { GrocyReferenceSummary } from "../../../../action_service/api/operator_action_service_pb";
 import { defineCallPreview, defineReceiptPreview, useCompactPane } from "./entry";
 import {
   type GrocyRenderer,

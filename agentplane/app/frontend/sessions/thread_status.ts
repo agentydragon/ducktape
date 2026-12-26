@@ -4,7 +4,7 @@ import {
   SessionStatus_Admission as Admission,
   SessionStatus_Materialization as Materialization,
   SessionStatus_RequiredEnvironment as RequiredEnvironment,
-} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { HarnessAttachment_State, type Session } from "../../../harness_host/harness_host_pb";
 import { SetupState } from "../../../proto/session_pb";
 import type { Live } from "../transport/live";

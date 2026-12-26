@@ -2,7 +2,7 @@
 
 A Sandbox presents its workload credential to the egress proxy. The proxy resolves its Identity,
 reads that subject's live bindings and evaluates the egress rules in their PolicySets.
-PolicyService owns the [policy sets and bindings](../policy/v1/policy_service.proto).
+PolicyService owns the [policy sets and bindings](../policy/api/policy_service.proto).
 [Egress contract](../egress/SPEC.md#decision) · [Policy sets](adr_policy_sets.md)
 
 ## Worked examples

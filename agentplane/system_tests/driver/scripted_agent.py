@@ -10,9 +10,9 @@ from uuid import uuid4
 from google.protobuf import json_format
 from more_itertools import one
 
-from agentplane.action_service.api.contracts import action_service_pb2
+from agentplane.action_service.api import action_service_pb2
 from agentplane.app.testing.client import Client
-from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.proto import session_pb2
 from agentplane.system_tests.driver.action_cli import json_command, submission

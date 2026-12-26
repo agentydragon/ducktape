@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	pb "github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
+	pb "github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 

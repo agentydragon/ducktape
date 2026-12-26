@@ -6,14 +6,14 @@ import {
   OperatingMode,
   ReadinessState,
   ResourceStatus,
-} from "../../../controlplane/environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/api/environment_service_pb";
 import { clone, create, type MessageInitShape } from "@bufbuild/protobuf";
 import {
   AppService,
   HarnessModelOffersSchema,
   type CreateSessionRequest,
   type ListModelsResponse,
-} from "../../app_service_pb";
+} from "../../api/app_service_pb";
 import {
   SandboxPresetSchema,
   ThreadPresetSchema,
@@ -23,7 +23,7 @@ import {
   type LangfuseSearch,
   type TraceSearch,
 } from "../../public_config_pb";
-import { FeedStatus, HistoryService } from "../../../history_service/api/history/history_service_pb";
+import { FeedStatus, HistoryService } from "../../../history_service/api/history_service_pb";
 import {
   EgressBindingDiagnosticsSchema,
   IdentitySchema,
@@ -31,18 +31,18 @@ import {
   PolicySetSchema,
   type PolicyBinding,
   type PolicySet,
-} from "../../../policy/v1/policy_service_pb";
+} from "../../../policy/api/policy_service_pb";
 
 import { readySandbox as makeReadySandbox } from "../testing/sandbox";
 import type { ThreadView } from "../sessions/client";
 import { TEST_REASONING_EFFORTS, testModelCatalog } from "../sessions/testing/model_catalog";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { ActionService, type WatchActionPolicyRequest } from "../../../action_service/api/contracts/action_service_pb";
-import { EgressAdmin, type WatchDecisionsRequest } from "../../../egress/api/admin/egress_admin_pb";
+import { ActionService, type WatchActionPolicyRequest } from "../../../action_service/api/action_service_pb";
+import { EgressAdmin, type WatchDecisionsRequest } from "../../../egress/api/egress_admin_pb";
 import {
   SessionDispatcher,
   SessionStatus_Materialization,
-} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { rpcWatchRoute, type ServedRpcWatch } from "../testing/rpc_watch";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import { rpcWatch } from "../testing/network";

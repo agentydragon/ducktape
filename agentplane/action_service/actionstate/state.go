@@ -1,7 +1,7 @@
 // Package actionstate classifies Action lifecycle states and owns their stable storage names.
 package actionstate
 
-import "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+import "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 
 // SQL rows and Notification payloads use this stable text vocabulary.
 var storedStates = [...]struct {

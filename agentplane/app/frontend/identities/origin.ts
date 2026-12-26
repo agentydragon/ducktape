@@ -1,4 +1,4 @@
-import type { Identity } from "../../../policy/v1/policy_service_pb";
+import type { Identity } from "../../../policy/api/policy_service_pb";
 
 /**
  * Where an identity came from, as far as its object says. Flux labels what it applies from git.

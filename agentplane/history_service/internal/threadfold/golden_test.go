@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"testing"
 
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 	"github.com/google/uuid"

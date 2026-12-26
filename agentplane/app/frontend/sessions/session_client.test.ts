@@ -2,13 +2,13 @@ import { create, fromBinary, toBinary, toJson, type MessageInitShape } from "@bu
 import { ValueSchema } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { afterEach, expect, it, vi } from "vitest";
-import { AppService, CreateSessionRequestSchema, CreateSessionResponseSchema } from "../../app_service_pb";
+import { AppService, CreateSessionRequestSchema, CreateSessionResponseSchema } from "../../api/app_service_pb";
 import { Harness, SessionSpecSchema } from "../../../proto/session_pb";
 import {
   type SessionSchema,
   SessionDispatcher,
   SessionStatus_Materialization,
-} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import { connectProtoResponse } from "../testing/connect_proto";
 import {

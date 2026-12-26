@@ -15,7 +15,7 @@ go_library(
     deps = [
         "//agentplane/controlplane/environments/internal/controller",
         "//agentplane/controlplane/environments/sandboxapi",
-        "//agentplane/env/runtime/control:environment_runtime_go_proto",
+        "//agentplane/env/api:environment_runtime_go_proto",
         "//agentplane/grpc/streaming",
         "//agentplane/identity/credentials/workloadid",
         "//agentplane/net/peertls",
@@ -38,7 +38,7 @@ go_test(
     deps = [
         "//agentplane/controlplane/environments/internal/controller",
         "//agentplane/controlplane/environments/sandboxapi",
-        "//agentplane/env/runtime/control:environment_runtime_go_proto",
+        "//agentplane/env/api:environment_runtime_go_proto",
         "//agentplane/identity/credentials/workloadid",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",

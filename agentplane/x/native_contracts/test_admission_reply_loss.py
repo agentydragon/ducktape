@@ -16,7 +16,7 @@ import pytest_bazel
 from google.protobuf.message import DecodeError
 from python.runfiles import Runfiles
 
-from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted
 from agentplane.env.e2e.testing import events
 from agentplane.env.e2e.testing.config import RunnerTestConfig

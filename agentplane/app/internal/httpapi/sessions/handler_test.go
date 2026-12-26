@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
+	apppb "github.com/agentydragon/ducktape/agentplane/app/api/appservicepb"
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"

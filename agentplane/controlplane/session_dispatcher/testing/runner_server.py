@@ -10,7 +10,7 @@ from pathlib import Path
 import grpc
 from cryptography import x509
 
-from agentplane.env.runtime.control import environment_runtime_pb2
+from agentplane.env.api import environment_runtime_pb2
 from agentplane.net.peertls import config_pb2
 from agentplane.net.peertls.config import RUNTIME_PROXY_URI, SANDBOX_CONTROLLER_URI
 from agentplane.proto import environment_runtime_state_pb2

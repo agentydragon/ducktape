@@ -7,7 +7,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   MailboxSubscriptionSchema,
   SessionDispatcher,
-} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { stubRpcWatchFetch } from "../testing/rpc_watch";
 import {
   dispatcherSubscriptionState,

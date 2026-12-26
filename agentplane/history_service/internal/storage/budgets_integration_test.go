@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	historytesting "github.com/agentydragon/ducktape/agentplane/history_service/testing"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"

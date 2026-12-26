@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	session_ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
+	session_ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	transport "github.com/agentydragon/ducktape/agentplane/net/peertls"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"

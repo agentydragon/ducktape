@@ -13,7 +13,7 @@ import pytest_bazel
 from opentelemetry import trace
 
 from agentplane.app.testing.client import Client
-from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.proto import identity_pb2
 
 # gazelle:include_dep @pypi//protobuf

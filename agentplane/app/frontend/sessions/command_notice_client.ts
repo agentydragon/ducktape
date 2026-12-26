@@ -2,7 +2,7 @@ import type {
   CommandNoticeAcknowledgement,
   CommandNoticeRevision,
   ListCommandNoticeAcknowledgementsResponse,
-} from "../../app_service_pb";
+} from "../../api/app_service_pb";
 import { appServiceClient } from "../transport/app_service_client";
 
 const PAGE_SIZE = 25;

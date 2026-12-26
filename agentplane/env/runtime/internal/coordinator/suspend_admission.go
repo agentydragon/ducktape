@@ -3,8 +3,8 @@ package coordinator
 import (
 	"context"
 
+	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	runtimecontrol "github.com/agentydragon/ducktape/agentplane/env/runtime/control"
-	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"

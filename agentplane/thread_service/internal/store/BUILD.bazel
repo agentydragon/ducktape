@@ -8,7 +8,7 @@ go_library(
     deps = [
         "//agentplane/postgres",
         "//agentplane/proto:identity_go_proto",
-        "//agentplane/thread_service/api/threads:threads_go_proto",
+        "//agentplane/thread_service/api:threads_go_proto",
         "//agentplane/thread_service/internal/sqlcdb",
         "@com_github_google_uuid//:uuid",
         "@org_golang_google_grpc//codes",

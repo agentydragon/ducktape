@@ -6,7 +6,7 @@ import {
   type Dispatch,
   type DispatchWorkset,
   type DispatchWorksetItem,
-} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { displayableError } from "../transport/client";
 import { followConnect } from "../transport/connect";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";

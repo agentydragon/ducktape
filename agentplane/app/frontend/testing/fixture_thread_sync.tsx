@@ -4,7 +4,7 @@
  */
 import { createContext, type JSX, type ReactNode, useContext, useSyncExternalStore } from "react";
 
-import type { ThreadEntity, ThreadPayloadReference } from "../../../history_service/api/history/history_service_pb";
+import type { ThreadEntity, ThreadPayloadReference } from "../../../history_service/api/history_service_pb";
 import type { Payload, ThreadState, ThreadSync } from "../sessions/thread_sync";
 import { Listeners } from "../transport/listeners";
 import type { StreamConnection } from "../transport/stream_reader";

@@ -16,7 +16,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/app:app_service_pb",
+        "//agentplane/app/api:app_service_pb",
         "//agentplane/controlplane/environments/runtimeconfig:catalog_pb",
         "//agentplane/proto:session_pb",
     ],
@@ -28,7 +28,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:event_pb",
     ],
 )
@@ -41,12 +41,12 @@ ts_library(
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//agentplane/app:app_service_pb",
+        "//agentplane/app/api:app_service_pb",
         "//agentplane/app/frontend/sessions:client",
         "//agentplane/app/frontend/sessions:thread_sync",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/harness_host:harness_host_pb",
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:session_pb",
     ],
 )
@@ -57,7 +57,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/history_service/api:history_service_pb",
     ],
 )
 
@@ -68,7 +68,7 @@ agentplane_vitest_test(
         ":session_summary_mask",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/vitest",
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:session_pb",
     ],
 )
@@ -83,8 +83,8 @@ ts_library(
         "//agentplane/app/frontend/sessions:client",
         "//agentplane/app/frontend/testing:connect_fetch",
         "//agentplane/app/frontend/testing:rpc_watch",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/history_service/api:history_service_pb",
     ],
 )
 

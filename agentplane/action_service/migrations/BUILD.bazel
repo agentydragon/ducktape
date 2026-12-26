@@ -17,11 +17,11 @@ go_library(
     ],
     deps = [
         "//agentplane/action_service/actionresult",
-        "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/postgres/background",
         "//agentplane/postgres/migrate",
         "//agentplane/proto:environment_lifecycle_go_proto",
-        "//agentplane/thread_service/api/threads:threads_go_proto",
+        "//agentplane/thread_service/api:threads_go_proto",
         "@com_github_pressly_goose_v3//:goose",
         "@org_golang_google_genproto_googleapis_rpc//code",
         "@org_golang_google_protobuf//encoding/protojson",
@@ -40,7 +40,7 @@ go_test(
     embed = [":migrations"],
     tags = ["requires_docker"],
     deps = [
-        "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/postgres/migrate/migratetest",
         "//agentplane/proto:environment_lifecycle_go_proto",
         "//agentplane/testing/postgres",

@@ -2,13 +2,13 @@ import { binaryClient } from "../transport/connect";
 import { followFrames, type FrameHandlers } from "../transport/stream_reader";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
 import { getSession } from "./session_client";
-import type { MailboxSubscription } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import type { MailboxSubscription } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import {
   ThreadService,
   type Message,
   type ReadThreadResponse,
   type Thread,
-} from "../../../thread_service/api/threads/threads_pb";
+} from "../../../thread_service/api/threads_pb";
 
 const threads = binaryClient(ThreadService, "/upstream/threads");
 

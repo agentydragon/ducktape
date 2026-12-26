@@ -1,4 +1,4 @@
-import { DeliveryState } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { DeliveryState } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { FocusTrap, Popover, Stack, Text } from "@mantine/core";
 import { IconCheck } from "../ui/icons";
 import { type JSX, type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";

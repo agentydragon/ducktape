@@ -7,7 +7,7 @@ import { historyServiceClient } from "../transport/history_service_client";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
 import { TurnStatusSchema } from "../../../proto/event_pb";
 import { type ExactEnvironment, Harness, HarnessSchema } from "../../../proto/session_pb";
-import { ThreadMetadataSchema, type ThreadMetadata } from "../../app_service_pb";
+import { ThreadMetadataSchema, type ThreadMetadata } from "../../api/app_service_pb";
 import {
   SessionSummarySchema,
   ThreadEntityKind,
@@ -20,7 +20,7 @@ import {
   type ReadSessionEventsResponse,
   type ReadSessionObservationsRequest,
   type ReadSessionObservationsResponse,
-} from "../../../history_service/api/history/history_service_pb";
+} from "../../../history_service/api/history_service_pb";
 import {
   type BatchGetDispatchesResponse,
   type BatchGetDispatchesResponse_Result,
@@ -30,7 +30,7 @@ import {
   type Dispatch,
   type Session,
   type HistoricalThread,
-} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import type { ThreadSummary } from "./summary_fields";
 
 /** App metadata and its History projection stay in their generated wire shapes. */

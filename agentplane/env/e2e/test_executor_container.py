@@ -20,13 +20,13 @@ from tenacity import AsyncRetrying, Retrying, retry, retry_if_exception_type, st
 
 from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.env import config_pb2
+from agentplane.env.api import executor_pb2, executor_pb2_grpc
 from agentplane.env.e2e.testing import events, launches
 from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.driver import RunnerDriver, SessionFollow, SessionSealedError
 from agentplane.env.e2e.testing.fixtures import ModelEndpoint
 from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.env.e2e.testing.process_fixtures import wait_for_exit
-from agentplane.env.runtime.execution import executor_pb2, executor_pb2_grpc
 from agentplane.env.runtime.execution.companion.control import control_pb2, control_pb2_grpc
 from agentplane.env.runtime.execution.testing.executor_companion import (
     ExecutorCompanion,

@@ -67,9 +67,9 @@ protobuf results readable until we decide what agents should see on replay.
       each as expand → readers → contract, as in #24908/#24918/#24919 and #25110/#25111/#25112.
       Remaining:
   - [Runtime and app consumers](plans/environment_uid_consumers.md): `sandbox_uid` in
-    `env/runtime/execution/executor.proto` (`SandboxIncarnationChanged`); `sandbox_identity{,_uid}_metadata_key` in `app/public_config.proto`.
+    `env/api/executor.proto` (`SandboxIncarnationChanged`); `sandbox_identity{,_uid}_metadata_key` in `app/public_config.proto`.
   - RPCs and messages named for Sandbox: `RevokeSandboxPolicyBinding` and
-    `PutSandboxLauncherGrant` (`policy/v1/policy_service.proto`); `ListSandboxPresets`,
+    `PutSandboxLauncherGrant` (`policy/api/policy_service.proto`); `ListSandboxPresets`,
     `GetSandboxForm`, `SandboxPreset` and `NewSandboxDefaults` (`app/`); `SandboxDestination`
     (`proto/identity.proto`).
   - Dispatcher columns: `mailbox_entry.sender_sandbox{,_uid}` and the `sandbox_name`/`sandbox_uid`

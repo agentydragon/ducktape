@@ -9,7 +9,7 @@ import pytest
 import pytest_bazel
 
 from agentplane.app.testing.client import Client
-from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver.suspension import wait_until_suspended_without_pod
 

@@ -5,7 +5,7 @@ import {
   PolicyBindingSchema,
   type Identity,
   type PolicyBinding,
-} from "../../../policy/v1/policy_service_pb";
+} from "../../../policy/api/policy_service_pb";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { clone, create } from "@bufbuild/protobuf";
 import { PERSONAL_IDENTITY_UID } from "../connections/testing/fixture";

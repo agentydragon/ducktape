@@ -14,7 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	pb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threads/threadspb"
+	pb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb"
 	"github.com/agentydragon/ducktape/agentplane/thread_service/internal/store"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"

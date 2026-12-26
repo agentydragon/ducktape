@@ -3,7 +3,7 @@ import {
   PolicySetSchema,
   type PolicyBinding,
   type PolicySet,
-} from "../../../policy/v1/policy_service_pb";
+} from "../../../policy/api/policy_service_pb";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { create, fromJson } from "@bufbuild/protobuf";
 import { HOUR, ago } from "./clock";

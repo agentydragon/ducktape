@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
+	apppb "github.com/agentydragon/ducktape/agentplane/app/api/appservicepb"
 	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
-	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
 	sessionhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/sessions"
 	streamhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/streams"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"

@@ -14,7 +14,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/executor",
     visibility = ["//agentplane/sampler:__subpackages__"],
     deps = [
-        "//agentplane/env/runtime/execution:executor_go_proto",
+        "//agentplane/env/api:executor_go_proto",
         "//agentplane/grpc/svidclient",
         "//agentplane/net/peertls",
         "//agentplane/observability",
@@ -50,7 +50,7 @@ go_test(
     race = "on",
     tags = ["requires_docker"],
     deps = [
-        "//agentplane/env/runtime/execution:executor_go_proto",
+        "//agentplane/env/api:executor_go_proto",
         "//agentplane/env/runtime/execution/native",
         "//agentplane/env/runtime/execution/typedbackend",
         "//agentplane/proto:event_go_proto",

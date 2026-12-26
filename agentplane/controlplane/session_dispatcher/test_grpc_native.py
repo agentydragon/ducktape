@@ -13,21 +13,18 @@ import pytest_bazel
 from more_itertools import one
 
 from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2, session_dispatcher_pb2_grpc
 from agentplane.controlplane.session_dispatcher.client import SandboxControlClient, SandboxRunner
-from agentplane.controlplane.session_dispatcher.dispatcher.api.session import (
-    session_dispatcher_pb2,
-    session_dispatcher_pb2_grpc,
-)
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (
     SessionDispatcherClient,
     admitted,
     create_and_wait,
 )
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
+from agentplane.env.api import executor_pb2, executor_pb2_grpc
 from agentplane.env.e2e.testing import events, launches
 from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.process import RunningRunner
-from agentplane.env.runtime.execution import executor_pb2, executor_pb2_grpc
 from agentplane.grpc.calls import ServiceError, dial
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.testing.fixtures import workload_policy_controllers

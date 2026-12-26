@@ -3,7 +3,7 @@ package store
 import (
 	"testing"
 
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 )
 

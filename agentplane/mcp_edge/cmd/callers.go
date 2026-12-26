@@ -7,9 +7,9 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/connections"
+	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
-	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 )
 
 // identitySource is what the edge needs of an Identity view: the picker list, exact UID checks, and readiness.

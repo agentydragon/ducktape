@@ -6,14 +6,14 @@ follows it; code that differs converges on it.
 ## Schema and generated code
 
 - One `<name>.proto` per API, in the directory of the service that serves it
-  (`agentplane/history_service/api/history/history_service.proto`). A messages-only proto that two or more
+  (`agentplane/history_service/api/history_service.proto`). A messages-only proto that two or more
   services import stays in `agentplane/proto/`.
 - Name a new API's package after the service that serves it, `agentplane.<service>`, with no
   version suffix and no `v1/` directory (`agentplane/history_service/` → `agentplane.history_service`).
   Existing `.v1` packages keep their names until package alignment. Top-level names, including enum values, must be unique across
   the entire proto package. Check the declaration even across directories. For example,
-  [History reads](../history_service/api/history/history_service.proto) and
-  [journal ingress](../history_service/api/ingress/session_ingress.proto) share
+  [History reads](../history_service/api/history_service.proto) and
+  [journal ingress](../history_service/api/session_ingress.proto) share
   `agentplane.history_service`.
 - Preserve existing packages when moving sources. Renaming one changes gRPC method paths and
   `Any` type URLs. [Package alignment](../plans/task_dag.md#proto_package_alignment--align-protobuf-packages-with-their-directories)

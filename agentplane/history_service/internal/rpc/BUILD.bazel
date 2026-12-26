@@ -14,7 +14,7 @@ go_library(
     deps = [
         "//agentplane/canonicaluuid",
         "//agentplane/grpc/streaming",
-        "//agentplane/history_service/api/history:history_service_go_proto",
+        "//agentplane/history_service/api:history_service_go_proto",
         "//agentplane/history_service/internal/projection",
         "//agentplane/history_service/internal/reads",
         "//agentplane/history_service/internal/storage",
@@ -38,7 +38,7 @@ go_test(
     srcs = ["summary_fields_test.go"],
     embed = [":rpc"],
     deps = [
-        "//agentplane/history_service/api/history:history_service_go_proto",
+        "//agentplane/history_service/api:history_service_go_proto",
         "//agentplane/proto:session_go_proto",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",
@@ -60,7 +60,7 @@ go_test(
     embed = [":rpc"],
     tags = ["requires_docker"],
     deps = [
-        "//agentplane/history_service/api/history:history_service_go_proto",
+        "//agentplane/history_service/api:history_service_go_proto",
         "//agentplane/history_service/internal/projection",
         "//agentplane/history_service/internal/reads",
         "//agentplane/history_service/internal/storage",

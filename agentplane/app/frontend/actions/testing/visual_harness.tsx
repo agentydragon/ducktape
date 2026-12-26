@@ -2,7 +2,7 @@ import { registerRoutes } from "../../testing/fetch_mock";
 import "@mantine/core/styles.css";
 
 import type { JsonValue } from "@bufbuild/protobuf";
-import type { ActionRequest } from "../../../../action_service/api/contracts/action_service_pb";
+import type { ActionRequest } from "../../../../action_service/api/action_service_pb";
 import { ActionRenderingContext, ActionRendering, type ActionRegistry } from "../rendering/dispatch";
 import { ActionPresentationsVisual } from "./action_presentations_visual";
 // Action decision buttons use the shell stylesheet at desktop widths.

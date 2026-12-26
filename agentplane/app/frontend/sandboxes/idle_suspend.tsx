@@ -1,4 +1,4 @@
-import type { EnvironmentDescriptor } from "../../../controlplane/environments/v1/environment_service_pb";
+import type { EnvironmentDescriptor } from "../../../controlplane/environments/api/environment_service_pb";
 import { NumberInput } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useState } from "react";

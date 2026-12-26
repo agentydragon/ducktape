@@ -20,10 +20,7 @@ from agentplane.app.testing.connect_stream import ConnectStreamError, results, r
 from agentplane.app.testing.peer_tls import app_peer_tls
 from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, SandboxesAccess, app_process
 from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
-from agentplane.controlplane.session_dispatcher.dispatcher.api.session import (
-    session_dispatcher_pb2,
-    session_dispatcher_pb2_grpc,
-)
+from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2, session_dispatcher_pb2_grpc
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.net.peertls import config_pb2
 from agentplane.net.peertls.config import SESSION_DISPATCHER_URI

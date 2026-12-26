@@ -4,7 +4,7 @@ import type { AutosuspendBlocker } from "../../../proto/environment_lifecycle_pb
 import {
   EnvironmentPhase,
   type EnvironmentDescriptor,
-} from "../../../controlplane/environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/api/environment_service_pb";
 
 import { sandboxReady, sandboxStarting, sandboxSuspended } from "../sandboxes/sandbox_status";
 

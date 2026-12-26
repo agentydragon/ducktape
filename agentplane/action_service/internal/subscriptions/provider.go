@@ -14,7 +14,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionevent"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
-	pb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	pb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	npb "github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/notificationprovider"
 	"github.com/google/uuid"

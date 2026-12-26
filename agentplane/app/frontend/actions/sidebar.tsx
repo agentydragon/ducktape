@@ -6,7 +6,7 @@ import { Link, useLocation } from "react-router";
 import { JsonBlock } from "../ui/text_block";
 import { ResizeHandle, usePaneSize } from "../../../../util/frontend/resize_handle";
 import { ACTION_RENDERERS, MissingActionRendering, useActionRendering } from "./rendering/dispatch";
-import { ActionState, type ActionRequest } from "../../../action_service/api/contracts/action_service_pb";
+import { ActionState, type ActionRequest } from "../../../action_service/api/action_service_pb";
 import { actionArguments, actionIdentity, executionPrincipal } from "./presentation";
 import { ActionRequestsContext, RequestDecisionButtons } from "./requests";
 import { LastSeen } from "../ui/last_seen";

@@ -2,7 +2,7 @@
 
 # gazelle:include_dep @pypi//protobuf
 
-from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.proto import identity_pb2
 
 # Both carry the Environment's `name` and `uid`; clients address it by UID.

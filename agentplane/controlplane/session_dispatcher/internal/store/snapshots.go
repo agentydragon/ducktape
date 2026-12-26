@@ -3,8 +3,8 @@ package store
 import (
 	"fmt"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/dispatchstate"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/dispatchstate"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )

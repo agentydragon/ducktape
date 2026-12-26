@@ -7,7 +7,7 @@ go_library(
     visibility = ["//agentplane/cli:__subpackages__"],
     deps = [
         "//agentplane/cli/internal/invocation",
-        "//agentplane/history_service/api/history:history_service_go_proto",
+        "//agentplane/history_service/api:history_service_go_proto",
         "@com_github_spf13_cobra//:cobra",
         "@org_golang_google_protobuf//encoding/protojson",
         "@org_golang_google_protobuf//proto",

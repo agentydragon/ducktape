@@ -1,6 +1,6 @@
-# gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
-# gazelle:resolve py agentplane.policy.v1.policy_service_pb2_grpc //agentplane/policy/v1:policy_service_pb2_grpc
-# gazelle:resolve py agentplane.app.app_service_pb2 //agentplane/app:app_service_pb2
+# gazelle:resolve py agentplane.policy.api.policy_service_pb2 //agentplane/policy/api:policy_service_pb2
+# gazelle:resolve py agentplane.policy.api.policy_service_pb2_grpc //agentplane/policy/api:policy_service_pb2_grpc
+# gazelle:resolve py agentplane.app.api.app_service_pb2 //agentplane/app/api:app_service_pb2
 load("@aspect_rules_ts//ts:proto.bzl", "ts_proto_library")
 load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
 load("@protobuf//bazel:proto_library.bzl", "proto_library")
@@ -15,57 +15,6 @@ package(default_visibility = [
     "//agentplane/app:__subpackages__",
     "//agentplane/system_tests:__subpackages__",
 ])
-
-proto_library(
-    name = "app_service_proto",
-    srcs = ["app_service.proto"],
-    deps = [
-        ":public_config_proto",
-        "//agentplane/controlplane/environments/runtimeconfig:catalog_proto",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_proto",
-        "//agentplane/journal/stats:journal_stats_proto",
-        "//agentplane/proto:session_proto",
-        "@protobuf//:empty_proto",
-        "@protobuf//:struct_proto",
-        "@protobuf//:timestamp_proto",
-    ],
-)
-
-go_proto_library(
-    name = "app_service_go_proto",
-    compilers = [
-        "@io_bazel_rules_go//proto:go_proto",
-        "@io_bazel_rules_go//proto:go_grpc_v2",
-    ],
-    importpath = "github.com/agentydragon/ducktape/agentplane/app/appservicepb",
-    proto = ":app_service_proto",
-    deps = [
-        ":public_config_go_proto",
-        "//agentplane/controlplane/environments/runtimeconfig:catalog_go_proto",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
-        "//agentplane/journal/stats:journal_stats_go_proto",
-        "//agentplane/proto:session_go_proto",
-    ],
-)
-
-ts_proto_library(
-    name = "app_service_pb",
-    copy_files = False,
-    node_modules = "//:node_modules",
-    proto = ":app_service_proto",
-    deps = [
-        ":public_config_pb",
-        "//agentplane/controlplane/environments/runtimeconfig:catalog_pb",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
-        "//agentplane/journal/stats:journal_stats_pb",
-        "//agentplane/proto:session_pb",
-    ],
-)
-
-py_proto_library_with_mypy_stubs(
-    name = "app_service_pb2",
-    deps = [":app_service_proto"],
-)
 
 proto_library(
     name = "config_proto",
@@ -153,8 +102,8 @@ py_proto_library_with_mypy_stubs(
     ],
 )
 
-# gazelle:resolve py agentplane.action_service.api.contracts.action_service_pb2 //agentplane/action_service/api/contracts:action_service_pb2
-# gazelle:resolve py agentplane.controlplane.environments.v1.environment_service_pb2 //agentplane/controlplane/environments/v1:environment_service_pb2
+# gazelle:resolve py agentplane.action_service.api.action_service_pb2 //agentplane/action_service/api:action_service_pb2
+# gazelle:resolve py agentplane.controlplane.environments.api.environment_service_pb2 //agentplane/controlplane/environments/api:environment_service_pb2
 
 py_test(
     name = "test_external_mcp",
@@ -169,9 +118,9 @@ py_test(
         ":oidc",
         "//:conftest",
         "//agentplane/action_service:config_pb2",
-        "//agentplane/action_service/api/contracts:action_service_pb2",
-        "//agentplane/action_service/api/contracts:executor_kind_pb2",
-        "//agentplane/action_service/api/contracts:operator_action_service_pb2",
+        "//agentplane/action_service/api:action_service_pb2",
+        "//agentplane/action_service/api:executor_kind_pb2",
+        "//agentplane/action_service/api:operator_action_service_pb2",
         "//agentplane/app:config_pb2",
         "//agentplane/app/testing:browser_certificate",
         "//agentplane/app/testing:connect",
@@ -180,7 +129,7 @@ py_test(
         "//agentplane/identity/auth:listener_pb2",
         "//agentplane/identity/operator:config_pb2",
         "//agentplane/mcp_edge:config_pb2",
-        "//agentplane/mcp_edge/api/connection:connection_service_pb2",
+        "//agentplane/mcp_edge/api:connection_service_pb2",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
         "//agentplane/policy:config_pb2",
@@ -222,7 +171,7 @@ py_test(
     requires_docker = True,
     deps = [
         "//:conftest",
-        "//agentplane/action_service/api/contracts:action_service_pb2",
+        "//agentplane/action_service/api:action_service_pb2",
         "//agentplane/app/testing:connect",
         "//agentplane/app/testing:connect_stream",
         "//agentplane/app/testing:fake_action_service",
@@ -252,8 +201,8 @@ py_test(
         "//agentplane/app/testing:integration_fixtures",
         "//agentplane/app/testing:replication_process",
         "//agentplane/app/testing:thread_test_support",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
         "//util:net",
         "@pypi//httpx",
         "@pypi//protobuf",
@@ -273,8 +222,8 @@ py_test(
         "//agentplane/app/testing:connect",
         "//agentplane/app/testing:integration_fixtures",
         "//agentplane/app/testing:replication_process",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/controlplane/environments/testing:controller_site",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
         "@pypi//httpx",
         "@pypi//protobuf",
         "@pypi//pytest_bazel",
@@ -298,8 +247,8 @@ py_test(
         "//agentplane/app/testing:peer_tls",
         "//agentplane/app/testing:replication_process",
         "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2_grpc",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2_grpc",
         "//agentplane/history_service/testing:go_service",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
@@ -341,14 +290,14 @@ runtime_integration_test(
         "//agentplane/app/testing:replication_process",
         "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
         "//agentplane/controlplane/session_dispatcher:client",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
         "//agentplane/env/e2e/testing:claude_transcript",
         "//agentplane/env/e2e/testing:failure_journal",
         "//agentplane/env/e2e/testing:process",
         "//agentplane/grpc:calls",
         "//agentplane/harness_host:harness_host_pb2",
-        "//agentplane/history_service/api/history:history_service_pb2",
+        "//agentplane/history_service/api:history_service_pb2",
         "//agentplane/history_service/fold:models",
         "//agentplane/history_service/testing:go_service",
         "//agentplane/history_service/testing:history",
@@ -421,13 +370,13 @@ py_test(
         "//agentplane/app/testing:peer_tls",
         "//agentplane/app/testing:replication_process",
         "//agentplane/app/testing:thread_test_support",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/controlplane/environments/testing/sandboxcluster:sandbox_namespace",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
         "//agentplane/controlplane/session_dispatcher/testing:dispatcher_process",
-        "//agentplane/egress/api/admin:egress_admin_pb2",
-        "//agentplane/egress/api/admin:egress_admin_pb2_grpc",
+        "//agentplane/egress/api:egress_admin_pb2",
+        "//agentplane/egress/api:egress_admin_pb2_grpc",
         "//agentplane/history_service/testing:go_service",
         "//agentplane/history_service/testing:history",
         "//agentplane/net/peertls:config",
@@ -458,7 +407,7 @@ py_test(
         "//agentplane/app/testing:replication_process",
         "//agentplane/app/testing:replication_source",
         "//agentplane/app/testing:thread_test_support",
-        "//agentplane/history_service/api/history:history_service_pb2",
+        "//agentplane/history_service/api:history_service_pb2",
         "//agentplane/history_service/testing:history",
         "//agentplane/proto:command_pb2",
         "//agentplane/proto:event_pb2",
@@ -485,7 +434,7 @@ runtime_integration_test(
         "//agentplane/env/e2e/testing:launches",
         "//agentplane/env/e2e/testing:process",
         "//agentplane/harness_host:harness_host_pb2",
-        "//agentplane/history_service/api/history:history_service_pb2",
+        "//agentplane/history_service/api:history_service_pb2",
         "//agentplane/proto:command_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/testing:retry",
@@ -508,15 +457,15 @@ runtime_integration_test(
     exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
     deps = [
         "//:conftest",
-        "//agentplane/app:app_service_pb2",
+        "//agentplane/app/api:app_service_pb2",
         "//agentplane/app/testing:client",
         "//agentplane/app/testing:connect",
         "//agentplane/app/testing:integration_fixtures",
         "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
         "//agentplane/env/e2e/testing:process",
-        "//agentplane/history_service/api/history:history_service_pb2",
+        "//agentplane/history_service/api:history_service_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/testing:retry",
         "//agentplane/testing:runtime_fixtures",

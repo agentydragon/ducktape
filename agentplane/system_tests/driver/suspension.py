@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from agentplane.app.testing.client import Client
+from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.environments.testing.environment_ref import EnvironmentRef
-from agentplane.controlplane.environments.v1 import environment_service_pb2
 from agentplane.proto import event_log_pb2
 from agentplane.testing.retry import assertion_attempts
 

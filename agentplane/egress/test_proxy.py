@@ -39,9 +39,9 @@ from more_itertools import one
 from sqlalchemy import create_engine, text
 from tenacity import AsyncRetrying, stop_after_attempt
 
+from agentplane.controlplane.environments.api import environment_service_pb2 as env_pb
 from agentplane.controlplane.environments.testing.controller_site import controller_site
-from agentplane.controlplane.environments.v1 import environment_service_pb2 as env_pb
-from agentplane.egress.api.rules import egress_rules_pb2, egress_rules_pb2_grpc
+from agentplane.egress.api import egress_rules_pb2, egress_rules_pb2_grpc
 from agentplane.egress.config_pb2 import Postgres, Settings
 from agentplane.egress.resources import placeholder_of
 from agentplane.egress.sidecar.config_pb2 import PlatformRoute, RouteTransport
@@ -51,13 +51,13 @@ from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_p
 from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls import config_pb2
 from agentplane.net.peertls.config import EGRESS_PROXY_URI, SANDBOX_CONTROLLER_URI
+from agentplane.policy.api import policy_service_pb2
 from agentplane.policy.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyController
 from agentplane.policy.testing.workload_registrations import (
     Registration,
     request_registration,
     request_standing_registration,
 )
-from agentplane.policy.v1 import policy_service_pb2
 from agentplane.proto.identity_pb2 import Identity
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer, kubernetes_apiserver

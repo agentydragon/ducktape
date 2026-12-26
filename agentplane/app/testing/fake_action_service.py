@@ -11,7 +11,7 @@ from typing import override
 import grpc
 from google.protobuf.message import Message
 
-from agentplane.action_service.api.contracts import action_service_pb2, action_service_pb2_grpc
+from agentplane.action_service.api import action_service_pb2, action_service_pb2_grpc
 from agentplane.grpc.serving import serving
 
 

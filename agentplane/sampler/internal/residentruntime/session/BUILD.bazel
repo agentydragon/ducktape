@@ -22,7 +22,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/session",
     deps = [
         "//agentplane/action_service/actionresult",
-        "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/env/jsonrpc",
         "//agentplane/identity/auth",
         "//agentplane/proto:command_go_proto",
@@ -81,8 +81,8 @@ go_test(
     race = "on",
     tags = ["requires_docker"],
     deps = [
-        "//agentplane/action_service/api/contracts:action_service_go_proto",
-        "//agentplane/env/runtime/execution:executor_go_proto",
+        "//agentplane/action_service/api:action_service_go_proto",
+        "//agentplane/env/api:executor_go_proto",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",
@@ -142,7 +142,7 @@ go_test(
     ],
     race = "on",
     deps = [
-        "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls:config_go_proto",

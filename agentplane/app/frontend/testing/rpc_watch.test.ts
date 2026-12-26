@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { Code, createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
-import { AppService } from "../../app_service_pb";
+import { AppService } from "../../api/app_service_pb";
 import { expect, it, vi } from "vitest";
 
 import type { RpcRoute } from "./connect_fetch";

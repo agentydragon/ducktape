@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 
-import { ListModelsResponseSchema } from "../../app_service_pb";
+import { ListModelsResponseSchema } from "../../api/app_service_pb";
 import { Harness } from "../../../proto/session_pb";
 import { defaultReasoningEffort, effortSelectionForModel, modelPicker } from "./model_catalog";
 

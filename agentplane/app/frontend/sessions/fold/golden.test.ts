@@ -13,7 +13,7 @@ import {
   ThreadPayloadReferenceSchema,
   type ThreadEntity,
   type ThreadPayloadReference,
-} from "../../../../history_service/api/history/history_service_pb";
+} from "../../../../history_service/api/history_service_pb";
 import golden from "../../../../history_service/internal/threadfold/golden.json";
 import { EventEntrySchema } from "../../../../proto/event_log_pb";
 import { ObservationNotUnderstoodError, ThreadFold } from "./thread_fold";

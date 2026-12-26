@@ -2,7 +2,7 @@ import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { Badge, Group, Stack, Text, Tooltip } from "@mantine/core";
 import type { JSX } from "react";
 
-import type { PolicyBinding } from "../../../policy/v1/policy_service_pb";
+import type { PolicyBinding } from "../../../policy/api/policy_service_pb";
 import { TimeAgo } from "../ui/time_ago";
 import type { KubernetesAccounts } from "./accounts";
 import type { IdentityOrigin } from "./origin";

@@ -1,7 +1,7 @@
 import { clone, create, type MessageInitShape } from "@bufbuild/protobuf";
 import { isReflectMessage, reflect, type ReflectMessage } from "@bufbuild/protobuf/reflect";
 
-import { SessionSummarySchema, type SessionSummary } from "../../../../history_service/api/history/history_service_pb";
+import { SessionSummarySchema, type SessionSummary } from "../../../../history_service/api/history_service_pb";
 
 /** Return a private summary copy with only the requested proto field paths. */
 export function maskSessionSummary(

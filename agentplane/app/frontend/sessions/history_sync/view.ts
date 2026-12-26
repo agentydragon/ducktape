@@ -7,7 +7,7 @@ import {
   ViewFilterSchema,
   type FollowedItemSchema,
   type ViewFilter,
-} from "../../../../history_service/api/history/history_service_pb";
+} from "../../../../history_service/api/history_service_pb";
 import { EventEntrySchema, type EventEntry } from "../../../../proto/event_log_pb";
 import { ItemKind } from "../../../../proto/event_pb";
 

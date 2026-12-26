@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest";
 
-import { SessionDispatcher } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { SessionDispatcher } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { stubRpcWatchFetch } from "../testing/rpc_watch";
 import { followMailboxEntries } from "./mailbox_watch";
 

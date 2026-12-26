@@ -1,7 +1,7 @@
 import "./switch_probe";
 import { registerRoutes, rpcRoute, UNANSWERED } from "./fetch_mock";
-import { ThreadService } from "../../../thread_service/api/threads/threads_pb";
-import { WebPushService } from "../../../action_service/api/web_push/web_push_service_pb";
+import { ThreadService } from "../../../thread_service/api/threads_pb";
+import { WebPushService } from "../../../action_service/api/web_push_service_pb";
 
 import { timestampAgo } from "./clock";
 import {
@@ -59,7 +59,7 @@ import {
   payloadKey,
   viewState,
 } from "./thread_rows";
-import { SessionDispatcher } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { SessionDispatcher } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 /**
  * Visual-test harness: Python configures canned data and explicitly mounts the app. No scene registry.
  * `fetch` (stubbed by fetch_mock.ts, imported first) answers API, event stream and watch routes; the
@@ -73,24 +73,24 @@ import {
   ActionState,
   Verdict,
   type ActionRequest,
-} from "../../../action_service/api/contracts/action_service_pb";
-import { OperatorActionService } from "../../../action_service/api/contracts/operator_action_service_pb";
+} from "../../../action_service/api/action_service_pb";
+import { OperatorActionService } from "../../../action_service/api/operator_action_service_pb";
 import {
   PolicyService,
   PolicyBindingSchema,
   WatchPolicyBindingsResponseSchema,
   WatchPolicySetsResponseSchema,
-} from "../../../policy/v1/policy_service_pb";
-import { EgressAdmin, WatchDecisionsResponseSchema } from "../../../egress/api/admin/egress_admin_pb";
-import { SubjectSchema } from "../../../policy/api/resourcev1/policy_types_pb";
-import { ConnectionService } from "../../../mcp_edge/api/connection/connection_service_pb";
+} from "../../../policy/api/policy_service_pb";
+import { EgressAdmin, WatchDecisionsResponseSchema } from "../../../egress/api/egress_admin_pb";
+import { SubjectSchema } from "../../../policy/api/policy_types_pb";
+import { ConnectionService } from "../../../mcp_edge/api/connection_service_pb";
 import {
   EnvironmentService,
   RuntimeAdmission,
   VolumeSchema,
   ResourceStatus,
   BatchGetEnvironmentResourceSummariesResponseSchema,
-} from "../../../controlplane/environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/api/environment_service_pb";
 
 import { TEST_REASONING_EFFORTS } from "../sessions/testing/model_catalog";
 import { acknowledgedQuiescingLifecycleFixture, runtimeDiagnosticsFixture } from "./runtime_diagnostics";
@@ -111,7 +111,7 @@ import {
   SystemComponentState,
   ListModelsResponseSchema,
   WatchThreadMetadataResponseSchema,
-} from "../../app_service_pb";
+} from "../../api/app_service_pb";
 import { HeadlampSchema } from "../../public_config_pb";
 import { ItemKind, TurnStatus } from "../../../proto/event_pb";
 import { MigrationService } from "../../../postgres/migrationstatus/migrations_pb";
@@ -123,7 +123,7 @@ import {
   SessionSummarySchema,
   type ThreadEntity,
   WatchSessionSummariesResponseSchema,
-} from "../../../history_service/api/history/history_service_pb";
+} from "../../../history_service/api/history_service_pb";
 import { actionIntegrationSummaryRoutes, actionPreview } from "../actions/testing/visual_fixtures";
 import { maskSessionSummary } from "../sessions/testing/session_summary_mask";
 import { NotificationStatus } from "../notifications/notification_status";

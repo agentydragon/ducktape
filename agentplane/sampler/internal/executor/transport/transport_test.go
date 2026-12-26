@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
+	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	executorfake "github.com/agentydragon/ducktape/agentplane/testing/executor"
 	"google.golang.org/grpc"

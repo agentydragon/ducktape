@@ -1,7 +1,7 @@
 import { ActionIcon, Anchor, Button, Modal, Table, TextInput, Group, Stack, Text, Title } from "@mantine/core";
 import { type JSX, useMemo, useState } from "react";
 import { Link } from "react-router";
-import type { CreateVolumeRequest, Volume } from "../../../controlplane/environments/v1/environment_service_pb";
+import type { CreateVolumeRequest, Volume } from "../../../controlplane/environments/api/environment_service_pb";
 import { useSessionInventory } from "../sessions/live";
 import { useVolumeInventory } from "./live";
 import { TopbarTitle } from "../shell/topbar";

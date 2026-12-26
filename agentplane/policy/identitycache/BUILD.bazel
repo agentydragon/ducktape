@@ -15,7 +15,7 @@ go_library(
         "//agentplane/net/peertls",
         "//agentplane/net/peertls:config_go_proto",
         "//agentplane/observability",
-        "//agentplane/policy/v1:policy_service_go_proto",
+        "//agentplane/policy/api:policy_service_go_proto",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//health",
@@ -34,7 +34,7 @@ go_test(
     embed = [":identitycache"],
     deps = [
         "//agentplane/identity/auth",
-        "//agentplane/policy/v1:policy_service_go_proto",
+        "//agentplane/policy/api:policy_service_go_proto",
         "//agentplane/testing/grpcserver",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",

@@ -9,7 +9,7 @@ go_binary(
     name = "typedproxy_bin",
     srcs = ["main.go"],
     deps = [
-        "//agentplane/env/runtime/execution:executor_go_proto",
+        "//agentplane/env/api:executor_go_proto",
         "//agentplane/env/runtime/execution/native",
         "//agentplane/env/runtime/execution/typedbackend",
         "//agentplane/env/runtime/execution/typedproxy",

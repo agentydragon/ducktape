@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanupMounted, mountReact } from "../../../../util/frontend/testing/react";
 
 import { stubRpcWatchFetch } from "../testing/rpc_watch";
-import { EgressAdmin } from "../../../egress/api/admin/egress_admin_pb";
+import { EgressAdmin } from "../../../egress/api/egress_admin_pb";
 import { useCredentialMetadata } from "./credential_watch";
 
 function Host() {

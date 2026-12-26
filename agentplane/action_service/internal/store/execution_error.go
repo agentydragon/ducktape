@@ -1,7 +1,7 @@
 package store
 
 import (
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"google.golang.org/protobuf/proto"
 )
 

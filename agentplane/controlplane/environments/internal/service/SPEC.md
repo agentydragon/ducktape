@@ -58,7 +58,7 @@ diagnostics while suspended.
   request cannot adopt its name. Create returns the persisted object's exact target handle. A
   successful write retains the UID assigned by the record store even if the name is later replaced;
   an uncertain write succeeds only after the same create intent is found in the live record.
-- Suspend, delete and policy changes [take an Environment UID](../../v1/environment_service.proto)
+- Suspend, delete and policy changes [take an Environment UID](../../api/environment_service.proto)
   and fence writes on the live record UID and resourceVersion. Delete requires reported
   suspension. Reconcile uncertain outcomes against the same intent before retrying.
 - A manager may change or clear `spec.identity` with an optimistic, UID/resourceVersion-fenced

@@ -36,9 +36,9 @@ go_library(
     visibility = ["//agentplane/runtime_gateway:__subpackages__"],
     deps = [
         "//agentplane/controlplane/environments:config_go_proto",
+        "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/environments/runtimeproxy",
-        "//agentplane/controlplane/environments/v1:environment_service_go_proto",
-        "//agentplane/env/runtime/control:environment_runtime_go_proto",
+        "//agentplane/env/api:environment_runtime_go_proto",
         "//agentplane/grpc/graceful",
         "//agentplane/grpc/streaming",
         "//agentplane/identity/auth",
@@ -65,7 +65,7 @@ go_test(
     embed = [":runtime_gateway"],
     deps = [
         "//agentplane/controlplane/environments:config_go_proto",
-        "//agentplane/controlplane/environments/v1:environment_service_go_proto",
+        "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/identity/auth:listener_go_proto",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls:config_go_proto",

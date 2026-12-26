@@ -79,7 +79,7 @@ Start within one owner. Before any cross-service reference, decide ownership, au
   the existing removal/settlement protocol; never silently turn it into missing history.
 - Verify raw and projected consumers, immutable payload revisions, diagnostic evidence reads,
   deletion/retention and concurrent append/read/GC behavior. Update contracts where the public
-  [History API](../history_service/api/history/history_service.proto) is described when they change.
+  [History API](../history_service/api/history_service.proto) is described when they change.
 - Use bounded and resumable historical conversion where needed. Keep schema changes in new
   migrations and make any loss of retained data an explicit operator decision. Control backfill
   WAL/archive pressure and physical replica lag; logical sync health alone is insufficient.

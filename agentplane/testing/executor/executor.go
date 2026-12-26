@@ -6,7 +6,7 @@ import (
 	"io"
 	"sync"
 
-	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
+	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"google.golang.org/grpc"
 )
 

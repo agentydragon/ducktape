@@ -13,7 +13,7 @@ import { Placeholder } from "../ui/placeholder";
 import type {
   EnvironmentDescriptor,
   GetEnvironmentIdentityRecordResponse,
-} from "../../../controlplane/environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/api/environment_service_pb";
 import type { Identity } from "../../../proto/identity_pb";
 import { displayableError } from "../transport/client";
 import { useIdentities } from "../policy/watch";

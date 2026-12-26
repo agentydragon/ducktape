@@ -8,10 +8,7 @@ import grpc
 import pytest
 import pytest_bazel
 
-from agentplane.controlplane.session_dispatcher.dispatcher.api.session import (
-    session_dispatcher_pb2,
-    session_dispatcher_pb2_grpc,
-)
+from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2, session_dispatcher_pb2_grpc
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted
 from agentplane.grpc.calls import ServiceError
 from agentplane.grpc.serving import serving

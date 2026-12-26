@@ -9,8 +9,8 @@ import { cleanupMounted } from "../../../../util/frontend/testing/react";
 import {
   WatchSubscriptionsResponseSchema,
   type WatchSubscriptionsResponse,
-} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
-import { MessageSchema, ThreadSchema, type Message, type Thread } from "../../../thread_service/api/threads/threads_pb";
+} from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { MessageSchema, ThreadSchema, type Message, type Thread } from "../../../thread_service/api/threads_pb";
 import { liveStream } from "../testing/stream_status";
 import { mountWithTopbar } from "../testing/topbar";
 import type { FrameHandlers, StreamConnection } from "../transport/stream_reader";

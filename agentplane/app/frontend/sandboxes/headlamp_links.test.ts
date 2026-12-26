@@ -2,7 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { expect, it } from "vitest";
 
 import { HeadlampSchema } from "../../public_config_pb";
-import { EnvironmentPodSchema } from "../../../controlplane/environments/v1/environment_service_pb";
+import { EnvironmentPodSchema } from "../../../controlplane/environments/api/environment_service_pb";
 import { changedSandbox, readySandbox, suspendedSandbox } from "../testing/sandbox";
 import { headlampLinks } from "./headlamp_links";
 

@@ -80,7 +80,7 @@ Review each capability separately. Any bundling needs an explicit rule.
 
 ### Tentative implementation direction
 
-Prefer typed [PolicySet rules](../policy/api/resourcev1/policy_types.proto) assigned through
+Prefer typed [PolicySet rules](../policy/api/policy_types.proto) assigned through
 [Identity bindings](../policy/SPEC.md#grants). Share evaluation code. Each owning service must check
 its own API, including calls bypassing Dispatcher. Keep assignment separate from evaluation.
 Review administrative permissions for definitions, enrollment, tags and relationship changes.

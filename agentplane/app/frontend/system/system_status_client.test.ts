@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import { create } from "@bufbuild/protobuf";
 import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
 
-import { AppService, SystemComponentState } from "../../app_service_pb";
+import { AppService, SystemComponentState } from "../../api/app_service_pb";
 import { checked } from "./system_status_client";
 
 it("decodes a health observation", () => {

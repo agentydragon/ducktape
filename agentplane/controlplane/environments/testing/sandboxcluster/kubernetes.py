@@ -9,11 +9,11 @@ from uuid import uuid4
 
 from kubernetes_asyncio import client as k8s_client
 
+from agentplane.controlplane.environments.api import environment_service_pb2 as pb
 from agentplane.controlplane.environments.testing.controller_site import ControllerSite, SandboxSite, controller_site
 from agentplane.controlplane.environments.testing.sandboxcluster.identity import SandboxIdentity
-from agentplane.controlplane.environments.v1 import environment_service_pb2 as pb
+from agentplane.policy.api import policy_service_pb2
 from agentplane.policy.testing.policy_controller_process import PolicyController, PolicyControllers
-from agentplane.policy.v1 import policy_service_pb2
 from agentplane.proto.identity_pb2 import EnvironmentTarget, Identity, SandboxDestination, ServiceAccount
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.tls import workload_uri

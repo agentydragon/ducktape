@@ -14,15 +14,12 @@ import pytest
 from kubernetes_asyncio import client as k8s
 from tenacity import AsyncRetrying, retry_if_exception, stop_after_delay, wait_fixed
 
-from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.session_dispatcher import api
-from agentplane.controlplane.session_dispatcher.dispatcher.api.session import (
-    session_dispatcher_pb2,
-    session_dispatcher_pb2_grpc,
-)
+from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2, session_dispatcher_pb2_grpc
 from agentplane.grpc.calls import ServiceError, dial
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
-from agentplane.history_service.api.history import history_service_pb2, history_service_pb2_grpc
+from agentplane.history_service.api import history_service_pb2, history_service_pb2_grpc
 from agentplane.proto import identity_pb2, session_pb2
 from agentplane.system_tests.driver.cleanup_diagnostics import capture_without_masking
 from agentplane.system_tests.driver.cluster import Cluster

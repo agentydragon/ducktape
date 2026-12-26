@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ErrorInfoSchema, PreconditionFailureSchema } from "../../../../google/rpc/error_details_pb";
-import { PolicyService, IdentitySchema } from "../../../policy/v1/policy_service_pb";
+import { PolicyService, IdentitySchema } from "../../../policy/api/policy_service_pb";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import { checkIdentityDelete, deleteIdentity } from "./client";
 

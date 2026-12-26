@@ -203,7 +203,7 @@ alone never authorizes disrupting a running Session.
 
 The current [delivery router](../controlplane/session_dispatcher/dispatcher/central_delivery.go)
 already sends a native placement guard with the Environment UID, generation and any
-continuation pin. The [execution gateway](../env/runtime/execution/executor.proto)
+continuation pin. The [execution gateway](../env/api/executor.proto)
 reports the verified incarnation on a successful open or resume. Preserve both checks
 when separating routing from backend discovery.
 

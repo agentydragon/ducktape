@@ -15,7 +15,7 @@ from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, w
 from agentplane.app.testing.client import RECONNECT_PAUSE_SECONDS, RECONNECT_SECONDS, Client, _no_app_answered
 from agentplane.app.testing.connect_stream import ConnectStreamError
 from agentplane.grpc.calls import ServiceError
-from agentplane.history_service.api.history import history_service_pb2
+from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.testing.session_events import SessionEventPages
 from agentplane.proto import event_log_pb2
 

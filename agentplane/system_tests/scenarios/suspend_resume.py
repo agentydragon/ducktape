@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 from agentplane.app.testing.client import Client
 from agentplane.app.testing.history_reads import SessionEventReader
-from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.harness_host import harness_host_pb2

@@ -7,7 +7,7 @@ import {
   type PolicyResourceIdentity,
   type PolicySet,
   type WatchPolicyBindingsRequest,
-} from "../../../policy/v1/policy_service_pb";
+} from "../../../policy/api/policy_service_pb";
 import {
   useWatchCollection,
   type CollectionConfig,

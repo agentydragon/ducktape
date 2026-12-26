@@ -2,13 +2,13 @@ import { Box, Button, Checkbox, Select, Group, Stack, Text } from "@mantine/core
 import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useState } from "react";
 
-import type { EnvironmentDescriptor } from "../../../controlplane/environments/v1/environment_service_pb";
+import type { EnvironmentDescriptor } from "../../../controlplane/environments/api/environment_service_pb";
 import { displayableError } from "../transport/client";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
 import { type ThreadView, attachSession, getThread, sessionEnvironment, summaryEnvironment } from "./client";
 import { Harness } from "../../../proto/session_pb";
-import { SessionStatus_Materialization } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { SessionStatus_Materialization } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { attachedHarness, harnessBehavior } from "./harness_behavior";
 import { harnessLabel } from "./model_catalog";
 import { LifecycleFailure, ResumeSandboxButton } from "../sandboxes/lifecycle";

@@ -9,8 +9,8 @@ import { displayableError } from "../transport/client";
 import { streamRegistry } from "../transport/stream_status";
 import { Placeholder } from "../ui/placeholder";
 import { ActionHistoryCard } from "./history";
-import { ActionState } from "../../../action_service/api/contracts/action_service_pb";
-import { ExecutorKind } from "../../../action_service/api/contracts/executor_kind_pb";
+import { ActionState } from "../../../action_service/api/action_service_pb";
+import { ExecutorKind } from "../../../action_service/api/executor_kind_pb";
 import { actionIdentity } from "./presentation";
 
 type InAppReturnTo = string | { pathname: string; search?: string; hash?: string };

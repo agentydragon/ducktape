@@ -1,4 +1,4 @@
-import { AppService, type ThreadMetadata } from "../../app_service_pb";
+import { AppService, type ThreadMetadata } from "../../api/app_service_pb";
 import type { RpcRoute } from "./connect_fetch";
 import { rpcWatchRoute, type ServedRpcWatch } from "./rpc_watch";
 

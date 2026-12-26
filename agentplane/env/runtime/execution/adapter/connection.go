@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/jsonrpc"
-	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/coder/websocket"
 )
 

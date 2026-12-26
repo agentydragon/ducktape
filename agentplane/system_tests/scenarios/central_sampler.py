@@ -4,8 +4,8 @@ import asyncio
 import json
 from uuid import uuid4
 
-from agentplane.controlplane.environments.v1 import environment_service_pb2
-from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.controlplane.environments.api import environment_service_pb2
+from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.env.native.codex.testing import responses_sse
 from agentplane.proto import event_pb2, identity_pb2, session_pb2
 from agentplane.system_tests.driver.central_sampler import central_stack

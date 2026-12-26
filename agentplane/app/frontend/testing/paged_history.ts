@@ -4,7 +4,7 @@ import {
   FollowSessionResponseSchema,
   ListSessionTurnsResponseSchema,
   ReadSessionEventsResponseSchema,
-} from "../../../history_service/api/history/history_service_pb";
+} from "../../../history_service/api/history_service_pb";
 import { type EventSchema, ItemKind, TurnStatus } from "../../../proto/event_pb";
 import { type EventEntry, EventEntrySchema } from "../../../proto/event_log_pb";
 import type { HistoryReads } from "../sessions/history_sync/window";

@@ -15,9 +15,9 @@ import grpc
 from kubernetes_asyncio import client as k8s
 from kubernetes_asyncio.client.exceptions import ApiException
 
-from agentplane.controlplane.environments.v1.environment_service_pb2 import CreateEnvironmentRequest
+from agentplane.controlplane.environments.api.environment_service_pb2 import CreateEnvironmentRequest
+from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2_grpc
 from agentplane.controlplane.session_dispatcher.client import SandboxControlClient, SandboxRunner
-from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2_grpc
 from agentplane.grpc.calls import ServiceError, dial
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.history_service.client import HistoryServiceClient

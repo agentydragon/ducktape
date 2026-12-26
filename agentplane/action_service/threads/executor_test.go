@@ -9,7 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	test "github.com/agentydragon/ducktape/agentplane/action_service/testing/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/threads"
-	pb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threads/threadspb"
+	pb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 )

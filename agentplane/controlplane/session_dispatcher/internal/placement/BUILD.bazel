@@ -6,7 +6,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/placement",
     visibility = ["//agentplane/controlplane/session_dispatcher:__subpackages__"],
     deps = [
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
         "//agentplane/proto:session_go_proto",
         "//agentplane/proto/sessionplacement",
         "@com_github_google_uuid//:uuid",
@@ -20,7 +20,7 @@ go_test(
     srcs = ["placement_test.go"],
     embed = [":placement"],
     deps = [
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
         "//agentplane/proto:session_go_proto",
         "//agentplane/proto/sessionplacement",
         "@org_golang_google_grpc//codes",

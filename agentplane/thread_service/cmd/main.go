@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"os"
 
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
@@ -22,7 +22,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/servicecmd"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/notificationprovider"
-	pb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threads/threadspb"
+	pb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb"
 	"github.com/agentydragon/ducktape/agentplane/thread_service/internal/delivery"
 	"github.com/agentydragon/ducktape/agentplane/thread_service/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/thread_service/internal/store"

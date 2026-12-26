@@ -3,8 +3,8 @@ import { ListValueSchema, type ListValue } from "@bufbuild/protobuf/wkt";
 import { Box, Button, Group, Stack, Text } from "@mantine/core";
 import { type JSX, type ReactNode, useState } from "react";
 
-import { TargetSchema, type Credential, type Target } from "../../../egress/api/rules/egress_rules_pb";
-import { RuleSchema, type Rule } from "../../../policy/api/resourcev1/policy_types_pb";
+import { TargetSchema, type Credential, type Target } from "../../../egress/api/egress_rules_pb";
+import { RuleSchema, type Rule } from "../../../policy/api/policy_types_pb";
 import { CodeBlock } from "../../../../util/frontend/code_block";
 import { hasVisibleEgressResolution } from "./metadata";
 

@@ -3,7 +3,7 @@ package sandboxcontroller
 import (
 	"context"
 
-	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
+	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 )
 
 type runtimeStateWatchAttempt struct {

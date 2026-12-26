@@ -5,7 +5,7 @@ import {
   ReadinessSchema,
   ReadinessState,
   type EnvironmentDescriptor,
-} from "../../../controlplane/environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/api/environment_service_pb";
 import { testSandbox } from "./sandbox";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { Harness, SessionSpecSchema, type SessionSpec } from "../../../proto/session_pb";

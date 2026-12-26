@@ -11,8 +11,8 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/egress/internal/admin",
     visibility = ["//agentplane/egress:__subpackages__"],
     deps = [
-        "//agentplane/egress/api/admin:egress_admin_go_proto",
-        "//agentplane/egress/api/rules:egress_rules_go_proto",
+        "//agentplane/egress/api:egress_admin_go_proto",
+        "//agentplane/egress/api:egress_rules_go_proto",
         "//agentplane/egress/internal/decision",
         "//agentplane/egress/internal/history",
         "//agentplane/egress/internal/policy",
@@ -46,7 +46,7 @@ go_test(
     ],
     embed = [":admin"],
     deps = [
-        "//agentplane/egress/api/admin:egress_admin_go_proto",
+        "//agentplane/egress/api:egress_admin_go_proto",
         "//agentplane/egress/internal/decision",
         "//agentplane/egress/internal/history",
         "//agentplane/egress/internal/policy",

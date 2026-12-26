@@ -5,8 +5,8 @@ import (
 	"maps"
 	"net"
 
-	egressadminpb "github.com/agentydragon/ducktape/agentplane/egress/api/admin/egress_adminpb"
-	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
+	egressadminpb "github.com/agentydragon/ducktape/agentplane/egress/api/egress_adminpb"
+	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/egress_rulespb"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/admin"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"

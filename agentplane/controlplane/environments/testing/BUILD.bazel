@@ -1,6 +1,6 @@
-# gazelle:resolve py agentplane.controlplane.environments.v1.environment_service_pb2 //agentplane/controlplane/environments/v1:environment_service_pb2
-# gazelle:resolve py agentplane.controlplane.environments.v1.environment_service_pb2_grpc //agentplane/controlplane/environments/v1:environment_service_pb2_grpc
-# gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
+# gazelle:resolve py agentplane.controlplane.environments.api.environment_service_pb2 //agentplane/controlplane/environments/api:environment_service_pb2
+# gazelle:resolve py agentplane.controlplane.environments.api.environment_service_pb2_grpc //agentplane/controlplane/environments/api:environment_service_pb2_grpc
+# gazelle:resolve py agentplane.policy.api.policy_service_pb2 //agentplane/policy/api:policy_service_pb2
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 package(
@@ -18,7 +18,7 @@ py_library(
     deps = [
         ":environment_service_endpoint",
         "//agentplane/controlplane/environments:config_pb2",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2_grpc",
+        "//agentplane/controlplane/environments/api:environment_service_pb2_grpc",
         "//agentplane/controlplane/session_dispatcher:client",
         "//agentplane/grpc:calls",
         "//agentplane/net/peertls:config",
@@ -42,7 +42,7 @@ py_library(
     name = "environment_inventory",
     srcs = ["environment_inventory.py"],
     deps = [
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//types_protobuf",  # keep: mypy follows generated protobuf interfaces
     ],
@@ -54,7 +54,7 @@ py_test(
     deps = [
         ":environment_inventory",
         "//:conftest",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -78,7 +78,7 @@ py_library(
     name = "environment_ref",
     srcs = ["environment_ref.py"],
     deps = [
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/proto:identity_pb2",
         "@pypi//protobuf",
     ],
@@ -89,12 +89,12 @@ py_library(
     srcs = ["controller_site.py"],
     deps = [
         "//agentplane:sandbox_resource",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2_grpc",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
+        "//agentplane/controlplane/environments/api:environment_service_pb2_grpc",
         "//agentplane/net/peertls:config",
+        "//agentplane/policy/api:policy_service_pb2",
         "//agentplane/policy/testing:policy_controller_process",
         "//agentplane/policy/testing:workload_registrations",
-        "//agentplane/policy/v1:policy_service_pb2",
         "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:tls",
         "@pypi//grpcio",

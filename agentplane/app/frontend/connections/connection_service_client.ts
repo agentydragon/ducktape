@@ -16,8 +16,8 @@ import {
   type WatchConnectionsResponse,
   type DecideConnectionEnrollmentResponse,
   type PreviewConnectionEnrollmentResponse,
-} from "../../../mcp_edge/api/connection/connection_service_pb";
-import { Verdict } from "../../../action_service/api/contracts/action_service_pb";
+} from "../../../mcp_edge/api/connection_service_pb";
+import { Verdict } from "../../../action_service/api/action_service_pb";
 import type { Identity } from "../../../proto/identity_pb";
 
 const MAX_INT64 = 9_223_372_036_854_775_807n;

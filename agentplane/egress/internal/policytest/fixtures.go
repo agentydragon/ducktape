@@ -2,8 +2,8 @@
 package policytest
 
 import (
+	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 )
 
 func CredentialUID(name string) string { return "test-credential-" + name }

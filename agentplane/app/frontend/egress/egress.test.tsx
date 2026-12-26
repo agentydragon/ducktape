@@ -7,7 +7,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { stubRpcWatchFetch } from "../testing/rpc_watch";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { EgressAdmin, Decision_Outcome } from "../../../egress/api/admin/egress_admin_pb";
+import { EgressAdmin, Decision_Outcome } from "../../../egress/api/egress_admin_pb";
 import { EgressLog } from "./egress";
 
 afterEach(() => {

@@ -1,6 +1,6 @@
-# gazelle:resolve py agentplane.controlplane.environments.v1.environment_service_pb2_grpc //agentplane/controlplane/environments/v1:environment_service_pb2_grpc
-# gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
-# gazelle:resolve py agentplane.policy.v1.policy_service_pb2_grpc //agentplane/policy/v1:policy_service_pb2_grpc
+# gazelle:resolve py agentplane.controlplane.environments.api.environment_service_pb2_grpc //agentplane/controlplane/environments/api:environment_service_pb2_grpc
+# gazelle:resolve py agentplane.policy.api.policy_service_pb2 //agentplane/policy/api:policy_service_pb2
+# gazelle:resolve py agentplane.policy.api.policy_service_pb2_grpc //agentplane/policy/api:policy_service_pb2_grpc
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 package(
@@ -13,8 +13,8 @@ py_library(
     srcs = ["policy_client.py"],
     deps = [
         "//agentplane/grpc:calls",
-        "//agentplane/policy/v1:policy_service_pb2",
-        "//agentplane/policy/v1:policy_service_pb2_grpc",
+        "//agentplane/policy/api:policy_service_pb2",
+        "//agentplane/policy/api:policy_service_pb2_grpc",
         "@pypi//grpcio",
         "@pypi//protobuf",
         "@pypi//tenacity",
@@ -27,14 +27,14 @@ py_library(
     data = ["//agentplane/policy/cmd:policy-controller"],
     deps = [
         ":policy_client",
+        "//agentplane/controlplane/environments/api:environment_service_pb2_grpc",
         "//agentplane/controlplane/environments/testing:environment_service_endpoint",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2_grpc",
         "//agentplane/identity/auth:listener_pb2",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
         "//agentplane/policy:config_pb2",
         "//agentplane/policy:settings",
-        "//agentplane/policy/v1:policy_service_pb2",
+        "//agentplane/policy/api:policy_service_pb2",
         "//agentplane/testing:certificate_crd",
         "//agentplane/testing:go_process",
         "//agentplane/testing:tls",
@@ -52,7 +52,7 @@ py_library(
     deps = [
         ":policy_controller_process",
         "//agentplane/net/peertls:config",
-        "//agentplane/policy/v1:policy_service_pb2",
+        "//agentplane/policy/api:policy_service_pb2",
         "//agentplane/testing:kubernetes",
         "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:retry",
@@ -67,9 +67,9 @@ py_library(
     srcs = ["fixtures.py"],
     deps = [
         ":policy_controller_process",
+        "//agentplane/controlplane/environments/api:environment_service_pb2_grpc",
         "//agentplane/controlplane/environments/testing:environment_service_endpoint",
         "//agentplane/controlplane/environments/testing:environment_service_process",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2_grpc",
         "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:postgres_url",
         "//testing:postgres",
@@ -91,8 +91,8 @@ py_test(
         "//:conftest",
         "//agentplane/grpc:calls",
         "//agentplane/net/peertls:config",
-        "//agentplane/policy/v1:policy_service_pb2",
-        "//agentplane/policy/v1:policy_service_pb2_grpc",
+        "//agentplane/policy/api:policy_service_pb2",
+        "//agentplane/policy/api:policy_service_pb2_grpc",
         "//agentplane/testing:postgres_url",
         "//testing:postgres_fixtures",
         "@pypi//grpcio",

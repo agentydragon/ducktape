@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
+from agentplane.controlplane.environments.api import environment_service_pb2_grpc as rpc
 from agentplane.controlplane.environments.testing.environment_service_endpoint import EnvironmentServiceEndpoint
 from agentplane.controlplane.environments.testing.environment_service_process import controller_service
-from agentplane.controlplane.environments.v1 import environment_service_pb2_grpc as rpc
 from agentplane.policy.testing.policy_controller_process import PolicyController, PolicyControllers
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.postgres_url import go_postgres_url

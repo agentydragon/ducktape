@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
 	model "github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 	"github.com/google/uuid"

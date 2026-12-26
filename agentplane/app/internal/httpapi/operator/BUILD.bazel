@@ -7,7 +7,7 @@ go_library(
     srcs = ["routes.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/operator",
     deps = [
-        "//agentplane/action_service/api/contracts:linkage_service_go_proto",
+        "//agentplane/action_service/api:linkage_service_go_proto",
         "@org_golang_google_genproto_googleapis_rpc//errdetails",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",
@@ -19,7 +19,7 @@ go_test(
     srcs = ["routes_test.go"],
     embed = [":operator"],
     deps = [
-        "//agentplane/action_service/api/contracts:linkage_service_go_proto",
+        "//agentplane/action_service/api:linkage_service_go_proto",
         "//agentplane/testing/channeltest",
         "//agentplane/testing/grpcserver",
         "@org_golang_google_genproto_googleapis_rpc//errdetails",

@@ -1,4 +1,4 @@
-import type { ActionRequest } from "../../../../action_service/api/contracts/action_service_pb";
+import type { ActionRequest } from "../../../../action_service/api/action_service_pb";
 import { actionArguments, actionIdentity, actionPresentation } from "../presentation";
 import { githubTitles } from "../schemas/github/titles";
 import { gmailTitles } from "../schemas/gmail_titles";

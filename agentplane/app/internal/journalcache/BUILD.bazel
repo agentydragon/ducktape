@@ -7,7 +7,7 @@ go_library(
     srcs = ["cache.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/app/internal/journalcache",
     deps = [
-        "//agentplane/app:app_service_go_proto",
+        "//agentplane/app/api:app_service_go_proto",
         "//agentplane/journal/stats:journal_stats_go_proto",
     ],
 )

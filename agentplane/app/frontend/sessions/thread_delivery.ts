@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
-import type { DispatchWorksetItem } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import type { DispatchWorksetItem } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { type StreamStatus, useOptionalStreamStatus } from "../transport/stream_status";
 import { NO_ISSUES, useCommandNoticeAttention, type NoticeAttention } from "./command_notice_attention";
 import { watchCommandOwnership } from "./command_ownership";

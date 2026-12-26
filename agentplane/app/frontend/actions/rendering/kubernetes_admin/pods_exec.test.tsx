@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
-import { OperatorActionService } from "../../../../../action_service/api/contracts/operator_action_service_pb";
+import { OperatorActionService } from "../../../../../action_service/api/operator_action_service_pb";
 import { rpcRoute } from "../../../testing/connect_fetch";
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 
-import { ActionIdentitySchema } from "../../../../../action_service/api/contracts/action_service_pb";
+import { ActionIdentitySchema } from "../../../../../action_service/api/action_service_pb";
 import { CallToolResultView, type CallToolResult } from "../../call_tool_result";
 import { installActionRpc, mount, shownCommand, toolResult } from "../../testing/harness";
 import { appActionRendering } from "../index";

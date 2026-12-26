@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/google/uuid"
 	"github.com/invopop/jsonschema"
 	// Both schema libraries use the package name jsonschema.

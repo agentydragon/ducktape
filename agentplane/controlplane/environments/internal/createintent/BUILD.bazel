@@ -6,7 +6,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/createintent",
     visibility = ["//agentplane/controlplane/environments/internal:__subpackages__"],
     deps = [
-        "//agentplane/controlplane/environments/v1:environment_service_go_proto",
+        "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "@org_golang_google_protobuf//encoding/protojson",
     ],
 )

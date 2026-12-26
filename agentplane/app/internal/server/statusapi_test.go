@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
+	apppb "github.com/agentydragon/ducktape/agentplane/app/api/appservicepb"
 
 	"github.com/agentydragon/ducktape/agentplane/app/internal/journalcache"
 

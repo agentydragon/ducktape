@@ -12,7 +12,7 @@ from google.protobuf import field_mask_pb2
 from google.protobuf.message import Message
 
 from agentplane.grpc.calls import dial, raise_status
-from agentplane.history_service.api.history import history_service_pb2, history_service_pb2_grpc
+from agentplane.history_service.api import history_service_pb2, history_service_pb2_grpc
 
 # Every `SessionSummary` field, for a selected watch whose caller reads the whole summary.
 EVERY_SUMMARY_FIELD: tuple[str, ...] = tuple(

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	egressadminpb "github.com/agentydragon/ducktape/agentplane/egress/api/admin/egress_adminpb"
+	egressadminpb "github.com/agentydragon/ducktape/agentplane/egress/api/egress_adminpb"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/policy/resolution"

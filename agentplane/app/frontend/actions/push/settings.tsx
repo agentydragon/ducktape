@@ -1,4 +1,4 @@
-import { WebPushService, type PushSubscription } from "../../../../action_service/api/web_push/web_push_service_pb";
+import { WebPushService, type PushSubscription } from "../../../../action_service/api/web_push_service_pb";
 import { Button, Code, Group, Paper, Stack, Switch, Text } from "@mantine/core";
 import { type JSX, useCallback, useEffect, useState } from "react";
 import { ConnectError } from "@connectrpc/connect";

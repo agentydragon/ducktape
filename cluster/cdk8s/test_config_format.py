@@ -20,7 +20,7 @@ from pydantic import (
 )
 
 from agentplane.action_service import config_pb2 as action_config_pb2
-from agentplane.action_service.api.contracts import executor_kind_pb2
+from agentplane.action_service.api import executor_kind_pb2
 from agentplane.net.peertls import config_pb2
 from cluster.cdk8s import config_format_fixture_pb2
 from cluster.cdk8s.config_format import compact_json_config, json_config, yaml_config

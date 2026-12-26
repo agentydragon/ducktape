@@ -6,7 +6,7 @@ import grpc
 from google.protobuf.message import Message
 
 from agentplane.controlplane.session_dispatcher.api import ENVIRONMENT_UID_HEADER, INCARNATION_UID_HEADER
-from agentplane.env.runtime.control import environment_runtime_pb2_grpc
+from agentplane.env.api import environment_runtime_pb2_grpc
 from agentplane.grpc.calls import ServiceError, call_unary, dial
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.proto import session_pb2

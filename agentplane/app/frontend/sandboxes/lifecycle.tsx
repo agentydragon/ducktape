@@ -7,12 +7,12 @@ import { type JSX, useEffect, useRef, useState } from "react";
  */
 import { ActionIcon, Alert, Anchor, Button, Checkbox, Group, List, Modal, Stack, Text, Tooltip } from "@mantine/core";
 import { type MutationKey, useMutation } from "@tanstack/react-query";
-import type { EnvironmentDescriptor } from "../../../controlplane/environments/v1/environment_service_pb";
-import type { Identity } from "../../../policy/v1/policy_service_pb";
+import type { EnvironmentDescriptor } from "../../../controlplane/environments/api/environment_service_pb";
+import type { Identity } from "../../../policy/api/policy_service_pb";
 import {
   type Session,
   SessionStatus_Admission as Admission,
-} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { displayableError } from "../transport/client";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";

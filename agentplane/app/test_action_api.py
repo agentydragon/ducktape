@@ -15,7 +15,7 @@ from google.protobuf.json_format import ParseDict
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from agentplane.action_service.api.contracts import action_service_pb2
+from agentplane.action_service.api import action_service_pb2
 from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.connect_stream import results, rpc_stream
 from agentplane.app.testing.fake_action_service import FakeActionService, served_action_service

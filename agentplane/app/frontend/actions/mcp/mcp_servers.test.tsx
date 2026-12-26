@@ -22,15 +22,15 @@ import {
   McpUnavailableReason,
   WatchActionGroupsResponseSchema,
   type ActionGroup,
-} from "../../../../action_service/api/contracts/action_service_pb";
-import { ExecutorKind } from "../../../../action_service/api/contracts/executor_kind_pb";
+} from "../../../../action_service/api/action_service_pb";
+import { ExecutorKind } from "../../../../action_service/api/executor_kind_pb";
 import {
   OperatorActionService,
   McpLinkageStatus,
   McpRefreshAction,
   McpServerLinkageSchema,
   type McpServerLinkage,
-} from "../../../../action_service/api/contracts/operator_action_service_pb";
+} from "../../../../action_service/api/operator_action_service_pb";
 import { McpServers } from "./mcp_servers";
 
 /** Mounts the page, then pushes `linkages` and `groups` down its two streams. */

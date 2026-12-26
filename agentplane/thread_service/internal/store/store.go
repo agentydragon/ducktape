@@ -8,7 +8,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	pb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threads/threadspb"
+	pb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb"
 	"github.com/agentydragon/ducktape/agentplane/thread_service/internal/sqlcdb"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"

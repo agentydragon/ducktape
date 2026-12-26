@@ -5,7 +5,7 @@
 import { SandboxStatusTrigger } from "../sandboxes/status_tooltip";
 import { ActionIcon, Button, Skeleton, Switch, Text, TextInput, Tooltip } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
-import type { EnvironmentDescriptor } from "../../../controlplane/environments/v1/environment_service_pb";
+import type { EnvironmentDescriptor } from "../../../controlplane/environments/api/environment_service_pb";
 import { IconArchive, IconArchiveOff, IconChevronDown, IconFingerprint, IconHistory, IconSearch } from "../ui/icons";
 import { type JSX, useId, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useMatch, useNavigate } from "react-router";

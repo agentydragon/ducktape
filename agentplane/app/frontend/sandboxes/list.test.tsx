@@ -7,10 +7,10 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
 import { createAppQueryClient } from "../transport/query";
 import * as sessionsLive from "../sessions/live";
-import { SessionSchema } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { SessionSchema } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import * as sandboxClient from "./client";
 import * as appConfigClient from "../app_config/client";
-import { GetSandboxFormResponseSchema, ListSandboxPresetsResponseSchema } from "../../app_service_pb";
+import { GetSandboxFormResponseSchema, ListSandboxPresetsResponseSchema } from "../../api/app_service_pb";
 import { NewSandboxDefaultsSchema, SandboxPresetSchema, type NewSandboxDefaults } from "../../public_config_pb";
 import { Harness } from "../../../proto/session_pb";
 import { nextWarnings } from "./resources";
@@ -32,9 +32,9 @@ import {
   EnvironmentDescriptorSchema,
   OperatingMode,
   type EnvironmentDescriptor,
-} from "../../../controlplane/environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/api/environment_service_pb";
 
-import { PolicyService } from "../../../policy/v1/policy_service_pb";
+import { PolicyService } from "../../../policy/api/policy_service_pb";
 import { rpcFetch } from "../testing/connect_fetch";
 import { rpcWatchRoute } from "../testing/rpc_watch";
 import { liveStream } from "../testing/stream_status";

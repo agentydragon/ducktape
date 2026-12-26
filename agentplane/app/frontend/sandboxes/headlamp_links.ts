@@ -1,5 +1,5 @@
 import type { Headlamp } from "../../public_config_pb";
-import type { EnvironmentDescriptor } from "../../../controlplane/environments/v1/environment_service_pb";
+import type { EnvironmentDescriptor } from "../../../controlplane/environments/api/environment_service_pb";
 import { launcherVmi } from "./sandbox_status";
 
 export type HeadlampLink = { label: string; url: string };

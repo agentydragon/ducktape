@@ -5,7 +5,7 @@ import (
 	"context"
 
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"

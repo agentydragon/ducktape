@@ -1,7 +1,7 @@
 import { Code, createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 import { expect, it } from "vitest";
-import { EventKind, HistoryService } from "../../../history_service/api/history/history_service_pb";
+import { EventKind, HistoryService } from "../../../history_service/api/history_service_pb";
 import { rpcFetch } from "./connect_fetch";
 import { historyArchive } from "./history_archive";
 

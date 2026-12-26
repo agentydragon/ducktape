@@ -1,5 +1,5 @@
-import type { Credential } from "../../../egress/api/rules/egress_rules_pb";
-import type { PolicyBinding, PolicySet } from "../../../policy/v1/policy_service_pb";
+import type { Credential } from "../../../egress/api/egress_rules_pb";
+import type { PolicyBinding, PolicySet } from "../../../policy/api/policy_service_pb";
 import { groupPolicySetReferences, matchesPolicySetReference } from "../policy/metadata";
 
 /**

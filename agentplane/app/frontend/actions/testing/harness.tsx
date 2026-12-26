@@ -25,12 +25,12 @@ import {
   WatchActionRequestsResponseSchema,
   type ActionGroup,
   type ActionRequest,
-} from "../../../../action_service/api/contracts/action_service_pb";
+} from "../../../../action_service/api/action_service_pb";
 import {
   OperatorActionService,
   WatchMcpServersResponseSchema,
   type McpServerLinkage,
-} from "../../../../action_service/api/contracts/operator_action_service_pb";
+} from "../../../../action_service/api/operator_action_service_pb";
 import { parseCallToolResult, type CallToolResult } from "../call_tool_result";
 
 /** Shared fixtures, stand-ins for the network, and mounting for the Action views' suites. */

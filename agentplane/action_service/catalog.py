@@ -6,7 +6,7 @@ from typing import Annotated
 
 from pydantic import StringConstraints
 
-from agentplane.action_service.api.contracts import executor_kind_pb2
+from agentplane.action_service.api import executor_kind_pb2
 
 # The service peers each Action of a service-backed group calls under an action_service profile.
 SERVICE_PROFILE_PEERS_BY_GROUP: dict[str, dict[str, set[str]]] = {

@@ -13,7 +13,7 @@ go_library(
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/github_observer/internal/rpc",
     deps = [
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
         "//agentplane/github_observer/internal/sourceadapter",
         "//agentplane/github_observer/internal/sources",
         "//agentplane/github_observer/internal/sources/github/client",
@@ -61,7 +61,7 @@ go_test(
     embed = [":rpc"],
     tags = ["requires_docker"],
     deps = [
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
         "//agentplane/github_observer/internal/mailbox",
         "//agentplane/github_observer/internal/sources",
         "//agentplane/github_observer/internal/sources/github/state",

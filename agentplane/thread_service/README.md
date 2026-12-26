@@ -1,6 +1,6 @@
 # Authored Threads
 
-The [Thread API](api/threads/threads.proto) stores operator and agent messages independently
+The [Thread API](api/threads.proto) stores operator and agent messages independently
 of model context, History and Session lifetimes. [Staging workload and database](../../cluster/cdk8s/agentplane/threads.py) · [Launch flag](../../cluster/cdk8s/agentplane/staging_config.py) · [Messenger](../app/frontend/SPEC.md#authored-threads)
 
 `//agentplane/thread_service/cmd:thread-service` reads [settings](config.proto) from

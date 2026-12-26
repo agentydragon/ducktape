@@ -38,8 +38,8 @@ py_library(
         "//agentplane/env/e2e:__pkg__",
     ],
     deps = [
-        "//agentplane/env/runtime/execution:executor_pb2",
-        "//agentplane/env/runtime/execution:executor_pb2_grpc",
+        "//agentplane/env/api:executor_pb2",
+        "//agentplane/env/api:executor_pb2_grpc",
         "@pypi//grpcio",
         "@pypi//protobuf",
     ],

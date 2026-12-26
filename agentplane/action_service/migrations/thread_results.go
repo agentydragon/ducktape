@@ -6,7 +6,7 @@ import (
 	"reflect"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionresult"
-	"github.com/agentydragon/ducktape/agentplane/thread_service/api/threads/threadspb"
+	"github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )

@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 import pytest_bazel
 
-from agentplane.policy.v1 import policy_service_pb2
+from agentplane.policy.api import policy_service_pb2
 from agentplane.system_tests.driver import policy_objects
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.policy_objects import PolicyObjects

@@ -14,12 +14,12 @@ from typing import Self
 import grpc
 
 from agentplane.env import config_pb2
+from agentplane.env.api import environment_runtime_pb2_grpc
 from agentplane.env.e2e.testing import launches
 from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.gateway import Gateway, bind_incarnation
 from agentplane.env.e2e.testing.model_config import model_config
 from agentplane.env.e2e.testing.process_fixtures import RunnerProcess, pid1_container, wait_for_exit
-from agentplane.env.runtime.control import environment_runtime_pb2_grpc
 from agentplane.env.runtime.journal.testing.reader import read_entries
 from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.client import HistoryServiceClient

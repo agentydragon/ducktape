@@ -10,7 +10,7 @@ import {
   PolicyBindingSchema,
   PolicySetSchema,
   type EgressBindingDiagnostics,
-} from "../../../policy/v1/policy_service_pb";
+} from "../../../policy/api/policy_service_pb";
 import { EffectivePolicySets } from "./effective_sets";
 
 afterEach(cleanupMounted);

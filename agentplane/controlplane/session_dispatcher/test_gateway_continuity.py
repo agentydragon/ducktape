@@ -12,27 +12,27 @@ import grpc
 import pytest
 import pytest_bazel
 
+from agentplane.controlplane.environments.api import environment_service_pb2, environment_service_pb2_grpc
 from agentplane.controlplane.environments.testing.environment_service_process import (
     EnvironmentServiceProcess,
     run_environment_service,
 )
 from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
-from agentplane.controlplane.environments.v1 import environment_service_pb2, environment_service_pb2_grpc
-from agentplane.controlplane.session_dispatcher.api import ENVIRONMENT_UID_HEADER, INCARNATION_UID_HEADER
-from agentplane.controlplane.session_dispatcher.client import SandboxControlClient, SandboxRunner
-from agentplane.controlplane.session_dispatcher.dispatcher.api.session import (
+from agentplane.controlplane.session_dispatcher.api import (
+    ENVIRONMENT_UID_HEADER,
+    INCARNATION_UID_HEADER,
     session_dispatcher_pb2,
     session_dispatcher_pb2_grpc,
 )
+from agentplane.controlplane.session_dispatcher.client import SandboxControlClient, SandboxRunner
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import (
     DispatcherProcess,
     run_dispatcher_with_environment,
 )
+from agentplane.env.api import environment_runtime_pb2_grpc, executor_pb2, executor_pb2_grpc
 from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.fixtures import history_service, history_writer_namespaces
 from agentplane.env.e2e.testing.process import RunningRunner
-from agentplane.env.runtime.control import environment_runtime_pb2_grpc
-from agentplane.env.runtime.execution import executor_pb2, executor_pb2_grpc
 from agentplane.env.runtime.execution.testing.executor_companion import ExecutorCompanion
 from agentplane.env.runtime.execution.testing.process_output import ProcessOutput
 from agentplane.grpc.calls import ServiceError

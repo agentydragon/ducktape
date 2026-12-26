@@ -17,11 +17,8 @@ import { type JSX, useEffect, useState } from "react";
 import { displayableError } from "../transport/client";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { required, timestampText } from "../transport/response_fields";
-import { Verdict } from "../../../action_service/api/contracts/action_service_pb";
-import {
-  type DecideConnectionEnrollmentResponse,
-  GrantStatus,
-} from "../../../mcp_edge/api/connection/connection_service_pb";
+import { Verdict } from "../../../action_service/api/action_service_pb";
+import { type DecideConnectionEnrollmentResponse, GrantStatus } from "../../../mcp_edge/api/connection_service_pb";
 import { streamRegistry } from "../transport/stream_status";
 import { Placeholder } from "../ui/placeholder";
 import { TimeAgo } from "../ui/time_ago";

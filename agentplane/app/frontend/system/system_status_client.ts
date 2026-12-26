@@ -5,7 +5,7 @@ import {
   type GetSystemStatusResponse,
   SystemComponentState,
   type SystemComponentStatus,
-} from "../../app_service_pb";
+} from "../../api/app_service_pb";
 import { appServiceClient } from "../transport/app_service_client";
 import { followConnect } from "../transport/connect";
 import type { ValueWatchHandlers } from "../transport/watch_value";

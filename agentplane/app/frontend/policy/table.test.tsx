@@ -9,7 +9,7 @@ import {
   EgressBindingDiagnosticsSchema,
   PolicyBindingSchema,
   PolicySetSchema,
-} from "../../../policy/v1/policy_service_pb";
+} from "../../../policy/api/policy_service_pb";
 import { IDENTITY_UID_LABEL } from "./metadata";
 import { BindingsTable } from "./table";
 

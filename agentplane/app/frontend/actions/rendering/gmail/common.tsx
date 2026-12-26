@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { JSX, ReactNode } from "react";
 import * as z from "zod";
 
-import type { GetGmailResourceSummariesResponse } from "../../../../../action_service/api/contracts/operator_action_service_pb";
+import type { GetGmailResourceSummariesResponse } from "../../../../../action_service/api/operator_action_service_pb";
 import { GmailIcon } from "../../../ui/brand_icons";
 import { getGmailResourceSummaries } from "../../client";
 import type { gmailTitles } from "../../schemas/gmail_titles";

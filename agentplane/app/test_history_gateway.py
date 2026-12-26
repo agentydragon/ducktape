@@ -20,7 +20,7 @@ from agentplane.controlplane.session_dispatcher.testing.dispatcher_process impor
 from agentplane.env.e2e.testing import launches
 from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.harness_host import harness_host_pb2
-from agentplane.history_service.api.history import history_service_pb2
+from agentplane.history_service.api import history_service_pb2
 from agentplane.proto import command_pb2, session_pb2
 from agentplane.testing.retry import assertion_attempts
 from agentplane.testing.scripted_model import ScriptedModel, Text

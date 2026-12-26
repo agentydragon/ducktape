@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
+	apppb "github.com/agentydragon/ducktape/agentplane/app/api/appservicepb"
 	pb "github.com/agentydragon/ducktape/agentplane/journal/stats/journalstatspb"
 )
 

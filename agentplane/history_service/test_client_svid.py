@@ -7,7 +7,7 @@ import pytest
 import pytest_bazel
 from google.protobuf.empty_pb2 import Empty
 
-from agentplane.history_service.api.history import history_service_pb2
+from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.client import HistoryServiceClient
 
 # The generated service stub's dependency chain needs the protobuf runtime as a direct dependency.

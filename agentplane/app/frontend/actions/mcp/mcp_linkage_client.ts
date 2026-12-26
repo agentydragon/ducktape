@@ -6,7 +6,7 @@ import { followConnect } from "../../transport/connect";
 import {
   type McpServerLinkage,
   type WatchMcpServersResponse,
-} from "../../../../action_service/api/contracts/operator_action_service_pb";
+} from "../../../../action_service/api/operator_action_service_pb";
 
 export async function startMcpLinkage(
   serverId: string,

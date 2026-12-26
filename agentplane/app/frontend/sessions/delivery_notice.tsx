@@ -7,7 +7,7 @@ import {
   DeliveryState,
   type Dispatch,
   type DispatchWorksetItem,
-} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { CommandProgress, receiptProgressStage, waitingReasonLabel, type CommandSubject } from "./command_progress";
 import { noticeKey, type NoticeAttention } from "./command_notice_attention";
 import { readFullDispatchReason, type ReadDispatchReceipts, type ReasonLookup } from "./dispatch_workset";

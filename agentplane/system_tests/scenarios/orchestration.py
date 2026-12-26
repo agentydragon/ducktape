@@ -16,9 +16,9 @@ from uuid import UUID, uuid4
 from google.protobuf import json_format
 from more_itertools import one
 
-from agentplane.action_service.api.contracts import action_service_pb2
+from agentplane.action_service.api import action_service_pb2
 from agentplane.app.testing.client import Client
-from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.proto import identity_pb2, session_pb2
 from agentplane.system_tests.driver.action_cli import CLI, json_command, submission

@@ -6,7 +6,7 @@ import {
   GrantSchema,
   GrantStatus,
   type Connection,
-} from "../../../../mcp_edge/api/connection/connection_service_pb";
+} from "../../../../mcp_edge/api/connection_service_pb";
 import { IdentitySchema } from "../../../../proto/identity_pb";
 
 export const PERSONAL_IDENTITY_UID = "30000000-0000-4000-8000-000000000001";

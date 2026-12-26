@@ -32,7 +32,7 @@ import {
   type ThreadEntity,
   type ThreadItem,
   type ThreadPayloadReference,
-} from "../../../../history_service/api/history/history_service_pb";
+} from "../../../../history_service/api/history_service_pb";
 import { Operation, type Command } from "../../../../proto/command_pb";
 import { ItemKind, RecoveryDisposition, type ConversationReconciled } from "../../../../proto/event_pb";
 import type { EventEntry } from "../../../../proto/event_log_pb";

@@ -9,7 +9,7 @@ import {
   type Identity,
   type PolicyBinding,
   type PolicySet,
-} from "../../../policy/v1/policy_service_pb";
+} from "../../../policy/api/policy_service_pb";
 
 const githubReads = [
   "actions_get",

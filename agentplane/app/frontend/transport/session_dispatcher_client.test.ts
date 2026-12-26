@@ -2,7 +2,7 @@
 import { Code } from "@connectrpc/connect";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { SessionDispatcher } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { SessionDispatcher } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { type ServedRpcWatch, stubRpcWatchFetch } from "../testing/rpc_watch";
 import { followSessions, followHistoricalThreads } from "./session_dispatcher_client";
 

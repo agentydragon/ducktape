@@ -3,7 +3,7 @@ import { create } from "@bufbuild/protobuf";
 import { type JSX, Suspense } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { ActionIdentitySchema } from "../../../../action_service/api/contracts/action_service_pb";
+import { ActionIdentitySchema } from "../../../../action_service/api/action_service_pb";
 import { CHUNK_LOAD_FAILED } from "../../../../../util/frontend/chunk_load";
 import { cleanupMounted, mountReact, type Mounted } from "../../../../../util/frontend/testing/react";
 import { ActionRendering, ActionRenderingChunk, ActionRenderingContext, useActionRendering } from "./dispatch";

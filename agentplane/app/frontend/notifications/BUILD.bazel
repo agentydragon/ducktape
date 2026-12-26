@@ -20,7 +20,7 @@ ts_library(
         "//agentplane/app/frontend/transport:connect",
         "//agentplane/app/frontend/transport:session_dispatcher_client",
         "//agentplane/app/frontend/transport:stream_reader",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/subscriptions/api:notifications_pb",
     ],
 )
@@ -34,7 +34,7 @@ agentplane_vitest_test(
         "//:node_modules/@connectrpc/connect",
         "//:node_modules/vitest",
         "//agentplane/app/frontend/testing:rpc_watch",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
     ],
 )
 
@@ -54,7 +54,7 @@ ts_library(
         "//agentplane/app/frontend/ui:format_time",
         "//agentplane/app/frontend/ui:last_seen",
         "//agentplane/app/frontend/ui:placeholder",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/subscriptions/api:notifications_pb",
     ],
 )
@@ -68,7 +68,7 @@ ts_library(
         "//agentplane/app/frontend/transport:connect",
         "//agentplane/app/frontend/transport:session_dispatcher_client",
         "//agentplane/app/frontend/transport:stream_reader",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
     ],
 )
 
@@ -79,7 +79,7 @@ agentplane_vitest_test(
         ":mailbox_watch",
         "//:node_modules/vitest",
         "//agentplane/app/frontend/testing:rpc_watch",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
     ],
 )
 
@@ -95,7 +95,7 @@ ts_library(
         "//:node_modules/react",
         "//agentplane/app/frontend/ui:format_time",
         "//agentplane/app/frontend/ui:icon_with_badges",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
     ],
 )
 

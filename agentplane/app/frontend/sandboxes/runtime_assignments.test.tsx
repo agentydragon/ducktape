@@ -10,7 +10,7 @@ import {
   EnvironmentService,
   RuntimeAssignmentSchema,
   RuntimeAdmission,
-} from "../../../controlplane/environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/api/environment_service_pb";
 
 afterEach(async () => {
   await cleanupMounted();

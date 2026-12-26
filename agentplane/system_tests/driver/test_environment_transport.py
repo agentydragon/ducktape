@@ -11,7 +11,7 @@ import pytest_bazel
 from google.protobuf.empty_pb2 import Empty
 from google.protobuf.message import Message
 
-from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver import environment_transport
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient

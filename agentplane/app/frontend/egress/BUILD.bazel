@@ -23,8 +23,8 @@ ts_library(
         "//agentplane/app/frontend/transport:connect",
         "//agentplane/app/frontend/transport:egress_client",
         "//agentplane/app/frontend/transport:watch_collection",
-        "//agentplane/egress/api/admin:egress_admin_pb",
-        "//agentplane/egress/api/rules:egress_rules_pb",
+        "//agentplane/egress/api:egress_admin_pb",
+        "//agentplane/egress/api:egress_rules_pb",
     ],
 )
 
@@ -37,7 +37,7 @@ agentplane_vitest_test(
         "//:node_modules/react",
         "//:node_modules/vitest",
         "//agentplane/app/frontend/testing:rpc_watch",
-        "//agentplane/egress/api/admin:egress_admin_pb",
+        "//agentplane/egress/api:egress_admin_pb",
         "//util/frontend:react_test_utils",
     ],
 )
@@ -48,7 +48,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/egress/api/admin:egress_admin_pb",
+        "//agentplane/egress/api:egress_admin_pb",
     ],
 )
 
@@ -59,7 +59,7 @@ agentplane_vitest_test(
         ":decision_fixture",
         ":decision_groups",
         "//:node_modules/vitest",
-        "//agentplane/egress/api/admin:egress_admin_pb",
+        "//agentplane/egress/api:egress_admin_pb",
     ],
 )
 
@@ -70,7 +70,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/egress/api/admin:egress_admin_pb",
+        "//agentplane/egress/api:egress_admin_pb",
     ],
 )
 
@@ -91,7 +91,7 @@ ts_library(
         "//agentplane/app/frontend/transport:watch_collection",
         "//agentplane/app/frontend/ui:placeholder",
         "//agentplane/app/frontend/ui:time_ago",
-        "//agentplane/egress/api/admin:egress_admin_pb",
+        "//agentplane/egress/api:egress_admin_pb",
         "//agentplane/proto:identity_pb",
     ],
 )
@@ -110,7 +110,7 @@ agentplane_vitest_test(
         "//:node_modules/react-router",
         "//:node_modules/vitest",
         "//agentplane/app/frontend/testing:rpc_watch",
-        "//agentplane/egress/api/admin:egress_admin_pb",
+        "//agentplane/egress/api:egress_admin_pb",
         "//agentplane/proto:identity_pb",
     ],
 )

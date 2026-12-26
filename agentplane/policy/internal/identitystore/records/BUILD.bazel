@@ -1,15 +1,15 @@
 load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
 load("@protobuf//bazel:proto_library.bzl", "proto_library")
 
-# gazelle:resolve proto agentplane/policy/api/resourcev1/policy_types.proto //agentplane/policy/api/resourcev1:policy_types_proto
+# gazelle:resolve proto agentplane/policy/api/policy_types.proto //agentplane/policy/api:policy_types_proto
 
 proto_library(
     name = "records_proto",
     srcs = ["records.proto"],
     visibility = ["//visibility:private"],
     deps = [
-        "//agentplane/policy/api/resourcev1:policy_types_proto",
-        "//agentplane/policy/v1:policy_service_proto",
+        "//agentplane/policy/api:policy_service_proto",
+        "//agentplane/policy/api:policy_types_proto",
         "//agentplane/proto:kubernetes_proto",
     ],
 )
@@ -23,8 +23,8 @@ go_proto_library(
         "//agentplane/policy/testing/policyservice:__pkg__",
     ],
     deps = [
-        "//agentplane/policy/api/resourcev1:policy_types_go_proto",
-        "//agentplane/policy/v1:policy_service_go_proto",
+        "//agentplane/policy/api:policy_service_go_proto",
+        "//agentplane/policy/api:policy_types_go_proto",
         "//agentplane/proto:kubernetes_go_proto",
     ],
 )

@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { expect, it } from "vitest";
 
-import { IdentitySchema } from "../../../policy/v1/policy_service_pb";
+import { IdentitySchema } from "../../../policy/api/policy_service_pb";
 import { identityOrigin } from "./origin";
 
 it.each([

@@ -46,5 +46,5 @@ configuration) or per-operator attribution is needed. Keep the same protobuf con
 - **Routing.** One hostname with paths per facade avoids CORS. Keep operator routes off the
   public MCP/OAuth origin.
 - **Stream lifetime.** End streams at token expiry. Reconnect with a fresh token on
-  `reconnect_required`, as supported by [History](../history_service/api/history/history_service.proto).
+  `reconnect_required`, as supported by [History](../history_service/api/history_service.proto).
   Browser logout alone would no longer end a bearer-authenticated stream.

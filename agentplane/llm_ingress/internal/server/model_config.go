@@ -3,8 +3,8 @@ package server
 import (
 	"context"
 
+	"github.com/agentydragon/ducktape/agentplane/llm_ingress/api/modelconfigpb"
 	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
-	modelconfigpb "github.com/agentydragon/ducktape/agentplane/llm_ingress/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )

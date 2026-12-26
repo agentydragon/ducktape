@@ -4,7 +4,7 @@ import pytest_bazel
 from playwright.async_api import Request
 
 from agentplane.app.testing.history_requests import older_page_bound, window_read
-from agentplane.history_service.api.history import history_service_pb2
+from agentplane.history_service.api import history_service_pb2
 
 # gazelle:include_dep @pypi//protobuf
 

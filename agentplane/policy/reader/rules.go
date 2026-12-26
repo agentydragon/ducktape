@@ -5,8 +5,8 @@ import (
 	"errors"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
-	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"k8s.io/client-go/util/workqueue"
 )
 

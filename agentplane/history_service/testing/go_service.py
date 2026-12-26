@@ -24,11 +24,10 @@ from kubernetes_asyncio import client as k8s_client
 from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, retry_if_result, wait_fixed
 
+from agentplane.controlplane.environments.api.environment_service_pb2 import CreateEnvironmentResponse
 from agentplane.controlplane.environments.testing.controller_site import ControllerSite, controller_site
-from agentplane.controlplane.environments.v1.environment_service_pb2 import CreateEnvironmentResponse
 from agentplane.history_service import config_pb2
-from agentplane.history_service.api.history import history_service_pb2
-from agentplane.history_service.api.ingress import session_ingress_pb2, session_ingress_pb2_grpc
+from agentplane.history_service.api import history_service_pb2, session_ingress_pb2, session_ingress_pb2_grpc
 from agentplane.history_service.client import EVERY_SUMMARY_FIELD, HistoryServiceClient
 from agentplane.identity.auth import delegation_pb2, listener_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
@@ -39,8 +38,8 @@ from agentplane.net.peertls.config import (
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
 )
+from agentplane.policy.api import policy_service_pb2
 from agentplane.policy.testing.policy_controller_process import PolicyController, PolicyControllers
-from agentplane.policy.v1 import policy_service_pb2
 from agentplane.postgres.background import runner_pb2
 from agentplane.proto import event_log_pb2, identity_pb2, session_pb2
 from agentplane.subjects import ServiceAccountRef

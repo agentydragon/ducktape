@@ -8,18 +8,18 @@ import httpx
 import pytest_bazel
 from google.protobuf.json_format import MessageToDict, ParseDict
 
-from agentplane.app import app_service_pb2
+from agentplane.app.api import app_service_pb2
 from agentplane.app.testing.client import Client
 from agentplane.app.testing.connect import rpc
 from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SANDBOX, SandboxCluster
-from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (
     SessionDispatcherClient,
     accepted_session,
     create_and_wait,
 )
 from agentplane.env.e2e.testing.process import RunningRunner
-from agentplane.history_service.api.history import history_service_pb2
+from agentplane.history_service.api import history_service_pb2
 from agentplane.proto import session_pb2
 from agentplane.testing.retry import assertion_attempts
 
