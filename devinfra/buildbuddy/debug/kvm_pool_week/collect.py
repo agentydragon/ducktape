@@ -155,6 +155,7 @@ def main() -> None:
             if row["execution"].get("actionMnemonic") == "TestRunner"
             and row["execution"].get("targetLabel") in SUITES
             and row["execution"].get("stage") == "COMPLETED"
+            and row.get("invocationMetadata", {}).get("id")
             and row["execution"].get("executedActionMetadata", {}).get("workerCompletedTimestamp")
         }
         write_json(args.output / "runners.json", dict(pool.map(fetch_runner, by_id.values())))

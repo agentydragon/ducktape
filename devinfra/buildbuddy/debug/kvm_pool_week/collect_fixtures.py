@@ -83,7 +83,7 @@ def join_fixtures(rows: list[dict], by_request: dict[tuple[str, str], tuple[list
     candidates: dict[str, dict] = {}
     for row in rows:
         execution = row["execution"]
-        metadata = execution["executedActionMetadata"]
+        metadata = execution.get("executedActionMetadata", {})
         start = metadata.get("executionStartTimestamp")
         end = metadata.get("executionCompletedTimestamp")
         if not start or not end:
@@ -111,7 +111,11 @@ def main() -> None:
     parser.add_argument("capture", type=Path, help="output directory from collect.py")
     args = parser.parse_args()
     rows = json.loads((args.capture / "executions.json").read_text())
-    rows = [row for row in rows if row["execution"].get("targetLabel") in SUITES]
+    rows = [
+        row
+        for row in rows
+        if row["execution"].get("targetLabel") in SUITES and row.get("invocationMetadata", {}).get("id")
+    ]
     requests = sorted({(row["invocationMetadata"]["id"], row["execution"]["targetLabel"]) for row in rows})
     with ThreadPoolExecutor(max_workers=8) as pool:
         by_request = dict(zip(requests, pool.map(fixture_artifacts, requests), strict=True))
