@@ -2,6 +2,7 @@ module
 
 public import Checker.Selector.Host
 public import Checker.SpecYaml
+import Std.Data.HashMap.Basic
 
 public section
 
@@ -236,6 +237,8 @@ inductive UnassignedMode where
 
 structure AuthoringConfig where
   mainChunkId : String
+  /-- The bundle file of each named chunk, relative to the graph root. -/
+  chunkFiles : Array (String × String) := #[]
   moduleRoots : Array (String × String)
   importOrder : Array (String × Array String)
   chunkImports : Array (String × Array DeclaredImport) := #[]
@@ -284,8 +287,16 @@ def parseAuthoringConfig (source : String) : Except String AuthoringConfig := do
   let raw ← Yaml.parse source
   knownKeys raw "authoring config"
     ["main_chunk_id", "module_roots", "inputs", "unassigned_mode", "chunk_renames", "import_order",
-      "chunk_imports", "host"]
+      "chunk_imports", "chunk_files", "host"]
   let mainChunkId ← Yaml.getString raw "main_chunk_id"
+  let chunkFiles ← match ← Yaml.find? raw "chunk_files" with
+    | none => pure #[]
+    | some value => parseStringMap value
+  let mut chunkOfFile : Std.HashMap String String := {}
+  for (chunk, file) in chunkFiles do
+    if let some other := chunkOfFile[file]? then
+      throw s!"chunk_files: `{other}` and `{chunk}` name the same file {file}"
+    chunkOfFile := chunkOfFile.insert file chunk
   let moduleRoots ← match ← Yaml.find? raw "module_roots" with
     | none => pure #[("", mainChunkId)]
     | some (.mapping #[]) | some (.scalar "") | some (.scalar "null") | some (.scalar "~") =>
@@ -310,8 +321,8 @@ def parseAuthoringConfig (source : String) : Except String AuthoringConfig := do
   let _embeddedLoadersPath ← optionalString inputs "embedded_loaders_path"
   let unassignedMode ← parseUnassignedModes (← Yaml.find raw "unassigned_mode")
   let metadata := (← Yaml.entries raw).filter fun (key, _) =>
-    !["main_chunk_id", "module_roots", "import_order", "chunk_imports", "inputs", "unassigned_mode", "host"].contains key
-  pure { mainChunkId, moduleRoots, importOrder, chunkImports, inputs, host, unassignedMode, metadata }
+    !["main_chunk_id", "module_roots", "import_order", "chunk_imports", "inputs", "unassigned_mode", "chunk_files", "host"].contains key
+  pure { mainChunkId, chunkFiles, moduleRoots, importOrder, chunkImports, inputs, host, unassignedMode, metadata }
 
 def readModule (path : System.FilePath) : IO Module := do
   let source ← IO.FS.readFile path

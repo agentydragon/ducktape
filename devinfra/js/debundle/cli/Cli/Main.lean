@@ -44,7 +44,7 @@ private def AuthoredInput.host (input : AuthoredInput) (flagged : Flags) (sessio
     Except String AuthoredSpec.HostSpec := do
   unless session || flagged.hostFile.isNone do throw "--host is for an input without a spec; use the spec's `host` section"
   unless session || flagged.graphRoot.isNone do
-    throw "--graph-root is for an input without a spec; the main chunk's --chunk path fixes the root of a spec's graph"
+    throw "--graph-root is for an input without a spec; the main chunk's path in `chunk_files` or --chunk fixes the root of a spec's graph"
   match input.tree.config.host with
   | none => return flagged.host
   | some host => return host
@@ -217,7 +217,7 @@ private def runOne (flagged : Flags) (args : List String)
       let { options, entry, out, tree } := authoredInput
       if deployment.startup?.isSome && standIns then
         throw (IO.userError "deployment startup requires --lower-all and an atomic authored placement")
-      let mut bound : Std.HashMap String String := {}
+      let mut bound : Std.HashMap String String := .ofList tree.config.chunkFiles.toList
       for pair in options.chunks do
         let [id, file] := pair.splitOn "=" | throw (IO.userError s!"expected --chunk ID=MODULE, got {pair}")
         if bound.contains id then throw (IO.userError s!"chunk {id} is bound twice")

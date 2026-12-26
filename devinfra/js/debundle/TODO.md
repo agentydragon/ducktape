@@ -72,6 +72,14 @@ entry has no YAML file, so its imports sit in [`spec_config.yaml` under `chunk_i
 Both lists hold the same kind of row, but neither the names nor the places say so. Find a layout or
 name that a spec author understands without reading the docs. Then change every spec at once.
 
+### Maybe: let one row stand for the bundle-file imports
+
+A split file can import hundreds of other bundle files, and its spec names each one. The rows mostly repeat the
+imports of the original file. If keeping them up to date becomes a burden, add a row such as
+`bundle_files: in_source_order`. The author places it in the list, and it stands for the files that the original
+imported, or for those that a module uses. Lists without it must keep their meaning.
+[PR 28061](https://github.com/agentydragon/ducktape/pull/28061) has a tested implementation.
+
 ### Selector outcome diagnostics
 
 Resolver outcomes for one exact source/spec pair (<SPEC.md> § Input and spec

@@ -129,6 +129,10 @@ private def testConfig : IO Unit := do
     ("static/app", #[.qualified "vendor" "helpers/invoke", .chunk "vendor", .module "modules/runtime"]),
     ("empty", #[])])
     "chunk_imports did not preserve order, qualification, and explicit empty lists"
+  let named ← IO.ofExcept (parseAuthoringConfig (configYaml ++ "\nchunk_files:\n  vendor: chunk-0a1b2c.js"))
+  check (named.chunkFiles == #[("vendor", "chunk-0a1b2c.js")]) "chunk_files was not read"
+  check (!(parseAuthoringConfig (configYaml ++ "\nchunk_files: {vendor: a.js, other: a.js}")).isOk)
+    "accepted two chunk names for one file"
   let generatedConfig ← IO.ofExcept <| parseAuthoringConfig <| String.intercalate "\n" [
     "main_chunk_id: main",
     "inputs: { root: extracted, js_list_path: extracted/js-files.txt }",

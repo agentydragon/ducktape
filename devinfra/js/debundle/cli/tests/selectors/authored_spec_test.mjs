@@ -1092,6 +1092,59 @@ ${imports}`
   assert.equal(existsSync(locked.out), false);
 });
 
+test("chunk_files gives bundle files the names that the spec uses", async () => {
+  const root = path.join(tmp, "chunk-files");
+  const owners = path.join(root, "modules");
+  mkdirSync(owners, { recursive: true });
+  const spec = path.join(root, "config.yaml");
+  const entry = path.join(root, "main-3f9c.js");
+  writeFileSync(
+    entry,
+    'import { greet } from "./chunk-71ad.js"; const show = (name) => greet(name); export { show };\n'
+  );
+  writeFileSync(path.join(root, "chunk-71ad.js"), 'export const greet = (name) => "Hello " + name;\n');
+  writeFileSync(path.join(root, "js-files.txt"), "main-3f9c.js\nchunk-71ad.js\n");
+  writeFileSync(
+    path.join(owners, "show.yaml"),
+    "imports: [{chunk: greeting}]\nmembers: [{selector: {binding: {name: show}}}]\n"
+  );
+  function attempt(name, files, flags = []) {
+    writeFileSync(
+      spec,
+      `main_chunk_id: main
+chunk_files: ${JSON.stringify(files)}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: inline_in_entry}}
+import_order: {main: [show]}
+chunk_imports: {main: [{chunk: greeting}, {module: show}]}
+`
+    );
+    const out = path.join(root, name);
+    const args = ["--lower-all", "--renames=on", "--spec-config", spec, "--modules-root", owners, ...flags, entry, out];
+    const result = spawnSync(process.env.DEBUNDLE, args, { encoding: "utf8" });
+    assert.ifError(result.error);
+    return { out, status: result.status, verdict: JSON.parse(result.stdout) };
+  }
+  const files = { main: "main-3f9c.js", greeting: "chunk-71ad.js" };
+  const named = attempt("named", files);
+  certified(named);
+  assert.match(readFileSync(path.join(named.out, "main/show.mjs"), "utf8"), /from "\.\.\/chunk-71ad\.js"/);
+  const { show } = await import(path.join(named.out, "main-3f9c.js"));
+  assert.equal(show("you"), "Hello you");
+
+  certified(attempt("mixed", { main: files.main }, ["--chunk", `greeting=${files.greeting}`]));
+  for (const [name, changed, flags, reason] of [
+    ["unnamed", { main: files.main }, [], /`greeting` has no file/],
+    ["twice", files, ["--chunk", `greeting=${files.greeting}`], /greeting is bound twice/],
+    ["same-file", { ...files, again: files.greeting }, [], /name the same file/],
+  ]) {
+    const refused = attempt(name, changed, flags);
+    assert.equal(refused.status, 1, name);
+    assert.match(refused.verdict.reason, reason);
+    assert.equal(existsSync(refused.out), false);
+  }
+});
+
 test("an authored rename can reuse a vacated name unless a nested binding captures its use", async () => {
   const root = path.join(tmp, "vacated-name");
   const entry = path.join(root, "main.js");
