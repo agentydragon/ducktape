@@ -59,7 +59,7 @@ const GitHubObserverURI = "spiffe://agentplane/github-observer"
 // LLMIngressURI is the LLM ingress listener that authenticates Sandbox SVIDs.
 const LLMIngressURI = "spiffe://agentplane/llm-ingress"
 
-// SessionDispatcherURI is the Runner Gateway's Sandbox workload listener.
+// SessionDispatcherURI is the Session Dispatcher's Sandbox workload listener.
 const SessionDispatcherURI = "spiffe://agentplane/session-dispatcher"
 
 // ActionsURI is the Action Service workload listener.

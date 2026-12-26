@@ -13,7 +13,7 @@ import (
 	githubstoragecodec "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/storagecodec"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
-	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common notification model types.
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 )
 
 // Rechecks bound the early reads of a PR whose mergeability GitHub has not settled (the mergeability_recheck

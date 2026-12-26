@@ -233,8 +233,8 @@ case holds five dispatch rows until two workers are waiting, then verifies each 
 
 `service_readers` grants exact service SPIFFE IDs read-only access to the request and catalog
 methods. Ordinary callers remain owner-scoped. Service readers receive the same request view as
-its owner and no submission, cancellation, operator, or delegation grant. Notifications verifies
-source ownership before exposing Action events to a subscriber.
+its owner and no submission, cancellation, operator, or delegation grant. The Actions subscription
+provider verifies source ownership before exposing Action events to a subscriber.
 
 ## External MCP frontend
 

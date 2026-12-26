@@ -112,7 +112,7 @@ py_library(
         "//agentplane/net/peertls:config_pb2",
         "//cluster/cdk8s/agentplane:namespaces",
         "//cluster/cdk8s/agentplane:policy_controller",
-        "//cluster/cdk8s/agentplane:runner_gateway",
+        "//cluster/cdk8s/agentplane:session_dispatcher",
         "//cluster/cdk8s/agentplane:workload_tls",
         "//cluster/cdk8s/cert_manager:cluster_ca",
         "//cluster/cdk8s/gitlab:image_automation",

@@ -71,7 +71,7 @@ class GitHubObserver(Construct):
             "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": EnvValue.from_value("cumulative"),
             **(container_env or {}),
         }
-        github = env.notifications_github
+        github = env.github_observer_app
         health = TlsGrpcHealth(
             port=endpoint.pod_port,
             ca_file=workload_tls.TRUST_BUNDLE_FILE,

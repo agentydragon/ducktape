@@ -203,7 +203,7 @@ async def test_empty_notifications(view: VisualPage, app: AgentplaneFixture) -> 
     await view.capture()
 
 
-async def test_notification_service_reconnect(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_notification_status_reconnect(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.NOTIFICATION_STATUS_UNAVAILABLE)
     await app.age_outage(6000)
     await app.mount_thread(IDLE_THREAD)

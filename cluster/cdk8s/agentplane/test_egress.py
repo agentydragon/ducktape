@@ -27,7 +27,7 @@ from cluster.cdk8s.agentplane import (
     llm_ingress,
     mounted_settings,
     platform_routes,
-    runner_gateway,
+    session_dispatcher,
     staging,
     workload_tls,
 )
@@ -200,7 +200,7 @@ def test_basic_has_no_projected_workload_token_route(staging_manifests: list[dic
     )
 
 
-def test_no_workload_route_to_notifications(staging_manifests: list[dict[str, Any]]) -> None:
+def test_no_workload_route_to_github_observer(staging_manifests: list[dict[str, Any]]) -> None:
     policy = find_resource(staging_manifests, "PolicySet", BASIC_POLICY)
     assert all(
         github_observer.service(staging.ENV.namespace).fqdn not in rule.get("hosts", [])
@@ -213,8 +213,8 @@ def test_no_workload_route_to_notifications(staging_manifests: list[dict[str, An
     proxy_settings = mounted_settings.egress(staging_manifests)
     endpoint = github_observer.service(staging.ENV.namespace)
     assert endpoint.authority not in proxy_settings["tls_passthrough_targets"]
-    notification_settings = mounted_settings.notifications(staging_manifests)
-    assert notification_settings["rpc"]["listen_address"] == f"0.0.0.0:{endpoint.pod_port}"
+    observer_settings = mounted_settings.github_observer(staging_manifests)
+    assert observer_settings["rpc"]["listen_address"] == f"0.0.0.0:{endpoint.pod_port}"
 
 
 def test_llm_runner_traffic_uses_its_svid_listener(staging_manifests: list[dict[str, Any]]) -> None:
@@ -265,7 +265,7 @@ def test_llm_runner_traffic_uses_its_svid_listener(staging_manifests: list[dict[
 def test_managed_cli_service_origins_use_svid_routes(staging_manifests: list[dict[str, Any]]) -> None:
     """Keep managed CLI origins credential-free while the sidecar presents its Sandbox SVID."""
     namespace = staging.ENV.namespace
-    sessions = runner_gateway.sessions_service(namespace)
+    sessions = session_dispatcher.sessions_service(namespace)
     sessions_authority = sessions.authority
     legacy_authority = f"session-dispatcher.{namespace}.svc.cluster.local:8080"
     history = history_service.service(namespace)

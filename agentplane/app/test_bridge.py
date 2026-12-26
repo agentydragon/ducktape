@@ -1,4 +1,4 @@
-"""The real Go app's Runner Gateway path under faults a deployment cannot be made to produce: a
+"""The real Go app's Session Dispatcher path under faults a deployment cannot be made to produce: a
 harness killed or a runner restarted mid-turn, an app replica exiting, and History's archive held
 back. Also exercises independent History readers and turns archived without a reader."""
 
@@ -120,7 +120,7 @@ async def _kill_harness(runner: RunningRunner, sandbox_runner: SandboxRunner, th
 def sandbox_runner(
     sandbox: SandboxCluster, sandbox_control: SandboxControlClient, runner: RunningRunner
 ) -> SandboxRunner:
-    """The production Runner Gateway's proxy for this test's Sandbox."""
+    """The production Runtime proxy for this test's Sandbox."""
     return sandbox_control.runner(sandbox.destination)
 
 

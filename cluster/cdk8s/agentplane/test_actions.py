@@ -33,7 +33,7 @@ from cluster.cdk8s.agentplane import (
     history_service,
     mcp_edge,
     mounted_settings,
-    runner_gateway,
+    session_dispatcher,
     staging,
     workload_tls,
 )
@@ -70,7 +70,7 @@ def _render_actions(app: App, env: Environment) -> list[dict[str, Any]]:
         env,
         database_url=EnvValue.from_value("postgres://unused"),
         history=history_service.service(env.namespace),
-        dispatcher=runner_gateway.sessions_service(env.namespace),
+        dispatcher=session_dispatcher.sessions_service(env.namespace),
         environment_service_endpoint=environment_service.peer(env.namespace),
         placement=None,
         registry_secret_name=None,
@@ -290,9 +290,9 @@ def test_staging_session_delegation_tools_and_peer_credentials(
         "read_session_events",
         "wait_for_turn",
     }
-    dispatcher = runner_gateway.sessions_service(namespace)
+    dispatcher = session_dispatcher.sessions_service(namespace)
     history = history_service.service(namespace)
-    environments = runner_gateway.sessions_service(namespace)
+    environments = session_dispatcher.sessions_service(namespace)
     assert staging_settings["environment_service"]["target"] == environments.authority
     assert staging_settings["environment_service"]["tls"]["server_uri"] == SESSION_DISPATCHER_URI
     deployment = find_resource(staging_manifests, "Deployment", actions.NAME)
@@ -350,8 +350,8 @@ def test_session_delegation_network_caller_requires_the_group() -> None:
 @pytest.mark.parametrize(
     ("group_key", "expected_services", "expected_peers"),
     [
-        (actions.ENVIRONMENTS_GROUP, {runner_gateway.NAME}, {"environment_service"}),
-        (actions.SESSIONS_GROUP, {runner_gateway.NAME}, {"environment_service", "session_delegation_dispatcher"}),
+        (actions.ENVIRONMENTS_GROUP, {session_dispatcher.NAME}, {"environment_service"}),
+        (actions.SESSIONS_GROUP, {session_dispatcher.NAME}, {"environment_service", "session_delegation_dispatcher"}),
         (actions.HISTORY_GROUP, {history_service.NAME}, {"session_delegation_history"}),
     ],
 )
@@ -396,7 +396,7 @@ def test_service_action_groups_scope_peers_and_egress(
         for rule in policy["egress"]
         for endpoint in rule.get("toEndpoints", [])
         if endpoint["matchLabels"].get("app.kubernetes.io/name")
-        in {environment_service.NAME, runner_gateway.NAME, history_service.NAME}
+        in {environment_service.NAME, session_dispatcher.NAME, history_service.NAME}
     }
     assert service_egress == expected_services
     assert bool(actions.session_dispatcher_callers(env)) == (group_key == actions.SESSIONS_GROUP)
@@ -470,7 +470,8 @@ def test_orchestration_caller_profiles_generate_delegated_peers(scratch_app: App
     assert group["actions"]["get_session"]["allowed_profiles"] == ["broker", "caller"]
     assert group["actions"]["list_sessions"]["allowed_profiles"] == ["broker", "caller"]
     assert (
-        settings["session_delegation_dispatcher"]["target"] == runner_gateway.sessions_service(env.namespace).authority
+        settings["session_delegation_dispatcher"]["target"]
+        == session_dispatcher.sessions_service(env.namespace).authority
     )
     assert settings["session_delegation_history"]["target"] == history_service.service(env.namespace).authority
     assert "session_service_dispatcher" not in settings

@@ -19,10 +19,10 @@ def crictl_command(deployment: Stack) -> tuple[str, ...]:
 
 
 @pytest.mark.timeout(600)
-async def test_deployed_dispatcher_wakes_only_opted_in_sandbox_for_app_and_notification_sends(
+async def test_deployed_dispatcher_wakes_only_opted_in_sandbox_for_app_and_github_observer_sends(
     crictl_command: tuple[str, ...], cluster: Cluster
 ) -> None:
-    await dispatcher.deployed_dispatcher_wakes_only_opted_in_sandbox_for_app_and_notification_sends(
+    await dispatcher.deployed_dispatcher_wakes_only_opted_in_sandbox_for_app_and_github_observer_sends(
         crictl_command, cluster
     )
 

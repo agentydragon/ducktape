@@ -3,7 +3,7 @@
 - the sidecar's routes and the runner's endpoint flags in the runner templates;
 - the network rules on both ends.
 
-The sidecar presents its SVID to Rules, Notification, History and model configuration through the central
+The sidecar presents its SVID to Rules, model configuration, History and Environments through the central
 proxy. Telemetry remains a direct unauthenticated route.
 """
 

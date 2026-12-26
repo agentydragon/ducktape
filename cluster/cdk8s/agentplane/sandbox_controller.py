@@ -33,8 +33,8 @@ from cluster.cdk8s.agentplane import (
     environment_sandbox,
     environment_service,
     policy_controller,
-    runner_gateway,
     runtime_gateway,
+    session_dispatcher,
     workload_tls,
 )
 from cluster.cdk8s.agentplane.environment import Environment
@@ -162,7 +162,7 @@ class ControllerResources(Construct):
         )
 
         environments_scope = Construct(self, "environments")
-        controller = runner_gateway.sessions_service(namespace).pods.selector
+        controller = session_dispatcher.sessions_service(namespace).pods.selector
         metrics = _CONTROLLER_METRICS
         k8s.KubeService(
             environments_scope,
@@ -177,14 +177,14 @@ class ControllerResources(Construct):
         environments = environment_service.environments_service(namespace)
         environment_callers = [
             egress.proxy(namespace).pods,
-            runner_gateway.sessions_service(namespace).pods,
+            session_dispatcher.sessions_service(namespace).pods,
             policy_controller.tls_service(namespace).pods,
         ]
         if self.env.app is not None:
             environment_callers.append(app_component.service(namespace).pods)
         if self.authority.service_delegation is not None:
             environment_callers.append(actions.service(namespace).pods)
-        shared = runner_gateway.sessions_service(namespace)
+        shared = session_dispatcher.sessions_service(namespace)
         callers = [*environment_callers, environment_sandbox.pods(namespace), runtime_gateway.service(namespace).pods]
         for caller in callers:
             name = f"embedded-api-client-{caller.selector['app.kubernetes.io/name']}"

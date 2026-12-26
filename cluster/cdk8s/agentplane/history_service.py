@@ -29,7 +29,7 @@ from cluster.cdk8s.agentplane import (
     database,
     egress,
     policy_controller,
-    runner_gateway,
+    session_dispatcher,
     workload_tls,
 )
 from cluster.cdk8s.agentplane.environment import Environment
@@ -160,7 +160,7 @@ class HistoryService(Construct):
             policy_namespace=env.namespace,
             policy_service=policy_service,
             journal_placement=config_pb2.Settings.JournalPlacement(
-                target=runner_gateway.sessions_service(env.namespace).authority,
+                target=session_dispatcher.sessions_service(env.namespace).authority,
                 tls=serving_tls.client_tls(SESSION_DISPATCHER_URI, client_uri=HISTORY_SERVICE_URI),
             )
             if env.native_session_handoff
@@ -196,7 +196,7 @@ class HistoryService(Construct):
                 *(pods.admit(endpoint.pod_port) for pods in self.callers.values()),
                 proxy.pods.admit(endpoint.pod_port),
                 *(
-                    [runner_gateway.sessions_service(env.namespace).pods.admit(endpoint.pod_port)]
+                    [session_dispatcher.sessions_service(env.namespace).pods.admit(endpoint.pod_port)]
                     if env.native_session_handoff
                     else []
                 ),
@@ -210,7 +210,7 @@ class HistoryService(Construct):
                 cilium.dns_egress(),
                 database.egress(env),
                 policy_controller.tls_service(env.namespace).egress(),
-                *([runner_gateway.sessions_service(env.namespace).egress()] if env.native_session_handoff else []),
+                *([session_dispatcher.sessions_service(env.namespace).egress()] if env.native_session_handoff else []),
             ],
         )
         egress.add_runner_egress_network_policy(self, policy=EGRESS_POLICY, endpoint=endpoint)

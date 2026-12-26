@@ -209,7 +209,7 @@ Clusters need no `central_sampler` database or `pg_stat_statements` extension.
 On the [PostgreSQL dashboard](https://grafana.allegedly.works/d/agentplane-postgres),
 compare the cluster total with the database breakdown first. Statement counters omit
 background WAL. Then use the family panels for Sampler (`central_sampler`), History
-(`sandbox_service`) and Notifications (`notifications`). The
+(`sandbox_service`) and GitHub Observer (`notifications`). The
 `cnpg_sampler_wal_family_{bytes,fpi,calls,rows}_total` counters carry `datname` and
 `family` labels. Rates and ratios use the same Pod's counters before taking the
 maximum across Pods during a primary change.
@@ -225,7 +225,7 @@ in these metrics.
 
 WAL per call uses all executions. WAL per row uses the rows PostgreSQL reports for
 the outer command, which can differ from the number written by its CTEs or triggers.
-The Notifications transaction chart counts application operations across all outcomes.
+The GitHub Observer transaction chart counts application operations across all outcomes.
 Several operations can issue identical SQL, so use it to compare timing only.
 
 Check the statement statistics panel for eviction cycles and global resets.

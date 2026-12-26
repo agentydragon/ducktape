@@ -43,7 +43,7 @@ command to a replacement.
 ## Acceptance for extensions
 
 - Exercise direct and delegated paths. Deny unrelated callers with a known UUID.
-  Preserve App, Notification and orchestration permissions without passing actor
+  Preserve App, GitHub Observer and orchestration permissions without passing actor
   privileges to delegated callers. Source read cannot append. Inbox append
   cannot submit commands or bypass notice wake policy.
 - Check command-ID retries and conflicts across restarts. Deny commands including

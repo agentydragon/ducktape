@@ -67,8 +67,7 @@ export function setRetainedMailbox(sessionId: string, state: string, reason: str
   });
 }
 
-// The Dispatcher's mailbox status for each thread that shows a badge: the same notice states
-// the Notification Service fixtures below describe.
+// The Dispatcher's mailbox status for each thread that shows a badge.
 function mailboxStatusFixture(session: string, extra: boolean): MailboxStatusInit | undefined {
   const showExtra = extra && session === IDLE_THREAD;
   const admitted = { throughCursor: 7n, state: DeliveryState.RUNNER_ADMITTED };

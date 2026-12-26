@@ -17,7 +17,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-func reconcile(ctx context.Context, s *Notifications, c *watchClient) error {
+func reconcile(ctx context.Context, s *Provider, c *watchClient) error {
 	return (notificationprovider.Client{Dispatcher: c}).Reconcile(ctx, "github", c.watch, s.prepareWatch)
 }
 
@@ -45,11 +45,11 @@ func TestRecoverProviderWatchAfterLostDecision(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := &watchClient{watch: &pb.ProviderSubscription{SubscriptionId: uuid.NewString(), Identity: s.identity, SourceSpec: data, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))}, loseReply: true}
-	if err := reconcile(t.Context(), s.notifications, c); err == nil {
+	if err := reconcile(t.Context(), s.provider, c); err == nil {
 		t.Fatal("expected lost receipt")
 	}
 	for range 2 {
-		if err := reconcile(t.Context(), s.notifications, c); err != nil {
+		if err := reconcile(t.Context(), s.provider, c); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -70,11 +70,11 @@ func TestGitHubAuthorizationBeforeDecision(t *testing.T) {
 	}
 	c := &watchClient{watch: &pb.ProviderSubscription{SubscriptionId: uuid.NewString(), Identity: s.identity, SourceSpec: data, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))}}
 	s.github.failWith(errors.New("temporary"))
-	if err := reconcile(t.Context(), s.notifications, c); err == nil || len(c.decisions) != 0 {
+	if err := reconcile(t.Context(), s.provider, c); err == nil || len(c.decisions) != 0 {
 		t.Fatalf("temporary: %v %v", err, c.decisions)
 	}
 	s.github.failWith(&sources.ProviderError{Kind: model.FailureAccessDenied, Message: "private details"})
-	if err := reconcile(t.Context(), s.notifications, c); err != nil || len(c.decisions) != 1 || c.decisions[0].GetAccepted() || c.decisions[0].Detail != "github source unavailable or unauthorized" {
+	if err := reconcile(t.Context(), s.provider, c); err != nil || len(c.decisions) != 1 || c.decisions[0].GetAccepted() || c.decisions[0].Detail != "github source unavailable or unauthorized" {
 		t.Fatalf("denied: %v %v", err, c.decisions)
 	}
 	if claim, err := s.store.ClaimSource(t.Context()); err != nil || claim != nil {

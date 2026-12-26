@@ -24,7 +24,7 @@ from agentplane.net.peertls.config import (
     SESSION_DISPATCHER_URI,
 )
 from cluster.cdk8s import crossplane
-from cluster.cdk8s.agentplane import policy_controller, runner_gateway, workload_tls
+from cluster.cdk8s.agentplane import policy_controller, session_dispatcher, workload_tls
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
 from cluster.cdk8s.cert_manager import cluster_ca
 from cluster.cdk8s.config_format import yaml_config
@@ -69,7 +69,7 @@ def chart(app: App) -> Chart:
             tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI),
         ),
         environment_service=config_pb2.EnvironmentServicePeer(
-            target=runner_gateway.sessions_service(STAGING_NAMESPACE).authority,
+            target=session_dispatcher.sessions_service(STAGING_NAMESPACE).authority,
             tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI),
         ),
     )

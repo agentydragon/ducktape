@@ -31,23 +31,19 @@ cluster/k8s/ssh-mcp/kustomization.yaml
 # The retired Python thread fold generated these golden vectors; internal/threadfold/golden_test.go holds the Go fold to them.
 agentplane/history_service/internal/threadfold/golden.json
 
-# The retired Python Notification Service generated these golden vectors; the Go inbox tests hold the store to them.
+# The retired Python Notification Service generated these golden vectors; the GitHub Observer source tests hold the Go store to them.
 agentplane/github_observer/internal/subscriptionstore/golden.json
 
-# The Python Action Service generates these golden vectors; test_golden checks exact output.
+# The retired Python Action Service generated these golden vectors; the Go golden tests beside each file hold the Go code to them.
 agentplane/action_service/internal/store/golden.json
-# The Python Action Service generates these golden vectors; test_catalog_golden checks exact output.
 agentplane/action_service/internal/admission/catalog/golden.json
-# The Python Action Service generates these golden vectors; test_mcp_executor_golden checks exact output.
 agentplane/action_service/internal/mcpexec/golden.json
-# The Python Action Service generates these golden vectors as its generator writes them; regenerating leaves no diff.
 agentplane/action_service/internal/admission/policies/golden.json
-
-# The Python Action Service generates these MCP tools and vectors; test_mcp_golden checks exact output.
 agentplane/mcp_edge/internal/mcpserver/golden.json
-agentplane/mcp_edge/internal/mcpserver/tools.json
-# The Python Action Service generates these golden vectors; sandbox/test_golden checks exact output.
 agentplane/action_service/sandbox/golden.json
+
+# The retired Python Action Service generated these MCP tool definitions; the MCP edge embeds them as written.
+agentplane/mcp_edge/internal/mcpserver/tools.json
 
 # kubeconform schemas dumped from pinned CRDs (cluster/schemas/BUILD.bazel)
 cluster/schemas/**

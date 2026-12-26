@@ -54,7 +54,7 @@ _GRACE_SECONDS = 10
 _REQUEST_TIMEOUT_SECONDS = 10.0
 
 # The services the test launchers start that read PolicyService: the App, the egress proxy, History, the Dispatcher
-# the Environments service and the Notification service.
+# the Environments service and GitHub Observer.
 LAUNCHED_SERVICE_URIS: frozenset[str] = frozenset(
     {APP_URI, EGRESS_PROXY_URI, HISTORY_SERVICE_URI, SESSIONS_URI, SANDBOX_CONTROLLER_URI, GITHUB_OBSERVER_URI}
 )

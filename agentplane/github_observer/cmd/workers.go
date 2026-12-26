@@ -16,7 +16,7 @@ type workerStopped struct {
 }
 
 func (e workerStopped) Error() string {
-	return fmt.Sprintf("notification worker %d stopped: %s", e.worker, e.types)
+	return fmt.Sprintf("GitHub Observer worker %d stopped: %s", e.worker, e.types)
 }
 
 // errorTypes names err and every error it wraps by type, outermost first.

@@ -7,7 +7,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
 )
 
-func (s *Notifications) authorizeWatch(ctx context.Context, watch sourceadapter.Source) (sourceadapter.Authorization, error) {
+func (s *Provider) authorizeWatch(ctx context.Context, watch sourceadapter.Source) (sourceadapter.Authorization, error) {
 	source, ok := watch.(sourceadapter.GitHubSource)
 	if !ok {
 		return nil, errors.New("expected a GitHub source")

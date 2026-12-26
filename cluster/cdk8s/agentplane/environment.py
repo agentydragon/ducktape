@@ -324,7 +324,7 @@ class Environment:
     # subresource. Only meaningful with `vm_sandboxes`.
     vm_console_autologin: bool = False
     threads: bool = False
-    notifications_github: GitHubAppProps | None = None
+    github_observer_app: GitHubAppProps | None = None
     # Non-secret environment defaults shared by every runner template workload container;
     # the common pod builder applies them, and the runner explicitly forwards these names to harnesses.
     sandbox_workload_env: Mapping[str, str] = field(default_factory=lambda: {"TZ": "America/Los_Angeles"})

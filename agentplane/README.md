@@ -30,8 +30,8 @@ the approval gateway for any MCP-capable LLM product, exposed externally through
   creation, management, and explicit resume on every replica. See
   [deployment and runtime settings](controlplane/environments/README.md#running).
 - [LLM ingress](llm_ingress/README.md): authenticated hop in front of LiteLLM.
-- [GitHub Observer](github_observer/README.md) (the `notifications` deployment):
-  GitHub App watches and state reconciliation, delivered to Dispatcher subscriptions.
+- [GitHub Observer](github_observer/README.md): GitHub App watches and state reconciliation,
+  delivered to Dispatcher subscriptions, and GitHub reads for Actions.
 - [Indexing](x/indexing/README.md): Git semantic search.
 - [Integration app](app/README.md): the human-facing frontend over the services above, and a
   client of them. Its static browser shell has a separate [frontend image](app/frontend/serving/README.md).
@@ -88,7 +88,7 @@ worker launches and guide use across Sessions.
   Decisions, events, bounded waits, cancellation, generic MCP, configured Identities, Connection
   grants, OAuth/consent.
 - [Agent CLI](docs/agent_cli.md): the `agentplane` command ([`cli/`](cli/)) over the Action,
-  Notification and Egress rules APIs; output, errors, exit codes, submitting and waiting.
+  Session Dispatcher, EnvironmentService, History and Egress rules APIs; output, errors, exit codes, submitting and waiting.
 - [App README](app/README.md): consent and Action-review presentation.
 - [Sandbox Actions](action_service/sandbox/README.md): exec targets for agents hosted outside the
   cluster (sandboxes running as the calling ServiceAccount; Kubernetes reach from inside one).

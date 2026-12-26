@@ -38,10 +38,10 @@ from cluster.cdk8s.agentplane import (
     launcher_relay,
     llm_ingress,
     mcp_edge,
-    runner_gateway,
     runtime_gateway,
     sandbox_controller,
     sandbox_pod,
+    session_dispatcher,
     telemetry,
     threads,
 )
@@ -120,7 +120,7 @@ def environment_chart(
         tls_passthrough_services=[
             history_service.service(env.namespace),
             llm_ingress.service(env.namespace),
-            runner_gateway.sessions_service(env.namespace),
+            session_dispatcher.sessions_service(env.namespace),
             actions.service(env.namespace),
             docs.tls_service(env.namespace),
         ],
@@ -237,7 +237,7 @@ def environment_chart(
         env,
         database_url=Database.ACTIONS.url(chart, namespace=env.namespace),
         history=history_service.service(env.namespace),
-        dispatcher=runner_gateway.sessions_service(env.namespace),
+        dispatcher=session_dispatcher.sessions_service(env.namespace),
         environment_service_endpoint=(
             environment_service.peer(env.namespace) if actions.environment_service_required(env) else None
         ),
@@ -251,8 +251,8 @@ def environment_chart(
         chart,
         "github-observer",
         env,
-        database_url=Database.NOTIFICATIONS.url(chart, namespace=env.namespace),
-        dispatcher=runner_gateway.sessions_service(env.namespace),
+        database_url=Database.GITHUB_OBSERVER.url(chart, namespace=env.namespace),
+        dispatcher=session_dispatcher.sessions_service(env.namespace),
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=image_automation.GITLAB_PULL_SECRET,
     ).add_platform_resources()

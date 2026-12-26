@@ -26,7 +26,7 @@ same-named ServiceAccount. Deleting the record or replacing its credential ID re
 certificate. A workload SVID cannot be combined with bearer or delegation metadata or used as a
 service delegation actor. Stream revalidation repeats the live lookup and leaf validity checks.
 
-History ingress, Notifications, Dispatcher, Actions, LLM ingress and the Rules API terminate their
+History ingress, Dispatcher, Actions, LLM ingress and the Rules API terminate their
 workload TLS themselves. The proxy tunnels their encrypted traffic without asserting a caller.
 Action command/build boxes and Haku's standing workloads present their own workload SVIDs.
 Sandbox Runtime templates project no Kubernetes ServiceAccount tokens and do not forward a

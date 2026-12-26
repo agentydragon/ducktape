@@ -1,6 +1,6 @@
 """The Sessions and Environments control plane.
 
-The public API and stable Service address are defined in `runner_gateway.py`; this module wires
+The public API and stable Service address are defined in `session_dispatcher.py`; this module wires
 the shared listener, controller, and sampler client."""
 
 from __future__ import annotations
@@ -48,9 +48,9 @@ from cluster.cdk8s.agentplane import (
     github_observer,
     history_service,
     policy_controller,
-    runner_gateway,
     runtime_gateway,
     sandbox_controller,
+    session_dispatcher,
     threads,
     workload_tls,
 )
@@ -76,7 +76,7 @@ _DEFAULT_MEMORY_LIMIT = Size.gibibytes(1)
 
 def add_service(scope: Construct, env: Environment) -> None:
     """Keep Sessions in the root Flux owner."""
-    sessions = runner_gateway.sessions_service(env.namespace)
+    sessions = session_dispatcher.sessions_service(env.namespace)
     k8s.KubeService(
         scope,
         "sessions-service",
@@ -170,7 +170,7 @@ class ControlPlane(Construct):
         namespace = env.namespace
         self.env = env
         self.dispatcher_callers = dispatcher_callers
-        endpoint = runner_gateway.sessions_service(namespace)
+        endpoint = session_dispatcher.sessions_service(namespace)
         dispatcher_service_callers = {APP_URI, GITHUB_OBSERVER_URI}
         if ServiceAccountRef(
             namespace=namespace, name=actions.NAME
@@ -304,7 +304,7 @@ class ControlPlane(Construct):
     def add_platform_resources(self) -> None:
         """Add the fleet Cilium fences around the shared Gateway listeners."""
         namespace = self.env.namespace
-        sessions = runner_gateway.sessions_service(namespace)
+        sessions = session_dispatcher.sessions_service(namespace)
         ingress = [
             egress.proxy(namespace).pods.admit(sessions.pod_port),
             *(

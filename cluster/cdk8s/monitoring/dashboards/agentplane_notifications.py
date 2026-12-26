@@ -257,7 +257,7 @@ def build_dashboard() -> dashboard.Dashboard:
         "Receipt processing failures · 5 min",
         "short",
         "Estimated failed worker attempts across replicas. Repeated failures can refer to the same receipt. "
-        "Check the Notification Service logs for 'GitHub receipt processing failed'.",
+        "Check the GitHub Observer logs for 'GitHub receipt processing failed'.",
         (f"sum(increase({_QUEUE}_failures_total{{{_JOB}}}[5m]))", "Failed attempts"),
     )
     result.chart(

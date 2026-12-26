@@ -320,7 +320,7 @@ PostgreSQL queue.
 Compare the [K3s fixture](../system_tests/deployment/fixture_database.py), which
 runs a PostgreSQL Deployment, with flows that could run without PostgreSQL.
 Omit Dispatcher admission. The delivery test above depends on its queue even
-without History. Omit Notifications and History where independent flows allow it.
+without History. Omit GitHub Observer and History where independent flows allow it.
 
 Cover Pod and VM runner paths with test ingress where needed. The K3s VM rendering uses KubeVirt
 under emulation and a Bazel-built guest. Select independently usable flows and record their

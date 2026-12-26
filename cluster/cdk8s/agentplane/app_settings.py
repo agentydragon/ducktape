@@ -32,7 +32,14 @@ from agentplane.proto import session_pb2
 # preset its selected baseline and execution policies, so it refers to them; each comes from the
 # module that creates the policy answering to it, so a preset names a policy without repeating the
 # string. The Pod execution environment a preset launches on is the caller's: `settings()` takes its name.
-from cluster.cdk8s.agentplane import egress, history_service, policy_controller, runner_gateway, threads, workload_tls
+from cluster.cdk8s.agentplane import (
+    egress,
+    history_service,
+    policy_controller,
+    session_dispatcher,
+    threads,
+    workload_tls,
+)
 from cluster.cdk8s.agentplane.egress import (
     BUILDBUDDY_POLICY,
     GITHUB_ACTIONS_LOGS_POLICY,
@@ -270,7 +277,7 @@ def settings(
         action_federation=action_federation,
         frontend_config=frontend_config,
         sandbox_namespace=namespace,
-        session_dispatcher_target=runner_gateway.sessions_service(namespace).authority,
+        session_dispatcher_target=session_dispatcher.sessions_service(namespace).authority,
         policy_service_target=policy_controller.tls_service(namespace).authority,
         policy_service_tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=APP_URI),
         # Every in-cluster caller uses the app's mounted service SVID, so no peer names a bearer
@@ -278,7 +285,7 @@ def settings(
         egress_admin_tls=workload_tls.service_client_tls(EGRESS_PROXY_URI, client_uri=APP_URI),
         session_dispatcher_tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI),
         environment_service=config_pb2.EnvironmentServicePeer(
-            target=runner_gateway.sessions_service(namespace).authority,
+            target=session_dispatcher.sessions_service(namespace).authority,
             request_timeout=Duration(seconds=20),
             tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI),
         ),

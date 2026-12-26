@@ -201,11 +201,10 @@ either error. A service with no grant or a grant that does not cover a served na
 `PERMISSION_DENIED`. An unserved namespace receives `NOT_FOUND` and incurs no lookup. Both reader
 settings default to empty.
 
-All seven staging receivers resolve caller workload credentials through PolicyService. A failed
-lookup denies the request. Egress, EnvironmentService, Actions, Notifications and Session Dispatcher
+All six staging receivers resolve caller workload credentials through PolicyService. A failed
+lookup denies the request. Egress, EnvironmentService, Actions and Session Dispatcher
 have removed their authentication reader selector. Standalone inference also uses only PolicyService
-and rejects the retired `resolve_workloads_via_policy_service` and `kubeconfig` settings. Notifications
-has removed its direct-reader Role and API-server egress. Actions uses its `ACTIONS_URI` namespace grant
+and rejects the retired `resolve_workloads_via_policy_service` and `kubeconfig` settings. Actions uses its `ACTIONS_URI` namespace grant
 for authentication.
 
 History authenticates workload callers through PolicyService. Its deployment omits the Kubernetes
@@ -232,7 +231,6 @@ The staging callers use the following SPIFFE IDs under `spiffe://agentplane/`.
 | Inference                | `llm-ingress` when standalone or `egress-proxy` with the embedded listener |
 | Actions                  | `actions`                                                                  |
 | History                  | `history-ingress`                                                          |
-| Notifications            | `notifications`                                                            |
 | Session Dispatcher       | `sessions`                                                                 |
 | EnvironmentService       | `sandbox-controller`                                                       |
 
@@ -247,7 +245,6 @@ own methods and resources. A registration lookup grants no permission to use a s
 | [Egress forward listener and Rules RPC](../egress/SPEC.md#identity) | Identity UID, registration identity and optional Pod name and UID. Bound registrations need accepted Pod proof. Standing credentials prove no Pod.                  | Uses effective egress policy for the exact Identity. Preserves separate policy, Secret and upstream address checks. Includes authorized standing-workload namespaces.                                    |
 | [Actions](../action_service/SPEC.md)                                | Identity name and UID for direct workload admission and attribution.                                                                                                | Requires live Action policy for the Identity. Box provisioning ensures and revokes its boxes' registrations through PolicyService, independently of admission.                                           |
 | [History](../history_service/README.md)                             | Identity name and UID to read retained Sessions. Workload journal writes additionally require the controlling Sandbox's API version, kind, namespace, name and UID. | Read scope is the exact recorded execution Identity. Journal ingress fences writes to the proven Sandbox. Service and Sampler writers retain separate admission rules.                                   |
-| [Notifications](../github_observer/README.md)                       | Identity name and UID.                                                                                                                                              | Subscription ownership and Session authority are checked through the existing Notifications and Dispatcher paths.                                                                                        |
 | [Session Dispatcher](../controlplane/session_dispatcher/README.md)  | Identity name and UID, optional Pod name and UID for attribution, and the controlling Sandbox API version, kind and name for direct mailbox sends.                  | Enforces Session ownership and cross-Identity inbox policy. Sandbox inventory and wake authorization have their own readers.                                                                             |
 | [EnvironmentService](../controlplane/environments/SPEC.md)          | Identity name and UID for direct workload reads and operations.                                                                                                     | Authorizes against the target Sandbox and environment policy. `GetEnvironmentIdentityRecord` separately reads the target's registration by Sandbox identity. The controller also reconciles credentials. |
 | [Inference HTTP and ModelConfig gRPC](../llm_ingress/README.md)     | Identity name and UID and optional Pod name and UID for verified attribution.                                                                                       | The same workload resolver is used by standalone ingress and the optional listener embedded in egress. Both retain their existing service caller and model routing policies.                             |
@@ -345,7 +342,7 @@ prove the actor with its certificate and carry the effective Identity and proven
 envelope. The actor's grant never becomes the effective Identity's authority.
 LLM inference and native ModelConfig share one TLS HTTP/2 listener; the sampler uses its service
 SVID and typed Identity delegation, while the ingress holds the separate LiteLLM credential.
-Notification's signed external webhook endpoint remains a separate HTTP protocol.
+GitHub Observer's signed external webhook endpoint remains a separate HTTP protocol.
 
 ## Service authorization and attribution
 

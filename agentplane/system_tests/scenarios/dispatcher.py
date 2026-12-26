@@ -613,7 +613,7 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
     path.write_text(json.dumps(evidence, indent=2) + "\n")
 
 
-async def deployed_dispatcher_wakes_only_opted_in_sandbox_for_app_and_notification_sends(
+async def deployed_dispatcher_wakes_only_opted_in_sandbox_for_app_and_github_observer_sends(
     crictl_command: tuple[str, ...], cluster: Cluster
 ) -> None:
     async with native_environment_client(cluster) as environment:
@@ -734,12 +734,12 @@ async def _wakes_only_opted_in_sandbox(
         (peer,) = [p for p in replicas if p["metadata"]["uid"] != original["metadata"]["uid"]]
         evidence["initial_incarnation"] = initial_incarnation
         # This is the Dispatcher submission-authorization case, not a Runtime-proxy reader.
-        notification_authentication, notification_pod, notification_pod_uid = await service_caller(
+        observer_authentication, observer_pod, observer_pod_uid = await service_caller(
             cluster, "github-observer", certificate_secret="github-observer-workload-tls"
         )
         evidence["caller_pods"] = {
             "app": {"name": app_pod, "uid": app_pod_uid},
-            "github-observer": {"name": notification_pod, "uid": notification_pod_uid},
+            "github-observer": {"name": observer_pod, "uid": observer_pod_uid},
         }
         path.write_text(json.dumps(evidence, indent=2) + "\n")
         server_credentials = app_authentication.channel_credentials
@@ -751,12 +751,12 @@ async def _wakes_only_opted_in_sandbox(
             )
             try:
                 stub: Dispatcher = session_dispatcher_pb2_grpc.SessionDispatcherStub(channel)
-                notification_channel = dial(
+                observer_channel = dial(
                     target,
-                    channel_credentials=notification_authentication.channel_credentials,
+                    channel_credentials=observer_authentication.channel_credentials,
                     server_name=f"sessions.{cluster.namespace}.svc.cluster.local",
                 )
-                notification_stub = session_dispatcher_pb2_grpc.SessionDispatcherStub(notification_channel)
+                observer_stub = session_dispatcher_pb2_grpc.SessionDispatcherStub(observer_channel)
                 created = await stub.CreateSession(
                     pb.CreateSessionRequest(
                         session_id=session,
@@ -772,7 +772,7 @@ async def _wakes_only_opted_in_sandbox(
                     ),
                     timeout=15,
                 )
-                queued = await notification_stub.SubmitInput(
+                queued = await observer_stub.SubmitInput(
                     pb.SubmitInputRequest(
                         session_id=session,
                         command_id=command,
@@ -803,7 +803,7 @@ async def _wakes_only_opted_in_sandbox(
                 assert ready_incarnation
                 assert ready_incarnation != initial_incarnation
                 admitted = await _dispatch_until(
-                    notification_stub, session, lambda row: row.state == pb.DELIVERY_STATE_RUNNER_ADMITTED
+                    observer_stub, session, lambda row: row.state == pb.DELIVERY_STATE_RUNNER_ADMITTED
                 )
                 assert admitted.command_id == command
                 assert admitted.admission.event.command_admitted.command.submit_input.text == (
@@ -920,7 +920,7 @@ async def _wakes_only_opted_in_sandbox(
                 path.write_text(json.dumps(evidence, indent=2) + "\n")
             finally:
                 await channel.close()
-                await notification_channel.close()
+                await observer_channel.close()
     finally:
         failure = sys.exception()
         try:

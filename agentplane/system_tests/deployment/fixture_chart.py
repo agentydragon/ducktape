@@ -137,10 +137,10 @@ from cluster.cdk8s.agentplane import (
     mcp_edge,
     policy_controller,
     policy_controller_rbac,
-    runner_gateway,
     runtime_gateway,
     sandbox_controller,
     sandbox_pod,
+    session_dispatcher,
     workload_certificate_admission,
     workload_tls,
 )
@@ -257,7 +257,7 @@ NATIVE_CALLERS = {
 BACKEND_DATABASES = (
     Database.ACTIONS,
     Database.EGRESS,
-    Database.NOTIFICATIONS,
+    Database.GITHUB_OBSERVER,
     Database.HISTORY,
     Database.SESSION_DISPATCHER,
     Database.POLICY,
@@ -294,10 +294,10 @@ def app_props(
         egress_admin_url=str(AnyHttpUrl(egress.admin(NAMESPACE).url)),
         egress_admin_tls=workload_tls.service_client_tls(EGRESS_PROXY_URI, client_uri=APP_URI),
         sandbox_namespace=NAMESPACE,
-        session_dispatcher_target=runner_gateway.sessions_service(NAMESPACE).authority,
+        session_dispatcher_target=session_dispatcher.sessions_service(NAMESPACE).authority,
         session_dispatcher_tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI),
         environment_service=app_config.EnvironmentServicePeer(
-            target=runner_gateway.sessions_service(NAMESPACE).authority,
+            target=session_dispatcher.sessions_service(NAMESPACE).authority,
             request_timeout=duration_pb2.Duration(seconds=20),
             tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI),
         ),
@@ -557,7 +557,7 @@ def configure_port_forward_tls(documents: list[dict[str, Any]]) -> None:
     names_by_certificate = {
         "agentplane-egress-proxy": f"egress-admin.{NAMESPACE}.svc.cluster.local",
         "runtime-gateway-workload": runtime_gateway.service(NAMESPACE).fqdn,
-        "sessions-workload": runner_gateway.sessions_service(NAMESPACE).fqdn,
+        "sessions-workload": session_dispatcher.sessions_service(NAMESPACE).fqdn,
         "policy-controller-workload": policy_controller.tls_service(NAMESPACE).fqdn,
     }
     certificates = {
@@ -640,7 +640,7 @@ def add_backend_services(
     models: Models,
     platform_callers: dict[ServiceAccountRef, Pods],
     include_history: bool,
-    include_notifications: bool,
+    include_github_observer: bool,
 ) -> Construct:
     # Control-plane `memory_request`s below are the measured peak working set (`memory/peaks.json`
     # in a suite's undeclared outputs) plus about half again, so the node keeps room for Sandboxes.
@@ -682,19 +682,19 @@ def add_backend_services(
         memory_limit=None,
         tls_passthrough_services=[
             *session_receivers,
-            runner_gateway.sessions_service(env.namespace),
+            session_dispatcher.sessions_service(env.namespace),
             actions.service(NAMESPACE),
             docs.tls_service(env.namespace),
         ],
     )
-    notifications_caller = (
+    observer_caller = (
         {ServiceAccountRef(namespace=NAMESPACE, name=github_observer.NAME): github_observer.service(NAMESPACE).pods}
-        if include_notifications
+        if include_github_observer
         else {}
     )
     orchestration_caller = actions.orchestration_callers(env)
     actions_actor = ServiceAccountRef(namespace=env.namespace, name=actions.NAME)
-    gateway_callers = platform_callers | notifications_caller
+    gateway_callers = platform_callers | observer_caller
     sessions_url = Database.SESSION_DISPATCHER.url(chart, namespace=env.namespace)
     control_plane_workload.add_service(chart, env)
     control_plane_workload.ControlPlane(
@@ -723,10 +723,7 @@ def add_backend_services(
             "history-service",
             env,
             database_url=Database.HISTORY.url(chart, namespace=env.namespace),
-            callers=platform_callers
-            | notifications_caller
-            | orchestration_caller
-            | actions.history_service_callers(env),
+            callers=platform_callers | observer_caller | orchestration_caller | actions.history_service_callers(env),
             delegation_actor=actions_actor if actions.history_service_delegation_enabled(env) else None,
             placement=None,
             registry_secret_name=None,
@@ -742,8 +739,8 @@ def add_backend_services(
         env,
         database_url=Database.ACTIONS.url(chart, namespace=env.namespace),
         history=history_service.service(NAMESPACE),
-        dispatcher=runner_gateway.sessions_service(NAMESPACE),
-        connect_github_observer=include_notifications,
+        dispatcher=session_dispatcher.sessions_service(NAMESPACE),
+        connect_github_observer=include_github_observer,
         environment_service_endpoint=(
             environment_service.peer(NAMESPACE) if actions.environment_service_required(env) else None
         ),
@@ -753,13 +750,13 @@ def add_backend_services(
         memory_request=Size.mebibytes(32),
         memory_limit=None,
     )
-    if include_notifications:
+    if include_github_observer:
         github_observer.GitHubObserver(
             chart,
             "github-observer",
             env,
-            database_url=Database.NOTIFICATIONS.url(chart, namespace=env.namespace),
-            dispatcher=runner_gateway.sessions_service(NAMESPACE),
+            database_url=Database.GITHUB_OBSERVER.url(chart, namespace=env.namespace),
+            dispatcher=session_dispatcher.sessions_service(NAMESPACE),
             placement=None,
             registry_secret_name=None,
             container_env=database_env,

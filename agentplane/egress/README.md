@@ -260,7 +260,7 @@ reorder or rebase operations. The proxy does not forward undocumented endpoints 
 operation.
 
 The [shared GitHub observations design](../plans/task_dag.md#github_observation_service--shared-github-observations)
-tracks whether egress can share GitHub reads with Notifications and Actions.
+tracks whether egress can share GitHub reads with GitHub Observer and Actions.
 
 TODO: Give agents a read-only way to discover which feature gates affect their available routes,
 for example in `agentplane egress rules`. A gate is not a grant.

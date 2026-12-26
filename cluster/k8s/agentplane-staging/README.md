@@ -177,12 +177,12 @@ new App, including private repositories; install it with that sharing policy in 
 
 Registration, event permissions, and access-loss semantics are recorded in the
 [GitHub App setup](../../../agentplane/github_observer/README.md#github-app-setup).
-The public App ID is configured in the notification service YAML settings, not a Secret.
+The public App ID is configured in the GitHub Observer YAML settings, not a Secret.
 The operator-supplied `github-app.sops.yaml` contains the `agentplane-github-app` Secret
 with only `private-key` and `webhook-secret`. The staging Kustomization includes it for
-Flux decryption. The notification server reads these through Secret-backed
-`AGENTPLANE_NOTIFICATIONS_GITHUB__PRIVATE_KEY` and
-`AGENTPLANE_NOTIFICATIONS_GITHUB__WEBHOOK_SECRET` environment variables. Existing MCP
+Flux decryption. GitHub Observer reads these through Secret-backed
+`AGENTPLANE_GITHUB_OBSERVER_GITHUB__PRIVATE_KEY` and
+`AGENTPLANE_GITHUB_OBSERVER_GITHUB__WEBHOOK_SECRET` environment variables. Existing MCP
 credentials/callbacks are unchanged.
 Testing has no GitHub configuration or Secret references.
 
@@ -192,13 +192,14 @@ Real CI events and a PR comment from `agentydragon/ducktape` reached an agent in
 for evidence and remaining checks. The webhook is active at the URL below; keep signing and TLS
 verification enabled. This proof does not audit all installed repositories or event permissions.
 
-To disable the source, set staging's `notifications_github` to `None`; this removes both
+To disable the source, set staging's `github_observer_app` to `None`; this removes both
 its YAML settings and secret environment variables. Retain the encrypted Secret so
 re-enabling does not require rotating App credentials.
 
 ### Webhook ingress
 
-The staging chart routes this exact path directly to the notification service:
+The staging chart routes this exact path directly to GitHub Observer. The hostname keeps
+its original name because the App registration holds it:
 
 ```text
 https://agentplane-notifications-staging.allegedly.works/v1/webhooks/github
@@ -206,15 +207,15 @@ https://agentplane-notifications-staging.allegedly.works/v1/webhooks/github
 
 The shared Gateway uses the existing `*.allegedly.works` DNS record and wildcard TLS
 certificate; no per-host DNS record or certificate is needed. The staging-only Cilium
-policy admits the Gateway identity to the notification service port. The HTTPRoute
+policy admits the Gateway identity to the GitHub Observer webhook port. The HTTPRoute
 exposes no subscription, inbox, discovery, docs, or health endpoints. Webhooks use
 GitHub signature verification, not operator SSO or workload authentication.
 
-After Flux applies the configuration, check notification replica readiness, GitHub
+After Flux applies the configuration, check GitHub Observer replica readiness, GitHub
 source discovery, the HTTPRoute's `Accepted` and `ResolvedRefs` conditions, and TLS
 verification. A POST with a valid `X-GitHub-Delivery` UUID and `X-GitHub-Event: ping`
 but no signature must return HTTP 401. Confirm private paths such as `/v1/inboxes` and
 `/v1/subscriptions` return Gateway 404s. Then test a real signed GitHub delivery through
-durable receipt, inbox entry, runner notice, read, and explicit acknowledgement.
+durable receipt, Dispatcher mailbox entry, runner notice, read, and explicit acknowledgement.
 Track App enablement and end-to-end verification in
 [ducktape#8956](https://github.com/agentydragon/ducktape/issues/8956).

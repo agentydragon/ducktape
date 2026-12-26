@@ -198,7 +198,7 @@ def build_dashboard() -> dashboard.Dashboard:
     )
     result.chart(
         11,
-        "Notifications · transactions by operation",
+        "GitHub Observer · transactions by operation",
         "suffix: tx/s",
         "Application transaction rate across all outcomes, including read-only work. "
         "Compare timing with WAL below. PostgreSQL can group the same SQL across several application operations.",
@@ -208,7 +208,7 @@ def build_dashboard() -> dashboard.Dashboard:
         ),
         stacked=True,
     )
-    _family_panels(result, 12, "Notifications", "notifications")
+    _family_panels(result, 12, "GitHub Observer", "notifications")
     _family_panels(result, 16, "Sampler", "central_sampler")
     _family_panels(result, 20, "History", "sandbox_service")
     return result.build()

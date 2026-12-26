@@ -282,7 +282,7 @@ func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 		if blocked, err := r.ensureRuntimeVolume(ctx, sandbox); blocked != nil || err != nil {
 			return w, blocked, err
 		}
-		// Only a running Environment Runtime seals, so a stopped Sandbox runs once more; the Runner Gateway
+		// Only a running Environment Runtime seals, so a stopped Sandbox runs once more; the Session Dispatcher
 		// refuses every new Session and command for a deleting Sandbox.
 		w, credentialGate, err := r.reconcileComputeCredentials(ctx, sandbox, w, true)
 		if err != nil {

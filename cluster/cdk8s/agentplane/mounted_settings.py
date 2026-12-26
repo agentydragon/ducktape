@@ -10,11 +10,11 @@ from agentplane.policy.settings import CONFIG_FILE_ENV as POLICY_CONTROLLER_CONF
 from cluster.cdk8s.agentplane import central_sampler
 
 # Aliased: each module names its constant CONFIG_FILE_ENV, and this module's `actions()`, `app()`, `llm_ingress()`,
-# `mcp_edge()` and `notifications()` readers take the modules' names.
+# `mcp_edge()` and `github_observer()` readers take the modules' names.
 from cluster.cdk8s.agentplane.actions import CONFIG_FILE_ENV as ACTIONS_CONFIG_FILE_ENV
 from cluster.cdk8s.agentplane.app import CONFIG_FILE_ENV as APP_CONFIG_FILE_ENV
 from cluster.cdk8s.agentplane.control_plane_workload import CONFIG_FILE_ENV as SESSIONS_CONFIG_FILE_ENV
-from cluster.cdk8s.agentplane.github_observer import CONFIG_FILE_ENV as NOTIFICATIONS_CONFIG_FILE_ENV
+from cluster.cdk8s.agentplane.github_observer import CONFIG_FILE_ENV as GITHUB_OBSERVER_CONFIG_FILE_ENV
 from cluster.cdk8s.agentplane.history_service import CONFIG_FILE_ENV as HISTORY_CONFIG_FILE_ENV
 from cluster.cdk8s.agentplane.llm_ingress import CONFIG_FILE_ENV as LLM_INGRESS_CONFIG_FILE_ENV
 from cluster.cdk8s.agentplane.mcp_edge import CONFIG_FILE_ENV as MCP_EDGE_CONFIG_FILE_ENV
@@ -47,6 +47,10 @@ def environments(docs: Sequence[Document]) -> Document:
     return mounted_config_yaml(docs, workload, workload, ENVIRONMENTS_CONFIG_FILE_ENV)
 
 
+def github_observer(docs: Sequence[Document]) -> Document:
+    return mounted_config_yaml(docs, "github-observer", "github-observer", GITHUB_OBSERVER_CONFIG_FILE_ENV)
+
+
 def history(docs: Sequence[Document]) -> Document:
     return mounted_config_yaml(docs, "history-service", "history-service", HISTORY_CONFIG_FILE_ENV)
 
@@ -57,10 +61,6 @@ def llm_ingress(docs: Sequence[Document]) -> Document:
 
 def mcp_edge(docs: Sequence[Document]) -> Document:
     return mounted_config_yaml(docs, "mcp-edge", "mcp-edge", MCP_EDGE_CONFIG_FILE_ENV)
-
-
-def notifications(docs: Sequence[Document]) -> Document:
-    return mounted_config_yaml(docs, "github-observer", "github-observer", NOTIFICATIONS_CONFIG_FILE_ENV)
 
 
 def policy_controller(docs: Sequence[Document]) -> Document:

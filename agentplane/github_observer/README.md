@@ -91,13 +91,8 @@ The startup probe waits for initialization. For migration-only startup, pass `--
 Serving needs a PostgreSQL database and a Dispatcher endpoint with client TLS. Verify an Action
 subscription through a newly opened harness after rollout.
 
-The CLI reads the Session from `AGENTPLANE_SESSION_ID` or `--session ID`. For an older central
-Session whose prompt names `AGENTPLANE_DESTINATION`, pass `--session ID` or open a new Session.
-See [CLI credentials and configuration](../docs/agent_cli.md#configuration-and-credentials).
-Retry uncertain creations with the original idempotency key.
-
 The service logs JSON to stderr. `request_timeout` (default 15s) bounds backend work.
-The TLS listener (`rpc.listen_address`) serves only `grpc.health.v1`.
+The TLS listener (`rpc.listen_address`) serves `grpc.health.v1` and the Actions-only [`GitHubReads`, `GitHubObservations` and `GitHubHints`](api/reads.proto).
 `rpc.tls` supplies the server certificate and key, and `rpc.auth` configures SPIFFE client trust.
 The App reads [subscription diagnostics](../subscriptions/docs/api.md#session-subscription-diagnostics) from Dispatcher.
 Health probes need no bearer. Service `""` reports readiness (the LISTEN connection and a database
@@ -133,8 +128,8 @@ database checks alone do not prove ingress or runner notice delivery.
 
 ## Configuration
 
-Set `AGENTPLANE_NOTIFICATIONS_CONFIG_FILE` to a YAML file checked against [`config.proto`](config.proto); a missing
-file fails startup, and unknown keys, including the retired `runner_gateway`, are logged and ignored.
+Set `AGENTPLANE_GITHUB_OBSERVER_CONFIG_FILE` to a YAML file checked against [`config.proto`](config.proto); a missing
+file fails startup, and unknown keys are logged and ignored.
 The file is the sole source for static settings; other environment variables cannot override its values.
 [`cmd/config.go`](cmd/config.go) adds the checks the schema cannot state. The database URL, GitHub private key, and
 webhook secret are read explicitly from their Secret-backed environment inputs; the same keys in the file are ignored.
@@ -142,7 +137,7 @@ Configuration changes require a service restart.
 
 The required `session_dispatcher` setting contains a `target` and optional `request_timeout` (default 15s).
 Its `tls` block verifies the server SPIFFE URI (`spiffe://agentplane/session-dispatcher`)
-and CA, and presents Notifications' exact service SVID through
+and CA, and presents GitHub Observer's exact service SVID through
 `cert_file`, `key_file` and `client_uri`. There is no bearer caller credential, and the Deployment projects no
 ServiceAccount token. Set `AGENTPLANE_GITHUB_OBSERVER_DATABASE_URL` through a Secret-backed
 environment variable rather than putting the DSN in the ConfigMap.
@@ -291,8 +286,8 @@ alongside both Secret-backed environment variables below. Setting the App withou
 validation. Retention settings alone leave ingestion disabled. The retired flat App settings under `github` (beside
 the old `github.app_id`) get the unknown-key warning and leave ingestion disabled.
 
-- `AGENTPLANE_NOTIFICATIONS_GITHUB__PRIVATE_KEY`: PEM App private key.
-- `AGENTPLANE_NOTIFICATIONS_GITHUB__WEBHOOK_SECRET`: random webhook signing secret, at least 16 characters.
+- `AGENTPLANE_GITHUB_OBSERVER_GITHUB__PRIVATE_KEY`: PEM App private key.
+- `AGENTPLANE_GITHUB_OBSERVER_GITHUB__WEBHOOK_SECRET`: random webhook signing secret, at least 16 characters.
 
 The private key and webhook secret are read explicitly, validated with the static settings at startup, and never
 printed. Remove `github.app` and the Secret references together to disable the
@@ -325,7 +320,7 @@ A PR subscription follows checks in the base repository, including checks that b
 head SHA. To follow CI run by the contributor's repository, subscribe to that repository's branch or
 commit directly. It needs its own App coverage.
 
-- [ ] **Operator TODO** — Install the staging Notifications GitHub App (ID `5188971`) on
+- [ ] **Operator TODO** — Install the staging GitHub Observer App (ID `5188971`) on
       [agentydragon-agent/ducktape](https://github.com/agentydragon-agent/ducktape).
       Select just this repository in the bot account. Verify that a direct branch or commit
       subscription receives a check run on the fork.
@@ -371,7 +366,7 @@ To tune `pr_repair_interval` and `closed_pr_repair_interval`, compare `changed_n
 finds anything a webhook missed and can run less often. Ages of a few seconds are mostly webhooks still in
 flight; ages near the interval are changes repair alone delivered.
 
-**Rolling out comment repair.** Deploy the migration 48 writer to every Notification replica before
+**Rolling out comment repair.** Deploy the migration 48 writer to every GitHub Observer replica before
 starting a binary with migration 49. The first release records webhook versions and can deliver
 recovered observations. Migration 49 starts existing PR watches at activation, skipping the period
 when an older writer could have delivered a comment without recording its version. New watches
@@ -499,7 +494,7 @@ latency with `github.apply_receipt`. The queue metrics share the prefix
 - Sum increases in `failures_total` across replicas to count failed worker attempts.
   Repeated failures can all refer to the same receipt.
 
-This query identifies the head of the queue in the Notifications database.
+This query identifies the head of the queue in the Observer's `notifications` database.
 
 ```sql
 SELECT q.pending, q.oldest_position, now() - d.received_at AS oldest_age

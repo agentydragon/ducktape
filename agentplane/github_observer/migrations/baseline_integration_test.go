@@ -31,7 +31,7 @@ func cloneDatabase(t *testing.T) *sql.DB {
 
 // seedHistoricalSubscription inserts an Action watch as releases before migration 53 wrote it, including
 // the legacy columns that the schemas of those releases require.
-func TestFreshBaselineSupportsNotificationStore(t *testing.T) {
+func TestFreshBaselineSupportsObserverStore(t *testing.T) {
 	db := cloneDatabase(t)
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal(err)
