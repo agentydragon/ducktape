@@ -61,7 +61,7 @@ def OutputLayout.stage {α : Type} (layout : OutputLayout) (out work : System.Fi
 
 /-- Prepare all source parts of the checked graph before staging any files. -/
 def graphOutputParts (state : GraphState)
-    (parsed : Option NativeJs.ResolvedProgram := none) (comments : SpecComments.Comments := {}) :
+    (parsed : Std.HashMap String (Task (Except String NativeJs.ResolvedProgram)) := {}) (comments : SpecComments.Comments := {}) :
     Except String (List OutputPart) := do
   let graph := state.checked
   let mut parts := #[]
@@ -102,7 +102,7 @@ def graphOutputParts (state : GraphState)
         writtenImports := file.writtenImports
         standIn := part.standIn
         renames := part.renames
-        parsed := parsed
+        parsed := parsed[file.name]?
         leading }
     parts := parts.push output
   return parts.toList

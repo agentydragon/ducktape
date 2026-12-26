@@ -189,7 +189,7 @@ the reread file: the frontend parses equal bytes to equal trees. -/
   renames : List (String × String) := []
   /-- Native resolution with identifier spans, used for rename checking when its text
   matches this part's source. -/
-  parsed : Option NativeJs.ResolvedProgram := none
+  parsed : Option (Task (Except String NativeJs.ResolvedProgram)) := none
   /-- Text printed before body items, by module and item index: the authored spec
   comments. Rereading checks each gap holds exactly this text. -/
   leading : Std.TreeMap String (Array (Nat × String)) := {}
@@ -287,11 +287,11 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
   -- The printer and the output comparison share each part's parsed source.
   let originals := parts.map fun part => (part, Thunk.mk fun _ =>
     ESTree.OutputCheck.originalOf part.source part.renames fun _ =>
-      match part.parsed with
-      | some resolved =>
+      match part.parsed.map Task.get with
+      | some (.ok resolved) =>
         if resolved.program.sourceText == some part.source then .ok resolved
         else ESTree.OutputCheck.parseOriginal part.source
-      | none => ESTree.OutputCheck.parseOriginal part.source)
+      | _ => ESTree.OutputCheck.parseOriginal part.source)
   let routes := Std.HashSet.ofList names
   for name in names do
     let mut ancestor := ""

@@ -186,7 +186,7 @@ private def Point.promised (ps : List HostPromise) : Point → Bool
 symbols whose values lie among them. Every other region is known. -/
 structure Frontier (ps : List HostPromise) (ready : State World.probe) (pre : List LinkedUnit) (used : Bool)
     (facts : Facts) where
-  visible : Std.HashSet Nat
+  visible : Std.TreeSet Nat
   names : Std.HashSet String
   exact : ∀ p r, p.region? = some r → r ∉ visible → facts.holds p = true
   closed : ∀ w, Domain ps used w → ∀ d fuel (t : State w), Machine.runUnits fuel pre (linkState w d ready) = .ok () t →
@@ -338,7 +338,7 @@ private def Frontier.advance? {used used' : Bool} {facts facts' : Facts} (f : Fr
   if ok : added.all (regionOk f.names (f.visible.insertMany added) state) = true ∧
       inside.all (fun q => facts'.holds q && pointOk f.names (f.visible.insertMany added) state q) = true then
     have keep {r : Nat} (h : r ∈ f.visible) : r ∈ f.visible.insertMany added :=
-      Std.HashSet.mem_insertMany_list.mpr (.inl h)
+      Std.TreeSet.mem_insertMany_list.mpr (.inl h)
     some {
       visible := f.visible.insertMany added
       names := f.names
@@ -354,7 +354,7 @@ private def Frontier.advance? {used used' : Bool} {facts facts' : Facts} (f : Fr
           (agrees w hw d fuel t ran []) exact ?_ ok.1 ok.2
         · intro p r at_p mem away
           exact same p fun written => away (List.mem_filter.mpr ⟨written, by
-            simpa [at_p] using Std.HashSet.mem_iff_contains.mp mem⟩)
+            simpa [at_p] using Std.TreeSet.mem_iff_contains.mp mem⟩)
         · intro name mem n node
           rw [List.append_assoc] at node
           exact f.known w (weaken hw) d fuel mid first _ name mem n node }
@@ -565,7 +565,7 @@ private def Known.track (k : Known ps ready pre) : Known ps ready pre :=
 
 /-- What an opaque statement can reach, and what it therefore keeps. -/
 private structure Reach (k : Known ps ready pre) (u : LinkedUnit) where
-  visible : Std.HashSet Nat
+  visible : Std.TreeSet Nat
   names : Std.HashSet String
   own : u.id+1 ∈ visible
   exact : ∀ p r, p.region? = some r → r ∉ visible → k.facts.holds p = true
@@ -584,10 +584,10 @@ private def Known.reach? (k : Known ps ready pre) (u : LinkedUnit) : Option (Rea
     let visible := f.visible.insertMany added
     if ok : (visible.contains 0 = true ∧ visible.contains (u.id+1) = true) ∧ captured.all visible.contains = true ∧
         MachineScope.supported u.stmt = true ∧ added.all (regionOk f.names visible k.state) = true then
-      have keep {r : Nat} (h : r ∈ f.visible) : r ∈ visible := Std.HashSet.mem_insertMany_list.mpr (.inl h)
+      have keep {r : Nat} (h : r ∈ f.visible) : r ∈ visible := Std.TreeSet.mem_insertMany_list.mpr (.inl h)
       have covers : MachineUnreached.Covers (· ∈ visible) u :=
-        ⟨Std.HashSet.mem_iff_contains.mpr ok.1.1, Std.HashSet.mem_iff_contains.mpr ok.1.2, fun n mem =>
-          Std.HashSet.mem_iff_contains.mpr (List.all_eq_true.mp ok.2.1 _ (List.mem_map.mpr ⟨n, mem, rfl⟩)), ok.2.2.1⟩
+        ⟨Std.TreeSet.mem_iff_contains.mpr ok.1.1, Std.TreeSet.mem_iff_contains.mpr ok.1.2, fun n mem =>
+          Std.TreeSet.mem_iff_contains.mpr (List.all_eq_true.mp ok.2.1 _ (List.mem_map.mpr ⟨n, mem, rfl⟩)), ok.2.2.1⟩
       some {
         visible
         names := f.names
@@ -600,7 +600,7 @@ private def Known.reach? (k : Known ps ready pre) (u : LinkedUnit) : Option (Rea
             (f.known w hw d fuel mid first []) ok.2.2.2 rfl
           obtain ⟨r, _, _, outside, _⟩ := existsUnusedRegion mid (visible.toList.map fun r => .cell ⟨r, 0⟩)
           have away : r ∉ visible := fun mem =>
-            outside (.cell ⟨r, 0⟩) (List.mem_map.mpr ⟨r, Std.HashSet.mem_toList.mpr mem, rfl⟩) rfl
+            outside (.cell ⟨r, 0⟩) (List.mem_map.mpr ⟨r, Std.TreeSet.mem_toList.mpr mem, rfl⟩) rfl
           exact ⟨(covers.kept grown last away).2, fun r away => (covers.kept grown last away).1⟩ }
     else none
 
@@ -630,7 +630,7 @@ private def Known.keep (k : Known ps ready pre) (u : LinkedUnit) : Known ps read
         names := x.names
         exact := fun p r at_p away => by
           have outside : x.visible.contains r = false :=
-            Bool.eq_false_iff.mpr fun mem => away (Std.HashSet.mem_iff_contains.mpr mem)
+            Bool.eq_false_iff.mpr fun mem => away (Std.TreeSet.mem_iff_contains.mpr mem)
           rw [Facts.holds_base, here, at_p]
           simp only [Option.any_some, outside, Bool.not_false, Bool.true_or]
         closed := fun w hw d fuel t ran => by
@@ -647,7 +647,7 @@ private def Known.keep (k : Known ps ready pre) (u : LinkedUnit) : Known ps read
       have held : k.holds p = true := known.elim (fun hidden => by
         obtain ⟨r, at_p, hidden⟩ := (Option.any_eq_true ..).mp hidden
         obtain ⟨x, _, away⟩ := (Option.any_eq_true ..).mp hidden
-        exact x.exact p r at_p fun mem => by simp [Std.HashSet.mem_iff_contains.mp mem] at away) (·.2)
+        exact x.exact p r at_p fun mem => by simp [Std.TreeSet.mem_iff_contains.mp mem] at away) (·.2)
       have before := k.agrees w hw d fuel mid first ([u] ++ rest) p held
       rw [← List.append_assoc] at before
       have layout := keepsLayout last
@@ -662,7 +662,7 @@ private def Known.keep (k : Known ps ready pre) (u : LinkedUnit) : Known ps read
           | some x =>
             rw [here, Option.any_some, Bool.not_eq_true'] at hidden
             have away : r ∉ x.visible := fun mem => by
-              rw [Std.HashSet.mem_iff_contains.mp mem] at hidden; cases hidden
+              rw [Std.TreeSet.mem_iff_contains.mp mem] at hidden; cases hidden
             have kept := (x.kept w hw d fuel mid t first last).2 r away
             have other : r ≠ u.id+1 := fun same => away (same ▸ x.own)
             cases p with

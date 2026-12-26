@@ -221,6 +221,13 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
     match chunkFacts[file.name]? with
     | some facts => facts.get
     | none => RenameFacts.ofNodes file.nodes
+  -- Rename edits need the spans of the original identifiers. Parse for them while the checks below run on one thread.
+  let spanned : Std.HashMap String (Task (Except String NativeJs.ResolvedProgram)) :=
+    if trial || !renameMembers then {} else .ofList <| chunks.filterMap fun chunk => do
+      let item ← input.byFile[chunk.file]?
+      return (chunk.file, match if chunk.file == input.name then input.parsed.resolvedWithSpans else none with
+        | some resolved => .pure (.ok resolved)
+        | none => Task.spawn fun _ => ESTree.OutputCheck.parseOriginal item.file.source)
   let publish
       (run : SelectorReadback.Selection init existing)
       (plan : SelectorRealization.Plan run facts renameMembers) := do
@@ -230,7 +237,7 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
       (batch.check.toList.map fun check => (check.ids.head!, check.request))
     let comments ← IO.ofExcept (SpecComments.ofAuthored authored)
     publishGraph (comments := comments) guarantees ⟨names.state, report, source⟩ files out work maxImportDepth
-      input.parsed.resolvedWithSpans
+      spanned
       init (SelectorReadback.operations run.steps.toList)
       (AuthoredPublication loaded sources chunkModules plan) verify
       (fun _ _ publication full => by

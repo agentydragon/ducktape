@@ -109,7 +109,7 @@ def runSource (host : AuthoredSpec.HostSpec) (source : EntryFile) (out work : Sy
       else return ⟨fun h => False.elim (full h)⟩
     let ⟨verified⟩ ← graph.val.checkReadback read report
     pure (PLift.up (And.intro sites verified))
-  publishGraph guarantees graph files out work maxImportDepth none initial accepted
+  publishGraph guarantees graph files out work maxImportDepth {} initial accepted
     (fun tree _ => files.standIns = [] → GraphRealization.Realized files initial graph.val accepted tree)
     verify (fun _ _ sites full => ⟨sites full, GraphState.applyAll_preservesPublicExports applied⟩)
 
