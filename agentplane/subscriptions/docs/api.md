@@ -1,6 +1,6 @@
 # Session subscription API
 
-The [Session Dispatcher](../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher.proto)
+The [Session Dispatcher](../../controlplane/session_dispatcher/api/session_dispatcher.proto)
 owns subscriptions and mailboxes. [notifications.proto](../api/notifications.proto)
 defines the shared source and status messages. Setup and configuration belong in the
 [service README](../../github_observer/README.md); internal delivery and storage design is in [architecture](../../github_observer/docs/architecture.md).

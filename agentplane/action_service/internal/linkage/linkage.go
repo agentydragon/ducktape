@@ -21,7 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/sqlcdb"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 

@@ -10,5 +10,5 @@ go_library(
         "//agentplane/github_observer:__subpackages__",
         "//agentplane/sampler:__subpackages__",
     ],
-    deps = ["//agentplane/action_service/api/contracts:action_service_go_proto"],
+    deps = ["//agentplane/action_service/api:action_service_go_proto"],
 )

@@ -1,9 +1,6 @@
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
-import {
-  HistoryService,
-  type ReadSessionObservationsRequest,
-} from "../../../history_service/api/history/history_service_pb";
+import { HistoryService, type ReadSessionObservationsRequest } from "../../../history_service/api/history_service_pb";
 import { EventSchema, ItemKind } from "../../../proto/event_pb";
 import { EventEntrySchema, type EventEntry } from "../../../proto/event_log_pb";
 import { rpcRoute, type RpcRoute } from "./connect_fetch";

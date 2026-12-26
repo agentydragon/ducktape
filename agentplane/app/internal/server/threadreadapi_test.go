@@ -13,11 +13,11 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
+	apppb "github.com/agentydragon/ducktape/agentplane/app/api/appservicepb"
 	threadhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/threads"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/server/testauth"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/threads"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"

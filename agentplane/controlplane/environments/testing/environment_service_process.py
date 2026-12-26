@@ -17,11 +17,11 @@ from google.protobuf.json_format import MessageToJson
 from python.runfiles import Runfiles
 
 from agentplane.controlplane.environments import config_pb2 as environments_config
+from agentplane.controlplane.environments.api import environment_service_pb2_grpc as rpc
 from agentplane.controlplane.environments.testing.environment_service_endpoint import (
     EnvironmentServiceEndpoint,
     environment_service_endpoint,
 )
-from agentplane.controlplane.environments.v1 import environment_service_pb2_grpc as rpc
 from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
 from agentplane.grpc.calls import ServiceError
 from agentplane.net.peertls import config_pb2

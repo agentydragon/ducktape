@@ -14,8 +14,8 @@ go_library(
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/action_service/internal/mcpexec",
     deps = [
-        "//agentplane/action_service/api/contracts:action_service_go_proto",
-        "//agentplane/action_service/api/contracts:operator_action_service_go_proto",
+        "//agentplane/action_service/api:action_service_go_proto",
+        "//agentplane/action_service/api:operator_action_service_go_proto",
         "//agentplane/action_service/internal/admission/catalog",
         "//agentplane/action_service/internal/linkage",
         "//agentplane/action_service/internal/store",
@@ -41,8 +41,8 @@ go_test(
     embed = [":mcpexec"],
     embedsrcs = ["golden.json"],
     deps = [
-        "//agentplane/action_service/api/contracts:action_service_go_proto",
-        "//agentplane/action_service/api/contracts:operator_action_service_go_proto",
+        "//agentplane/action_service/api:action_service_go_proto",
+        "//agentplane/action_service/api:operator_action_service_go_proto",
         "//agentplane/action_service/internal/linkage",
         "//agentplane/testing/jsonassert",
         "@com_github_modelcontextprotocol_go_sdk//mcp",
@@ -63,7 +63,7 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/action_service:config_go_proto",
-        "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/action_service/internal/admission/catalog",
         "//agentplane/action_service/internal/dispatchtest",
         "//agentplane/action_service/internal/linkage",

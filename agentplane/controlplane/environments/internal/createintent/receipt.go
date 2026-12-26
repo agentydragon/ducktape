@@ -4,7 +4,7 @@ package createintent
 import (
 	"encoding/json"
 
-	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 

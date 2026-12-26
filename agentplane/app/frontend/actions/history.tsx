@@ -30,13 +30,8 @@ import { Placeholder, SkeletonOf, SkeletonText, SuspensePlaceholder } from "../u
 import type { StreamConnection } from "../transport/stream_reader";
 import { ActionCall, ActionCardSkeleton } from "./call";
 import { CallToolResultView, parseCallToolResult, type CallToolResult } from "./call_tool_result";
-import {
-  ActionState,
-  Verdict,
-  type ActionRequest,
-  type Decision,
-} from "../../../action_service/api/contracts/action_service_pb";
-import { ExecutorKind } from "../../../action_service/api/contracts/executor_kind_pb";
+import { ActionState, Verdict, type ActionRequest, type Decision } from "../../../action_service/api/action_service_pb";
+import { ExecutorKind } from "../../../action_service/api/executor_kind_pb";
 import {
   actionArguments,
   actionIdentity,

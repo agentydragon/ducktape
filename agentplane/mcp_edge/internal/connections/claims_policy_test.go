@@ -4,11 +4,11 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	pb "github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
+	pb "github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
 	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
-	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 )

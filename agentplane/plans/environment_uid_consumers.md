@@ -7,7 +7,7 @@ changes generated accessors.
 
 ## Remaining protobuf fields
 
-1. **[SandboxIncarnationChanged](../env/runtime/execution/executor.proto), tag 1.**
+1. **[SandboxIncarnationChanged](../env/api/executor.proto), tag 1.**
    [Runtime](../env/runtime/internal/coordinator/forward.go) and
    [Runtime Gateway](../controlplane/environments/runtimeproxy/executor.go) attach this status
    detail. The [sampler](../sampler/internal/executor/transport/incarnation_fence.go)
@@ -24,9 +24,9 @@ changes generated accessors.
 
 ## Check independently before changing names
 
-- **Runtime and app.** Keep the [watch UID tags](../env/runtime/control/environment_runtime.proto)
+- **Runtime and app.** Keep the [watch UID tags](../env/api/environment_runtime.proto)
   and [direct-call metadata](../env/runtime/control/server.go) separate.
-  `agentplane-sandbox-uid` is a literal header. [App `CreateSessionRequest.environment_uid`](../app/app_service.proto)
+  `agentplane-sandbox-uid` is a literal header. [App `CreateSessionRequest.environment_uid`](../app/api/app_service.proto)
   is binary tag 3 (`environmentUid` in JSON), outside the nested SessionSpec Struct.
 - **CLI and Actions.** [Session creation](../cli/internal/session_dispatcher/session_dispatcher.go)
   accepts `--sandbox` and `--sandbox-uid` and checks the spec's placement. Preserve

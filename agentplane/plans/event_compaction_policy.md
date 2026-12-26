@@ -49,7 +49,7 @@ Drive the real App and harness with recorded commands, steering, approvals and c
 
 Start with a command that yields a handle, produces output in two parts and exits.
 
-- **Sampler.** Wrap the [executor client](../env/runtime/execution/executor.proto). Record requests, responses, RPC errors, `OpenSession` wakeups, frames and closure. For `ReadProcess`, retain cursor, chunk sequence and bytes, next cursor and exit status, including empty reads. Replay through real polling and result formatting without an executor. Record Actions separately.
+- **Sampler.** Wrap the [executor client](../env/api/executor.proto). Record requests, responses, RPC errors, `OpenSession` wakeups, frames and closure. For `ReadProcess`, retain cursor, chunk sequence and bytes, next cursor and exit status, including empty reads. Replay through real polling and result formatting without an executor. Record Actions separately.
 - **Codex.** In an isolated runtime, relay [exec-server WebSocket](../env/runtime/execution/docs/codex_executor.md) via `CODEX_EXEC_SERVER_URL`. Preserve connections, JSON-RPC correlations, unsolicited notifications and delivery times both ways. Replay without an upstream. Check app-server output deltas before completion and the resulting History events. Record tools bypassing exec-server separately.
 
 ## Before changing a writer

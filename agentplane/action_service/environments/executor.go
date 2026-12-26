@@ -5,11 +5,11 @@ import (
 	"errors"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/environments/contract"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	"google.golang.org/genproto/googleapis/rpc/code"
 	"google.golang.org/grpc/codes"

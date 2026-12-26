@@ -1,4 +1,4 @@
-import type { PolicyBinding, PolicySet } from "../../../policy/v1/policy_service_pb";
+import type { PolicyBinding, PolicySet } from "../../../policy/api/policy_service_pb";
 import type { BindingStateKind } from "../ui/status_mark";
 import { matchesPolicySetReference } from "./metadata";
 

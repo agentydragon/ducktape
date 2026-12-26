@@ -12,8 +12,8 @@ import {
   CreateVolumeRequestSchema,
   DeleteVolumeRequestSchema,
   VolumeSchema,
-} from "../../../controlplane/environments/v1/environment_service_pb";
-import { PolicyService } from "../../../policy/v1/policy_service_pb";
+} from "../../../controlplane/environments/api/environment_service_pb";
+import { PolicyService } from "../../../policy/api/policy_service_pb";
 
 import {
   launchEnvironment,

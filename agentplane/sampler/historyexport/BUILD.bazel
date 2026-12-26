@@ -12,7 +12,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/historyexport",
     deps = [
         "//agentplane/grpc/svidclient",
-        "//agentplane/history_service/api/ingress:session_ingress_go_proto",
+        "//agentplane/history_service/api:session_ingress_go_proto",
         "//agentplane/identity/auth/grpc",
         "//agentplane/net/peertls",
         "//agentplane/postgres/wakeups",
@@ -37,7 +37,7 @@ go_test(
     embed = [":historyexport"],
     race = "on",
     deps = [
-        "//agentplane/history_service/api/ingress:session_ingress_go_proto",
+        "//agentplane/history_service/api:session_ingress_go_proto",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",
         "//agentplane/proto:event_log_go_proto",

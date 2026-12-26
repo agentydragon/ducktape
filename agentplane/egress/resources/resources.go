@@ -14,8 +14,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/git_smart_http"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/github_api"
 
+	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"golang.org/x/net/http/httpguts"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/validation"

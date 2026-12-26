@@ -6,10 +6,10 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
+	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
-	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/google/uuid"
 )
 

@@ -1,5 +1,5 @@
-# gazelle:resolve py agentplane.llm_ingress.v1.model_config_pb2 //agentplane/llm_ingress/v1:model_config_pb2
-# gazelle:resolve py agentplane.llm_ingress.v1.model_config_pb2_grpc //agentplane/llm_ingress/v1:model_config_pb2_grpc
+# gazelle:resolve py agentplane.llm_ingress.api.model_config_pb2 //agentplane/llm_ingress/api:model_config_pb2
+# gazelle:resolve py agentplane.llm_ingress.api.model_config_pb2_grpc //agentplane/llm_ingress/api:model_config_pb2_grpc
 # gazelle:map_kind py_test py_test //devinfra/python:defs.bzl
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
@@ -23,8 +23,8 @@ py_library(
     srcs = ["model_config.py"],
     deps = [
         "//agentplane/grpc:serving",
-        "//agentplane/llm_ingress/v1:model_config_pb2",
-        "//agentplane/llm_ingress/v1:model_config_pb2_grpc",
+        "//agentplane/llm_ingress/api:model_config_pb2",
+        "//agentplane/llm_ingress/api:model_config_pb2_grpc",
         "@pypi//grpcio",
         "@pypi//protobuf",
     ],
@@ -114,11 +114,11 @@ py_library(
         ":gateway",
         ":history_ingress",
         ":process",
-        "//agentplane/env/runtime/control:environment_runtime_pb2_grpc",
+        "//agentplane/env/api:environment_runtime_pb2_grpc",
         "//agentplane/grpc:calls",
         "//agentplane/harness_host:harness_host_pb2",
         "//agentplane/history_service:client",
-        "//agentplane/history_service/api/history:history_service_pb2",
+        "//agentplane/history_service/api:history_service_pb2",
         "//agentplane/history_service/testing:go_service",
         "//agentplane/history_service/testing:unstored_ranges",
         "//agentplane/proto:environment_runtime_state_pb2",
@@ -136,8 +136,8 @@ py_library(
     deps = [
         "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
         "//agentplane/env:config_pb2",
-        "//agentplane/env/runtime/control:environment_runtime_pb2",
-        "//agentplane/env/runtime/control:environment_runtime_pb2_grpc",
+        "//agentplane/env/api:environment_runtime_pb2",
+        "//agentplane/env/api:environment_runtime_pb2_grpc",
         "//agentplane/harness_host:harness_host_pb2",
         "//agentplane/harness_host:harness_host_pb2_grpc",
         "//agentplane/net/peertls:config_pb2",
@@ -183,7 +183,7 @@ py_library(
         ":model_config",
         ":process_fixtures",
         "//agentplane/env:config_pb2",
-        "//agentplane/env/runtime/control:environment_runtime_pb2_grpc",
+        "//agentplane/env/api:environment_runtime_pb2_grpc",
         "//agentplane/env/runtime/journal/testing:reader",
         "//agentplane/grpc:calls",
         "//agentplane/history_service:client",

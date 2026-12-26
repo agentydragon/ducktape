@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	pb "github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
+	pb "github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
 	claimstesting "github.com/agentydragon/ducktape/agentplane/policy/identityclaims/testing"

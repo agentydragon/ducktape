@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/resume"
@@ -18,7 +19,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/testscheme"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"

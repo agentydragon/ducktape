@@ -1,7 +1,7 @@
 import { clone, create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 
-import { SessionSummarySchema } from "../../../../history_service/api/history/history_service_pb";
+import { SessionSummarySchema } from "../../../../history_service/api/history_service_pb";
 import { AttachedSchema, SessionSpecSchema } from "../../../../proto/session_pb";
 import { maskSessionSummary } from "./session_summary_mask";
 

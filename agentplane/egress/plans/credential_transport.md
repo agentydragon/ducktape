@@ -51,7 +51,7 @@ If the operator selects rule-local grants, check the following before rollout.
 - Check transport permission before returning credential material or opening the upstream
   connection, and include it in the existing policy recheck after DNS I/O. Preserve verified TLS,
   pinned-address dialing, private-address checks, and per-request identity/revocation semantics.
-- Update the [Rule schema](../../policy/api/resourcev1/policy_types.proto), policy readers,
+- Update the [Rule schema](../../policy/api/policy_types.proto), policy readers,
   Crossplane provider and generated CRDs, cdk8s and other callers together. Derive grants
   from Service or origin definitions. Publish the selected contract in [the spec](../SPEC.md).
 - Use the existing real-binary tests for a permitted TLS rewrite, refused public plaintext with

@@ -8,8 +8,8 @@ from google.protobuf.json_format import ParseDict
 
 from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.replication_process import GatewayAccess
+from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.environments.testing.controller_site import ControllerSite, reconciled_site
-from agentplane.controlplane.environments.v1 import environment_service_pb2
 
 __all__ = ["reconciled_site"]
 

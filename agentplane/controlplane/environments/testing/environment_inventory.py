@@ -1,6 +1,6 @@
 """Client-side fold of one EnvironmentService `WatchEnvironments` stream into complete inventories."""
 
-from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.api import environment_service_pb2
 
 
 def _uid(descriptor: environment_service_pb2.EnvironmentDescriptor) -> str:

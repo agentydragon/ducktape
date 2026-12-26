@@ -4,7 +4,7 @@ import { ResourcePreview, useResourceWarnings, warningPresentation } from "./res
 import { IconBadge, IconWithBadges } from "../ui/icon_with_badges";
 import { MarkGlyph } from "../ui/mark_glyph";
 import { SANDBOX_STATUS_MARKS } from "../ui/status_mark";
-import type { EnvironmentDescriptor } from "../../../controlplane/environments/v1/environment_service_pb";
+import type { EnvironmentDescriptor } from "../../../controlplane/environments/api/environment_service_pb";
 import { sandboxPreviewDetail, sandboxSummary } from "./sandbox_status";
 
 /** Hover previews status; clicking keeps it open for selection and copying. */

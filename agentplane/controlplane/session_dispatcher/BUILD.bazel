@@ -4,14 +4,14 @@ load("//agentplane/env/e2e:defs.bzl", "runtime_integration_test")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 load("//devinfra/python:proto.bzl", "py_proto_library_with_mypy_stubs")
 
-# gazelle:resolve py agentplane.controlplane.environments.v1.environment_service_pb2 //agentplane/controlplane/environments/v1:environment_service_pb2
-# gazelle:resolve py agentplane.controlplane.environments.v1.environment_service_pb2_grpc //agentplane/controlplane/environments/v1:environment_service_pb2_grpc
+# gazelle:resolve py agentplane.controlplane.environments.api.environment_service_pb2 //agentplane/controlplane/environments/api:environment_service_pb2
+# gazelle:resolve py agentplane.controlplane.environments.api.environment_service_pb2_grpc //agentplane/controlplane/environments/api:environment_service_pb2_grpc
 
 package(default_visibility = ["//agentplane:__subpackages__"])
 
 py_library(
-    name = "api",
-    srcs = ["api.py"],
+    name = "runtime_proxy_metadata",
+    srcs = ["runtime_proxy_metadata.py"],
     visibility = [
         "//agentplane:__subpackages__",
         "//cluster/cdk8s/agentplane:__pkg__",
@@ -22,8 +22,8 @@ py_library(
     name = "client",
     srcs = ["client.py"],
     deps = [
-        ":api",
-        "//agentplane/env/runtime/control:environment_runtime_pb2_grpc",
+        ":runtime_proxy_metadata",
+        "//agentplane/env/api:environment_runtime_pb2_grpc",
         "//agentplane/grpc:calls",
         "//agentplane/harness_host:harness_host_pb2",
         "//agentplane/harness_host:harness_host_pb2_grpc",
@@ -80,16 +80,16 @@ runtime_integration_test(
         "//agentplane:subjects",
         "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
         "//agentplane/controlplane/session_dispatcher:runner_client_fixtures",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2_grpc",
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2_grpc",
         "//agentplane/controlplane/session_dispatcher/testing:dispatcher_process",
+        "//agentplane/env/api:executor_pb2",
+        "//agentplane/env/api:executor_pb2_grpc",
         "//agentplane/env/e2e/testing:config",
         "//agentplane/env/e2e/testing:events",
         "//agentplane/env/e2e/testing:launches",
         "//agentplane/env/e2e/testing:process",
-        "//agentplane/env/runtime/execution:executor_pb2",
-        "//agentplane/env/runtime/execution:executor_pb2_grpc",
         "//agentplane/grpc:calls",
         "//agentplane/harness_host:harness_host_pb2",
         "//agentplane/history_service/testing:fixtures",
@@ -115,22 +115,22 @@ runtime_integration_test(
     size = "large",
     srcs = ["test_gateway_continuity.py"],
     deps = [
-        ":api",
         ":client",
+        ":runtime_proxy_metadata",
         "//:conftest",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
+        "//agentplane/controlplane/environments/api:environment_service_pb2_grpc",
         "//agentplane/controlplane/environments/testing:environment_service_process",
         "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2_grpc",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2_grpc",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2_grpc",
         "//agentplane/controlplane/session_dispatcher/testing:dispatcher_process",
+        "//agentplane/env/api:environment_runtime_pb2_grpc",
+        "//agentplane/env/api:executor_pb2",
+        "//agentplane/env/api:executor_pb2_grpc",
         "//agentplane/env/e2e/testing:config",
         "//agentplane/env/e2e/testing:fixtures",
         "//agentplane/env/e2e/testing:process",
-        "//agentplane/env/runtime/control:environment_runtime_pb2_grpc",
-        "//agentplane/env/runtime/execution:executor_pb2",
-        "//agentplane/env/runtime/execution:executor_pb2_grpc",
         "//agentplane/env/runtime/execution/testing:executor_companion",
         "//agentplane/env/runtime/execution/testing:process_output",
         "//agentplane/grpc:calls",

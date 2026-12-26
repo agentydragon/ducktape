@@ -3,7 +3,7 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from agentplane.egress.api.admin import egress_admin_pb2 as pb, egress_admin_pb2_grpc as rpc
+from agentplane.egress.api import egress_admin_pb2 as pb, egress_admin_pb2_grpc as rpc
 from agentplane.grpc.calls import dial
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.dispatcher_transport import forward

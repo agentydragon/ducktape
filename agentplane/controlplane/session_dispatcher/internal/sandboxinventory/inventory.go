@@ -11,8 +11,8 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/observedstate"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"

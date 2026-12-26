@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
-	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
+	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/egress_rulespb"
 )
 
 func rulesText(rules *egressrulespb.GetRulesResponse) (string, error) {

@@ -15,7 +15,7 @@ from google.protobuf.json_format import MessageToDict
 from pydantic import BaseModel
 
 from agentplane.app.testing.client import Client
-from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.env.native.codex import wire

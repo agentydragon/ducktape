@@ -17,7 +17,7 @@ import { type JSX, type ReactNode, useEffect, useEffectEvent, useMemo, useRef, u
 import { create } from "@bufbuild/protobuf";
 
 import { listModels, listSandboxPresets } from "../app_config/client";
-import type { ListModelsResponse } from "../../app_service_pb";
+import type { ListModelsResponse } from "../../api/app_service_pb";
 import type { ThreadPreset } from "../../public_config_pb";
 import { effortSelectionForModel, harnessOptions, modelPicker } from "./model_catalog";
 import { displayableError } from "../transport/client";

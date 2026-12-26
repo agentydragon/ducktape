@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"

@@ -13,7 +13,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/app/internal/federation"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/sandboxes"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 )
 

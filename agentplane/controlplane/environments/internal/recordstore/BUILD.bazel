@@ -21,6 +21,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore",
     visibility = ["//agentplane/controlplane/environments:__subpackages__"],
     deps = [
+        "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/environments/internal/createintent",
         "//agentplane/controlplane/environments/internal/recordstore/details:details_go_proto",
         "//agentplane/controlplane/environments/internal/recordstore/legacy",
@@ -30,7 +31,6 @@ go_library(
         "//agentplane/controlplane/environments/reference",
         "//agentplane/controlplane/environments/sandboxapi",
         "//agentplane/controlplane/environments/templatespec",
-        "//agentplane/controlplane/environments/v1:environment_service_go_proto",
         "//agentplane/postgres",
         "//agentplane/postgres/migrate",
         "//agentplane/postgres/wakeups",
@@ -63,11 +63,11 @@ go_test(
     embed = [":recordstore"],
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/environments/internal/sqlcdb",
         "//agentplane/controlplane/environments/sandboxapi",
         "//agentplane/controlplane/environments/templatespec",
         "//agentplane/controlplane/environments/testing/testscheme",
-        "//agentplane/controlplane/environments/v1:environment_service_go_proto",
         "//agentplane/controlplane/session_dispatcher/migrations",
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/postgres/migrate/migratetest",

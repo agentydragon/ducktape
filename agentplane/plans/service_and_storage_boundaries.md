@@ -325,7 +325,7 @@ Use these cases to test the rules.
   handoff and account for [waiting notices](task_dag.md#mailbox_notice_deleted_environment--resolve-notices-without-a-live-placement).
 - Delete a referenced template. The next start fails with `TemplateNotFound`
   until explicitly repointed. Compare [policy records](#where-a-name-is-the-durable-reference).
-- [Unbind](../mcp_edge/api/connection/connection_service.proto) a Connection.
+- [Unbind](../mcp_edge/api/connection_service.proto) a Connection.
   Retain accepted Actions for decision and dispatch.
 - [Close](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-admission-state)
   a Session. Hold the queue, retain the mailbox and cancel subscriptions.
@@ -758,7 +758,7 @@ Runtime reports harness process IDs and their hosted Sessions in operator diagno
 `Executor` returns an execution-session ID and scopes process handles to an executor incarnation.
 A backend restart can invalidate a process handle while the Session still targets the same
 Environment UID. Retrying a command with an unknown outcome can run it twice.
-[HarnessHost status](../harness_host/README.md#session-status) · [Executor contract](../env/runtime/execution/executor.proto)
+[HarnessHost status](../harness_host/README.md#session-status) · [Executor contract](../env/api/executor.proto)
 
 **Decision for the initial API.** A caller addresses a shell command to an Environment UID.
 Runtime selects the execution backend. For example, an MCP agent running a build supplies the
@@ -778,7 +778,7 @@ Environments, "or at least from similar legos", so that Environments and Action-
 boxes "have a single interface for both of them eventually". A box-style Environment can still
 run a Runtime: "we would just do execution via its exec server, the one sampler uses to run work
 in the same place." A box command then runs through the Environment's
-[Executor](../env/runtime/execution/executor.proto), as a central Session's commands do, rather
+[Executor](../env/api/executor.proto), as a central Session's commands do, rather
 than through Kubernetes `pods/exec`. Quiesce would not make sense for a box-style Environment.
 Running one without a harness data volume would.
 
@@ -960,7 +960,7 @@ with generic `request_action` when no bound policy decides.
 
 Recreate `builder` with a different UID. Verify an old Connection cannot act as
 the replacement without rebinding and a stale delete cannot touch it. Race a
-rebind with another edit. [Connection version](../mcp_edge/api/connection/connection_service.proto)
+rebind with another edit. [Connection version](../mcp_edge/api/connection_service.proto)
 fences edits to one object. [Identity UID](../policy/internal/rpc/identities.go)
 distinguishes incarnations.
 
@@ -1007,7 +1007,7 @@ Use the [Identity inventory](identity_ownership.md#what-names-an-identity) and
   resource. [Crossplane support](https://github.com/agentydragon/ducktape/pull/23583) ·
   [Ducktape declarations](https://github.com/agentydragon/ducktape/pull/23584) ·
   [Reference policy](https://github.com/crossplane/crossplane-runtime/blob/v1.20.0/apis/common/v1/resource.go)
-- **Attribution.** [Egress](../egress/api/admin/egress_admin.proto) name filters
+- **Attribution.** [Egress](../egress/api/egress_admin.proto) name filters
   can span incarnations. Exact UID filters must exclude unknown UIDs. Keep
   legacy unknowns visible in [cleanup previews](identity_ownership.md#three-delete-checks-that-disagree).
   [Mail](https://github.com/agentydragon/ducktape/pull/23558) pins sender Identity.
@@ -1149,7 +1149,7 @@ generation 7. History goes offline after acknowledging event 480.
    B inspects the retained state and checks the local seal. Once granted generation
    8, B restores and can append 501. Release queued input after successful restore.
    Neither a sealed History acknowledgement nor a `TransferSealed` call is required.
-4. **Resume export.** B opens [`SessionJournalIngress.Push`](../history_service/api/ingress/session_ingress.proto)
+4. **Resume export.** B opens [`SessionJournalIngress.Push`](../history_service/api/session_ingress.proto)
    through the [existing CONNECT tunnel](../env/runtime/stream/tunnel.go). The local
    egress sidecar or VM relay and the central egress proxy carry end-to-end mTLS
    between Runtime and History. B announces the Session, store and current generation.

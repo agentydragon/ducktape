@@ -11,7 +11,7 @@ import { stubRpcWatchFetch } from "../testing/rpc_watch";
 import {
   EnvironmentService,
   EnvironmentDescriptorSchema,
-} from "../../../controlplane/environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/api/environment_service_pb";
 import { createAppQueryClient } from "../transport/query";
 import { EnvironmentIdentity } from "./identity";
 

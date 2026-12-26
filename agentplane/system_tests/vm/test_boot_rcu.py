@@ -15,7 +15,7 @@ import pytest_bazel
 from python.runfiles import Runfiles
 
 # gazelle:include_dep @pypi//protobuf
-from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.proto import identity_pb2
 from agentplane.system_tests.vm import boot_rcu, guest_busybox
 

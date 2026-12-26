@@ -519,7 +519,7 @@ py_test(
         ":config_format_fixture_pb2",
         "//:conftest",
         "//agentplane/action_service:config_pb2",
-        "//agentplane/action_service/api/contracts:executor_kind_pb2",
+        "//agentplane/action_service/api:executor_kind_pb2",
         "//agentplane/net/peertls:config_pb2",
         "//cluster/rotators/attic_jwt_rotation:config",
         "//util:settings_contract",

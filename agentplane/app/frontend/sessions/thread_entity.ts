@@ -4,7 +4,7 @@ import {
   type EntityKey,
   ThreadEntityKind,
   type ThreadEntity,
-} from "../../../history_service/api/history/history_service_pb";
+} from "../../../history_service/api/history_service_pb";
 
 export function threadEntityKind(entity: ThreadEntity): ThreadEntityKind {
   switch (entity.entity.case) {

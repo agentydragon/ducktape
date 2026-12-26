@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 )
 

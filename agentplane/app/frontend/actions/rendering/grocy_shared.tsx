@@ -3,7 +3,7 @@ import { createContext, type JSX, type ReactNode, useContext } from "react";
 import { useQuery } from "@tanstack/react-query";
 import * as z from "zod";
 
-import type { GrocyReferenceSummary } from "../../../../action_service/api/contracts/operator_action_service_pb";
+import type { GrocyReferenceSummary } from "../../../../action_service/api/operator_action_service_pb";
 import type { grocyTitles } from "../schemas/grocy_titles";
 import { getGrocyReferenceSummaries } from "../client";
 import { definePreview, type PreviewProps, useCompactPane } from "./entry";

@@ -9,8 +9,8 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/policy/resolution",
     visibility = ["//agentplane:__subpackages__"],
     deps = [
-        "//agentplane/policy/api/resourcev1:policy_types_go_proto",
-        "//agentplane/policy/v1:policy_service_go_proto",
+        "//agentplane/policy/api:policy_service_go_proto",
+        "//agentplane/policy/api:policy_types_go_proto",
         "@org_golang_google_protobuf//types/known/timestamppb",
     ],
 )

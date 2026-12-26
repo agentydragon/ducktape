@@ -3,7 +3,7 @@ package reads
 import (
 	"context"
 
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 )
 
 // ReadSessionEvents reads the window of a Session's retained journal entries that the request selects.

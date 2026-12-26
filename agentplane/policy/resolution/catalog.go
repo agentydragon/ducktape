@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 )
 
 // NumberedRule is one of a set's rules of the reader's type, numbered by its position among all of

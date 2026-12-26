@@ -1,7 +1,7 @@
 import { egress } from "../transport/egress_client";
 import { useMemo } from "react";
 
-import type { Credential } from "../../../egress/api/rules/egress_rules_pb";
+import type { Credential } from "../../../egress/api/egress_rules_pb";
 import {
   useWatchCollection,
   type CollectionConfig,

@@ -18,7 +18,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives.serialization import Encoding
 from tenacity import AsyncRetrying, retry_if_exception, retry_if_exception_type, stop_after_delay, wait_fixed
 
-from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.grpc.calls import ServiceError
 from agentplane.proto import session_pb2
 from agentplane.system_tests.driver.cluster import Cluster

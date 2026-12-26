@@ -18,7 +18,7 @@ affected-target query, as in the current selector.
 
 | Representative edit                                                                   | Affected targets | Selected tests before / after CI tag filters | Agentplane system tests after filters |
 | ------------------------------------------------------------------------------------- | ---------------: | -------------------------------------------: | ------------------------------------: |
-| App API schema: `agentplane/app/app_service.proto`                                    |              550 |                                      80 / 79 |                                     9 |
+| App API schema: `agentplane/app/api/app_service.proto`                                |              550 |                                      80 / 79 |                                     9 |
 | Shared fixture renderer: `agentplane/system_tests/deployment/render_fixture.py`       |               37 |                                      17 / 16 |                                    16 |
 | Responses provider: `agentplane/sampler/providers/responses/responses.go`             |               52 |                                      25 / 25 |                                     6 |
 | Guest-only unit file: `agentplane/system_tests/vm/guest/agentplane-workspace.service` |               31 |                                        2 / 2 |                                     2 |

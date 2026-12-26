@@ -19,8 +19,8 @@ import {
 } from "./thread_ids";
 import { threadFixture, threadView } from "./thread_fixture";
 import type { ThreadView } from "../sessions/client";
-import { AppService } from "../../app_service_pb";
-import { FeedStatus, HistoryService } from "../../../history_service/api/history/history_service_pb";
+import { AppService } from "../../api/app_service_pb";
+import { FeedStatus, HistoryService } from "../../../history_service/api/history_service_pb";
 import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
 import { AttachedSchema, Harness, HarnessState, SessionSpecSchema, SetupState } from "../../../proto/session_pb";
 import {
@@ -39,7 +39,7 @@ import {
   type HistoricalThread,
   type Session,
   type SessionActivity,
-} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 
 type SessionThreadState = {
   mapThread: (thread: ThreadView) => ThreadView;

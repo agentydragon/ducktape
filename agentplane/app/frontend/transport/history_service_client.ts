@@ -4,7 +4,7 @@ import {
   HistoryService,
   type WatchSessionSummariesRequestSchema,
   type WatchSessionSummariesResponse,
-} from "../../../history_service/api/history/history_service_pb";
+} from "../../../history_service/api/history_service_pb";
 import { binaryClient, followConnect } from "./connect";
 import type { FrameHandlers } from "./stream_reader";
 

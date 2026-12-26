@@ -12,12 +12,12 @@ import (
 	"log/slog"
 	"time"
 
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
-	session_ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
+	session_ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"

@@ -2,8 +2,8 @@ syntax = "proto3";
 
 package agentplane.policy.identitystore;
 
-import "agentplane/policy/api/resourcev1/policy_types.proto";
-import "agentplane/policy/v1/policy_service.proto";
+import "agentplane/policy/api/policy_types.proto";
+import "agentplane/policy/api/policy_service.proto";
 import "agentplane/proto/kubernetes.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records;recordspb";

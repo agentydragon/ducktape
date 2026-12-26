@@ -11,7 +11,7 @@ import pytest_bazel
 from cdk8s import App, Chart
 from more_itertools import one
 
-from agentplane.action_service.api.contracts import executor_kind_pb2
+from agentplane.action_service.api import executor_kind_pb2
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac
 from cluster.cdk8s.agentplane import staging
 from cluster.cdk8s.ssh_mcp import backend as ssh_mcp_backend, config as ssh_mcp_config

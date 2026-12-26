@@ -1,7 +1,7 @@
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
-# gazelle:resolve py agentplane.controlplane.environments.v1.environment_service_pb2_grpc //agentplane/controlplane/environments/v1:environment_service_pb2_grpc
-# gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
+# gazelle:resolve py agentplane.controlplane.environments.api.environment_service_pb2_grpc //agentplane/controlplane/environments/api:environment_service_pb2_grpc
+# gazelle:resolve py agentplane.policy.api.policy_service_pb2 //agentplane/policy/api:policy_service_pb2
 
 package(
     default_testonly = True,
@@ -17,7 +17,7 @@ py_library(
     name = "firecracker",
     srcs = ["firecracker.py"],
     deps = [
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/grpc:calls",
         "//agentplane/proto:session_pb2",
         "//agentplane/system_tests/driver:cluster",
@@ -45,8 +45,8 @@ py_library(
     srcs = ["central_sampler.py"],
     deps = [
         ":session",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
         "//agentplane/env/native/codex/testing:responses_sse",
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:identity_pb2",
@@ -69,10 +69,10 @@ py_library(
     name = "dispatcher",
     srcs = ["dispatcher.py"],
     deps = [
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2_grpc",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2_grpc",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
+        "//agentplane/controlplane/environments/api:environment_service_pb2_grpc",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2_grpc",
         "//agentplane/env/runtime/journal/testing:reader",
         "//agentplane/grpc:calls",
         "//agentplane/proto:environment_lifecycle_pb2",
@@ -110,9 +110,9 @@ py_library(
     deps = [
         ":egress_platform",
         "//agentplane/app/testing:client",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
-        "//agentplane/egress/api/admin:egress_admin_pb2",
+        "//agentplane/egress/api:egress_admin_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/system_tests/deployment:runtime_grant",
         "//agentplane/system_tests/driver:agent",
@@ -136,9 +136,9 @@ py_library(
     srcs = ["launch_presets.py"],
     deps = [
         "//agentplane/app/testing:client",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
         "//agentplane/proto:environment_lifecycle_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/system_tests/deployment:launch_preset",
@@ -158,7 +158,7 @@ py_library(
     name = "runner_identity",
     srcs = ["runner_identity.py"],
     deps = [
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:tracing",
         "//agentplane/system_tests/driver:workload_registrations",
@@ -171,7 +171,7 @@ py_library(
     srcs = ["storage.py"],
     deps = [
         "//agentplane:sandbox_resource",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/env:config_pb2",
         "//agentplane/grpc:calls",
         "//agentplane/proto:identity_pb2",
@@ -200,7 +200,7 @@ py_library(
         "//agentplane:sandbox_resource",
         "//agentplane/app/testing:client",
         "//agentplane/app/testing:history_reads",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/controlplane/session_dispatcher:client",
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/harness_host:harness_host_pb2",
@@ -229,7 +229,7 @@ py_test(
     deps = [
         "//:conftest",
         "//agentplane/app/testing:client",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/proto:identity_pb2",
         "//agentplane/system_tests:conftest",
         "//agentplane/system_tests/driver:suspension",
@@ -269,7 +269,7 @@ py_library(
         ":vm_sandbox",
         "//agentplane:sandbox_resource",
         "//agentplane/app/testing:client",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/controlplane/session_dispatcher:client",
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/env/native/codex:wire",
@@ -296,15 +296,15 @@ py_library(
     name = "session_deletion",
     srcs = ["session_deletion.py"],
     deps = [
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
-        "//agentplane/controlplane/session_dispatcher:api",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2_grpc",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
+        "//agentplane/controlplane/session_dispatcher:runtime_proxy_metadata",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2_grpc",
         "//agentplane/grpc:calls",
         "//agentplane/harness_host:harness_host_pb2",
         "//agentplane/harness_host:harness_host_pb2_grpc",
-        "//agentplane/history_service/api/history:history_service_pb2",
-        "//agentplane/history_service/api/history:history_service_pb2_grpc",
+        "//agentplane/history_service/api:history_service_pb2",
+        "//agentplane/history_service/api:history_service_pb2_grpc",
         "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/system_tests/driver:cleanup_diagnostics",
@@ -335,8 +335,8 @@ py_library(
     name = "workload_trust",
     srcs = ["workload_trust.py"],
     deps = [
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/controlplane/environments/testing:environment_ref",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:dispatcher_transport",
         "//agentplane/system_tests/driver:environment_transport",
@@ -364,9 +364,9 @@ py_library(
     srcs = ["egress_native.py"],
     deps = [
         ":egress_platform",
-        "//agentplane/action_service/api/contracts:action_service_pb2",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
-        "//agentplane/policy/v1:policy_service_pb2",
+        "//agentplane/action_service/api:action_service_pb2",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
+        "//agentplane/policy/api:policy_service_pb2",
         "//agentplane/proto:identity_pb2",
         "//agentplane/system_tests/deployment:svid_box",
         "//agentplane/system_tests/driver:action_cli",
@@ -384,9 +384,9 @@ py_library(
     name = "egress_platform",
     srcs = ["egress_platform.py"],
     deps = [
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/egress:resources",
-        "//agentplane/egress/api/admin:egress_admin_pb2",
+        "//agentplane/egress/api:egress_admin_pb2",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:egress_decisions",
         "//agentplane/system_tests/driver:policy_objects",
@@ -401,10 +401,10 @@ py_library(
     name = "session",
     srcs = ["session.py"],
     deps = [
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
         "//agentplane/grpc:calls",
         "//agentplane/history_service:client",
-        "//agentplane/history_service/api/history:history_service_pb2",
+        "//agentplane/history_service/api:history_service_pb2",
         "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:session_pb2",
@@ -420,7 +420,7 @@ py_library(
     srcs = ["idle_resume.py"],
     deps = [
         "//agentplane/app/testing:client",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:session_pb2",
@@ -460,10 +460,10 @@ py_library(
     name = "orchestration",
     srcs = ["orchestration.py"],
     deps = [
-        "//agentplane/action_service/api/contracts:action_service_pb2",
+        "//agentplane/action_service/api:action_service_pb2",
         "//agentplane/app/testing:client",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
         "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/system_tests/driver:action_cli",

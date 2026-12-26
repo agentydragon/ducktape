@@ -6,12 +6,12 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { EnvironmentDescriptorSchema } from "../../../controlplane/environments/v1/environment_service_pb";
-import { IdentitySchema } from "../../../policy/v1/policy_service_pb";
+import { EnvironmentDescriptorSchema } from "../../../controlplane/environments/api/environment_service_pb";
+import { IdentitySchema } from "../../../policy/api/policy_service_pb";
 import {
   SessionSchema,
   SessionStatus_Admission as Admission,
-} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { createAppQueryClient } from "../transport/query";
 import { ConfirmDelete } from "./lifecycle";
 

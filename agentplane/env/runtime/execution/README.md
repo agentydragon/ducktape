@@ -1,6 +1,6 @@
 # Environment execution service
 
-Environment Runtime embeds the typed [`Executor` API](executor.proto) and owns backend readiness,
+Environment Runtime embeds the typed [`Executor` API](../../api/executor.proto) and owns backend readiness,
 health and fencing. Native execution is independent of a harness, model provider or integration
 app. The native backend serves typed gRPC and the Codex WebSocket protocol. Generated Go and Python
 clients live with the typed protocol. [SPEC.md](SPEC.md) defines admission, lifetime and recovery.

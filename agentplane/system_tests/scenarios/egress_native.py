@@ -9,9 +9,9 @@ import secrets
 from google.protobuf import json_format
 from more_itertools import one
 
-from agentplane.action_service.api.contracts import action_service_pb2
-from agentplane.controlplane.environments.v1 import environment_service_pb2
-from agentplane.policy.v1 import policy_service_pb2
+from agentplane.action_service.api import action_service_pb2
+from agentplane.controlplane.environments.api import environment_service_pb2
+from agentplane.policy.api import policy_service_pb2
 from agentplane.proto import identity_pb2
 from agentplane.system_tests.deployment import svid_box
 from agentplane.system_tests.driver.action_cli import CLI, submission

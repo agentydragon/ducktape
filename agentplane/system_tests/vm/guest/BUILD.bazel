@@ -194,7 +194,7 @@ go_binary(
     srcs = ["executor_probe.go"],
     pure = "on",
     deps = [
-        "//agentplane/env/runtime/execution:executor_go_proto",
+        "//agentplane/env/api:executor_go_proto",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//credentials/insecure",
     ],

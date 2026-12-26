@@ -1,7 +1,7 @@
 # Agentplane permissions
 
 **Proposal for review.** Use UIDs for exact references and explicit alternatives for
-dynamic selectors. The [current policy types](../policy/api/resourcev1/policy_types.proto) still
+dynamic selectors. The [current policy types](../policy/api/policy_types.proto) still
 include name-based matches. The YAML below illustrates the proposed contract.
 
 ## Who can do what

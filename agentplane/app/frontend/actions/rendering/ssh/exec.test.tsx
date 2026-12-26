@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { OperatorActionService } from "../../../../../action_service/api/contracts/operator_action_service_pb";
+import { OperatorActionService } from "../../../../../action_service/api/operator_action_service_pb";
 import { rpcRoute } from "../../../testing/connect_fetch";
 import { act, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";

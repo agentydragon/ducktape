@@ -1,6 +1,9 @@
 import { Button, Stack, Table, Text, Title } from "@mantine/core";
 import type { JSX } from "react";
-import { RuntimeAdmission, type RuntimeAssignment } from "../../../controlplane/environments/v1/environment_service_pb";
+import {
+  RuntimeAdmission,
+  type RuntimeAssignment,
+} from "../../../controlplane/environments/api/environment_service_pb";
 import { followConnect } from "../transport/connect";
 import { environments } from "../transport/environments_client";
 import { useStreamStatus } from "../transport/stream_status";

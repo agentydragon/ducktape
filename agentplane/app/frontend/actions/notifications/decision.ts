@@ -1,4 +1,4 @@
-import type { ActionRequest } from "../../../../action_service/api/contracts/action_service_pb";
+import type { ActionRequest } from "../../../../action_service/api/action_service_pb";
 import { actionArguments, actionIdentity, executionPrincipal, supportsSessionReadProfile } from "../presentation";
 import { environmentReadDecision } from "./environments";
 import { historyReadDecision } from "./history";

@@ -17,10 +17,10 @@ go_test(
     embed = [":sessionaccess"],
     deps = [
         "//agentplane/identity/auth",
-        "//agentplane/policy/api/resourcev1:policy_types_go_proto",
+        "//agentplane/policy/api:policy_service_go_proto",
+        "//agentplane/policy/api:policy_types_go_proto",
         "//agentplane/policy/reader",
         "//agentplane/policy/sessionaccess/sessionrule",
-        "//agentplane/policy/v1:policy_service_go_proto",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
     ],
 )

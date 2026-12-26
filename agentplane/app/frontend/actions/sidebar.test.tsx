@@ -5,19 +5,15 @@ import { Link, MemoryRouter, useLocation } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 
-import {
-  ExecutionProfileSchema,
-  ActionState,
-  type ActionRequest,
-} from "../../../action_service/api/contracts/action_service_pb";
-import { ExecutionProfileMode } from "../../../action_service/api/contracts/execution_profile_mode_pb";
+import { ExecutionProfileSchema, ActionState, type ActionRequest } from "../../../action_service/api/action_service_pb";
+import { ExecutionProfileMode } from "../../../action_service/api/execution_profile_mode_pb";
 import { ActionsAttentionBar, ActionsSidebarSection } from "./sidebar";
 import { ActionRequestsProvider } from "./requests";
 import { ActionRenderingChunk, ActionRenderingContext } from "./rendering/dispatch";
 import { actionRequest, installActionRpc, mount, request, sendActionRequests, unmountLast } from "./testing/harness";
 
 import { Code, ConnectError } from "@connectrpc/connect";
-import { OperatorActionService } from "../../../action_service/api/contracts/operator_action_service_pb";
+import { OperatorActionService } from "../../../action_service/api/operator_action_service_pb";
 import { rpcRoute } from "../testing/connect_fetch";
 
 function CurrentPath(): JSX.Element {

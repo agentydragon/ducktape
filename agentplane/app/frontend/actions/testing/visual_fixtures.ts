@@ -4,9 +4,9 @@ import {
   ActionIdentitySchema,
   ActionRequestSchema,
   type ActionRequest,
-} from "../../../../action_service/api/contracts/action_service_pb";
+} from "../../../../action_service/api/action_service_pb";
 import { rpcRoute, type RpcRoute } from "../../testing/connect_fetch";
-import { OperatorActionService } from "../../../../action_service/api/contracts/operator_action_service_pb";
+import { OperatorActionService } from "../../../../action_service/api/operator_action_service_pb";
 
 export type ActionKey = { group: string; name: string; presentationContract?: string };
 export type ActionArguments = NonNullable<ActionRequest["arguments"]>;

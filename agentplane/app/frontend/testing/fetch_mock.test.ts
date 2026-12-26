@@ -3,7 +3,7 @@ import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 import { afterEach, expect, it, vi } from "vitest";
 import { deferred } from "../../../../util/frontend/testing/deferred";
-import { AppService } from "../../app_service_pb";
+import { AppService } from "../../api/app_service_pb";
 import { rpcFetch, RpcStream } from "./connect_fetch";
 import { clearRoutes, ledger, registerRoutes, rpcRoute, UNANSWERED } from "./fetch_mock";
 

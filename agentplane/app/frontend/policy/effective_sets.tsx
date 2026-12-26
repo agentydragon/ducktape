@@ -2,7 +2,7 @@ import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { Group, Text } from "@mantine/core";
 import type { JSX } from "react";
 
-import type { PolicyBinding, PolicySet } from "../../../policy/v1/policy_service_pb";
+import type { PolicyBinding, PolicySet } from "../../../policy/api/policy_service_pb";
 import { useNow } from "../ui/time_ago";
 import { groupPolicySetReferences, hasVisibleEgressResolution, matchesPolicySetReference } from "./metadata";
 import { PolicySetBadge, type SetBinding } from "./set_badge";

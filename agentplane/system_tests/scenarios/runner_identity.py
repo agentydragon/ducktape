@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 import json
 
-from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.driver.workload_registrations import live_registration

@@ -1,8 +1,8 @@
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
-# gazelle:resolve py agentplane.controlplane.environments.v1.environment_service_pb2 //agentplane/controlplane/environments/v1:environment_service_pb2
-# gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
-# gazelle:resolve py agentplane.policy.v1.policy_service_pb2_grpc //agentplane/policy/v1:policy_service_pb2_grpc
+# gazelle:resolve py agentplane.controlplane.environments.api.environment_service_pb2 //agentplane/controlplane/environments/api:environment_service_pb2
+# gazelle:resolve py agentplane.policy.api.policy_service_pb2 //agentplane/policy/api:policy_service_pb2
+# gazelle:resolve py agentplane.policy.api.policy_service_pb2_grpc //agentplane/policy/api:policy_service_pb2_grpc
 # gazelle:resolve py cert_manager_crds //cluster/cdk8s/providers/cert_manager:certificate
 # gazelle:resolve py cert_manager_clusterissuer_crds //cluster/cdk8s/providers/cert_manager:clusterissuer
 # gazelle:resolve py kubevirt_virtualmachine_crds //cluster/cdk8s/providers/kubevirt:virtualmachine
@@ -254,7 +254,7 @@ py_library(
         ":svid_box",
         "//agentplane:subjects",
         "//agentplane/action_service:config_pb2",
-        "//agentplane/action_service/api/contracts:executor_kind_pb2",
+        "//agentplane/action_service/api:executor_kind_pb2",
         "//agentplane/app:config_pb2",
         "//agentplane/app:public_config_pb2",
         "//agentplane/controlplane/environments/runtimeconfig:catalog_pb2",
@@ -548,9 +548,9 @@ py_test(
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
         "//agentplane/policy:config_pb2",
+        "//agentplane/policy/api:policy_service_pb2",
+        "//agentplane/policy/api:policy_service_pb2_grpc",
         "//agentplane/policy/testing:policy_client",
-        "//agentplane/policy/v1:policy_service_pb2",
-        "//agentplane/policy/v1:policy_service_pb2_grpc",
         "//agentplane/system_tests:conftest",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:port_forward",

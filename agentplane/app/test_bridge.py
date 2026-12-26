@@ -26,8 +26,8 @@ from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.history_reads import SessionEventReader
 from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, SandboxesAccess, app_process
 from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.client import SandboxControlClient, SandboxRunner
-from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (
     SessionDispatcherClient,
     accepted_session,
@@ -38,7 +38,7 @@ from agentplane.env.e2e.testing.failure_journal import FailureEvidence
 from agentplane.env.e2e.testing.process import RunningRunner, kill_harness
 from agentplane.grpc.calls import ServiceError
 from agentplane.harness_host import harness_host_pb2
-from agentplane.history_service.api.history import history_service_pb2
+from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.fold.models import ThreadCheckpoint, ThreadEntity, ThreadPayloadChunk
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History

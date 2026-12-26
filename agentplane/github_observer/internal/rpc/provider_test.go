@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	pb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	pb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/mailbox"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"

@@ -6,7 +6,7 @@ import {
   ActionRequestSchema,
   ActionState,
   type ActionRequest,
-} from "../../../../action_service/api/contracts/action_service_pb";
+} from "../../../../action_service/api/action_service_pb";
 
 /** A typed request fixture for the Action Service tests. */
 export function actionRequest(fields: {

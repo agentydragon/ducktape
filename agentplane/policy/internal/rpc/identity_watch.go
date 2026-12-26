@@ -5,8 +5,8 @@ import (
 	"log/slog"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
+	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
-	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"

@@ -5,9 +5,9 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	"google.golang.org/protobuf/proto"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"

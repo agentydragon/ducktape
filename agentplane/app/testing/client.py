@@ -22,18 +22,18 @@ from google.protobuf.message import Message
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from tenacity import AsyncRetrying, retry_if_exception, stop_after_delay, wait_fixed
 
-from agentplane.app import app_service_pb2
+from agentplane.app.api import app_service_pb2
 from agentplane.app.testing.connect import procedure
 from agentplane.app.testing.connect_stream import ConnectStreamError, data_frames, rpc_stream
 from agentplane.app.testing.models import ThreadView, thread_view_from_proto_json
+from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.environments.runtimeconfig.model_catalog import ModelCatalog
 from agentplane.controlplane.environments.testing.environment_inventory import EnvironmentInventory
 from agentplane.controlplane.environments.testing.environment_ref import EnvironmentRef
-from agentplane.controlplane.environments.v1 import environment_service_pb2
-from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.grpc.calls import ServiceError
-from agentplane.history_service.api.history import history_service_pb2
+from agentplane.history_service.api import history_service_pb2
 from agentplane.proto import identity_pb2, session_pb2
 
 # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.

@@ -1,6 +1,6 @@
 package coordinator
 
-import executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
+import "github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 
 // Runtime.mu guards admission and replacement. The handle and incarnation are
 // immutable for this lifetime; an unproved fence retains the whole owner.

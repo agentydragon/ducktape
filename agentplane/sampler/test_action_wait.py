@@ -18,7 +18,7 @@ from google.protobuf import json_format
 from python.runfiles import Runfiles
 
 from agentplane.action_service import config_pb2
-from agentplane.action_service.api.contracts import (
+from agentplane.action_service.api import (
     action_service_pb2 as actions_pb,
     action_service_pb2_grpc as actions_rpc,
     executor_kind_pb2,

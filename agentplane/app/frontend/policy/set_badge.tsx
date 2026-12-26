@@ -2,8 +2,8 @@ import { Anchor, Badge, Modal, Stack, Text, Tooltip } from "@mantine/core";
 import { type JSX, useId, useState } from "react";
 import { Link } from "react-router";
 
-import type { Credential } from "../../../egress/api/rules/egress_rules_pb";
-import type { PolicySet } from "../../../policy/v1/policy_service_pb";
+import type { Credential } from "../../../egress/api/egress_rules_pb";
+import type { PolicySet } from "../../../policy/api/policy_service_pb";
 import { useCredentialMetadata } from "../egress/credential_watch";
 import { TimeAgo } from "../ui/time_ago";
 import { hasVisibleEgressResolution } from "./metadata";

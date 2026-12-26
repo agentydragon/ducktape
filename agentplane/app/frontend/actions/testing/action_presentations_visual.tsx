@@ -3,7 +3,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { type JSX, useState } from "react";
 import { MemoryRouter } from "react-router";
 
-import type { ActionRequest } from "../../../../action_service/api/contracts/action_service_pb";
+import type { ActionRequest } from "../../../../action_service/api/action_service_pb";
 import { ActionHistoryCard } from "../history";
 import { ActionRequestsContext, PendingActionCard } from "../requests";
 import { PendingActionList } from "../sidebar";

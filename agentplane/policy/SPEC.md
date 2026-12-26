@@ -118,7 +118,7 @@ leaves a tombstone. Reusing the name creates a new incarnation. The settings par
 ignores the retired `identity_store` key.
 
 The catalog revision advances in commit order and survives restart. Creates and reads return
-the Identity's last change revision. [WatchIdentities](../policy/v1/policy_service.proto)
+the Identity's last change revision. [WatchIdentities](api/policy_service.proto)
 reports the revision of the read it ends on `caught_up`, the Identity's revision on `upsert`
 and the deletion revision on `removed`. The watch
 checks for changes on PostgreSQL notifications and every five seconds to recover missed
@@ -234,7 +234,7 @@ change. An independent grant can still authorize the same request.
 ## Policy resource watches
 
 `PolicyService` serves the policy namespace on every controller replica.
-[`WatchPolicyBindings`](v1/policy_service.proto) selects one legacy ServiceAccount,
+[`WatchPolicyBindings`](api/policy_service.proto) selects one legacy ServiceAccount,
 one exact Identity UID, all Identity subjects or all bindings.
 Readers must supply a selector. They can also watch PolicySets and Identities,
 use `GetIdentity` for a record missing from their watch or call

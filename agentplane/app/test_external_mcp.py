@@ -24,7 +24,7 @@ from python.runfiles import Runfiles
 
 # Aliased: the MCP edge's config_pb2 is also imported.
 from agentplane.action_service import config_pb2 as action_config_pb2
-from agentplane.action_service.api.contracts import action_service_pb2, executor_kind_pb2, operator_action_service_pb2
+from agentplane.action_service.api import action_service_pb2, executor_kind_pb2, operator_action_service_pb2
 
 # Aliased: the MCP edge's config_pb2 below holds this test's other settings messages.
 from agentplane.app import config_pb2 as app_config
@@ -36,7 +36,7 @@ from agentplane.app.testing.replication_process import AppProcess, OIDCProviderO
 from agentplane.identity.auth import listener_pb2
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with this module's config_pb2
 from agentplane.mcp_edge import config_pb2
-from agentplane.mcp_edge.api.connection import connection_service_pb2
+from agentplane.mcp_edge.api import connection_service_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, MCP_EDGE_URI
 from agentplane.policy import config_pb2 as policy_config_pb2  # collides with this module's config_pb2

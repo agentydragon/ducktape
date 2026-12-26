@@ -3,7 +3,7 @@ import { Badge, Box, Button, SegmentedControl, Stack, Table, Text, Title, Toolti
 import { type JSX, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 
-import { type Decision, type DecisionRemoval } from "../../../egress/api/admin/egress_admin_pb";
+import { type Decision, type DecisionRemoval } from "../../../egress/api/egress_admin_pb";
 import type { Identity } from "../../../proto/identity_pb";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { TimeAgo } from "../ui/time_ago";

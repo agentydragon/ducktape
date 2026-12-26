@@ -9,7 +9,7 @@ import {
   EnvironmentService,
   OperatingMode,
   type EnvironmentDescriptor,
-} from "../../../controlplane/environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/api/environment_service_pb";
 
 import { changedSandbox, readySandbox, type SandboxChanges } from "../testing/sandbox";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -20,13 +20,10 @@ import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/tes
 import { createAppQueryClient } from "../transport/query";
 
 import { rpcRoute, rpcFetch } from "../testing/connect_fetch";
-import { AppService } from "../../app_service_pb";
+import { AppService } from "../../api/app_service_pb";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { FeedStatus } from "../../../history_service/api/history/history_service_pb";
-import {
-  SessionDispatcher,
-  DeliveryState,
-} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { FeedStatus } from "../../../history_service/api/history_service_pb";
+import { SessionDispatcher, DeliveryState } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
 import { HarnessState, LaunchOutcome, SetupState, Harness } from "../../../proto/session_pb";
 import { RoutedThreadsLiveProvider } from "../sessions/live";

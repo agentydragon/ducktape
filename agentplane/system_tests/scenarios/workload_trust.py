@@ -23,8 +23,8 @@ from uuid import uuid4
 
 from google.protobuf.json_format import MessageToDict
 
+from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.environments.testing.environment_ref import EnvironmentRef
-from agentplane.controlplane.environments.v1 import environment_service_pb2
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.dispatcher_transport import forward
 from agentplane.system_tests.driver.environment_transport import is_ready

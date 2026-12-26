@@ -1,6 +1,6 @@
 import { actionArguments } from "../../presentation";
 
-import type { ActionRequest } from "../../../../../action_service/api/contracts/action_service_pb";
+import type { ActionRequest } from "../../../../../action_service/api/action_service_pb";
 import type { ActionNotificationParts } from "../types";
 
 import { resourcesDeleteArguments } from "../../schemas/kubernetes_admin/arguments";

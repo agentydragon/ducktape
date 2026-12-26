@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/encoding/protojson"

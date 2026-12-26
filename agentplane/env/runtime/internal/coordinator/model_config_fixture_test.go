@@ -4,7 +4,7 @@ import (
 	"context"
 	"sync"
 
-	modelconfigpb "github.com/agentydragon/ducktape/agentplane/llm_ingress/v1"
+	"github.com/agentydragon/ducktape/agentplane/llm_ingress/api/modelconfigpb"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 )

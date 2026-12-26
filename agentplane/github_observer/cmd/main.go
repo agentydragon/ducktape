@@ -16,7 +16,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication/fanout"
 
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/durations"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/mailbox"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/rpc"

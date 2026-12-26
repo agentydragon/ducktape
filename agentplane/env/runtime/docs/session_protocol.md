@@ -6,7 +6,7 @@ bootstrap, public control observation and lifecycle aggregation belong to Enviro
 
 The shared Session messages are in [`session.proto`](../../../proto/session.proto).
 [HarnessHost](../../../harness_host/harness_host.proto) defines Session RPCs.
-[Environment Runtime](../control/environment_runtime.proto) defines environment control.
+[Environment Runtime](../../api/environment_runtime.proto) defines environment control.
 
 ## Sessions
 

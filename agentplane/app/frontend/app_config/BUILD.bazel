@@ -17,8 +17,8 @@ ts_library(
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
         "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/app:app_service_pb",
         "//agentplane/app:public_config_pb",
+        "//agentplane/app/api:app_service_pb",
         "//agentplane/app/frontend/transport:app_service_client",
         "//agentplane/proto:session_pb",
     ],
@@ -30,7 +30,7 @@ agentplane_vitest_test(
     deps = [
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/vitest",
-        "//agentplane/app:app_service_pb",
+        "//agentplane/app/api:app_service_pb",
         "//agentplane/app/frontend/app_config:client",
         "//agentplane/app/frontend/testing:connect_fetch",
         "//agentplane/proto:session_pb",

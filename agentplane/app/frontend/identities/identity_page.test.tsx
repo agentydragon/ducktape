@@ -6,7 +6,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
-import { IdentitySchema, PolicyBindingSchema, type Identity } from "../../../policy/v1/policy_service_pb";
+import { IdentitySchema, PolicyBindingSchema, type Identity } from "../../../policy/api/policy_service_pb";
 import { IDENTITY_UID_LABEL } from "../policy/metadata";
 import { createAppQueryClient } from "../transport/query";
 import { liveStream, streamOutage } from "../testing/stream_status";

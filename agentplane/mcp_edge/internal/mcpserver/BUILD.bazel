@@ -17,7 +17,7 @@ go_library(
     visibility = ["//agentplane/mcp_edge:__subpackages__"],
     deps = [
         "//agentplane/action_service/actionresult",
-        "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/action_service/executionprofile",
         "//agentplane/canonicaluuid",
         "//agentplane/guides",
@@ -46,7 +46,7 @@ go_test(
     embedsrcs = ["golden.json"],
     deps = [
         "//agentplane/action_service/actionresult",
-        "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/guides",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/testing/grpcserver",

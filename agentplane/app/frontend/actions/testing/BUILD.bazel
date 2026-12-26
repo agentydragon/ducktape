@@ -17,7 +17,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/action_service/api/contracts:action_service_pb",
+        "//agentplane/action_service/api:action_service_pb",
     ],
 )
 
@@ -34,8 +34,8 @@ ts_library(
         "//:node_modules/react",
         "//:node_modules/react-dom",
         "//:node_modules/vitest",
-        "//agentplane/action_service/api/contracts:action_service_pb",
-        "//agentplane/action_service/api/contracts:operator_action_service_pb",
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/action_service/api:operator_action_service_pb",
         "//agentplane/app/frontend/actions:call_tool_result",
         "//agentplane/app/frontend/actions/rendering:dispatch",
         "//agentplane/app/frontend/actions/rendering:index",
@@ -56,8 +56,8 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/action_service/api/contracts:action_service_pb",
-        "//agentplane/action_service/api/contracts:operator_action_service_pb",
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/action_service/api:operator_action_service_pb",
         "//agentplane/app/frontend/testing:connect_fetch",
     ],
 )
@@ -77,7 +77,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/react-router",
-        "//agentplane/action_service/api/contracts:action_service_pb",
+        "//agentplane/action_service/api:action_service_pb",
         "//agentplane/app/frontend/actions:history",
         "//agentplane/app/frontend/actions:requests",
         "//agentplane/app/frontend/actions:sidebar",

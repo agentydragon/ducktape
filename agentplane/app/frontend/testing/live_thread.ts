@@ -8,7 +8,7 @@ import {
   ThreadPayloadReferenceSchema,
   type ThreadEntity,
   type ThreadItem,
-} from "../../../history_service/api/history/history_service_pb";
+} from "../../../history_service/api/history_service_pb";
 import { CONVERSATION_EPOCH } from "./thread_fixture";
 import { entity, inThread, payloadKey, payloadBodies, viewState } from "./thread_rows";
 

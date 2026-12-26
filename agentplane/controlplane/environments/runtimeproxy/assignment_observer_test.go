@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
-	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"google.golang.org/protobuf/types/known/emptypb"
 )

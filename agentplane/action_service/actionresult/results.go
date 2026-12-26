@@ -10,7 +10,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/structpb"
 
-	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 )
 
 type requestState struct {

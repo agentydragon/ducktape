@@ -25,7 +25,7 @@ the backend's memory budget from its commands so a tool OOM does not kill the ex
 
 ## Decouple the Executor gRPC contract from Codex
 
-Review the [Executor API](runtime/execution/executor.proto) for Codex-specific choices such as
+Review the [Executor API](api/executor.proto) for Codex-specific choices such as
 `ExecutionEnvironmentPolicy.ignore_default_excludes`. Define what native callers need to express
 without requiring them to know Codex defaults. Evaluate translating Codex WebSocket requests and
 notifications to and from the gRPC stream at the compatibility boundary. Check that process output,

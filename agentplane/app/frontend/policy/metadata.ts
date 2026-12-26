@@ -1,4 +1,4 @@
-import type { PolicySet } from "../../../policy/v1/policy_service_pb";
+import type { PolicySet } from "../../../policy/api/policy_service_pb";
 
 /** PolicyBinding label that pins ownership to one Identity incarnation. */
 export const IDENTITY_UID_LABEL = "agentplane.allegedly.works/identity-uid";

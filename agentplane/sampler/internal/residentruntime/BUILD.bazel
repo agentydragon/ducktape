@@ -42,7 +42,7 @@ go_test(
     race = "on",
     tags = ["requires_docker"],
     deps = [
-        "//agentplane/env/runtime/execution:executor_go_proto",
+        "//agentplane/env/api:executor_go_proto",
         "//agentplane/proto:command_go_proto",
         "//agentplane/sampler:config_go_proto",
         "//agentplane/sampler/api:sampler_admin_go_proto",

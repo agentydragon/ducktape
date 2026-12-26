@@ -54,7 +54,7 @@ Service deliveries wait for History. A movable Session can outlive its Sandbox. 
 ## Runner ingress
 
 `internal/ingress/` serves `SessionJournalIngress.Push`, defined in the
-[public protobuf API](api/ingress/session_ingress.proto), with behavior described by the [runner
+[public protobuf API](api/session_ingress.proto), with behavior described by the [runner
 ingress contract](../docs/runner_control.md#event-ingress): runners push each Session's
 journal here, one call per Session. Sandbox Runtime opens end-to-end mTLS through the sidecar
 and central proxy's exact-authority CONNECT passthrough to `rpc.listen_address`.
@@ -121,7 +121,7 @@ incarnation UID, receives the existing seal. Runtime-generated seals carry the i
 
 ### Protect original Sampler journal entries
 
-[SamplerJournalRetention](api/ingress/session_ingress.proto) admits only the configured
+[SamplerJournalRetention](api/session_ingress.proto) admits only the configured
 Sampler service SVID directly. History matches the existing Session, writer, source ID,
 execution Identity name and UID, and executor namespace, name and UID. A retired Identity
 still qualifies. These calls cannot bind a writer, authorize a push or reopen a seal.
@@ -132,7 +132,7 @@ still qualifies. These calls cannot bind a writer, authorize a push or reopen a 
    the committed announcement still describes an earlier cursor. Sampler reannounces if the
    returned announcement cursor lags or an older receiver omits it.
 2. `ProtectPrefix` requires that UUID, the binding, an `after` cursor within the protected
-   prefix (initially zero) and up to 256 consecutive [entry digests](api/ingress/journalproof/digest.go).
+   prefix (initially zero) and up to 256 consecutive [entry digests](api/journalproof/digest.go).
    History rejects sealed Sessions. Under the Session append lock it compares canonical retained
    entries in order, up to 8 MiB of indexed entry bytes per call. Verification stops at the first
    missing, removed, settled or mismatched entry. A legacy inline provider HTTP fragment stops

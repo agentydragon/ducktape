@@ -114,7 +114,7 @@ Adopt Google AIPs for gRPC and record deliberate deviations.
     entry against Certificates.
   - Update [peer TLS](agentplane/net/peertls) `service_id.proto`, `ClientTLS.server_uri`,
     Go constants, CEL pins, cdk8s Certificates and settings, and tests.
-    Rename the [`agentplane.runner_gateway.dispatcher` package](agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher.proto).
+    Rename the [`agentplane.runner_gateway.dispatcher` package](agentplane/controlplane/session_dispatcher/api/session_dispatcher.proto).
 
 ## Forgejo leftovers
 

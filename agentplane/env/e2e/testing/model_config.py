@@ -7,7 +7,7 @@ from typing import override
 import grpc
 
 from agentplane.grpc.serving import serving
-from agentplane.llm_ingress.v1 import model_config_pb2, model_config_pb2_grpc
+from agentplane.llm_ingress.api import model_config_pb2, model_config_pb2_grpc
 
 # gazelle:include_dep @pypi//protobuf
 

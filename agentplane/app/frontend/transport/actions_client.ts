@@ -1,7 +1,7 @@
 import type { Client } from "@connectrpc/connect";
-import { ActionService } from "../../../action_service/api/contracts/action_service_pb";
+import { ActionService } from "../../../action_service/api/action_service_pb";
 import { binaryClient } from "./connect";
-import { OperatorActionService } from "../../../action_service/api/contracts/operator_action_service_pb";
+import { OperatorActionService } from "../../../action_service/api/operator_action_service_pb";
 import { fetchWithLogin, type Fetcher } from "./client";
 
 const path = "/upstream/actions";

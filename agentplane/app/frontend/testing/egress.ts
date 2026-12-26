@@ -1,8 +1,8 @@
 import {
   WatchActionPolicyResponseSchema,
   type WatchActionPolicyResponse,
-} from "../../../action_service/api/contracts/action_service_pb";
-import { Decision_Outcome, Decision_Reason, type Decision } from "../../../egress/api/admin/egress_admin_pb";
+} from "../../../action_service/api/action_service_pb";
+import { Decision_Outcome, Decision_Reason, type Decision } from "../../../egress/api/egress_admin_pb";
 import { decisionFixture, type DecisionFixture } from "../egress/decision_fixture";
 import { create } from "@bufbuild/protobuf";
 import { ago } from "./clock";

@@ -7,7 +7,7 @@ _SRCS = [
 
 _DEPS = [
     "//agentplane/controlplane/environments/reference",
-    "//agentplane/controlplane/environments/v1:environment_service_go_proto",
+    "//agentplane/controlplane/environments/api:environment_service_go_proto",
     "//agentplane/policy/internal/identitystore",
     "//agentplane/policy/internal/identitystore/records:records_go_proto",
     "//agentplane/policy/internal/rpc",
@@ -34,9 +34,9 @@ go_test(
     embed = [":controller"],
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/environments/reference",
-        "//agentplane/controlplane/environments/v1:environment_service_go_proto",
-        "//agentplane/policy/api/resourcev1:policy_types_go_proto",
+        "//agentplane/policy/api:policy_types_go_proto",
         "//agentplane/policy/internal/identitystore",
         "//agentplane/policy/internal/identitystore/records:records_go_proto",
         "//agentplane/proto:kubernetes_go_proto",

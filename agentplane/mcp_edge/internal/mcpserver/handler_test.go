@@ -23,7 +23,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionresult"
-	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 )
 
 const testRequestID = "00000000-0000-0000-0000-0000000000a1"

@@ -16,7 +16,7 @@ ts_library(
     name = "origin",
     srcs = ["origin.ts"],
     tsconfig = TSCONFIG,
-    deps = ["//agentplane/policy/v1:policy_service_pb"],
+    deps = ["//agentplane/policy/api:policy_service_pb"],
 )
 
 agentplane_vitest_test(
@@ -26,7 +26,7 @@ agentplane_vitest_test(
         ":origin",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/vitest",
-        "//agentplane/policy/v1:policy_service_pb",
+        "//agentplane/policy/api:policy_service_pb",
     ],
 )
 
@@ -36,9 +36,9 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         "//agentplane/app/frontend/policy:metadata",
-        "//agentplane/controlplane/environments/v1:environment_service_pb",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
-        "//agentplane/policy/v1:policy_service_pb",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/policy/api:policy_service_pb",
     ],
 )
 
@@ -50,9 +50,9 @@ agentplane_vitest_test(
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/vitest",
         "//agentplane/app/frontend/policy:metadata",
-        "//agentplane/controlplane/environments/v1:environment_service_pb",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
-        "//agentplane/policy/v1:policy_service_pb",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/policy/api:policy_service_pb",
         "//agentplane/proto:identity_pb",
     ],
 )
@@ -63,8 +63,8 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         "//agentplane/app/frontend/policy:metadata",
-        "//agentplane/egress/api/rules:egress_rules_pb",
-        "//agentplane/policy/v1:policy_service_pb",
+        "//agentplane/egress/api:egress_rules_pb",
+        "//agentplane/policy/api:policy_service_pb",
     ],
 )
 
@@ -75,8 +75,8 @@ agentplane_vitest_test(
         ":accounts",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/vitest",
-        "//agentplane/egress/api/rules:egress_rules_pb",
-        "//agentplane/policy/v1:policy_service_pb",
+        "//agentplane/egress/api:egress_rules_pb",
+        "//agentplane/policy/api:policy_service_pb",
     ],
 )
 
@@ -89,7 +89,7 @@ ts_library(
         "//:node_modules/@connectrpc/connect",
         "//agentplane/app/frontend/transport:client",
         "//agentplane/app/frontend/transport:policy_client",
-        "//agentplane/policy/v1:policy_service_pb",
+        "//agentplane/policy/api:policy_service_pb",
         "//google/rpc:error_details_pb",
     ],
 )
@@ -103,7 +103,7 @@ agentplane_vitest_test(
         "//:node_modules/@connectrpc/connect",
         "//:node_modules/vitest",
         "//agentplane/app/frontend/testing:connect_fetch",
-        "//agentplane/policy/v1:policy_service_pb",
+        "//agentplane/policy/api:policy_service_pb",
         "//google/rpc:error_details_pb",
     ],
 )
@@ -120,7 +120,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/app/frontend/ui:time_ago",
-        "//agentplane/policy/v1:policy_service_pb",
+        "//agentplane/policy/api:policy_service_pb",
     ],
 )
 
@@ -136,7 +136,7 @@ ts_library(
         "//:node_modules/react",
         "//agentplane/app/frontend/transport:query",
         "//agentplane/app/frontend/ui:placeholder",
-        "//agentplane/policy/v1:policy_service_pb",
+        "//agentplane/policy/api:policy_service_pb",
     ],
 )
 
@@ -160,8 +160,8 @@ ts_library(
         "//agentplane/app/frontend/ui:icons",
         "//agentplane/app/frontend/ui:last_seen",
         "//agentplane/app/frontend/ui:placeholder",
-        "//agentplane/egress/api/rules:egress_rules_pb",
-        "//agentplane/policy/v1:policy_service_pb",
+        "//agentplane/egress/api:egress_rules_pb",
+        "//agentplane/policy/api:policy_service_pb",
     ],
 )
 
@@ -183,7 +183,7 @@ agentplane_vitest_test(
         "//agentplane/app/frontend/testing:stream_status",
         "//agentplane/app/frontend/transport:query",
         "//agentplane/app/frontend/transport:stream_status",
-        "//agentplane/policy/v1:policy_service_pb",
+        "//agentplane/policy/api:policy_service_pb",
         "//util/frontend:react_test_utils",
     ],
 )
@@ -217,7 +217,7 @@ ts_library(
         "//agentplane/app/frontend/ui:icons",
         "//agentplane/app/frontend/ui:last_seen",
         "//agentplane/app/frontend/ui:placeholder",
-        "//agentplane/policy/v1:policy_service_pb",
+        "//agentplane/policy/api:policy_service_pb",
         "//util/frontend:help_tooltip",
     ],
 )
@@ -238,7 +238,7 @@ agentplane_vitest_test(
         "//agentplane/app/frontend/policy:watch",
         "//agentplane/app/frontend/testing:stream_status",
         "//agentplane/app/frontend/transport:query",
-        "//agentplane/policy/v1:policy_service_pb",
+        "//agentplane/policy/api:policy_service_pb",
         "//util/frontend:react_test_utils",
     ],
 )

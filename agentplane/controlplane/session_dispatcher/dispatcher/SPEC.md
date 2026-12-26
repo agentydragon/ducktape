@@ -159,7 +159,7 @@ admission, entry cursors, acknowledgements, entry idempotency, quotas, retention
 Dispatcher also owns subscription records ([subscription management](../README.md#subscription-management)).
 The GitHub observation service owns source-specific authorization and retry state.
 
-[`AppendMailboxEvent`](api/session/session_dispatcher.proto) accepts a provider, event key,
+[`AppendMailboxEvent`](../api/session_dispatcher.proto) accepts a provider, event key,
 matched subscription identifiers, and immutable payload. Within a Session, the provider and event key
 identify one entry. Replaying the same payload adds any new subscription IDs at the original cursor.
 The Dispatcher rejects different payload bytes under the same key.

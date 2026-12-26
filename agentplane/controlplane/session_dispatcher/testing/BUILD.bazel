@@ -34,7 +34,7 @@ py_library(
     name = "runner_server",
     srcs = ["runner_server.py"],
     deps = [
-        "//agentplane/env/runtime/control:environment_runtime_pb2",
+        "//agentplane/env/api:environment_runtime_pb2",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
         "//agentplane/proto:environment_runtime_state_pb2",

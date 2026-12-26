@@ -12,7 +12,7 @@ from cdk8s_plus_34 import ConfigMap
 from more_itertools import one
 
 from agentplane.action_service import config_pb2
-from agentplane.action_service.api.contracts import execution_profile_mode_pb2
+from agentplane.action_service.api import execution_profile_mode_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,

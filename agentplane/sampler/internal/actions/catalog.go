@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 )

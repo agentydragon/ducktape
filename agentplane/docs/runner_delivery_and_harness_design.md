@@ -151,7 +151,7 @@ No caller selects a process. A default store per harness kind is one option.
   would save little once routing exists. Switching one process among
   per-Session stores keeps the routing cost while coupling availability.
 
-**Store lifetime.** Decide whether the [HarnessStore Volume UID](../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher.proto)
+**Store lifetime.** Decide whether the [HarnessStore Volume UID](../controlplane/session_dispatcher/api/session_dispatcher.proto)
 and existing continuation suffice or a separate private store ID is needed.
 Keep durable IDs unique through retirement, never derived from a path or PID.
 Separate process-wide settings, store state and Session options. Preserve

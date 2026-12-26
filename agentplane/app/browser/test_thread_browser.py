@@ -23,7 +23,7 @@ from kubernetes_asyncio import client as k8s_client
 from playwright.async_api import APIResponse, Locator, Page, Request, Response, Route, expect
 from python.runfiles import Runfiles
 
-from agentplane.app import app_service_pb2
+from agentplane.app.api import app_service_pb2
 from agentplane.app.frontend.testing.history_interactions import expect_history_bottom, expect_projected_cursor, frames
 from agentplane.app.testing import thread_view_marks
 from agentplane.app.testing.connect import rpc
@@ -40,14 +40,14 @@ from agentplane.app.testing.thread_browser import (
 )
 from agentplane.app.testing.thread_test_support import ThreadHTTP
 from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
-from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (
     SessionDispatcherClient,
     accepted_session,
 )
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
-from agentplane.history_service.api.history import history_service_pb2
+from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
 from agentplane.proto import command_pb2, event_log_pb2, event_pb2

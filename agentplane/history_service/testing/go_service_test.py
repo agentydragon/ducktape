@@ -8,7 +8,7 @@ import pytest
 import pytest_bazel
 
 from agentplane.grpc.calls import ServiceError
-from agentplane.history_service.api.history import history_service_pb2
+from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.history_service.testing.go_service import wait_for_history_snapshot
 from agentplane.proto import session_pb2

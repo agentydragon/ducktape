@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"time"
 
-	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
+	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 

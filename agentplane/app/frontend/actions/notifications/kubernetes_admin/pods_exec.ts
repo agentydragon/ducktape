@@ -1,6 +1,6 @@
 import { actionArguments } from "../../presentation";
 
-import type { ActionRequest } from "../../../../../action_service/api/contracts/action_service_pb";
+import type { ActionRequest } from "../../../../../action_service/api/action_service_pb";
 import { argvText } from "../../../ui/argv_text";
 import { commandNotificationText } from "../command";
 import type { ActionNotificationParts } from "../types";

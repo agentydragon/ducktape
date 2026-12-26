@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
+	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 )
 
 // Policy builds a child environment on the executor; `env` is applied over it.

@@ -11,13 +11,10 @@ import {
 } from "./client";
 import { displayableError } from "../transport/client";
 import { watchDispatches } from "./dispatch_watch";
-import {
-  DeliveryState,
-  type Dispatch,
-} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { DeliveryState, type Dispatch } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import type { LocalCommands, LocalCommand, LocalCommandSnapshot, PendingCommand } from "./local_commands";
 import type { ThreadDeliveryState } from "./thread_delivery";
-import type { ThreadEntity } from "../../../history_service/api/history/history_service_pb";
+import type { ThreadEntity } from "../../../history_service/api/history_service_pb";
 
 export interface CommandIssue {
   kind: "refused" | "unconfirmed";

@@ -1,8 +1,4 @@
-import {
-  ActionState,
-  Verdict,
-  type ActionRequest,
-} from "../../../../../action_service/api/contracts/action_service_pb";
+import { ActionState, Verdict, type ActionRequest } from "../../../../../action_service/api/action_service_pb";
 import { decideActionById, getAction, getIntegrationPreviewNames, listActionRequests } from "../../client";
 import { notificationDecision } from "../../notifications/decision";
 import { formatActionNotification, notificationPreviewKind } from "../../notifications";

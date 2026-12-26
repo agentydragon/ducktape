@@ -10,7 +10,7 @@ go_library(
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/wake",
     deps = [
-        "//agentplane/controlplane/environments/v1:environment_service_go_proto",
+        "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/proto:environment_lifecycle_go_proto",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
@@ -25,7 +25,7 @@ go_test(
     srcs = ["manager_test.go"],
     embed = [":wake"],
     deps = [
-        "//agentplane/controlplane/environments/v1:environment_service_go_proto",
+        "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/proto:environment_lifecycle_go_proto",
         "//agentplane/proto:identity_go_proto",
         "@org_golang_google_grpc//:grpc",

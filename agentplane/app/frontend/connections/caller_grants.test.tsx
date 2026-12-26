@@ -7,7 +7,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { IdentitySchema } from "../../../proto/identity_pb";
-import { PolicyBindingSchema, PolicySetSchema } from "../../../policy/v1/policy_service_pb";
+import { PolicyBindingSchema, PolicySetSchema } from "../../../policy/api/policy_service_pb";
 import { liveStream, streamOutage } from "../testing/stream_status";
 import { CallerGrants } from "./caller_grants";
 

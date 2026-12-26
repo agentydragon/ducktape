@@ -4,7 +4,7 @@ import { act, type JSX } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { PolicyService } from "../../../policy/v1/policy_service_pb";
+import { PolicyService } from "../../../policy/api/policy_service_pb";
 import { rpcWatchRoute } from "../testing/rpc_watch";
 import { rpcFetch } from "../testing/connect_fetch";
 import { useIdentities, usePolicyResources, type BindingSelector } from "./watch";

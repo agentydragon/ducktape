@@ -6,13 +6,13 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 
-import { Verdict } from "../../../action_service/api/contracts/action_service_pb";
+import { Verdict } from "../../../action_service/api/action_service_pb";
 import {
   DecideConnectionEnrollmentResponseSchema,
   ConnectionService,
   PreviewConnectionEnrollmentResponseSchema,
   type DecideConnectionEnrollmentResponse,
-} from "../../../mcp_edge/api/connection/connection_service_pb";
+} from "../../../mcp_edge/api/connection_service_pb";
 import { IdentitySchema } from "../../../proto/identity_pb";
 import { answerConnectionRPCs, mountConnectionService, type Sent } from "./testing/test_support";
 import { ConnectionConsent } from "./consent";

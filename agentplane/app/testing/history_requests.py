@@ -4,7 +4,7 @@ from urllib.parse import urlsplit
 
 from playwright.async_api import Request
 
-from agentplane.history_service.api.history import history_service_pb2
+from agentplane.history_service.api import history_service_pb2
 
 # gazelle:include_dep @pypi//protobuf
 

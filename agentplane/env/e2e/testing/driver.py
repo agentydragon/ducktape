@@ -17,14 +17,14 @@ from agentplane.env.e2e.testing.history_ingress import history_ingress
 from agentplane.env.e2e.testing.process import RunningRunner, history_snapshot
 from agentplane.grpc.calls import ServiceError
 from agentplane.harness_host import harness_host_pb2
-from agentplane.history_service.api.history import history_service_pb2
+from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.history_service.testing.go_service import GoHistoryService, wait_for_history_session
 from agentplane.history_service.testing.unstored_ranges import unstored_ranges
 from agentplane.proto import environment_runtime_state_pb2, event_log_pb2, session_pb2
 
 # The `Runner` stub types its calls; mypy reads stubs only from direct deps.
-# gazelle:include_dep //agentplane/env/runtime/control:environment_runtime_pb2_grpc
+# gazelle:include_dep //agentplane/env/api:environment_runtime_pb2_grpc
 # gazelle:include_dep @pypi//protobuf
 
 

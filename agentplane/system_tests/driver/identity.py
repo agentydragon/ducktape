@@ -13,8 +13,8 @@ import grpc
 from google.rpc import error_details_pb2, status_pb2
 from tenacity import AsyncRetrying, retry_if_exception, stop_after_delay, wait_fixed
 
-from agentplane.controlplane.environments.v1 import environment_service_pb2
-from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.controlplane.environments.api import environment_service_pb2
+from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.crd_group import GROUP
 from agentplane.grpc.calls import RefusedError
 from agentplane.proto import identity_pb2

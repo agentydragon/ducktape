@@ -4,7 +4,7 @@ import {
   SessionDispatcher,
   type WatchHistoricalThreadsResponse,
   type WatchSessionsResponse,
-} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { binaryClient, followConnect } from "./connect";
 import type { FrameHandlers } from "./stream_reader";
 

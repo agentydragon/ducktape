@@ -11,7 +11,7 @@ import {
   type CreateEnvironmentRequest,
   type EnvironmentDescriptor,
   ResumeOutcome,
-} from "../../../controlplane/environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/api/environment_service_pb";
 
 /** One exact Environment incarnation: the UID selects it, the name labels it. A descriptor is one. */
 export type EnvironmentRef = Pick<EnvironmentDescriptor, "uid" | "name">;

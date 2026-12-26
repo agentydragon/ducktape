@@ -9,13 +9,10 @@ import grpc
 import pytest
 import pytest_bazel
 
-from agentplane.controlplane.session_dispatcher.dispatcher.api.session import (
-    session_dispatcher_pb2,
-    session_dispatcher_pb2_grpc,
-)
+from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2, session_dispatcher_pb2_grpc
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.grpc.calls import ServiceError
-from agentplane.history_service.api.history import history_service_pb2
+from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.proto import command_pb2, event_pb2, identity_pb2, session_pb2
 from agentplane.system_tests.driver import session as session_module

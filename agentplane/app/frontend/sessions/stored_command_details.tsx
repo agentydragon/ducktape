@@ -1,7 +1,7 @@
 import { Button, Stack, Text } from "@mantine/core";
 import { useEffect, useRef, useState, type JSX } from "react";
 
-import type { Dispatch } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import type { Dispatch } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { displayableError } from "../transport/client";
 import { getDispatch } from "./client";
 

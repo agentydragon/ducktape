@@ -4,7 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
 
-import type { PolicyBinding, PolicySet } from "../../../policy/v1/policy_service_pb";
+import type { PolicyBinding, PolicySet } from "../../../policy/api/policy_service_pb";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import type { StreamStatus } from "../transport/stream_status";
 import { ChangeFailure } from "../ui/change_failure";

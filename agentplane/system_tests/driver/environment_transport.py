@@ -13,9 +13,9 @@ import grpc
 from google.protobuf.json_format import MessageToDict
 from google.protobuf.message import Message
 
+from agentplane.controlplane.environments.api import environment_service_pb2, environment_service_pb2_grpc
 from agentplane.controlplane.environments.testing.environment_inventory import EnvironmentInventory
 from agentplane.controlplane.environments.testing.environment_ref import EnvironmentRef
-from agentplane.controlplane.environments.v1 import environment_service_pb2, environment_service_pb2_grpc
 from agentplane.grpc.calls import call_unary, dial, raise_status
 from agentplane.proto import identity_pb2
 

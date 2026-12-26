@@ -556,7 +556,7 @@ py_library(
     srcs = ["pod_worker.py"],
     deps = [
         "//agentplane/app/testing:client",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/system_tests/driver:cleanup",
         "//agentplane/system_tests/driver:cluster",
@@ -575,7 +575,7 @@ py_test(
         ":pod_worker",
         "//:conftest",
         "//agentplane/app/testing:client",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/system_tests:conftest",
         "//agentplane/system_tests/driver:case_batch",

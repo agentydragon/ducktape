@@ -1,6 +1,6 @@
 import { SandboxStatusTrigger } from "./status_tooltip";
-import type { EnvironmentDescriptor } from "../../../controlplane/environments/v1/environment_service_pb";
-import { SessionStatus_Materialization } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import type { EnvironmentDescriptor } from "../../../controlplane/environments/api/environment_service_pb";
+import { SessionStatus_Materialization } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 
 import { NotificationStatus } from "../notifications/notification_status";
 import { ActionIcon, Alert, Anchor, Button, Group, Menu, Stack, Switch, Tabs, Text, Title } from "@mantine/core";

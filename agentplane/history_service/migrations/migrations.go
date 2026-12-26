@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/lib/pq"
 	"github.com/pressly/goose/v3"

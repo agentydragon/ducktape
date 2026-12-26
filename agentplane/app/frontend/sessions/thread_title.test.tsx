@@ -7,7 +7,7 @@ import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { cleanupMounted, mountWithMantine } from "../../../../util/frontend/testing/react";
-import { AppService, RenameThreadRequestSchema, ThreadMetadataSchema } from "../../app_service_pb";
+import { AppService, RenameThreadRequestSchema, ThreadMetadataSchema } from "../../api/app_service_pb";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import { createAppQueryClient } from "../transport/query";
 import type { ThreadView } from "./client";

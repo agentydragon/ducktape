@@ -12,7 +12,7 @@ import {
   McpServerLinkageSchema,
   WatchMcpServersResponseSchema,
   type WatchMcpServersResponse,
-} from "../../../../action_service/api/contracts/operator_action_service_pb";
+} from "../../../../action_service/api/operator_action_service_pb";
 import { create, toJson } from "@bufbuild/protobuf";
 
 let fetchMock: { served: ServedRpcWatch<typeof OperatorActionService.method.watchMcpServers>[] };

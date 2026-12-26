@@ -13,7 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	pgtest "github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/agentydragon/ducktape/agentplane/testing/wakeups"
-	pb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threads/threadspb"
+	pb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb"
 	"github.com/agentydragon/ducktape/agentplane/thread_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/thread_service/migrations"
 	"github.com/google/uuid"

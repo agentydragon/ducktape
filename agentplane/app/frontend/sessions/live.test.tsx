@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { WatchSessionSummariesResponseSchema } from "../../../history_service/api/history/history_service_pb";
+import { WatchSessionSummariesResponseSchema } from "../../../history_service/api/history_service_pb";
 import { act, type JSX } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import {
@@ -9,11 +9,11 @@ import {
   SessionSchema,
   WatchHistoricalThreadsResponseSchema,
   WatchSessionsResponseSchema,
-} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { cleanupMounted, mountWithMantine } from "../../../../util/frontend/testing/react";
 import { followSessions, followHistoricalThreads } from "../transport/session_dispatcher_client";
 import { followThreadMetadata } from "../transport/thread_metadata";
-import { type ThreadMetadata, WatchThreadMetadataResponseSchema } from "../../app_service_pb";
+import { type ThreadMetadata, WatchThreadMetadataResponseSchema } from "../../api/app_service_pb";
 import { followSessionSummaries } from "../transport/history_service_client";
 import { threadView } from "./testing/state";
 import { combinedConnection, useThreadsLive } from "./live";

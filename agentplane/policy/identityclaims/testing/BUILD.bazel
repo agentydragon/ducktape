@@ -23,9 +23,9 @@ go_test(
     deps = [
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
+        "//agentplane/policy/api:policy_service_go_proto",
         "//agentplane/policy/identityclaims",
         "//agentplane/policy/testing/policyservice",
-        "//agentplane/policy/v1:policy_service_go_proto",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",
     ],

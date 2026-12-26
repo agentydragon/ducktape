@@ -36,7 +36,7 @@ from agentplane.env.native.codex.testing.requests import InputText, ResponsesReq
 from agentplane.env.native.codex.testing.responses_sse import CustomToolCall, response_stream
 from agentplane.env.native.testing.model_endpoint import ModelExchange
 from agentplane.env.runtime.execution.testing.executor_companion import ExecutorCompanion, inspect_executor_companion
-from agentplane.history_service.api.history import history_service_pb2
+from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.testing.go_service import GoHistoryService, go_history_service, migrate_history_database
 from agentplane.identity.auth import delegation_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2

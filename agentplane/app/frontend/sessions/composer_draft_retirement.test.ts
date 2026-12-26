@@ -2,11 +2,8 @@
 
 import { EmptySchema } from "@bufbuild/protobuf/wkt";
 import { create } from "@bufbuild/protobuf";
-import { AppService, type WriteThreadDraftRequest } from "../../app_service_pb";
-import {
-  SessionDispatcher,
-  DeliveryState,
-} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { AppService, type WriteThreadDraftRequest } from "../../api/app_service_pb";
+import { SessionDispatcher, DeliveryState } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { Operation } from "../../../proto/command_pb";
 import { rpcRoute, rpcFetch } from "../testing/connect_fetch";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";

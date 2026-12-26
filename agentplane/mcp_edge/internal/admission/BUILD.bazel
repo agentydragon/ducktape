@@ -9,7 +9,7 @@ go_library(
     deps = [
         "//agentplane/identity/auth",
         "//agentplane/identity/operator",
-        "//agentplane/mcp_edge/api/connection:connection_service_go_proto",
+        "//agentplane/mcp_edge/api:connection_service_go_proto",
         "//agentplane/net/peertls",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
@@ -31,7 +31,7 @@ go_test(
         "//agentplane/identity/auth/listener",
         "//agentplane/identity/operator",
         "//agentplane/identity/operator/testissuer",
-        "//agentplane/mcp_edge/api/connection:connection_service_go_proto",
+        "//agentplane/mcp_edge/api:connection_service_go_proto",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",
         "//agentplane/testing/grpcmethods",

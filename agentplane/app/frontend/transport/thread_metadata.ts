@@ -1,4 +1,4 @@
-import type { WatchThreadMetadataResponse } from "../../app_service_pb";
+import type { WatchThreadMetadataResponse } from "../../api/app_service_pb";
 import { appServiceClient } from "./app_service_client";
 import { followConnect } from "./connect";
 import type { FrameHandlers } from "./stream_reader";

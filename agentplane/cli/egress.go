@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
-	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
+	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/egress_rulespb"
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/encoding/protojson"
 )

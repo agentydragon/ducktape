@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 )
 
 func TestAFeedOpensFromUpsertsAndKeepsChangesThroughACheckpoint(t *testing.T) {

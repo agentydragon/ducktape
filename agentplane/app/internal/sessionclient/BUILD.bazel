@@ -9,7 +9,7 @@ go_library(
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/app/internal/sessionclient",
     deps = [
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
         "//agentplane/grpc/svidclient",
         "//agentplane/net/peertls",
         "@org_golang_google_grpc//:grpc",
@@ -24,7 +24,7 @@ go_test(
     ],
     embed = [":sessionclient"],
     deps = [
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",
         "//agentplane/proto:identity_go_proto",

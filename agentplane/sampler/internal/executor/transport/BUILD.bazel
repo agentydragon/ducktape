@@ -13,7 +13,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport",
     visibility = ["//agentplane/sampler:__subpackages__"],
     deps = [
-        "//agentplane/env/runtime/execution:executor_go_proto",
+        "//agentplane/env/api:executor_go_proto",
         "//agentplane/sampler/internal/jsonwire",
         "//agentplane/sampler/internal/outputbuffer",
         "//agentplane/sampler/internal/tooloutput",
@@ -30,7 +30,7 @@ go_test(
     embed = [":transport"],
     race = "on",
     deps = [
-        "//agentplane/env/runtime/execution:executor_go_proto",
+        "//agentplane/env/api:executor_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/testing/executor",
         "@org_golang_google_grpc//:grpc",

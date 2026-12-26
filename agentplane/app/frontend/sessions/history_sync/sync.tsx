@@ -14,7 +14,7 @@ import { Listeners } from "../../transport/listeners";
 import { RETRY_BACKOFF } from "../../transport/stream_reader";
 import { followSessionSummaries } from "../../transport/history_service_client";
 import { historyReads } from "./reads";
-import type { ThreadEntity, ThreadPayloadReference } from "../../../../history_service/api/history/history_service_pb";
+import type { ThreadEntity, ThreadPayloadReference } from "../../../../history_service/api/history_service_pb";
 import { ThreadCache } from "../thread_cache";
 import type { Payload, PayloadExtent, ThreadState, ThreadSync } from "../thread_sync";
 import { HistoryWindow, NO_WINDOW, opening, type HistoryReads } from "./window";

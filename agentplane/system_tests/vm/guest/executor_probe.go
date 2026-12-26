@@ -11,7 +11,7 @@ import (
 	"os"
 	"time"
 
-	executor "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
+	executor "github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 )

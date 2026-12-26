@@ -12,7 +12,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog",
     deps = [
         "//agentplane/action_service:config_go_proto",
-        "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/action_service/executionprofile",
         "//agentplane/protosettings",
         "@com_github_dlclark_regexp2_v2//:regexp2",
@@ -35,7 +35,7 @@ go_test(
     embedsrcs = ["golden.json"],
     deps = [
         "//agentplane/action_service:config_go_proto",
-        "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/action_service/testing/settingstest",
         "//agentplane/protosettings/settingstest",
         "//agentplane/testing/jsonassert",

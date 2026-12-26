@@ -3,8 +3,8 @@ package adapter
 import (
 	"context"
 
+	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/envpolicy"
-	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 )
 
 type unaryRequest interface {

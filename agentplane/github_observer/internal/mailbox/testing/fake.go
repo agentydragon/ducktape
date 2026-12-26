@@ -6,7 +6,7 @@ import (
 	"slices"
 	"sync"
 
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 )

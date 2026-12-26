@@ -2,7 +2,7 @@ import { policy } from "../transport/policy_client";
 import { fromJson } from "@bufbuild/protobuf";
 import { TimestampSchema } from "@bufbuild/protobuf/wkt";
 import { ConnectError } from "@connectrpc/connect";
-import { type Identity } from "../../../policy/v1/policy_service_pb";
+import { type Identity } from "../../../policy/api/policy_service_pb";
 import { PreconditionFailureSchema } from "../../../../google/rpc/error_details_pb";
 import { displayableError } from "../transport/client";
 

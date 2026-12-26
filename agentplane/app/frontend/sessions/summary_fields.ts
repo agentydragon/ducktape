@@ -1,4 +1,4 @@
-import { type SessionSummary, SessionSummarySchema } from "../../../history_service/api/history/history_service_pb";
+import { type SessionSummary, SessionSummarySchema } from "../../../history_service/api/history_service_pb";
 
 // The same keys determine what the client requests and reads.
 const groups = {

@@ -1,6 +1,6 @@
 import { timestampFromDate, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { AppService, type DraftAttachment } from "../../app_service_pb";
+import { AppService, type DraftAttachment } from "../../api/app_service_pb";
 import type { RpcRoute } from "./connect_fetch";
 import { rpcWatch } from "./network";
 import { rpcRoute } from "./fetch_mock";

@@ -1,7 +1,7 @@
 # Execution service contract
 
 The execution service provides typed process and filesystem operations for one execution
-environment. The public contract is [`executor.proto`](executor.proto). The native backend owns execution state; a Codex-shaped WebSocket interface supports the Codex harness.
+environment. The public contract is [`executor.proto`](../../api/executor.proto). The native backend owns execution state; a Codex-shaped WebSocket interface supports the Codex harness.
 
 ## Ownership and admission
 

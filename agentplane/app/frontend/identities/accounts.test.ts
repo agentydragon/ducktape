@@ -1,8 +1,8 @@
 import { create } from "@bufbuild/protobuf";
 import { expect, it } from "vitest";
 
-import { CredentialSchema, type Credential } from "../../../egress/api/rules/egress_rules_pb";
-import { PolicyBindingSchema, PolicySetSchema, type PolicySet } from "../../../policy/v1/policy_service_pb";
+import { CredentialSchema, type Credential } from "../../../egress/api/egress_rules_pb";
+import { PolicyBindingSchema, PolicySetSchema, type PolicySet } from "../../../policy/api/policy_service_pb";
 import { kubernetesAccounts } from "./accounts";
 
 function set(name: string, credentials: string[]): [string, PolicySet] {

@@ -7,7 +7,7 @@ import pytest
 from google.protobuf import json_format
 from google.protobuf.struct_pb2 import Value
 
-from agentplane.action_service.api.contracts import action_service_pb2, operator_action_service_pb2
+from agentplane.action_service.api import action_service_pb2, operator_action_service_pb2
 
 
 def action_request(response: httpx.Response) -> action_service_pb2.ActionRequest:

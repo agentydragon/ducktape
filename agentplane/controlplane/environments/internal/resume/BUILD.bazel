@@ -7,9 +7,9 @@ go_library(
     srcs = ["manager.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/resume",
     deps = [
+        "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/environments/lifecycle",
         "//agentplane/controlplane/environments/sandboxapi",
-        "//agentplane/controlplane/environments/v1:environment_service_go_proto",
         "//agentplane/proto:environment_lifecycle_go_proto",
         "//agentplane/proto:identity_go_proto",
         "@org_golang_google_grpc//codes",

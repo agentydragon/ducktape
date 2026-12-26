@@ -9,14 +9,14 @@ import {
   DispatchWorksetSchema,
   DeliveryState,
   ListSessionDispatchesResponse_Coverage,
-} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
-import { ThreadCommandOutcome, type ThreadEntity } from "../../../history_service/api/history/history_service_pb";
+} from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { ThreadCommandOutcome, type ThreadEntity } from "../../../history_service/api/history_service_pb";
 import { CommandSchema, Operation } from "../../../proto/command_pb";
 import { ItemKind } from "../../../proto/event_pb";
 import { RUNNING_THREAD } from "./thread_ids";
 import { THREADS } from "./threads";
 import { command, confirmedInput, item, viewState } from "./thread_rows";
-import { AppService, type CommandNoticeRevision } from "../../app_service_pb";
+import { AppService, type CommandNoticeRevision } from "../../api/app_service_pb";
 import { rpcRoute, UNANSWERED } from "./fetch_mock";
 import { rpcWatch } from "./network";
 import type { RpcRoute } from "./connect_fetch";

@@ -28,7 +28,7 @@ ts_library(
         "//agentplane/app/frontend/transport:policy_client",
         "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/app/frontend/transport:watch_collection",
-        "//agentplane/policy/v1:policy_service_pb",
+        "//agentplane/policy/api:policy_service_pb",
     ],
 )
 
@@ -46,7 +46,7 @@ agentplane_vitest_test(
         "//:node_modules/vitest",
         "//agentplane/app/frontend/testing:connect_fetch",
         "//agentplane/app/frontend/testing:rpc_watch",
-        "//agentplane/policy/v1:policy_service_pb",
+        "//agentplane/policy/api:policy_service_pb",
     ],
 )
 
@@ -63,7 +63,7 @@ agentplane_vitest_test(
         "//:node_modules/vitest",
         "//agentplane/app/frontend/testing:connect_fetch",
         "//agentplane/app/frontend/testing:rpc_watch",
-        "//agentplane/policy/v1:policy_service_pb",
+        "//agentplane/policy/api:policy_service_pb",
     ],
 )
 
@@ -74,7 +74,7 @@ ts_library(
     deps = [
         ":metadata",
         "//agentplane/app/frontend/ui:status_mark",
-        "//agentplane/policy/v1:policy_service_pb",
+        "//agentplane/policy/api:policy_service_pb",
     ],
 )
 
@@ -82,7 +82,7 @@ ts_library(
     name = "metadata",
     srcs = ["metadata.ts"],
     tsconfig = TSCONFIG,
-    deps = ["//agentplane/policy/v1:policy_service_pb"],
+    deps = ["//agentplane/policy/api:policy_service_pb"],
 )
 
 ts_library(
@@ -95,8 +95,8 @@ ts_library(
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//agentplane/egress/api/rules:egress_rules_pb",
-        "//agentplane/policy/api/resourcev1:policy_types_pb",
+        "//agentplane/egress/api:egress_rules_pb",
+        "//agentplane/policy/api:policy_types_pb",
         "//util/frontend:code_block",
     ],
 )
@@ -113,8 +113,8 @@ agentplane_vitest_test(
         "//:node_modules/react",
         "//:node_modules/react-dom",
         "//:node_modules/vitest",
-        "//agentplane/egress/api/rules:egress_rules_pb",
-        "//agentplane/policy/api/resourcev1:policy_types_pb",
+        "//agentplane/egress/api:egress_rules_pb",
+        "//agentplane/policy/api:policy_types_pb",
     ],
 )
 
@@ -131,8 +131,8 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/app/frontend/testing:mount",
-        "//agentplane/egress/api/rules:egress_rules_pb",
-        "//agentplane/policy/api/resourcev1:policy_types_pb",
+        "//agentplane/egress/api:egress_rules_pb",
+        "//agentplane/policy/api:policy_types_pb",
     ],
 )
 
@@ -165,8 +165,8 @@ agentplane_vitest_test(
         ":state",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/vitest",
-        "//agentplane/policy/api/resourcev1:policy_types_pb",
-        "//agentplane/policy/v1:policy_service_pb",
+        "//agentplane/policy/api:policy_service_pb",
+        "//agentplane/policy/api:policy_types_pb",
     ],
 )
 
@@ -191,7 +191,7 @@ ts_library(
         "//agentplane/app/frontend/ui:placeholder",
         "//agentplane/app/frontend/ui:status_mark",
         "//agentplane/app/frontend/ui:time_ago",
-        "//agentplane/policy/v1:policy_service_pb",
+        "//agentplane/policy/api:policy_service_pb",
     ],
 )
 
@@ -206,7 +206,7 @@ agentplane_vitest_test(
         "//:node_modules/react",
         "//:node_modules/react-router",
         "//:node_modules/vitest",
-        "//agentplane/policy/v1:policy_service_pb",
+        "//agentplane/policy/api:policy_service_pb",
         "//util/frontend:react_test_utils",
     ],
 )
@@ -224,7 +224,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/app/frontend/ui:time_ago",
-        "//agentplane/policy/v1:policy_service_pb",
+        "//agentplane/policy/api:policy_service_pb",
     ],
 )
 
@@ -238,7 +238,7 @@ agentplane_vitest_test(
         "//:node_modules/react",
         "//:node_modules/react-router",
         "//:node_modules/vitest",
-        "//agentplane/policy/v1:policy_service_pb",
+        "//agentplane/policy/api:policy_service_pb",
         "//util/frontend:react_test_utils",
     ],
 )
@@ -256,8 +256,8 @@ ts_library(
         "//:node_modules/react-router",
         "//agentplane/app/frontend/egress:credential_watch",
         "//agentplane/app/frontend/ui:time_ago",
-        "//agentplane/egress/api/rules:egress_rules_pb",
-        "//agentplane/policy/v1:policy_service_pb",
+        "//agentplane/egress/api:egress_rules_pb",
+        "//agentplane/policy/api:policy_service_pb",
     ],
 )
 

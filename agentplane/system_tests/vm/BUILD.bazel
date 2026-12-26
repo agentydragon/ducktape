@@ -2,7 +2,7 @@ load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 # Compiled by :tcg_vmi_shutdown_tests for the manual and fast targets.
 # gazelle:exclude test_tcg_vmi_shutdown.py
-# gazelle:resolve py agentplane.controlplane.environments.v1.environment_service_pb2 //agentplane/controlplane/environments/v1:environment_service_pb2
+# gazelle:resolve py agentplane.controlplane.environments.api.environment_service_pb2 //agentplane/controlplane/environments/api:environment_service_pb2
 # gazelle:resolve py cert_manager_crds //cluster/cdk8s/providers/cert_manager:certificate
 # gazelle:resolve py cert_manager_clusterissuer_crds //cluster/cdk8s/providers/cert_manager:clusterissuer
 # gazelle:resolve py trust_manager_crds //cluster/cdk8s/providers/cert_manager:bundle
@@ -401,7 +401,7 @@ py_library(
     srcs = ["boot_rcu.py"],
     deps = [
         ":host_qemu",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
         "@pypi//protobuf",
     ],
 )
@@ -421,7 +421,7 @@ py_test(
         ":boot_rcu",
         ":guest_busybox",
         "//:conftest",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/proto:identity_pb2",
         "//agentplane/system_tests:conftest",
         "@pypi//protobuf",

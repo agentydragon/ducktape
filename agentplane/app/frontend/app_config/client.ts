@@ -5,7 +5,7 @@ import {
   type GetSandboxFormResponse,
   type ListModelsResponse,
   type ListSandboxPresetsResponse,
-} from "../../app_service_pb";
+} from "../../api/app_service_pb";
 import {
   FrontendConfigSchema,
   NewSandboxDefaultsSchema,

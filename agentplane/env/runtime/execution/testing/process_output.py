@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from typing import cast
 from uuid import uuid4
 
-from agentplane.env.runtime.execution import executor_pb2, executor_pb2_grpc
+from agentplane.env.api import executor_pb2, executor_pb2_grpc
 
 # gazelle:include_dep @pypi//grpcio
 # gazelle:include_dep @pypi//protobuf

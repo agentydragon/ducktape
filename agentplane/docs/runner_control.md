@@ -12,7 +12,7 @@ requires a `tls` block with absolute `cert_file`, `key_file` and `ca_file` paths
 verifies the client certificates this side serves; `ca_file` keeps verifying its own chain and the
 servers it dials. Firecracker Runtime selects the Workload API; the proxy uses
 projected files. Source forms cannot be mixed. `insecure` rejects a TLS block. Missing/unknown modes and partial or contradictory configuration fail startup.
-The service definitions are `env/runtime/control/environment_runtime.proto`, `harness_host/harness_host.proto` and `env/runtime/execution/executor.proto`;
+The service definitions are `env/api/environment_runtime.proto`, `harness_host/harness_host.proto` and `env/api/executor.proto`;
 `proto/environment_runtime_state.proto` defines the facts published by `EnvironmentRuntime.WatchState`.
 
 ## State observation and fencing
@@ -46,7 +46,7 @@ Never replay an uncertain mutation through another replica. See [receivers](#env
 The SandboxTemplate sets one `ingress.target` for every Session journal in its Sandbox. The
 Runtime pushes to that endpoint independently of control RPCs. Deployments that keep History
 use the [History ingress transport and writer binding](../history_service/README.md#runner-ingress).
-A deployment can instead implement [`SessionJournalIngress.Push`](../history_service/api/ingress/session_ingress.proto)
+A deployment can instead implement [`SessionJournalIngress.Push`](../history_service/api/session_ingress.proto)
 with its configured authentication. Downstream fan-out belongs to the ingress.
 
 The Runtime opens one stream per Session at startup, on creation, and after stream loss until

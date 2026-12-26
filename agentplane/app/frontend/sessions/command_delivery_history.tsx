@@ -1,16 +1,13 @@
 import { Button, Divider, Group, Modal, ScrollArea, Stack, Tabs, Text } from "@mantine/core";
 import { type JSX, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { create } from "@bufbuild/protobuf";
-import type { CommandNoticeAcknowledgement, CommandNoticeRevision } from "../../app_service_pb";
+import type { CommandNoticeAcknowledgement, CommandNoticeRevision } from "../../api/app_service_pb";
 import {
   ReadSessionEventsRequestSchema,
   ThreadCommandOutcome,
   type ThreadEntity,
-} from "../../../history_service/api/history/history_service_pb";
-import type {
-  Dispatch,
-  DispatchWorksetItem,
-} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../history_service/api/history_service_pb";
+import type { Dispatch, DispatchWorksetItem } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { displayableError } from "../transport/client";
 import { streamRegistry } from "../transport/stream_status";
 import { TopbarActions } from "../shell/topbar";

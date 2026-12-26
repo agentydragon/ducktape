@@ -4,8 +4,8 @@ import pytest
 import pytest_bazel
 from google.protobuf.empty_pb2 import Empty
 
+from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.environments.testing.environment_inventory import EnvironmentInventory
-from agentplane.controlplane.environments.v1 import environment_service_pb2
 
 
 def _descriptor(name: str, uid: str) -> environment_service_pb2.EnvironmentDescriptor:

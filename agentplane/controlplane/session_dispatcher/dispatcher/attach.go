@@ -7,11 +7,11 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
-	ingress "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
+	ingress "github.com/agentydragon/ducktape/agentplane/history_service/api/session_ingresspb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )

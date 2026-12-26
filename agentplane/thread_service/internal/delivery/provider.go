@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"time"
 
-	pb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	pb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	notificationspb "github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/notificationprovider"
 	"github.com/agentydragon/ducktape/agentplane/thread_service/internal/sqlcdb"

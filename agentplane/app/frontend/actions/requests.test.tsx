@@ -13,8 +13,8 @@ import {
   ActionState,
   WatchActionRequestsResponseSchema,
   Verdict,
-} from "../../../action_service/api/contracts/action_service_pb";
-import { OperatorActionService } from "../../../action_service/api/contracts/operator_action_service_pb";
+} from "../../../action_service/api/action_service_pb";
+import { OperatorActionService } from "../../../action_service/api/operator_action_service_pb";
 import { IdentitySchema } from "../../../proto/identity_pb";
 import { DEGRADED_AFTER_MS, streamRegistry } from "../transport/stream_status";
 import { timestampText } from "../transport/response_fields";

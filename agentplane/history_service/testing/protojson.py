@@ -7,7 +7,7 @@ from typing import Any
 
 from google.protobuf.message import Message
 
-from agentplane.history_service.api.history import history_service_pb2
+from agentplane.history_service.api import history_service_pb2
 
 
 def thread_entity_from_record(record: Mapping[str, Any] | object) -> history_service_pb2.ThreadEntity:

@@ -4,7 +4,7 @@ import { type JSX, useState } from "react";
 
 import { useSearchParams } from "react-router";
 
-import type { Identity, PolicyBinding, PolicySet } from "../../../policy/v1/policy_service_pb";
+import type { Identity, PolicyBinding, PolicySet } from "../../../policy/api/policy_service_pb";
 import { HelpTooltip } from "../../../../util/frontend/help_tooltip";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
 import { useCredentialMetadata } from "../egress/credential_watch";

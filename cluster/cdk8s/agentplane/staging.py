@@ -29,7 +29,7 @@ from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpe
 
 # Aliased: the LLM ingress's config_pb2 is also imported.
 from agentplane.action_service import config_pb2 as action_config_pb2
-from agentplane.action_service.api.contracts import execution_profile_mode_pb2, executor_kind_pb2
+from agentplane.action_service.api import execution_profile_mode_pb2, executor_kind_pb2
 from agentplane.action_service.sandbox.contract.actions import Action
 
 # Aliased: several packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.

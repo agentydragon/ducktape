@@ -178,7 +178,7 @@ digest is part of the RPC contract.
 
 ### Provider subscriptions
 
-The [Dispatcher provider RPCs](dispatcher/api/session/session_dispatcher.proto) admit Actions,
+The [Dispatcher provider RPCs](api/session_dispatcher.proto) admit Actions,
 GitHub Observer and Threads over mTLS. Each subscription pins its provider's SPIFFE ID.
 
 1. Open `WatchProviderSubscriptions` for `github`, `actions` or `threads`. Replace the local set on

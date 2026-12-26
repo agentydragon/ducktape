@@ -6,10 +6,7 @@ import type { MessageInitShape } from "@bufbuild/protobuf";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanupMounted, renderWithMantine } from "../../../../../util/frontend/testing/react";
 
-import {
-  WebPushService,
-  type PushSubscriptionSchema,
-} from "../../../../action_service/api/web_push/web_push_service_pb";
+import { WebPushService, type PushSubscriptionSchema } from "../../../../action_service/api/web_push_service_pb";
 import { rpcFetch, rpcRoute, type RpcRoute } from "../../testing/connect_fetch";
 import { rpcWatchRoute } from "../../testing/rpc_watch";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";

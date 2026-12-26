@@ -11,7 +11,7 @@ import {
   ThreadEntitySchema,
   type ThreadItem,
   type ThreadPayloadReference,
-} from "../../../../history_service/api/history/history_service_pb";
+} from "../../../../history_service/api/history_service_pb";
 import golden from "../../../../history_service/internal/threadfold/golden.json";
 import { Operation } from "../../../../proto/command_pb";
 import { type EventSchema, ItemKind, RecoveryDisposition, TurnStatus } from "../../../../proto/event_pb";

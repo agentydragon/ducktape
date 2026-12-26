@@ -7,7 +7,7 @@ import {
   type ReadEntityEvidenceRequest,
   type ReadNativeFramesRequest,
   type ReadEntityEvidenceResponse,
-} from "../../../history_service/api/history/history_service_pb";
+} from "../../../history_service/api/history_service_pb";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import { act, type JSX } from "react";
 import { afterEach, expect, it, vi } from "vitest";

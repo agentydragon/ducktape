@@ -30,7 +30,7 @@ import {
   Verdict,
   type ActionGroup,
   type ActionRequest,
-} from "../../../action_service/api/contracts/action_service_pb";
+} from "../../../action_service/api/action_service_pb";
 import { timestampText } from "../transport/response_fields";
 import { decideActionById, followActionRequests, getAction, listActionGroups } from "./client";
 import { executionPrincipal } from "./presentation";

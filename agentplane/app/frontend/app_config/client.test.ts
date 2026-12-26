@@ -5,7 +5,7 @@ import { getFrontendConfig, getSandboxForm, listModels, listSandboxPresets } fro
 import { Harness } from "../../../proto/session_pb";
 import { create } from "@bufbuild/protobuf";
 import { WireType } from "@bufbuild/protobuf/wire";
-import { AppService } from "../../app_service_pb";
+import { AppService } from "../../api/app_service_pb";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 
 afterEach(() => {

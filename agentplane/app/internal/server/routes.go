@@ -3,7 +3,7 @@ package server
 import (
 	"net/http"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/linkage_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/linkage_servicepb"
 	apphttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
 	operatorhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/operator"
 	sessionhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/sessions"

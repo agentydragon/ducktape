@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
-	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 )
 
 // followed exposes frames from the real database view. Tests control when the next diff runs.

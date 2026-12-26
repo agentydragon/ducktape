@@ -31,10 +31,10 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store",
     visibility = ["//agentplane/controlplane/session_dispatcher:__subpackages__"],
     deps = [
-        "//agentplane/controlplane/environments/v1:environment_service_go_proto",
+        "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/session_dispatcher:config_go_proto",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session/dispatchstate",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
+        "//agentplane/controlplane/session_dispatcher/api/dispatchstate",
         "//agentplane/controlplane/session_dispatcher/dispatcher/wake",
         "//agentplane/controlplane/session_dispatcher/internal/placement",
         "//agentplane/controlplane/session_dispatcher/internal/sqlcdb",
@@ -86,7 +86,7 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/controlplane/session_dispatcher:config_go_proto",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
         "//agentplane/controlplane/session_dispatcher/dispatcher/wake",
         "//agentplane/controlplane/session_dispatcher/internal/placement",
         "//agentplane/controlplane/session_dispatcher/migrations",
@@ -115,7 +115,7 @@ go_test(
     srcs = ["delivery_wake_test.go"],
     embed = [":store"],
     deps = [
-        "//agentplane/controlplane/environments/v1:environment_service_go_proto",
+        "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/proto:identity_go_proto",
@@ -128,7 +128,7 @@ go_test(
     srcs = ["snapshots_test.go"],
     embed = [":store"],
     deps = [
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
         "//agentplane/proto:command_go_proto",
     ],
 )

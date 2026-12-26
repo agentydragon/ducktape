@@ -14,8 +14,8 @@ go_library(
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/adapter",
     deps = [
+        "//agentplane/env/api:executor_go_proto",
         "//agentplane/env/jsonrpc",
-        "//agentplane/env/runtime/execution:executor_go_proto",
         "//agentplane/env/runtime/execution/envpolicy",
         "//agentplane/grpc/streaming",
         "@com_github_coder_websocket//:websocket",
@@ -34,7 +34,7 @@ go_test(
     embed = [":adapter"],
     race = "on",
     deps = [
-        "//agentplane/env/runtime/execution:executor_go_proto",
+        "//agentplane/env/api:executor_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/testing/channeltest",
         "//agentplane/testing/grpcserver",

@@ -41,7 +41,7 @@ from agentplane.controlplane.environments.testing.environment_service_process im
     EnvironmentServiceProcess,
     run_environment_service,
 )
-from agentplane.history_service.api.history import history_service_pb2
+from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import (

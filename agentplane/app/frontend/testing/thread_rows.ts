@@ -16,7 +16,7 @@ import {
   ThreadViewStateSchema,
   type ThreadEntity,
   type ThreadPayloadReference,
-} from "../../../history_service/api/history/history_service_pb";
+} from "../../../history_service/api/history_service_pb";
 import { IDLE_THREAD, SUSPENDED_THREAD, UNNAMED_STOPPED_THREAD } from "./thread_ids";
 import { CONVERSATION_EPOCH } from "./thread_fixture";
 import { THREADS, threadById } from "./threads";

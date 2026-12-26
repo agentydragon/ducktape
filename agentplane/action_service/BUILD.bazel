@@ -20,7 +20,7 @@ py_library(
         "//cluster/cdk8s:__subpackages__",
     ],
     deps = [
-        "//agentplane/action_service/api/contracts:executor_kind_pb2",
+        "//agentplane/action_service/api:executor_kind_pb2",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//pydantic",
     ],
@@ -57,8 +57,8 @@ proto_library(
     name = "config_proto",
     srcs = ["config.proto"],
     deps = [
-        "//agentplane/action_service/api/contracts:execution_profile_mode_proto",
-        "//agentplane/action_service/api/contracts:executor_kind_proto",
+        "//agentplane/action_service/api:execution_profile_mode_proto",
+        "//agentplane/action_service/api:executor_kind_proto",
         "//agentplane/identity/auth:listener_proto",
         "//agentplane/identity/operator:config_proto",
         "//agentplane/net/peertls:config_proto",
@@ -74,7 +74,7 @@ go_proto_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/action_service/actionconfig",
     proto = ":config_proto",
     deps = [
-        "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/identity/auth:listener_go_proto",
         "//agentplane/identity/operator:config_go_proto",
         "//agentplane/net/peertls:config_go_proto",

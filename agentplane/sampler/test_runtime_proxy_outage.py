@@ -20,7 +20,7 @@ from agentplane.env.native.codex.testing.requests import InputMessage, Responses
 from agentplane.env.native.codex.testing.responses_sse import FunctionCall, Message, response_stream
 from agentplane.env.native.testing.model_endpoint import ModelExchange
 from agentplane.env.runtime.execution.testing.executor_companion import ExecutorCompanion
-from agentplane.history_service.api.history import history_service_pb2
+from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.testing.fixtures import workload_policy_controllers
 from agentplane.net.peertls.config import HISTORY_SERVICE_URI
 from agentplane.proto import event_log_pb2, event_pb2

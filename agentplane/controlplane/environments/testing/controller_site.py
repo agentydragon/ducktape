@@ -9,11 +9,11 @@ import pytest
 from kubernetes_asyncio import client
 
 from agentplane import sandbox_resource
-from agentplane.controlplane.environments.v1 import environment_service_pb2 as pb, environment_service_pb2_grpc as rpc
+from agentplane.controlplane.environments.api import environment_service_pb2 as pb, environment_service_pb2_grpc as rpc
 from agentplane.net.peertls.config import SANDBOX_CONTROLLER_URI
+from agentplane.policy.api import policy_service_pb2
 from agentplane.policy.testing.policy_controller_process import PolicyController, PolicyControllers
 from agentplane.policy.testing.workload_registrations import issue_certificates
-from agentplane.policy.v1 import policy_service_pb2
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.tls import CertificateAuthority, make_ca
 

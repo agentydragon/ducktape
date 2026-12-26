@@ -9,7 +9,7 @@ import (
 	"log/slog"
 	"os"
 
-	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
+	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/journal/maintenance"
 	"github.com/agentydragon/ducktape/agentplane/journal/maintenance/progress"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"

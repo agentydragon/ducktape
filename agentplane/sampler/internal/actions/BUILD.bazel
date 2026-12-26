@@ -11,7 +11,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/actions",
     deps = [
         "//agentplane/action_service/actionstate",
-        "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/canonicaluuid",
         "//agentplane/grpc/rpcdeadline",
         "//agentplane/grpc/streaming",
@@ -35,7 +35,7 @@ go_test(
     srcs = ["client_test.go"],
     embed = [":actions"],
     deps = [
-        "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",

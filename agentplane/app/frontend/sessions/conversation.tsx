@@ -1,8 +1,8 @@
-import type { EnvironmentDescriptor } from "../../../controlplane/environments/v1/environment_service_pb";
+import type { EnvironmentDescriptor } from "../../../controlplane/environments/api/environment_service_pb";
 import {
   SessionStatus_Admission,
   SessionStatus_RequiredEnvironment,
-} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import {
   ActionIcon,
   Anchor,
@@ -33,7 +33,7 @@ import { listModels } from "../app_config/client";
 import { langfuseSandboxTraceUrl, langfuseSessionTraceUrl } from "../observability/langfuse_search";
 import { traceSearchUrl } from "../observability/trace_search";
 import { useThreadSync, type ThreadWindow } from "./thread_sync";
-import { ThreadCommandOutcome, ThreadFeedStatus } from "../../../history_service/api/history/history_service_pb";
+import { ThreadCommandOutcome, ThreadFeedStatus } from "../../../history_service/api/history_service_pb";
 import { historyRows } from "./history_rows";
 import { useRequiredThreadsLive } from "./live";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";

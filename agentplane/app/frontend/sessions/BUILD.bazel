@@ -27,7 +27,7 @@ ts_library(
     name = "summary_fields",
     srcs = ["summary_fields.ts"],
     tsconfig = TSCONFIG,
-    deps = ["//agentplane/history_service/api/history:history_service_pb"],
+    deps = ["//agentplane/history_service/api:history_service_pb"],
 )
 
 ts_library(
@@ -35,7 +35,7 @@ ts_library(
     srcs = ["model_catalog.ts"],
     tsconfig = TSCONFIG,
     deps = [
-        "//agentplane/app:app_service_pb",
+        "//agentplane/app/api:app_service_pb",
         "//agentplane/controlplane/environments/runtimeconfig:catalog_pb",
         "//agentplane/proto:session_pb",
     ],
@@ -48,7 +48,7 @@ agentplane_vitest_test(
         ":model_catalog",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/vitest",
-        "//agentplane/app:app_service_pb",
+        "//agentplane/app/api:app_service_pb",
         "//agentplane/proto:session_pb",
     ],
 )
@@ -67,7 +67,7 @@ ts_library(
         "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/app/frontend/ui:icons",
         "//agentplane/app/frontend/ui:placeholder",
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:event_log_pb",
         "//util/frontend:disclosure",
         "//util/frontend:json_view",
@@ -95,7 +95,7 @@ ts_library(
     srcs = ["history_rows.ts"],
     tsconfig = TSCONFIG,
     deps = [
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:event_pb",
     ],
 )
@@ -108,7 +108,7 @@ agentplane_vitest_test(
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/vitest",
         "//agentplane/app/frontend/sessions/testing:entity",
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:event_pb",
     ],
 )
@@ -124,7 +124,7 @@ ts_library(
         "//agentplane/app/frontend/transport:connect",
         "//agentplane/app/frontend/transport:session_dispatcher_client",
         "//agentplane/app/frontend/transport:stream_reader",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
     ],
 )
 
@@ -139,7 +139,7 @@ agentplane_vitest_test(
         "//:node_modules/fake-indexeddb",
         "//:node_modules/vitest",
         "//agentplane/app/frontend/testing:rpc_watch",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/proto:command_pb",
     ],
 )
@@ -149,7 +149,7 @@ ts_library(
     srcs = ["command_notice_client.ts"],
     tsconfig = TSCONFIG,
     deps = [
-        "//agentplane/app:app_service_pb",
+        "//agentplane/app/api:app_service_pb",
         "//agentplane/app/frontend/transport:app_service_client",
     ],
 )
@@ -164,10 +164,10 @@ ts_library(
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//agentplane/app:app_service_pb",
+        "//agentplane/app/api:app_service_pb",
         "//agentplane/app/frontend/transport:client",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/history_service/api:history_service_pb",
     ],
 )
 
@@ -183,7 +183,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/app/frontend/transport:client",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
     ],
 )
 
@@ -192,7 +192,7 @@ ts_library(
     srcs = ["delivery_labels.ts"],
     tsconfig = TSCONFIG,
     deps = [
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/proto:command_pb",
     ],
 )
@@ -215,14 +215,14 @@ ts_library(
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//agentplane/app:app_service_pb",
+        "//agentplane/app/api:app_service_pb",
         "//agentplane/app/frontend/shell:topbar",
         "//agentplane/app/frontend/transport:client",
         "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/app/frontend/ui:placeholder",
         "//agentplane/app/frontend/ui:time_ago",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:event_log_pb",
     ],
 )
@@ -239,7 +239,7 @@ ts_library(
         "//agentplane/app/frontend/transport:connect",
         "//agentplane/app/frontend/transport:session_dispatcher_client",
         "//agentplane/app/frontend/transport:stream_reader",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
     ],
 )
 
@@ -260,7 +260,7 @@ ts_library(
         "//:node_modules/react",
         "//agentplane/app/frontend/transport:query",
         "//agentplane/app/frontend/ui:change_failure",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
     ],
 )
 
@@ -277,7 +277,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/app/frontend/transport:stream_status",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
     ],
 )
 
@@ -291,7 +291,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/app/frontend/transport:client",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
     ],
 )
 
@@ -303,7 +303,7 @@ ts_library(
         ":client",
         ":dispatch_workset",
         ":local_commands",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
     ],
 )
 
@@ -315,7 +315,7 @@ ts_library(
         ":client",
         "//:node_modules/@bufbuild/protobuf",
         "//agentplane/app/frontend/transport:stream_reader",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/proto:command_pb",
         "//agentplane/proto:event_log_pb",
     ],
@@ -330,7 +330,7 @@ agentplane_vitest_test(
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/fake-indexeddb",
         "//:node_modules/vitest",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/proto:command_pb",
         "//agentplane/proto:event_log_pb",
     ],
@@ -349,7 +349,7 @@ ts_library(
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/history_service/api:history_service_pb",
         "//util/frontend:disclosure",
         "//util/frontend:markdown",
         "//util/frontend/transcript:retained_disclosures",
@@ -371,7 +371,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/app/frontend/ui:placeholder",
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/history_service/api:history_service_pb",
         "//util/frontend/transcript:virtualized_history",
     ],
 )
@@ -402,7 +402,7 @@ ts_library(
         "//:node_modules/@connectrpc/connect",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//agentplane/app:app_service_pb",
+        "//agentplane/app/api:app_service_pb",
         "//agentplane/app/frontend/transport:app_service_client",
         "//agentplane/app/frontend/transport:connect",
         "//agentplane/app/frontend/transport:listeners",
@@ -418,9 +418,9 @@ agentplane_vitest_test(
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@connectrpc/connect",
         "//:node_modules/vitest",
-        "//agentplane/app:app_service_pb",
+        "//agentplane/app/api:app_service_pb",
         "//agentplane/app/frontend/testing:connect_fetch",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/proto:command_pb",
     ],
 )
@@ -445,7 +445,7 @@ ts_library(
     deps = [
         "//:node_modules/@bufbuild/protobuf",
         "//agentplane/app/frontend/sandboxes:sandbox_status",
-        "//agentplane/controlplane/environments/v1:environment_service_pb",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
         "//agentplane/proto:environment_lifecycle_pb",
     ],
 )
@@ -494,10 +494,10 @@ ts_library(
         "//agentplane/app/frontend/ui:last_seen",
         "//agentplane/app/frontend/ui:placeholder",
         "//agentplane/app/frontend/ui:time_ago",
-        "//agentplane/controlplane/environments/v1:environment_service_pb",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/harness_host:harness_host_pb",
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:command_pb",
         "//util/frontend/transcript:retained_disclosures",
     ],
@@ -543,8 +543,8 @@ ts_library(
         "//agentplane/app/frontend/transport:client",
         "//agentplane/app/frontend/transport:query",
         "//agentplane/app/frontend/ui:change_failure",
-        "//agentplane/controlplane/environments/v1:environment_service_pb",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/proto:session_pb",
     ],
 )
@@ -580,8 +580,8 @@ agentplane_vitest_test(
         "//:node_modules/react",
         "//:node_modules/react-router",
         "//:node_modules/vitest",
-        "//agentplane/app:app_service_pb",
         "//agentplane/app:public_config_pb",
+        "//agentplane/app/api:app_service_pb",
         "//agentplane/app/frontend/app_config:client",
         "//agentplane/app/frontend/observability:langfuse_search_fixture",
         "//agentplane/app/frontend/sandboxes:client",
@@ -597,10 +597,10 @@ agentplane_vitest_test(
         "//agentplane/app/frontend/testing:topbar",
         "//agentplane/app/frontend/transport:query",
         "//agentplane/app/frontend/transport:stream_status",
-        "//agentplane/controlplane/environments/v1:environment_service_pb",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/harness_host:harness_host_pb",
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:command_pb",
         "//agentplane/proto:environment_lifecycle_pb",
         "//agentplane/proto:event_log_pb",
@@ -646,7 +646,7 @@ ts_library(
         "//:node_modules/react",
         "//agentplane/app/frontend/ui:raw_switch",
         "//agentplane/app/frontend/ui:shell_command_view",
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:command_pb",
         "//agentplane/proto:event_pb",
         "//util/frontend:code_block",
@@ -672,7 +672,7 @@ agentplane_vitest_test(
         "//:node_modules/vitest",
         "//agentplane/app/frontend/sessions/testing:entity",
         "//agentplane/app/frontend/sessions/testing:state",
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:command_pb",
         "//agentplane/proto:event_pb",
         "//util/frontend:react_test_utils",
@@ -689,7 +689,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/app/frontend/ui:icons",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
     ],
 )
 
@@ -706,8 +706,8 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/app/frontend/transport:client",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/history_service/api:history_service_pb",
     ],
 )
 
@@ -723,13 +723,13 @@ agentplane_vitest_test(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/vitest",
-        "//agentplane/app:app_service_pb",
+        "//agentplane/app/api:app_service_pb",
         "//agentplane/app/frontend/sessions/testing:state",
         "//agentplane/app/frontend/transport:history_service_client",
         "//agentplane/app/frontend/transport:session_dispatcher_client",
         "//agentplane/app/frontend/transport:thread_metadata",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/history_service/api:history_service_pb",
         "//util/frontend:react_test_utils",
     ],
 )
@@ -763,8 +763,8 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/app/frontend/ui:last_seen",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:command_pb",
         "//util/frontend/transcript:message",
     ],
@@ -788,7 +788,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/app/frontend/transport:client",
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:event_log_pb",
         "//util/frontend:json_view",
         "//util/frontend/transcript:inspection",
@@ -817,7 +817,7 @@ agentplane_vitest_test(
         "//agentplane/app/frontend/sessions/testing:entity",
         "//agentplane/app/frontend/testing:connect_fetch",
         "//agentplane/app/frontend/transport:query",
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:event_pb",
         "//util/frontend:deferred_test_utils",
         "//util/frontend:react_test_utils",
@@ -837,7 +837,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/history_service/api:history_service_pb",
     ],
 )
 
@@ -850,7 +850,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/app/frontend/transport:stream_reader",
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/history_service/api:history_service_pb",
     ],
 )
 
@@ -867,7 +867,7 @@ ts_library(
         "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//agentplane/app:app_service_pb",
+        "//agentplane/app/api:app_service_pb",
         "//agentplane/app/frontend/transport:query",
         "//agentplane/app/frontend/ui:change_failure",
         "//agentplane/app/frontend/ui:inline_name",
@@ -893,7 +893,7 @@ agentplane_vitest_test(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/vitest",
-        "//agentplane/app:app_service_pb",
+        "//agentplane/app/api:app_service_pb",
         "//agentplane/app/frontend/sessions/testing:state",
         "//agentplane/app/frontend/testing:connect_fetch",
         "//agentplane/app/frontend/transport:query",
@@ -918,7 +918,7 @@ ts_library(
     deps = [
         ":client",
         "//agentplane/app/frontend/sandboxes:client",
-        "//agentplane/controlplane/environments/v1:environment_service_pb",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
     ],
 )
 
@@ -930,7 +930,7 @@ agentplane_vitest_test(
         "//:node_modules/vitest",
         "//agentplane/app/frontend/sessions/testing:state",
         "//agentplane/app/frontend/testing:sandbox",
-        "//agentplane/controlplane/environments/v1:environment_service_pb",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
     ],
 )
 
@@ -944,7 +944,7 @@ ts_library(
         "//agentplane/app/frontend/shell:tab_metadata",
         "//agentplane/app/frontend/transport:live",
         "//agentplane/app/frontend/transport:query",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/harness_host:harness_host_pb",
         "//agentplane/proto:session_pb",
     ],
@@ -958,9 +958,9 @@ agentplane_vitest_test(
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/vitest",
         "//agentplane/app/frontend/sessions/testing:state",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/harness_host:harness_host_pb",
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:event_pb",
         "//agentplane/proto:session_pb",
     ],
@@ -983,7 +983,7 @@ ts_library(
         "//agentplane/app/frontend/ui:icons",
         "//agentplane/app/frontend/ui:mark_glyph",
         "//agentplane/app/frontend/ui:status_mark",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
     ],
 )
 
@@ -1015,7 +1015,7 @@ agentplane_vitest_test(
         "//:node_modules/react-router",
         "//:node_modules/vitest",
         "//agentplane/app/frontend/testing:stream_status",
-        "//agentplane/policy/v1:policy_service_pb",
+        "//agentplane/policy/api:policy_service_pb",
         "//util/frontend:react_test_utils",
     ],
 )
@@ -1032,8 +1032,8 @@ ts_library(
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//agentplane/app:app_service_pb",
         "//agentplane/app:public_config_pb",
+        "//agentplane/app/api:app_service_pb",
         "//agentplane/app/frontend/app_config:client",
         "//agentplane/app/frontend/sandboxes:client",
         "//agentplane/app/frontend/transport:client",
@@ -1122,7 +1122,7 @@ ts_library(
         "//agentplane/app/frontend/ui:placeholder",
         "//agentplane/app/frontend/ui:status_mark",
         "//agentplane/app/frontend/ui:time_ago",
-        "//agentplane/controlplane/environments/v1:environment_service_pb",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
     ],
 )
 
@@ -1149,8 +1149,8 @@ agentplane_vitest_test(
         "//agentplane/app/frontend/testing:sandbox",
         "//agentplane/app/frontend/testing:thread_metadata",
         "//agentplane/app/frontend/transport:query",
-        "//agentplane/controlplane/environments/v1:environment_service_pb",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//util/frontend:react_test_utils",
     ],
 )
@@ -1181,7 +1181,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/react-router",
-        "//agentplane/app:app_service_pb",
+        "//agentplane/app/api:app_service_pb",
         "//agentplane/app/frontend/transport:history_service_client",
         "//agentplane/app/frontend/transport:live",
         "//agentplane/app/frontend/transport:session_dispatcher_client",
@@ -1189,7 +1189,7 @@ ts_library(
         "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/app/frontend/transport:thread_metadata",
         "//agentplane/app/frontend/transport:watch_collection",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
     ],
 )
 
@@ -1201,13 +1201,13 @@ ts_library(
         ":summary_fields",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@connectrpc/connect",
-        "//agentplane/app:app_service_pb",
+        "//agentplane/app/api:app_service_pb",
         "//agentplane/app/frontend/transport:app_service_client",
         "//agentplane/app/frontend/transport:client",
         "//agentplane/app/frontend/transport:history_service_client",
         "//agentplane/app/frontend/transport:session_dispatcher_client",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:event_pb",
         "//agentplane/proto:session_pb",
     ],
@@ -1221,11 +1221,11 @@ agentplane_vitest_test(
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@connectrpc/connect",
         "//:node_modules/vitest",
-        "//agentplane/app:app_service_pb",
+        "//agentplane/app/api:app_service_pb",
         "//agentplane/app/frontend/testing:connect_fetch",
         "//agentplane/app/frontend/testing:connect_proto",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
-        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:command_pb",
         "//agentplane/proto:session_pb",
     ],
@@ -1241,7 +1241,7 @@ ts_library(
         "//agentplane/app/frontend/sandboxes:client",
         "//agentplane/app/frontend/transport:app_service_client",
         "//agentplane/app/frontend/transport:session_dispatcher_client",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/proto:session_pb",
     ],
 )
@@ -1254,10 +1254,10 @@ agentplane_vitest_test(
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@connectrpc/connect",
         "//:node_modules/vitest",
-        "//agentplane/app:app_service_pb",
+        "//agentplane/app/api:app_service_pb",
         "//agentplane/app/frontend/testing:connect_fetch",
         "//agentplane/app/frontend/testing:connect_proto",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/proto:session_pb",
     ],
 )
@@ -1271,8 +1271,8 @@ ts_library(
         "//agentplane/app/frontend/transport:connect",
         "//agentplane/app/frontend/transport:session_dispatcher_client",
         "//agentplane/app/frontend/transport:stream_reader",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
-        "//agentplane/thread_service/api/threads:threads_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/thread_service/api:threads_pb",
     ],
 )
 
@@ -1295,8 +1295,8 @@ agentplane_vitest_test(
         "//agentplane/app/frontend/transport:query",
         "//agentplane/app/frontend/transport:stream_reader",
         "//agentplane/app/frontend/transport:stream_status",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
-        "//agentplane/thread_service/api/threads:threads_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/thread_service/api:threads_pb",
         "//util/frontend:react_test_utils",
     ],
 )
@@ -1329,8 +1329,8 @@ ts_library(
         "//agentplane/app/frontend/ui:icons",
         "//agentplane/app/frontend/ui:last_seen",
         "//agentplane/app/frontend/ui:placeholder",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
-        "//agentplane/thread_service/api/threads:threads_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/thread_service/api:threads_pb",
         "//util/frontend:markdown",
         "//util/frontend/transcript:message",
         "//util/frontend/transcript:virtualized_history",

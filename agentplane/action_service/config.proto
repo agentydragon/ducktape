@@ -3,13 +3,13 @@
 // Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
 edition = "2023";
 
-// Not agentplane.action_service: the API (api/contracts/action_service.proto) holds that package and shares message names.
+// Not agentplane.action_service: the API (api/action_service.proto) holds that package and shares message names.
 package agentplane.action_service.config;
 
 // Only the enums, not the API contract: these settings and their imports are checked for WIRE_JSON-breaking changes,
 // which would otherwise cover every API message.
-import "agentplane/action_service/api/contracts/execution_profile_mode.proto";
-import "agentplane/action_service/api/contracts/executor_kind.proto";
+import "agentplane/action_service/api/execution_profile_mode.proto";
+import "agentplane/action_service/api/executor_kind.proto";
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/identity/operator/config.proto";
 import "agentplane/net/peertls/config.proto";

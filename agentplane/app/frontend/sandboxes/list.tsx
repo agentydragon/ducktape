@@ -6,7 +6,7 @@ import {
   CreateEnvironmentRequestSchema,
   type CreateVolumeRequest,
   CreateVolumeRequestSchema,
-} from "../../../controlplane/environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/api/environment_service_pb";
 import { create as createProto } from "@bufbuild/protobuf";
 import { DurationSchema } from "@bufbuild/protobuf/wkt";
 import {

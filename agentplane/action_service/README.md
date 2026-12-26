@@ -6,8 +6,8 @@ external harnesses remain clients rather than state owners.
 
 Agent entry point: `agentplane guide /actions/index.md` ([source](docs/agents/index.md)), with lifecycle,
 recovery and Kubernetes/grant workflows. The Action, operator decision, and linkage APIs are
-defined by their [protobuf contracts](api/contracts/README.md); the Web Push schema remains in
-[web_push_service.proto](api/web_push/web_push_service.proto). The integration app forwards browser
+defined by their [protobuf contracts](api/README.md); the Web Push schema remains in
+[web_push_service.proto](api/web_push_service.proto). The integration app forwards browser
 calls through its Connect transport at `/upstream/actions`. `ActionService` and
 `OperatorActionService` are native gRPC APIs; their protobuf contracts do not define REST bindings.
 
@@ -28,7 +28,7 @@ Console's being the one to retire, not two systems that happen to resemble each 
 ## External Connections
 
 External MCP Connections are owned by [`mcp_edge/internal/connections`](../mcp_edge/internal/connections/); the
-generated [`ConnectionService`](../mcp_edge/api/connection/connection_service.proto) defines its operator API.
+generated [`ConnectionService`](../mcp_edge/api/connection_service.proto) defines its operator API.
 Consent selects an eligible live Identity. The MCP edge resolves each Connection grant to its
 current bound Identity and delegates using its exact service SVID. ActionRequests record the
 effective Identity incarnation, authenticated service actor, and typed Connection/grant provenance.
@@ -85,7 +85,7 @@ an active grant; reconnect also revokes the Connection's previous grants. Grant 
 issuance share the code-exchange transaction. See the
 [enrollment store](../mcp_edge/internal/connections/enrollments.go),
 [authorization store](../mcp_edge/internal/connections/authorizations.go),
-[consent API](../mcp_edge/api/connection/connection_service.proto), and
+[consent API](../mcp_edge/api/connection_service.proto), and
 [OAuth code exchange](../mcp_edge/internal/authserver/tokens.go).
 
 ## Caller UID provenance
@@ -269,7 +269,7 @@ Configure `base_url`, `integration_app_url`, `upstream_issuer`, `upstream_client
 `upstream_client_secret_file`, `upstream_subject`, and `approving_operator` in the optional `oauth`
 settings. See the edge's [Go OAuth configuration](../mcp_edge/cmd/config.go), the
 [authorization server](../mcp_edge/internal/authserver/authserver.go), and the
-[ConnectionService contract](../mcp_edge/api/connection/connection_service.proto).
+[ConnectionService contract](../mcp_edge/api/connection_service.proto).
 
 | Tool                         | Use                                                                                                                                                                   |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

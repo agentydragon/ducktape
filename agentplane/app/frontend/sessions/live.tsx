@@ -14,10 +14,7 @@ import {
 import { useMatch, useSearchParams } from "react-router";
 
 import { followHistoricalThreads, followSessions } from "../transport/session_dispatcher_client";
-import type {
-  HistoricalThread,
-  Session,
-} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import type { HistoricalThread, Session } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 
 import { type Live, type WatchHealth } from "../transport/live";
 import { type StreamConnection } from "../transport/stream_reader";
@@ -25,7 +22,7 @@ import { type StreamStatus, useStreamStatus } from "../transport/stream_status";
 import { followSessionSummaries } from "../transport/history_service_client";
 import { followThreadMetadata } from "../transport/thread_metadata";
 import { WatchCollection } from "../transport/watch_collection";
-import type { ThreadMetadata } from "../../app_service_pb";
+import type { ThreadMetadata } from "../../api/app_service_pb";
 
 import { type ThreadView, selectThreadWindow, type ThreadListing } from "./client";
 import {

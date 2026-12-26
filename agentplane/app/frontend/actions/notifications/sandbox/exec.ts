@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { actionArguments } from "../../presentation";
 
-import type { ActionRequest } from "../../../../../action_service/api/contracts/action_service_pb";
+import type { ActionRequest } from "../../../../../action_service/api/action_service_pb";
 import { sandboxExecNotes } from "../../schemas/sandbox/exec";
 import { commandNotificationText } from "../command";
 import type { ActionNotificationParts } from "../types";

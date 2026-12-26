@@ -33,7 +33,7 @@ import {
   SessionStatusSchema,
   SessionDispatcher,
   DeliveryState,
-} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import {
   HistoryService,
   FeedStatus,
@@ -44,10 +44,10 @@ import {
   ReadSessionObservationsRequestSchema,
   ThreadEntityKind,
   SessionSummarySchema,
-} from "../../../history_service/api/history/history_service_pb";
+} from "../../../history_service/api/history_service_pb";
 import { Operation } from "../../../proto/command_pb";
 import { Harness, HarnessState, LaunchOutcome, SetupState } from "../../../proto/session_pb";
-import { ThreadMetadataSchema } from "../../app_service_pb";
+import { ThreadMetadataSchema } from "../../api/app_service_pb";
 
 function watchedSession(id = "thread-id", name = "sandbox", uid = "sandbox-uid") {
   return create(SessionSchema, {

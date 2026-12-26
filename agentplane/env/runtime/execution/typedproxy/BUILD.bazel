@@ -7,7 +7,7 @@ go_library(
     srcs = ["proxy.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedproxy",
     deps = [
-        "//agentplane/env/runtime/execution:executor_go_proto",
+        "//agentplane/env/api:executor_go_proto",
         "//agentplane/env/runtime/execution/typedbackend",
         "//agentplane/grpc/rpcerror",
         "//agentplane/grpc/streaming",
@@ -23,7 +23,7 @@ go_test(
     embed = [":typedproxy"],
     race = "on",
     deps = [
-        "//agentplane/env/runtime/execution:executor_go_proto",
+        "//agentplane/env/api:executor_go_proto",
         "//agentplane/env/runtime/execution/native",
         "//agentplane/env/runtime/execution/typedbackend",
         "//agentplane/testing/channeltest",

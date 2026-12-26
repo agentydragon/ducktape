@@ -10,8 +10,8 @@ its RBAC](../../cluster/docs/agent_rbac.md#kubernetes-accounts).
 The service is `cmd/`, `internal/` and `config.proto`, with its test fixtures under `testing/`.
 The other directories are PolicyService's API and the client libraries other services use:
 
-- `v1/`: the PolicyService API. `api/resourcev1/`: the PolicySet and PolicyBinding messages that API, the store and the
-  Crossplane provider share.
+- `api/`: the PolicyService API, and the PolicySet and PolicyBinding messages (`policy_types.proto`) that API, the
+  store and the Crossplane provider share.
 - `identitycache/`: a watched view of Identities for name lookups.
 - `identityclaims/`: claims that keep an Identity from being deleted while something uses it.
 - `reader/`, `resolution/`: binding lookups by Subject and resolution of the PolicySets a binding names.

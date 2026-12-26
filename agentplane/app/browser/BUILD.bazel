@@ -1,4 +1,4 @@
-# gazelle:resolve py agentplane.app.app_service_pb2 //agentplane/app:app_service_pb2
+# gazelle:resolve py agentplane.app.api.app_service_pb2 //agentplane/app/api:app_service_pb2
 
 load("@image_pins//:pins.bzl", "NGINX_UNPRIVILEGED_DIGEST", "POSTGRES_18_DIGEST", "RYUK_DIGEST")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
@@ -25,8 +25,8 @@ py_test(
         "//agentplane/app/testing:connect",
         "//agentplane/app/testing:replication_process",
         "//agentplane/app/testing:thread_browser",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/controlplane/environments/testing:controller_site",
-        "//agentplane/controlplane/environments/v1:environment_service_pb2",
         "//testing/frontend_visual:capture",
         "@pypi//playwright",
         "@pypi//protobuf",  # keep: mypy follows generated EnvironmentService messages
@@ -52,7 +52,7 @@ py_test(
     deps = [
         ":conftest",
         "//:conftest",
-        "//agentplane/app:app_service_pb2",
+        "//agentplane/app/api:app_service_pb2",
         "//agentplane/app/frontend/testing:history_interactions",
         "//agentplane/app/testing:connect",
         "//agentplane/app/testing:history",
@@ -64,10 +64,10 @@ py_test(
         "//agentplane/app/testing:thread_view_marks",
         "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
         "//agentplane/controlplane/session_dispatcher:client",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
         "//agentplane/controlplane/session_dispatcher/testing:dispatcher_process",
-        "//agentplane/history_service/api/history:history_service_pb2",
+        "//agentplane/history_service/api:history_service_pb2",
         "//agentplane/history_service/testing:go_service",
         "//agentplane/history_service/testing:history",
         "//agentplane/proto:command_pb2",
@@ -100,7 +100,7 @@ py_test(
         "//agentplane/app/frontend/testing:history_interactions",
         "//agentplane/app/testing:history_requests",
         "//agentplane/app/testing:thread_browser",
-        "//agentplane/history_service/api/history:history_service_pb2",
+        "//agentplane/history_service/api:history_service_pb2",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//playwright",
         "@pypi//protobuf",

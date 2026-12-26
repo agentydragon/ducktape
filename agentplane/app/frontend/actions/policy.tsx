@@ -2,7 +2,7 @@ import { actions } from "../transport/actions_client";
 import { Alert, Box, Stack, Table, Text, Title } from "@mantine/core";
 import { type JSX, useMemo } from "react";
 
-import { type CallerActionPolicy, type EffectivePolicy } from "../../../action_service/api/contracts/action_service_pb";
+import { type CallerActionPolicy, type EffectivePolicy } from "../../../action_service/api/action_service_pb";
 import { CodeBlock } from "../../../../util/frontend/code_block";
 import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
 import { useOptionalStreamStatus } from "../transport/stream_status";

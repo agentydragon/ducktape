@@ -1,4 +1,4 @@
-import type { ActionRequest } from "../../../../action_service/api/contracts/action_service_pb";
+import type { ActionRequest } from "../../../../action_service/api/action_service_pb";
 import { actionArguments } from "../presentation";
 import { modifyThreadLabelsArguments, moveNodeArguments } from "../schemas/integration_previews";
 import type { ActionNotificationParts } from "./types";

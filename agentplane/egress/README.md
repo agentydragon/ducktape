@@ -171,7 +171,7 @@ Review all rules referencing the same credential when adding a destination.
 
 ### Git and PR permissions
 
-[Policy schema](../policy/api/resourcev1/policy_types.proto) ·
+[Policy schema](../policy/api/policy_types.proto) ·
 [Staging rule builder](../../cluster/cdk8s/agentplane/egress_staging_credentials.py)
 · [Rendered examples](../../cluster/cdk8s/agentplane/test_egress_staging_credentials.py)
 
@@ -304,7 +304,7 @@ Also here:
   a PostgreSQL container; the package tests beside the code cover the decision itself.
 
 Credential definitions are PolicyService records (`EgressCredentialSpec` in
-<../policy/v1/policy_service.proto>); the Agentplane Crossplane provider keeps its own CRD structs.
+<../policy/api/policy_service.proto>); the Agentplane Crossplane provider keeps its own CRD structs.
 
 ## Sidecar routes
 
@@ -439,7 +439,7 @@ and certificate. The [response](SPEC.md#upstream-address) reflects one replica's
 
 ## Admin gRPC API
 
-`EgressAdmin` (<api/admin/egress_admin.proto>) serves the operator reads on the admin listener:
+`EgressAdmin` (<api/egress_admin.proto>) serves the operator reads on the admin listener:
 `ListDecisions` lists a subject's recent decisions, `WatchDecisions` sends that window on subscribing
 and then its changes, `WatchCredentials` sends the redacted credential inventory and then its changes,
 and `GetHealth` carries the readiness verdict as `ready` with the facts it rests on (`synced`,

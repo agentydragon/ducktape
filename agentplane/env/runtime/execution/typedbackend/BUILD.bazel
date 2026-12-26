@@ -7,7 +7,7 @@ go_library(
     srcs = ["server.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedbackend",
     deps = [
-        "//agentplane/env/runtime/execution:executor_go_proto",
+        "//agentplane/env/api:executor_go_proto",
         "//agentplane/env/runtime/execution/envpolicy",
         "//agentplane/env/runtime/execution/native",
         "@org_golang_google_grpc//codes",
@@ -20,7 +20,7 @@ go_test(
     srcs = ["server_test.go"],
     embed = [":typedbackend"],
     deps = [
-        "//agentplane/env/runtime/execution:executor_go_proto",
+        "//agentplane/env/api:executor_go_proto",
         "//agentplane/env/runtime/execution/native",
     ],
 )

@@ -22,7 +22,7 @@ from mcp.shared.auth import AuthorizationCodeResult, OAuthClientMetadata
 from pydantic import AnyUrl
 
 from agentplane.app.testing.connect import rpc
-from agentplane.mcp_edge.api.connection import connection_service_pb2
+from agentplane.mcp_edge.api import connection_service_pb2
 from agentplane.proto import identity_pb2
 
 REDIRECT_URI = "http://127.0.0.1:49152/test-mcp-callback"

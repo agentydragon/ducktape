@@ -3,8 +3,8 @@ package service
 import (
 	"time"
 
-	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
-	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 )
 

@@ -9,10 +9,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
 	"google.golang.org/protobuf/types/known/structpb"
 
-	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
-	operatorpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
+	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
+	operatorpb "github.com/agentydragon/ducktape/agentplane/action_service/api/operator_action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/inventory"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"

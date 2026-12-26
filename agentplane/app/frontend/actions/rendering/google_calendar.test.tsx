@@ -4,13 +4,13 @@ import {
   OperatorActionService,
   GoogleCalendarEventScope,
   type GetGoogleCalendarEventPreviewResponseSchema,
-} from "../../../../action_service/api/contracts/operator_action_service_pb";
+} from "../../../../action_service/api/operator_action_service_pb";
 import { rpcRoute } from "../../testing/connect_fetch";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 
-import { ActionIdentitySchema } from "../../../../action_service/api/contracts/action_service_pb";
+import { ActionIdentitySchema } from "../../../../action_service/api/action_service_pb";
 import { installActionRpc, mount, toolResult } from "../testing/harness";
 import { eventTime, formatEventRange, formatEventTime } from "./google_calendar_time";
 import { appActionRendering } from "./index";

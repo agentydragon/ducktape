@@ -1,5 +1,5 @@
-# gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
-# gazelle:resolve py agentplane.policy.v1.policy_service_pb2_grpc //agentplane/policy/v1:policy_service_pb2_grpc
+# gazelle:resolve py agentplane.policy.api.policy_service_pb2 //agentplane/policy/api:policy_service_pb2
+# gazelle:resolve py agentplane.policy.api.policy_service_pb2_grpc //agentplane/policy/api:policy_service_pb2_grpc
 load("//devinfra/python:defs.bzl", "py_library")
 
 package(

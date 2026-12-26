@@ -10,7 +10,7 @@ import {
   GrantSchema,
   GrantStatus,
   type Connection,
-} from "../../../mcp_edge/api/connection/connection_service_pb";
+} from "../../../mcp_edge/api/connection_service_pb";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { IdentitySchema } from "../../../proto/identity_pb";
 import { rpcWatch } from "../testing/network";

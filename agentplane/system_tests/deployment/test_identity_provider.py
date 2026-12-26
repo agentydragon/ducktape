@@ -24,8 +24,8 @@ from agentplane.net.peertls.config import (
     SESSIONS_URI,
 )
 from agentplane.policy import config_pb2
+from agentplane.policy.api import policy_service_pb2 as pb, policy_service_pb2_grpc as rpc
 from agentplane.policy.testing.policy_client import PolicyClient
-from agentplane.policy.v1 import policy_service_pb2 as pb, policy_service_pb2_grpc as rpc
 from agentplane.system_tests.deployment.fixture_database import add_database
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.port_forward import PortForward, async_port_forward

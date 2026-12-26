@@ -1,5 +1,5 @@
 import { type JSX } from "react";
-import type { ThreadMetadata } from "../../app_service_pb";
+import type { ThreadMetadata } from "../../api/app_service_pb";
 import { Group } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 

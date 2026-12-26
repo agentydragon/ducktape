@@ -6,8 +6,8 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/sandboxinventory",
     visibility = ["//agentplane/controlplane/session_dispatcher/component:__pkg__"],
     deps = [
+        "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/environments/observedstate",
-        "//agentplane/controlplane/environments/v1:environment_service_go_proto",
         "//agentplane/controlplane/session_dispatcher/dispatcher",
         "//agentplane/grpc/streaming",
         "//agentplane/identity/auth",
@@ -23,8 +23,8 @@ go_test(
     srcs = ["inventory_test.go"],
     embed = [":sandboxinventory"],
     deps = [
+        "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/environments/observedstate",
-        "//agentplane/controlplane/environments/v1:environment_service_go_proto",
         "//agentplane/controlplane/session_dispatcher/dispatcher",
         "//agentplane/proto:identity_go_proto",
         "@org_golang_google_protobuf//types/known/emptypb",
@@ -38,10 +38,10 @@ go_test(
     embed = [":sandboxinventory"],
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/environments/testing/servicetest",
-        "//agentplane/controlplane/environments/v1:environment_service_go_proto",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
         "//agentplane/controlplane/session_dispatcher/dispatcher",
-        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
         "//agentplane/controlplane/session_dispatcher/internal/placement",
         "//agentplane/controlplane/session_dispatcher/internal/store",
         "//agentplane/controlplane/session_dispatcher/migrations",

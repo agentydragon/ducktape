@@ -22,7 +22,7 @@ from agentplane.env.e2e.testing.gateway import Gateway
 from agentplane.env.e2e.testing.pid1_diagnostics import WaitEvidence
 from agentplane.env.e2e.testing.process_fixtures import wait_for_exit
 from agentplane.harness_host import harness_host_pb2
-from agentplane.history_service.api.ingress import session_ingress_pb2, session_ingress_pb2_grpc
+from agentplane.history_service.api import session_ingress_pb2, session_ingress_pb2_grpc
 from agentplane.proto import session_pb2
 from devinfra.oci.oci import load_oci_image
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir

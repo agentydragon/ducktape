@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	pb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
+	pb "github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedbackend"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"

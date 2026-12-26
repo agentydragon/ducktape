@@ -521,7 +521,7 @@ for direct service calls. Caller Identity delegation and profile-aware Action ap
 ### `ACTION_PROTO_CONTRACT_DESIGN` — generating RPC-backed Actions and MCP tools
 
 **Later design decision.** Compare a handwritten adapter with a generated Action, MCP tool and JSON
-Schema for one unary RPC. Start with [`ListEnvironments`](../controlplane/environments/v1/environment_service.proto)
+Schema for one unary RPC. Start with [`ListEnvironments`](../controlplane/environments/api/environment_service.proto)
 and its [Action input](../action_service/environments/contract/inputs.go). Show the tool an
 agent would discover, a sample call, and its result.
 
@@ -2747,9 +2747,9 @@ A Sandbox can own a grant or scope a rule independently of which Identity receiv
    through egress. Check access and revocation separately from native GitOps
    RoleBindings. Preserve a revocation path while migrating remaining holders.
 3. After reader and writer rollout and zero live use, retire legacy subject
-   storage, [binding watch selectors](../policy/v1/policy_service.proto)
+   storage, [binding watch selectors](../policy/api/policy_service.proto)
    and the ServiceAccount selectors in
-   [Action policy queries](../action_service/api/contracts/action_service.proto).
+   [Action policy queries](../action_service/api/action_service.proto).
    Check App fallbacks, catalog joins and fixtures. Reserve removed protobuf
    fields and preserve historical attribution.
 

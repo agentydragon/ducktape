@@ -7,8 +7,8 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
-from agentplane.controlplane.environments.v1 import environment_service_pb2
-from agentplane.egress.api.admin.egress_admin_pb2 import Decision
+from agentplane.controlplane.environments.api import environment_service_pb2
+from agentplane.egress.api.egress_admin_pb2 import Decision
 from agentplane.egress.resources import placeholder_of
 from agentplane.system_tests.driver import egress_decisions
 from agentplane.system_tests.driver.cluster import Cluster

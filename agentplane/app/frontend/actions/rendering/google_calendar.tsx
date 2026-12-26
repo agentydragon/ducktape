@@ -7,7 +7,7 @@ import { Line } from "../../ui/line";
 import {
   GoogleCalendarEventScope,
   type GoogleCalendarEventTime,
-} from "../../../../action_service/api/contracts/operator_action_service_pb";
+} from "../../../../action_service/api/operator_action_service_pb";
 import { GoogleCalendarIcon } from "../../ui/brand_icons";
 import { getGoogleCalendarPreview } from "../client";
 import { definePreview, defineReceiptPreview, type PreviewProps } from "./entry";

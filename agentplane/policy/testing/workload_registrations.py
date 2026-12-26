@@ -17,8 +17,8 @@ from typing import Any, cast
 from kubernetes_asyncio import client as k8s_client
 
 from agentplane.net.peertls.config import CROSSPLANE_PROVIDER_AGENTPLANE_URI, SANDBOX_CONTROLLER_URI
+from agentplane.policy.api import policy_service_pb2
 from agentplane.policy.testing.policy_controller_process import PolicyController
-from agentplane.policy.v1 import policy_service_pb2
 from agentplane.testing.kubernetes import CustomObjectsClient
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.retry import assertion_attempts

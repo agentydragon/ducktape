@@ -1,6 +1,6 @@
 load("//devinfra/python:defs.bzl", "py_library")
 
-# gazelle:resolve py agentplane.controlplane.environments.v1.environment_service_pb2 //agentplane/controlplane/environments/v1:environment_service_pb2
+# gazelle:resolve py agentplane.controlplane.environments.api.environment_service_pb2 //agentplane/controlplane/environments/api:environment_service_pb2
 
 package(
     default_testonly = True,

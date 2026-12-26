@@ -8,5 +8,5 @@ go_library(
         "//agentplane/action_service:__subpackages__",
         "//agentplane/mcp_edge/internal/mcpserver:__pkg__",
     ],
-    deps = ["//agentplane/action_service/api/contracts:action_service_go_proto"],
+    deps = ["//agentplane/action_service/api:action_service_go_proto"],
 )

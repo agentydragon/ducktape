@@ -23,12 +23,12 @@ import {
   ThreadCommandOutcome,
   type ThreadCommand,
   type ThreadEntity,
-} from "../../../history_service/api/history/history_service_pb";
+} from "../../../history_service/api/history_service_pb";
 import { Operation } from "../../../proto/command_pb";
 import {
   DeliveryState,
   type DispatchWorksetItem,
-} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 
 type CommandEntity = ThreadEntity & { entity: { case: "command"; value: ThreadCommand } };
 export type LocalNotice = (command: LocalCommand) =>

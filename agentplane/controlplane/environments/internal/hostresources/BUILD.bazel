@@ -7,9 +7,9 @@ go_library(
     srcs = ["provider.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/hostresources",
     deps = [
+        "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/environments/internal/resourcemetrics",
         "//agentplane/controlplane/environments/sandboxapi",
-        "//agentplane/controlplane/environments/v1:environment_service_go_proto",
         "@io_k8s_api//core/v1:core",
         "@io_k8s_apimachinery//pkg/api/errors",
         "@io_k8s_apimachinery//pkg/types",

@@ -10,10 +10,10 @@ from uuid import uuid4
 
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
-from agentplane.action_service.api.contracts import action_service_pb2
+from agentplane.action_service.api import action_service_pb2
 from agentplane.action_service.policies.resources import ACTION_RULE_TYPE
-from agentplane.controlplane.environments.v1 import environment_service_pb2
-from agentplane.policy.v1 import policy_service_pb2
+from agentplane.controlplane.environments.api import environment_service_pb2
+from agentplane.policy.api import policy_service_pb2
 from agentplane.system_tests.driver.cleanup import finish_cleanup
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.policy_service import policy_manager_client

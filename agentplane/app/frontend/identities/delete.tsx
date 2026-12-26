@@ -7,7 +7,7 @@ import { Alert, Button, Group, List, Modal, Stack, Text } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useRef, useState } from "react";
 
-import type { Identity } from "../../../policy/v1/policy_service_pb";
+import type { Identity } from "../../../policy/api/policy_service_pb";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { SuspensePlaceholder } from "../ui/placeholder";
 import {

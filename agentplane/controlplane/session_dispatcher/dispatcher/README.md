@@ -19,7 +19,7 @@ Pod replacement, and wake with deployed services.
   `CreateSession`, `GetSession`, and `ListSessions` create and read logical Session records; the
   other Session RPCs operate on them. `GetDispatch`, `ListDispatches`, `WatchDispatches`, and
   `CancelDispatch` read or cancel command receipts
-  ([proto](api/session/session_dispatcher.proto)). Commands name the Session; Dispatcher resolves its placement.
+  ([proto](../api/session_dispatcher.proto)). Commands name the Session; Dispatcher resolves its placement.
   `command_id` is the idempotency key across every command RPC.
 - **Watching**: `WatchDispatches` sends current Dispatch rows in scope,
   ordered by version, then a `CaughtUp` checkpoint. It replays versions after the request's opaque,
