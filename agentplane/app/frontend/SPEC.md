@@ -232,8 +232,10 @@ confirmed error at its boundary: a runner's refusal reads "Runner refused" and i
 admission. A recorded delivery-attempt error can be red while the outcome remains unknown. Unknown outcomes without such an error leave the first unverified stage dashed.
 The state opens its reason without resizing the message row. Admissions and cancellations outside
 the conversation are available in Delivery history.
-The browser reports stale delivery updates, clipped active work or issues, and expired receipt
-coverage. When a reason is abbreviated, the browser reads the full retained reason by command ID.
+Through a workset watch outage, these commands stay on screen, dimmed under "Last seen" past the
+topbar's grace, and the topbar's spinner names the Session commands stream. The browser reports clipped
+active work or issues, and expired receipt coverage. When a reason is abbreviated, the browser reads the
+full retained reason by command ID.
 
 An operator can acknowledge a failed or unknown Dispatcher delivery issue. The App stores the
 preference for the verified OIDC operator, Thread, command ID, and exact receipt revision. Another

@@ -18,6 +18,7 @@ import {
   type useNoticeAcknowledgements,
 } from "./command_notice_attention";
 import type { ThreadDeliveryState } from "./thread_delivery";
+import { LastSeen } from "../ui/last_seen";
 import {
   ThreadCommandOutcome,
   type ThreadCommand,
@@ -536,48 +537,50 @@ export function OutstandingDispatchCommands({
   const snapshot = workset.snapshot;
   const olderIssues = snapshot?.moreRecentIssuesAvailable;
   const moreCommands = snapshot && (snapshot.active.length > MAX_INLINE_ACTIVE || snapshot.moreActiveAvailable);
+  const rows = visible.map((item) => {
+    const id = item.commandId;
+    const original = originals.commands?.get(id)?.command?.operation;
+    const progress = receiptProgress(delivery, item);
+    if (item.operation === Operation.SUBMIT_INPUT) {
+      const issue = isDeliveryIssue(item.state) || item.state === DeliveryState.CANCELLED_IN_DISPATCHER;
+      return (
+        <UserInputBubble
+          key={id}
+          commandId={id}
+          text={
+            original?.case === "submitInput"
+              ? original.value.text
+              : originals.complete
+                ? "Original input unavailable"
+                : null
+          }
+          phase={issue ? "failed" : "pending"}
+          pending={!issue}
+          progress={progress}
+        />
+      );
+    }
+    return (
+      <ControlCommandBubble
+        key={id}
+        id={id}
+        description={original ? controlDescription(original) : deliveryOperationLabel(item.operation)}
+        modelChange={item.operation === Operation.CHANGE_MODEL}
+        progress={progress}
+      />
+    );
+  });
   return (
     <>
-      {visible.map((item) => {
-        const id = item.commandId;
-        const original = originals.commands?.get(id)?.command?.operation;
-        const progress = receiptProgress(delivery, item);
-        if (item.operation === Operation.SUBMIT_INPUT) {
-          const issue = isDeliveryIssue(item.state) || item.state === DeliveryState.CANCELLED_IN_DISPATCHER;
-          return (
-            <UserInputBubble
-              key={id}
-              commandId={id}
-              text={
-                original?.case === "submitInput"
-                  ? original.value.text
-                  : originals.complete
-                    ? "Original input unavailable"
-                    : null
-              }
-              phase={issue ? "failed" : "pending"}
-              pending={!issue}
-              progress={progress}
-            />
-          );
-        }
-        return (
-          <ControlCommandBubble
-            key={id}
-            id={id}
-            description={original ? controlDescription(original) : deliveryOperationLabel(item.operation)}
-            modelChange={item.operation === Operation.CHANGE_MODEL}
-            progress={progress}
-          />
-        );
-      })}
-      {workset.stale && (
-        <Text size="xs" c="dimmed" role="status">
-          {snapshot
-            ? "Showing the last delivery update while reconnecting."
-            : "Delivery updates are unavailable while reconnecting."}
-        </Text>
-      )}
+      {/* Rows from a watch that is out stay, under Last seen; wrapping no rows would add an empty item to the tail. */}
+      {rows.length > 0 &&
+        (delivery.worksetStream ? (
+          <LastSeen status={delivery.worksetStream}>
+            <Stack gap="xs">{rows}</Stack>
+          </LastSeen>
+        ) : (
+          rows
+        ))}
       {workset.coverageLost && (
         <Text size="xs" c="dimmed" role="status">
           Some earlier delivery receipts may have expired.
