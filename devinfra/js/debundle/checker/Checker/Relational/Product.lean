@@ -71,17 +71,18 @@ structure Past (ps : List HostPromise) (ready : State World.probe) (pre us : Lis
   spent : ∀ w, Domain ps used w → ∀ t : State w, Reaches ready pre t → ∀ fuel t',
     Machine.runUnits fuel us t = .ok () t' → least ≤ fuel
 
-private def past {pre : List LinkedUnit} (k : Known ps ready pre) : (us : List LinkedUnit) → Past ps ready pre us
-  | [] => ⟨(List.append_nil pre).symm ▸ k, false, 0, fun _ _ _ _ _ _ _ => Nat.zero_le _⟩
+/-- `pre` is a function so that no run builds the list, which only the proofs read. -/
+private def past (pre : Unit → List LinkedUnit) (k : Known ps ready (pre ())) : (us : List LinkedUnit) → Past ps ready (pre ()) us
+  | [] => ⟨(List.append_nil _).symm ▸ k, false, 0, fun _ _ _ _ _ _ _ => Nat.zero_le _⟩
   | u :: us =>
     let e := early k.answers k.state u
-    let r := past (k.step u) us
-    have later {w : World} (hw : Domain ps r.used w) {t : State w} (reach : Reaches ready pre t) {fuel : Nat} {t' : State w}
+    let r := past (fun _ => pre () ++ [u]) (k.step u) us
+    have later {w : World} (hw : Domain ps r.used w) {t : State w} (reach : Reaches ready (pre ()) t) {fuel : Nat} {t' : State w}
         (ran : Machine.runUnits fuel (u :: us) t = .ok () t') : r.least ≤ fuel := by
       rw [show u :: us = [u] ++ us from rfl, MachineExchange.append] at ran
       obtain ⟨_, mid, first, rest⟩ := bind_ok ran
       exact r.spent w hw mid (reach_more reach fun m le => more_fuel le first) fuel t' rest
-    let known : Known ps ready (pre ++ u :: us) := List.append_assoc pre [u] us ▸ r.known
+    let known : Known ps ready (pre () ++ u :: us) := List.append_assoc _ [u] us ▸ r.known
     if held : k.covers e.needs = true then
       ⟨known, k.uses e.needs || r.used, max e.bound r.least, fun w hw t reach fuel t' ran =>
         have enough : e.bound ≤ fuel := Nat.le_of_not_lt fun short => by
@@ -322,7 +323,7 @@ private def product (root : ready.region = 0) : Nat → {pre : List LinkedUnit} 
           rw [whole done.1, whole done.2] at this
           rw [this]⟩⟩
       else
-        let p := past k (us.take n)
+        let p := past (fun _ => _) k (us.take n)
         let ⟨other, ⟨rest⟩⟩ ← product root gas p.known (max floor p.least) (Nat.le_trans two (Nat.le_max_left ..)) (us.drop n) (vs.drop n)
         return ⟨p.used || other, ⟨by
           have := Equal.common two same p.spent rest

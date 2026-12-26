@@ -117,7 +117,7 @@ structure GraphUnitSource where
 
 private def GraphState.locatePartUnit (state : GraphState) (unit : GraphUnitId) :
     Option (GraphPart × FileUnitOrdinal) :=
-  state.parts.toList.findSome? fun part =>
+  state.parts.findSome? fun part =>
     (unit.localOrdinal part.base part.file.nodes.size).map fun ordinal => (part, ordinal)
 
 /-- The source file and its local ordinal for a graph-wide unit. -/
