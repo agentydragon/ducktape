@@ -228,6 +228,10 @@ public def main : IO Unit := do
   let absent := [HostPromise.typeofUndefined "process"]
   check "typeof of an absent global" .swap [kind, label] (ps := absent)
   check "typeof of an unknown global" .opaque [kind, label] (ps := [HostPromise.typeofUndefined "other"])
+  for (name, answered, ps) in [("Math", true, promises), ("Symbol", true, promises), ("document", false, promises),
+      ("document", true, HostPromise.windowStartup :: promises), ("fetch", true, HostPromise.windowStartup :: promises)] do
+    check s!"typeof {name}" (if answered then .swap else .opaque) [const "kind" (.prim (.globalTypeof name) []), label]
+      (ps := ps)
   check "typeof of an absent global after a host call" .opaque [start, kind, label] (ps := absent)
   let realm := const "realm" (global "Math")
   check "promised read through an alias" .swap [realm, const "seen" (.get (.var "realm") (.str "min")), label]

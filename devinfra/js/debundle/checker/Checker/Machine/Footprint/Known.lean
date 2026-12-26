@@ -107,27 +107,68 @@ theorem promised?_stable {ref : HostRef} {value : HostValue} (found : promised? 
   obtain ⟨p, mem, read⟩ := List.exists_of_findSome?_eq_some found
   exact reads_stable read (hw p mem)
 
+/-- The type that the promises give to a host value. -/
+private def promisedType? (ps : List HostPromise) : HostValue → Option TypeofTag
+  | .undef => some .undefined
+  | .number _ => some .number
+  | .identity id => (intrinsicType? id).orElse fun _ => ps.findSome? fun
+    | .observations _ facts => facts.typeofIdentities.lookup id
+    | _ => none
+
+/-- The answer that the promises give to `typeof name`: the type of the global they describe, or `"undefined"` if they
+say that there is none. -/
+def promisedTypeof? (ps : List HostPromise) (name : String) : Option TypeofTag :=
+  match promised? ps (.binding name) with
+  | some value => promisedType? ps value
+  | none => if ps.any (fun | .observations _ facts => facts.absent name | _ => false) then some .undefined else none
+
+private theorem promisedType?_eq {value : HostValue} {tag : TypeofTag} (found : promisedType? ps value = some tag)
+    {w : World} (hw : HostPromise.Worlds ps w) : value.typeof? w.hostTypeof = some tag.text := by
+  cases value with
+  | undef | number => cases found; rfl
+  | identity id =>
+    simp only [promisedType?] at found
+    simp only [HostValue.typeof?]
+    cases native : intrinsicType? id with
+    | some t => rw [native] at found; cases found; rfl
+    | none =>
+      rw [native] at found
+      obtain ⟨p, mem, row⟩ := List.exists_of_findSome?_eq_some found
+      cases p with
+      | observations _ facts => exact (hw _ mem).2.2.1 id tag row
+      | _ => cases row
+
+theorem promisedTypeof?_holds {name : String} {tag : TypeofTag} (found : promisedTypeof? ps name = some tag)
+    {w : World} (hw : HostPromise.Worlds ps w) (state : w.σ) : (HostFact.typeof name tag).Holds w state := by
+  unfold promisedTypeof? at found
+  split at found
+  · rename_i value bound
+    simp [HostFact.Holds, World.observeBindingType, promised?_stable bound hw state, promisedType?_eq found hw]
+  · split at found
+    · rename_i gone
+      cases found
+      obtain ⟨p, mem, gone⟩ := List.any_eq_true.mp gone
+      cases p with
+      | observations _ facts =>
+        have typed := gone
+        simp only [HostPremises.absent, Bool.and_eq_true, beq_iff_eq] at typed
+        simp [HostFact.Holds, World.observeBindingType, (hw _ mem).2.2.2 name gone state,
+          (hw _ mem).1 name _ typed.1 state]
+      | _ => simp at gone
+    · cases found
+
 /-- Whether the promises establish `fact`. -/
 def promisedFact (ps : List HostPromise) : HostFact → Bool
   | .read ref value => promised? ps ref == some value
-  | .absent name => ps.any fun
-    | .observations _ facts => facts.absent name
-    | _ => false
+  | .typeof name tag => promisedTypeof? ps name == some tag
 
 theorem promisedFact_holds {fact : HostFact} (found : promisedFact ps fact = true) {w : World}
     (hw : HostPromise.Worlds ps w) (state : w.σ) : fact.Holds w state := by
   cases fact with
   | read ref value => exact promised?_stable (by simpa [promisedFact] using found) hw state
-  | absent name =>
-    obtain ⟨p, mem, gone⟩ := List.any_eq_true.mp found
-    cases p with
-    | observations _ facts =>
-      have typed := gone
-      simp only [HostPremises.absent, Bool.and_eq_true, beq_iff_eq] at typed
-      exact ⟨(hw _ mem).2.2.2 name gone state, (hw _ mem).1 name _ typed.1 state⟩
-    | _ => simp at gone
+  | typeof name tag => exact promisedTypeof?_holds (by simpa [promisedFact] using found) hw state
 
-def promisedAnswers (ps : List HostPromise) : Answers := ⟨promised? ps, fun name => promisedFact ps (.absent name)⟩
+def promisedAnswers (ps : List HostPromise) : Answers := ⟨promised? ps, promisedTypeof? ps⟩
 
 @[expose] def Point.asks : Point → Bool
   | .answer .. => true

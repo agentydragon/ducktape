@@ -26,14 +26,14 @@ deriving instance Hashable for HostRef, HostValue
 inductive HostFact where
   /-- A read of `ref` gives `value`. -/
   | read (ref : HostRef) (value : HostValue)
-  /-- The host has no global binding `name`, so `typeof name` is `"undefined"`. -/
-  | absent (name : String)
+  /-- `typeof name` of a global binding, or of a name that the host does not bind, is `tag`. -/
+  | typeof (name : String) (tag : TypeofTag)
   deriving DecidableEq, Hashable
 
 @[expose] def HostFact.Holds (w : World) (state : w.σ) : HostFact → Prop
   | .read ref value => w.hostRef ref state = some (value, state)
-  | .absent name => w.hostRef (.binding name) state = none ∧
-      w.globalTypeof name state = some (.ret (.str TypeofTag.undefined.text), state)
+  | .typeof name tag =>
+      w.observeBindingType name (·.typeof? w.hostTypeof) state = some (.ret (.str tag.text), state)
 
 inductive Point where
   | binding (a : Addr)

@@ -45,7 +45,7 @@ private def walk (answers : Answers) (s : State World.probe) (us : List LinkedUn
     | some y =>
       if y.throws then .threw else
         walk answers { runAll y.edits s with region := 0 } us (targets.filter (· != u.id))
-          (y.needs.foldl (fun names => fun | .answer (.absent x) => names.insert x | _ => names) absent)
+          (y.needs.foldl (fun names => fun | .answer (.typeof x .undefined) => names.insert x | _ => names) absent)
 
 /-- Whether a listed built-in or the Window has a global `name`. -/
 private def present (ps : List HostPromise) (name : Name) : Bool :=
@@ -72,7 +72,8 @@ def missingLines? (ps : List HostPromise) (ready : State World.probe) (us : List
     let builtins := if base = given then [] else base
     let start ← (HostPromise.startFacts base absentNow).toOption
     let known := promisedAnswers (others ++ start)
-    let answers := if guess then { known with absent := fun x => known.absent x || !present start x } else known
+    let answers := if !guess then known else
+      { known with typeof := fun x => (known.typeof x).orElse fun _ => if present start x then none else some .undefined }
     let .done absent := walk answers s us targets | none
     return { builtins, absent := absent.filter (!absentNow.contains ·) }
   (bases.findSome? (try? · false)) <|> bases.findSome? (try? · true)

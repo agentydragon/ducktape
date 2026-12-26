@@ -146,6 +146,8 @@ test("a refusal names the lines that would let the checker follow the statement"
     ['const it = typeof process !== "undefined";', {}, { globals: { process: "absent" } }],
     ['const it = typeof process !== "undefined";', { builtins: ["ecmascript"] }, { globals: { process: "absent" } }],
     ["const it = window.document;", {}, { builtins: ["ecmascript", "window"] }],
+    ['const it = typeof document !== "undefined";', {}, { builtins: ["ecmascript", "window"] }],
+    ["const it = typeof Symbol;", {}, { builtins: ["ecmascript"] }],
     [
       'const it = typeof process === "undefined" ? Object.prototype.isPrototypeOf : 0;',
       {},

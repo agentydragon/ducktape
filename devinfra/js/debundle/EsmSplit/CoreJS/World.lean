@@ -101,7 +101,7 @@ inductive HostRef where
 /-- ECMAScript typeof result spellings. Worlds still exchange JS strings. -/
 inductive TypeofTag where
   | undefined | object | boolean | number | string | symbol | function | bigint
-  deriving DecidableEq
+  deriving DecidableEq, Hashable
 
 def TypeofTag.text : TypeofTag → String
   | .undefined => "undefined"
