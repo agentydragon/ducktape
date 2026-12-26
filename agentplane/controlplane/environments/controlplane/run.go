@@ -163,7 +163,7 @@ func (c Config) run(ctx context.Context, ready chan<- EnvironmentAPI) error {
 		Kube: sandboxcontroller.NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), kubeVirt, records), Namespace: s.GetNamespace(),
 		WithWriter: (&writerGate{namespace: s.GetNamespace(), locks: locks, timeout: writerTimeout}).run, Workers: workers, RepairInterval: claims.SyncInterval(),
 		Ownership: sandboxcontroller.Ownership{Holder: owner, Duration: ownership.AsDuration()},
-		Quiescer:  gateway, States: states, Credentials: credentials, Identities: identities, Claims: claims, Now: time.Now,
+		Quiescer:  gateway, States: states, Credentials: credentials, RegistrationWatch: policyClient, Identities: identities, Claims: claims, Now: time.Now,
 		FirecrackerStatus: sandboxcontroller.PodProxyFirecrackerStatusReader{Client: clientset},
 		Suspender:         gateway,
 		Templates:         records, Rows: records,

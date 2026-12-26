@@ -14,8 +14,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// RegistrationsChannel is notified when a registration row changes, so the provisioner issues
-// without waiting for its sweep.
+// RegistrationsChannel wakes the provisioner and the exact owner's readers on each change.
 const RegistrationsChannel = "workload_registration_changes"
 
 // WorkloadRegistration performs an uncached read. A SQL error is never indistinguishable from
@@ -77,7 +76,7 @@ func (s *Store) CreateWorkloadRegistration(ctx context.Context, record registrat
 		if result == 0 {
 			return registration.ErrExists
 		}
-		return postgres.Notify(ctx, tx, RegistrationsChannel, "")
+		return postgres.Notify(ctx, tx, RegistrationsChannel, registrationKey(record.Namespace, record.Name))
 	})
 	if err != nil {
 		return registration.Registration{}, err
@@ -169,7 +168,7 @@ func (s *Store) changeRegistration(ctx context.Context, expected registration.Re
 				return err
 			}
 		}
-		return postgres.Notify(ctx, tx, RegistrationsChannel, "")
+		return postgres.Notify(ctx, tx, RegistrationsChannel, registrationKey(current.Namespace, current.Name))
 	})
 }
 
@@ -179,9 +178,11 @@ func (s *Store) RevokeWorkloadRegistration(ctx context.Context, record registrat
 		if err := checkRegistrationWrite(result, err); err != nil {
 			return err
 		}
-		return postgres.Notify(ctx, tx, RegistrationsChannel, "")
+		return postgres.Notify(ctx, tx, RegistrationsChannel, registrationKey(record.Namespace, record.Name))
 	})
 }
+
+func registrationKey(namespace, name string) string { return namespace + "/" + name }
 
 // SubscribeRegistrations wakes after a registration row changed in any replica, or the LISTEN
 // connection was re-established.
@@ -190,6 +191,15 @@ func (s *Store) SubscribeRegistrations() (<-chan struct{}, func(), error) {
 		return nil, nil, errors.New("registration store is not listening")
 	}
 	return s.changes.Subscribe(RegistrationsChannel)
+}
+
+// SubscribeRegistration follows one name across recreation. The empty key covers
+// notifications from older writers during a roll. Readers always verify the holder.
+func (s *Store) SubscribeRegistration(namespace, name string) (<-chan struct{}, func(), error) {
+	if s.changes == nil {
+		return nil, nil, errors.New("registration store is not listening")
+	}
+	return s.changes.SubscribeKey(RegistrationsChannel, registrationKey(namespace, name), "")
 }
 
 func checkRegistrationWrite(result int64, err error) error {

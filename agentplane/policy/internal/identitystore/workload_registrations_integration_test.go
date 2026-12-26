@@ -178,10 +178,31 @@ func TestARegistrationWakesTheProvisioner(t *testing.T) {
 	case <-changes:
 	default:
 	}
-	if _, err := store.CreateWorkloadRegistration(ctx, record); err != nil {
+	owner, stop, err := store.SubscribeRegistration(record.Namespace, record.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	other, stopOther, err := store.SubscribeRegistration("other", record.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stopOther()
+	created, err := store.CreateWorkloadRegistration(ctx, record)
+	if err != nil {
 		t.Fatal(err)
 	}
 	channeltest.ReceiveWithin(t, 30*time.Second, changes, "provisioner wakeup after registration")
+	channeltest.ReceiveWithin(t, 30*time.Second, owner, "owner wakeup after registration")
+	if err := store.RevokeWorkloadRegistration(ctx, created); err != nil {
+		t.Fatal(err)
+	}
+	channeltest.ReceiveWithin(t, 30*time.Second, owner, "owner wakeup after revocation")
+	select {
+	case <-other:
+		t.Fatal("woke another namespace")
+	default:
+	}
 }
 
 func TestIssuerStatusReadsBackAndPinsTheSubject(t *testing.T) {

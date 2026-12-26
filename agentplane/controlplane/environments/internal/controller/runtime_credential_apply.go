@@ -3,6 +3,7 @@ package sandboxcontroller
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecredentials"
@@ -18,6 +19,10 @@ func (r *Reconciler) runtimeCredentialRequests(ctx context.Context, sandbox *san
 		return runtimecredentials.Requests{}, err
 	}
 	requests := runtimecredentials.Requests{Requester: r.Credentials, Identity: identity}
+	if r.watchPending != nil {
+		owner := credentialOwner{key: client.ObjectKeyFromObject(sandbox), uid: sandbox.UID}
+		requests.OnPending = func(retry time.Duration) { r.watchPending(owner, retry) }
+	}
 	requests.Record, err = r.Credentials.Inspect(ctx, runtimecredentials.Owner(sandbox))
 	if err != nil {
 		return requests, err

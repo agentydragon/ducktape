@@ -1242,3 +1242,66 @@ func TestIssuerMintsAndCollectsRegistrations(t *testing.T) {
 		t.Fatalf("revoked registration's Certificate remains: %v", err)
 	}
 }
+
+func TestWatchSandboxCredentialReadiness(t *testing.T) {
+	subject := &identitySeed{Name: "agent", Description: "test"}
+	const uid = "00000000-0000-0000-0000-000000000013"
+	service, _, state := newTestService(t, nil, nil, subject)
+	if err := service.ConfigureWorkloadWriters(WorkloadWriterNamespaces{Sandboxes: []string{"policies"}}); err != nil {
+		t.Fatal(err)
+	}
+	rules, err := service.Methods()
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.PolicyControllerURI, rules, func(server *grpc.Server) {
+		policypb.RegisterPolicyServiceServer(server, service)
+	}, peertls.SandboxControllerURI)
+	client := policypb.NewPolicyServiceClient(grpcmethods.AsCaller(conn, peertls.SandboxControllerURI))
+	ctx := testContext(t)
+	record, err := state.policies.CreateWorkloadRegistration(ctx, registration.Registration{
+		Namespace: "policies", Name: "sandbox", Holder: registration.Environment{Name: "sandbox", UID: uid},
+		Subject: registration.Identity{Name: subject.Name, UID: types.UID(subject.UID)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	watch := func(ownerUID string) grpc.ServerStreamingClient[policypb.WatchSandboxWorkloadIdentityResponse] {
+		t.Helper()
+		stream, err := client.WatchSandboxWorkloadIdentity(ctx, &policypb.InspectWorkloadRegistrationRequest{
+			Owner: &policypb.WorkloadRegistrationOwner{Namespace: record.Namespace, Name: record.Name, EnvironmentUid: ownerUID},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stream
+	}
+	check := func(stream grpc.ServerStreamingClient[policypb.WatchSandboxWorkloadIdentityResponse], wantSubject string, ready bool) {
+		t.Helper()
+		frame, err := stream.Recv()
+		if err != nil || frame.GetSubject().GetUid() != wantSubject || frame.GetCredentialReady() != ready {
+			t.Fatalf("watch = %v, %v, want subject %q and ready %t", frame, err, wantSubject, ready)
+		}
+	}
+	stream := watch(uid)
+	check(stream, subject.UID, false)
+	if err := state.policies.ReportWorkloadRegistration(ctx, record, registration.Status{
+		ObservedGeneration: record.Generation, CredentialID: "0123456789abcdef0123456789abcdef", SecretName: "svid-sandbox",
+		Ready: &registration.Condition{True: true, Reason: "Issued"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check(stream, subject.UID, true)
+	check(watch(uid), subject.UID, true)
+	check(watch("00000000-0000-0000-0000-000000000014"), "", false)
+	// Rebinding leaves the previous generation's status in place.
+	bound, err := state.policies.WorkloadRegistration(ctx, record.Namespace, record.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound.Binding = registration.Pod{Name: record.Name, UID: "00000000-0000-0000-0000-000000000015"}
+	if err := state.policies.UpdateWorkloadRegistration(ctx, bound); err != nil {
+		t.Fatal(err)
+	}
+	check(stream, subject.UID, false)
+}

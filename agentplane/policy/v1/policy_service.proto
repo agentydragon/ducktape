@@ -115,9 +115,9 @@ service PolicyService {
   rpc SyncIdentityClaims(stream SyncIdentityClaimsRequest) returns (SyncIdentityClaimsResponse);
 
   // Workload provisioners only; each has its own namespace allowlist.
-  // Reads only an exact owner's record. An absent, replaced or foreign record returns NOT_FOUND.
-  // Emit the exact Sandbox owner's current subject, including an empty frame after revocation.
+  // Emit the exact Sandbox owner's subject and issuance readiness, including an empty frame after revocation.
   rpc WatchSandboxWorkloadIdentity(InspectWorkloadRegistrationRequest) returns (stream WatchSandboxWorkloadIdentityResponse);
+  // Reads only an exact owner's record. An absent, replaced or foreign record returns NOT_FOUND.
   rpc InspectWorkloadRegistration(InspectWorkloadRegistrationRequest) returns (InspectWorkloadRegistrationResponse);
   rpc EnsureWorkloadRegistration(EnsureWorkloadRegistrationRequest) returns (EnsureWorkloadRegistrationResponse);
   // UID-only revocation, for the Sandbox Controller alone.
@@ -514,6 +514,8 @@ message InspectWorkloadRegistrationRequest {
 }
 message WatchSandboxWorkloadIdentityResponse {
   agentplane.proto.Identity subject = 1;
+  // Hint to reconcile the exact owner again. Only Ensure can authorize a binding.
+  bool credential_ready = 2;
 }
 
 message InspectWorkloadRegistrationResponse {

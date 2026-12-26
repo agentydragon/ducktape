@@ -51,6 +51,8 @@ type Requests struct {
 	Requester requester.Requester
 	Identity  IdentityLookup
 	Record    *requester.Snapshot
+	// OnPending schedules a fresh reconciliation if issuance finishes before the retry.
+	OnPending func(time.Duration)
 }
 
 // Owner is the Sandbox as its WorkloadCredential's holder: the record takes the Sandbox's name,
@@ -124,6 +126,9 @@ func (r Requests) requestCredential(ctx context.Context, sandbox *sandboxapi.San
 	case requester.Issued:
 		return credential, nil, nil
 	case requester.Pending:
+		if r.OnPending != nil {
+			r.OnPending(runtimeCredentialRetry)
+		}
 		return requester.Issued{}, credentialPending(credential.Reason, credential.Message), nil
 	default:
 		return requester.Issued{}, nil, fmt.Errorf("unknown credential %T", credential)

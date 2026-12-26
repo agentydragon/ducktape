@@ -20,6 +20,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/sethvargo/go-retry"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -70,6 +71,10 @@ type Reconciler struct {
 	States   *RuntimeStates
 	// Requests and reads each incarnation's registration through PolicyService, whose Policy Controller issues it.
 	Credentials requester.Lifecycle
+	// RegistrationWatch wakes pending reconciliations when PolicyService reports issuance.
+	// The source installs watchPending at startup, before any worker reconciles.
+	RegistrationWatch policypb.PolicyServiceClient
+	watchPending      func(credentialOwner, time.Duration)
 	// Identities supplies whole Identity observations through PolicyService; required.
 	Identities *identitycache.Cache
 	// Claims holds the claim of each Sandbox on the Identity it names; required, and Disabled makes no claim.
@@ -101,7 +106,7 @@ type unready struct {
 	reason, message string
 	// The stage of stopping the workload this wait is, if any; readers see it as `status.stopStage`.
 	stage observedstate.StopStage
-	// Nonzero where no watch event will end the wait.
+	// Fallback when an event is unavailable or lost.
 	retryAfter time.Duration
 }
 
@@ -908,7 +913,7 @@ func podHasSchedulingFailure(pod *corev1.Pod) bool {
 
 // SetupWithManager wires the watches: each Sandbox, its ConfigMap, the Pods, VMIs and state PVC
 // carrying its label, the Events about those Pods, and the templates and Identity it names. A starting
-// workload retries until PolicyService reports its credential issued.
+// workload watches PolicyService for issuance and retries if the watch misses it.
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if r.Rows == nil || r.Namespace == "" {
 		return errors.New("the controller needs the Sandbox rows and their namespace")
@@ -956,6 +961,9 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&corev1.Pod{}, bySandboxLabel).
 		Watches(&corev1.PersistentVolumeClaim{}, bySandboxLabel).
 		Watches(&corev1.Event{}, byPodEvent)
+	if r.RegistrationWatch != nil {
+		setup = setup.WatchesRawSource(r.credentialChanges())
+	}
 	if r.States != nil {
 		setup = setup.WatchesRawSource(source.Channel(r.States.Events, &handler.EnqueueRequestForObject{}))
 	}
