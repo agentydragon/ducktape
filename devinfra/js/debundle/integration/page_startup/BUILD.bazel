@@ -9,7 +9,7 @@ executable_test(
     name = "deployment_test",
     src = "DeploymentTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/checker:checker_deployment"],
+    deps = ["//devinfra/js/debundle/checker:startup_deployment"],
 )
 
 lean_library(
@@ -17,7 +17,7 @@ lean_library(
     srcs = ["PageStartup/ReactRoot.lean"],
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/checker:checker_deployment",
+        "//devinfra/js/debundle/checker:startup_deployment",
         "//devinfra/js/debundle/corejs:runtime_dispatch",
     ],
 )
@@ -170,8 +170,8 @@ lean_library(
     module_system = True,
     deps = [
         ":registration_world",
-        "//devinfra/js/debundle/checker:checker_graph_trace",
-        "//devinfra/js/debundle/checker:checker_reference",
+        "//devinfra/js/debundle/checker:graph_trace",
+        "//devinfra/js/debundle/checker:startup_reference",
         "//devinfra/js/debundle/native_js:constructor_sites",
     ],
 )
@@ -183,11 +183,11 @@ lean_library(
     deps = [
         ":page",
         ":registration_probe",
-        "//devinfra/js/debundle/checker:checker_deployment",
-        "//devinfra/js/debundle/checker:checker_discover",
-        "//devinfra/js/debundle/checker:checker_graph",
-        "//devinfra/js/debundle/checker:checker_graph_trace",
-        "//devinfra/js/debundle/checker:checker_reference",
+        "//devinfra/js/debundle/checker:graph_discover",
+        "//devinfra/js/debundle/checker:graph_trace",
+        "//devinfra/js/debundle/checker:graph_transition",
+        "//devinfra/js/debundle/checker:startup_deployment",
+        "//devinfra/js/debundle/checker:startup_reference",
         "//devinfra/js/debundle/corejs:exe_run",
     ],
 )

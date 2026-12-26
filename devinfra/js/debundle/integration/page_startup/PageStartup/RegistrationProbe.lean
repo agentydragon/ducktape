@@ -1,9 +1,9 @@
 module
 
 public import PageStartup.RegistrationWorld
-public import NativeJs.ConstructorSites
+public import NativeJS.ConstructorSites
 public import Checker.Graph.Trace
-public import Checker.Reference
+public import Checker.Startup.Reference
 
 public section
 
@@ -70,7 +70,7 @@ def probe (base slot : String) (graph : GraphState) : IO Json := do
   let setup := report.count
   unless singleFrame source.node do throw (IO.userError s!"{source.module}:{source.ordinal.toNat}: expected a supported anonymous IIFE")
   let some part := graph.parts.find? (fun p => p.file.name == source.module) | throw (IO.userError "missing source")
-  let sites ← IO.ofExcept (NativeJs.constructorSites part.file.source)
+  let sites ← IO.ofExcept (NativeJS.constructorSites part.file.source)
   let #[site] := sites.filter (·.unit == source.ordinal.toNat) | throw (IO.userError "expected one constructor site")
   let location := s!"{base}{source.module}:{site.line}:{site.column}"
   let w := world base slot location

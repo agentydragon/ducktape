@@ -4,7 +4,7 @@ Why the debundle CLI may emit cyclic output, what it costs the host, and where t
 
 ## Proof
 
-- **No new obligation.** An import names the exporter's cell even in a cycle. [`GraphState.check`](../checker/Checker/Graph.lean) [compares the two orders](../cli/ALGORITHM.md) for cyclic graphs in the same way. A lazy cycle only adds a choice of module order.
+- **No new obligation.** An import names the exporter's cell even in a cycle. [`GraphState.check`](../checker/Graph/Transition.lean) [compares the two orders](../cli/ALGORITHM.md) for cyclic graphs in the same way. A lazy cycle only adds a choice of module order.
 - **Function hoisting.** Function declarations exist at link on both sides, so a top-level call into the cycle that keeps its source position behaves as in the source, TDZ throw included.
 - **Conservative boundary.** Running an init-time call (`const seen = isA(x)`, `isA` calls `isB`) ahead of `isB`'s declaration is refused, even when the argument never reaches `isB` ([`init_call`](../cli/fixtures/lazy_cycles/init_call/) pins it). A value-sensitive proof would be new work.
 - **Eager cycles are never realizable.** If owners `u`, `v` each read the other during initialization (`Bundle.readsSet`), whichever evaluates first reads the other's binding in TDZ, a throw the source lacks. Refused in both orders ([`eager`](../cli/fixtures/lazy_cycles/eager/)); fix the spec (merge owners or move the read).

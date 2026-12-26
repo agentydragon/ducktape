@@ -2,7 +2,7 @@ module
 
 import CoreJS.Opaque.StandIn
 import ESTree.StandInSummary
-import NativeJs.Input
+import NativeJS.Input
 
 public section
 
@@ -13,7 +13,7 @@ private def require (ok : Bool) (why : String) : IO Unit :=
     throw (IO.userError why)
 
 private def summarize (source : String) : Except String ESTree.StandInSummary.Summary := do
-  let parsed ← NativeJs.resolveSource source
+  let parsed ← NativeJS.resolveSource source
   ESTree.StandInSummary.summarize parsed.program parsed.writtenImports.toList
 
 private def source := r#"import { helper as h, unused } from "./helper.js";
@@ -58,7 +58,7 @@ def main : IO Unit := do
   require (written.writtenImports == ["x"]) "missing import write"
   require (build written matches .error _) "accepted an assignment to an import"
   for unsupported in ["export default 1;", r#"export * from "./x.js";"#] do
-    let parsed ← IO.ofExcept (NativeJs.resolveSource unsupported)
+    let parsed ← IO.ofExcept (NativeJS.resolveSource unsupported)
     require (ESTree.StandInSummary.summarize parsed.program parsed.writtenImports.toList matches .error _)
       s!"accepted unsupported stand-in: {unsupported}"
 

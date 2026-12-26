@@ -1,7 +1,7 @@
 module
 
 import ESTree.Print
-import NativeJs.Input
+import NativeJS.Input
 
 /-! Authored spec comments: the `//` block format, and the reread check that admits
 exactly the planned comments between items. -/
@@ -12,7 +12,7 @@ private def check (ok : Bool) (why : String) : IO Unit :=
   unless ok do throw (IO.userError why)
 
 private def parse (text : String) : IO Program :=
-  (·.program) <$> IO.ofExcept (NativeJs.resolveSource text)
+  (·.program) <$> IO.ofExcept (NativeJS.resolveSource text)
 
 private def blockFormat : IO Unit := do
   check (Print.commentBlock "one line" == "// one line\n") "single line"

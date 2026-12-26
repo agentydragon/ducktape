@@ -3,11 +3,11 @@ module
 public import PageStartup.RegistrationProbe
 public import PageStartup.Page
 public import CoreJS.Exe.Run
-public import Checker.Deployment.Basic
-public import Checker.Discover
-import Checker.Graph
+public import Checker.Startup.Deployment
+public import Checker.Graph.Discover
+import Checker.Graph.Transition
 public import Checker.Graph.Trace
-public import Checker.Reference
+public import Checker.Startup.Reference
 
 public section
 

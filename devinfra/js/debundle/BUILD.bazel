@@ -38,5 +38,5 @@ sh_binary(
 lean_binary(
     name = "debundle_core",
     visibility = ["//visibility:public"],
-    deps = ["//devinfra/js/debundle/cli:cli_main"],
+    deps = ["//devinfra/js/debundle/cli:main"],
 )

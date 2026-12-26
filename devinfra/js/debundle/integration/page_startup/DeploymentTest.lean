@@ -1,6 +1,6 @@
 module
 
-import Checker.Deployment.Basic
+import Checker.Startup.Deployment
 
 public section
 

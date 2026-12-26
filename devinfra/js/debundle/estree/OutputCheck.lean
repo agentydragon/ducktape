@@ -4,8 +4,8 @@ public import ESTree.ClassSelf
 public import ESTree.Map
 public import ESTree.Node
 public import ESTree.Units
-public import NativeJs.Input
-import NativeJs.Lexer
+public import NativeJS.Input
+import NativeJS.Lexer
 
 public section
 
@@ -122,12 +122,12 @@ private partial def renameEdits (renames : List (String × String)) (classSelf :
   node.children.foldlM (init := edits) fun edits child => renameEdits renames classSelf child edits
 
 /-- The parse of an original source that `original` needs for binding renames. -/
-def parseOriginal (source : String) : Except String NativeJs.ResolvedProgram :=
-  NativeJs.resolveSource source (identifierSpans := true)
+def parseOriginal (source : String) : Except String NativeJS.ResolvedProgram :=
+  NativeJS.resolveSource source (identifierSpans := true)
 
 /-- `original`, with `parsed` giving `parseOriginal source` when renames need it. -/
 def originalOf (source : String) (renames : List (String × String))
-    (parsed : Unit → Except String NativeJs.ResolvedProgram) : Except String Original := do
+    (parsed : Unit → Except String NativeJS.ResolvedProgram) : Except String Original := do
   let index := Source.ofText source
   if renames.isEmpty then return ⟨index, #[]⟩
   let resolved ← parsed ()
@@ -183,8 +183,8 @@ private partial def callables (node : Node) (found : Array (Span × Node)) : Exc
     return found.push (span, node)
   node.children.foldlM (init := found) fun acc child => callables child acc
 
-private def singleToken (text : String) : Except String NativeJs.TokenKind := do
-  let (token, _) ← NativeJs.scan (.start text) false
+private def singleToken (text : String) : Except String NativeJS.TokenKind := do
+  let (token, _) ← NativeJS.scan (.start text) false
   unless token.byteStart == 0 && token.byteStop == text.utf8ByteSize do
     throw "callable edit spans more than one token or includes trivia"
   return token.kind

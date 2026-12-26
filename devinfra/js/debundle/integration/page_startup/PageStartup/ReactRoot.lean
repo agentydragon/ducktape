@@ -1,7 +1,7 @@
 module
 
 public import CoreJS.Runtime.Dispatch
-public import Checker.Deployment.Basic
+public import Checker.Startup.Deployment
 
 public section
 

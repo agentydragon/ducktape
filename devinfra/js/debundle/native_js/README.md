@@ -14,7 +14,7 @@ through evaluated code requires information beyond the parsed module.
 
 The standalone executable runs the native frontend. Its JSON output is an
 inspection and test interface using the checker's annotated AST encoding.
-In-process Lean callers can use `NativeJs.parse` followed by `NativeJs.resolve`.
+In-process Lean callers can use `NativeJS.parse` followed by `NativeJS.resolve`.
 
 ```sh
 bb run //devinfra/js/debundle/native_js:native_js -- parse /path/to/entry.mjs
@@ -39,8 +39,8 @@ generated from the pinned Acorn. Regenerate and check both after changing the pi
 
 ```sh
 bb run //devinfra/js/debundle/native_js:update_unicode_tables -- --write \
-  "$PWD/devinfra/js/debundle/native_js/NativeJs/Unicode.lean" \
-  "$PWD/devinfra/js/debundle/native_js/NativeJs/RegExp.lean"
+  "$PWD/devinfra/js/debundle/native_js/Unicode.lean" \
+  "$PWD/devinfra/js/debundle/native_js/RegExp.lean"
 bbr test //devinfra/js/debundle/native_js:unicode_tables_test
 ```
 

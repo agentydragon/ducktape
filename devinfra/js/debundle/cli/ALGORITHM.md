@@ -15,24 +15,24 @@ Machine.runProgram w d n P = Machine.runProgram w d n Q
 ```
 
 The results include memory, output, pending jobs, throws, stops and running out of steps. Both entries export the same
-cells. This is [`Certified`](../checker/Checker/Relational/Certify.lean). [SPEC](SPEC.md#acceptance) says what else must
+cells. This is [`Certified`](../checker/Compare/Certify.lean). [SPEC](SPEC.md#acceptance) says what else must
 hold before files are published.
 
 ## The comparison
 
-1. **Line up.** [`certify`](../checker/Checker/Relational/Certify.lean) checks that both programs link to the same
+1. **Line up.** [`certify`](../checker/Compare/Certify.lean) checks that both programs link to the same
    memory, export the same cells, and run the same statements in the same scopes.
 2. **Follow.** Each order advances on its own through the statements the model can run without outside code. Each such
-   statement gets a [summary](../checker/Checker/Machine/Footprint/Summary.lean): what it reads, what it writes,
+   statement gets a [summary](../checker/Footprint/Summary.lean): what it reads, what it writes,
    whether it throws, and how many steps it needs. Summaries in a row compose into one
-   [`Effect`](../checker/Checker/Relational/Effect.lean).
+   [`Effect`](../checker/Compare/Effect.lean).
 3. **Synchronize.** A statement that the model cannot run, such as a call to an unknown function, stops both orders.
    Both must stop at the same statement, with equal memory and equal steps left. Then whatever it does, it does the same
-   in both. [`Product.lean`](../checker/Checker/Relational/Product.lean) compares the composed effects there.
+   in both. [`Product.lean`](../checker/Compare/Product.lean) compares the composed effects there.
 4. **Forget.** An unknown statement may change everything it can reach.
-   [`Known`](../checker/Checker/Machine/Footprint/Known.lean) keeps memory that has not
-   [escaped](../checker/Checker/Machine/Footprint/Visible.lean). A binding that may have changed gets a
-   [symbol](../checker/Checker/Machine/Footprint/Symbol.lean), such as "`x` after statement 4". It can be copied but not
+   [`Known`](../checker/Footprint/Known.lean) keeps memory that has not
+   [escaped](../checker/Footprint/Visible.lean). A binding that may have changed gets a
+   [symbol](../checker/Footprint/Symbol.lean), such as "`x` after statement 4". It can be copied but not
    inspected.
 5. **Repeat** until both orders end or throw.
 
@@ -71,7 +71,7 @@ forgets them there. If a promise was given, the verdict [warns](README.md#host-p
 ## Refusals
 
 A refusal means that the checker cannot prove the orders equal. They may still be equal.
-[`Refusal`](../checker/Checker/Relational/Refusal.lean) says how the programs could differ:
+[`Refusal`](../checker/Compare/Refusal.lean) says how the programs could differ:
 
 | `why`     | Meaning                                                                       |
 | --------- | ----------------------------------------------------------------------------- |
@@ -101,16 +101,16 @@ What to do about one:
 
 ## Where the code is
 
-| Part                                  | Code                                                                          |
-| ------------------------------------- | ----------------------------------------------------------------------------- |
-| Comparison of whole programs          | [`checker/Checker/Relational/`](../checker/Checker/Relational/)               |
-| Summary of one statement              | [`checker/Checker/Machine/Footprint/`](../checker/Checker/Machine/Footprint/) |
-| Graph moves, readback, startup        | [`Graph.lean`](../checker/Checker/Graph.lean)                                 |
-| Refusal in the verdict                | [`Schedule/Report.lean`](../checker/Checker/Schedule/Report.lean)             |
-| Accepted and refused pairs, explained | [`OrdersTest.lean`](../checker/Checker/Relational/Test/OrdersTest.lean)       |
+| Part                                  | Code                                                     |
+| ------------------------------------- | -------------------------------------------------------- |
+| Comparison of whole programs          | [`checker/Compare/`](../checker/Compare/)                |
+| Summary of one statement              | [`checker/Footprint/`](../checker/Footprint/)            |
+| Graph moves, readback, startup        | [`Transition.lean`](../checker/Graph/Transition.lean)    |
+| Refusal in the verdict                | [`Schedule/Report.lean`](../checker/Refusal/Report.lean) |
+| Accepted and refused pairs, explained | [`OrdersTest.lean`](../checker/Compare/OrdersTest.lean)  |
 
 To let the checker follow a new kind of statement, extend the
-[interpreter](../checker/Checker/Machine/Footprint/Interpreter.lean). It must return a summary with its proof. The
+[interpreter](../checker/Footprint/Interpreter.lean). It must return a summary with its proof. The
 comparison needs no change.
 
 ## Limits by design

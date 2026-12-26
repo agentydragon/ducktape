@@ -120,7 +120,7 @@ alpha-renamed. In order, it is:
 2. a **reference** to the spec entity exported under that name: by the
    template's own module if it exports one, else by the one other module that
    does. A name several other modules export makes the template `invalid`;
-3. a name from the [selector globals](selectors/globals.json)
+3. a name from the [selector globals](selector/globals.json)
    (`Object`, `window`, `console`, …) if the chunk neither declares nor imports it at top
    level. It matches only itself. This list is independent of the host model.
 4. otherwise alpha-renamed.

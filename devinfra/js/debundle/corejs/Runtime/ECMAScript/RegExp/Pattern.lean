@@ -4,7 +4,7 @@ public import CoreJS.Syntax.Basic
 public import CoreJS.Runtime.ECMAScript.RegExp.Substitution
 public import CoreJS.Runtime.ECMAScript.RegExp.Capture
 public import CoreJS.Runtime.ECMAScript.RegExp.Literal
-public import NativeJs.RegExp
+public import NativeJS.RegExp
 
 public section
 
@@ -42,7 +42,7 @@ conservatively exclude their spellings even when escaped. -/
 def constructorSyntax (source flags : String) : Bool :=
   (!flags.contains 'u' ||
     (source.length ≤ 4096 && !source.contains "=Hrkt}" && !source.contains "=Katakana_Or_Hiragana}")) &&
-    match NativeJs.RegExp.validateGroups source flags with
+    match NativeJS.RegExp.validateGroups source flags with
     | .ok (names, modified) => constructorGroupsSupported names modified
     | .error _ => false
 
@@ -50,17 +50,17 @@ def constructorSyntax (source flags : String) : Bool :=
 flags and excludes duplicate names and modifiers in the parsed pattern. -/
 theorem constructor_validation {source flags : String}
     (valid : constructorSyntax source flags = true) :
-    (NativeJs.RegExp.validate source flags).isOk = true ∧
-      ∃ names, NativeJs.RegExp.validateGroups source flags = .ok (names, false) ∧ names.Nodup := by
+    (NativeJS.RegExp.validate source flags).isOk = true ∧
+      ∃ names, NativeJS.RegExp.validateGroups source flags = .ok (names, false) ∧ names.Nodup := by
   unfold constructorSyntax at valid
-  cases parsed : NativeJs.RegExp.validateGroups source flags with
+  cases parsed : NativeJS.RegExp.validateGroups source flags with
   | error why => simp [parsed] at valid
   | ok result =>
     obtain ⟨names, modified⟩ := result
     simp only [parsed, Bool.and_eq_true, constructorGroupsSupported, Bool.not_eq_true',
       decide_eq_true_eq] at valid
     obtain ⟨_, rfl, unique⟩ := valid
-    exact ⟨by unfold NativeJs.RegExp.validate; rw [parsed]; rfl, names, rfl, unique⟩
+    exact ⟨by unfold NativeJS.RegExp.validate; rw [parsed]; rfl, names, rfl, unique⟩
 
 /-- Check the original grammar before quoting. Quoting first could turn an
 invalid Unicode escape into a valid one. -/
@@ -166,7 +166,7 @@ ranges, shorthand sets and character escapes to a more general matcher. -/
 private def literalClassUnits : List Char → Option (List UInt16)
   | [] => some []
   | '\\' :: c :: rest => do
-    guard (NativeJs.RegExp.syntaxCharacter.contains c || c == '-')
+    guard (NativeJS.RegExp.syntaxCharacter.contains c || c == '-')
     return c.toNat.toUInt16 :: (← literalClassUnits rest)
   | c :: rest => do
     guard (32 ≤ c.toNat && c.toNat < 127 && !"-]\\".contains c)
@@ -177,11 +177,11 @@ Each successful match consumes exactly one UTF-16 unit. -/
 def literalMatchUnits (pattern : String) : Option (List UInt16) := do
   guard (pattern.length ≤ 256)
   if let [c] := pattern.toList then
-    guard (!NativeJs.RegExp.syntaxCharacter.contains c)
+    guard (!NativeJS.RegExp.syntaxCharacter.contains c)
     let [u] := JSString.encodeChar c | none
     return [u]
   if let ['\\', c] := pattern.toList then
-    guard (NativeJs.RegExp.syntaxCharacter.contains c)
+    guard (NativeJS.RegExp.syntaxCharacter.contains c)
     return [c.toNat.toUInt16]
   let body ← pattern.dropPrefix? "["
   let body ← body.toString.dropSuffix? "]"

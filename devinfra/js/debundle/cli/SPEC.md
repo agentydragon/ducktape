@@ -76,7 +76,7 @@ Machine.runProgram w d n P = Machine.runProgram w d n Q
 
 Equality covers the whole result, including state where present. Keep
 effects, identities, pending jobs, throws, stops, promise violations and
-fuel exhaustion distinct. [Transfer](../checker/Checker/Machine/Checkpoint.lean)
+fuel exhaustion distinct. [Transfer](../checker/Statement/Checkpoint.lean)
 binds the equal pre-drain results to the same `Machine.drainJobs n n`.
 Only normal returns drain. Final equality alone can lose the checkpoint.
 Neither an offset nor the reference budget alone proves these equations.

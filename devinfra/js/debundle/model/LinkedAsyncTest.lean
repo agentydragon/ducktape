@@ -5,7 +5,7 @@ public import CoreJS.Modules.CheckedLink
 public import CoreJS.Modules.LinkedInput
 public import CoreJS.Machine.Basic
 public import Lean.Data.Json
-public import Checker.Machine.Scope.Check
+public import Checker.Scope.Check
 
 public section
 

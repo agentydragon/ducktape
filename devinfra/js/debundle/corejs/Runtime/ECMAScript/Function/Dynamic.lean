@@ -1,7 +1,7 @@
 module
 
 public import CoreJS.State.World
-import NativeJs.Lexer
+import NativeJS.Lexer
 
 public section
 
@@ -23,9 +23,9 @@ private def parse (source : JSString) : Option Body := do
   let text ← source.toString?
   if text.isEmpty then return .empty
   guard (!text.startsWith "#!")
-  let (keyword, cursor) ← (NativeJs.scan (.start text) false).toOption
+  let (keyword, cursor) ← (NativeJS.scan (.start text) false).toOption
   guard (keyword.kind == .word "return" && !keyword.escaped)
-  let (expr, cursor) ← (NativeJs.scan cursor false).toOption
+  let (expr, cursor) ← (NativeJS.scan cursor false).toOption
   guard (!expr.lineBreak && !expr.escaped)
   let body ← match expr.kind with
     | .word "this" => some Body.thisValue
@@ -33,9 +33,9 @@ private def parse (source : JSString) : Option Body := do
     | .word "false" => some (.boolean false)
     | .word "null" => some .null
     | _ => none
-  let (endToken, cursor) ← (NativeJs.scan cursor false).toOption
+  let (endToken, cursor) ← (NativeJS.scan cursor false).toOption
   if endToken.kind == .punct ";" then
-    let (last, _) ← (NativeJs.scan cursor false).toOption
+    let (last, _) ← (NativeJS.scan cursor false).toOption
     guard (last.kind == .eof)
   else guard (endToken.kind == .eof)
   return body

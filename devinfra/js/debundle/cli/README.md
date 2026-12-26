@@ -203,7 +203,7 @@ Every step is compared with the original program, not with the step before it.
 `--keep-going` skips each refused operation of a log. It needs an output directory and is not available with a spec or
 with `--equivalence-only`. The verdict lists operation numbers from 1 in `accepted`, and `operation`, `request` and
 `reason` in `refused`. An operation that depends on a skipped one is refused too. Running only the accepted operations
-gives the same result ([proof](../checker/Checker/Graph.lean), `applyKeepGoing_replay`), if the refused ones did not
+gives the same result ([proof](../checker/Graph/Transition.lean), `applyKeepGoing_replay`), if the refused ones did not
 decide which files are [stand-ins](#untouched-modules-as-opaque-stand-ins).
 
 ## Input graph
@@ -284,7 +284,7 @@ host:
 | `root_url`                                  | The host serves the graph root [at this path](#absolute-import-paths).                                                                                                  |
 
 Any other key or value is an error. For an operation log, `--host FILE.yaml` reads the same section from a file. It is
-refused beside a spec. [Parser](../checker/Checker/Selector/Host.lean),
+refused beside a spec. [Parser](../checker/Spec/Host.lean),
 [test](tests/selectors/host_section_test.mjs)
 
 ### Host promises

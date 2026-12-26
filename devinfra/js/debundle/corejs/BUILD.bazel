@@ -4031,3 +4031,14 @@ executable_test(
         ":runtime_ecmascript_premises",
     ],
 )
+
+executable_test(
+    name = "equivalence_writer_order_test",
+    src = "Equivalence/WriterOrderTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":equivalence_state_match",
+        ":machine",
+    ],
+)
