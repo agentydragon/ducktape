@@ -287,7 +287,7 @@ func (s *Store) DecideSubscription(ctx context.Context, id uuid.UUID, decision S
 }
 
 // cancelWatches runs under the admission lock. Only the closing transition
-// consumes live rows. The close trigger remains a fallback for old replicas.
+// consumes live rows.
 func cancelWatches(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries, session string, caller Caller) error {
 	ended, err := q.CancelSessionSubscriptions(ctx, session)
 	if err != nil || len(ended) == 0 {

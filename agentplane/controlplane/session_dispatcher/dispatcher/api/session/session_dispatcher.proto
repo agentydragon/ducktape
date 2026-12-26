@@ -148,8 +148,6 @@ service SessionDispatcher {
   rpc ReportProviderStatus(agentplane.notification_service.Subscription) returns (ReportProviderStatusResponse) {}
   // Provider service only. Each provider sees only its own assignments.
   rpc WatchProviderSubscriptions(WatchProviderSubscriptionsRequest) returns (stream WatchProviderSubscriptionsResponse) {}
-  // Compatibility for older provider clients.
-  rpc ListProviderSubscriptions(ListProviderSubscriptionsRequest) returns (ListProviderSubscriptionsResponse) {}
   // First decision wins. A retry returns the recorded decision and its original mailbox cursor.
   rpc DecideProviderSubscription(DecideProviderSubscriptionRequest) returns (DecideProviderSubscriptionResponse) {}
   // Commit all eligible deliveries together. ALREADY_EXISTS for conflicting bytes in any
@@ -721,19 +719,6 @@ message WatchProviderSubscriptionsResponse {
     string removed_id = 2;
     CaughtUp caught_up = 3;
   }
-}
-
-message ListProviderSubscriptionsRequest {
-  string provider = 1; // github, actions or threads
-  // Exclusive UUID. Each page reads current state. Restart scans from the beginning
-  // to find new subscriptions whose random UUID sorts before the continuation.
-  string after_id = 2;
-  uint32 limit = 3; // 1-100, default 100
-}
-
-message ListProviderSubscriptionsResponse {
-  repeated ProviderSubscription subscriptions = 1;
-  string next_after_id = 2; // Empty on the last page.
 }
 
 message DecideProviderSubscriptionRequest {

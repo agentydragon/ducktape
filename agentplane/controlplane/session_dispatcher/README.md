@@ -161,12 +161,8 @@ retain the mixed-version coverage for the rollout.
 
 ## Subscription management
 
-Migration 49 adds per-Session creation keys and revisions to the subscriptions from migration 48.
-Leave `subscription_limits` absent while the old Notification Service owns watches. The Dispatcher
-then refuses subscription management with `UNAVAILABLE`. Before enabling the field, deploy readers
-on every replica and verify the provider can discover watches, authorize their sources and deliver
-decisions. The current service uses 64 active subscriptions per Session and 64 Sessions per account.
-The equivalent Dispatcher configuration counts distinct Sessions per Identity UID.
+Dispatcher owns subscription creation keys, revisions and quotas. It counts distinct Sessions per
+Identity UID. Omitting `subscription_limits` disables subscription management with `UNAVAILABLE`.
 
 ```yaml
 subscription_limits:

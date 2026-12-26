@@ -68,13 +68,37 @@ func providerAccept(t *testing.T, client dispatcherpb.SessionDispatcherClient, i
 	return receipt.Cursor
 }
 
+func providerSnapshot(t *testing.T, client dispatcherpb.SessionDispatcherClient, provider string) ([]*dispatcherpb.ProviderSubscription, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	stream, err := client.WatchProviderSubscriptions(ctx, &dispatcherpb.WatchProviderSubscriptionsRequest{Provider: provider})
+	if err != nil {
+		return nil, err
+	}
+	var rows []*dispatcherpb.ProviderSubscription
+	for {
+		frame, err := stream.Recv()
+		if err != nil {
+			return nil, err
+		}
+		if frame.GetCaughtUp() != nil {
+			return rows, nil
+		}
+		if frame.GetUpsert() == nil {
+			t.Fatalf("unexpected opening frame: %v", frame)
+		}
+		rows = append(rows, frame.GetUpsert())
+	}
+}
+
 func TestThreadProviderIsolation(t *testing.T) {
 	queue, client := providerFixtureFor(t, peertls.ThreadsURI)
 	id := providerWatch(t, queue, "a", "threads", peertls.ThreadsURI)
 	providerAccept(t, client, id)
 	for _, other := range []string{"github", "actions"} {
-		if _, err := client.ListProviderSubscriptions(t.Context(), &dispatcherpb.ListProviderSubscriptionsRequest{Provider: other}); status.Code(err) != codes.PermissionDenied {
-			t.Fatalf("cross-provider list %s: %v", other, err)
+		if _, err := providerSnapshot(t, client, other); status.Code(err) != codes.PermissionDenied {
+			t.Fatalf("cross-provider watch %s: %v", other, err)
 		}
 	}
 	req := &dispatcherpb.DeliverProviderObservationRequest{Provider: "threads", SourceEventKey: "thread:example:1", Payload: []byte("change"), SubscriptionIds: []string{id}}
@@ -95,8 +119,8 @@ func TestProviderDiscoveryAndDecisions(t *testing.T) {
 	rejected := providerWatch(t, queue, "a", "github", githubAssignment)
 	other := providerWatch(t, queue, "a", "github", peertls.AppURI)
 	providerWatch(t, queue, "a", "actions", peertls.ActionsURI)
-	if _, err := client.ListProviderSubscriptions(ctx, &dispatcherpb.ListProviderSubscriptionsRequest{Provider: "actions"}); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("Observer listing Actions watches: %v", err)
+	if _, err := providerSnapshot(t, client, "actions"); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("Observer watching Actions: %v", err)
 	}
 	if _, err := client.DecideProviderSubscription(ctx, &dispatcherpb.DecideProviderSubscriptionRequest{SubscriptionId: other, Accepted: proto.Bool(true)}); status.Code(err) != codes.NotFound {
 		t.Fatalf("other provider decision: %v", err)
@@ -120,20 +144,15 @@ func TestProviderDiscoveryAndDecisions(t *testing.T) {
 	}
 	ids := []string{pending, accepted}
 	slices.Sort(ids)
-	request := &dispatcherpb.ListProviderSubscriptionsRequest{Provider: "github", Limit: 1}
+	rows, err := providerSnapshot(t, client, "github")
+	if err != nil || len(rows) != len(ids) {
+		t.Fatalf("opening snapshot: %v %v", rows, err)
+	}
 	for i, id := range ids {
-		page, err := client.ListProviderSubscriptions(ctx, request)
-		if err != nil || len(page.GetSubscriptions()) != 1 {
-			t.Fatalf("page %d: %v %v", i, page, err)
-		}
-		sub := page.Subscriptions[0]
+		sub := rows[i]
 		if sub.SubscriptionId != id || !proto.Equal(sub.Identity, testExecutionIdentity()) || sub.GetAccepted() != (id == accepted) || !bytes.Equal(sub.SourceSpec, []byte{18, 0}) || !sub.ExpiresAt.AsTime().After(sub.CreatedAt.AsTime()) {
 			t.Fatalf("subscription: %v", sub)
 		}
-		if (i == 0 && page.NextAfterId != id) || (i == 1 && page.NextAfterId != "") {
-			t.Fatalf("continuation: %v", page)
-		}
-		request.AfterId = page.NextAfterId
 	}
 	if _, err := queue.CloseSession(ctx, "a", testStoreCaller()); err != nil {
 		t.Fatal(err)
@@ -144,8 +163,8 @@ func TestProviderDiscoveryAndDecisions(t *testing.T) {
 	if _, err := client.DecideProviderSubscription(ctx, &dispatcherpb.DecideProviderSubscriptionRequest{SubscriptionId: pending, Accepted: proto.Bool(true)}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("late decision: %v", err)
 	}
-	if page, err := client.ListProviderSubscriptions(ctx, request); err != nil || len(page.GetSubscriptions()) != 0 {
-		t.Fatalf("closed session: %v %v", page, err)
+	if rows, err := providerSnapshot(t, client, "github"); err != nil || len(rows) != 0 {
+		t.Fatalf("closed session: %v %v", rows, err)
 	}
 }
 
@@ -294,18 +313,17 @@ func TestProviderAtomicRetry(t *testing.T) {
 	}
 }
 
-func TestProviderHandoffIsolation(t *testing.T) {
+func TestActionsProviderIsolation(t *testing.T) {
 	queue, actions := providerFixtureFor(t, peertls.ActionsURI)
 	ctx := t.Context()
 	other := providerWatch(t, queue, "a", "github", githubAssignment)
-	// Simulate an old Dispatcher inserting during a rolling upgrade.
-	own := providerWatch(t, queue, "b", "actions", githubAssignment)
-	page, err := actions.ListProviderSubscriptions(ctx, &dispatcherpb.ListProviderSubscriptionsRequest{Provider: "actions"})
-	if err != nil || len(page.Subscriptions) != 1 || page.Subscriptions[0].SubscriptionId != own {
-		t.Fatalf("discovery: %v %v", page, err)
+	own := providerWatch(t, queue, "b", "actions", peertls.ActionsURI)
+	rows, err := providerSnapshot(t, actions, "actions")
+	if err != nil || len(rows) != 1 || rows[0].SubscriptionId != own {
+		t.Fatalf("discovery: %v %v", rows, err)
 	}
-	if _, err := actions.ListProviderSubscriptions(ctx, &dispatcherpb.ListProviderSubscriptionsRequest{Provider: "github"}); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("cross-provider list: %v", err)
+	if _, err := providerSnapshot(t, actions, "github"); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("cross-provider watch: %v", err)
 	}
 	if _, err := actions.DecideProviderSubscription(ctx, &dispatcherpb.DecideProviderSubscriptionRequest{SubscriptionId: other, Accepted: proto.Bool(true)}); status.Code(err) != codes.NotFound {
 		t.Fatalf("wrong owner: %v", err)
@@ -324,6 +342,24 @@ func TestProviderHandoffIsolation(t *testing.T) {
 	r := &dispatcherpb.DeliverProviderObservationRequest{Provider: "github", SourceEventKey: "x", Payload: []byte("x"), SubscriptionIds: []string{own}}
 	if _, err := actions.DeliverProviderObservation(ctx, r); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("cross-provider delivery: %v", err)
+	}
+}
+
+func TestProviderWatchCrossesPageBoundary(t *testing.T) {
+	queue, client := providerFixture(t)
+	var ids []string
+	for range mailboxReadPage + 1 {
+		ids = append(ids, providerWatch(t, queue, "a", "github", githubAssignment))
+	}
+	slices.Sort(ids)
+	rows, err := providerSnapshot(t, client, "github")
+	if err != nil || len(rows) != len(ids) {
+		t.Fatalf("got %d subscriptions, want %d: %v", len(rows), len(ids), err)
+	}
+	for i, row := range rows {
+		if row.SubscriptionId != ids[i] {
+			t.Fatalf("row %d: got %s, want %s", i, row.SubscriptionId, ids[i])
+		}
 	}
 }
 

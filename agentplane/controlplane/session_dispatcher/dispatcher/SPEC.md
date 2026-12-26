@@ -640,11 +640,6 @@ UID's Sessions and enqueues them; absence confirmed by an uncached `GetEnvironme
 cannot authorize delivery or bypass the deletion fence. Database and API failures retry the affected
 Sandbox key.
 
-During an overlapping deployment, empty delivery notifications from pre-keyed replicas request a
-full resync. Both implementations use the same Session leases and Runtime command-ID deduplication;
-neither can concurrently commit a head step under another holder. Keyed notifications remain ordinary
-invalidations to old replicas. This scheduling change needs no schema migration; rollback reverts it.
-
 ## Session watch
 
 `WatchSessions` and its generated `GET /v1/sessions:watch` JSON facade use exactly
