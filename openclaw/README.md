@@ -9,12 +9,12 @@ Matrix and Brave runtime plugins, and the command-line toolset for the
 The archive still has the old Forgejo image name. Follow the revival
 instructions before publishing it.
 
-Build the image locally with
+Build `nix build .#openclaw-image` on each update. The pinned nix-openclaw
+revision determines release and npm lock. [Bump checks](AGENTS.md#version-bumps)
+cover the dist patch and installed output.
 
-```bash
-nix build .#openclaw-image
-```
+## Diagnostics
 
-The OpenClaw release and npm dependency lock follow the pinned nix-openclaw
-revision. Review the release-specific dist patch and build the image for each
-gateway update.
+- [2026.8.1 state migration](debug/2026_8_1_recovery/README.md) for restored legacy databases.
+- [Heap retention](debug/2026_09_session_store_copy_leak.md) for V8 exit 134.
+- [State database I/O](debug/2026_09_state_db_io.md) for missed health checks and verifier costs.

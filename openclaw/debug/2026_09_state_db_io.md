@@ -1,61 +1,26 @@
 # Gateway I/O starvation: what reads the state databases, and what fills them
 
-Active. Measured on `public-coder-agent` pod `-stx9g` (OpenClaw 2026.8.1, 4Gi
-limit, state PVC on `local-path-ovh-hdd`). Separate problem from the heap leak
-in <2026_09_session_store_copy_leak.md>, which shares the same databases.
-
-The container spends ~24% of wall-clock fully stalled on I/O:
-
-```text
-io.pressure      some avg10=24.60  full avg10=24.58
-memory.pressure  some avg10=0.05
-cpu.pressure     some avg10=0.20
-```
-
-That stall, not GC, is what makes the 5 s `/healthz` probe miss.
+[Parked Public Coder](../../cluster/parked/public-coder-agent/README.md#paused),
+pod `-stx9g`, OpenClaw 2026.8.1, 4 GiB, `local-path-ovh-hdd`.
+Five-second health checks missed during severe I/O stalls. PSI avg10:
+I/O some 24.60, full **24.58**, memory some 0.05, CPU some 0.20.
+For exit 134 see [V8 heap retention](2026_09_session_store_copy_leak.md).
 
 ## Two consumers
 
-### 1. A daily integrity verifier that never gets to be daily
+### 1. Repeated verifier startup
 
-`server-start` imports `startOpenClawDatabaseIntegrityVerifier`, which forks
-`dist/state/openclaw-database-verify.worker.js`. The worker **copies** each agent
-database to `~/.cache/openclaw/openclaw-sqlite-readonly-<pid>-XXXXXX/database.sqlite`
-— on the container overlay, not the PVC — and scans the copy. Measured 17 minutes
-in, still running:
+`startOpenClawDatabaseIntegrityVerifier` in `server-start` forks
+`dist/state/openclaw-database-verify.worker.js`. It copies agent databases
+to overlay `~/.cache/openclaw/openclaw-sqlite-readonly-<pid>-XXXXXX/database.sqlite`
+and scans the copies.
 
-|                                  |          |
-| -------------------------------- | -------- |
-| `read_bytes` (state PVC, `8:16`) | 2.25 GiB |
-| `write_bytes` (node root, `8:0`) | 1.59 GiB |
-| copy resident in `~/.cache`      | 1.49 GiB |
-
-Its cadence is a bundle constant plus a Nix patch that exposes an environment
-override:
-
-```js
-const OPENCLAW_DATABASE_VERIFY_INITIAL_DELAY_MS = 5 * 6e4; // 5 min after start
-const OPENCLAW_DATABASE_VERIFY_INTERVAL_MS = 1440 * 6e4; // default: every 24 h
-```
-
-The packaged build accepts `OPENCLAW_DATABASE_VERIFY_INTERVAL_MS` as a positive
-integer override; unset keeps the 24-hour default. `OPENCLAW_DATABASE_VERIFY=off`
-disables the initial schedule entirely.
-
-The pod aborts every ~2h50m and Flux rolls the image every 1.5-8h, so it never
-survives to the 24 h interval: it runs the five-minute pass on **every** restart,
-and the pass outlives the gap between restarts. ~4 GiB of disk traffic per pod
-start.
-
-`OPENCLAW_AGENT_DB_STARTUP_INTEGRITY_CHECK=none` does not gate this. That string
-occurs in exactly one bundle module, `openclaw-agent-db-maintenance-*.js`; the
-verifier is a different module reached from `server-start`.
-
-It has not been observed to finish. On a pod 35 minutes into its life the worker
-was still running after 27 minutes of scanning — `write_bytes` flat at 1.59 GiB,
-so the copy phase was long done — having read 2.72 GiB, with **no** verification
-result of any kind in the log. Whether it completes before the ~2h50m abort is
-unmeasured.
+- At 17 min, 2.25 GiB read from state PVC (`8:16`), 1.59 GiB written
+  to node root (`8:0`), 1.49 GiB in cache. At 35 min, 2.72 GiB read and
+  writes flat after 27 min of scanning. Completion before abort unknown.
+- Startup scheduled the first pass at five minutes. Aborts every ~2h50m
+  and Flux rollouts every 1.5–8 h repeatedly triggered that pass before
+  the default daily interval.
 
 ### 2. The gateway main thread, synchronously
 
@@ -79,7 +44,7 @@ inactive_file 1312 MiB   active_file 3.2 MiB
 OpenClaw names the callers itself, 64 times as `slow SQLite transaction hold`
 (`sqlite/transaction`, threshold 1000 ms):
 
-```json
+```jsonl
 {"async":false,"database":".../coder/.../openclaw-agent.sqlite","elapsedMs":1188,"operation":"agent.write"}
 {"async":false,"database":".../haku_console_tpm/.../openclaw-agent.sqlite","elapsedMs":5128,"operation":"agent.write"}
 {"async":false,"database":".../haku_console_tpm/.../openclaw-agent.sqlite","elapsedMs":2771,"operation":"session transcript fenced read"}
@@ -135,46 +100,21 @@ that one table** totalling 38.5 MiB — 86% of the database.
 `memory_embedding_cache` 88.9, `memory_index_chunks` 83.6,
 `trajectory_runtime_events` 40.2, vec store 40.1).
 
-So the size is not the problem a bigger limit would solve. 41% is a text
-re-encoding of vectors that already exist packed alongside it, 42% is an unbounded
-transcript log, and the code walks all of it synchronously on the event loop, on a
-rotational disk.
-
 ## Turning the verifier off
 
-Upstream has no switch. The call site in `server-start` carries one guard:
+`OPENCLAW_AGENT_DB_STARTUP_INTEGRITY_CHECK=none` only gates agent maintenance.
+Upstream 2026.8.1 had no production verifier switch. `minimalTestGateway`
+requires Vitest and disables unrelated services. Targets come from
+`resolveOpenClawStateSqlitePath` and `listOpenClawRegisteredAgentDatabases`.
 
-```js
-if (!minimalTestGateway) {
-  const { startOpenClawDatabaseIntegrityVerifier } = await import("./openclaw-database-verify-<hash>.js");
-  kernel.addGatewayLifetimeSidecar(startOpenClawDatabaseIntegrityVerifier({ env: process.env }));
-}
-```
+The [downstream patch](../patches/openclaw-2026.9.5-dist.patch) adds
+`OPENCLAW_DATABASE_VERIFY=on|off` (default on) and positive integer
+`OPENCLAW_DATABASE_VERIFY_INTERVAL_MS` (default 24 h). Off skips the initial
+schedule **and loses automatic corruption quarantine**. Check the actual
+image includes the patch. [Public Coder’s template](../../cluster/cdk8s/public_coder/app.py)
+opts out. The Haku spike kept the default.
 
-and that flag is
-`isVitestRuntimeEnv() && process.env.OPENCLAW_TEST_MINIMAL_GATEWAY === "1"` —
-unreachable outside a vitest run, and it strips most of the gateway besides.
-Below it, driver and worker read no `process.env` at all; `options` is `{ env }`,
-used only to resolve target paths and persist quarantine records. The one
-config-shaped lever is target collection — `resolveOpenClawStateSqlitePath` plus
-`listOpenClawRegisteredAgentDatabases`, filtered by `existsSync` — so exempting
-an agent database means deregistering the agent.
-
-<../patches/openclaw-2026.9.5-dist.patch> therefore adds
-`OPENCLAW_DATABASE_VERIFY` (`on`, the upstream behaviour, or `off`) and
-`OPENCLAW_DATABASE_VERIFY_INTERVAL_MS`, guarding the initial `schedule()` call
-and logging the disable. The conventional patch targets exact generated paths
-and context, whose chunk hashes churn every release, and fails the build when a
-hunk does not apply exactly. `public-coder-agent` sets it `off`;
-the Haku spike, sharing the same image build, keeps the default.
-
-It takes effect only once the image is rebuilt: the variable does not exist in a
-bundle that has not been through the patch script.
-
-Confirmed on the first pod carrying the patched image
-(`devel-20260911085124-03daf89`), at 13.5 minutes of gateway uptime — past the
-five-minute trigger. Ages are not exactly matched, but the gap is far larger
-than the age difference explains:
+First patched pod (`devel-20260911085124-03daf89`), past the five-minute trigger:
 
 |                                  | before, ~20 min | after, 13.5 min |
 | -------------------------------- | --------------: | --------------: |
@@ -186,51 +126,23 @@ than the age difference explains:
 | `~/.cache/openclaw`              |        1.49 GiB |           empty |
 | verify worker process            |         pid 290 |          absent |
 
-The process table holds only `tini` and the gateway, and the log carries
-`database integrity verifier disabled by OPENCLAW_DATABASE_VERIFY=off`. The
-workload is not controlled, so the fall in the gateway's own main-thread page
-traffic is partly the verifier no longer competing for the disk and partly
-whatever the agent happened to be doing — but an empty cache directory past the
-trigger point is unambiguous.
-
-What gating it costs: this verifier is the only thing that quarantines a
-corrupted state or agent database.
+Only `tini` and gateway remained. The disable log and empty cache past the
+trigger confirmed the gate. Workload and pod ages differed, so the drop in
+main-thread traffic cannot be attributed entirely to removing contention.
 
 ## Still to watch
 
-The gate removed the verifier's I/O, not the reasons this pod is unhealthy. Four
-things to re-measure rather than assume:
-
-- **The abort cadence.** The heap leak is untouched, so exit 134 every ~2h50m
-  should continue. If it moves materially, the leak model is wrong and the
-  snapshots need redoing.
-- **Whether `io.pressure` stays down.** The 2.43 above is one sample on a
-  13-minute-old pod whose page cache was cold and small, and the gateway's own
-  ~20k `pread()`/s on the event loop thread was never addressed. Re-read
-  `io.pressure full avg300` and the `sessions.*` / `system-prompt` timings on a
-  pod past an hour.
-- **Database growth.** Nothing prunes `transcript_events` or the memory index,
-  so `PRAGMA page_count` keeps climbing past 1533 MiB whether or not the
-  verifier runs.
-- **That no integrity check runs at all now.** This is the gate's cost, live. If
-  one of these databases corrupts, nothing quarantines it and the first symptom
-  is a gateway that will not start. A full offline check is still available, and
-  is what to run before trusting a restore.
+On revival, remeasure exit 134 cadence against the heap snapshots. After an
+hour compare `io.pressure full avg300`, `sessions.*` and `system-prompt` latency
+and synchronous reads. Track `PRAGMA page_count` alongside transcripts and
+embedding growth. Check integrity offline before trusting a restore.
 
 ## Measuring this again
 
-No `sqlite3` binary in the image; the pod's own Node has `node:sqlite`, and its
-build does carry `dbstat`:
+The measured image had Node’s `node:sqlite` with `dbstat`, no `sqlite3` CLI.
 
-```bash
-kubectl -n public-coder-agent exec deploy/public-coder-agent -c openclaw -- sh -c \
-  '$(readlink -f /proc/7/exe) --experimental-sqlite /tmp/dbsize.js <db>'
-```
-
-Gotchas that cost time here:
-
-- **A full `dbstat` scan of the 1.5 GB database outlives the exec gateway's
-  timeout** (504 at ~90 s). Detach it (`nohup ... > /tmp/out &`) and poll the file.
+- Full `dbstat` outlasted the ~90 s exec gateway timeout (504). Run detached
+  and collect results separately.
 - **`pread(2)` does not move the file offset**, so sampling `/proc/<pid>/fdinfo`
   positions cannot localize SQLite reads — every fd sits at `pos=0` no matter how
   hard it is being read. Use `/proc/<pid>/io` (`rchar` vs `read_bytes`, `syscr`)
