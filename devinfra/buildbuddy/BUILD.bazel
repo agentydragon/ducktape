@@ -1,4 +1,5 @@
 # gazelle:exclude ci
+# gazelle:exclude debug/kvm_pool_week
 # gazelle:exclude x
 
 load("//devinfra/python:defs.bzl", "py_library")
