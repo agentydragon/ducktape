@@ -71,7 +71,8 @@ def _capacity() -> dashboard.Panel:
             ("Active tasks", f"sum({_tasks(_EXECUTOR)})"),
             ("Registered workers", f"sum({_registered(_EXECUTOR)})"),
             ("Desired workers", _DESIRED),
-            ("Shadow target workers", "buildbuddy_kvm:shadow_target_workers"),
+            ("Shadow target workers (+1)", "buildbuddy_kvm:shadow_target_workers"),
+            ("Shadow target workers (+2)", "buildbuddy_kvm:shadow_pair_target_workers"),
         ],
     )
     panel.field_config = dashboard.FieldConfigSource(
@@ -102,7 +103,8 @@ def _capacity() -> dashboard.Panel:
                     "custom.lineStyle": {"fill": "dash", "dash": [7, 6]},
                 },
             ),
-            field_override("Shadow target workers", {"color": {"mode": "fixed", "fixedColor": "purple"}}),
+            field_override("Shadow target workers (+1)", {"color": {"mode": "fixed", "fixedColor": "purple"}}),
+            field_override("Shadow target workers (+2)", {"color": {"mode": "fixed", "fixedColor": "orange"}}),
         ],
     )
     return panel
@@ -432,7 +434,7 @@ def build_dashboard() -> dashboard.Dashboard:
             _chart(
                 10,
                 "Local queue",
-                "Sum of reservations waiting at selected executors. Duplicate reservations can refer to the same action.",
+                "Sum of executor-local queue reservations. One action can have reservations on multiple executors, so this is not a distinct queued-job count. The metrics do not expose a pool-wide distinct-job count; use BuildBuddy execution traces to compare recommendations with distinct waiting executions.",
                 dashboard.GridPos(h=8, w=12, x=12, y=20),
                 [("Queued reservations", f"sum(buildbuddy_remote_execution_queue_length{{{_SELECTED}}} {_CURRENT})")],
             ),

@@ -158,17 +158,26 @@ def _shadow_scaling_rules() -> PrometheusRuleSpecGroups:
     queue = _fresh(f"buildbuddy_remote_execution_queue_length{{{_METRICS_TARGET}}}")
     waiting = f"sum({queue} and on (namespace, pod) {covered}) > 0"
     busy = f"sum((max {per_pod} ({_fresh(_ASSIGNED_CPU_METRIC)}) > bool 0) and {covered})"
+
     # A missing queue series is normal before a worker's first reservation.
     # With a queue, hold when an existing worker can fit the suite. Otherwise
     # propose one more VM. With all queues empty, release idle workers.
-    target = (
-        f"clamp((({_DESIRED_REPLICAS} + (sum({covered}) == bool 0)) and ({waiting}))\n"
-        f"  or ({busy}), {_MIN_REPLICA_COUNT}, {_MAX_REPLICA_COUNT})\n"
-        f"and (count({covered}) == {_DESIRED_REPLICAS})\n"
-        f"or {_DESIRED_REPLICAS}"
-    )
+    def target_for(increment: int) -> str:
+        scale_up = f"(sum({covered}) == bool 0)" if increment == 1 else f"({increment} * (sum({covered}) == bool 0))"
+        return (
+            f"clamp((({_DESIRED_REPLICAS} + {scale_up}) and ({waiting}))\n"
+            f"  or ({busy}), {_MIN_REPLICA_COUNT}, {_MAX_REPLICA_COUNT})\n"
+            f"and (count({covered}) == {_DESIRED_REPLICAS})\n"
+            f"or {_DESIRED_REPLICAS}"
+        )
+
     return group(
-        f"{NAME}-shadow", [Rule.record(fit_metric, fit), Rule.record("buildbuddy_kvm:shadow_target_workers", target)]
+        f"{NAME}-shadow",
+        [
+            Rule.record(fit_metric, fit),
+            Rule.record("buildbuddy_kvm:shadow_target_workers", target_for(1)),
+            Rule.record("buildbuddy_kvm:shadow_pair_target_workers", target_for(2)),
+        ],
     )
 
 

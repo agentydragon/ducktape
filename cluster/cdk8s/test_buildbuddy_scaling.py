@@ -12,6 +12,7 @@ from cluster.cdk8s.testing.promtool import PromtoolRules
 pytest_plugins = ("cluster.cdk8s.testing.promtool",)
 
 _SHADOW_TARGET = "buildbuddy_kvm:shadow_target_workers"
+_PAIR_SHADOW_TARGET = "buildbuddy_kvm:shadow_pair_target_workers"
 _HEALTH_CHECKS = ("registered_to_scheduler", "grpc_app_connection", "grpc_cache_connection", "executor_disk_usage")
 _NAMESPACE = 'namespace="buildbuddy-executor"'
 _POOL = "buildbuddy-kvm-worker"
@@ -78,25 +79,31 @@ def _worker(ordinal: int, **overrides: int | str | None) -> list[dict[str, str]]
 
 
 def _shadow_case(
-    name: str, *workers: list[dict[str, str]], desired: int | str | None, expected: int | None
+    name: str,
+    *workers: list[dict[str, str]],
+    desired: int | str | None,
+    expected: int | None,
+    expected_pair: int | None = None,
 ) -> dict[str, Any]:
     series = [sample for worker in workers for sample in worker]
     if desired is not None:
         series.append(
             _series(f'kube_customresource_kubevirt_vmpool_desired_replicas{{{_NAMESPACE},name="{_POOL}"}}', desired)
         )
-    return {
-        "name": name,
-        "interval": "1m",
-        "input_series": series,
-        "promql_expr_test": [
-            {
-                "expr": _SHADOW_TARGET,
-                "eval_time": "4m",
-                "exp_samples": [] if expected is None else [{"labels": _SHADOW_TARGET, "value": expected}],
-            }
-        ],
-    }
+    pair_expected = expected if expected_pair is None else expected_pair
+    expr_tests = [
+        {
+            "expr": _SHADOW_TARGET,
+            "eval_time": "4m",
+            "exp_samples": [] if expected is None else [{"labels": _SHADOW_TARGET, "value": expected}],
+        },
+        {
+            "expr": _PAIR_SHADOW_TARGET,
+            "eval_time": "4m",
+            "exp_samples": [] if pair_expected is None else [{"labels": _PAIR_SHADOW_TARGET, "value": pair_expected}],
+        },
+    ]
+    return {"name": name, "interval": "1m", "input_series": series, "promql_expr_test": expr_tests}
 
 
 def test_shadow_target(scratch_app: App, promtool: PromtoolRules) -> None:
@@ -139,6 +146,7 @@ def test_shadow_target(scratch_app: App, promtool: PromtoolRules) -> None:
             _worker(2, work_disk=_WORK_DISK_THRESHOLD - 1),
             desired=3,
             expected=4,
+            expected_pair=5,
         ),
         _shadow_case(
             "failed connection and disk checks disqualify otherwise fitting workers",
@@ -148,12 +156,14 @@ def test_shadow_target(scratch_app: App, promtool: PromtoolRules) -> None:
             _worker(3, executor_disk_usage=0),
             desired=4,
             expected=5,
+            expected_pair=6,
         ),
         _shadow_case(
             "an unsatisfied queue at the cap keeps eight workers",
             *[_worker(i, assigned_cpu=4_000, queue=4) for i in range(8)],
             desired=8,
             expected=8,
+            expected_pair=8,
         ),
         _shadow_case(
             "hold when a requested worker is missing even with an unsatisfied queue",
@@ -161,7 +171,40 @@ def test_shadow_target(scratch_app: App, promtool: PromtoolRules) -> None:
             _worker(1, assigned_cpu=4_000),
             desired=3,
             expected=3,
+            expected_pair=3,
         ),
+        _shadow_case(
+            "pair target stays at desired when a worker can fit queued work",
+            _worker(0, assigned_cpu=4_000, queue=1),
+            _worker(1),
+            _worker(2),
+            desired=3,
+            expected=3,
+            expected_pair=3,
+        ),
+        _shadow_case(
+            "pair target adds two when all workers are saturated and work is queued",
+            *[_worker(i, assigned_cpu=4_000, queue=1 if i == 0 else None) for i in range(3)],
+            desired=3,
+            expected=4,
+            expected_pair=5,
+        ),
+        _shadow_case(
+            "pair target is capped at eight",
+            *[_worker(i, assigned_cpu=4_000, queue=1 if i == 0 else None) for i in range(7)],
+            desired=7,
+            expected=8,
+            expected_pair=8,
+        ),
+        _shadow_case(
+            "pair target holds desired when worker coverage is incomplete",
+            _worker(0, assigned_cpu=4_000, queue=2),
+            _worker(1, assigned_cpu=4_000),
+            desired=3,
+            expected=3,
+            expected_pair=3,
+        ),
+        _shadow_case("pair target respects the minimum when idle", *idle, desired=3, expected=2, expected_pair=2),
     ]
     incomplete_worker: dict[str, dict[str, int | str | None]] = {
         "executor scrape fails": {"executor_up": 0},
