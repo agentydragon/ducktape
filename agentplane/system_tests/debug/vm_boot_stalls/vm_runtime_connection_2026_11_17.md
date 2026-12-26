@@ -188,7 +188,7 @@ Baseline certification then correctly refuses the remaining Sandbox. Removing it
 
 ## Retained-baseline provider boundary
 
-The new analysis of the existing #16027 census recovers native VM metadata for 11 of 14 `missing_marker` results. All 11 are first-task runners; ten recovered Actions match the source recycling-key family and one Action is unavailable. For nine of 11, the closest earlier recovered response with the same platform/configuration hashes has a different snapshot version. The other two are concurrent cases in a new version. Five observed platform/configuration/version groups contain both warm and cold results, so a version change is not a complete explanation.
+The [November 13–17 census](../../k3s/debug/retained_baseline/baseline_reuse_census_2026_11_12.md#november-1317--devel-after-instrumentation) follow-up recovers native VM metadata for 11 of 14 `missing_marker` results. All 11 are first-task runners; ten recovered Actions match the source recycling-key family and one Action is unavailable. For nine of 11, the closest earlier recovered response with the same platform/configuration hashes has a different snapshot version. The other two are concurrent cases in a new version. Five observed platform/configuration/version groups contain both warm and cold results, so a version change is not a complete explanation.
 
 One sequence supports deliberate safety invalidation:
 
@@ -198,6 +198,12 @@ One sequence supports deliberate safety invalidation:
 
 Inspected BuildBuddy commit `a398894f6eb7a4ebbdfb7085843470f8c20f64c1` checks `.BUILDBUDDY_INVALIDATE_SNAPSHOT` and invalidates the version family. Its version-cache miss path also creates a new version. This sequence fits appropriate invalidation after unsafe cleanup; a concurrent invalidation or version-record loss remains possible because the provider mutation record is unavailable. The hosted executor build/settings are not attested by the inspected upstream source.
 
-Live `GetExecution`, the exact retained `ExecuteResponse`, its server-log inventory and the full Bazel build log were checked. They expose VM lineage and save intent, but neither attempted manifest reads/admission nor version-mutation cause nor completed remote publication. The local escalation packet contains the exact 11 physical execution IDs and requests the provider's hosted revision/settings, version-record reads/mutations, candidate lookup/admission and prior producer publication results. No provider message was sent; #16027 remains open. Keep compatibility and cleanup guards unchanged.
+Inspected `GetExecution`, the retained `ExecuteResponse`, server-log inventory
+and full Bazel log. They show VM lineage and save intent. The
+[public request](https://github.com/buildbuddy-io/buildbuddy/issues/14166)
+for hosted revision, version mutations, candidate reads/admission and
+producer publication closed without a public reply. The detailed worker
+and snapshot keys remain in the private annex. [#16027](https://github.com/agentydragon/ducktape/issues/16027)
+tracks the remaining evidence. Preserve compatibility and cleanup guards.
 
 The [reliability report](https://agentydragon.github.io/ducktape/reliability/#vm-forensics) carries reviewed counts and the selected validation separately from the original population. Raw logs, source RPMs and private executor/key metadata remain local; the adjacent JSON keeps reviewed provenance and artifact hashes.
