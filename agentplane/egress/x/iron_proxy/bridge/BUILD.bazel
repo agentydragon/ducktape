@@ -1,4 +1,0 @@
-# gazelle:ignore
-
-# Historical bearer-auth spike; its Go sources depend on the retired TokenReview resolver.
-# Executable transport comparisons live in the parent package.

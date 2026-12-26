@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package agentplane.env.firecracker;
 
-option go_package = "github.com/agentydragon/ducktape/agentplane/env/firecracker/managementpb";
+option go_package = "github.com/agentydragon/ducktape/agentplane/firecracker/api/managementpb";
 
 service GuestManagement {
   rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);

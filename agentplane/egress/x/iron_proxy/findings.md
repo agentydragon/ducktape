@@ -49,7 +49,8 @@ Measured with `tokei 14.0.0`, excluding blanks and comment-only lines, at Agentp
 spike's pinned Iron revision.
 
 The central-backend scope is non-test Go under `agentplane/egress/`, excluding `sidecar/` and `x/`.
-The replacement column adds only `x/iron_proxy/bridge/bridge.go` and the maintained streaming patch.
+The replacement column adds only the external gRPC bridge (`x/iron_proxy/bridge/bridge.go` at the measured
+commit) and the maintained streaming patch.
 This compares production paths; the bridge is already tracked as a spike, so this is not a predicted
 git diff. Shared packages outside egress, Python, protobuf definitions, generated output, build files,
 and deployment configuration are outside the count.

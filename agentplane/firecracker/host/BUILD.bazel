@@ -9,8 +9,8 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/firecracker/host",
     visibility = ["//agentplane:__subpackages__"],
     deps = [
-        "//agentplane/env/firecracker:management_go_proto",
         "//agentplane/firecracker:config_go_proto",
+        "//agentplane/firecracker/api:management_go_proto",
         "//agentplane/firecracker/vsock",
         "//agentplane/firecracker/workloadidentity",
         "//agentplane/protosettings",
@@ -30,8 +30,8 @@ go_test(
     srcs = glob(["*_test.go"]),
     embed = [":host"],
     deps = [
-        "//agentplane/env/firecracker:management_go_proto",
         "//agentplane/firecracker:config_go_proto",
+        "//agentplane/firecracker/api:management_go_proto",
         "//agentplane/net/peertls/testing",
         "//agentplane/testing/channeltest",
         "//agentplane/testing/eventually",

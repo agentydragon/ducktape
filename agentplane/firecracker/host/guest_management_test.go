@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	managementpb "github.com/agentydragon/ducktape/agentplane/env/firecracker/managementpb"
+	"github.com/agentydragon/ducktape/agentplane/firecracker/api/managementpb"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"

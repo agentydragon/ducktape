@@ -12,7 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/firecracker/workloadidentity"
 	"github.com/spiffe/go-spiffe/v2/proto/spiffe/workload"
 
-	managementpb "github.com/agentydragon/ducktape/agentplane/env/firecracker/managementpb"
+	"github.com/agentydragon/ducktape/agentplane/firecracker/api/managementpb"
 	"github.com/agentydragon/ducktape/agentplane/firecracker/vsock"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
