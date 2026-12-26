@@ -188,20 +188,14 @@ func TestMailboxAuthorization(t *testing.T) {
 	}
 }
 
-func TestSessionWithoutMailboxFailsPrecondition(t *testing.T) {
+func TestMailboxRequiresSession(t *testing.T) {
 	ctx := t.Context()
-	store := mailboxFixture(t, "session-legacy")
-	if _, err := store.DB.ExecContext(ctx, "DELETE FROM session_mailbox WHERE session_id = 'session-legacy'"); err != nil {
-		t.Fatal(err)
-	}
+	store := mailboxFixture(t, "session")
 	service := testStoreCaller()
-	if _, err := store.AppendMailboxMessage(ctx, "session-legacy", testMailboxMessage("k", "x"), testMailboxLimits, service); !errors.Is(err, ErrNoMailbox) {
-		t.Fatalf("append: %v", err)
-	}
-	if _, _, err := store.MailboxEntriesAfter(ctx, "session-legacy", 0, 10, service); !errors.Is(err, ErrNoMailbox) {
+	if _, _, err := store.MailboxEntriesAfter(ctx, "no-such-session", 0, 10, service); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("read: %v", err)
 	}
-	if _, err := store.AcknowledgeMailbox(ctx, "session-legacy", 0, service); !errors.Is(err, ErrNoMailbox) {
+	if _, err := store.AcknowledgeMailbox(ctx, "no-such-session", 0, service); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("ack: %v", err)
 	}
 	if _, err := store.AppendMailboxMessage(ctx, "no-such-session", testMailboxMessage("k", "x"), testMailboxLimits, service); !errors.Is(err, ErrNotFound) {

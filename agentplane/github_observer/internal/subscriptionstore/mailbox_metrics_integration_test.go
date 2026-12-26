@@ -66,26 +66,23 @@ func TestMailboxRetryMetricsCountCommittedRetriesAndActiveSubscriptions(t *testi
 	}
 	first := fail(model.MailboxSessionClosed, false)
 	second := fail(model.MailboxSessionClosed, false)
-	missing := fail(model.MailboxMissing, false)
-	fail(model.MailboxError, false)
+	other := fail(model.MailboxError, false)
 	fail("unbounded source error", false)
 	// Expired mid-read.
 	fail(model.MailboxSessionClosed, true)
 	want := map[string]int64{
 		"agentplane_notifications_mailbox_retries_total/session_closed/actions": 2,
-		"agentplane_notifications_mailbox_retries_total/no_mailbox/actions":     1,
 		"agentplane_notifications_mailbox_retries_total/other/actions":          1,
 		"agentplane_notifications_mailbox_retry_subscriptions/session_closed":   2,
-		"agentplane_notifications_mailbox_retry_subscriptions/no_mailbox":       1,
 		"agentplane_notifications_mailbox_retry_subscriptions/other":            1,
 	}
 	requireEqual(t, collect(), want)
 
 	f.expire(t, first.ID)
-	f.expire(t, missing.ID)
+	f.expire(t, other.ID)
 	// Simulate recovery independently of the provider that clears the failure.
 	postgres.Exec(t, f.db, "UPDATE subscription SET error=NULL, error_kind=NULL, error_since=NULL, error_observed_at=NULL WHERE id=$1", second.ID)
-	for _, reason := range []string{"session_closed", "no_mailbox"} {
+	for _, reason := range []string{"session_closed", "other"} {
 		want["agentplane_notifications_mailbox_retry_subscriptions/"+reason] = 0
 	}
 	requireEqual(t, collect(), want)
@@ -96,7 +93,6 @@ func TestMailboxRetryMetricsCountCommittedRetriesAndActiveSubscriptions(t *testi
 	}
 	requireEqual(t, collect(), map[string]int64{
 		"agentplane_notifications_mailbox_retries_total/session_closed/actions": 2,
-		"agentplane_notifications_mailbox_retries_total/no_mailbox/actions":     1,
 		"agentplane_notifications_mailbox_retries_total/other/actions":          1,
 	})
 }

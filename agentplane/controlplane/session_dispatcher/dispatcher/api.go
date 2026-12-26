@@ -365,8 +365,6 @@ func apiError(err error) error {
 		return status.Error(codes.NotFound, "dispatch not found")
 	case errors.Is(err, store.ErrNotAuthorized):
 		return status.Error(codes.PermissionDenied, "caller does not own the Session")
-	case errors.Is(err, store.ErrNoMailbox):
-		return status.Error(codes.FailedPrecondition, err.Error())
 	case errors.Is(err, store.ErrMailboxEntryConflict):
 		return status.Error(codes.AlreadyExists, err.Error())
 	case errors.Is(err, store.ErrMailboxQuota):

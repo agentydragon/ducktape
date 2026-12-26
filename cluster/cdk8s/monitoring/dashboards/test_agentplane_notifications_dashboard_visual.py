@@ -184,9 +184,9 @@ def _samples() -> str:
         histogram("agentplane_notifications_worker_oldest_overdue_seconds", 0.5)
         sample("agentplane_notifications_mailbox_append_rpc_total", accepted // 8, ',code="ok"')
         closed = 12 if 32 <= i < 86 else 0
-        missing = 2 if 76 <= i < 105 else 0
-        sample("agentplane_notifications_mailbox_append_rpc_total", closed + missing, ',code="failed_precondition"')
-        for reason, source, count in [("session_closed", "github", closed), ("no_mailbox", "actions", missing)]:
+        other = 2 if 76 <= i < 105 else 0
+        sample("agentplane_notifications_mailbox_append_rpc_total", closed + other, ',code="failed_precondition"')
+        for reason, source, count in [("session_closed", "github", closed), ("other", "actions", other)]:
             labels = f',reason="{reason}"'
             sample("agentplane_notifications_mailbox_retries_total", count, f'{labels},provider="{source}"')
             for replica in ("a", "b"):
@@ -213,7 +213,7 @@ async def test_notifications_dashboard_visual(tmp_path: Path, test_outputs: Boun
             "not_seen_at_poll",
             "failed_precondition",
             "github · session_closed",
-            "actions · no_mailbox",
+            "actions · other",
             "Pending receipts",
             "Queue head age",
             "Enqueued",
@@ -255,7 +255,7 @@ async def test_notifications_dashboard_visual(tmp_path: Path, test_outputs: Boun
             installation_decisions.get_by_role("button", name="pull_request_review_comment", exact=True)
         ).to_be_visible()
         mailbox_retry = page.get_by_test_id("data-testid Panel header Subscriptions awaiting mailbox retry")
-        for reason in ("session_closed", "no_mailbox"):
+        for reason in ("session_closed", "other"):
             await expect(mailbox_retry.get_by_role("button", name=reason, exact=True)).to_be_visible()
         refresh_work = page.get_by_test_id("data-testid Panel header Pull request refresh work outstanding")
         await expect(refresh_work.get_by_role("button", name="pull_request_review_comment", exact=True)).to_be_visible()

@@ -204,7 +204,7 @@ function InboxDetails({
   filter: SubscriptionFilter;
   requiredEnvironmentDeleted: boolean;
 }): JSX.Element {
-  // undefined until the Dispatcher answers; null for a Session without a mailbox.
+  // undefined until the Dispatcher answers; null for a Session unknown to the Dispatcher.
   const [status, setStatus] = useState<MailboxStatus | null | undefined>(undefined);
   const [statusConnection, setStatusConnection] = useState<StreamConnection>(() => ({
     phase: "connecting",

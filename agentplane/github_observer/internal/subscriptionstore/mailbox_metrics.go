@@ -15,7 +15,6 @@ import (
 // Never export arbitrary provider failure text as a metric dimension.
 var mailboxReasons = map[string]string{
 	model.MailboxSessionClosed: "session_closed",
-	model.MailboxMissing:       "no_mailbox",
 	model.MailboxError:         "other",
 }
 
@@ -69,12 +68,11 @@ func (s *Store) RegisterMailboxRetryMetrics(meter metric.Meter) (metric.Registra
 
 func (s *Store) mailboxRetryCounts(ctx context.Context) (map[string]int64, error) {
 	// One read per export. Include retries in backoff, exclude expired subscriptions.
-	rows, err := sqlcdb.New(s.db).MailboxRetryCounts(ctx, sqlcdb.MailboxRetryCountsParams{
-		ErrorKind: sql.NullString{String: string(model.FailureProcessingError), Valid: true},
-		Closed:    sql.NullString{String: string(model.MailboxSessionClosed), Valid: true},
-		Missing:   sql.NullString{String: string(model.MailboxMissing), Valid: true},
-		Failed:    sql.NullString{String: string(model.MailboxError), Valid: true},
-	})
+	rows, err := sqlcdb.New(s.db).MailboxRetryCounts(ctx,
+		sql.NullString{String: string(model.FailureProcessingError), Valid: true},
+		sql.NullString{String: model.MailboxSessionClosed, Valid: true},
+		sql.NullString{String: model.MailboxError, Valid: true},
+	)
 	if err != nil {
 		return nil, err
 	}

@@ -279,12 +279,11 @@ deadline. A deadline moved without them, such as by an older replica during a ro
 ## Mailbox retries
 
 When the Dispatcher refuses an event append, the worker records a processing error and schedules
-a retry. The subscription and the retry log distinguish `MailboxSessionClosed` from `MailboxMissing`.
-Other refusals, including unclassified responses from older Dispatchers, remain `MailboxError`.
+a retry. A closed Session reports `MailboxSessionClosed`. Other refusals report `MailboxError`.
 Transport failures follow the separate unavailable path.
 
 - `agentplane_notifications_mailbox_retries_total` counts committed retry schedules by `provider`
-  and `reason` (`session_closed`, `no_mailbox`, or `other`). Sum increases across replicas.
+  and `reason` (`session_closed` or `other`). Sum increases across replicas.
 - `agentplane_notifications_mailbox_retry_subscriptions` counts active subscriptions by the last refusal
   reason, including those in backoff. Each replica samples the same database once per export, so take
   the maximum across replicas for each reason.

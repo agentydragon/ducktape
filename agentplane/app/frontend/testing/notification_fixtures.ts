@@ -318,14 +318,14 @@ export function notificationRoutes(hasFlag: (flag: NotificationFixtureFlag) => b
   // Fail each Notification status watch once, then leave retries unanswered until the outage ends.
   const droppedNotificationStreams = new Set<string>();
   const noMailbox = (message: string): never => {
-    throw new ConnectError(message, Code.FailedPrecondition);
+    throw new ConnectError(message, Code.NotFound);
   };
 
   return [
     rpcRoute(SessionDispatcher.method.watchMailboxStatus, (input, signal) => {
       const session = input.sessionId;
       if (mailboxStatusFixture(session, hasFlag("notificationExtraEntry")) === undefined)
-        return noMailbox("session has no mailbox");
+        return noMailbox("unknown Session");
       const unavailable = hasFlag("notificationStatusUnavailable");
       const drop = unavailable || hasFlag("notificationStreamDropped");
       if (!drop) droppedNotificationStreams.delete(session);
@@ -342,7 +342,7 @@ export function notificationRoutes(hasFlag: (flag: NotificationFixtureFlag) => b
     rpcRoute(SessionDispatcher.method.followMailbox, (input, signal) => {
       const session = input.sessionId;
       if (mailboxStatusFixture(session, hasFlag("notificationExtraEntry")) === undefined)
-        return noMailbox("session has no mailbox");
+        return noMailbox("unknown Session");
       const unavailable = hasFlag("notificationStatusUnavailable");
       const after = input.afterCursor;
       return liveRpcWatch(
@@ -373,7 +373,7 @@ export function notificationRoutes(hasFlag: (flag: NotificationFixtureFlag) => b
           signal
         );
       const frames = dispatcherSubscriptionFrames(input.sessionId);
-      if (frames === undefined) return noMailbox("No mailbox");
+      if (frames === undefined) return noMailbox("unknown Session");
       // Every fixture row has a version, so a resumed watch has caught up.
       return rpcWatch(
         input.afterVersion === 0n

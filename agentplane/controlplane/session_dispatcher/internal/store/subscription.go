@@ -110,9 +110,6 @@ func (s *Store) CreateSubscription(ctx context.Context, sessionID string, spec S
 		if err != nil {
 			return err
 		}
-		if mailbox.ID == uuid.Nil {
-			return ErrNoMailbox
-		}
 		sub, err = subscriptionResult(q.SubscriptionByKey(ctx, sessionID, spec.Key))
 		if err == nil {
 			if sub.Days != spec.Days || !bytes.Equal(sub.Source, spec.Source) {

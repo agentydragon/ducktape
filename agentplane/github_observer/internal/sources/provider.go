@@ -53,7 +53,7 @@ func (e *UnclassifiedProviderError) Error() string {
 func (e *UnclassifiedProviderError) Unwrap() error { return e.Err }
 
 // MailboxFailure is the source failure an unsuccessful append to a Session mailbox shows on the subscription: a
-// transport failure is unavailable and retried, and a refusal (no such Session, no mailbox yet) is a processing
+// transport failure is unavailable and retried, and a refusal (unknown or closed Session) is a processing
 // error. A canceled context is returned as it is.
 func MailboxFailure(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
@@ -64,16 +64,10 @@ func MailboxFailure(ctx context.Context, err error) error {
 		return &ProviderError{Kind: model.FailureUnavailable, Message: "TransportError"}
 	case codes.FailedPrecondition:
 		for _, detail := range status.Convert(err).Details() {
-			if refusal, ok := detail.(*dispatcherpb.MailboxAppendRefusal); ok {
-				switch refusal.GetReason() {
-				case dispatcherpb.MailboxAppendRefusal_REASON_SESSION_CLOSED:
-					return &ProviderError{Kind: model.FailureProcessingError, Message: model.MailboxSessionClosed}
-				case dispatcherpb.MailboxAppendRefusal_REASON_NO_MAILBOX:
-					return &ProviderError{Kind: model.FailureProcessingError, Message: model.MailboxMissing}
-				}
+			if refusal, ok := detail.(*dispatcherpb.MailboxAppendRefusal); ok && refusal.GetReason() == dispatcherpb.MailboxAppendRefusal_REASON_SESSION_CLOSED {
+				return &ProviderError{Kind: model.FailureProcessingError, Message: model.MailboxSessionClosed}
 			}
 		}
 	}
-	// Older Dispatchers have no detail. Leave those refusals unclassified.
 	return &ProviderError{Kind: model.FailureProcessingError, Message: model.MailboxError}
 }
