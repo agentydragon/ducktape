@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
 
 // Only deliberately sliced generator jobs may encounter an unplanned boundary.
-function checkStop({ label, result, node, expectedStop }) {
+function checkStop({ label, result, node, expectedStop }, drain = expectedStop?.pendingJobs !== undefined) {
   const { detail, out, region, left } = result;
   assert.equal(result.end, "unknown", label);
   assert(detail && !/^(model|world):/.test(detail), `${label}: invalid stop: ${detail}`);
-  // Only an explicitly expected stop outside a unit can name a residual
-  // job queue. Sliced programs still need a real position and progress.
-  const drain = expectedStop?.pendingJobs !== undefined;
+  // A stop outside the unit schedule must be expected explicitly, or come after every unit of a sliced program.
   if (drain) {
     assert.equal(region, 0, `${label}: expected a stop outside the unit schedule`);
     assert(Number.isInteger(result.pendingJobs) && result.pendingJobs >= 0, `${label}: missing job queue`);
@@ -41,8 +39,11 @@ export function checkCompletion(job) {
 
 // Called before the slicer can replace a failed attempt with a smaller job.
 export function checkSliceStop(job) {
-  checkStop(job);
   const { label, cut, result } = job;
-  const marker = cut.markers[result.region - 1];
+  const drain = result.region === 0;
+  checkStop(job, drain);
+  // The observers and the job drain follow the last unit.
+  const afterUnits = drain || result.region > cut.markers.length;
+  const marker = afterUnits ? cut.markers.at(-1) : cut.markers[result.region - 1];
   assert(marker && result.out.includes(marker), `${label}: no progress into region ${result.region}: ${result.detail}`);
 }

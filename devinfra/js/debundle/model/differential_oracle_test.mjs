@@ -41,3 +41,8 @@ checkSliceStop(sliced);
 for (const out of [[], ["@unit 0"], ["@unit 0", "bad", "@unit 1"]]) {
   assert.throws(() => checkSliceStop({ ...sliced, result: { ...sliced.result, out } }), /seed 17/);
 }
+for (const after of [{ region: 5 }, { region: 0, pendingJobs: 0 }]) {
+  checkSliceStop({ ...sliced, result: { ...sliced.result, ...after } });
+  assert.throws(() => checkSliceStop({ ...sliced, result: { ...sliced.result, ...after, out: ["@unit 0"] } }), /seed 17/);
+}
+assert.throws(() => checkSliceStop({ ...sliced, result: { ...sliced.result, region: 3 } }), /no progress/);

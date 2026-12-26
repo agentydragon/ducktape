@@ -62,11 +62,13 @@ export function opaqueCaptureNames(scope) {
  * Scope references point to identifier objects in this exact tree. */
 export function parseModule(code, parse, analyzer = null, scopeOptions = {}) {
   const ast = parse(code, { ecmaVersion: "latest", sourceType: "module", ranges: true });
-  // eslint-scope's default visit covers the specifier, while import options also run in this scope.
+  // eslint-scope's default visit covers the specifier, while import options also run in this scope. Otherwise one direct
+  // `eval` would leave every name of the module unresolved, although in strict code it declares nothing outside itself.
   const scopes =
     analyzer?.analyze(ast, {
       ecmaVersion: 2022,
       sourceType: "module",
+      ignoreEval: true,
       childVisitorKeys: { ImportExpression: ["source", "options"] },
       ...scopeOptions,
     }) ?? null;
