@@ -99,7 +99,7 @@ Facts have different truth sources, so each gets its own condition and `Ready` i
 | `Quiesced`                    | controller, from the runner's directly observed quiesce stage | False with reason `Draining`, then `Flushing`; True once every final cursor is acknowledged                                             |
 
 The Sandbox's bootstrap runs once, at runner start and before any Session opens, and
-`Ready` includes `Bootstrapped`. Its outcome lives on the state volume, so each incarnation's runner republishes
+`Ready` includes `Bootstrapped`. Its outcome lives on the [Runtime volume](sandbox_storage.md#roles-layouts-and-attachments), so each incarnation's runner republishes
 it when it connects; `Bootstrapped` is the one condition that is a Sandbox-lifetime fact rather than an
 incarnation's. A failed or interrupted bootstrap never runs again (the runner raises `BootstrapFailedError`), so
 `Ready` reads False with the terminal reason `BootstrapFailed`: the controller does not retry it and the
@@ -456,7 +456,7 @@ and an idle-suspended Sandbox `CREATING`. The wake helper's refusal to resume ap
 
 **Sandbox bootstrap.** The bootstrap is the launch file's script, run once per Sandbox, not per incarnation
 The runner starts it when it starts, before any Session opens (`Runner.startup`; a
-Sandbox with no bootstrap succeeds trivially). Its outcome and log live on the state volume, so a later
+Sandbox with no bootstrap succeeds trivially). Its outcome and log live on the Runtime volume, so a later
 incarnation's runner reports the recorded outcome and does not rerun it.
 
 ```mermaid

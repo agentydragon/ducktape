@@ -10,8 +10,9 @@ The App uses `EnvironmentService.GetRuntimeDiagnostics`. Sessions starts no dire
 
 The standalone [Runtime Gateway](../../runtime_gateway/SPEC.md) serves HarnessHost and Executor. It watches Runtime assignments through EnvironmentService and authenticates Runtime connections locally. Its image is `agentplane-runtime-gateway`.
 
-Reconciles each Sandbox, a PostgreSQL record, into retained state and optional workspace
-PVCs and, while running as the `Identity` its spec names, one Pod or KubeVirt VM from the template it names.
+The controller reconciles each Sandbox record into state, Runtime and optional workspace
+PVCs. While the Sandbox runs, its template selects a Pod, KubeVirt VM or Firecracker launcher
+Pod running as the Identity named in the spec.
 Contract: [`SPEC.md`](SPEC.md). Requesters write Sandbox desired state through EnvironmentService; this
 controller reconciles each Sandbox and owns its status. Each runner serves mTLS on its workload network, and the Environments proxy connects to the
 current incarnation using its per-incarnation certificate. The Sandbox owner binds the workload and boot directly with a narrow SVID, then uses [matching gateway observations](../../runtime_gateway/SPEC.md#controller-lifecycle). Proxy watches cannot replace the binding. History and telemetry
