@@ -72,7 +72,7 @@ def chart(app: App) -> Chart:
         initdb=cluster.same_owner_initdb(STATE_DATABASE_NAME, secret=DATABASE.app_secret),
         wal_archive=True,
     )
-    cluster.goldilocks_access(chart, namespace=DATABASE.namespace)
+    cluster.goldilocks_cnpg_access(chart, namespace=DATABASE.namespace)
     backup.CnpgBackup(chart, "db-backup", ref=DATABASE, retention="30d")
     return chart
 

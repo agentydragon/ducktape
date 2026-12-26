@@ -100,7 +100,7 @@ def _database(chart: Chart) -> None:
         # Most of this Cluster's WAL is full-page images of the append-only events table.
         postgresql=ClusterSpecPostgresql(parameters={"wal_compression": "lz4"}),
     )
-    cluster.goldilocks_access(chart, namespace=DATABASE.namespace)
+    cluster.goldilocks_cnpg_access(chart, namespace=DATABASE.namespace)
     # Every base backup holds the whole session history, so weekly loses nothing; WAL covers the days between.
     backup.CnpgBackup(chart, "db-backup", ref=DATABASE, retention="30d", cadence=backup.Cadence.WEEKLY)
 

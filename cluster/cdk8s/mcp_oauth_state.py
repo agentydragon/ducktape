@@ -160,7 +160,7 @@ def chart(app: App) -> Chart:
             + [ClusterSpecManagedRoles(name=_RETIRED_PLAID_DB.role, ensure=ClusterSpecManagedRolesEnsure.ABSENT)]
         ),
     )
-    cluster.goldilocks_access(chart, namespace=DATABASE.namespace)
+    cluster.goldilocks_cnpg_access(chart, namespace=DATABASE.namespace)
     backup.CnpgBackup(chart, "db-backup", ref=DATABASE, retention="30d")
 
     for store in STORES:

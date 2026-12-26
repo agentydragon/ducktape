@@ -218,8 +218,8 @@ def cluster(
     )
 
 
-def goldilocks_access(scope: Construct, *, namespace: str) -> None:
-    """Call once per database namespace managed by Goldilocks, even with multiple Clusters."""
+def goldilocks_cnpg_access(scope: Construct, *, namespace: str) -> None:
+    """Allow Goldilocks to list CNPG Clusters once per managed namespace."""
     # Goldilocks follows instance Pod owner references by listing all Clusters in the
     # namespace. Every Cluster must override the namespace update mode first (R7).
     metadata = ApiObjectMetadata(name=f"{goldilocks.NAME}-cnpg", namespace=namespace)

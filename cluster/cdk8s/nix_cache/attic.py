@@ -166,7 +166,7 @@ def _database(scope: Construct) -> None:
         # A crash loses under a second of commits: cache rows a client re-pushes.
         postgresql=ClusterSpecPostgresql(parameters={"synchronous_commit": "off"}),
     )
-    cluster.goldilocks_access(scope, namespace=DATABASE.namespace)
+    cluster.goldilocks_cnpg_access(scope, namespace=DATABASE.namespace)
 
 
 def _service(scope: Construct) -> None:

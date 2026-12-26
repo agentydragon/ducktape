@@ -37,7 +37,7 @@ def _database(chart: Chart) -> None:
         wal_archive=True,
         resources=cluster.resource_requests(cpu_millis=250, memory_mib=160),
     )
-    cluster.goldilocks_access(chart, namespace=DATABASE.namespace)
+    cluster.goldilocks_cnpg_access(chart, namespace=DATABASE.namespace)
     backup.CnpgBackup(
         chart,
         "db-backup",
