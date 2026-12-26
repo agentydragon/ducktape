@@ -10,17 +10,25 @@ federating them would add a control plane to each laptop.
 
 ## Behavior
 
-- **Taint:** a roaming node whose kubelet Lease (`kube-node-lease/<node>`) has not been renewed
-  for 5 minutes, and that is not `Ready`, gets
-  `node.kubernetes.io/out-of-service=nodeshutdown:NoExecute`.
-- **Untaint:** on the first Lease renewal after that (a renewal younger than the Lease's
-  `leaseDurationSeconds`). The controller watches Leases, so this follows the renewal within
-  about a second; the kubelet renews every 10 seconds.
-- Nodes without the roaming taint are never touched. Taints are patched with an optimistic
-  lock, so the node lifecycle controller's concurrent taint edits are never overwritten.
+A roaming node whose kubelet Lease (`kube-node-lease/<node>`) has gone five
+minutes without renewal and whose status is no longer `Ready` gets the taint
+`node.kubernetes.io/out-of-service=nodeshutdown:NoExecute` and the label
+`roaming.allegedly.works/offline=true`. The controller adds the label to
+already-tainted laptops without changing the taint timestamp.
 
-The 5-minute delay outlasts a suspend/resume or a Nebula re-handshake; the immediate untaint
-plus delayed taint bound how often a flapping link can evict pods.
+The first Lease renewal younger than the Lease's `leaseDurationSeconds` clears
+both the taint and the label. The controller watches Leases, so this follows
+the renewal within about a second. The kubelet renews every 10 seconds.
+
+Nodes without the roaming taint are never touched. A single optimistic patch
+updates the taint and label, preserving concurrent edits from the node lifecycle
+controller. The five-minute delay outlasts a suspend/resume or a Nebula
+re-handshake and limits how often a flapping link can evict pods.
+
+[metrics-server](../cdk8s/metrics_server.py) uses
+`--node-selector=roaming.allegedly.works/offline!=true` to stop scraping the absent
+kubelet every 15 seconds. Unlabeled nodes stay eligible. A laptop becomes eligible
+again as soon as the label clears.
 
 ## What the taint does
 
@@ -38,8 +46,9 @@ Upstream Kubernetes (checked in the 1.35 source) reacts to the taint as follows:
 - **Taint eviction** deletes every other pod there that does not tolerate the taint. The
   attach-detach controller force-detaches the node's volumes.
 
-The Node object, its labels, PVCs and PV node affinity are untouched. A pod pinned to a
-laptop-local volume is recreated Pending and schedules back when the laptop returns.
+The Node object is retained. Its other labels, PVCs and PV node affinity are untouched.
+A pod pinned to a laptop-local volume is recreated Pending and schedules back when the
+laptop returns.
 
 **Gotcha:** a DaemonSet that tolerates every taint (`- operator: Exists` with no key and no
 effect, a common chart default) still counts an offline laptop and still blocks on it. The
