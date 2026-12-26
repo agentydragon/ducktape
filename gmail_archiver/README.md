@@ -1,52 +1,41 @@
-# Gmail Email Archiver
+# Gmail archiver
 
-Manage Gmail filters from YAML and preview or archive eligible inbox messages with `autoclean-inbox`, which extracts cleanup dates from message content.
+`gmail-archiver` uses an [authorized-user OAuth token](../gmail_api/README.md)
+at `~/.gmail-mcp/token.json` or `--token-file`.
 
-## Setup
+## Preview and apply
 
-Gmail API commands require a Google authorized-user OAuth token. By default, they read
-`~/.gmail-mcp/token.json`; pass `--token-file` to use a different file.
+- `autoclean-inbox` previews by default. `--no-dry-run` archives eligible
+  mail under `gmail-archiver/inbox-auto-cleaned` or a planner-specific label.
+  [Registration](main.py) · [Queries and date rules](planners/)
+- Filter and label changes prompt by default. `--dry-run` previews,
+  `--no-dry-run` applies immediately. [Sync](cli/filters.py) deletes unmatched
+  filters **before** creating replacements and continues after individual
+  failures. Check `diff` again after sync. Use `upload` to create only.
+- [Label pruning](cli/labels.py) protects system labels and both add and
+  remove actions in filters. [Deletion](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.labels/delete)
+  removes a label from every message and thread, including labeled mail
+  outside the inbox.
 
-## Usage
-
-```bash
-gmail-archiver autoclean-inbox              # Preview (dry-run)
-gmail-archiver autoclean-inbox --no-dry-run # Archive for real
-gmail-archiver filters sync filters.yaml    # Sync filters to Gmail
-gmail-archiver filters upload filters.yaml  # Create missing filters and keep existing filters
-gmail-archiver filters diff filters.yaml    # Preview filter changes
-gmail-archiver filters list                # Find a Gmail filter ID
-gmail-archiver filters apply FILTER_ID     # Apply that filter to existing emails
-gmail-archiver filters download             # Export Gmail filters to YAML
-gmail-archiver labels list                  # Show user labels and whether filters use them
-gmail-archiver labels prune --dry-run       # Preview labels eligible for removal
+```sh
+gmail-archiver filters download -o current.yaml
+gmail-archiver filters diff filters.yaml
+gmail-archiver filters upload filters.yaml --dry-run
+gmail-archiver filters sync filters.yaml --dry-run
+gmail-archiver filters list
+gmail-archiver filters apply FILTER_ID --query 'in:inbox' --dry-run
+gmail-archiver labels list
+gmail-archiver labels prune --dry-run
 ```
 
-The filter and label commands that apply changes prompt by default. Use `--dry-run` to
-preview or `--no-dry-run` to skip the confirmation. `autoclean-inbox` previews by default.
-
-`labels prune` protects system labels and user labels used by filters, including filter
-actions that remove a label. Gmail removes a pruned label from every message and thread it
-was applied to. [Gmail label deletion reference](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.labels/delete)
-
-### Cleanup Rules
-
-`autoclean_inbox` in <main.py> registers every cleanup planner; each holds its Gmail query and archive rule.
-
-Archived emails leave the inbox and get a label under `gmail-archiver/`: `gmail-archiver/inbox-auto-cleaned` unless the planner sets its own.
-
-## Implementation
-
-Cleanup planners live in `planners/`; filter synchronization uses the YAML format compatible with
+[Filter YAML](gmail_yaml_filters_models.py) follows
 [gmail-yaml-filters](https://github.com/mesozoic/gmail-yaml-filters).
-
-Filter exports retain Gmail's `has_attachment`, `exclude_chats`, `size_bytes`, and
-`size_comparison` criteria. `size_bytes` is distinct from the legacy YAML `size`
-search operator. Manual `filters apply` accepts attachment presence and paired
-`size_bytes`/`size_comparison` criteria; it rejects criteria without a verified
-equivalent Gmail search query before changing messages.
+Export preserves `has_attachment`, `exclude_chats`, `size_bytes` and
+`size_comparison`. Keep legacy search operator `size` separate.
+[Replay](filter_planner.py) rejects unverified mappings including
+`has_attachment: false`, explicit `exclude_chats` and unpaired size fields.
 
 ## TODO
 
-- Strip PDFs and anonymize emails for test data
-- Add more parsers (GitHub Sponsors, Stripe, etc.)
+- Strip PDFs and anonymize test mail.
+- Add GitHub Sponsors and Stripe parsers.
