@@ -201,7 +201,7 @@ verdict.
 
 When the next selector edit depends on the previous verdict, start
 `debundle --repl main.js`. The REPL runs equivalence trials only. Put any
-`--host FILE.yaml`, `--host-promise` and `--graph-root` before `--repl`; they
+`--host FILE.yaml` and `--graph-root` before `--repl`; they
 apply to every trial. A spec that has a [`host` section](#host-section) must
 have the same one, so pass its config as `FILE.yaml`. The REPL rejects
 deployment and publication options. Keep the process open while you edit
@@ -297,7 +297,7 @@ A replacement such as `String.prototype.constructor = 7` remains observable.
 This profile assumes a private global record with no global object aliases.
 It supplies no Window, replay inputs or other host promises. An unanswered
 read such as `globalThis` stops startup. The CLI refuses extra fields,
-`--host-promise` (including stable ECMAScript reads) and `--placement-only` with this profile. Publication requires the usual
+`builtins` and `globals` in the [`host` section](#host-section), and `--placement-only` with this profile. Publication requires the usual
 all-outcomes proof and a normal startup certificate.
 
 ## Pinned Node function source
@@ -322,9 +322,9 @@ The [dispatcher](../EsmSplit/CoreJS/Runtime/ECMAScript/Function/NativeSource.lea
 answers only an ordinary zero-argument call on those two intrinsic identities.
 A same-named function has a different identity. The record adds no binding
 observations or permission to compile strings. The example uses
-`--host-promise ecmascript` to resolve the original intrinsics. The CLI rejects
-a different record or a conflicting `window-startup` or `ecmascript-global`
-promise. For a program requiring both native source and string compilation,
+`builtins: [ecmascript]` in the [`host` section](#host-section) to resolve the
+original intrinsics. The CLI rejects a different record, `window` in `builtins`
+and `--reference-string-compilation`. For a program requiring both native source and string compilation,
 see the [isolated Node VM](#isolated-node-vm). Measuring them in separate
 runs does not establish that one deployment supports both.
 
@@ -466,12 +466,11 @@ for that realm's own `Object.prototype.hasOwnProperty`.
 }
 ```
 
-Pass `--deployment vm.json --host-promise ecmascript --host-promise ecmascript-global`.
+Pass `--deployment vm.json` and state `builtins: [ecmascript]` in the [`host` section](#host-section).
 The record supplies compilation permission. The CLI rejects the reference-only
 flags `--reference-string-compilation`, `--reference-fresh-global` and
 `--reference-absent-global` with this deployment. Window’s `features.stringCompilation`
 applies only to that Window and supplies no Node source observations.
-The ordinary `node-native-source` deployment still rejects `ecmascript-global`.
 
 The [Node test](../integration/library_splits/native_source_test.mjs)
 checks the own data descriptors and identities in each original and emitted
@@ -495,7 +494,7 @@ that operation unsupported. The base record supplies neither. Declare a
 missing binding or property separately only with evidence for that exact read.
 
 For example, check `typeof exports` in the same fresh VM before selecting
-`--host-promise typeof-undefined:exports`. A global lexical binding can
+`globals: { exports: absent }`. A global lexical binding can
 shadow an absent property. An inherited getter can throw or have effects.
 Check for own and inherited properties before probing the identifier, and
 check each loader name independently. The VM supplies no loader observations
@@ -1937,7 +1936,7 @@ verdict depends on timing; below it, it does not.
 
 The reference world ([`Reference.lean`](../checker/Checker/Reference.lean))
 answers host binding, property and type reads from the selected promises. For
-example, `--host-promise ecmascript` supplies the binding `Object → %Object%`.
+example, `builtins: [ecmascript]` supplies the binding `Object → %Object%`.
 Without a matching premise the world declines ambient reads. It runs the
 modeled integer typed arrays with little-endian backing memory. Each new
 buffer has a 4 MiB allocation budget across all element types. Exceeding
@@ -1993,13 +1992,11 @@ A bare identifier read can return a stored number or an explicitly stored
 `undefined`. Missing identifiers and values the binding protocol cannot
 represent stop the run. Read objects and functions through `globalThis` to
 preserve their identity. For selected names, `typeof` follows the latest
-write, including whether an object is callable. The permitted host promises
-are `ecmascript`, `native-object-freeze` and, alongside `ecmascript`,
-`ecmascript-global`. Stable observations may not override a selected name.
+write, including whether an object is callable. Of the promises in the
+[`host` section](#host-section), only `builtins: [ecmascript]` is permitted.
 
-When the isolated reference realm permits string compilation, select both
-`ecmascript` and `ecmascript-global` and explicitly pass
-`--reference-string-compilation`. A supported function returning `this`
+When the isolated reference realm permits string compilation, state
+`builtins: [ecmascript]` and explicitly pass `--reference-string-compilation`. A supported function returning `this`
 then sees the same writable slots and absent names as `globalThis`.
 Omitting compilation permission still stops a Function constructor call.
 
@@ -2024,16 +2021,14 @@ such as `Math` lower as reads from the world, which may return anything and
 have effects. A host promise is one named assumption about the host, and all
 promises sit in one flat list. A bundle such as `ecmascript` is itself a
 promise that implies finer ones. A spec names its assumptions in the
-[`host` section](#host-section). `--host-promise ID` (repeatable, a leading flag
-in every mode) adds one promise and what it implies
+[`host` section](#host-section); the verdict lists each promise by its id
 ([`HostPromise.lean`](../EsmSplit/CoreJS/Host/HostPromise.lean)). Each accepted
 move is then proved `all-outcomes` in every host that satisfies
 them: they are the hypothesis `HostPromise.Worlds`, not axioms. When comparing
 statement orders, the checker uses a promise only
 [until the first statement it cannot follow](ALGORITHM.md#host-promises),
-because such a statement could replace the global. Refused: an unknown id; a promise given twice,
-directly or through an implication; two promises that fix one host read to
-different results.
+because such a statement could replace the global. Two lines that fix one host
+read to different results are refused.
 
 | Promise                                                                 | Statement                                                                                                                                                                                             | What it admits                                                                                                                           |
 | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
@@ -2047,20 +2042,19 @@ that one deployment measured. A read it does not state stays with the underlying
 reads are given as `HostPremises`, so a page built from the environment satisfies them. It is not a
 host promise: a placement is still proved against the promises its spec invocation declares.
 
-`--host-promise window-property-undefined:<name>` promises that reading
+`window-property-undefined:<name>` (`window` in `builtins` and `globals.<name>: absent`) promises that reading
 `window.<name>` yields `undefined` without side effects during initialization.
 This covers the property read. Presence tests and ambient binding lookups
 have their own observations.
 
-`--host-promise typeof-undefined:<name>` supplies the effect-free ambient
+`typeof-undefined:<name>` (`globals.<name>: absent`) supplies the effect-free ambient
 observation that `typeof <name>` returns `"undefined"` throughout initialization,
 because the host has no binding of that name. Code that reads `typeof <name>`
-can then move ([test](tests/selectors/host_section_test.mjs)). Repeat the flag to name each such observation the deployment supports. Other
+can then move ([test](tests/selectors/host_section_test.mjs)). Other
 ambient names, direct binding reads, and locally declared bindings keep their
-ordinary semantics. The fixed `--host-promise typeof-require-undefined` spelling
-supplies the same observation for `require`.
+ordinary semantics.
 
-`--host-promise ecmascript` states that, throughout initialization,
+`ecmascript` states that, throughout initialization,
 the global binding `Object` returns the intrinsic and its own data property
 `defineProperty` returns the native method. Both reads have no observable
 effects. The property is writable, so both reads are part of the promise.
@@ -2078,20 +2072,19 @@ the same key on that handle or another handle the world identifies as the
 same object. Otherwise the stable answer could hide a successful replacement.
 A binding or `typeof` observation by itself adds no such restriction.
 
-Use `--host-promise ecmascript-global` alongside `ecmascript` for an isolated
+Without `window`, `builtins: [ecmascript]` also gives `ecmascript-global`: an isolated
 realm whose `globalThis` binding and standard global object properties retain
 their [initial identities](../EsmSplit/CoreJS/Runtime/ECMAScript/Premises.lean).
 The profile also observes the initial `Symbol.prototype.toString` and
 `valueOf` methods. These are separate observations from reading the
 corresponding identifiers.
 Use these promises in the reference world or the [isolated Node VM](#isolated-node-vm).
-They conflict with the pinned Node source and Window deployments and the
-`window-startup` promise.
+They conflict with a Window deployment, which needs `window` in `builtins`.
 
 Reading the global object gives no evidence that the host permits string
 compilation. Only add `--reference-string-compilation` when the reference
-realm also permits `HostEnsureCanCompileStrings`. It requires both promises
-above and appears as `referenceStringCompilation: true` in the verdict.
+realm also permits `HostEnsureCanCompileStrings`. It requires `builtins: [ecmascript]`
+and appears as `referenceStringCompilation: true` in the verdict.
 This is an explicit choice of startup witness, not a claim about other hosts.
 The
 [Function constructor](../EsmSplit/CoreJS/Runtime/ECMAScript/Function/Dynamic.lean)
@@ -2103,9 +2096,9 @@ body returns `undefined` when called. A plain call of a function with
 effectful source conversions, extra statements and construction through the
 result remain unsupported.
 
-With `ecmascript-global`, add `--host-promise global-property-undefined:<key>`
-only when reading that property of the global object has no effects and
-returns `undefined` throughout startup. This gives no answer for an identifier
+With `ecmascript-global`, `globals.<key>: absent` also gives
+`global-property-undefined:<key>`: reading that property of the global object
+has no effects and returns `undefined` throughout startup. This gives no answer for an identifier
 lookup or an `in` check. The reference run guards against adding the key to
 `Object.prototype`. Writes to the host object
 itself stop startup, including through aliases and calls. These checks do
@@ -2117,7 +2110,6 @@ non-writable, non-configurable data property holding π, so CoreJS defines that
 read (`intrinsicConstant?` in [`Runtime/Host/Properties.lean`](../EsmSplit/CoreJS/Runtime/Host/Properties.lean)):
 the binary64 value `0x400921fb54442d18`, without effects. The binding promise identifies the receiver as `%Math%`. Reading a writable method observes the actual receiver and key.
 For example, `ecmascript` supplies both the `Math` binding and an effect-free read of `%Math%.min`.
-A deployment can select just those two observations with `--host-promise native-math-min`.
 The same ECMAScript table records the standard values of the writable static methods on
 [Object](https://tc39.es/ecma262/#sec-properties-of-the-object-constructor),
 [Math](https://tc39.es/ecma262/#sec-function-properties-of-the-math-object) and
@@ -2148,19 +2140,16 @@ holds one symbol per string for the whole agent, so CoreJS makes a registered
 symbol a function of its key (`SymbolId.registered`). `Symbol.for` reads and
 writes no state, and which unit registers a key first is unobservable.
 
-`--host-promise native-object-freeze` applies when reading the global `Object`
+`native-object-freeze`, part of `builtins: [ecmascript]`, states that reading the global `Object`
 binding and its `freeze` property has no observable effects and returns the
 native constructor and method in every host state during initialization.
-Before selecting it, check preload scripts, opaque units and imported modules
-for replacements or getters. The promise must be selected separately from
-`ecmascript`.
 
 Native freeze returns the same object, prevents extensions and makes every own
 property non-configurable and every own data property non-writable. The
 [Object.freeze test](tests/runtime/object_freeze_test.mjs) also exercises a locally bound
 `Object` and freezing an existing object that an earlier statement writes.
 
-Before selecting either Object promise, check that prior code, preload scripts,
+Before stating `builtins: [ecmascript]`, check that prior code, preload scripts,
 imported modules and opaque units leave the relevant binding and own property
 intact throughout initialization.
 

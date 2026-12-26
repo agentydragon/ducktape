@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { movedLeaf, certifyMove, refuseMove, refuseStagedSchedule, stageMove } from "../../check_move.mjs";
+import {
+  movedLeaf,
+  certifyMove,
+  refuseMove,
+  refuseStagedSchedule,
+  stageMove,
+  standardBuiltins,
+} from "../../check_move.mjs";
 
 async function checkCapture(source, index) {
   const { entry, operation, out } = stageMove(source, [index], movedLeaf);
@@ -58,7 +65,7 @@ test("a thrown reader exposes the cell even after startup fails", async () => {
   });
 });
 
-const nativeGlobals = ["--host-promise", "ecmascript"];
+const nativeGlobals = standardBuiltins;
 const reader = "var box = {read: () => item}; ";
 const marker = " var item = /tag/; export {box, aux, item};";
 

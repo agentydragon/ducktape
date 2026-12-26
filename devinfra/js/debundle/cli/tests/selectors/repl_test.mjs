@@ -5,6 +5,7 @@ import { copyFileSync, cpSync, existsSync, readdirSync, readFileSync, unlinkSync
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
+import { standardBuiltins } from "../../check_move.mjs";
 
 const root = path.join(process.env.TEST_TMPDIR, "relay");
 const entry = path.join(root, "entry.mjs");
@@ -199,7 +200,7 @@ test(
   }
 );
 
-test("a host promise before --repl applies to every trial and is listed", { timeout: 30000 }, async (t) => {
+test("a host section before --repl applies to every trial and is listed", { timeout: 30000 }, async (t) => {
   const assumedRoot = path.join(process.env.TEST_TMPDIR, "assumed");
   cpSync(path.join(import.meta.dirname, "../../fixtures/cli/captures_after_host"), assumedRoot, {
     recursive: true,
@@ -217,7 +218,7 @@ test("a host promise before --repl applies to every trial and is listed", { time
   );
   for (const [flags, status, promises] of [
     [[], "rejected", undefined],
-    [["--host-promise", "ecmascript"], "provisional", ["ecmascript"]],
+    [standardBuiltins, "provisional", ["ecmascript", "native-object-freeze", "ecmascript-global"]],
   ]) {
     const session = await startSession(t, flags, assumedEntry);
     const manifest = path.join(assumedRoot, "selectors.json");

@@ -5,6 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import vm from "node:vm";
+import { hostFlags, pageBuiltins, standardBuiltins } from "../../check_move.mjs";
 
 const valuesLeaf = { target: "values.mjs", importOrder: [], imports: { "entry.mjs": ["values.mjs"] } };
 
@@ -76,7 +77,7 @@ test("the reference world runs the modeled property definition", () => {
       if (defined !== record || record.key !== 42) throw 0;
       export { marker };`,
   };
-  const verdict = split(files, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split(files, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -97,7 +98,7 @@ test("the reference world runs locale-independent uppercase", () => {
       if ("key-a".toLocaleUpperCase() !== "KEY-A") throw 1;
       export { marker };`,
   };
-  const verdict = split(files, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split(files, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -111,7 +112,7 @@ test("the reference world encodes URI components and throws on malformed UTF-16"
       if (!threw) throw 2;
       export { marker };`,
   };
-  const verdict = split(files, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split(files, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -129,14 +130,14 @@ test("the reference world forwards Function.prototype.call", () => {
       if (add.call({ start: 10 }, 16, 16) !== 42 || !noReceiver.call()) throw 0;
       export { marker };`,
   };
-  const verdict = split(files, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split(files, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
 for (const target of ["Object.prototype.hasOwnProperty", "Array.prototype.slice"]) {
   test(`a fresh ${target}.call must see a temporary Function.prototype replacement`, () => {
-    const flags = ["--host-promise", "ecmascript"];
+    const flags = standardBuiltins;
     const setup = `const marker = 1;
       const saved = ${target}.call;
       Function.prototype.call = function call() { throw 23; };`;
@@ -189,7 +190,7 @@ test("the reference world calls bound functions with their saved receiver and ar
       if (setPrototype(prototype) !== target || Object.getPrototypeOf(target) !== prototype) throw 5;
       export { marker };`,
   };
-  const verdict = split(files, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split(files, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -212,7 +213,7 @@ test("the reference world runs apply with nested host calls and typed arrays", (
       if (!caught || identity.apply(null, [99]) !== 99) throw 3;
       export { marker };`,
   };
-  const verdict = split(files, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split(files, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -236,7 +237,7 @@ test("the reference world runs Object.assign with nested copies and setters", ()
       if (!caught || Object.assign({}, { value: 3 }).value !== 3) throw 3;
       export { marker };`,
   };
-  const verdict = split(files, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split(files, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -257,7 +258,7 @@ test("the reference world runs native Promise executors and registers reactions"
       if (ran !== 2 || react || promise === child || rejected === handled) throw 2;
       export { marker };`,
   };
-  const verdict = split(files, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split(files, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -267,7 +268,7 @@ test("an unanswered lookup in a chained reaction prevents publication even with 
     "entry.mjs": `const marker = 1;
       export const result = Promise.resolve(6).then(x => x + marker).then(x => Math.imul(x, 6)).catch(() => 0);`,
   };
-  const { root, verdict } = runSplit(files, [0], valuesLeaf, ["--host-promise", "ecmascript"], 1);
+  const { root, verdict } = runSplit(files, [0], valuesLeaf, standardBuiltins, 1);
   const api = await import(pathToFileURL(path.join(root, "entry.mjs")));
   assert.equal(await api.result, 42);
   assert.equal(existsSync(path.join(root, "out")), false);
@@ -285,7 +286,7 @@ test("thenable job stops on an unsupported opaque resolution", () => {
       Promise.resolve({ then(resolve) { resolve(Promise.resolve); } });
       export { marker };`,
   };
-  const verdict = split(files, [0], valuesLeaf, ["--host-promise", "ecmascript"], 1);
+  const verdict = split(files, [0], valuesLeaf, standardBuiltins, 1);
   assert.equal(verdict.mode, "certified-startup");
   assert.equal(verdict.status, "rejected");
   assert.equal(verdict.certificateStartup, undefined);
@@ -296,23 +297,18 @@ test("thenable job stops on an unsupported opaque resolution", () => {
   assert.match(verdict.reference.reason, /thenable semantics/);
 });
 
-test("a named Window property promise supplies the same startup read", () => {
+test("a Window property stated absent supplies the same startup read", () => {
   const files = {
     "entry.mjs": `const marker = 1;
       if ((window.exportSource || "default") !== "default") throw 1;
       export { marker };`,
   };
-  const flags = ["--host-promise", "window-startup"];
-  const verdict = split(files, [0], valuesLeaf, [...flags, "--host-promise", "window-property-undefined:exportSource"]);
+  const absent = (name) => hostFlags({ builtins: ["window"], globals: { [name]: "absent" } });
+  const verdict = split(files, [0], valuesLeaf, absent("exportSource"));
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 
-  const declined = split(files, [0], valuesLeaf, [
-    "--placement-only",
-    ...flags,
-    "--host-promise",
-    "window-property-undefined:other",
-  ]);
+  const declined = split(files, [0], valuesLeaf, ["--placement-only", ...absent("other")]);
   assert.match(declined.reference.reason, /window\.exportSource/);
 });
 
@@ -362,7 +358,7 @@ test("the reference world runs the shared Object calls", () => {
       if (Object.getOwnPropertyDescriptor(record, "key").value !== 42) throw 4;
       export { marker };`,
   };
-  const verdict = split(files, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split(files, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -382,7 +378,7 @@ test("the reference world enumerates modeled own properties in order", () => {
       if (entries.length !== 2 || entries[1][0] !== "third" || entries[1][1] !== 5) throw 2;
       export { marker };`,
   };
-  const verdict = split(files, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split(files, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -397,7 +393,7 @@ test("the reference world tests own properties without reading getters", () => {
       if (!hasOwn.call("x", 0) || hasOwn.call("x", 1) || !hasOwn.call("x", "length")) throw 2;
       export { marker };`,
   };
-  const verdict = split(files, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split(files, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -414,7 +410,7 @@ test("the reference world tests supported RegExp literals", () => {
       if (!/\\bcat\\b/.test("cat!")) throw 7;
       export { marker };`,
   };
-  const verdict = split(files, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split(files, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -434,7 +430,7 @@ test("the reference world splits strings and invokes an inherited split hook", (
       if (hooked[0] !== "xyz" || hooked[1] !== "unchanged") throw 3;
       export { marker };`,
   };
-  const verdict = split(files, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split(files, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -492,7 +488,7 @@ test("a feature probe selects the observed Array.isArray function", () => {
     if (select({ isArray: undefined }) !== fallback) throw 2;
   `;
   vm.runInNewContext(source);
-  const verdict = split({ "entry.mjs": source }, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split({ "entry.mjs": source }, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
@@ -503,7 +499,7 @@ test("Array.isArray follows nested Proxy targets without trap lookup", () => {
     if (!Array.isArray(wrap([]))) throw 1;
     if (Array.isArray(wrap({ length: 0 }))) throw 2;`;
   vm.runInNewContext(source);
-  const verdict = split({ "entry.mjs": source }, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split({ "entry.mjs": source }, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -517,7 +513,7 @@ test("the reference world starts dynamic imports during synchronous evaluation",
       export { marker };`,
     "lazy.mjs": "throw 1;",
   };
-  const verdict = split(files, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split(files, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -583,7 +579,7 @@ test("Proxy own descriptor queries forward without reading getters or inherited 
     if (Object.getOwnPropertyDescriptor(proxy, "inherited") !== undefined) throw 2;
     if (!proxy.hasOwnProperty("hidden") || proxy.hasOwnProperty("inherited")) throw 3;`;
   vm.runInNewContext(source);
-  const flags = ["--host-promise", "ecmascript"];
+  const flags = standardBuiltins;
   const verdict = split({ "entry.mjs": source }, [0], valuesLeaf, flags);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
@@ -617,7 +613,7 @@ test("Proxy key reflection forwards an inherited null trap without reading value
     if (Object.getOwnPropertyNames(wrapper).length !== 2) throw 3;
     if (Object.getOwnPropertySymbols(wrapper)[0] !== token) throw 4;`;
   vm.runInNewContext(source);
-  const flags = ["--host-promise", "ecmascript"];
+  const flags = standardBuiltins;
   const verdict = split({ "entry.mjs": source }, [0], valuesLeaf, flags);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
@@ -663,7 +659,7 @@ test("Proxy ownKeys lookup runs before each key snapshot", () => {
     try { Object.getOwnPropertySymbols(wrapper); } catch (error) { caught = error === sentinel; }
     if (!caught || calls !== 3) throw 4;`;
   vm.runInNewContext(`"use strict";\n${source}`);
-  const verdict = split({ "entry.mjs": source }, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split({ "entry.mjs": source }, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -694,7 +690,7 @@ test("reentrant Proxy reads see a trap deleted during lookup", () => {
     if (wrapper.answer !== 42 || trace !== "lookup forward resume trap ") throw 3;
     if (wrapper.answer !== 41 || trace !== "lookup forward resume trap forward ") throw 4;`;
   vm.runInNewContext(`"use strict";\n${source}`);
-  const verdict = split({ "entry.mjs": source }, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split({ "entry.mjs": source }, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -715,7 +711,7 @@ test("a set trap can report success for an absent key after lookup freezes the t
     try { wrapper.fixed = 2; } catch (error) { rejected = typeof error === "object"; }
     if (!rejected || calls !== 2 || target.fixed !== 1) throw 2;`;
   vm.runInNewContext(`"use strict";\n${source}`);
-  const flags = ["--host-promise", "ecmascript", "--host-promise", "native-object-freeze"];
+  const flags = standardBuiltins;
   const verdict = split({ "entry.mjs": source }, [0], valuesLeaf, flags);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
@@ -732,7 +728,7 @@ test("the reference world runs shared primitive calls", () => {
       if (clz32(1) !== 31 || clz32() !== 32) throw 4;
       export { marker };`,
   };
-  const verdict = split(files, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split(files, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -743,7 +739,7 @@ test("the ambient String and a primitive constructor alias cannot be compared as
       const alias = "".constructor;
       if (${condition}) throw "same intrinsic";
       export { saved };`;
-    const { verdict, root } = runSplit({ "entry.mjs": source }, [0], valuesLeaf, ["--host-promise", "ecmascript"], 1);
+    const { verdict, root } = runSplit({ "entry.mjs": source }, [0], valuesLeaf, standardBuiltins, 1);
     await assert.rejects(import(pathToFileURL(path.join(root, "entry.mjs"))), (value) => value === "same intrinsic");
     assert.equal(verdict.reference.end, "stopped");
     assert.match(verdict.reference.reason, /primitive String constructor identity/);
@@ -772,7 +768,7 @@ for (const [label, body] of [
 ]) {
   test(`string search cannot assume intrinsic behavior with ${label}`, () => {
     const files = { "entry.mjs": `const marker = 1; ${body} export { marker };` };
-    const verdict = split(files, [0], valuesLeaf, ["--host-promise", "ecmascript"], 1);
+    const verdict = split(files, [0], valuesLeaf, standardBuiltins, 1);
     assert.equal(verdict.reference.end, "stopped", JSON.stringify(verdict));
     assert.equal(verdict.certificateStartup, undefined);
   });
@@ -786,7 +782,7 @@ test("the reference world recognizes Array.prototype.at in a feature probe", () 
       if (Array.prototype.at) throw 2;
       export { marker };`,
   };
-  const verdict = split(files, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split(files, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -822,7 +818,7 @@ test("Set.prototype reflection cannot certify the model's declaration order", ()
     "Object.getOwnPropertyDescriptors(Set.prototype);",
   ]) {
     const files = { "entry.mjs": `const marker = 1; ${body} export { marker };` };
-    const verdict = split(files, [0], valuesLeaf, ["--host-promise", "ecmascript"], 1);
+    const verdict = split(files, [0], valuesLeaf, standardBuiltins, 1);
     assert.equal(verdict.reference.end, "stopped", body);
     assert.equal(verdict.reference.reason, "Set.prototype own-key order is not modeled", body);
     assert.equal(verdict.certificateStartup, undefined);
@@ -844,7 +840,7 @@ test("known key order on Set instances and explicit proxy traps remains observab
     if (trapped.length !== 2 || trapped[0] !== "has" || trapped[1] !== "add") throw 4;
   `;
   vm.runInNewContext(source);
-  const verdict = split({ "entry.mjs": source }, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split({ "entry.mjs": source }, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
@@ -866,7 +862,7 @@ test("Set.add stores object identities and a saved method survives replacement",
     if (!caught) throw 5;
   `;
   vm.runInNewContext(source);
-  const verdict = split({ "entry.mjs": source }, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split({ "entry.mjs": source }, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
@@ -888,7 +884,7 @@ test("the reference world visits Set entries added by a callback", () => {
       if (!caught) throw 4;
       export { marker };`,
   };
-  const verdict = split(files, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split(files, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -903,7 +899,7 @@ test("the reference world reads the messages of distinct Error objects", () => {
       if (first.message !== "first" || other.message !== "second" || duplicate.message !== "first") throw 2;
       export { marker };`,
   };
-  const verdict = split(files, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split(files, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -916,7 +912,7 @@ test("the reference world pushes multiple values onto an array", () => {
       if (array.push() !== 3 || array.length !== 3) throw 2;
       export { marker };`,
   };
-  const verdict = split(files, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split(files, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -930,7 +926,7 @@ test("the reference world sorts distinct own string keys in UTF-16 order", () =>
       if (sorted !== records || records[0] !== third || records[1] !== first || records[2] !== second) throw 1;
       export { marker };`,
   };
-  const args = ["--host-promise", "ecmascript"];
+  const args = standardBuiltins;
   const verdict = split(files, [0], valuesLeaf, args);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
@@ -953,7 +949,7 @@ test("the reference world flattens nested arrays to the requested depth", () => 
           twoLevels[2] !== 3 || twoLevels[3] !== 4) throw 2;
       export { marker };`,
   };
-  const verdict = split(files, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split(files, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -966,7 +962,7 @@ test("the reference world declines a nonintrinsic Array.flat constructor", () =>
       receiver.flat();
       export { marker };`,
   };
-  const verdict = split(files, [0], valuesLeaf, ["--host-promise", "ecmascript"], 1);
+  const verdict = split(files, [0], valuesLeaf, standardBuiltins, 1);
   assert.equal(verdict.reference.end, "stopped", JSON.stringify(verdict.reference));
   assert.equal(verdict.reference.cause, "reference-world");
   assert.match(verdict.reference.reason, /unsupported Array\.flat receiver or species/);
@@ -974,13 +970,8 @@ test("the reference world declines a nonintrinsic Array.flat constructor", () =>
 
 test("the ecmascript promise supplies only selected Math members", () => {
   const run = (body, status) =>
-    split(
-      { "entry.mjs": `const marker = 1; ${body} export { marker };` },
-      [0],
-      valuesLeaf,
-      ["--host-promise", "ecmascript"],
-      status
-    ).reference;
+    split({ "entry.mjs": `const marker = 1; ${body} export { marker };` }, [0], valuesLeaf, standardBuiltins, status)
+      .reference;
   assert.equal(run('if (Math.min("2", true) !== 1 || Math.max(null, "3") !== 3) throw 0;', 0).end, "normal");
   for (const key of ["imul", "trunc"]) {
     const reference = run(`Math.${key}(2.5, 3);`, 1);
@@ -999,7 +990,7 @@ test("Proxy construction leaves ordinary and proxied handlers untouched", () => 
   // Neither construction should inspect the handler's properties.
   for (const source of [ordinary, proxied]) vm.runInNewContext(source);
   const run = (source) =>
-    split({ "entry.mjs": source }, [0], valuesLeaf, ["--placement-only", "--host-promise", "ecmascript"]).reference;
+    split({ "entry.mjs": source }, [0], valuesLeaf, ["--placement-only", ...standardBuiltins]).reference;
   assert.equal(run(ordinary).end, "normal");
   assert.equal(run(proxied).end, "normal");
 });
@@ -1014,13 +1005,12 @@ test("the stock CLI uses only the selected startup type observations", () => {
       if (typeof document !== "object") throw 4;
       export { marker };`,
   };
-  const language = ["--host-promise", "ecmascript"];
   assert.match(split(files, [0], valuesLeaf).reference.reason, /typeof Object/);
-  assert.match(split(files, [0], valuesLeaf, ["--placement-only", ...language]).reference.reason, /typeof document/);
-  assert.equal(
-    split(files, [0], valuesLeaf, [...language, "--host-promise", "window-startup"]).reference.end,
-    "normal"
+  assert.match(
+    split(files, [0], valuesLeaf, ["--placement-only", ...standardBuiltins]).reference.reason,
+    /typeof document/
   );
+  assert.equal(split(files, [0], valuesLeaf, pageBuiltins).reference.end, "normal");
 });
 
 test("the reference world uses SameValueZero and indexed reads for Array.includes", () => {
@@ -1032,7 +1022,7 @@ test("the reference world uses SameValueZero and indexed reads for Array.include
       if (!input.includes(42) || input.includes(10)) throw 2;
       export { marker };`,
   };
-  const verdict = split(files, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split(files, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -1052,10 +1042,7 @@ test("the reference world executes the modeled integer typed arrays", async () =
 
   const config = path.join(process.env.TEST_TMPDIR, "standalone.json");
   writeFileSync(config, JSON.stringify({ profile: "standalone-ecmascript", version: 1 }));
-  for (const flags of [
-    ["--host-promise", "ecmascript"],
-    ["--deployment", config],
-  ]) {
+  for (const flags of [standardBuiltins, ["--deployment", config]]) {
     await checkPublished(runSplit(files, [0], valuesLeaf, flags), { marker: 1 });
   }
 });
@@ -1070,7 +1057,7 @@ test("the reference world concatenates sparse arrays and spreadable objects", ()
           result[2] !== 3 || 3 in result || result[4] !== 4) throw 1;
       export { marker };`,
   };
-  const verdict = split(files, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split(files, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -1090,7 +1077,7 @@ test("the reference world handles nested array callbacks and thrown callbacks", 
       if (!caught || [1, 2].filter(value => value > 1)[0] !== 2) throw 4;
       export { marker };`,
   };
-  const verdict = split(files, [0], valuesLeaf, ["--host-promise", "ecmascript"]);
+  const verdict = split(files, [0], valuesLeaf, standardBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -1101,14 +1088,14 @@ test("the optional require premise supplies only the ambient typeof observation"
       if (typeof require !== "undefined") throw 0;
       export { marker };`,
   };
-  const flag = ["--host-promise", "typeof-require-undefined"];
-  const baseline = split(files, [0], valuesLeaf, ["--placement-only", "--host-promise", "ecmascript"]);
+  const flag = hostFlags({ globals: { require: "absent" } });
+  const baseline = split(files, [0], valuesLeaf, ["--placement-only", ...standardBuiltins]);
   assert.match(baseline.reference.reason, /typeof require/);
   const promised = split(files, [0], valuesLeaf, flag);
   assert.equal(promised.reference.end, "normal", JSON.stringify(promised.reference));
   assert.deepEqual(
     promised.hostPromises.map(({ id }) => id),
-    ["typeof-require-undefined"]
+    ["typeof-undefined:require"]
   );
 });
 
@@ -1119,11 +1106,14 @@ test("named typeof promises supply observations for each selected binding", () =
       if (typeof loaderHook !== "undefined") throw 1;
       export { marker };`,
   };
-  const first = ["--host-promise", "typeof-undefined:deploymentFlag"];
-  const second = ["--host-promise", "typeof-undefined:loaderHook"];
+  const first = { deploymentFlag: "absent" };
+  const both = { ...first, loaderHook: "absent" };
   assert.match(split(files, [0], valuesLeaf).reference.reason, /typeof deploymentFlag/);
-  assert.match(split(files, [0], valuesLeaf, ["--placement-only", ...first]).reference.reason, /typeof loaderHook/);
-  const promised = split(files, [0], valuesLeaf, [...first, ...second]);
+  assert.match(
+    split(files, [0], valuesLeaf, ["--placement-only", ...hostFlags({ globals: first })]).reference.reason,
+    /typeof loaderHook/
+  );
+  const promised = split(files, [0], valuesLeaf, hostFlags({ globals: both }));
   assert.equal(promised.reference.end, "normal", JSON.stringify(promised.reference));
   assert.deepEqual(
     promised.hostPromises.map(({ id }) => id),
@@ -1143,9 +1133,11 @@ test("the Window DOMException observation supports derived class heritage", () =
           Object.getPrototypeOf(prototype) !== Error.prototype) throw 1;
       export { marker };`,
   };
-  const standard = ["--host-promise", "ecmascript"];
-  const verdict = split(files, [0], valuesLeaf, [...standard, "--host-promise", "window-startup"]);
+  const verdict = split(files, [0], valuesLeaf, pageBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  assert.match(split(files, [0], valuesLeaf, ["--placement-only", ...standard]).reference.reason, /DOMException/);
+  assert.match(
+    split(files, [0], valuesLeaf, ["--placement-only", ...standardBuiltins]).reference.reason,
+    /DOMException/
+  );
 });

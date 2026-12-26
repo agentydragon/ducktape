@@ -116,6 +116,7 @@ js_test(
         "acorn/location_without_setup.json",
         ":real_bundles/acorn.mjs",
         "//devinfra/js/debundle",
+        "//devinfra/js/debundle/cli:check_move",
     ],
     entry_point = "acorn_location_setup_test.mjs",
     env = {
@@ -150,6 +151,7 @@ js_test(
     data = [
         "entry_graph.mjs",
         "//devinfra/js/debundle",
+        "//devinfra/js/debundle/cli:check_move",
     ],
     entry_point = "vm_global_probe_test.mjs",
     env = {
@@ -164,6 +166,7 @@ js_test(
     data = [
         "entry_graph.mjs",
         "//devinfra/js/debundle",
+        "//devinfra/js/debundle/cli:check_move",
     ],
     entry_point = "native_source_test.mjs",
     env = {

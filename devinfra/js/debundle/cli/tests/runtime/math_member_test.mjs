@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { standardBuiltins } from "../../check_move.mjs";
 
 const angleLeaf = { target: "angle.mjs", importOrder: [], imports: { "entry.mjs": ["angle.mjs"] } };
 const cosineLeaf = { target: "cosine.mjs", importOrder: [], imports: { "entry.mjs": ["cosine.mjs"] } };
@@ -34,7 +35,7 @@ function runOperations(flags, unit, layout, expectedExit, source) {
   return { verdict: JSON.parse(result.stdout), out };
 }
 
-const standard = ["--host-promise", "ecmascript"];
+const standard = standardBuiltins;
 
 test("the fixture logs the prologue, then the Math reads", () => {
   assert.deepEqual(original, { output: "prologue\n1 true 2.718281828459045 2 undefined\n", exports: {} });

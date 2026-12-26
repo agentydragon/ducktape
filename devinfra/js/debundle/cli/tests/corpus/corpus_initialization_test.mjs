@@ -63,10 +63,8 @@ test("extracting the logger without Backend would run new Backend() in its TDZ",
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
-const freeze = ["--host-promise", "native-object-freeze"];
-
 test("freezing a record stores its callback without reading later", async () => {
-  const { importOutput } = runSpec("initialization_early", { ecmascript: true, flags: freeze });
+  const { importOutput } = runSpec("initialization_early", { ecmascript: true });
   const { early } = await importOutput();
   assert.ok(Object.isFrozen(early));
   assert.equal(early.name, "first");
@@ -98,13 +96,13 @@ test("lifting later would remove the TDZ error when the helper invokes the callb
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
-for (const [entry, flags, value] of [
-  ["argument.mjs", freeze, undefined],
-  ["nested.mjs", [], 0],
-  ["array.mjs", [], 0],
+for (const [entry, value] of [
+  ["argument.mjs", undefined],
+  ["nested.mjs", 0],
+  ["array.mjs", 0],
 ]) {
   test("lifting later changes an eager read in " + entry, async () => {
-    const { importOutput } = runSpec("initialization_early", { ecmascript: true, entry, flags });
+    const { importOutput } = runSpec("initialization_early", { ecmascript: true, entry });
     const { early, later } = await importOutput();
     if (entry === "argument.mjs") {
       assert.ok(Object.isFrozen(early));
@@ -117,7 +115,6 @@ for (const [entry, flags, value] of [
     const { verdict } = runSpec("initialization_early", {
       ecmascript: true,
       entry,
-      flags,
       config: "lift.yaml",
       expected: 1,
     });
@@ -133,7 +130,6 @@ test("freezing a Proxy needs the ownKeys effect before later initializes", () =>
       ecmascript: true,
       entry: "proxy.mjs",
       config,
-      flags: freeze,
       expected: 1,
     });
     if (config === "lift.yaml") assert.ok(verdict.refusal.scheduleFailure, verdict.reason);

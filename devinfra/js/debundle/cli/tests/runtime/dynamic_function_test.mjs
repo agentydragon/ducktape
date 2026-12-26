@@ -5,8 +5,9 @@ import path from "node:path";
 import { test } from "node:test";
 import { createContext, runInContext } from "node:vm";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { standardBuiltins } from "../../check_move.mjs";
 
-function check(source, { refusal, error, global = true, compilation = global, flags: extra = [] } = {}) {
+function check(source, { refusal, error, compilation = true, flags: extra = [] } = {}) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "dynamic-function-"));
   const input = path.join(root, "entry.mjs");
   const moves = path.join(root, "moves.json");
@@ -26,8 +27,7 @@ function check(source, { refusal, error, global = true, compilation = global, fl
   );
   const native = observeModule(input);
   assert.deepEqual(native, error ? { error, output: "" } : { exports: {}, output: "" });
-  const flags = [...extra, "--host-promise", "ecmascript"];
-  if (global) flags.push("--host-promise", "ecmascript-global");
+  const flags = [...extra, ...standardBuiltins];
   if (compilation) flags.push("--reference-string-compilation");
   const run = spawnSync(process.env.DEBUNDLE, [...flags, input, moves, out], { encoding: "utf8" });
   assert.ifError(run.error);
@@ -183,14 +183,7 @@ test("the accepted spelling selects the Function body but cannot grant compilati
     );
     for (const permitted of [false, true]) {
       const out = path.join(root, permitted ? "permitted" : "denied");
-      const flags = [
-        "--host-promise",
-        "ecmascript",
-        "--host-promise",
-        "ecmascript-global",
-        "--reference-error-realm",
-        "node",
-      ];
+      const flags = [...standardBuiltins, "--reference-error-realm", "node"];
       if (permitted) flags.push("--reference-string-compilation");
       const run = spawnSync(process.env.DEBUNDLE, [...flags, input, log, out], { encoding: "utf8" });
       const publish = permitted && !throws;
@@ -209,8 +202,7 @@ test("the accepted spelling selects the Function body but cannot grant compilati
   }
 });
 
-test("compilation needs the isolated global profile, and lookup still uses the actual callee", () => {
-  check('compile("return this")();', { global: false, refusal: unsupported });
+test("compilation needs its own permission, and lookup still uses the actual callee", () => {
   check('compile("return this")();', { compilation: false, refusal: unsupported });
   check(`
     function use(Function) { return Function("return this")(); }
@@ -267,10 +259,6 @@ test("the observed Symbol constructor is truthy in a global feature probe", () =
 });
 
 test("the Symbol prototype is stable through the global object", () => {
-  check("Symbol.prototype.valueOf;", {
-    global: false,
-    refusal: /unsupported host reference .*Symbol.prototype.*valueOf/,
-  });
   check(`
     const root = compile("return this")();
     const proto = root.Symbol && root.Symbol.prototype;

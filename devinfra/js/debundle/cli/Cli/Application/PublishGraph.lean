@@ -19,7 +19,7 @@ namespace Debundle.Cli
 
 /-- The files that were written hold the requested moves, keep each original
 module's public exports, and start up like the original in every world that
-meets the assumptions named by `--host-promise`. Without `placementOnly` they
+meets the assumptions in the `host` section. Without `placementOnly` they
 also start up normally. -/
 structure Publication (placementOnly : Bool) (input : GraphInput) (initial final : GraphState)
     (accepted : List Operation) (tree : ModuleFiles.Readback) (actual : Except String CoreJS.Program) : Prop where

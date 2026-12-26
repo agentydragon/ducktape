@@ -3,10 +3,10 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createContext, runInContext } from "node:vm";
+import { hostFlags } from "../../cli/check_move.mjs";
 import { entryGraph, nativeSource } from "./entry_graph.mjs";
 
-const tag = "typeof-undefined:optionalService";
-const field = "global-property-undefined:optionalService";
+const absent = { optionalService: "absent" };
 
 // Only use fresh isolated contexts. A missing property does not rule out
 // a lexical binding. Reject even a getter returning undefined before reading it.
@@ -44,7 +44,7 @@ const shadow = createContext({});
 runInContext("let optionalService = 1;", shadow);
 assert.throws(() => observe(shadow), /shadowed identifier/);
 
-async function check(source, promises, expected, stop) {
+async function check(source, globals, expected, stop) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "vm-global-"));
   const file = path.join(root, "entry.mjs");
   const config = path.join(root, "vm.json");
@@ -72,7 +72,7 @@ async function check(source, promises, expected, stop) {
   const before = original.observations;
   assert.equal(original.api.result, expected);
   writeFileSync(config, JSON.stringify(before.deployment));
-  const flags = ["ecmascript", "ecmascript-global", ...promises].flatMap((id) => ["--host-promise", id]);
+  const flags = hostFlags({ builtins: ["ecmascript"], globals });
   const args = ["--deployment", config, ...flags, file, moves, out];
   const run = spawnSync(process.env.DEBUNDLE, args, { encoding: "utf8" });
   assert.ifError(run.error);
@@ -104,16 +104,11 @@ async function check(source, promises, expected, stop) {
 
 const probe =
   'export const result = typeof optionalService === "undefined" && globalThis.optionalService === undefined;';
-await check(probe, [field], true, { cause: "reference-world", reason: "typeof optionalService" });
-await check(probe, [tag], true, {
-  cause: "reference-world",
-  reason: "unsupported host reference globalThis.optionalService",
-  request: { kind: "property", receiver: "globalThis", key: "optionalService" },
-});
-await check(probe, [tag, field], true);
+await check(probe, {}, true, { cause: "reference-world", reason: "typeof optionalService" });
+await check(probe, absent, true);
 await check(
   'let result; try { result = optionalService; } catch { result = "missing"; } export { result };',
-  [tag, field],
+  absent,
   "missing",
   {
     cause: "reference-world",
@@ -121,15 +116,15 @@ await check(
     request: { kind: "binding", name: "optionalService" },
   }
 );
-await check("globalThis.optionalService = 7; export const result = globalThis.optionalService;", [field], 7, {
+await check("globalThis.optionalService = 7; export const result = globalThis.optionalService;", absent, 7, {
   cause: "model",
   reason: "a property of host value globalThis is written",
 });
 await check(
   "Object.prototype.optionalService = 7; export const result = globalThis.optionalService; delete Object.prototype.optionalService;",
-  [field],
+  absent,
   7,
-  { cause: "promise-violated", reason: field }
+  { cause: "promise-violated", reason: "global-property-undefined:optionalService" }
 );
 
 // The reference fresh slot starts absent; the read occurs after installation.

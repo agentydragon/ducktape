@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { standardBuiltins } from "../../check_move.mjs";
 
 async function split(name, flags = []) {
   const input = path.join(import.meta.dirname, "../../fixtures", "exported_values", name);
@@ -73,7 +74,7 @@ test("a moved function calls the original default provider", async () => {
 });
 
 test("the moved function saves the method at import but reads .call at invocation", async () => {
-  const { helper, entries } = await split("saved_method", ["--host-promise", "ecmascript"]);
+  const { helper, entries } = await split("saved_method", standardBuiltins);
   assert.equal(helper.format, entries[1].default);
   for (const { default: format } of entries) {
     assert.equal(format.name, "format");

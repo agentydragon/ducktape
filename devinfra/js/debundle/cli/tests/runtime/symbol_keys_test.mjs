@@ -3,7 +3,7 @@ import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import { placement } from "../../check_move.mjs";
+import { placement, standardBuiltins } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "symbol_keys");
 
@@ -70,7 +70,7 @@ test("refuse moving the class ahead of the constants its definition reads", () =
   );
 });
 
-const standard = ["--host-promise", "ecmascript"];
+const standard = standardBuiltins;
 
 test("a shadowed Symbol getter still runs where the class is initialized", () => {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "shadowed-symbol-"));

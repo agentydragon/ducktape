@@ -1,3 +1,4 @@
+// What `builtins: [ecmascript]` puts in force.
 export const ecmascriptPromises = [
   { id: "ecmascript", impliedBy: null },
   ...[
@@ -11,6 +12,8 @@ export const ecmascriptPromises = [
     "unreplaced-WeakMap",
     "unreplaced-WeakSet",
   ].map((id) => ({ id, impliedBy: "ecmascript" })),
+  { id: "native-object-freeze", impliedBy: null },
+  { id: "ecmascript-global", impliedBy: null },
 ];
 
 export function reportedHostPromises(verdict) {

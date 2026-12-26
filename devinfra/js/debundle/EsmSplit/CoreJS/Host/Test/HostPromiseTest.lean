@@ -205,10 +205,8 @@ private def checkFunctionMetadata : IO Unit := do
   | _ => throw (IO.userError "the Object.toString observation survived replacing Function.prototype.toString")
 
 private def checkAmbientUndefinedType : IO Unit := do
-  require ((HostPromise.ofId "typeof-undefined:").toOption.isNone) "an empty typeof name is invalid"
-  for (binding, id) in [("require", "typeof-require-undefined"), ("loaderHook", "typeof-undefined:loaderHook")] do
-    let promise ← IO.ofExcept (HostPromise.ofId id)
-    require (promise.id == id) "the host typeof promise lost its ID"
+  for binding in ["require", "loaderHook"] do
+    let promise := HostPromise.typeofUndefined binding
     let supplied : HostPromise := .observations "loader" { typeofBindings := [(binding, .function)] }
     let loader ← IO.ofExcept (({} : HostPromises).add supplied)
     refuses (loader.add promise) "same typeof observation" s!"a loader exposes callable {binding}"
@@ -321,21 +319,9 @@ def main : IO Unit := do
   require (HostPromise.intrinsics both.given ==
       [.standardMathPI, .unreplacedSymbol, .objectDefineProperty, .objectDefineProperties, .mathMin])
     "implied intrinsics"
-  require ((HostPromise.ofId "Math.E").toOption.isNone) "unknown promise"
-  require ((HostPromise.ofId StableIntrinsic.standardMathPI.id).toOption.isNone) "an implied fact is not a promise"
-  require ((HostPromise.ofId StableIntrinsic.unreplacedSymbol.id).toOption.isNone) "unreplaced-Symbol is not a promise"
-  require ((HostPromise.ofId "unreplaced-WeakMap").toOption.isNone) "an implied binding fact is not a promise"
   let absent := HostPromise.globalPropertyUndefined "key:with:colons"
-  require ((HostPromise.ofId absent.id).toOption == some absent) "global property names keep embedded colons"
   require (HostPromise.globalAbsentRootKeys [.ecmascriptGlobal, absent] == [(.str "key:with:colons", absent.id)])
     "only an undefined global property observation protects its inherited key"
-  for key in ["", "toString", "__proto__", "Infinity", "NaN"] do
-    require (HostPromise.ofId (HostPromise.globalPropertyUndefined key).id).toOption.isNone
-      s!"invalid isolated global observation for {key}"
-  require ((HostPromise.ofId StableIntrinsic.objectDefineProperty.id).toOption.isNone)
-    "the native defineProperty read is derived from ecmascript"
-  require ((HostPromise.ofId StableIntrinsic.objectDefineProperties.id).toOption.isNone)
-    "the native defineProperties read is derived from ecmascript"
   -- A test-only descriptor reading the binding `WeakMap` as another host value.
   let otherWeakMap : StableIntrinsic := ⟨"test-other-WeakMap", ⟨"WeakMap", ⟨"test.otherWeakMap"⟩⟩, ⟨"size", .undef⟩⟩
   refuses (base.add (.intrinsic otherWeakMap)) "contradicts `ecmascript`" "a binding fact contradiction"

@@ -7,7 +7,16 @@ import path from "node:path";
 import { test } from "node:test";
 import vm from "node:vm";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import { movedLeaf, certify, certifyMove, refuseStagedSchedule, stageMove, strictRefusal } from "../../check_move.mjs";
+import {
+  certify,
+  certifyMove,
+  movedLeaf,
+  pageBuiltins,
+  refuseStagedSchedule,
+  stageMove,
+  standardBuiltins,
+  strictRefusal,
+} from "../../check_move.mjs";
 
 const earlyLeaf = { target: "early.mjs", importOrder: [], imports: { "entry.mjs": ["early.mjs"] } };
 const prototypeLeaf = { target: "prototype.mjs", importOrder: [], imports: { "entry.mjs": ["prototype.mjs"] } };
@@ -61,14 +70,14 @@ const cases = [
   ],
 ];
 
-function checkReordering({ source, candidate, setup, units, promises = ["ecmascript"] }) {
+function checkReordering({ source, candidate, setup, units, flags = standardBuiltins }) {
   const { entry, operation, out } = stageMove(source, units, earlyLeaf);
   const dir = path.dirname(entry);
   const reordered = path.join(dir, "reordered.mjs");
   const host = path.join(dir, "host.mjs");
   writeFileSync(host, [printHook, setup].join("\n"));
   writeFileSync(reordered, candidate);
-  refuseStagedSchedule([...promises.flatMap((id) => ["--host-promise", id]), entry, operation, out]);
+  refuseStagedSchedule([...flags, entry, operation, out]);
   return {
     before: observeModule(entry, host),
     after: observeModule(reordered, host),
@@ -144,24 +153,13 @@ test("a temporary inherited setter intercepts a callback despite absence before 
   assert.equal("saveItem" in context, false);
 
   const { entry, operation, out } = stageMove(source, [0], prototypeLeaf);
-  const refused = strictRefusal(["--host-promise", "ecmascript", entry, operation, out]);
-  assert.equal(refused.guarantee, "all-outcomes");
-  assert.equal(refused.reference.end, "stopped");
-  assert.equal(refused.reference.reason, "unsupported host reference globalThis");
-
-  // A Window identity answers the binding lookup but cannot describe its prototype.
-  const window = strictRefusal([
-    "--host-promise",
-    "ecmascript",
-    "--host-promise",
-    "window-startup",
-    entry,
-    operation,
-    out,
-  ]);
-  assert.equal(window.guarantee, "all-outcomes");
-  assert.equal(window.reference.end, "stopped");
-  assert.equal(window.reference.reason, "the prototype of a primitive or a host value");
+  // Knowing the global object does not describe its prototype.
+  for (const builtins of [standardBuiltins, pageBuiltins]) {
+    const refused = strictRefusal([...builtins, entry, operation, out]);
+    assert.equal(refused.guarantee, "all-outcomes");
+    assert.equal(refused.reference.end, "stopped");
+    assert.equal(refused.reference.reason, "the prototype of a primitive or a host value");
+  }
 });
 
 test("public-field installation must precede an observable record initializer", async (t) => {
@@ -183,19 +181,18 @@ test("public-field installation must precede an observable record initializer", 
   const record = 'var codes = { A: "KeyA" };';
   const ordered = (key) => [...prefix(key), install, record].join("\n");
   const units = [0, 1, 2, 3, 4];
-  const flags = ["--host-promise", "ecmascript"];
   const legacy = stageMove(ordered("readCodes"), units, fieldsLeaf);
-  for (const [extra, reason] of [
-    [[], "unsupported host reference globalThis"],
-    [windowFlags(legacy.out), "an object is written to a property of host value window"],
+  for (const [flags, reason] of [
+    [standardBuiltins, "an object is written to a property of host value globalThis"],
+    [[...windowFlags(legacy.out), ...pageBuiltins], "an object is written to a property of host value window"],
   ]) {
-    const refused = strictRefusal([...extra, ...flags, legacy.entry, legacy.operation, legacy.out]);
+    const refused = strictRefusal([...flags, legacy.entry, legacy.operation, legacy.out]);
     assert.equal(refused.guarantee, "all-outcomes");
     assert.equal(refused.reference.end, "stopped");
     assert.equal(refused.reference.reason, reason);
   }
 
-  const fresh = [...flags, "--reference-fresh-global", "__readCodes"];
+  const fresh = [...standardBuiltins, "--reference-fresh-global", "__readCodes"];
   const { entry, operation, out } = stageMove(ordered("__readCodes"), units, fieldsLeaf);
   const verdict = certify(entry, operation, out, fresh);
   assert.deepEqual(verdict.referenceFreshGlobals, ["__readCodes"]);
@@ -274,7 +271,7 @@ test("clipboard probing can observe a later numeric initializer", () => {
       },
     });`,
     units: [0, 2],
-    promises: ["ecmascript", "window-startup"],
+    flags: pageBuiltins,
   });
   assert.deepEqual(result.before, { output: "unset\n", error: "RangeError" });
   assert.deepEqual(result.after, { output: "0.000001\n", error: "RangeError" });
@@ -465,7 +462,7 @@ test("a saved array iterator reads live values and stays exhausted", () => {
     [0],
     movedLeaf
   );
-  const verdict = certify(entry, operation, out, [...windowFlags(out), "--host-promise", "ecmascript"]);
+  const verdict = certify(entry, operation, out, [...windowFlags(out), ...pageBuiltins]);
   assert.equal(verdict.reference.world, "deployment");
   assert.equal(verdict.certificateStartup.world, "deployment");
   const expected = { output: "", exports: { first: "a", second: "changed", done: true, stillDone: true } };
@@ -482,7 +479,7 @@ test("a materialized array iterator cannot silently skip a getter", () => {
     [0],
     movedLeaf
   );
-  const refused = strictRefusal([...windowFlags(out), "--host-promise", "ecmascript", entry, operation, out]);
+  const refused = strictRefusal([...windowFlags(out), ...pageBuiltins, entry, operation, out]);
   assert.equal(refused.reference.reason, "Array iterator needs an own data element");
   assert.deepEqual(observeModule(entry), { output: "", error: "RangeError" });
 });
@@ -496,14 +493,14 @@ test("extract a dense extension table spread with the iterator patch still ahead
     const log = path.join(dir, name + ".json");
     const out = path.join(dir, name);
     writeFileSync(log, JSON.stringify(operations));
-    return { out, log, args: ["--host-promise", "ecmascript", entry, log, out] };
+    return { out, log, args: [...standardBuiltins, entry, log, out] };
   }
 
   const accepted = split("ordered");
   const missing = strictRefusal([entry, accepted.log, accepted.out]);
   assert.equal(missing.guarantee, "all-outcomes");
   assert.equal(missing.reference.reason, "unsupported host reference Array");
-  const verdict = certify(entry, accepted.log, accepted.out, ["--host-promise", "ecmascript"]);
+  const verdict = certify(entry, accepted.log, accepted.out, standardBuiltins);
   assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "extensions.mjs", "formats.mjs", "iterator.mjs"]);
   const before = observeModule(entry);
   assert.deepEqual(before, {
@@ -557,7 +554,7 @@ test("an array expression that writes a nested member cannot be crossed by its r
     source: [producer, mutation, read, visible].join("\n"),
     candidate: [producer, read, mutation, visible].join("\n"),
     units: [0, 2],
-    promises: [],
+    flags: [],
   });
   assert.deepEqual(result.before, { output: "", exports: { formats: ["after"] } });
   assert.deepEqual(result.after, { output: "", exports: { formats: ["before"] } });

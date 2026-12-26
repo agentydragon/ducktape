@@ -3,10 +3,10 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { certify, strictRefusal } from "../../check_move.mjs";
+import { certify, strictRefusal, standardBuiltins } from "../../check_move.mjs";
 
 // Some exchanges need a back-edge to an existing entry binding.
-function stageExchange(text, { units, importOrder, flags = ["--host-promise", "ecmascript"] }) {
+function stageExchange(text, { units, importOrder, flags = standardBuiltins }) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "machine-exchange-"));
   const entry = path.join(root, "entry.mjs");
   const operations = path.join(root, "operations.json");

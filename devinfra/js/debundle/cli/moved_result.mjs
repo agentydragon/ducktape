@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { standardBuiltins } from "./check_move.mjs";
 
 export const providerResultMove = {
   source: "provider.mjs",
@@ -22,7 +23,7 @@ export async function checkMovedResult({ provider, entry, move, observe, failure
   writeFileSync(path.join(root, "provider.mjs"), provider);
   writeFileSync(input, entry);
   writeFileSync(log, JSON.stringify([move]));
-  const run = spawnSync(process.env.DEBUNDLE, ["--host-promise", "ecmascript", input, log, out], {
+  const run = spawnSync(process.env.DEBUNDLE, [...standardBuiltins, input, log, out], {
     encoding: "utf8",
   });
   assert.ifError(run.error);

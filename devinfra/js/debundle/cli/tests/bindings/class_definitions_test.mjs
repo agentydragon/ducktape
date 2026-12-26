@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { hostFlags } from "../../check_move.mjs";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
 
 // Certified startup by default. `typeof Inner` is the only ambient read, so
@@ -19,7 +20,7 @@ function split(source, units, flags = []) {
       { source: "entry.mjs", target: "worker.mjs", units, importOrder: [], imports: { "entry.mjs": ["worker.mjs"] } },
     ])
   );
-  const args = [...flags, "--host-promise", "typeof-undefined:Inner", entry, ops, out];
+  const args = [...flags, ...hostFlags({ globals: { Inner: "absent" } }), entry, ops, out];
   const run = spawnSync(process.env.DEBUNDLE, args, { encoding: "utf8" });
   assert.ifError(run.error);
   return { entry, out, run };

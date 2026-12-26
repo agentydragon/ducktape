@@ -47,7 +47,7 @@ private def AuthoredInput.host (input : AuthoredInput) (flagged : Flags) (sessio
     throw "--graph-root is for an input without a spec; the main chunk's --chunk path fixes the root of a spec's graph"
   match input.tree.config.host with
   | none => return flagged.host
-  | some host => if session then return host else host.withPromises flagged.host.promises.given
+  | some host => return host
 
 private def AuthoredInput.locate (input : AuthoredInput) (chunkModules : List Resolved.ChunkModule) : IO EntryFile :=
   match chunkModules.find? (·.chunk == input.tree.config.mainChunkId) with
@@ -112,7 +112,7 @@ private def runOne (flagged : Flags) (args : List String)
       let deployment ← IO.ofExcept ((Deployment.parse json).mapError fun error => s!"{file}: {error}")
       if let .window window := deployment then
         if promises.contains CoreJS.HostPromise.ecmascriptGlobal then
-          throw (IO.userError "ecmascript-global conflicts with the Window deployment globalThis binding; add `window` to `builtins` in the `host` section")
+          throw (IO.userError "a Window deployment needs `window` in the `host` section's `builtins`")
         let facts := CoreJS.HostPromise.premisesFor (host.promises.entries.map Prod.fst)
         IO.ofExcept (window.checkPromises facts)
       pure deployment
@@ -195,25 +195,21 @@ private def runOne (flagged : Flags) (args : List String)
     if host.resolveByPath && flagged.goal != .equivalence then
       throw (IO.userError "`import_meta.resolve: by_path` in the `host` section requires --equivalence-only")
     if let .nodeVm _ := deployment then
-      unless promises.contains .ecmascript && promises.contains .ecmascriptGlobal do
-        throw (IO.userError "node-isolated-vm requires ecmascript and ecmascript-global")
-      if flagged.allowCompilation || promises.contains .windowStartup then
-        throw (IO.userError "node-isolated-vm conflicts with --reference-string-compilation and window-startup")
+      unless promises.contains .ecmascriptGlobal do
+        throw (IO.userError "node-isolated-vm requires `builtins: [ecmascript]` in the `host` section")
+      if flagged.allowCompilation then
+        throw (IO.userError "node-isolated-vm conflicts with --reference-string-compilation")
     if let .nodeNativeSource _ := deployment then
-      if promises.contains .ecmascriptGlobal then
-        throw (IO.userError "node-native-source conflicts with the isolated ecmascript-global realm")
       if promises.contains .windowStartup then
-        throw (IO.userError "node-native-source conflicts with the window-startup promise")
+        throw (IO.userError "node-native-source conflicts with `window` in the `host` section's `builtins`")
+      if flagged.allowCompilation then
+        throw (IO.userError "node-native-source conflicts with --reference-string-compilation")
     if let .standalone := deployment then
       unless promises.isEmpty do
         throw (IO.userError "standalone-ecmascript has writable globals and does not accept host promises")
       if flagged.goal.skipStartup then throw (IO.userError "standalone-ecmascript requires certified startup")
-    unless (CoreJS.HostPromise.globalAbsentRootKeys promises).isEmpty || promises.contains .ecmascriptGlobal do
-      throw (IO.userError "global-property-undefined requires --host-promise ecmascript-global")
-    if promises.contains .ecmascriptGlobal && !promises.contains .ecmascript then
-      throw (IO.userError "ecmascript-global requires --host-promise ecmascript")
     if flagged.allowCompilation && !promises.contains .ecmascriptGlobal then
-      throw (IO.userError "--reference-string-compilation requires --host-promise ecmascript-global")
+      throw (IO.userError "--reference-string-compilation requires `builtins: [ecmascript]` in the `host` section")
     if let some authoredInput := input then
       if keepGoing then throw (IO.userError "--keep-going is only available for raw operation logs")
       let authoredInput ← IO.ofExcept authoredInput
@@ -374,9 +370,7 @@ def main (args : List String) : IO UInt32 := do
     let (parsed, rest) ← IO.ofExcept (flags {} args)
     let options ← match parsed.hostFile with
       | none => pure parsed
-      | some file => do
-        let host ← AuthoredSpec.HostSpec.read file
-        pure { parsed with host := ← IO.ofExcept (host.withPromises parsed.host.promises.given) }
+      | some file => pure { parsed with host := ← AuthoredSpec.HostSpec.read file }
     match rest with
     | "--repl" :: tail =>
       try

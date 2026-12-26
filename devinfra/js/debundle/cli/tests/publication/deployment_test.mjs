@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import { hostFlags } from "../../check_move.mjs";
+import { hostFlags, pageBuiltins, standardBuiltins } from "../../check_move.mjs";
 
 const entry = `
   const marker = [1];
@@ -98,7 +98,7 @@ test("Window startup preserves argument order and local effects across the split
 test("neither a Window deployment nor its startup identities supply a console", () => {
   for (const [deployment, flags, world] of [
     [first, [], "deployment"],
-    [undefined, ["--host-promise", "window-startup"], "reference"],
+    [undefined, hostFlags({ builtins: ["window"] }), "reference"],
   ]) {
     for (const [receiver, missing] of [
       ["console", { kind: "binding", name: "console" }],
@@ -132,14 +132,10 @@ test("the same bundle completes in two configured Windows", () => {
 });
 
 test("the bare global object cannot replace Window aliases, even in dead code", () => {
-  for (const flags of [
-    ["--host-promise", "ecmascript-global"],
-    ["--host-promise", "window-startup", "--host-promise", "ecmascript-global"],
-    ["--reference-string-compilation", "--host-promise", "ecmascript-global", "--host-promise", "ecmascript"],
-  ]) {
+  for (const flags of [standardBuiltins, ["--reference-string-compilation", ...standardBuiltins]]) {
     const { status, verdict, out } = split(first, flags, "const marker = 1; export { marker };");
     assert.equal(status, 1);
-    assert.match(verdict.reason, /ecmascript-global.*(Window deployment|window-startup)/);
+    assert.match(verdict.reason, /a Window deployment needs `window`/);
     assert.equal(verdict.reference, undefined);
     assert.equal(existsSync(out), false);
   }
@@ -331,7 +327,7 @@ test("Window startup interleaves reactions and callbacks, including nested jobs"
   const source = checkpoint(false);
   const native = nativeCheckpoint(source);
   assert.deepEqual(native, ["abcde", []]);
-  const { status, verdict } = split(first, ["--host-promise", "ecmascript"], source);
+  const { status, verdict } = split(first, pageBuiltins, source);
   assert.equal(status, 0, JSON.stringify(verdict));
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
@@ -339,7 +335,7 @@ test("Window startup interleaves reactions and callbacks, including nested jobs"
   // that the final nested check actually ran, even on the candidate path.
   const wrong = checkpoint(false, "acbde");
   assert.deepEqual(nativeCheckpoint(wrong), ["abcde", [5]]);
-  const refused = split(first, ["--host-promise", "ecmascript"], wrong);
+  const refused = split(first, pageBuiltins, wrong);
   assert.equal(refused.status, 1);
   assert.match(refused.verdict.reference.reason, /uncaught exception in queueMicrotask callback/);
   assert.equal(existsSync(refused.out), false);
@@ -366,13 +362,13 @@ test("Window callbacks bracket the thenable job before its reaction", () => {
   `;
   const source = program("gabcde");
   assert.deepEqual(nativeCheckpoint(source), ["gabcde", []]);
-  const run = split(first, ["--host-promise", "ecmascript"], source);
+  const run = split(first, pageBuiltins, source);
   assert.equal(run.status, 0, JSON.stringify(run.verdict));
   assert.equal(run.verdict.certificateStartup.candidateCertifiedNormal, true);
 
   const earlyReaction = program("gabced");
   assert.deepEqual(nativeCheckpoint(earlyReaction), ["gabcde", [6]]);
-  const refused = split(first, ["--host-promise", "ecmascript"], earlyReaction);
+  const refused = split(first, pageBuiltins, earlyReaction);
   assert.equal(refused.status, 1);
   assert.match(refused.verdict.reference.reason, /uncaught exception in queueMicrotask callback/);
   assert.equal(existsSync(refused.out), false);
@@ -381,7 +377,7 @@ test("Window callbacks bracket the thenable job before its reaction", () => {
 test("an uncaught microtask exception cannot certify a normal deployment", () => {
   const source = checkpoint(true);
   assert.deepEqual(nativeCheckpoint(source), ["abcde", [7]]);
-  const { status, verdict, out } = split(first, ["--host-promise", "ecmascript"], source);
+  const { status, verdict, out } = split(first, pageBuiltins, source);
   assert.equal(status, 1, JSON.stringify(verdict));
   assert.equal(verdict.reference.end, "stopped");
   assert.match(verdict.reference.reason, /uncaught exception in queueMicrotask callback/);
@@ -675,14 +671,14 @@ test("a stock Window allocates detached images and accepts SVG sources", () => {
 });
 
 test("host promises cannot override deployment observations, even before a probe runs", () => {
-  const worker = ["--host-promise", "typeof-undefined:Worker"];
+  const worker = hostFlags({ globals: { Worker: "absent" } });
   const probe = 'const marker = 1; if (typeof Worker !== "undefined") throw 1; export { marker };';
   const dead = "const marker = 1; export { marker };";
   for (const [deployment, flags, program, reason] of [
     [second, worker, probe, /typeof Worker/],
     [second, ["--placement-only", ...worker], dead, /typeof Worker/],
-    [second, ["--host-promise", "window-property-undefined:devicePixelRatio"], dead, /window\.devicePixelRatio/],
-    [first, ["--host-promise", "typeof-undefined:document"], dead, /typeof document/],
+    [second, hostFlags({ builtins: ["window"], globals: { devicePixelRatio: "absent" } }), dead, /devicePixelRatio/],
+    [first, hostFlags({ globals: { document: "absent" } }), dead, /typeof document/],
     [{ ...first, features: { windowPresence: { devicePixelRatio: false } } }, [], dead, /devicePixelRatio/],
   ]) {
     const { status, verdict, out } = split(deployment, flags, program);
@@ -700,7 +696,7 @@ test("host promises cannot override deployment observations, even before a probe
     const { status, verdict } = split(deployment, worker, probe);
     assert.equal(status, 0, JSON.stringify(verdict));
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-    assert.ok(verdict.hostPromises.some(({ id }) => id === worker[1]));
+    assert.ok(verdict.hostPromises.some(({ id }) => id === "typeof-undefined:Worker"));
   }
 });
 
@@ -708,7 +704,7 @@ function compile(stringCompilation, body) {
   const features = stringCompilation ? { stringCompilation } : {};
   return split(
     { version: 1, profile: "window", features },
-    ["--host-promise", "ecmascript"],
+    pageBuiltins,
     `const marker = 7;\nconst F = Function;\n${body}`
   );
 }

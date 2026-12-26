@@ -3,12 +3,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
-import { movedLeaf, stageMove } from "../../check_move.mjs";
+import { movedLeaf, stageMove, standardBuiltins } from "../../check_move.mjs";
 
 const patch = "Array.prototype.toString = function () { return ''; };";
 
 // Move the first statement of `rows`, which keeps the order.
-function check(rows, { promise = ["--host-promise", "ecmascript"], units = [0], status = 0 } = {}) {
+function check(rows, { promise = standardBuiltins, units = [0], status = 0 } = {}) {
   const source = rows.join("\n");
   const { entry, operation, out } = stageMove(source, units, movedLeaf);
   const run = spawnSync(process.env.DEBUNDLE, ["--equivalence-only", ...promise, entry, operation, out], {

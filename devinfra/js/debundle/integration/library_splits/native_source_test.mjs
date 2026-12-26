@@ -6,8 +6,8 @@ import { test } from "node:test";
 import { isArgumentsObject, isProxy } from "node:util/types";
 import { createContext, runInContext } from "node:vm";
 import { entryGraph, nativeSource, toStringCall, weakMapTag } from "./entry_graph.mjs";
+import { hostFlags, pageBuiltins, standardBuiltins } from "../../cli/check_move.mjs";
 
-const intrinsics = ["--host-promise", "ecmascript"];
 const probe = `
   const inspect = Function.prototype.toString;
   export const result = inspect.call(Object.prototype.hasOwnProperty);
@@ -21,7 +21,7 @@ function input(source) {
   return file;
 }
 
-function move(file, deployment, expectedExit, promises = intrinsics) {
+function move(file, deployment, expectedExit, promises = standardBuiltins) {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "native-move-"));
   const out = path.join(dir, "out");
   const moves = path.join(dir, "moves.json");
@@ -105,8 +105,8 @@ test("profile mismatches fail before the reference run", () => {
     assert.match(verdict.reason, /exact pinned Node/);
     assert.equal(verdict.reference, undefined);
   }
-  const { verdict } = move(file, deployment, 1, ["--host-promise", "window-startup"]);
-  assert.match(verdict.reason, /conflicts with the window-startup promise/);
+  const { verdict } = move(file, deployment, 1, hostFlags({ builtins: ["window"] }));
+  assert.match(verdict.reason, /node-native-source conflicts with `window`/);
   assert.equal(verdict.reference, undefined);
 });
 
@@ -162,29 +162,21 @@ const measuredVm = await entryGraph(combined, { observe: observeNodeVm });
 test("the standalone observations do not authorize the combined program", () => {
   const file = combined;
   assert.equal(measuredVm.api.result, measuredVm.observations.deployment.source);
-  const isolated = ["--host-promise", "ecmascript-global"];
   const permit = "--reference-string-compilation";
   assert.equal(move(file, deployment, 1).verdict.reference.reason, "unimplemented host function %Function%");
   assert.equal(
-    move(file, undefined, 1, [...intrinsics, ...isolated, permit]).verdict.reference.reason,
+    move(file, undefined, 1, [...standardBuiltins, permit]).verdict.reference.reason,
     missingSource("Object.prototype.hasOwnProperty")
   );
-  for (const flags of [
-    [...intrinsics, ...isolated],
-    [...intrinsics, ...isolated, permit],
-    [permit, ...isolated, ...intrinsics],
-  ]) {
-    const { verdict } = move(file, deployment, 1, flags);
-    assert.match(verdict.reason, /node-native-source.*ecmascript-global/);
-    assert.equal(verdict.reference, undefined);
-  }
+  const { verdict } = move(file, deployment, 1, [...standardBuiltins, permit]);
+  assert.match(verdict.reason, /node-native-source conflicts with --reference-string-compilation/);
+  assert.equal(verdict.reference, undefined);
 });
 
 const vmProfile = measuredVm.observations.deployment;
-const vmFlags = [...intrinsics, "--host-promise", "ecmascript-global"];
 
 test("one measured VM can call the saved compiled function before and after reading native source", async () => {
-  const { entry, verdict } = move(combined, vmProfile, 0, vmFlags);
+  const { entry, verdict } = move(combined, vmProfile, 0);
   assert.deepEqual(verdict.deployment, vmProfile);
   assert.equal(verdict.mode, "certified-startup");
   assert.equal(verdict.reference.end, "normal");
@@ -196,7 +188,7 @@ test("one measured VM can call the saved compiled function before and after read
   assert.equal(installed.api.result, measuredVm.api.result);
 });
 
-test("the isolated VM requires its own permission, exact source and both ambient premises", () => {
+test("the isolated VM requires its own permission, exact source and the built-ins", () => {
   for (const change of [
     { codeGeneration: undefined },
     { codeGeneration: { strings: false } },
@@ -205,15 +197,11 @@ test("the isolated VM requires its own permission, exact source and both ambient
     { receiver: "%WeakMap%" },
     { extra: true },
   ]) {
-    const { verdict } = move(combined, { ...vmProfile, ...change }, 1, vmFlags);
+    const { verdict } = move(combined, { ...vmProfile, ...change }, 1);
     assert.match(verdict.reason, /node-isolated-vm requires/);
     assert.equal(verdict.reference, undefined);
   }
-  for (const flags of [
-    intrinsics,
-    ["--host-promise", "ecmascript-global"],
-    [...vmFlags, "--reference-string-compilation"],
-  ]) {
+  for (const flags of [[], pageBuiltins, [...standardBuiltins, "--reference-string-compilation"]]) {
     const { verdict } = move(combined, vmProfile, 1, flags);
     assert.match(verdict.reason, /node-isolated-vm/);
     assert.equal(verdict.reference, undefined);
@@ -225,7 +213,7 @@ test("reference-only globals cannot augment a measured Node deployment", () => {
     ["--reference-fresh-global", "__cache"],
     ["--reference-absent-global", "navigator"],
   ]) {
-    const { verdict } = move(combined, vmProfile, 1, [...vmFlags, ...flags]);
+    const { verdict } = move(combined, vmProfile, 1, [...standardBuiltins, ...flags]);
     assert.match(verdict.reason, /global observations require an isolated reference world/);
     assert.equal(verdict.reference, undefined);
   }
@@ -240,15 +228,12 @@ test("Window compilation permission and Node source observations stay in their o
     export const result = Function.prototype.toString.call(Object.prototype.hasOwnProperty);
   `);
   assert.equal(
-    move(source, windowProfile, 1).verdict.reference.reason,
+    move(source, windowProfile, 1, pageBuiltins).verdict.reference.reason,
     missingSource("Object.prototype.hasOwnProperty")
   );
-  const { verdict } = move(combined, { ...vmProfile, codeGeneration: undefined, features }, 1, vmFlags);
+  const { verdict } = move(combined, { ...vmProfile, codeGeneration: undefined, features }, 1);
   assert.match(verdict.reason, /node-isolated-vm requires/);
   assert.equal(verdict.reference, undefined);
-  const conflict = move(combined, vmProfile, 1, [...vmFlags, "--host-promise", "window-startup"]);
-  assert.match(conflict.verdict.reason, /window-startup/);
-  assert.equal(conflict.verdict.reference, undefined);
 });
 
 test("the VM still declines unobserved source, open bodies and an unpromised global read", async () => {
@@ -262,7 +247,7 @@ test("the VM still declines unobserved source, open bodies and an unpromised glo
   ]) {
     const file = input(`const inspect = Function.prototype.toString; export const value = ${expression};`);
     await entryGraph(file, { observe: observeNodeVm });
-    assert.equal(move(file, vmProfile, 1, vmFlags).verdict.reference.reason, reason);
+    assert.equal(move(file, vmProfile, 1).verdict.reference.reason, reason);
   }
 });
 
@@ -279,7 +264,7 @@ test("restoring a receiver before the second VM observation cannot justify its r
   const observed = await entryGraph(file, { observe: observeNodeVm });
   assert.deepEqual(observed.observations.deployment, vmProfile);
   assert.notEqual(observed.api.result, vmProfile.source);
-  assert.equal(move(file, vmProfile, 1, vmFlags).verdict.reference.reason, unsupported);
+  assert.equal(move(file, vmProfile, 1).verdict.reference.reason, unsupported);
 });
 
 test("matching endpoint observations cannot hide a temporary write through a global alias", async () => {
@@ -293,7 +278,7 @@ test("matching endpoint observations cannot hide a temporary write through a glo
   const observed = await entryGraph(file, { observe: observeNodeVm });
   assert.deepEqual(observed.observations.deployment, vmProfile);
   assert.equal(observed.api.result, false);
-  const { reference } = move(file, vmProfile, 1, vmFlags).verdict;
+  const { reference } = move(file, vmProfile, 1).verdict;
   assert.match(reference.reason, /written to a property of host value globalThis/);
 });
 
@@ -1229,12 +1214,12 @@ const vmBaseline = await entryGraph(vmIntrinsics, { observe: observeVmIntrinsics
 
 test("an isolated VM source record alone cannot answer the constructor tag probe", () => {
   assert.equal(vmBaseline.api.source, vmBaseline.observations.deployment.weakMapSource.source);
-  assert.equal(move(vmIntrinsics, vmProfile, 1, vmFlags).verdict.reference.reason, missingTag);
+  assert.equal(move(vmIntrinsics, vmProfile, 1).verdict.reference.reason, missingTag);
 });
 
 test("the same VM uses each supplied observation independently", async () => {
   const profile = vmBaseline.observations.deployment;
-  const { entry, verdict } = move(vmIntrinsics, profile, 0, vmFlags);
+  const { entry, verdict } = move(vmIntrinsics, profile, 0);
   assert.deepEqual(verdict.deployment, profile);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const installed = await entryGraph(entry, { observe: observeVmIntrinsics });
@@ -1249,19 +1234,19 @@ test("the same VM uses each supplied observation independently", async () => {
   ]) {
     const partial = { ...profile };
     delete partial[field];
-    assert.equal(move(vmIntrinsics, partial, 1, vmFlags).verdict.reference.reason, reason);
+    assert.equal(move(vmIntrinsics, partial, 1).verdict.reference.reason, reason);
   }
   const noCall = { ...profile };
   delete noCall.inheritedCall;
-  assert.deepEqual(move(vmIntrinsics, noCall, 1, vmFlags).verdict.reference.unansweredHostRef, {
+  assert.deepEqual(move(vmIntrinsics, noCall, 1).verdict.reference.unansweredHostRef, {
     kind: "property",
     receiver: "Object.prototype.toString",
     key: "call",
   });
   const wrong = { ...profile, weakMapSource: { ...profile.weakMapSource, source: profile.source } };
-  assert.equal(move(vmIntrinsics, wrong, 1, vmFlags).verdict.reference, undefined);
+  assert.equal(move(vmIntrinsics, wrong, 1).verdict.reference, undefined);
   const dynamic = input('const inspect = Function.prototype.toString; inspect.call(Function("return true"));');
-  assert.equal(move(dynamic, profile, 1, vmFlags).verdict.reference.reason, unsupported);
+  assert.equal(move(dynamic, profile, 1).verdict.reference.reason, unsupported);
 });
 
 test("the original method needs its own source even with a measured Function tag", async () => {
@@ -1278,12 +1263,9 @@ test("the original method needs its own source even with a measured Function tag
   assert.notEqual(api.source, profile.weakMapSource.source);
   const { definePropertySource, ...withoutSource } = profile;
   assert.equal(api.source, definePropertySource.source);
-  assert.equal(
-    move(file, withoutSource, 1, vmFlags).verdict.reference.reason,
-    missingSource("%Object.defineProperty%")
-  );
+  assert.equal(move(file, withoutSource, 1).verdict.reference.reason, missingSource("%Object.defineProperty%"));
 
-  const { entry, verdict } = move(file, profile, 0, vmFlags);
+  const { entry, verdict } = move(file, profile, 0);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.deepEqual(verdict.deployment, profile);
   const installed = await entryGraph(entry, { observe: observeVmIntrinsics });
@@ -1313,14 +1295,14 @@ test("saved aliases keep the three original sources across replacement and a com
   const { vm, deployment } = original.observations;
   const { weakMapSource, definePropertySource } = deployment;
   const profile = { ...vm.deployment, weakMapSource, definePropertySource };
-  const { entry, verdict } = move(file, profile, 0, vmFlags);
+  const { entry, verdict } = move(file, profile, 0);
   assert.deepEqual(verdict.deployment, profile);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const installed = await entryGraph(entry, { observe: observeVmIntrinsics });
   assert.ok(installed.modules.has("inspect.mjs"));
   assert.deepEqual(installed.observations.deployment, deployment);
   assert.deepEqual({ ...installed.api }, { ...original.api });
-  assert.equal(move(methodTagInput(false), profile, 1, vmFlags).verdict.reference.reason, missingMethodTag);
+  assert.equal(move(methodTagInput(false), profile, 1).verdict.reference.reason, missingMethodTag);
 });
 
 test("identical native text from another realm cannot replace the measured method", () => {
@@ -1350,10 +1332,10 @@ test("the VM rejects stale source, other receiver keys and changed call shapes b
     { source: definePropertySource.source + " " },
   ]) {
     const wrong = { ...profile, definePropertySource: { ...definePropertySource, ...change } };
-    assert.equal(move(file, wrong, 1, vmFlags).verdict.reference, undefined);
+    assert.equal(move(file, wrong, 1).verdict.reference, undefined);
   }
   const extra = { ...profile, definePropertiesSource: definePropertySource };
-  assert.equal(move(file, extra, 1, vmFlags).verdict.reference, undefined);
+  assert.equal(move(file, extra, 1).verdict.reference, undefined);
   assert.equal(move(file, { ...deployment, definePropertySource }, 1).verdict.reference, undefined);
 });
 
@@ -1367,7 +1349,7 @@ test("only a zero-argument call on the original method can use its source", asyn
     const { api, observations } = await entryGraph(file, { observe: observeVmIntrinsics });
     const profile = observations.deployment;
     assert.equal(api.source === profile.definePropertySource.source, args === "Object.defineProperty, 0");
-    assert.equal(move(file, profile, 1, vmFlags).verdict.reference.reason, reason);
+    assert.equal(move(file, profile, 1).verdict.reference.reason, reason);
   }
 });
 
@@ -1384,15 +1366,16 @@ test("restoring an aliased intrinsic cannot authorize a temporary same-named rep
   const { api, observations } = await entryGraph(file, { observe: observeVmIntrinsics });
   const profile = observations.deployment;
   assert.notEqual(api.source, profile.definePropertySource.source);
-  assert.match(
-    move(file, profile, 1, vmFlags).verdict.reference.reason,
-    /written to a property of host value %Object%/
-  );
+  assert.match(move(file, profile, 1).verdict.reference.reason, /written to a property of host value %Object%/);
 });
 
 // Only a fresh context may supply this observation. Check the actual
 // identifiers too. A script-level lexical need not be a global property.
 const loaderNames = ["exports", "module", "require"];
+const absentLoader = (names) =>
+  hostFlags({ builtins: ["ecmascript"], globals: Object.fromEntries(names.map((name) => [name, "absent"])) });
+
+const loaderFlags = absentLoader(loaderNames);
 
 function observeLoader(context, previous) {
   const vm = observeNodeVm(context, previous);
@@ -1401,10 +1384,7 @@ function observeLoader(context, previous) {
     assert.ok(!Reflect.has(root, name), `unexpected global property ${name}`);
     assert.equal(runInContext(`"use strict"; typeof ${name}`, context), "undefined", name);
   }
-  return {
-    ...vm,
-    flags: [...vmFlags, ...loaderNames.flatMap((name) => ["--host-promise", `typeof-undefined:${name}`])],
-  };
+  return vm;
 }
 
 test("a missing global property cannot establish the ambient typeof observation", () => {
@@ -1452,14 +1432,12 @@ test("the isolated VM needs a separate observation for each ambient loader name"
   `);
   const { api, observations } = await entryGraph(file, { observe: observeLoader });
   assert.deepEqual([...api.result], ["undefined", "undefined", "undefined"]);
-  const { flags, deployment } = observations;
-  const partial = [...vmFlags];
-  for (const name of loaderNames) {
-    const { verdict } = move(file, deployment, 1, [...partial, "--host-promise", `global-property-undefined:${name}`]);
+  const { deployment } = observations;
+  for (const [i, name] of loaderNames.entries()) {
+    const { verdict } = move(file, deployment, 1, absentLoader(loaderNames.slice(0, i)));
     assert.equal(verdict.reference.reason, `typeof ${name}`);
-    partial.push("--host-promise", `typeof-undefined:${name}`);
   }
-  const { entry, verdict } = move(file, deployment, 0, flags);
+  const { entry, verdict } = move(file, deployment, 0, loaderFlags);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const installed = await entryGraph(entry, { observe: observeLoader });
   assert.ok(installed.modules.has("inspect.mjs"));
@@ -1473,19 +1451,19 @@ test("a loader type observation neither reads the value nor overrides a local bi
     if (result !== "number") throw 1;
   `);
   const { api, observations } = await entryGraph(file, { observe: observeLoader });
-  const { deployment, flags } = observations;
-  const { entry } = move(file, deployment, 0, flags);
+  const { deployment } = observations;
+  const { entry } = move(file, deployment, 0, loaderFlags);
   assert.equal(api.result, "number");
   assert.equal((await entryGraph(entry, { observe: observeLoader })).api.result, api.result);
   const direct = input("const read = () => exports; export const result = read();");
   await assert.rejects(entryGraph(direct), { name: "ReferenceError" });
-  assert.deepEqual(move(direct, deployment, 1, flags).verdict.reference.unansweredHostRef, {
+  assert.deepEqual(move(direct, deployment, 1, loaderFlags).verdict.reference.unansweredHostRef, {
     kind: "binding",
     name: "exports",
   });
   const early = input("const marker = 1; export const result = typeof exports; let exports;");
   await assert.rejects(entryGraph(early), { name: "ReferenceError" });
-  const refused = move(early, deployment, 1, flags).verdict;
+  const refused = move(early, deployment, 1, loaderFlags).verdict;
   assert.equal(refused.reference?.cause, "engine-error", refused.reason);
 });
 
@@ -1506,9 +1484,9 @@ test("temporary inherited bindings invalidate an isolated type observation befor
     `);
     const { api, observations } = await entryGraph(file, { observe: observeLoader });
     assert.equal(api.result, expected);
-    const { verdict } = move(file, observations.deployment, 1, observations.flags);
+    const { verdict } = move(file, observations.deployment, 1, loaderFlags);
     assert.equal(verdict.reference?.cause, "promise-violated", verdict.reason);
-    assert.equal(verdict.reference.reason, "typeof-undefined:exports");
+    assert.equal(verdict.reference.reason, "global-property-undefined:exports");
   }
 });
 
@@ -1520,8 +1498,8 @@ test("an isolated type observation leaves unrelated keys writable and the global
     if (result !== "undefined" || ({}).unrelated !== 7) throw 1;
   `);
   const { api, observations } = await entryGraph(safe, { observe: observeLoader });
-  const { deployment, flags } = observations;
-  const { entry } = move(safe, deployment, 0, flags);
+  const { deployment } = observations;
+  const { entry } = move(safe, deployment, 0, loaderFlags);
   assert.equal((await entryGraph(entry, { observe: observeLoader })).api.result, api.result);
   const write = input(`
     const root = Function("return this")();
@@ -1530,16 +1508,10 @@ test("an isolated type observation leaves unrelated keys writable and the global
     delete root.exports;
   `);
   assert.equal((await entryGraph(write, { observe: observeLoader })).api.result, "number");
-  assert.match(move(write, deployment, 1, flags).verdict.reference.reason, /host value globalThis is written/);
-  const read = input("const root = globalThis; export const result = root.exports;");
-  assert.deepEqual(move(read, deployment, 1, flags).verdict.reference.unansweredHostRef, {
-    kind: "property",
-    receiver: "globalThis",
-    key: "exports",
-  });
+  assert.match(move(write, deployment, 1, loaderFlags).verdict.reference.reason, /host value globalThis is written/);
 });
 
-test("the guard follows the selected promise, including the fixed require promise", async () => {
+test("only a global stated absent is guarded", async () => {
   const file = input(`
     const owner = Object.prototype;
     owner.require = 7;
@@ -1548,12 +1520,11 @@ test("the guard follows the selected promise, including the fixed require promis
   `);
   const { api, observations } = await entryGraph(file, { observe: observeLoader });
   assert.equal(api.result, 7);
-  const { entry } = move(file, observations.deployment, 0, vmFlags);
+  const { entry } = move(file, observations.deployment, 0);
   assert.equal((await entryGraph(entry, { observe: observeLoader })).api.result, api.result);
-  const id = "typeof-require-undefined";
-  const { verdict } = move(file, observations.deployment, 1, [...vmFlags, "--host-promise", id]);
+  const { verdict } = move(file, observations.deployment, 1, absentLoader(["require"]));
   assert.equal(verdict.reference?.cause, "promise-violated", verdict.reason);
-  assert.equal(verdict.reference.reason, id);
+  assert.equal(verdict.reference.reason, "global-property-undefined:require");
 });
 
 const createProbe = input(`
@@ -1569,7 +1540,7 @@ const missingCreateTag = "a symbol property of host value %Object.create%";
 test("observations on other methods cannot answer the create probe", async () => {
   const { api, observations } = await entryGraph(createProbe, { observe: observeVmIntrinsics });
   assert.equal(api.source, "function create() { [native code] }");
-  assert.equal(move(createProbe, observations.deployment, 1, vmFlags).verdict.reference.reason, missingCreateTag);
+  assert.equal(move(createProbe, observations.deployment, 1).verdict.reference.reason, missingCreateTag);
 });
 
 function observeCreate(context, previous) {
@@ -1599,7 +1570,7 @@ function observeCreate(context, previous) {
 test("the isolated create probe needs separate presence, callable, call and source observations", async () => {
   const original = await entryGraph(createProbe, { observe: observeCreate });
   const { deployment: profile } = original.observations;
-  const { entry, verdict } = move(createProbe, profile, 0, vmFlags);
+  const { entry, verdict } = move(createProbe, profile, 0);
   assert.deepEqual(verdict.deployment, profile);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const installed = await entryGraph(entry, { observe: observeCreate });
@@ -1613,11 +1584,11 @@ test("the isolated create probe needs separate presence, callable, call and sour
   ]) {
     const reduced = { ...profile };
     delete reduced[field];
-    assert.equal(move(createProbe, reduced, 1, vmFlags).verdict.reference.reason, reason);
+    assert.equal(move(createProbe, reduced, 1).verdict.reference.reason, reason);
   }
   const presence = { ...profile, createTag: { ...profile.createTag } };
   delete presence.createTag.ordinaryCallable;
-  assert.equal(move(createProbe, presence, 1, vmFlags).verdict.reference.reason, missingTagCall("%Object.create%"));
+  assert.equal(move(createProbe, presence, 1).verdict.reference.reason, missingTagCall("%Object.create%"));
 });
 
 test("the create source needs no tag observation, even with an inherited getter", async () => {
@@ -1634,8 +1605,8 @@ test("the create source needs no tag observation, even with an inherited getter"
     deployment: { createSource },
   } = observations;
   assert.equal(api.source, createSource.source);
-  assert.equal(move(file, vm.deployment, 1, vmFlags).verdict.reference.reason, missingSource("%Object.create%"));
-  const { entry } = move(file, { ...vm.deployment, createSource }, 0, vmFlags);
+  assert.equal(move(file, vm.deployment, 1).verdict.reference.reason, missingSource("%Object.create%"));
+  const { entry } = move(file, { ...vm.deployment, createSource }, 0);
   assert.equal((await entryGraph(entry, { observe: observeCreate })).api.source, api.source);
 });
 
@@ -1660,11 +1631,11 @@ test("the create tag follows inherited accessors without a source observation", 
       deployment: { createTag, inheritedCall },
     } = observations;
     const profile = { ...vm.deployment, createTag, inheritedCall };
-    const { entry } = move(deleted, profile, 0, vmFlags);
+    const { entry } = move(deleted, profile, 0);
     await entryGraph(entry, { observe: observeCreate });
     const read = input(setup + "Object.prototype.toString.call(saved);");
     await assert.rejects(entryGraph(read, { observe: observeCreate }), (error) => error === 37);
-    assert.equal(move(read, profile, 1, vmFlags).verdict.reference.reason, missingTagCall("%Object.create%"));
+    assert.equal(move(read, profile, 1).verdict.reference.reason, missingTagCall("%Object.create%"));
   }
 });
 
@@ -1680,14 +1651,14 @@ test("create records authorize only the observed symbol, source, receiver and re
     ["createSource", { callee: "Object.prototype.toString" }],
   ]) {
     const wrong = { ...profile, [field]: { ...profile[field], ...changed } };
-    assert.equal(move(createProbe, wrong, 1, vmFlags).verdict.reference, undefined);
+    assert.equal(move(createProbe, wrong, 1).verdict.reference, undefined);
   }
   for (const key of ["createSource", "createTag"]) {
     assert.equal(move(createProbe, { ...deployment, [key]: profile[key] }, 1).verdict.reference, undefined);
   }
   for (const expr of ["fn[Symbol.toStringTag]", "Symbol.iterator in fn"]) {
     const file = input(`const fn = Object.create; ${expr};`);
-    assert.equal(move(file, profile, 1, vmFlags).verdict.reference.reason, missingCreateTag);
+    assert.equal(move(file, profile, 1).verdict.reference.reason, missingCreateTag);
   }
   for (const [args, reason] of [
     ["function create() {}", unsupported],
@@ -1695,7 +1666,7 @@ test("create records authorize only the observed symbol, source, receiver and re
     ["Object.defineProperty", missingSource("%Object.defineProperty%")],
   ]) {
     const file = input(`const inspect = Function.prototype.toString; inspect.call(${args});`);
-    assert.equal(move(file, profile, 1, vmFlags).verdict.reference.reason, reason);
+    assert.equal(move(file, profile, 1).verdict.reference.reason, reason);
   }
 });
 
@@ -1717,7 +1688,7 @@ test("matching endpoint source strings cannot validate a changed create identity
   const { api, observations } = await entryGraph(file, { observe: observeCreate });
   assert.equal(api.changed, true);
   assert.match(
-    move(file, observations.deployment, 1, vmFlags).verdict.reference.reason,
+    move(file, observations.deployment, 1).verdict.reference.reason,
     /written to a property of host value %Object%/
   );
 });
@@ -1738,9 +1709,9 @@ test("a measured WeakMap constructor cannot answer the Map tag or source probes"
   const { api, observations } = await entryGraph(file, { observe: observeVmIntrinsics });
   assert.equal(api.source, "function Map() { [native code] }");
   const { deployment: profile } = observations;
-  assert.equal(move(file, profile, 1, vmFlags).verdict.reference.reason, "a symbol property of host value %Map%");
+  assert.equal(move(file, profile, 1).verdict.reference.reason, "a symbol property of host value %Map%");
   const source = input("const inspect = Function.prototype.toString; inspect.call(Map);");
-  assert.equal(move(source, profile, 1, vmFlags).verdict.reference.reason, missingSource("%Map%"));
+  assert.equal(move(source, profile, 1).verdict.reference.reason, missingSource("%Map%"));
 });
 
 function observeConstructors(names) {
@@ -1777,7 +1748,7 @@ test("isolated collection constructors require their own measured tag and source
     const observe = observeConstructors([name]);
     const { api, observations } = await entryGraph(file, { observe });
     const profile = observations.deployment;
-    const { entry, verdict } = move(file, profile, 0, vmFlags);
+    const { entry, verdict } = move(file, profile, 0);
     assert.deepEqual(verdict.deployment, profile);
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     const installed = await entryGraph(entry, { observe });
@@ -1789,15 +1760,12 @@ test("isolated collection constructors require their own measured tag and source
     const tag = input(`const ctor = ${name}; export const result = Symbol.toStringTag in ctor;`);
     const sourceOnly = { ...observations.vm.deployment, [field + "Source"]: profile[field + "Source"] };
     const tagOnly = { ...observations.vm.deployment, [field + "Tag"]: profile[field + "Tag"] };
-    const sourceMove = move(source, sourceOnly, 0, vmFlags);
-    const tagMove = move(tag, tagOnly, 0, vmFlags);
+    const sourceMove = move(source, sourceOnly, 0);
+    const tagMove = move(tag, tagOnly, 0);
     assert.equal((await entryGraph(sourceMove.entry, { observe })).api.result, api.source);
     assert.equal((await entryGraph(tagMove.entry, { observe })).api.result, false);
-    assert.equal(move(source, tagOnly, 1, vmFlags).verdict.reference.reason, missingSource(`%${name}%`));
-    assert.equal(
-      move(tag, sourceOnly, 1, vmFlags).verdict.reference.reason,
-      `a symbol property of host value %${name}%`
-    );
+    assert.equal(move(source, tagOnly, 1).verdict.reference.reason, missingSource(`%${name}%`));
+    assert.equal(move(tag, sourceOnly, 1).verdict.reference.reason, `a symbol property of host value %${name}%`);
   }
 });
 
@@ -1821,11 +1789,11 @@ test("each constructor observation has one operation and one exact identity", ()
   ]) {
     const incomplete = { ...profile };
     delete incomplete[field];
-    assert.equal(move(probe, incomplete, 1, vmFlags).verdict.reference.reason, reason);
+    assert.equal(move(probe, incomplete, 1).verdict.reference.reason, reason);
   }
   const presence = { ...profile, mapTag: { ...profile.mapTag } };
   delete presence.mapTag.ordinaryCallable;
-  assert.equal(move(probe, presence, 1, vmFlags).verdict.reference.reason, missingTagCall("%Map%"));
+  assert.equal(move(probe, presence, 1).verdict.reference.reason, missingTagCall("%Map%"));
   for (const changed of [
     { mapTag: profile.setTag },
     { mapTag: { ...profile.mapTag, key: "Symbol.iterator" } },
@@ -1833,18 +1801,18 @@ test("each constructor observation has one operation and one exact identity", ()
     { mapSource: { ...profile.mapSource, source: profile.setSource.source } },
     { mapSource: { ...profile.mapSource, arguments: [1] } },
   ]) {
-    assert.equal(move(probe, { ...profile, ...changed }, 1, vmFlags).verdict.reference, undefined);
+    assert.equal(move(probe, { ...profile, ...changed }, 1).verdict.reference, undefined);
   }
   for (const field of ["mapTag", "mapSource"]) {
     assert.equal(move(probe, { ...deployment, [field]: profile[field] }, 1).verdict.reference, undefined);
   }
   const other = observeConstructors(["WeakSet"])(createContext({})).deployment;
   for (const field of ["weakSetTag", "weakSetSource"]) {
-    assert.equal(move(probe, { ...profile, [field]: other[field] }, 1, vmFlags).verdict.reference, undefined);
+    assert.equal(move(probe, { ...profile, [field]: other[field] }, 1).verdict.reference, undefined);
   }
   for (const expr of ["ctor[Symbol.toStringTag]", "Symbol.iterator in ctor"]) {
     const file = input(`const ctor = Map; ${expr};`);
-    assert.equal(move(file, profile, 1, vmFlags).verdict.reference.reason, "a symbol property of host value %Map%");
+    assert.equal(move(file, profile, 1).verdict.reference.reason, "a symbol property of host value %Map%");
   }
 });
 
@@ -1864,7 +1832,7 @@ test("saved constructor aliases keep their source while live tags and methods ch
     if (inspect.call(current) === source || saved !== Map) throw 3;
   `);
   const { api, observations } = await entryGraph(file, { observe });
-  const { entry } = move(file, observations.deployment, 0, vmFlags);
+  const { entry } = move(file, observations.deployment, 0);
   assert.equal((await entryGraph(entry, { observe })).api.source, api.source);
   for (const owner of ["Function.prototype", "Object.prototype"]) {
     const changed = input(`
@@ -1874,7 +1842,7 @@ test("saved constructor aliases keep their source while live tags and methods ch
       Object.prototype.toString.call(saved);
     `);
     await assert.rejects(entryGraph(changed), (error) => error === 37);
-    assert.equal(move(changed, observations.deployment, 1, vmFlags).verdict.reference.reason, missingTagCall("%Map%"));
+    assert.equal(move(changed, observations.deployment, 1).verdict.reference.reason, missingTagCall("%Map%"));
   }
 });
 
@@ -1894,7 +1862,7 @@ test("only the measured original Object constructor has its source, without tag 
   const { api, observations } = await entryGraph(file, { observe });
   const profile = observations.deployment;
   assert.equal(api.source, profile.objectSource.source);
-  const { entry, verdict } = move(file, profile, 0, vmFlags);
+  const { entry, verdict } = move(file, profile, 0);
   assert.deepEqual(verdict.deployment, profile);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const installed = await entryGraph(entry, { observe });
@@ -1902,11 +1870,11 @@ test("only the measured original Object constructor has its source, without tag 
   assert.notEqual(installed.observations.vm.native.object, observations.vm.native.object);
   assert.deepEqual(installed.observations.deployment, profile);
   assert.equal(installed.api.source, api.source);
-  assert.equal(move(file, observations.vm.deployment, 1, vmFlags).verdict.reference.reason, missingSource("%Object%"));
+  assert.equal(move(file, observations.vm.deployment, 1).verdict.reference.reason, missingSource("%Object%"));
   const other = observeCreate(createContext({})).deployment;
-  assert.equal(move(file, other, 1, vmFlags).verdict.reference.reason, missingSource("%Object%"));
+  assert.equal(move(file, other, 1).verdict.reference.reason, missingSource("%Object%"));
   const bad = { ...profile, objectSource: other.createSource };
-  assert.equal(move(file, bad, 1, vmFlags).verdict.reference, undefined);
+  assert.equal(move(file, bad, 1).verdict.reference, undefined);
   assert.equal(move(file, { ...deployment, objectSource: profile.objectSource }, 1).verdict.reference, undefined);
   for (const [args, reason] of [
     ["Object, 0", missingSource("%Object%")],
@@ -1914,11 +1882,8 @@ test("only the measured original Object constructor has its source, without tag 
     ["Object.create", missingSource("%Object.create%")],
   ]) {
     const call = input(`const inspect = Function.prototype.toString; inspect.call(${args});`);
-    assert.equal(move(call, profile, 1, vmFlags).verdict.reference.reason, reason);
+    assert.equal(move(call, profile, 1).verdict.reference.reason, reason);
   }
   const presence = input("const ctor = Object; Symbol.toStringTag in ctor;");
-  assert.equal(
-    move(presence, profile, 1, vmFlags).verdict.reference.reason,
-    "a symbol property of host value %Object%"
-  );
+  assert.equal(move(presence, profile, 1).verdict.reference.reason, "a symbol property of host value %Object%");
 });

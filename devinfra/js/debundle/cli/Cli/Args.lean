@@ -56,7 +56,7 @@ def usage : String :=
     "with --equivalence-only use --trial-only before --spec-config and omit OUT, " ++
     "or use --trial-batch FILE.json ENTRY.js (use --selector-batch to stop after selection); " ++
     "for interactive equivalence trials use --repl ENTRY.js; " ++
-    "FLAGS are --placement-only, --equivalence-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), " ++
+    "FLAGS are --placement-only, --equivalence-only, --frame-map, --lower-all, --keep-going, " ++
       "--host FILE.yaml (its `host` section, for an input without a spec), --graph-root DIR (without a spec), " ++
       "--deployment FILE.json, --reference-fresh-global KEY, " ++
       "--reference-absent-global NAME, --reference-error-realm node|standard, --reference-string-compilation, " ++
@@ -85,7 +85,7 @@ structure Flags where
   keepGoing : Bool := false
   /-- `--renames=on|off`, for authored selector inputs. -/
   renames : Option Bool := none
-  /-- `--host-promise ID` and the section that `--host FILE.yaml` names. -/
+  /-- The section that `hostFile` holds. -/
   host : AuthoredSpec.HostSpec := {}
   hostFile : Option System.FilePath := none
   deployment : Option System.FilePath := none
@@ -100,7 +100,7 @@ structure Flags where
   /-- `--reference-budget-ms N`: the reference run's wall-clock budget (`ReferenceRun.bounded`). -/
   referenceBudgetMs : UInt32 := 20000
 
-/-- Leading `--lower-all`, `--keep-going`, `--renames=on|off`, `--host-promise ID` (repeatable),
+/-- Leading `--lower-all`, `--keep-going`, `--renames=on|off`,
 `--host FILE.yaml`, `--graph-root DIR`, `--deployment FILE.json`, `--max-import-depth N` and
 `--reference-budget-ms N`, in any order. -/
 partial def flags (acc : Flags) : List String → Except String (Flags × List String)
@@ -115,8 +115,6 @@ partial def flags (acc : Flags) : List String → Except String (Flags × List S
   | "--keep-going" :: rest => flags { acc with keepGoing := true } rest
   | "--renames=on" :: rest => flags { acc with renames := some true } rest
   | "--renames=off" :: rest => flags { acc with renames := some false } rest
-  | "--host-promise" :: id :: rest => do
-    flags { acc with host := ← acc.host.withPromises [← CoreJS.HostPromise.ofId id] } rest
   | "--host" :: file :: rest => do
     if acc.hostFile.isSome then throw "--host can be specified only once"
     flags { acc with hostFile := some file } rest

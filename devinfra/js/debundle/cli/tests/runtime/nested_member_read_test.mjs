@@ -10,6 +10,7 @@ import {
   refuseSchedule,
   refuseStagedSchedule,
   stageMove,
+  standardBuiltins,
 } from "../../check_move.mjs";
 
 const twoHop = path.join(import.meta.dirname, "../../fixtures", "two_hop_member_read");
@@ -137,7 +138,7 @@ test("refuse an inherited property on the child", () => {
 const setInput = "const table = { small: 's', large: 'l' };";
 const construct = "const seen = new Set([table.small, table.large]);";
 const choose = "const chosen = [[table.large]]; export { chosen };";
-const stableSet = ["--host-promise", "ecmascript"];
+const stableSet = standardBuiltins;
 
 test("an unrestricted Set can invoke an escaped callback that changes the record", () => {
   const source = `register(() => { table.large = 'changed'; }); ${setInput} ${construct} ${choose}`;

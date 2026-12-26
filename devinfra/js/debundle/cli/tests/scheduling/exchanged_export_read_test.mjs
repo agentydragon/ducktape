@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
+import { standardBuiltins } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "exchanged_export_read");
 
@@ -181,11 +182,9 @@ test("the strict CLI publishes only the normal staged graph from the readback tr
     writeFileSync(entry, graphReadbackTraceSource + (ending === "throw" ? " throw answer;" : ""));
     writeFileSync(operations, JSON.stringify(graphReadbackTraceOperations));
 
-    const run = spawnSync(
-      process.env.DEBUNDLE,
-      ["--keep-going", "--host-promise", "ecmascript", entry, operations, out],
-      { encoding: "utf8" }
-    );
+    const run = spawnSync(process.env.DEBUNDLE, ["--keep-going", ...standardBuiltins, entry, operations, out], {
+      encoding: "utf8",
+    });
     assert.ifError(run.error);
     const verdict = JSON.parse(run.stdout);
 
@@ -268,7 +267,7 @@ async function checkQueuedReaction(waitingSource, checkWaiting, afterObserved = 
     operations,
     JSON.stringify([graphReadbackTraceMove, { op: "rename", module: "entry.mjs", binding: "tag", to: "renamedTag" }])
   );
-  const run = spawnSync(process.env.DEBUNDLE, ["--host-promise", "ecmascript", entry, operations, out], {
+  const run = spawnSync(process.env.DEBUNDLE, [...standardBuiltins, entry, operations, out], {
     encoding: "utf8",
   });
   assert.ifError(run.error);
@@ -394,7 +393,7 @@ for (const [layout, prefix, operand, move] of [
         operations,
         JSON.stringify([move, { op: "rename", module: owner, binding: "start", to: "renamedStart" }])
       );
-      const run = spawnSync(process.env.DEBUNDLE, ["--host-promise", "ecmascript", entry, operations, out], {
+      const run = spawnSync(process.env.DEBUNDLE, [...standardBuiltins, entry, operations, out], {
         encoding: "utf8",
       });
       assert.ifError(run.error);
@@ -494,7 +493,7 @@ test("an exchanged startup drains two successive expression awaits", async () =>
       { op: "rename", module: "entry.mjs", binding: "start", to: "renamedStart" },
     ])
   );
-  const stock = spawnSync(process.env.DEBUNDLE, ["--host-promise", "ecmascript", entry, operations, out], {
+  const stock = spawnSync(process.env.DEBUNDLE, [...standardBuiltins, entry, operations, out], {
     encoding: "utf8",
   });
   assert.ifError(stock.error);
@@ -530,7 +529,7 @@ test("a stop in a resumed activation prevents certified publication", () => {
     export const result = start();`
   );
   writeFileSync(operations, JSON.stringify([graphReadbackTraceMove]));
-  const run = spawnSync(process.env.DEBUNDLE, ["--host-promise", "ecmascript", entry, operations, out], {
+  const run = spawnSync(process.env.DEBUNDLE, [...standardBuiltins, entry, operations, out], {
     encoding: "utf8",
   });
   assert.ifError(run.error);

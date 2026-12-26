@@ -4,13 +4,14 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { standardBuiltins } from "../../check_move.mjs";
 
 const earlyLeaf = { target: "early.mjs", importOrder: [], imports: { "entry.mjs": ["early.mjs"] } };
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "fresh_symbol");
 const entry = path.join(fixture, "entry.mjs");
 const original = observeModule(path.join(fixture, "consumer.mjs"));
-const standard = ["--host-promise", "ecmascript"];
+const standard = standardBuiltins;
 
 function split(flags, units, expectedExit, layout, source) {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "fresh-symbol-"));

@@ -5,6 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { standardBuiltins } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "tagged_templates");
 const operations = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));
@@ -58,7 +59,7 @@ test("a graph input moves a unit beside its tagged templates", async () => {
   const { out, modules } = split(
     "consumer.mjs",
     [{ ...operations[2], importOrder: [], imports: { "entry.mjs": ["bar.mjs"], "consumer.mjs": ["entry.mjs"] } }],
-    ["--host-promise", "ecmascript"]
+    standardBuiltins
   );
   assert.deepEqual(modules, ["bar.mjs", "consumer.mjs", "entry.mjs"]);
   for (const root of [fixture, out]) {

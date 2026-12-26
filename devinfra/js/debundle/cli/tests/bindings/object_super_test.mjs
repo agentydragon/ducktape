@@ -4,6 +4,7 @@ import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { standardBuiltins } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "object_super");
 
@@ -12,13 +13,9 @@ function splitAndObserve(operations) {
   const log = path.join(root, "operations.json");
   writeFileSync(log, JSON.stringify(operations));
   const out = path.join(root, "out");
-  const run = spawnSync(
-    process.env.DEBUNDLE,
-    ["--host-promise", "ecmascript", path.join(fixture, "entry.mjs"), log, out],
-    {
-      encoding: "utf8",
-    }
-  );
+  const run = spawnSync(process.env.DEBUNDLE, [...standardBuiltins, path.join(fixture, "entry.mjs"), log, out], {
+    encoding: "utf8",
+  });
   assert.ifError(run.error);
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const verdict = JSON.parse(run.stdout);

@@ -3,9 +3,9 @@
 // them before the program starts.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { certifyEquivalence, movedLeaf, stageMove } from "../../check_move.mjs";
+import { certifyEquivalence, movedLeaf, stageMove, standardBuiltins } from "../../check_move.mjs";
 
-const ecmascript = ["--host-promise", "ecmascript"];
+const ecmascript = standardBuiltins;
 
 // Exchange the last two rows by moving every other row out of the entry.
 function exchange(rows) {

@@ -4,11 +4,18 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import { movedLeaf, certifyMove, refuseSchedule, stageMove, strictRefusal } from "../../check_move.mjs";
+import {
+  movedLeaf,
+  certifyMove,
+  refuseSchedule,
+  stageMove,
+  strictRefusal,
+  standardBuiltins,
+} from "../../check_move.mjs";
 
 test("an opaque call can replace Object.defineProperty before its capture", () => {
   const source = "report(0); var defineProperty = Object.defineProperty;";
-  refuseSchedule(source, [1], movedLeaf, ["--host-promise", "ecmascript"]);
+  refuseSchedule(source, [1], movedLeaf, standardBuiltins);
   refuseSchedule(source, [1], movedLeaf);
 });
 
@@ -23,14 +30,14 @@ test("an aliased write cannot cross the capture in either direction", () => {
       [0, 2],
     ],
   ]) {
-    refuseSchedule(source.join("\n"), units, movedLeaf, ["--host-promise", "ecmascript"]);
+    refuseSchedule(source.join("\n"), units, movedLeaf, standardBuiltins);
   }
 });
 
 test("a refusal elsewhere does not blame a displaced capture", () => {
   // The second call passes the capture too, but it first fails to pass the first call.
   const source = "const saved = Math.min; report(0); report(1);";
-  const { reason, refusal } = refuseSchedule(source, [2], movedLeaf, ["--host-promise", "ecmascript"]);
+  const { reason, refusal } = refuseSchedule(source, [2], movedLeaf, standardBuiltins);
   assert.doesNotMatch(reason, /Math\.min/, JSON.stringify(refusal));
 });
 
@@ -38,7 +45,7 @@ test("a literal initializer can cross the capture", async () => {
   const source = "const marker = 1; var saved = Object.defineProperty; export { marker, saved };";
   const { entry, operation, out } = stageMove(source, [1], movedLeaf);
   strictRefusal([entry, operation, out + "-unpromised"]);
-  certifyMove(entry, operation, out, ["--host-promise", "ecmascript"]);
+  certifyMove(entry, operation, out, standardBuiltins);
   const split = await import(path.join(out, "moved.mjs"));
   assert.equal(split.saved, Object.defineProperty);
   for (const file of [entry, path.join(out, "entry.mjs")]) {
@@ -50,7 +57,7 @@ test("a literal initializer can cross the capture", async () => {
 
 test("the stable Object.defineProperty read promise does not make calls pure", () => {
   const source = 'const target = {}; report(target); Object.defineProperty(target, "key", { value: 1 });';
-  refuseSchedule(source, [0, 2], movedLeaf, ["--host-promise", "ecmascript"]);
+  refuseSchedule(source, [0, 2], movedLeaf, standardBuiltins);
 });
 
 test("without the promise, an accessor makes the property read observably reorderable", () => {
@@ -98,13 +105,13 @@ for (const [name, record] of Object.entries(refused)) {
 
 test("refuse a missing property read after a call that can extend the prototype", () => {
   const source = `report(0); var sizes = { small: 1 }; ${read}`;
-  refuseSchedule(source, [1, 2], movedLeaf, ["--host-promise", "ecmascript"]);
+  refuseSchedule(source, [1, 2], movedLeaf, standardBuiltins);
 });
 
 test("standard built-ins cannot hide an own field or a custom prototype", () => {
   for (const fields of ["small: 1, get large() { throw 1; }", "small: 1, __proto__: { get large() { throw 1; } }"]) {
     const source = `report(0); var sizes = { ${fields} }; ${read}`;
-    refuseSchedule(source, [1, 2], movedLeaf, ["--host-promise", "ecmascript"]);
+    refuseSchedule(source, [1, 2], movedLeaf, standardBuiltins);
   }
 });
 
@@ -146,7 +153,7 @@ test("move Number arithmetic when a retained read projects in only one schedule"
     ])
   );
   strictRefusal([entry, operation, out + "-unpromised"]);
-  certifyMove(entry, operation, out, ["--host-promise", "ecmascript"]);
+  certifyMove(entry, operation, out, standardBuiltins);
   const expected = { output: "", exports: { angle: Math.PI, label: "short", threshold: 6 } };
   assert.deepEqual(observeModule(entry), expected);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), expected);
@@ -163,7 +170,7 @@ test("refuse moving arithmetic before a getter that changes its supplier", () =>
     const threshold = 2 * spacing; export { label, angle, threshold };`;
   const { entry, operation, out } = stageMove(source, [0, 1, 3, 4], movedLeaf);
   assert.deepEqual(observeModule(entry), { output: "", exports: { label: "short", angle: Math.PI, threshold: 14 } });
-  strictRefusal(["--host-promise", "ecmascript", entry, operation, out]);
+  strictRefusal([...standardBuiltins, entry, operation, out]);
 });
 
 test("refuse moving arithmetic ahead of its supplier even with a stable read", () => {
@@ -171,7 +178,7 @@ test("refuse moving arithmetic ahead of its supplier even with a stable read", (
     const threshold = 2 * spacing; export { angle, threshold };`;
   const { entry, operation, out } = stageMove(source, [1, 2], movedLeaf);
   assert.deepEqual(observeModule(entry), { output: "", exports: { angle: Math.PI, threshold: 6 } });
-  strictRefusal(["--host-promise", "ecmascript", entry, operation, out]);
+  strictRefusal([...standardBuiltins, entry, operation, out]);
 });
 
 // `2 * {}` calls `valueOf`, which the host may change.
@@ -193,7 +200,7 @@ for (const [name, source, units] of [
   });
 }
 
-const ecmascript = ["--host-promise", "ecmascript"];
+const ecmascript = standardBuiltins;
 
 test("refuse a membership branch when the key could be present", () => {
   for (const [record, intervening, args] of [

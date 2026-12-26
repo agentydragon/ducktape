@@ -204,6 +204,7 @@ js_test(
         "fixtures/writable_global/entry.mjs",
         "//devinfra/js/debundle",
         "//devinfra/js/debundle/checker:writable_global_runner",
+        "//devinfra/js/debundle/cli:check_move",
     ] + _TEST262_COMMON_DATA,
     entry_point = "writable_global_test.mjs",
     env = _TEST262_COMMON_ENV | {

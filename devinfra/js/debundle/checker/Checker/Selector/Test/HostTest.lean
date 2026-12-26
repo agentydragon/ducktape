@@ -33,6 +33,10 @@ def main : IO Unit := do
   let page ← IO.ofExcept (parse "builtins: [ecmascript, window]\nglobals: { process: absent }")
   check (page.promises.given == [.ecmascript, .intrinsic .objectFreeze, .windowStartup, .typeofUndefined "process",
     .windowPropertyUndefined "process"]) "changed the promises about a page"
+  -- The built-ins define or inherit these globals.
+  for name in ["Symbol", "BigInt", "TypeError", "NaN", "Infinity", "toString", "__proto__", "globalThis"] do
+    let source := s!"builtins: [ecmascript]\nglobals: \{ \"{name}\": absent }"
+    if (parse source).isOk then throw (IO.userError s!"accepted `{source}`")
   for source in [
       "presets: [bun]",
       "builtins: [node]",

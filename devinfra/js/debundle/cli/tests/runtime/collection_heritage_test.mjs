@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { certifyMove, stageMove, strictRefusal } from "../../check_move.mjs";
+import { certifyMove, stageMove, strictRefusal, standardBuiltins } from "../../check_move.mjs";
 
 const answerLeaf = { target: "answer.mjs", importOrder: [], imports: { "entry.mjs": ["answer.mjs"] } };
 
 function split(source, expected = 0) {
   const { entry, operation, out } = stageMove(`const answer = 3; export { answer };\n${source}`, [0], answerLeaf);
-  const flags = ["--host-promise", "ecmascript", "--lower-all"];
+  const flags = [...standardBuiltins, "--lower-all"];
   const verdict =
     expected === 0 ? certifyMove(entry, operation, out, flags) : strictRefusal([...flags, entry, operation, out]);
   return { verdict, files: [entry, path.join(out, "entry.mjs")] };

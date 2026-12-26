@@ -9,15 +9,22 @@ const source = path.join(import.meta.dirname, "../../fixtures/resolved/source/ma
 const config = path.join(import.meta.dirname, "../../fixtures/resolved/config.yaml");
 const modules = path.join(import.meta.dirname, "../../fixtures/resolved/modules");
 const tmp = process.env.TEST_TMPDIR;
+const ecmascript = { builtins: ["ecmascript"] };
+const windowAbsent = (name) => ({ builtins: ["window"], globals: { [name]: "absent" } });
 
-function run(name, { entry = source, spec = config, owners = modules, flags = [], selectorFlags = [] } = {}) {
+function run(name, { entry = source, spec = config, owners = modules, host, flags = [], selectorFlags = [] } = {}) {
   const out = path.join(tmp, name);
+  let hosted = spec;
+  if (host) {
+    hosted = out + "-config.yaml";
+    writeFileSync(hosted, readFileSync(spec, "utf8") + `\nhost: ${JSON.stringify(host)}\n`);
+  }
   const result = spawnSync(
     process.env.DEBUNDLE,
     [
       ...flags,
       "--spec-config",
-      spec,
+      hosted,
       "--modules-root",
       owners,
       "--chunk",
@@ -278,7 +285,7 @@ chunk_imports:
   main: ${moduleImports(imports)}
 `
     );
-    return run(name, { entry, spec, owners, flags: ["--host-promise", "ecmascript"] });
+    return run(name, { entry, spec, owners, host: ecmascript });
   }
   return { root, entry, owners, split };
 }
@@ -785,13 +792,13 @@ test("authored chunk imports preserve provider order and refuse missing or reord
 test("authored startup reconciles ambient promises with represented Window values", () => {
   const deployment = path.join(tmp, "promises.json");
   const entry = path.join(tmp, "main.js");
-  const check = (name, startup, promise, checkValue) => {
+  const check = (name, startup, host, checkValue) => {
     writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup }));
     writeFileSync(entry, declarations + checkValue);
-    return run(name, { entry, flags: ["--lower-all", "--deployment", deployment, "--host-promise", promise] });
+    return run(name, { entry, host, flags: ["--lower-all", "--deployment", deployment] });
   };
   const string = { windowStrings: { mode: "demo" } };
-  const promised = "window-property-undefined:mode";
+  const promised = windowAbsent("mode");
   const probe = "if (window.mode !== undefined) throw 1;";
   for (const [name, code] of [
     ["read", probe],
@@ -806,7 +813,7 @@ test("authored startup reconciles ambient promises with represented Window value
   }
   for (const { status, verdict } of [
     check("matching", { windowUndefined: ["mode"] }, promised, probe),
-    check("distinct", string, "window-property-undefined:other", 'if (window.mode !== "demo") throw 1;'),
+    check("distinct", string, windowAbsent("other"), 'if (window.mode !== "demo") throw 1;'),
   ]) {
     assert.equal(status, 0, JSON.stringify(verdict));
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
@@ -850,13 +857,13 @@ test("a Window expando is a global property that globalThis, window and self sha
 
   // Fixed observations of the same name would not see a write.
   writeFileSync(entry, declarations + writes);
-  for (const [name, extra, promise, reason] of [
-    ["presence", { features: { windowPresence: { _config: false } } }, [], /window\._config is also a fixed/],
-    ["undefined-global", { startup: { undefinedGlobals: ["_config"] } }, [], /window\._config is also a fixed/],
-    ["promise", {}, ["--host-promise", "window-property-undefined:_config"], /window\._config is an expando/],
+  for (const [name, extra, host, reason] of [
+    ["presence", { features: { windowPresence: { _config: false } } }, undefined, /window\._config is also a fixed/],
+    ["undefined-global", { startup: { undefinedGlobals: ["_config"] } }, undefined, /window\._config is also a fixed/],
+    ["promise", {}, windowAbsent("_config"), /window\._config is an expando/],
   ]) {
     write(extra);
-    const refused = run(`window-expando-${name}`, { entry, flags: [...flags, ...promise] });
+    const refused = run(`window-expando-${name}`, { entry, host, flags });
     assert.equal(refused.status, 1, JSON.stringify(refused.verdict));
     assert.match(refused.verdict.reason, reason);
   }
@@ -1112,7 +1119,7 @@ members:
   - {selector: {binding: {name: pick}}}
 `
     );
-    return run(label, { entry, spec, owners, flags: ["--host-promise", "ecmascript", "--renames=on"] });
+    return run(label, { entry, spec, owners, host: ecmascript, flags: ["--renames=on"] });
   }
 
   const reader = "(second) { return second ? z : x; }";
@@ -1168,7 +1175,8 @@ test("a provider continuation reaches the entry's named owners regardless of chu
       entry,
       spec,
       owners,
-      flags: ["--host-promise", "ecmascript", "--lower-all"],
+      host: ecmascript,
+      flags: ["--lower-all"],
       selectorFlags: ["--chunk", provider + "=data.mjs"],
     });
 

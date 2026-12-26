@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, cpSync, existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { standardBuiltins } from "../../cli/check_move.mjs";
 
 const original = readFileSync(process.argv[2]);
 assert.equal(original.length, 204565);
@@ -15,7 +16,7 @@ const entry = path.join(process.env.TEST_TMPDIR, "entry.mjs");
 copyFileSync(process.argv[2], entry);
 
 function split(request, out, expectedExit) {
-  const run = spawnSync(process.env.DEBUNDLE, ["--host-promise", "ecmascript", entry, request, out], {
+  const run = spawnSync(process.env.DEBUNDLE, [...standardBuiltins, entry, request, out], {
     encoding: "utf8",
   });
   assert.ifError(run.error);

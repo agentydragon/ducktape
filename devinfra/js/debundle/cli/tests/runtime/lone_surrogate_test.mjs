@@ -4,7 +4,7 @@ import { copyFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import { certifyMove, movedLeaf, stageMove } from "../../check_move.mjs";
+import { certifyMove, movedLeaf, stageMove, standardBuiltins } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "lone_surrogate");
 
@@ -45,7 +45,7 @@ test("template text with isolated surrogates keeps its exact code units", () => 
     if (plain[0] !== 3 || plain[1] !== 0xd83d || plain[2] !== 0xde00) throw 1;
     if (tagged[0] !== 5 || tagged[3] !== 1 || tagged[4] !== 0xdc00) throw 2;`;
   const { entry, operation, out } = stageMove(source, [0, 1, 2, 3, 4, 5], movedLeaf);
-  certifyMove(entry, operation, out, ["--host-promise", "ecmascript"]);
+  certifyMove(entry, operation, out, standardBuiltins);
   const expected = {
     output: "",
     exports: {

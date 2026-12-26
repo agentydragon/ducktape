@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { standardBuiltins } from "../../check_move.mjs";
 
 const pristine = 'const seed = 7; function read() { return seed + "seed"; } export { read as value };';
 const reference =
@@ -25,7 +26,7 @@ function split(suffix = "") {
       { op: "rename", module: target, binding: "read", to: "fetchValue" },
     ])
   );
-  const flags = ["--host-promise", "ecmascript", "--host-promise", "ecmascript-global"];
+  const flags = standardBuiltins;
   const run = spawnSync(process.env.DEBUNDLE, [...flags, entry, ops, out], { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.status, suffix ? 1 : 0, run.stdout + run.stderr);

@@ -10,10 +10,11 @@ import {
   refuseMove,
   stageMove,
   strictRefusal,
+  standardBuiltins,
 } from "../../check_move.mjs";
 
 // Only cases using Array, String or Object additionally assume stable ECMAScript intrinsics.
-const intrinsics = ["--host-promise", "ecmascript"];
+const intrinsics = standardBuiltins;
 
 function accept(source, units, expected, flags = []) {
   const { entry, operation, out } = stageMove(source, units, movedLeaf);

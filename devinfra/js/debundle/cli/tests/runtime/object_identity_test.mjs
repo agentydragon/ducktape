@@ -2,21 +2,20 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import { certifyMove, stageMove, strictRefusal } from "../../check_move.mjs";
+import { certifyMove, stageMove, standardBuiltins, strictRefusal } from "../../check_move.mjs";
 
 const convertLeaf = { target: "convert.mjs", importOrder: [], imports: { "entry.mjs": ["convert.mjs"] } };
 
-function check(body, { refusal, expected = {}, promise = "ecmascript" } = {}) {
+function check(body, { refusal, expected = {} } = {}) {
   const { entry, operation, out } = stageMove("const convert = Object;\n" + body, [0], convertLeaf);
   const native = observeModule(entry);
   assert.deepEqual(native, { output: "", exports: expected });
-  const flags = ["--host-promise", promise];
   if (refusal) {
-    const verdict = strictRefusal([...flags, entry, operation, out]);
+    const verdict = strictRefusal([...standardBuiltins, entry, operation, out]);
     assert.equal(verdict.reference.end, "stopped", body);
     assert.equal(verdict.reference.reason, refusal, body);
   } else {
-    certifyMove(entry, operation, out, flags);
+    certifyMove(entry, operation, out, standardBuiltins);
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")), native);
   }
 }
@@ -228,11 +227,7 @@ test("Object keeps the resolved defineProperty even if a later argument replaces
   );
 });
 
-test("the intrinsic identity supplies no property read, host write or other method conversion", () => {
-  check('if (typeof convert.defineProperty !== "function") throw 1;', {
-    promise: "native-object-freeze",
-    refusal: "unsupported host reference %Object%.defineProperty",
-  });
+test("the intrinsic identity supplies no host write or other method conversion", () => {
   check(
     `
     const original = convert.defineProperty;

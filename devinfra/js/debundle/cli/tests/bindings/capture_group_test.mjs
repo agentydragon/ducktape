@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { copyFileSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { movedLeaf, certifyMove, refuseMove, stageMove, strictRefusal } from "../../check_move.mjs";
+import { movedLeaf, certifyMove, refuseMove, stageMove, strictRefusal, standardBuiltins } from "../../check_move.mjs";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
 
 const readersLeaf = { target: "readers.mjs", importOrder: [], imports: { "entry.mjs": ["readers.mjs"] } };
@@ -168,7 +168,7 @@ test("certify moving two readers of a binding ahead of it", async () => {
 
 test("refuse to advance the binding across a call to the retained reader", () => {
   const { entry, operation, out } = stageReaders("read();");
-  const verdict = strictRefusal(["--host-promise", "ecmascript", entry, operation, out]);
+  const verdict = strictRefusal([...standardBuiltins, entry, operation, out]);
   assert.equal(observeModule(entry).error, "ReferenceError");
   assert.equal(verdict.refusal.operation, 1);
 });
