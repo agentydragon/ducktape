@@ -185,7 +185,8 @@ def dashboard_url(runfiles: Runfiles) -> Iterator[str]:
         estimate_period_id: EstimatePeriodId | None = None, warmup: bool = False, partial: bool = False
     ) -> StreamingResponse:
         async def updates() -> AsyncIterator[str]:
-            payload = dashboard.spend_view(warmup=warmup, estimate_period_id=estimate_period_id).model_dump(mode="json")
+            view = dashboard.spend_view(warmup=warmup, estimate_period_id=estimate_period_id)
+            payload = view.model_dump(mode="json")
             if partial:
                 payload["spending"] = {
                     "status": "partial",
@@ -200,7 +201,7 @@ def dashboard_url(runfiles: Runfiles) -> Iterator[str]:
                         "source": "spend",
                         "status": "healthy",
                         "detail": "",
-                        "observed_at": payload["generated_at"],
+                        "observed_at": view.observed_at.isoformat() if view.observed_at else None,
                         "freshness": "current",
                         "waiting": False,
                     }

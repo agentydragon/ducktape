@@ -7,7 +7,7 @@ import { SpendingPage } from "./spending";
 import { SustainabilityPage } from "./sustainability";
 import { TransactionsPage } from "./transactions";
 import { useSpendData } from "./use_spend_data";
-import { streamIsHealthyCurrent, type EventStreamState } from "../event_stream";
+import { streamIsHealthyCurrent, streamObservedAt, type EventStreamState } from "../event_stream";
 import { spendTabs } from "../routes";
 import type { SpendView } from "./schema";
 import type { EstimatePeriodId, SpendTab, TransactionPeriodId } from "./types";
@@ -94,6 +94,7 @@ export function SpendApp({
         <Tabs.Panel value="spending">
           <SpendingPage
             view={spendData.view}
+            observedAt={streamObservedAt(stream)}
             error={spendData.error ?? (stream.health?.detail || null)}
             estimatePeriodId={spendData.estimatePeriodId}
             estimatePending={spendData.estimatePending}

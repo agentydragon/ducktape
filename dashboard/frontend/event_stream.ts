@@ -18,7 +18,17 @@ export interface EventStreamState<T> {
   connection: StreamConnection;
   error: string | null;
   health: StreamHealth | null;
+  retainedObservedAt?: string | null;
   revision: number;
+}
+
+export function streamObservedAt<T>(stream: EventStreamState<T>): string | null {
+  return stream.health?.observed_at ?? stream.retainedObservedAt ?? null;
+}
+
+// Keep the reading time with the retained view. Health belongs to the connection.
+function clearHealth<T>(stream: EventStreamState<T>): EventStreamState<T> {
+  return { ...stream, health: null, retainedObservedAt: stream.view === null ? null : streamObservedAt(stream) };
 }
 
 export function streamStatusLabel<T>(stream: EventStreamState<T>, source: string): string {
@@ -139,10 +149,9 @@ export function useEventStream<T>(url: string): EventStreamState<T> {
         retry = undefined;
       }
       setState((current) => ({
-        ...current,
+        ...clearHealth(current),
         connection: navigator.onLine ? "connecting" : "offline",
         error: null,
-        health: null,
       }));
       source?.close();
       const events = new EventSource(url);
@@ -157,6 +166,7 @@ export function useEventStream<T>(url: string): EventStreamState<T> {
           setState((current) => ({
             ...current,
             view,
+            retainedObservedAt: null,
             connection: "connected",
             error: null,
             revision: current.revision + 1,
@@ -178,9 +188,8 @@ export function useEventStream<T>(url: string): EventStreamState<T> {
         if (!active || source !== events) return;
         const online = navigator.onLine;
         setState((current) => ({
-          ...current,
+          ...clearHealth(current),
           connection: online ? "reconnecting" : "offline",
-          health: null,
           error: online ? "Live updates are interrupted; the browser is retrying." : "Browser is offline.",
         }));
         if (events.readyState === EventSource.CLOSED) {
@@ -191,7 +200,7 @@ export function useEventStream<T>(url: string): EventStreamState<T> {
     };
 
     const onOffline = () => {
-      setState((current) => ({ ...current, connection: "offline", health: null, error: "Browser is offline." }));
+      setState((current) => ({ ...clearHealth(current), connection: "offline", error: "Browser is offline." }));
     };
     const onOnline = () => {
       connect();

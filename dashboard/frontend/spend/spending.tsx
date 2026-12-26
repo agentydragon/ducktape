@@ -506,6 +506,7 @@ function RecordedSpending({ recent }: { recent: RecentSpending }) {
 
 export function SpendingPage({
   view,
+  observedAt,
   error,
   estimatePeriodId,
   estimatePending,
@@ -514,6 +515,7 @@ export function SpendingPage({
   onEstimatePeriodChange,
 }: {
   view: SpendView | null;
+  observedAt: string | null;
   error: string | null;
   estimatePeriodId: EstimatePeriodId;
   estimatePending: boolean;
@@ -641,9 +643,12 @@ export function SpendingPage({
             description="This dashboard does not block bank transactions. Review your accounts for decisions that matter; account sync and transaction posting may lag."
           />
         </Group>
-        <Text size="xs" c="dimmed">
-          View updated {time(view?.generated_at)}
-        </Text>
+        {view && (
+          <Text size="xs" c="dimmed">
+            {observedAt ? `Oldest reading ${time(observedAt)}` : "Observation time unknown"} · View generated{" "}
+            {time(view.generated_at)}
+          </Text>
+        )}
       </Group>
     </Stack>
   );

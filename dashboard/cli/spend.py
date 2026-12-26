@@ -115,7 +115,7 @@ def _format_allowance(allowance: ActiveAllowance, recent: RecentSpending) -> str
     return "\n".join(lines)
 
 
-def format_details(view: SpendView, *, live: bool) -> str:
+def format_details(view: SpendView) -> str:
     lines: list[str] = []
     cards = view.cards
     spending = view.spending
@@ -129,8 +129,6 @@ def format_details(view: SpendView, *, live: bool) -> str:
         lines.append("No card data is available.")
     else:
         lines.append(f"Cards ({len(cards)})")
-        if live:
-            lines.append(f"View updated: {_format_timestamp(view.generated_at)}")
 
     for card in cards:
         currency = card.currency
@@ -168,6 +166,7 @@ def format_details(view: SpendView, *, live: bool) -> str:
         lines.append(f"  Alert: {alert}")
         lines.append(f"  Last synced: {_format_timestamp(card.last_synced_at)}")
 
+    lines.extend(["", f"View generated: {_format_timestamp(view.generated_at)}"])
     return "\n".join(lines)
 
 
@@ -275,7 +274,7 @@ def _allowance_summary(allowance: ActiveAllowance, recent: RecentSpending, windo
     return lines
 
 
-def summary_lines(view: SpendView, window: str, history_line: str | None, *, live: bool) -> list[str]:
+def summary_lines(view: SpendView, window: str, history_line: str | None) -> list[str]:
     lines: list[str] = []
     spending = view.spending
     if spending.status == "complete" and spending.allowance.status == "active":
@@ -309,10 +308,7 @@ def summary_lines(view: SpendView, window: str, history_line: str | None, *, liv
     sync_times = [card.last_synced_at for card in view.cards]
     if spending.status in ("complete", "partial"):
         sync_times.append(spending.recent.last_synced_at)
-    if live or sync_times:
-        lines.append("")
-    if live:
-        lines.append(f"View updated: {_format_timestamp(view.generated_at)}")
+    lines.extend(["", f"View generated: {_format_timestamp(view.generated_at)}"])
     if sync_times:
         present_syncs = [value for value in sync_times if value is not None]
         oldest = min(present_syncs) if len(present_syncs) == len(sync_times) else None
@@ -429,9 +425,9 @@ async def _run(
         notice = f"\x1b[90m● {notice}\x1b[0m"
     print("Spending" + (f" · {notice}" if notice else ""))
     if details:
-        print(format_details(view, live=state.loaded))
+        print(format_details(view))
     else:
-        print("\n".join(summary_lines(view, window, reading.history_line, live=state.loaded)))
+        print("\n".join(summary_lines(view, window, reading.history_line)))
 
 
 def show(
