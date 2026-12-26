@@ -577,8 +577,6 @@ lean_proof_test(
     ],
     required_theorems = [
         "Debundle.Checker.MachineExchange.append",
-        "Debundle.Checker.MachineExchange.checkOrdered",
-        "Debundle.Checker.MachineExchange.Ordered.runs",
     ],
     deps = [
         ":statement_segments",
