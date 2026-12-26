@@ -207,14 +207,6 @@ expired observation checkpoints per pass, only after their events are gone. Extr
 can remain across passes without extending event retention. These settings do not enable the GitHub
 provider.
 
-For a rollback across the [hourly settings change](https://github.com/agentydragon/ducktape/pull/20054),
-omit both retention keys to use defaults with either binary. Older binaries reject hour keys and
-newer binaries reject day keys. Convert custom windows when switching binaries (24 hours per day).
-
-Use a rollback image that writes compact facts and skips JSON-null markers. Writers that omit
-the required fact column cannot insert receipts. Readers that treat a marker as a fact could
-publish a JSON-null payload.
-
 ### GitHub source work and mailbox delivery
 
 Subscription creation, renewal and [publication](docs/transactions.md#github-wake-selection)
@@ -517,11 +509,7 @@ LEFT JOIN github_delivery d ON d.position = q.oldest_position;
 
 If the oldest position stops advancing, look for `GitHub receipt processing failed`.
 A persistent failure blocks later receipts. Fix the cause and let the worker retry.
-Redelivering a pending ID only confirms the duplicate. If rolling back to a queue-capable image
-older than the [queue-only release (`fd5fa4a`)](https://github.com/agentydragon/ducktape/pull/27186),
-restore `github.app.async_receipts: true` in `github-observer-settings` before starting the
-older image. Keep the existing database schema. After the replicas come up, verify that the
-oldest position advances if work is pending.
+Redelivering a pending ID only confirms the duplicate.
 
 ### Dispatcher watches
 

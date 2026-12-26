@@ -17,11 +17,6 @@ caller and service actor. Mailbox delivery uses its own policy.
 The listener verifies workload certificates locally and resolves registrations through PolicyService
 using the Sessions service SVID, scoped to the Sandbox namespace. The Dispatcher uses the [in-process Environment API](component/server.go) for its `WatchEnvironments` inventory, uncached authorization and cleanup reads, and automatic wake. It shares a process and ServiceAccount with the Kubernetes reconciler.
 
-To roll back across the workload reader migration, first deploy the preceding PolicyService-only
-image with the current settings. After it is serving, restore
-`resolve_workloads_via_policy_service: true` and wait for the settings rollout. Then deploy the
-older image that selects its workload reader.
-
 Sessions calls HarnessHost through the [Runtime gateway](../../runtime_gateway/SPEC.md)
 at `runtime-gateway:8082`, presenting `spiffe://agentplane/sessions` and verifying
 `spiffe://agentplane/runtime-proxy`. The client supplies the Environment UID and original
