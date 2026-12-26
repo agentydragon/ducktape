@@ -122,7 +122,7 @@ live Identity, and components authenticate with role service SVIDs
 | Remaining lane                    | Current outcome                                              | Remaining boundary                                                                                                                                    |
 | --------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Session inbox cross-Identity send | Inbox owner and History workload reads use recorded Identity | Current send rule remains Sandbox/tag-targeted; target/group model and launcher-grant lifetime are unresolved under `SESSION_ACCESS_GROUPING_DESIGN`. |
-| Sub-Session entry                 | Parent-specific Identity `CreateSession` design remains      | `SESSION_SUBAGENT_DELEGATION`; admission itself does not reopen the workload cutover.                                                                 |
+| Sub-Session entry                 | Identity placement needs `create` and `bind_session`         | `SESSION_SUBAGENT_DELEGATION` covers parent authority. Admission leaves the workload cutover closed.                                                  |
 
 The environment-free central Session has its own track:
 [Sandbox-free central Sessions](#sandbox-free-central-sessions).
@@ -2535,13 +2535,10 @@ SVIDs over mTLS, the MCP edge's OAuth tokens, and Kubernetes' own authentication
 API alone. Agentplane receivers reject Kubernetes bearers; components authenticate with service SVIDs
 ([authentication contract](../docs/workload_authentication.md#service-authorization-and-attribution)).
 
-**Remaining work.** Cross-Identity inbox target semantics remain a separate item. Identity
-`CreateSession` admission for native and central placement is implemented; both require the
-`create` and `bind_session` grants in the
-[`Dispatcher placement and creation contract`](../controlplane/session_dispatcher/dispatcher/SPEC.md#placement-and-creation).
-The
-[`environment` rule](../docs/adr_environment_rules.md)'s other operations are in its
-[plan](environment_rules.md).
+**Remaining work.** Decide cross-Identity inbox targeting and parent-specific Session
+authority. [Dispatcher admission](../controlplane/session_dispatcher/dispatcher/SPEC.md#placement-and-creation)
+already checks both grants for native and central placement by Identity callers.
+[Other Environment operations](environment_rules.md).
 
 ```mermaid
 flowchart LR
@@ -2770,28 +2767,19 @@ Agentplane PolicyBindings and policy queries once their remaining uses have migr
 Keep Kubernetes ServiceAccounts as targets of impersonation and native RBAC grants.
 A Sandbox can own a grant or scope a rule independently of which Identity receives it.
 
-**What still has an effect (source audit, 2026-12-12).** The
-[Policy Controller](../policy/README.md) expands Kubernetes
-rules on a ServiceAccount binding into RoleBindings or ClusterRoleBindings. Expiry or deletion
-revokes those grants. Simply changing the subject to an Identity would lose them. The ordinary
-[egress proxy](../egress/internal/proxy/gate.go) and
-[Action admission gate](../action_service/internal/admission/grpcgate/gate.go) use the authenticated
-Identity. Inspecting rules for a ServiceAccount does not establish that a workload can use them.
-The six PolicyBindings in the checked-in staging chart all target Identities. That inventory
-excludes runtime-created bindings.
-
-1. Inventory live ServiceAccount subjects, writers and consumers, including the legacy
-   [launcher branch](../action_service/orchestration_v1/launch.go), Sandbox-owned operator grants,
-   mixed-mode staging catalogs and experimental proxy code. Distinguish retained receipt data
-   from active authorization. Keep existing grants revocable.
-2. For each required Kubernetes grant, migrate to a ServiceAccountGrant with KubernetesRoleSets
-   and verify the intended Identity can act as that account. Check permissions and revocation
-   before removing the old binding. Migrate any remaining workload callers to Identities.
-3. Stop new ServiceAccount-subject writes. Once readers and writers have rolled and live usage
-   is zero, retire the PolicyBinding subject shape, `WatchPolicyBindings.subject`, the ServiceAccount
-   selectors on `GetActionPolicy` and `WatchActionPolicy`, and their App fallbacks. Remove obsolete
-   catalog branches, joins and fixtures. Reserve removed protobuf fields and preserve historical
-   attribution.
+1. Check deployment of [Identity-only writes](../policy/SPEC.md#grants)
+   including launcher grants. Inventory legacy ServiceAccount subjects,
+   runtime grants, Sandbox-owned revocations and experimental readers.
+   Separate historical provenance from active access.
+2. Verify each needed [Kubernetes account grant](../policy/SPEC.md#kubernetes-access)
+   through egress. Check access and revocation separately from native GitOps
+   RoleBindings. Preserve a revocation path while migrating remaining holders.
+3. After reader and writer rollout and zero live use, retire legacy subject
+   storage, [binding watch selectors](../policy/v1/policy_service.proto)
+   and the ServiceAccount selectors in
+   [Action policy queries](../action_service/api/contracts/action_service.proto).
+   Check App fallbacks, catalog joins and fixtures. Reserve removed protobuf
+   fields and preserve historical attribution.
 
 **Exit:** only Identities receive Agentplane policy. Test fresh install, upgrade, expiry,
 revocation and same-name replacement. Coordinate grant lifetimes with
@@ -2895,19 +2883,17 @@ contracts. Remaining slices, each independent:
 
 ### `SESSION_SUBAGENT_DELEGATION` — a Session creates and messages a sub-Session
 
-[Dispatcher admission](../controlplane/session_dispatcher/dispatcher/SPEC.md#placement-and-creation)
-already checks both `session_access.create` on the execution Identity and
-`environment.bind_session` on the exact Sandbox for Identity callers. Native and central
-placement use the same checks. Configured services retain their own creation path.
-An Identity can read, steer, interrupt and cancel Sessions running as that Identity.
+Decide what extra authority a parent Session needs. A [creation receipt](../docs/adr_environment_rules.md#decisions)
+alone grants no access to the child. Keep configured services' creation path and
+same-Identity read, steer, interrupt and cancel rights. Preserve operator-provisioned
+steering and the approved `orchestration_v1` broker flow.
 
-Decide what extra authority belongs to a parent Session. Use the existing
-[delegation contract](../docs/delegated_authorization.md) and sender attribution for
-same-Identity messaging and wake. Coordinate Sandbox-free creation with
-`CENTRAL_SESSION_CREATION_CONTRACT`. Expose configured
-central model choices to the caller; Environment discovery currently lists only native choices.
-**Exit:** a reviewed child-Session authority and delegation design
-with its implementation slices.
+Use the [delegation contract](../docs/delegated_authorization.md) and verified sender
+attribution for same-Identity messaging and wake. Coordinate Sandbox-free creation with
+`CENTRAL_SESSION_CREATION_CONTRACT`. Expose configured central models alongside native
+choices in Environment discovery.
+
+**Exit.** Review the parent authority and delegation design and identify implementation steps.
 
 ### `SESSION_IDENTITY_AUTHZ` — finish cross-Identity inbox send targeting
 
@@ -2949,7 +2935,7 @@ The scheduled-agent use case is consolidated in
 this deferred replacement-policy decision is not released by that proposal.
 
 **Deferred (operator, 2026-11-11); questions added by the operator 2026-11-16.** The
-[`environment` rule](../docs/adr_environment_rules.md#decisions) keeps only `resume`, an explicit request; it has no
+[`environment` rule](../docs/adr_environment_rules.md#decisions) uses `resume` for explicit requests. It has no
 `wake` operation. Today a delivery wakes a suspended Sandbox through the implied same-Identity path
 (`identityWakeAssessment`) or a configured broker role (Environments `wake_service_callers`;
 Action-attributed sends use the Actions service's broker grant until
