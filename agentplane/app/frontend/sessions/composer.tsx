@@ -1,5 +1,5 @@
 import { ActionIcon, Button, Group, Indicator, Menu, Notification, Text, Textarea } from "@mantine/core";
-import { type JSX, type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
+import { type JSX, type KeyboardEvent, type ReactNode, type Ref, useEffect, useRef } from "react";
 
 import { IconPencil, IconPlayerStop, IconSend } from "../ui/icons";
 
@@ -250,6 +250,7 @@ export function ComposerActions({
   canSend,
   onSend,
   sending,
+  sendRef,
   label = "Send",
   showSend = true,
 }: {
@@ -258,6 +259,8 @@ export function ComposerActions({
   canSend: boolean;
   onSend: () => void;
   sending?: boolean;
+  /** For the change that `sending` shows, as `useMutationProgress`'s `shownBy`. */
+  sendRef?: Ref<HTMLButtonElement>;
   label?: string;
   showSend?: boolean;
 }): JSX.Element {
@@ -275,7 +278,15 @@ export function ComposerActions({
         <IconPlayerStop />
       </ActionIcon>
       {showSend && (
-        <ActionIcon size="lg" aria-label={label} title={label} loading={sending} disabled={!canSend} onClick={onSend}>
+        <ActionIcon
+          ref={sendRef}
+          size="lg"
+          aria-label={label}
+          title={label}
+          loading={sending}
+          disabled={!canSend}
+          onClick={onSend}
+        >
           <IconSend />
         </ActionIcon>
       )}

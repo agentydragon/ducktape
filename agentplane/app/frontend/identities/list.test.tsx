@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { create } from "@bufbuild/protobuf";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
@@ -8,6 +9,7 @@ import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/tes
 import { IdentitySchema, PolicyBindingSchema, type Identity } from "../../../policy/v1/policy_service_pb";
 import type { StreamStatus } from "../transport/stream_status";
 import { liveStream, streamOutage } from "../testing/stream_status";
+import { createAppQueryClient } from "../transport/query";
 import { IdentityList } from "./list";
 
 const mocks = vi.hoisted(() => ({ identities: vi.fn(), resources: vi.fn(), remove: vi.fn(), check: vi.fn() }));
@@ -43,9 +45,11 @@ async function render(route: string, identityWatch = CURRENT_IDENTITIES): Promis
     status: liveStream("Policy bindings"),
   });
   container = await renderWithMantine(
-    <MemoryRouter initialEntries={[route]}>
-      <IdentityList onOpen={() => {}} />
-    </MemoryRouter>
+    <QueryClientProvider client={createAppQueryClient()}>
+      <MemoryRouter initialEntries={[route]}>
+        <IdentityList onOpen={() => {}} />
+      </MemoryRouter>
+    </QueryClientProvider>
   );
 }
 function listed(): string[] {

@@ -39,7 +39,10 @@ const DECISION = `${CONNECTION_SERVICE}DecideConnectionEnrollment`;
 const CALLERS = `${CONNECTION_SERVICE}ListConnectionIdentities`;
 const CONNECTIONS = `${CONNECTION_SERVICE}ListConnections`;
 
-function serve(previewed: ConsentPreview | ConnectError, decided?: DecideConnectionEnrollmentResponse): Sent[] {
+function serve(
+  previewed: ConsentPreview | ConnectError,
+  decided?: DecideConnectionEnrollmentResponse | (() => Promise<DecideConnectionEnrollmentResponse>)
+): Sent[] {
   const methods = ConnectionService.method;
   return answerConnectionRPCs((on) => [
     on(methods.previewConnectionEnrollment, () => {
@@ -52,7 +55,7 @@ function serve(previewed: ConsentPreview | ConnectError, decided?: DecideConnect
     on(methods.listConnections, () => ({
       connections: previewed instanceof ConnectError ? [] : [...previewed.connections],
     })),
-    on(methods.decideConnectionEnrollment, () => decided),
+    on(methods.decideConnectionEnrollment, () => (typeof decided === "function" ? decided() : decided)),
   ]);
 }
 
@@ -189,6 +192,21 @@ describe("ConnectionConsent", () => {
     await vi.waitFor(() => expect(container.textContent).toContain("Connection denied"));
     expect(decisions(sent)).toEqual([{ handle: "opaque-handle", expectedVersion: "1", deny: {} }]);
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("spins Deny while the decision is sent, then shows its refusal", async () => {
+    let refuse: ((failure: Error) => void) | undefined;
+    serve(preview(), () => new Promise((_, reject) => (refuse = reject)));
+    const container = await render();
+    await chooseIdentity(container);
+    expect(button(container, "Authorize").disabled).toBe(false);
+    await act(async () => button(container, "Deny").click());
+    await vi.waitFor(() => expect(button(container, "Deny").hasAttribute("data-loading")).toBe(true));
+    expect(refuse).toBeDefined();
+    expect(button(container, "Authorize").disabled).toBe(true);
+    await act(async () => refuse?.(new ConnectError("test enrollment already decided", Code.FailedPrecondition)));
+    await vi.waitFor(() => expect(button(container, "Deny").hasAttribute("data-loading")).toBe(false));
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("test enrollment already decided");
   });
 
   it("renders client metadata as text, not trusted markup or navigation", async () => {

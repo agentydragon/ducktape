@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { create } from "@bufbuild/protobuf";
 import { MantineProvider } from "@mantine/core";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -11,6 +12,7 @@ import {
   SessionSchema,
   SessionStatus_Admission as Admission,
 } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { createAppQueryClient } from "../transport/query";
 import { ConfirmDelete } from "./lifecycle";
 
 const mocks = vi.hoisted(() => ({
@@ -57,18 +59,21 @@ async function mountConfirmation(identityUid: string | undefined) {
   document.body.append(container);
   const root = createRoot(container);
   const onDeleted = vi.fn();
+  const queryClient = createAppQueryClient();
   const render = async () =>
     act(async () =>
       root.render(
-        <MantineProvider defaultColorScheme="auto">
-          <ConfirmDelete
-            target={target}
-            identityName="reader"
-            identityUid={identityUid}
-            onCancel={vi.fn()}
-            onDeleted={onDeleted}
-          />
-        </MantineProvider>
+        <QueryClientProvider client={queryClient}>
+          <MantineProvider defaultColorScheme="auto">
+            <ConfirmDelete
+              target={target}
+              identityName="reader"
+              identityUid={identityUid}
+              onCancel={vi.fn()}
+              onDeleted={onDeleted}
+            />
+          </MantineProvider>
+        </QueryClientProvider>
       )
     );
   await render();
@@ -84,11 +89,15 @@ async function mountConfirmation(identityUid: string | undefined) {
     await act(async () => root.unmount());
     container.remove();
   };
-  return { target, sandbox, render, checkbox, button, onDeleted, unmount };
+  // A change's end reaches the dialog on react-query's next notification tick, after `act` has returned: until then
+  // the dialog still holds its controls.
+  const settled = () =>
+    vi.waitFor(() => expect(document.querySelector('[role="dialog"] button[data-loading]')).toBeNull());
+  return { target, sandbox, render, checkbox, button, onDeleted, unmount, settled };
 }
 
 it("waits for Sandbox removal and rechecks references before retrying identity deletion", async () => {
-  const { target, render, checkbox, button, onDeleted, unmount } = await mountConfirmation("reader-uid");
+  const { target, render, checkbox, button, onDeleted, unmount, settled } = await mountConfirmation("reader-uid");
   expect(checkbox.disabled).toBe(false);
   await act(async () => checkbox.click());
   await act(async () => button("Delete").click());
@@ -97,6 +106,7 @@ it("waits for Sandbox removal and rechecks references before retrying identity d
   expect(document.body.textContent).toContain("Sandbox deletion has not completed in inventory");
   mocks.inventory = { ...(mocks.inventory as object), snapshot: [] };
   await render();
+  await settled();
   await act(async () => button("Retry identity deletion").click());
   expect(mocks.deleteIdentity).toHaveBeenCalledTimes(1);
   expect(onDeleted).toHaveBeenCalledTimes(1);
@@ -117,7 +127,7 @@ it.each(["former-reader-uid", undefined])(
 );
 
 it("rechecks the Sandbox's binding UID after the Session inventory returns", async () => {
-  const { target, sandbox, render, checkbox, button, unmount } = await mountConfirmation("reader-uid");
+  const { target, sandbox, render, checkbox, button, unmount, settled } = await mountConfirmation("reader-uid");
   await act(async () => checkbox.click());
   let finishListing!: () => void;
   mocks.sessions.mockReturnValueOnce(
@@ -132,6 +142,7 @@ it("rechecks the Sandbox's binding UID after the Session inventory returns", asy
   expect(document.body.textContent).toContain("The selected Sandbox or its identity changed");
   expect(mocks.deleteEnvironment).not.toHaveBeenCalled();
   expect(mocks.deleteIdentity).not.toHaveBeenCalled();
+  await settled();
   await act(async () => checkbox.click());
   await act(async () => button("Delete").click());
   expect(mocks.deleteEnvironment).toHaveBeenCalledWith(target);

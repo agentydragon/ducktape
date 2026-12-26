@@ -11,12 +11,17 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
+import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useState } from "react";
 
 import { displayableError } from "../transport/client";
+import { itemMutation, useMutationProgress } from "../transport/query";
 import { required, timestampText } from "../transport/response_fields";
 import { Verdict } from "../../../action_service/api/contracts/action_service_pb";
-import { GrantStatus } from "../../../mcp_edge/api/connection/connection_service_pb";
+import {
+  type DecideConnectionEnrollmentResponse,
+  GrantStatus,
+} from "../../../mcp_edge/api/connection/connection_service_pb";
 import { streamRegistry } from "../transport/stream_status";
 import { Placeholder } from "../ui/placeholder";
 import { TimeAgo } from "../ui/time_ago";
@@ -39,8 +44,7 @@ export function ConnectionConsent({
   const [identityName, setIdentityName] = useState("");
   const [connectionId, setConnectionId] = useState("new");
   const [confirmed, setConfirmed] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [readError, setReadError] = useState<string | null>(null);
   const [completed, setCompleted] = useState<"allow" | "deny" | null>(null);
   const [readSince] = useState(() => streamRegistry.now());
 
@@ -53,7 +57,7 @@ export function ConnectionConsent({
         setName(value.enrollment.clientName ?? "");
       },
       (failure: unknown) => {
-        if (active) setError(displayableError(failure));
+        if (active) setReadError(displayableError(failure));
       }
     );
     return () => {
@@ -61,20 +65,27 @@ export function ConnectionConsent({
     };
   }, [handle]);
 
-  async function decide(decision: ConsentDecision): Promise<void> {
-    setSubmitting(true);
-    setError(null);
-    try {
-      const result = await decideConsent(handle, decision);
-      const verdict = result.verdict === Verdict.ALLOW ? "allow" : "deny";
-      setCompleted(verdict);
-      if (verdict === "allow" && result.redirectUrl !== undefined) navigate(result.redirectUrl);
-    } catch (failure) {
-      setError(displayableError(failure));
-    } finally {
-      setSubmitting(false);
-    }
+  const client = preview?.enrollment.clientName ?? "Unnamed client";
+  const denyChange = itemMutation("connection-request", handle, "deny", `Deny ${client}`);
+  const authorizeChange = itemMutation("connection-request", handle, "authorize", `Authorize ${client}`);
+  function finish(result: DecideConnectionEnrollmentResponse): void {
+    const verdict = result.verdict === Verdict.ALLOW ? "allow" : "deny";
+    setCompleted(verdict);
+    if (verdict === "allow" && result.redirectUrl !== undefined) navigate(result.redirectUrl);
   }
+  const denial = useMutation({
+    ...denyChange,
+    mutationFn: (decision: ConsentDecision) => decideConsent(handle, decision),
+    onSuccess: finish,
+  });
+  const authorization = useMutation({
+    ...authorizeChange,
+    mutationFn: (decision: ConsentDecision) => decideConsent(handle, decision),
+    onSuccess: finish,
+  });
+  const denyProgress = useMutationProgress(denyChange.mutationKey);
+  const authorizeProgress = useMutationProgress(authorizeChange.mutationKey);
+  const decision = useMutationProgress(["connection-request", handle]);
 
   if (completed !== null) {
     return (
@@ -96,17 +107,12 @@ export function ConnectionConsent({
     <Paper withBorder p="lg" maw={760} w="100%" mx="auto">
       <Stack>
         <Title order={2}>Connect to Agentplane Actions</Title>
-        {error && (
+        {readError && (
           <Text role="alert" c="red">
-            {error}
+            {readError}
           </Text>
         )}
-        {error && preview && (
-          <Text size="sm">
-            If the decision was recorded, deciding again is refused: start a new authorization from your MCP client.
-          </Text>
-        )}
-        {!preview && !error && (
+        {!preview && !readError && (
           <Placeholder waitingFor="authorization request" since={readSince} shape="lines" count={4} />
         )}
         {preview && (
@@ -114,7 +120,7 @@ export function ConnectionConsent({
             <Text>This client is requesting access to the Actions service.</Text>
             <Stack gap={4}>
               <Text fw={600}>Registered client (client-supplied name)</Text>
-              <Text style={{ overflowWrap: "anywhere" }}>{preview.enrollment.clientName ?? "Unnamed client"}</Text>
+              <Text style={{ overflowWrap: "anywhere" }}>{client}</Text>
               <Text size="sm">Client ID</Text>
               <Code style={{ overflowWrap: "anywhere" }}>{preview.enrollment.clientId}</Code>
               <Text size="sm">Validated OAuth redirect</Text>
@@ -205,22 +211,39 @@ export function ConnectionConsent({
               without an operator is whatever its PolicyBindings allow; everything else waits for human approval. Each
               submitted Action records the specific client connection.
             </Text>
+            {decision.error && (
+              <>
+                <Text role="alert" c="red">
+                  {decision.error}
+                </Text>
+                <Text size="sm">
+                  If the decision was recorded, deciding again is refused: start a new authorization from your MCP
+                  client.
+                </Text>
+              </>
+            )}
             <Group justify="flex-end">
               <Button
+                ref={denyProgress.shownBy}
                 color="red"
                 variant="light"
-                disabled={submitting}
-                onClick={() => void decide({ verdict: "deny", expectedVersion: preview.enrollment.version })}
+                disabled={authorizeProgress.pending}
+                loading={denyProgress.pending}
+                onClick={() => denial.mutate({ verdict: "deny", expectedVersion: preview.enrollment.version })}
               >
                 Deny
               </Button>
               <Button
+                ref={authorizeProgress.shownBy}
                 disabled={
-                  submitting || !selectedIdentity || (connectionId === "new" ? !name.trim() : !existing || !confirmed)
+                  denyProgress.pending ||
+                  !selectedIdentity ||
+                  (connectionId === "new" ? !name.trim() : !existing || !confirmed)
                 }
+                loading={authorizeProgress.pending}
                 onClick={() => {
                   if (!selectedIdentity) return;
-                  void decide({
+                  authorization.mutate({
                     verdict: "allow",
                     expectedVersion: preview.enrollment.version,
                     connection: existing

@@ -125,6 +125,10 @@ looking as it was.
 New sandbox and Create volume hold while sent, so a second click creates nothing more, and report
 a refusal beside the button. The form keeps what was entered.
 
+The delete dialogs' Delete button, a stopped Sandbox's Change identity, an authored Thread's Save edit and the
+OAuth consent page's Deny and Authorize hold the same way while sent. A consent decision that fails reports above
+those two buttons.
+
 Wake on message, Suspend when idle, the notification previews switch and renaming a Thread or an OAuth client
 mark their change with a small spinner in or beside the control, since the control itself cannot spin. It shows
 from 200 ms and names the change and how long it has run on hover, tap or focus.
