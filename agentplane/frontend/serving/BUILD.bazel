@@ -5,7 +5,10 @@ load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 load(":static_site.bzl", "static_site")
 
-package(default_visibility = ["//agentplane/app:__subpackages__"])
+package(default_visibility = [
+    "//agentplane/app:__subpackages__",
+    "//agentplane/frontend:__subpackages__",
+])
 
 py_library(
     name = "static_site",

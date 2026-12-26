@@ -6,7 +6,10 @@ load("//devinfra/python:defs.bzl", "py_library")
 
 package(
     default_testonly = True,
-    default_visibility = ["//agentplane/app:__subpackages__"],
+    default_visibility = [
+        "//agentplane/app:__subpackages__",
+        "//agentplane/frontend:__subpackages__",
+    ],
 )
 
 TSCONFIG = "//agentplane/frontend:tsconfig"

@@ -4,7 +4,10 @@ load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
 
-package(default_visibility = ["//agentplane/app:__subpackages__"])
+package(default_visibility = [
+    "//agentplane/app:__subpackages__",
+    "//agentplane/frontend:__subpackages__",
+])
 
 typed_lint_sources(
     name = "typed_lint_srcs",

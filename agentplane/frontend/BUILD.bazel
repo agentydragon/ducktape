@@ -19,7 +19,10 @@ load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_config")
 load("//devinfra/python:defs.bzl", "py_test")
 load(":visual_tests.bzl", "agentplane_visual_test")
 
-package(default_visibility = ["//agentplane/app:__subpackages__"])
+package(default_visibility = [
+    "//agentplane/app:__subpackages__",
+    "//agentplane/frontend:__subpackages__",
+])
 
 TSCONFIG = ":tsconfig"
 
