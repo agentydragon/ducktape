@@ -47,6 +47,7 @@ from dashboard.aiquota.testing.quota_fixtures import (
 )
 from devinfra.testing.output_writer import BoundTestOutputs
 from gnome.testing.fake_daemon import fake_daemon
+from gnome.testing.layout import ActorNode
 from gnome.testing.session import (
     GnomeMenuCapture,
     GnomeSession,
@@ -293,6 +294,37 @@ def test_live_shaped_multiple_accounts(session: GnomeSession, capture_menu: Gnom
         )
     finally:
         session.close_menu()
+
+
+def test_panel_keeps_accounts_without_pace(session: GnomeSession, capture_menu: GnomeMenuCapture) -> None:
+    pro = _ProviderPopup(session, "codex:example-pro")
+    maximum = _ProviderPopup(session, "codex:example-max")
+    withheld = "\N{EN DASH}"
+    view = json.loads(_multiple_accounts_with_mixed_pace())
+    accounts = [p for p in view["providers"] if p["provider"] == "codex"]
+    for account in accounts:
+        account["display_windows"][0]["pace"] = None
+    session.call("SetViewForTest", json.dumps(view))
+    assert (pro.panel, maximum.panel) == (withheld, withheld)
+    geometry = session.open_menu()
+    try:
+        panel = ActorNode.model_validate_json(string_reply(session.call("GetPanelTree")))
+        claude_label, pro_label, max_label = panel.with_style_class("quota-pace")
+        _, codex_icon = panel.with_style_class("quota-icon")
+        account_gap = max_label.x - (pro_label.x + pro_label.width)
+        provider_gap = codex_icon.x - (claude_label.x + claude_label.width)
+        assert pro_label.width > 0
+        assert max_label.width > 0
+        assert 0 < account_gap < provider_gap
+        capture_menu.capture(geometry, label="Two accounts without a stable pace")
+    finally:
+        session.close_menu()
+
+    accounts[0]["display_windows"][0]["pace"] = "0 pp"
+    accounts[1]["display_windows"] = []
+    accounts[1]["summary_index"] = None
+    session.call("SetViewForTest", json.dumps(view))
+    assert (pro.panel, maximum.panel) == ("0", "?")
 
 
 @pytest.mark.parametrize("aggregate_freshness", ["current", "stale", "unknown"])

@@ -74,6 +74,9 @@
       <arg name="provider" type="s" direction="in"/>
       <arg name="tint" type="s" direction="out"/>
     </method>
+    <method name="GetPanelTree">
+      <arg name="tree" type="s" direction="out"/>
+    </method>
     <method name="GetPanelProviders">
       <arg name="providers" type="s" direction="out"/>
     </method>
