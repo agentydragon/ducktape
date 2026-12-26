@@ -26,6 +26,9 @@ Staging block census — all APB v1 with sizes, 6,891,901 History and 2,682,717 
 
 Sampled Sampler journal blocks — final Responses objects accounted for 35% of bytes, `response.created` and `response.in_progress` echoes another 21.5%. The [November audit deduplication](https://github.com/agentydragon/ducktape/blob/9860064cb82ba09a55442f3af8e7a9d8e629412a/agentplane/debug/2026_11_12_sampler_audit_dedup.md) removed duplicate event arrays.
 
+In the staging sample, central Session stream deltas accounted for about 15% of compressed
+Sampler journal blocks and 20% of History's by size. [Settlement decision](../../plans/task_dag.md#central_delta_settlement--consider-dropping-central-sessions-streamed-deltas)
+
 ## After the journal rewrites, December 20
 
 19:42 UTC, primary. Emptying [Code Mode host frames](../../sampler/README.md#code-mode-host-frames) cut stored journal payload from 38.4 to 5.2 GiB in Sampler (2,334,768 frames) and 42.9 to 9.9 GiB in History (2,345,128). File sizes below still included reusable space. See [December 25](#december-25) for sizes after vacuum.

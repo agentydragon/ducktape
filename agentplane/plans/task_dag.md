@@ -2340,9 +2340,7 @@ Pod deletion. [Inventory](../action_service/sandbox/inventory.go) · [Prototype]
 
 ## 10. Runner ingress and control split
 
-The runner pushes its journal's Events to the History ingress. For control, the Runtime Gateway dials
-the runner's private gRPC listener; the two routes are independent. Contract:
-[runner control § Event ingress](../docs/runner_control.md#event-ingress).
+[Runner control and Event ingress](../docs/runner_control.md#event-ingress) use independent routes.
 
 ```mermaid
 flowchart TD
@@ -2352,49 +2350,27 @@ flowchart TD
 
 ### `RUNNER_JOURNAL_TRIM` — runners stop keeping what the ingress committed
 
-**Unscheduled; the operator's direction, 2026-10-12 PDT: later.** A runner could stop persisting
-journal entries its ingress has already acknowledged, behind a flag, with full persistence kept
-selectable; the freezer's
-[`RUNNER_JOURNAL_SETTLEMENT`](task_freezer.md#runner_journal_settlement--settle-deltas-in-the-runner-journal-too) is the same idea at the delta level. Not designed: what the runner still needs locally (cursors, seal state, entries a
-resumed harness or a lost push reads back) once acknowledged entries are gone, including what a revived incarnation reads back
-(the retained incarnation history).
+**Unscheduled, operator 2026-10-12 PDT.** Consider dropping ingress-acknowledged entries
+behind a flag with full persistence selectable. Determine what cursors, seal state and entries
+a lost push, resumed harness or revived incarnation still needs. [Delta settlement](task_freezer.md#runner_journal_settlement--settle-deltas-in-the-runner-journal-too) remains deferred.
 
 ### `HISTORY_INGRESS_OUTCOME_DESIGN` — item completion and command outcome invariants at History ingress
 
-**Decision, unscheduled; operator direction, 2026-11-10.** The incident's
-`HarnessUserMessageConfirmed` and later `CommandFailed` name the same command. The
-[Thread fold](../history_service/internal/threadfold/fold.go) narrowly tolerates that sequence for a
-`SubmitInput` only when the failure reason is `session blocked by unresolved effects`; other
-contradictory settlements still fail the fold. The [History append](../history_service/internal/storage/store.go)
-accepts exact cursor replays and commits new cursor-valid entries without checking command outcomes,
-so other contradictions can remain in raw history while that Session's Thread projection stalls.
-Consider whether ingress should enforce one-time settlement invariants, and whether item completion
-and command outcome need different rules; rejection is an option to review, not a selected protocol
-policy.
+**Decision, unscheduled (operator 2026-11-10).** Define item completion and command outcomes
+separately. The [fold](../history_service/internal/threadfold/fold.go) tolerates
+`HarnessUserMessageConfirmed` then `CommandFailed` for the same `SubmitInput` only for
+`session blocked by unresolved effects`. Other conflicts can stall projection after
+[cursor-valid append](../history_service/internal/storage/store.go).
 
-Alternatives include refusing a contradictory outcome before commit, retaining every raw event and
-folding the conflict into a visible anomaly while continuing the projection, or leaving ingress
-permissive and requiring explicit recovery for an unfoldable projection. Recommendation: design item
-and command rules separately, preserve raw evidence and per-Session availability, and require a
-runner recovery path before selecting ingress rejection. The journal is append-only and cursor
-ordered, so refusal can strand that cursor and prevent later entries, including later input
-confirmation, from reaching History.
-
-**Review question:** which repeated outcomes are exact replay versus contradiction, what item and
-command transitions are valid, and where should a conflict be handled? Design the check across one
-batch, earlier committed pages and concurrent Push calls; specify how existing malformed histories
-remain readable and how their projections recover. **Exit:** an operator-reviewed contract with
-concrete item and command examples, atomicity and concurrency boundaries, raw-history retention and
-projection recovery, and a bounded runner recovery path for any rejected record. Add an
-implementation node only if the decision selects a protocol change.
+Compare rejection before commit, a visible anomaly with continued projection and explicit
+recovery. Prefer raw evidence and per-Session availability. Rejection needs bounded runner
+recovery so later cursors can reach History. Review replay and conflict examples within a batch,
+across pages and under concurrent Push calls. Define atomicity and recovery for malformed
+histories. Schedule implementation only if the operator chooses a protocol change.
 
 ## 11. History reads and follows
 
-The History Service's [`FollowSession`](../history_service/README.md#read-and-follow-one-session)
-reads raw entries from a cursor or the tail, with kind and view filters and optional live follow. The
-browser folds Threads from History's reads ([thread view synchronization](../docs/thread_view_sync.md));
-the [thread sync plan](thread_sync/README.md) holds the thread view's open budget questions. Remaining
-consumers and decisions:
+[History reads](../history_service/README.md#read-and-follow-one-session) · [Browser fold](../docs/thread_view_sync.md) · [Thread view budgets](thread_sync/README.md)
 
 ```mermaid
 flowchart TD
@@ -2427,209 +2403,139 @@ Automatic titles remain deferred under
 
 ### `BACKUP_RESTORE_HOLD` — respect the current backup disablement
 
-**Operator direction, December 17.** Agentplane backups have been disabled and deleted for now.
-Do not re-enable them without new operator direction. The December 14–15 archive and restore measurements
-in [the archive investigation](../debug/storage/2026_12_15_archive.md) are historical. They do
-not establish current backup coverage or recoverability. The current cleanup guard's `archive OK`
-reading is not a base-backup or restore check. Keep Sampler journal deletion and retirement of its rollback path
-gated until the operator changes direction and fresh recovery evidence exists.
+**Operator hold, 2026-12-17.** Staging backups disabled and deleted. No re-enable,
+journal protection, Sampler journal deletion or rollback retirement without new operator
+direction. Neither [historical restores](../debug/storage/2026_12_15_archive.md) nor
+`archive OK` proves current recovery. Require [fresh restore evidence](storage_representations.md#verify-archive-recoverability)
+before protection, deletion or retirement of the rollback path.
 
 ### `LANGFUSE_ATTEMPT_LINKS` — link a Session's model calls to Langfuse
 
-**Unscheduled; design first.** Operator, 2026-12-25 18:15 UTC: the links need more design before
-work starts, and the feature is not urgent; the operator has not needed it so far. Today the
-operator asks agents, who query Langfuse's ClickHouse directly.
+**Unscheduled, low priority. Design first (operator 2026-12-25 18:15 UTC).** Compare extending
+[Session searches](../app/frontend/SPEC.md#langfuse-trace-links) with a Sampler CLI link.
+Decide whether metadata suffices or a trace ID is needed. Match verified
+[Sampler attribution](../llm_ingress/README.md#trusted-central-session-attribution)
+in [LiteLLM metadata](../../cluster/cdk8s/litellm/docs/langfuse_tracing.md#agentplane-metadata)
+by `session_id` and `attempt_id` (intent), checking `attempt_no`. Retries share `step_id`.
+Decide whether to link Claude and Codex calls with no verified Session. Their
+[own headers](../TODO.md) cannot establish Agentplane attribution.
 
-Goal: from a Session or journal entry, an authorized operator opens the matching request and
-response in Langfuse. The app already links a Thread's Session to Langfuse traces filtered by
-Session ID ([Langfuse trace links](../app/frontend/SPEC.md#langfuse-trace-links)).
-
-**Open question: Sessions hosted by Claude Code and Codex.** The app lists them beside central
-Sampler Sessions, but only the Sampler sends per-request Agentplane attribution
-([ingress attribution](../llm_ingress/README.md#trusted-central-session-attribution)). Harness
-calls reach LiteLLM as workload calls with no verified Session. Decide how, or whether, those calls
-link to a Session. The harnesses' own session headers reach LiteLLM unscrubbed; the related
-decision on whether Langfuse Sessions mean Agentplane Sessions only is in the
-[Agentplane TODO](../TODO.md).
-
-For Sampler calls, attribution is under `attributes.litellm.metadata.spend_logs_metadata.agentplane`.
-Retries share `step_id`; match `session_id` and `attempt_id` (the Sampler intent ID) and check
-`attempt_no`. Compare extending the Session search with a Sampler CLI link, and check whether a
-metadata filter suffices or a direct link needs a trace ID.
-
-**Exit:** a reviewed design for both kinds of Session, then implementation nodes. It names the link
-format and entry point. An attempt and its retry resolve separately, even when another Session
-shares the Identity. It says what a broken stream leaves visible, and how to report an unavailable
-trace: a call rejected before LiteLLM, a route that bypasses it, or an expired trace. Links respect
-Langfuse access controls and keep prompts and responses out of URLs. Bring
-[coverage gaps](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness) to the
-diagnostics review without waiting for a UI rollout.
+Review the entry point, URL format and [coverage cases](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness)
+before implementation. Distinguish retries and shared Identities, explain missing or partial
+traces, enforce Langfuse access and keep prompts and responses out of URLs. Bring coverage
+gaps to diagnostics review without waiting for UI rollout.
 
 ### `PROVIDER_DIAGNOSTICS_DESIGN` — decide whether to retain provider exchanges and where
 
-**Partly decided, December 17.** Raw HTTP capture in Sampler and History is retired (4fc88f6c4).
-Use parsed evidence and Langfuse where available. A [short-lived ingress recorder](task_freezer.md#llm_http_recorder--short-lived-raw-http-debugging)
-is deferred until a debugging case requires it. The ownership and lifetimes of parsed
-records and completed intents remain open. Distinguish reconstructed requests from exact bytes.
+**Partly decided, 2026-12-17.** Keep raw HTTP capture retired. Use parsed evidence
+and Langfuse where available. Distinguish reconstruction from exact bytes.
+[A short-lived recorder](task_freezer.md#llm_http_recorder--short-lived-raw-http-debugging) needs a concrete debugging case.
 
-Draft the [harness policy](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness)
-now. Use the [evidence inventory](../debug/storage/2026_12_18_sampler.md#readers-and-lifetimes)
-and Langfuse coverage for final review.
-[Measure remaining fragmented results](storage_representations.md#verify-provider-evidence).
-Record what Claude Code, Codex
-and central Sampler expose, who can inspect each copy, how handoff, expiry and Session deletion
-work, and which records must survive for continuation and recovery. Decide the lifetime of
-completed intents separately from their diagnostic payloads.
+Draft [per-harness policy](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness)
+now. For review, combine the [reader inventory](../debug/storage/2026_12_18_sampler.md#readers-and-lifetimes),
+[fragment measurements](storage_representations.md#verify-provider-evidence) and Langfuse coverage.
+Name owners, readers, handoff, deletion, expiry and recovery needs for Claude, Codex and Sampler.
+Decide completed intent lifetime separately from diagnostic payloads.
 
 ### `CENTRAL_DELTA_SETTLEMENT` — consider dropping central Sessions' streamed deltas
 
-**Unscheduled; operator, 2026-12-22: keep them for now.** Central Sessions keep every streamed
-delta after its item completes, in both journals. Sampler records each Responses stream event as a
-`provider` boundary record plus a derived `TextDelta` or `ToolArgumentsDelta`
-([provider evidence](../sampler/internal/sessionstore/provider_evidence.go)); History stores the
-exported copy. [Delta settlement](../history_service/README.md#delta-settlement) matches only
-native Codex and Claude Code frames, so it never settles these. A sampled staging census
-(2026-12-22) put them at ~15% of compressed Sampler journal blocks and ~20% of History's, still
-growing with each central Session. A fix drops an item's deltas once its stored
-`response.output_item.done` reproduces them exactly, then removes existing ones in a background
-migration.
+**Unscheduled, keep deltas for now (operator 2026-12-22).** [Native settlement](../history_service/README.md#delta-settlement)
+leaves [central deltas](../debug/storage/README.md#december-22) in both journals.
+Before dropping any, prove that stored `response.output_item.done` reproduces the item's
+[provider and derived deltas](../sampler/internal/sessionstore/provider_evidence.go) exactly.
+Include a background migration for existing entries.
 
 ### `SAMPLER_CONTEXT_RETENTION` — measure what Sampler still needs after compaction
 
-**Ready, read-only.** For [minimal Sampler retention](service_and_storage_boundaries.md#minimal-sampler-retention),
-identify what each hosted Session needs to resume with History offline. Trace the
-[full transcript and active context](../sampler/SPEC.md#implementation-and-database-ownership)
-through compaction. Compare like-sized contexts with different histories, counting shared
-content once. Report unique bytes pinned by old items, frozen requests and completed intents.
-Identify which references retry, model changes, inspection and recovery need and when each can
-expire. Measure optional diagnostics and the exported journal tail separately.
+**Ready, read-only.** For [minimal retention](service_and_storage_boundaries.md#minimal-sampler-retention),
+compare equal [active contexts](../sampler/SPEC.md#implementation-and-database-ownership)
+with different histories after compaction. Count unique bytes pinned by old items, frozen
+requests and completed intents. Identify expiry limits for offline continuation, retries,
+model changes, inspection and recovery. Separate diagnostics and the exported tail.
 
 ### `HISTORY_BODY_SHARING` — measure repeated bodies in History
 
-**Ready, read-only.** Follow a [tool output](../debug/storage/2026_11_13_growth.md#measured-targets)
-from native frame to semantic event and projected chunks. Measure the net savings from
-[one immutable body](storage_representations.md#share-bodies-across-events-and-projections)
-including references and indexes. Preserve distinct calls, source links and revision reads.
-Changing what the fold stores waits for `JOURNAL_REPRESENTATION_DESIGN`.
+**Ready, read-only.** Measure [one immutable body](storage_representations.md#share-bodies-across-events-and-projections)
+across native frames, semantic events and projections, net of references and indexes.
+Preserve distinct calls, source links and revision reads. Changing the fold waits for `JOURNAL_REPRESENTATION_DESIGN`.
 
 ### `CODEX_EXCLUSIONS_CHECK` — verify response exclusions by route
 
-**Partially verified.** Extend the [staging measurements](storage_representations.md#verify-codex-response-exclusions)
-to the remaining subscription and direct API routes. Record which paths honor the header,
-whether aggregate usage survives and how much wire and stored payload each saves.
+**Partially verified.** Extend the [matched probe](storage_representations.md#verify-codex-response-exclusions)
+to remaining subscription and direct API routes. Report header support, aggregate usage and
+wire and storage savings.
 
 ### `JOURNAL_STORAGE_BASELINE` — measure staging journal packing
 
-Both writers now pack events. The [December samples](../debug/storage/2026_12_14_wal.md#why-ordinary-rows-still-churn)
-measure insert and delete churn. Compare relation growth per day and bytes per retained event
-against the [November baseline](../debug/storage/2026_11_13_growth.md#november-24-recurrence).
-Distinguish historical backfill from new writes and measure append sizes and partial seal
-outcomes by kind before tuning.
+**Read-only baseline.** Measure daily growth and bytes per retained event against
+[November](../debug/storage/2026_11_13_growth.md#november-24-recurrence) and
+[post-vacuum sizes](../debug/storage/README.md#december-25). Separate backfill from new traffic.
+Report [append sizes and partial seals by kind](storage_representations.md#journal-operations) before tuning.
 
 ### `SAMPLER_JOURNAL_AUDIT` — verify exported prefixes
 
-**Ready, read-only.** The [earlier comparison](../debug/storage/2026_12_19_cleanup.md#why-exact-matches-fell-short)
-found inline bodies on one side and matching digests on the other. With
-[HTTP cleanup verified](../debug/storage/2026_12_19_cleanup.md#http-body-cleanup),
-repeat the [exact audit](../sampler/docs/journal_audit.md) with a
-4,096-entry tail. Report complete matching prefixes, encoded bytes, exclusions and inspection
-limits. A checkpoint estimate cannot establish equality. Do not issue protection or delete entries.
+**Ready, read-only.** Repeat the [exact audit](../sampler/docs/journal_audit.md) with
+a 4,096-entry tail after [HTTP cleanup](../debug/storage/2026_12_19_cleanup.md#http-body-cleanup).
+Report matching whole prefixes, bytes, [exclusions and inspection limits](sampler_journal_retention.md#decision-and-preview).
+Checkpoint agreement alone cannot establish equality. No protection or deletion.
 
 ### `SAMPLER_JOURNAL_RETENTION_DESIGN` — decide how much exported history Sampler keeps
 
-**Operator decision.** Keep both journals, rely on the producer for old reads, or let
-History own the exported prefix? Prefer a [bounded Sampler tail](sampler_journal_retention.md#implementation-and-validation-gates)
-where History can protect the original entries. Keep unexported work and recovery state local. Review independent restores, export-disabled deployments,
-Session deletion and rollback before transferring ownership.
-
-Use the exact audit to decide whether to trial one idle Session. Identify what would allow
-zero local tail after verified handoff in the minimal deployment.
+**Operator decision after the audit.** Keep both journals, read old cursors from the
+producer or let History protect originals? Prefer a [bounded local tail](sampler_journal_retention.md#decision-and-preview)
+with History protection. Review independent restores, disabled export, deletion and rollback.
+Decide whether to trial one idle Session and what a future zero tail would require.
 
 ### `SAMPLER_JOURNAL_PRUNE_TRIAL` — test one protected prefix
 
-**Held by `BACKUP_RESTORE_HOLD`.** Neither HTTP cleanup nor a matching audit authorizes
-protection or deletion. Proceed only if the operator chooses History ownership, explicitly
-lifts the hold and the [restore, reader, rollback and proof checks](sampler_journal_retention.md#implementation-and-validation-gates)
-pass. Keep at least 4,096 entries locally for [one idle Session](../sampler/README.md#reclaim-one-protected-journal-page).
-Verify exact History replay, export and continuation after the trial. Measure WAL and space
-reuse before considering a wider prune. This task does not re-enable backups.
+**Held by `BACKUP_RESTORE_HOLD`.** Require History ownership, explicit trial approval,
+release of the hold and [restore, reader, rollback and proof checks](sampler_journal_retention.md#implementation-and-validation-gates).
+Limit to one idle Session and one page with at least 4,096 entries retained locally.
+Verify exact History replay, export and continuation. Measure WAL and space reuse before
+considering expansion. No backup re-enable.
 
 ### `SAMPLER_EXPORT_COALESCING_TRIAL` — deferred staging experiment
 
-Keep the coalescing window at zero. The [WAL and backlog samples](../debug/storage/2026_12_14_wal.md#wal-during-historical-cleanup)
-include migration traffic. The [first instrumented window](../debug/storage/2026_12_14_wal.md#history-packing-before-export-coalescing)
-found too few total or fresh entries in 77% of packing attempts. The short
-[window between Jobs](../debug/storage/2026_12_18_sampler.md#between-the-history-scan-and-its-retry)
-measured 41%. Outside maintenance windows, match the zero-window control to the workload of the
-[Sampler trial](../sampler/README.md#apb-v1-journal-repacking-and-verification)
-with a 50 ms window and a 64-entry threshold. Keep the 512-entry page cap, byte budgets,
-packing thresholds and workload mix fixed. Compare append sizes, ordinary inserts and deletes
-per cursor, WAL per cursor, backlog and time from outbox commit to History and Thread visibility
-for quiet and busy Sessions, including first and terminal events. Check immediate catch-up,
-ordered replay, digest preservation and commit-before-ACK. Restore the zero window and record the
-results and rollout decision here before changing defaults.
+**Deferred. Keep the window at zero.** Outside [maintenance windows](../debug/storage/2026_12_18_sampler.md#between-the-history-scan-and-its-retry), compare the
+[50 ms, 64-entry trial](../sampler/README.md#apb-v1-journal-repacking-and-verification)
+against a matched zero-window control. Keep the 512-entry cap, byte budgets, packing thresholds
+and workload fixed. Measure backlog, visibility, write cost and catch-up. Check ordered replay,
+digests and commit-before-ACK. Restore zero and record results and rollout decision before
+changing defaults.
 
 ### `JOURNAL_STORAGE_DESIGN` — choose how to store retained event values
 
-**Operator decision requested, 2026-11-24.** Can an existing library or backend provide
-cross-record compression behind simple value writes, lookups and scans while preserving sampler
-recovery, History replay and whole-session deletion? Prioritize engine-managed compression and
-evaluate content references, including alternatives to PostgreSQL. Begin the workload study now. Use the
-post-rollout baseline for the final comparison. **Exit:** bring the operator a measured
-recommendation, including the option of retaining the stopgap, before scheduling implementation.
-The [storage plan](storage_representations.md#journal-storage-decision) owns
-the comparisons. Coordinate any change to what History retains with the journal representation
-decision below.
+**Operator decision requested 2026-11-24.** Begin [storage comparisons](storage_representations.md#journal-storage-decision)
+now. Use `JOURNAL_STORAGE_BASELINE` for final review. Prefer engine-managed compression if
+it preserves simple writes, lookups, scans, Sampler recovery, History replay and Session
+deletion. Include alternative backends and keeping today's format. Bring measured costs to
+the operator before implementation.
 
-**Follow-up: duplicated packing in Sampler and History.** The sampler packs its journal,
-reads the events back for export, and History packs the imported events again for cursor-
-and kind-filtered reads. Use one exported event range to measure encode/decode CPU, WAL
-and retained bytes on both sides. Compare keeping separate layouts, sharing only the packer
-code, and reusing sealed data across export. Sharing code alone would still compress and
-store the events twice. Recommend which work, if any, to remove while preserving sampler
-recovery during a History outage, idempotent import, filtered replay and independent retention.
-This decision can follow the block-size experiment; it does not gate tuning either writer.
-Commit the experiment's dated results on real staging event windows and its repeatable
-measurement procedure in ducktape. Include the observed CPU, I/O and storage trade-offs by
-block target, codec and level; publish aggregate measurements without event payloads.
+[Duplicated packing](storage_representations.md#packing-on-both-sides-of-export) can follow
+the block-size experiment without gating tuning. Coordinate retained content with
+`JOURNAL_REPRESENTATION_DESIGN`.
 
 ### `JOURNAL_REPRESENTATION_DESIGN` — History as stored journals
 
-**Decision, unscheduled.** Retire the shared projection and its tables? Prefer verbatim
-harness journals and per-kind rendering on read. Implementation deferred December 23.
-Define the smallest common surface for inputs, turns, status and
-usage. Compare it with the existing stored projection. [Journal and Thread ADR](../docs/adr_journal_and_thread.md)
+**Decision, unscheduled. Implementation deferred 2026-12-23.** Compare stored projections with
+verbatim [journals](../docs/adr_journal_and_thread.md) rendered by kind on read. Prefer the
+latter. Define common inputs, turns, status and usage. Can [adapter normalization](native_harness_interfaces.md#output)
+go too? Account for the [browser fold](../docs/thread_view_sync.md). Decide input separately.
 
-- Evaluate eliminating both [adapter normalization](native_harness_interfaces.md#output) and
-  persistent projection. The [browser fold](../docs/thread_view_sync.md) still uses normalized events.
-  Keep [input translation](#native_harness_interfaces_design--expose-native-harness-interfaces-past-the-runtime)
-  a separate choice.
-- Before [sharing bodies](storage_representations.md#share-bodies-across-events-and-projections)
-  across events and projections, measure [retained copies](../debug/storage/README.md#inside-postgresql-december-19)
-  and decide representation, ownership, read authority, retention, replay and continuation.
-  Evaluate OTel/Langfuse for diagnostics against required fidelity and retention. Telemetry
-  alone cannot establish durable recovery.
-- Demote History for ordinary work only where the [Thread trial](thread_spike.md#history-while-threads-mature)
-  succeeds. Preserve standalone Session inspection and command reconciliation.
+Before [sharing bodies](storage_representations.md#share-bodies-across-events-and-projections),
+measure copies and settle representation, ownership, read authority, retention, replay and
+continuation. Evaluate OTel/Langfuse fidelity and expiry separately from durable recovery.
+Demote History only where the [Thread trial](thread_spike.md#history-while-threads-mature)
+succeeds. Preserve standalone inspection and command reconciliation.
 
 ### `NATIVE_HARNESS_INTERFACES_DESIGN` — expose native harness interfaces past the Runtime
 
-**Decision, unscheduled; operator, 2026-11-14 20:34 UTC:** considering whether the Environment Runtime
-should expose Codex's and Claude's interfaces, input and output, more directly instead of translating
-to neutral projections and from generic commands. **Operator, 2026-11-16 06:38 UTC:** two coherent
-shapes, nothing in between: (a) the Runtime forwards the harness's own protocol, or (b) it does all
-the translation, as today; a shared commands layer raises where it lives. **06:58 UTC:** (b) stays
-by default as the status quo, no migration within about a week; the abstraction leaks and fancier
-features (Agentplane-hosted tools for the model) would leak more; this is the input side of the
-managed Thread versus harness Journal split.
-[`native_harness_interfaces.md`](native_harness_interfaces.md) maps what the Runtime decides beside
-the process and where each shape puts it. **Recommendation:** (b), with the shared layer in the
-Runtime and the central sampler; harness-specific features as Runtime-framed operations typed per
-kind. Under (a) the layer would sit in `session_dispatcher`, never `environments`, and the output
-half would follow
-[`JOURNAL_REPRESENTATION_DESIGN`](#journal_representation_design--history-as-stored-journals)'s
-journal view. **Open question:** where the neutral-command translator lives long-term; revisit when
-a feature such as driver-hosted tools crosses the common set.
+**Decision, unscheduled.** Revisit [translation ownership](native_harness_interfaces.md)
+when features such as driver-hosted tools exceed the common commands. Compare (a) forwarding
+the native protocol with translation in Dispatcher and (b) full Runtime translation.
+Prefer (b), the operator's default, with typed extensions per kind and common commands in
+Runtime and central sampler. Under (a), keep translation out of Environments and wait for
+`JOURNAL_REPRESENTATION_DESIGN`'s journal view before dropping derived Events.
 
 ## 13. Delivery boundaries, APIs and harness identity
 
