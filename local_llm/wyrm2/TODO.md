@@ -10,7 +10,9 @@ grant access only to the route it checks.
 
 ## Can a returning Muse session avoid a cold read on the other GPU?
 
-In the next approved Wyrm2 window, replay three overlapping synthetic
+Session affinity already keeps a returning session on its warm worker while
+that worker has a free slot ([live Agentplane Sessions](runs/2026_12_25_models/README.md#live-agentplane-sessions-on-muse)).
+This question covers a full warm worker. In the next approved Wyrm2 window, replay three overlapping synthetic
 sessions with stable IDs and 60K–120K histories. Fill both slots on the
 worker with the warm prefix, then resume that session while its peer has
 room. Compare [Basalt's immediate spillover](https://github.com/jesdga95/basalt/blob/v0.11.0/serve/router.py#L763-L769)
@@ -38,8 +40,8 @@ value for this comparison.
 
 Measure one agent's time to first token and decode speed separately from
 aggregate throughput for two and four agents. Match prompts and effort.
-Check that session affinity preserves cached prefixes through the router
-on follow-up turns, including two independent 1M histories if they fit.
+Live follow-ups up to 127K tokens kept their cached prefixes through the
+router; check that two independent 1M histories do too, if they fit.
 Record per-GPU headroom and peak host RAM.
 
 ## Does Qwen4 NVFP4 stay on track on the original Agentplane failure?

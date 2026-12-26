@@ -1,6 +1,6 @@
 # Next experiments
 
-- [Wyrm2](wyrm2/TODO.md) covers Muse worker affinity, two-GPU serving, Qwen replay and slot pressure.
+- [Wyrm2](wyrm2/TODO.md) covers Muse spillover from a full worker, two-GPU serving, Qwen replay and slot pressure.
 - [Rugged](rugged/TODO.md) covers Arc memory pressure, drafting and tool responses.
 
 ## Can Neutrino-2 justify a place on both machines?

@@ -45,11 +45,10 @@ which may have to read the history again. These IDs only guide scheduling.
 
 In the [Wyrm2 comparison](../../../local_llm/wyrm2/runs/2026_12_25_models/round6/README.md),
 four simultaneous 112K reads took up to 28.7 s to first output with fixed
-worker assignments versus 57.5 s with a layer split. To check routing after
-rollout, send two concurrent requests with the same system prompt and distinct
-session IDs. Inspect `/metrics` for both replicas and check cached prompt
-tokens on follow-ups with the same IDs. Switching to Nano or Qwen4 drains
-both workers and releases their GPUs.
+worker assignments versus 57.5 s with a layer split. On December 25,
+[four live Agentplane Sessions](../../../local_llm/wyrm2/runs/2026_12_25_models/README.md#live-agentplane-sessions-on-muse)
+used both GPUs, and their follow-ups reused cached prompts. Switching to Nano
+or Qwen4 drains both workers and releases their GPUs.
 
 [Basalt's router](https://github.com/jesdga95/basalt/blob/v0.11.0/docs/configuration/models.md)
 waits for active requests before switching. Startup checks every pack
