@@ -22,6 +22,19 @@ variable {w w' : World} {σ : Valuation}
 
 deriving instance Hashable for HostRef, HostValue
 
+/-- What the host does in its current private state, which it keeps. -/
+inductive HostFact where
+  /-- A read of `ref` gives `value`. -/
+  | read (ref : HostRef) (value : HostValue)
+  /-- The host has no global binding `name`, so `typeof name` is `"undefined"`. -/
+  | absent (name : String)
+  deriving DecidableEq, Hashable
+
+@[expose] def HostFact.Holds (w : World) (state : w.σ) : HostFact → Prop
+  | .read ref value => w.hostRef ref state = some (value, state)
+  | .absent name => w.hostRef (.binding name) state = none ∧
+      w.globalTypeof name state = some (.ret (.str TypeofTag.undefined.text), state)
+
 inductive Point where
   | binding (a : Addr)
   /-- Whether the binding exists, and whether it is mutable. -/
@@ -29,10 +42,9 @@ inductive Point where
   | object (a : Addr)
   | bindingCount (region : Nat)
   | objectCount (region : Nat)
-  /-- The host, in its current private state, answers a read of `ref` with
-  `value` and keeps that state. The probe cannot show this, so two states
-  always look alike here; `Answered` is the separate obligation. -/
-  | answer (ref : HostRef) (value : HostValue)
+  /-- The probe cannot show a fact about the host, so two states always look
+  alike here; `Answered` is the separate obligation. -/
+  | answer (fact : HostFact)
   deriving DecidableEq, Hashable
 
 inductive View where
@@ -482,27 +494,27 @@ theorem alikeAll {es : List Edit} {s : State w} {t : State w'} (fs : FitsAll es 
 
 /-! ## Answers from the host -/
 
-/-- The host gives every listed answer in the private state that `t` holds. -/
+/-- Every listed fact holds in the private host state of `t`. -/
 @[expose] def Answered (ps : List Point) (t : State w) : Prop :=
-  ∀ ref value, .answer ref value ∈ ps → w.hostRef ref t.world.state = some (value, t.world.state)
+  ∀ fact, .answer fact ∈ ps → fact.Holds w t.world.state
 
 theorem Answered.mono {ps qs : List Point} {t : State w} (h : Answered qs t) (sub : ∀ p ∈ ps, p ∈ qs) :
-    Answered ps t := fun ref value mem => h ref value (sub _ mem)
+    Answered ps t := fun fact mem => h fact (sub _ mem)
 
 theorem Answered.world {ps : List Point} {t u : State w} (h : Answered ps t) (same : u.world = t.world) :
-    Answered ps u := fun ref value mem => by rw [same]; exact h ref value mem
+    Answered ps u := fun fact mem => by rw [same]; exact h fact mem
 
-theorem beforeAll_answer (es : List Edit) (ref : HostRef) (value : HostValue) :
-    beforeAll es (.answer ref value) = [.answer ref value] := by
+theorem beforeAll_answer (es : List Edit) (fact : HostFact) :
+    beforeAll es (.answer fact) = [.answer fact] := by
   induction es with
   | nil => rfl
   | cons e es ih => cases e <;> simp [beforeAll, ih, Edit.before, Edit.writes]
 
 /-- Edits leave the host alone, so it still gives every answer it gave before them. -/
 theorem Answered.after {ps : List Point} {es fs : List Edit} {t : State w} (h : Answered (ps.flatMap (beforeAll es)) t) :
-    Answered ps (runAll fs t) := fun ref value mem => by
+    Answered ps (runAll fs t) := fun fact mem => by
   rw [runAll_world]
-  exact h ref value (List.mem_flatMap.mpr ⟨_, mem, by simp [beforeAll_answer]⟩)
+  exact h fact (List.mem_flatMap.mpr ⟨_, mem, by simp [beforeAll_answer]⟩)
 
 end Debundle.Checker.Footprint
 end

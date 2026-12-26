@@ -30,9 +30,14 @@ def sameNames (names : List String) := names.map fun n => (n,n)
 def types (tag : TypeofTag) (names : List String) : List (String × TypeofTag) :=
   names.map fun name => (name, tag)
 
+/-- `typeof name` is `"undefined"` and no row reads `name`, so the host has no such binding. -/
+def absent (p : HostPremises) (name : String) : Bool :=
+  p.typeofBindings.lookup name == some .undefined && (p.refs.lookup (.binding name)).isNone
+
 def assumptions (p : HostPremises) : List String :=
   (p.typeofBindings.map fun (name, value) =>
-      s!"typeof {name} is {value.text} without observable effects throughout initialization") ++
+      s!"typeof {name} is {value.text} without observable effects throughout initialization" ++
+        if p.absent name then ", and the host has no binding of that name" else "") ++
     (p.typeofIdentities.map fun (id, t) => s!"typeof the host value {id} is {t.text}") ++
     (p.refs.map fun (ref, value) =>
       let read := match ref with
@@ -55,13 +60,18 @@ def assumptions (p : HostPremises) : List String :=
             | _ => s!"the stable host reference {id}"
       s!"{read} returns {result} without observable effects throughout initialization")
 
+def absentRef (p : HostPremises) : HostRef → Bool
+  | .binding name => p.absent name
+  | _ => false
+
 /-- Each used observation returns the specified result and preserves every host state. -/
 def Satisfied (p : HostPremises) (w : World) : Prop :=
   (∀ name value,
       p.typeofBindings.lookup name = some value →
         ∀ s, w.globalTypeof name s = some (.ret (.str value.text), s)) ∧
     (∀ ref value, p.refs.lookup ref = some value → w.StableRead ref value) ∧
-    (∀ id t, p.typeofIdentities.lookup id = some t → w.hostTypeof id = some t.text)
+    (∀ id t, p.typeofIdentities.lookup id = some t → w.hostTypeof id = some t.text) ∧
+    ∀ name, p.absent name = true → ∀ s, w.hostRef (.binding name) s = none
 
 def specialize (p : HostPremises) (w : World) : World :=
   { w with
@@ -72,7 +82,7 @@ def specialize (p : HostPremises) (w : World) : World :=
     hostRef := fun ref s =>
       match p.refs.lookup ref with
       | some value => some (value, s)
-      | none => w.hostRef ref s
+      | none => if p.absentRef ref then none else w.hostRef ref s
     hostTypeof := fun id => ((p.typeofIdentities.lookup id).map TypeofTag.text).orElse fun _ => w.hostTypeof id }
 
 theorem specialize_eq (p : HostPremises) (w : World) (h : p.Satisfied w) : p.specialize w = w := by
@@ -84,19 +94,29 @@ theorem specialize_eq (p : HostPremises) (w : World) (h : p.Satisfied w) : p.spe
   have refObs : (p.specialize w).hostRef = w.hostRef := by
     funext ref s
     cases he : p.refs.lookup ref with
-    | none => simp [specialize, he]
+    | none =>
+      cases ref with
+      | binding name =>
+        by_cases gone : p.absent name = true
+        · simp [specialize, he, absentRef, gone, h.2.2.2 name gone s]
+        · simp [specialize, he, absentRef, gone]
+      | _ => simp [specialize, he, absentRef]
     | some identity => simpa [specialize, he] using (h.2.1 ref identity he s).symm
   have hostObs : (p.specialize w).hostTypeof = w.hostTypeof := by
     funext id
     cases he : p.typeofIdentities.lookup id with
     | none => simp [specialize, he]
-    | some t => simpa [specialize, he] using (h.2.2 id t he).symm
+    | some t => simpa [specialize, he] using (h.2.2.1 id t he).symm
   exact congr (congr (congrArg (fun f g h => {w with globalTypeof := f, hostRef := g, hostTypeof := h})
     typeObs) refObs) hostObs
 
 theorem satisfied_specialize (p : HostPremises) (w : World) : p.Satisfied (p.specialize w) := by
   exact ⟨fun _ _ h _ => by simp [specialize, h], fun _ _ h _ => by simp [specialize, h],
-    fun _ _ h => by simp [specialize, h]⟩
+    fun _ _ h => by simp [specialize, h],
+    fun _ h _ => by
+      have unread := h
+      simp only [absent, Bool.and_eq_true, Option.isNone_iff_eq_none] at unread
+      simp [specialize, unread.2, absentRef, h]⟩
 
 private theorem lookup_subset [BEq α] [LawfulBEq α] [BEq β] [LawfulBEq β]
     {a b : List (α × β)} (rows : a.all (fun (k,v) => b.lookup k == some v) = true)
@@ -106,16 +126,21 @@ private theorem lookup_subset [BEq α] [LawfulBEq α] [BEq β] [LawfulBEq β]
 
 def covers (p q : HostPremises) : Bool :=
   q.typeofBindings.all (fun (n,t) => p.typeofBindings.lookup n == some t) &&
+  q.typeofBindings.all (fun (n,t) => t != .undefined || p.absent n) &&
   q.refs.all (fun (r,v) => p.refs.lookup r == some v) &&
   q.typeofIdentities.all (fun (n,t) => p.typeofIdentities.lookup n == some t)
 
 theorem Satisfied.of_covers {p q : HostPremises} {w : World} (h : p.Satisfied w)
     (sub : p.covers q = true) : q.Satisfied w := by
-  obtain ⟨⟨g,r⟩,t⟩ := (by simpa only [covers, Bool.and_eq_true] using sub :
-    (_ ∧ _) ∧ _)
+  obtain ⟨⟨⟨g,a⟩,r⟩,t⟩ := (by simpa only [covers, Bool.and_eq_true] using sub :
+    ((_ ∧ _) ∧ _) ∧ _)
   exact ⟨fun n v hv => h.1 n v (lookup_subset g hv),
     fun n v hv => h.2.1 n v (lookup_subset r hv),
-    fun n v hv => h.2.2 n v (lookup_subset t hv)⟩
+    fun n v hv => h.2.2.1 n v (lookup_subset t hv), fun n gone => by
+      simp only [absent, Bool.and_eq_true, beq_iff_eq] at gone
+      obtain ⟨pre, post, rows, _⟩ := List.lookup_eq_some_iff.mp gone.1
+      have := List.all_eq_true.mp a (n, .undefined) (by simp [rows])
+      exact h.2.2.2 n (by simpa using this)⟩
 
 end HostPremises
 

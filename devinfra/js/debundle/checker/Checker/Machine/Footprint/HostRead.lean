@@ -16,15 +16,25 @@ open CoreJS HostFree
 
 variable {s : State World.probe}
 
-/-- The answers to assume, by reference. -/
-abbrev Answers := HostRef → Option HostValue
+/-- The facts to assume about the host. -/
+structure Answers where
+  read : HostRef → Option HostValue := fun _ => none
+  absent : String → Bool := fun _ => false
 
 /-- One host read, before its value is resolved to a modeled object. -/
 def hostRef? (answers : Answers) (ref : HostRef) : Search (Run s (fun w => (readHostRef ref : M w Val))) :=
-  match answers ref with
+  match answers.read ref with
   | none => failure
-  | some value => return ⟨[.answer ref value], [], .ok value.val, fun _ t _ _ => ⟨trivial, fun host =>
-      readHostRef_direct t (host ref value (by simp))⟩⟩
+  | some value => return ⟨[.answer (.read ref value)], [], .ok value.val, fun _ t _ _ => ⟨trivial, fun host =>
+      readHostRef_direct t (host (.read ref value) (by simp))⟩⟩
+
+private def globalTypeof? (answers : Answers) (name : String) :
+    Search (Run s (fun w => (observeGlobalTypeof name : M w Val))) :=
+  if answers.absent name then
+    return ⟨[.answer (.absent name)], [], .ok (.str TypeofTag.undefined.text), fun _ t _ _ => ⟨trivial, fun host =>
+      have facts := host (.absent name) (by simp)
+      observeGlobalTypeof_absent t facts.1 facts.2⟩⟩
+  else failure
 
 private theorem observed_plain {w : World} {v : Val} (plain : modeledRealmAddr? v = none) (ref : HostRef) {t u : State w}
     (read : readHostRef ref t = .ok v u) : readObservedRef ref t = .ok v u := by
@@ -172,6 +182,7 @@ def hostPrim? (answers : Answers) (call : ∀ w, Call w) (p : Prim) (args : List
   match p with
   | .bigint n => return (Run.ret (.bigint n)).cast fun _ _ _ _ => rfl
   | .iteratorSymbol => return (Run.ret (.symbol (.wellKnown .iterator))).cast fun _ _ _ _ => rfl
+  | .globalTypeof name => do return (← globalTypeof? answers name).cast fun _ _ _ _ => rfl
   | .globalRef name => do return (← observedRef? answers (.binding name)).cast fun _ _ _ _ => rfl
   | .importMeta key => do return (← hostRef? answers (.importMeta key)).cast fun _ _ _ _ => rfl
   | .wellKnownSymbol sym => do

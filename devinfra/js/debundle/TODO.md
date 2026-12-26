@@ -59,8 +59,7 @@ shows where each check lives.
 
 A spec's [`host` section](cli/README.md#host-section) states what the program may assume. Left to do:
 
-1. Merge facts that overlap. `globals.X: absent` should also answer `typeof X` when two orders are compared (today only
-   the reference run uses it). `modules` should also replace `--browser-empty-import-map`.
+1. Merge facts that overlap. `modules` should also replace `--browser-empty-import-map`.
    `builtins: [ecmascript, window]` should replace `window-startup`, which conflicts with `ecmascript-global`. Then
    remove `--host-promise`; until then it is the only way to name `window-startup`.
 2. Refusals that a fact would lift should print the missing line.

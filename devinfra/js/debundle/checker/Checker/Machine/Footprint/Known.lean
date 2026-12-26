@@ -107,12 +107,34 @@ theorem promised?_stable {ref : HostRef} {value : HostValue} (found : promised? 
   obtain ⟨p, mem, read⟩ := List.exists_of_findSome?_eq_some found
   exact reads_stable read (hw p mem)
 
+/-- Whether the promises establish `fact`. -/
+def promisedFact (ps : List HostPromise) : HostFact → Bool
+  | .read ref value => promised? ps ref == some value
+  | .absent name => ps.any fun
+    | .observations _ facts => facts.absent name
+    | _ => false
+
+theorem promisedFact_holds {fact : HostFact} (found : promisedFact ps fact = true) {w : World}
+    (hw : HostPromise.Worlds ps w) (state : w.σ) : fact.Holds w state := by
+  cases fact with
+  | read ref value => exact promised?_stable (by simpa [promisedFact] using found) hw state
+  | absent name =>
+    obtain ⟨p, mem, gone⟩ := List.any_eq_true.mp found
+    cases p with
+    | observations _ facts =>
+      have typed := gone
+      simp only [HostPremises.absent, Bool.and_eq_true, beq_iff_eq] at typed
+      exact ⟨(hw _ mem).2.2.2 name gone state, (hw _ mem).1 name _ typed.1 state⟩
+    | _ => simp at gone
+
+def promisedAnswers (ps : List HostPromise) : Answers := ⟨promised? ps, fun name => promisedFact ps (.absent name)⟩
+
 @[expose] def Point.asks : Point → Bool
   | .answer .. => true
   | _ => false
 
 private def Point.promised (ps : List HostPromise) : Point → Bool
-  | .answer ref value => promised? ps ref == some value
+  | .answer fact => promisedFact ps fact
   | _ => true
 
 /-- The regions that opaque statements of the prefix may have reached, and the
@@ -185,7 +207,7 @@ theorem Known.covers_append (k : Known ps ready pre) (as bs : List Point) :
   unfold covers; split <;> exact List.all_append
 
 /-- The answers to assume at this point, under the same limit as `covers`. -/
-def Known.answers (k : Known ps ready pre) : Answers := if k.linked.isSome then promised? ps else fun _ => none
+def Known.answers (k : Known ps ready pre) : Answers := if k.linked.isSome then promisedAnswers ps else {}
 
 /-- Whether results that rely on `needs` depend on the promises. -/
 @[expose] def Known.uses (k : Known ps ready pre) (needs : List Point) : Bool := k.used || needs.any (·.asks)
@@ -195,16 +217,16 @@ private theorem Known.before (k : Known ps ready pre) {needs : List Point} {w : 
 
 private theorem Known.answered_linked (k : Known ps ready pre) {needs : List Point} (held : k.covers needs = true)
     (link : k.linked.isSome = true) {w : World} (hw : Domain ps (k.uses needs) w) (d : Display) :
-    Answered needs (linkState w d k.state) := fun ref value mem => by
+    Answered needs (linkState w d k.state) := fun fact mem => by
   simp only [covers, link, ↓reduceIte] at held
   have found := List.all_eq_true.mp held _ mem
-  exact promised?_stable (by simpa [Point.promised] using found)
+  exact promisedFact_holds (by simpa [Point.promised] using found)
     (hw (by simp only [uses, Bool.or_eq_true, List.any_eq_true]; exact .inr ⟨_, mem, rfl⟩)) _
 
 private theorem Known.covers_open (k : Known ps ready pre) {needs : List Point} (held : k.covers needs = true)
     (link : k.linked = none) : needs.all k.holds = true ∧ ∀ {w : World} (t : State w), Answered needs t := by
   simp only [covers, link, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, List.all_eq_true, Bool.and_eq_true] at held
-  exact ⟨List.all_eq_true.mpr fun p mem => (held p mem).2, fun t ref value mem => by
+  exact ⟨List.all_eq_true.mpr fun p mem => (held p mem).2, fun t fact mem => by
     have := (held _ mem).1
     simp [Point.asks] at this⟩
 

@@ -201,13 +201,13 @@ public def main : IO Unit := do
     let (ready, units) ← linkUnits before
     let k := (Footprint.Known.start ps ready).extend units
     return if k.covers needs then some (k.uses needs) else none
-  let native := Footprint.Point.answer min (.identity "%Math.min%")
-  let env := Footprint.Point.answer (.importMeta "env") .undef
+  let native := Footprint.Point.answer (.read min (.identity "%Math.min%"))
+  let env := Footprint.Point.answer (.read (.importMeta "env") .undef)
   for (name, ps, before, needs, expected) in [
       ("no promise", [], [box], [native], none),
       ("promised answers", promises, [box], [native, env], some true),
       ("no answer needed", promises, [box], [], some false),
-      ("another answer", promises, [box], [.answer min .undef], none),
+      ("another answer", promises, [box], [.answer (.read min .undef)], none),
       ("after a local call", promises, [count, counter, const "a" (call "count")], [native], some true),
       ("after a host call", promises, [start], [native], none),
       ("after a host call without promises", promises, [start], [], some false)] do
@@ -223,6 +223,12 @@ public def main : IO Unit := do
     check s!"promised {name}" .swap [const "seen" look, label] (ps := promises)
     check s!"{name} without the promise" .opaque [const "seen" look, label]
     check s!"{name} after a host call" .opaque [start, const "seen" look, label] (ps := promises)
+  -- `typeof` of a global that the host does not have.
+  let kind := const "kind" (.prim (.globalTypeof "process") [])
+  let absent := [HostPromise.typeofUndefined "process"]
+  check "typeof of an absent global" .swap [kind, label] (ps := absent)
+  check "typeof of an unknown global" .opaque [kind, label] (ps := [HostPromise.typeofUndefined "other"])
+  check "typeof of an absent global after a host call" .opaque [start, kind, label] (ps := absent)
   let realm := const "realm" (global "Math")
   check "promised read through an alias" .swap [realm, const "seen" (.get (.var "realm") (.str "min")), label]
     (ps := promises)

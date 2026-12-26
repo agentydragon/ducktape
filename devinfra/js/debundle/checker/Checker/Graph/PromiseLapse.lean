@@ -36,7 +36,7 @@ an accepted split reach the same one. -/
 private def lapse? (ps : List HostPromise) : State World.probe → List LinkedUnit → Option LinkedUnit
   | _, [] | _, [_] => none
   | s, u :: us =>
-    match summary? (promised? ps) s u with
+    match summary? (promisedAnswers ps) s u with
     | none => some u
     | some y => if y.throws then none else lapse? ps { runAll y.edits s with region := 0 } us
 

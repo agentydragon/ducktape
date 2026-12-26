@@ -43,7 +43,7 @@ theorem specialize_slot {ps keys compile key} (ok : compatible ps keys compile =
     actual.globalTypeof key s = w.globalTypeof key s := by
   simp only [compatible, Bool.and_eq_true, List.all_eq_true, Option.isNone_iff_eq_none] at ok
   obtain ⟨⟨binding, property⟩, tag⟩ := ok.2 key selected
-  simp [World.observeRef, HostPremises.specialize, binding, property, tag]
+  simp [World.observeRef, HostPremises.specialize, HostPremises.absentRef, HostPremises.absent, binding, property, tag]
   constructor
   · cases w.hostRef (.binding key) s <;> rfl
   · cases w.hostRef (.property "globalThis" key) s <;> rfl
