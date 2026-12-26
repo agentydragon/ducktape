@@ -210,7 +210,7 @@ the same object the evaluator allocated. Other conversion failures still use
 diagnostics or stop before unsupported conversion. The Node messages are a
 reference-world assumption and imply no browser guarantee.
 
-[`operations:string_call_test`](../cli/tests/runtime/string_call_test.mjs) checks both
+[`cli:string_call_test`](../cli/tests/runtime/string_call_test.mjs) checks both
 the input and emitted modules in Node, including catch mutation, rethrow and
 distinct equal-message exceptions. [The allocator proof](../EsmSplit/CoreJS/Runtime/ECMAScript/Error/Identity.lean)
 checks freshness, preservation of earlier handles and the heap record visible
