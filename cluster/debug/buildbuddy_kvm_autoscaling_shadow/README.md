@@ -146,9 +146,22 @@ times.
 
 ## Next evidence
 
-Keep the existing shadow metric and collect another trace-aligned window. Replay
-`+1`, `+2`, and all-queued-work policies against the same arrivals and observed
-runtime, then compare queue tails and requested VM-hours. Before using any
-recommendation to drive KEDA, preserve the configured scale-down stabilization
-and rate cap in the model and align reservation samples with distinct execution
-IDs. The existing tracking context is [issue #15568](https://github.com/agentydragon/ducktape/issues/15568).
+The shadow PrometheusRule now records `buildbuddy_kvm:shadow_pair_target_workers`
+beside `buildbuddy_kvm:shadow_target_workers`. Both use the same worker fit and
+telemetry coverage gates. With a positive executor-local queue reservation and
+no worker able to fit the KVM suite, the pair target adds two workers, capped at
+eight. Incomplete worker coverage holds at the desired count. Neither metric
+feeds KEDA; its live query remains unchanged.
+
+The reservation gauge is not a distinct queued-job count. One action can reserve
+on multiple executors, and these Prometheus metrics do not expose a pool-wide
+distinct-job count. The dashboard labels the gauge as executor-local queue
+reservations. Validate faithfulness by aligning it with distinct waiting
+execution IDs from BuildBuddy `SearchExecution` traces.
+
+Collect another trace-aligned window and replay the `+1`, `+2`, and
+all-queued-work policies against the same arrivals and observed runtime. Compare
+queue tails and requested VM-hours. Before using any recommendation to drive
+KEDA, preserve the configured scale-down stabilization and rate cap in the
+model and align reservation samples with distinct execution IDs. The existing
+tracking context is [issue #15568](https://github.com/agentydragon/ducktape/issues/15568).

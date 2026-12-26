@@ -323,7 +323,7 @@
                     "name": "Value",
                     "type": "number",
                     "config": {
-                      "displayNameFromDS": "Shadow target workers"
+                      "displayNameFromDS": "Shadow target workers (+1)"
                     }
                   }
                 ]
@@ -334,6 +334,39 @@
                     "$recorded_ref": "value_003"
                   },
                   [null, null, 2, 2, 2, 3, 3, 3, 4, 4, 3, 3, 3, 3, 4, 4, 3, 3, 3, 3, 2, 2, 2, 2, 2]
+                ]
+              }
+            }
+          ]
+        },
+        "E": {
+          "frames": [
+            {
+              "schema": {
+                "refId": "E",
+                "fields": [
+                  {
+                    "name": "Time",
+                    "type": "time",
+                    "config": {
+                      "interval": 3600000
+                    }
+                  },
+                  {
+                    "name": "Value",
+                    "type": "number",
+                    "config": {
+                      "displayNameFromDS": "Shadow target workers (+2)"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_003"
+                  },
+                  [null, null, 2, 2, 2, 4, 4, 4, 6, 6, 4, 4, 4, 4, 6, 6, 4, 4, 4, 4, 2, 2, 2, 2, 2]
                 ]
               }
             }
