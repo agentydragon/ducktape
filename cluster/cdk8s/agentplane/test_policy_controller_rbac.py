@@ -58,6 +58,15 @@ def test_controller_cannot_bind_roles(controller_permissions: set[Permission]) -
     )
 
 
+def test_workload_issuer_can_watch_only_its_certificate_namespaces(
+    controller_permissions: set[Permission], settings: config_pb2.Settings
+) -> None:
+    namespaces = set(settings.kubernetes.workload_issuance.namespaces)
+    for verb in ("get", "list", "watch"):
+        assert _allowed(controller_permissions, "cert-manager.io", "certificates", verb) == namespaces
+    assert not _allowed(controller_permissions, "", "secrets", "watch")
+
+
 @pytest.mark.parametrize(
     "resource", ["serviceaccountgrants", "managedserviceaccounts", "kubernetesrolesets", "egresscredentials"]
 )

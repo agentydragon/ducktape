@@ -88,3 +88,39 @@ func TestRegistrationChangeStartsThePassAtOnce(t *testing.T) {
 		}
 	})
 }
+
+func TestCertificateReadyEventStartsThePassAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		start := time.Now()
+		passes := make(chan time.Duration)
+		certificateReady := make(chan struct{}, 1)
+		worker := Driver{
+			every:            30 * time.Second,
+			certificateReady: certificateReady,
+			sweep: func(context.Context) (time.Duration, error) {
+				passes <- time.Since(start)
+				return 0, nil
+			},
+		}
+		stopped := make(chan error, 1)
+		go func() { stopped <- worker.Start(ctx) }()
+		if got := <-passes; got != 0 {
+			t.Fatalf("first pass at %v", got)
+		}
+		time.Sleep(10 * time.Second)
+		certificateReady <- struct{}{}
+		if got := <-passes; got != 10*time.Second {
+			t.Fatalf("certificate-ready pass at %v, want 10s", got)
+		}
+		if got := <-passes; got != 40*time.Second {
+			t.Fatalf("fallback pass at %v, want 40s", got)
+		}
+		synctest.Wait()
+		cancel()
+		if err := <-stopped; err != nil {
+			t.Fatal(err)
+		}
+	})
+}

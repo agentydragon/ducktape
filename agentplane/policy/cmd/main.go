@@ -236,7 +236,15 @@ func setupKubernetes(
 		return nil, err
 	}
 	if issuance != nil {
-		provisioner, err := workloadprovisioner.NewDriver(policyrpc.IssuerRecords(store), sweepInterval, registrationChanges, issuance.GetNamespaces(), mgr.GetClient(), mgr.GetAPIReader(), issuance.GetIssuer())
+		certificateReady := make(chan struct{}, 1)
+		certificateWatcher, err := workloadprovisioner.NewCertificateReadinessWatcher(mgr.GetCache(), certificateReady)
+		if err != nil {
+			return nil, err
+		}
+		if err := mgr.Add(certificateWatcher); err != nil {
+			return nil, err
+		}
+		provisioner, err := workloadprovisioner.NewDriver(policyrpc.IssuerRecords(store), sweepInterval, registrationChanges, certificateReady, issuance.GetNamespaces(), mgr.GetClient(), mgr.GetAPIReader(), issuance.GetIssuer())
 		if err != nil {
 			return nil, err
 		}

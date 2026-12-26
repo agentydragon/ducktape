@@ -14,23 +14,25 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// Driver is a leader-elected inventory and retry loop. A wakeup starts the next pass at once; the configured interval discovers rows changed
-// while no wakeup arrived and repairs missed changes. When the issuer asks for an earlier retry,
-// the next pass honors it.
+// Driver is a leader-elected inventory and retry loop. A registration or Certificate readiness
+// wakeup starts the next pass at once; the configured interval discovers missed changes. When the
+// issuer asks for an earlier retry, the next pass honors it.
 type Driver struct {
-	sweep func(context.Context) (time.Duration, error)
-	every time.Duration
-	wake  <-chan struct{}
+	sweep            func(context.Context) (time.Duration, error)
+	every            time.Duration
+	wake             <-chan struct{}
+	certificateReady <-chan struct{}
 }
 
 // NewDriver constructs a runnable for the existing Policy Controller leader election. wake signals
-// a changed registration row; nil leaves only the interval.
-func NewDriver(records issuer.Registrations, every time.Duration, wake <-chan struct{}, namespaces []string, objects client.Client, reader client.Reader, clusterIssuer string) (*Driver, error) {
+// changed registration rows and certificateReady signals workload Certificate readiness events;
+// either channel may be nil.
+func NewDriver(records issuer.Registrations, every time.Duration, wake, certificateReady <-chan struct{}, namespaces []string, objects client.Client, reader client.Reader, clusterIssuer string) (*Driver, error) {
 	if records == nil || every <= 0 || len(namespaces) == 0 || objects == nil || reader == nil || clusterIssuer == "" {
 		return nil, errors.New("the registration issuer requires registrations, a sweep interval, namespaces, Kubernetes clients and its ClusterIssuer")
 	}
 	namespaces = slices.Clone(namespaces)
-	return &Driver{every: every, wake: wake, sweep: func(ctx context.Context) (time.Duration, error) {
+	return &Driver{every: every, wake: wake, certificateReady: certificateReady, sweep: func(ctx context.Context) (time.Duration, error) {
 		return reconcile(ctx, records, namespaces, objects, reader, clusterIssuer)
 	}}, nil
 }
@@ -58,6 +60,8 @@ func (d *Driver) Start(ctx context.Context) error {
 			return nil
 		case <-timer.C:
 		case <-d.wake:
+			timer.Stop()
+		case <-d.certificateReady:
 			timer.Stop()
 		}
 	}

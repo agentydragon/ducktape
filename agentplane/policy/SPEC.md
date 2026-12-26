@@ -214,12 +214,14 @@ three-segment workload URIs:
 - `Ready` turns True once the Certificate for the current ID is Ready and its Secret holds the key
   pair. Superseded generations' Certificates are then deleted, and their Secrets once those
   Certificates are gone.
-- A Certificate carries its registration's UID in an annotation, not an owner reference, and is
-  swept with its Secret once that registration is revoked.
+- A Certificate carries its registration's UID in a label and an annotation, not an owner
+  reference. It is swept with its Secret once that registration is revoked.
 
-A registration change wakes the leader's issuer at once; `binding_sweep_interval` bounds a
-missed wakeup. A store first started on an empty database serves no registrations from earlier
-installs: each writer registers its workloads again, under new credential IDs.
+Registration changes and readiness transitions on issuer-owned Certificates wake the leader's
+issuer at once. The issuer keeps its five-second retry for pending issuance and missed Certificate
+events. `binding_sweep_interval` bounds missed registration notifications. A store first started
+on an empty database serves no registrations from earlier installs. Each writer registers its
+workloads again, under new credential IDs.
 
 ## Revocation timing
 
