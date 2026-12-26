@@ -16,6 +16,31 @@ from agentplane.system_tests.k3s.namespaces import CREDENTIALS_NAMESPACE, NAMESP
 from cluster.cdk8s.agentplane.namespaces import kubernetes_accounts_namespace
 
 
+def test_pod_bootstrap_only_starts_the_fixture_database_with_all_its_images() -> None:
+    database = {
+        "kind": "Deployment",
+        "metadata": {"namespace": NAMESPACE, "name": "postgres"},
+        "spec": {
+            "template": {
+                "spec": {
+                    "containers": [{"image": "db"}],
+                    "initContainers": [{"image": "init"}],
+                    "volumes": [{"image": {"reference": "seed"}}],
+                }
+            }
+        },
+    }
+    secret = {"kind": "Secret"}
+    certificate = {"kind": "Certificate"}
+    service = {"kind": "Deployment", "metadata": {"namespace": NAMESPACE, "name": "sessions"}}
+    other = {"kind": "Deployment", "metadata": {"namespace": "other", "name": "postgres"}}
+    job = {"kind": "Job"}
+    early, later = stack._pod_bootstrap([secret, service, database, other, job, certificate], NAMESPACE)
+    assert early == [secret, database, certificate]
+    assert later == [service, other, job]
+    assert stack._deployment_images(early) == {"db", "init", "seed"}
+
+
 def test_runner_disk_can_import_during_startup_unless_a_deployment_mounts_it() -> None:
     runner = {"image": {"reference": "runner-disk"}}
     deployment_volumes: list[dict[str, Any]] = [{"emptyDir": {}}]
