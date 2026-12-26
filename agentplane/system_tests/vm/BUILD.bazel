@@ -159,7 +159,10 @@ py_library(
     name = "guest_logs",
     srcs = ["guest_logs.py"],
     visibility = ["//agentplane/system_tests:__subpackages__"],
-    deps = [":shutdown_diagnostic"],
+    deps = [
+        ":shutdown_diagnostic",
+        "//agentplane/system_tests/deployment:retained_logs",
+    ],
 )
 
 py_library(

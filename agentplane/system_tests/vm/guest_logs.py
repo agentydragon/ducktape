@@ -3,15 +3,11 @@
 import logging
 import os
 import re
-import shutil
-import threading
-import time
 from collections.abc import Callable, Iterator
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 from pathlib import Path
-from typing import BinaryIO
 
+from agentplane.system_tests.deployment import retained_logs
 from agentplane.system_tests.vm import shutdown_diagnostic
 
 logger = logging.getLogger(__name__)
@@ -115,103 +111,6 @@ def systemd_supervision_passed(incarnation_uid: str) -> bool:
     )
 
 
-def _copy(
-    log_root: Path,
-    pod_root: Path,
-    scopes: dict[str, Path],
-    storage_root: Path,
-    namespace: str,
-    destination: Path,
-    stop: threading.Event,
-) -> None:
-    # Open descriptors keep the last bytes readable after suspend/delete unlinks the source.
-    opened: set[tuple[int, int]] = set()
-    streams: list[tuple[BinaryIO, BinaryIO]] = []
-    journals: list[tuple[BinaryIO, BinaryIO]] = []
-    journal_snapshot_at = 0.0
-    with ExitStack() as files:
-        while True:
-            for pattern, log_destination in scopes.items():
-                for path in log_root.glob(pattern):
-                    _retain(path, log_destination / path.parent.parent.name, opened, streams, files)
-            for path in storage_root.glob(f"pvc-*_{namespace}_*-runtime/firecracker/firecracker.log"):
-                _retain(
-                    path, destination / "firecracker" / path.parent.parent.name, opened, streams, files, suffix=".log"
-                )
-            for launcher in log_root.glob(f"{namespace}_virt-launcher-*"):
-                pod_uid = launcher.name.rsplit("_", 1)[-1]
-                # Keep QEMU's regular serial file independently of virt-tail/CRI forwarding.
-                for path in pod_root.glob(f"{pod_uid}/volumes/kubernetes.io~empty-dir/private/*/virt-serial0-log"):
-                    _retain(
-                        path,
-                        destination / "serial" / launcher.name / path.parent.name,
-                        opened,
-                        streams,
-                        files,
-                        suffix=".log",
-                    )
-            for reader, writer in streams:
-                shutil.copyfileobj(reader, writer)
-                writer.flush()
-            for path in storage_root.glob(f"pvc-*_{namespace}_*-state/systemd-journal/*/*.journal*"):
-                _retain(
-                    path,
-                    destination / "journals" / path.parents[2].name / path.parent.name,
-                    opened,
-                    journals,
-                    files,
-                    journal=True,
-                    suffix="",
-                )
-            finished = stop.is_set()
-            if finished or time.monotonic() >= journal_snapshot_at:
-                # Journal headers and entries change in place. Refresh whole files while the
-                # test runs too, so a killed driver leaves more than its initial snapshot.
-                for reader, writer in journals:
-                    reader.seek(0)
-                    writer.seek(0)
-                    shutil.copyfileobj(reader, writer)
-                    writer.truncate()
-                    writer.flush()
-                journal_snapshot_at = time.monotonic() + 1
-            if finished:
-                return
-            stop.wait(0.1)
-
-
-def _retain(
-    path: Path,
-    destination: Path,
-    opened: set[tuple[int, int]],
-    streams: list[tuple[BinaryIO, BinaryIO]],
-    files: ExitStack,
-    *,
-    journal: bool = False,
-    suffix: str = ".cri.log",
-) -> None:
-    try:
-        source = path.open("rb")
-    except FileNotFoundError:
-        # kubelet may remove a launcher between directory enumeration and open.
-        return
-    with source:
-        stat = os.fstat(source.fileno())
-        identity = (stat.st_dev, stat.st_ino)
-        if identity in opened:
-            return
-        target = destination / f"{identity[1]}-{path.name}{suffix}"
-        target.parent.mkdir(parents=True, exist_ok=True)
-        # dup the open descriptor, retaining the inode even if its pathname disappears.
-        retained = files.enter_context(os.fdopen(os.dup(source.fileno()), "rb", buffering=0 if journal else -1))
-        writer = files.enter_context(target.open("wb"))
-        streams.append((retained, writer))
-        if journal:
-            # An initial snapshot also leaves evidence if the test driver is killed outright.
-            shutil.copyfileobj(retained, writer)
-            writer.flush()
-        opened.add(identity)
-
-
 def _require_shutdown(destination: Path) -> None:
     # Log rotation/container restarts can split one launcher's evidence across several files.
     missing = sorted(
@@ -239,7 +138,6 @@ def capture(
     kubevirt_namespace: str,
     destination: Path,
     validate_shutdown: Callable[[], bool],
-    require_shutdown_marker: bool = True,
     require_boot_evidence: bool = False,
     record_shutdown_diagnostic: bool = False,
 ) -> Iterator[None]:
@@ -248,40 +146,41 @@ def capture(
     A pytest session fixture exits normally even when its tests failed, so its caller supplies a
     teardown-time predicate in addition to the exception-unwind protection here.
     """
-    scopes = {
-        f"{namespace}_virt-launcher-*/guest-console-log/*.log*": destination / "consoles",
-        f"{namespace}_virt-launcher-*/compute/*.log*": destination / "launchers",
-        f"{namespace}_virt-launcher-*/egress-sidecar/*.log*": destination / "relays",
-        f"{namespace}_virt-launcher-*/virtiofs-*/*.log*": destination / "virtiofs",
-        f"{namespace}_*/environment-runtime/*.log*": destination / "runtimes",
-        f"{kubevirt_namespace}_virt-handler-*/virt-handler/*.log*": destination / "handlers",
-    }
-    stop = threading.Event()
-    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="vm-guest-logs") as executor:
-        copying = executor.submit(_copy, log_root, pod_root, scopes, storage_root, namespace, destination, stop)
-        try:
+
+    def logs() -> Iterator[retained_logs.LogFile]:
+        scopes = {
+            f"{namespace}_virt-launcher-*/guest-console-log/*.log*": "consoles",
+            f"{namespace}_virt-launcher-*/compute/*.log*": "launchers",
+            f"{namespace}_virt-launcher-*/egress-sidecar/*.log*": "relays",
+            f"{namespace}_virt-launcher-*/virtiofs-*/*.log*": "virtiofs",
+            f"{kubevirt_namespace}_virt-handler-*/virt-handler/*.log*": "handlers",
+        }
+        for pattern, output in scopes.items():
+            for path in log_root.glob(pattern):
+                yield retained_logs.LogFile(path, destination / output / path.parent.parent.name)
+        yield from retained_logs.runtime_logs(log_root, namespace, destination)
+        for launcher in log_root.glob(f"{namespace}_virt-launcher-*"):
+            pod_uid = launcher.name.rsplit("_", 1)[-1]
+            # Keep QEMU's regular serial file independently of virt-tail/CRI forwarding.
+            for path in pod_root.glob(f"{pod_uid}/volumes/kubernetes.io~empty-dir/private/*/virt-serial0-log"):
+                yield retained_logs.LogFile(path, destination / "serial" / launcher.name / path.parent.name, ".log")
+        yield from retained_logs.systemd_journals(storage_root, namespace, destination)
+
+    try:
+        with retained_logs.capture(logs):
             yield
-        except BaseException:
-            stop.set()
-            try:
-                copying.result()
-            except Exception:
-                logger.exception("Could not finish retaining VM logs while unwinding a failure")
-            if record_shutdown_diagnostic:
-                try:
-                    shutdown_diagnostic.record(destination, destination.parent, namespace)
-                except Exception:
-                    logger.exception("Could not write the VM shutdown diagnostic while unwinding a failure")
-            raise
-        finally:
-            stop.set()
-        copying.result()
+    except BaseException:
         if record_shutdown_diagnostic:
-            report = shutdown_diagnostic.record(destination, destination.parent, namespace)
-            if validate_shutdown():
-                shutdown_diagnostic.require_orderly_shutdown(report)
+            try:
+                shutdown_diagnostic.record(destination, destination.parent, namespace)
+            except Exception:
+                logger.exception("Could not write the VM shutdown diagnostic while unwinding a failure")
+        raise
+    if record_shutdown_diagnostic:
+        report = shutdown_diagnostic.record(destination, destination.parent, namespace)
         if validate_shutdown():
-            if require_shutdown_marker:
-                _require_shutdown(destination)
-            if require_boot_evidence:
-                _require_boot_evidence(destination / "consoles")
+            shutdown_diagnostic.require_orderly_shutdown(report)
+    if validate_shutdown():
+        _require_shutdown(destination)
+        if require_boot_evidence:
+            _require_boot_evidence(destination / "consoles")

@@ -51,10 +51,10 @@ py_library(
     name = "runtime",
     srcs = ["runtime.py"],
     deps = [
+        "//agentplane/system_tests/deployment:retained_logs",
         "//agentplane/system_tests/deployment:virtualization",
         "//agentplane/system_tests/driver:environment_records",
         "//agentplane/system_tests/k3s:baseline",
-        "//agentplane/system_tests/vm:guest_logs",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//kubernetes",
         "@pypi//pyyaml",
@@ -84,6 +84,7 @@ py_test(
         "//agentplane/system_tests/k3s:baseline",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+        "@pypi//tenacity",
     ],
 )
 

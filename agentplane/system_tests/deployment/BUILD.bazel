@@ -29,6 +29,15 @@ py_library(
 )
 
 py_library(
+    name = "retained_logs",
+    srcs = ["retained_logs.py"],
+    visibility = [
+        "//agentplane/system_tests/firecracker:__pkg__",
+        "//agentplane/system_tests/vm:__pkg__",
+    ],
+)
+
+py_library(
     name = "runtime_grant",
     srcs = ["runtime_grant.py"],
 )
