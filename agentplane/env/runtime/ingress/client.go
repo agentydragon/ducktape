@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/stream"
 	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -72,7 +73,15 @@ func (c *Client) acknowledge(id string, ack retained.Acknowledgement) error {
 func (c *Client) pushOnce(ctx context.Context, source Source) (bool, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	stream, err := c.rpc.Push(ctx)
+	// Let the shared connection handle transport backoff. Otherwise each Session
+	// starts its own retry timer and can miss the connection becoming ready.
+	// Bound the wait so prolonged outages still surface through stream.Retry.
+	// A deadline on the stream context would also cut off healthy streams.
+	connect := time.AfterFunc(streamLiveness, cancel)
+	stream, err := c.rpc.Push(ctx, grpc.WaitForReady(true))
+	if !connect.Stop() {
+		return false, errors.New("timed out waiting for History ingress transport")
+	}
 	if err != nil {
 		return false, err
 	}
