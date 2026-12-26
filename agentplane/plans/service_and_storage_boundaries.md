@@ -58,7 +58,7 @@ relaunch. Include [active streams and queued work](#how-should-capability-revoca
 ### Where a test can already omit the API server
 
 The [external MCP test](../mcp_edge/cmd/external_actions_integration_test.go) completes
-an auto-approved remote Action. [Policy readers](../policy/reader/fixture_test.go)
+an auto-approved remote Action. [Policy readers](../policy/client/reader/fixture_test.go)
 and [admission informers](../action_service/internal/admission/informer/informer_test.go)
 exercise PostgreSQL-backed watches, namespace isolation, binding status and failure.
 Keep Kubernetes for real Secret watches, Pod mounts, RBAC and rollout routing.

@@ -11,7 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
-	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/identityclaims"
 	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"

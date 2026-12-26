@@ -147,7 +147,7 @@ including one inherited through a tunnel:
    replacing the binding revokes before the ID rotates. A stale certificate is refused after a name
    is reused, because the new record has a new ID.
 5. The subject names an Identity and must include its UID. The verifier looks up the live
-   Identity of that name in its PolicyService Identity view (`policy/identitycache`, fed by
+   Identity of that name in its PolicyService Identity view (`policy/client/identitycache`, fed by
    `WatchIdentities`), never in the Kubernetes API. The live UID must match, so deleting an Identity
    revokes every credential and a same-named successor inherits none. The verifier refuses a record
    without an Identity or UID, even if a ServiceAccount has the same name.

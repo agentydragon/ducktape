@@ -25,7 +25,7 @@ go_library(
         "//agentplane/net/peertls/testing",
         "//agentplane/policy/api:policy_service_go_proto",
         "//agentplane/policy/api:policy_types_go_proto",
-        "//agentplane/policy/identitycache",
+        "//agentplane/policy/client/identitycache",
         "//agentplane/policy/internal/identitystore",
         "//agentplane/policy/internal/identitystore/records:records_go_proto",
         "//agentplane/policy/internal/rpc",  # keep
@@ -54,6 +54,6 @@ go_test(
     deps = [
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
-        "//agentplane/policy/identitycache",
+        "//agentplane/policy/client/identitycache",
     ],
 )

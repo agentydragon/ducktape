@@ -46,7 +46,7 @@ Decided 2026-11-26 to 2026-11-30.
   recreating it. A same-name record with another UID is a conflict the provider reports and never
   adopts or deletes. Deleting the declaration deletes the record unless claims exist; until then
   its finalizer holds it, so a Flux prune waits for the claims.
-- **Readers keep one `WatchIdentities` stream per process** through `policy/identitycache` and
+- **Readers keep one `WatchIdentities` stream per process** through `policy/client/identitycache` and
   answer lookups locally, refusing when the stream is not current. Rejected: a PolicyService RPC per
   authenticated request, which makes the Policy Controller a hard dependency of all authentication.
   A miss in a current view reads through with `GetIdentity`, so a create in one service is visible to

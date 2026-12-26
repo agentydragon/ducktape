@@ -3,8 +3,8 @@
 package sessionaccess
 
 import (
-	"github.com/agentydragon/ducktape/agentplane/policy/reader"
-	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess/sessionrule"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/sessionaccess/sessionrule"
 )
 
 type (

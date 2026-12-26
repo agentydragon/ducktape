@@ -35,7 +35,7 @@ under Action Service's `sandbox` group.
 
 For [Sandbox-free central Sessions](task_dag.md#sandbox-free-central-sessions),
 keep explicit creation authority even for self (operator, 2026-11-11).
-Review using [`session_access.create`](../policy/sessionaccess/README.md)
+Review using [`session_access.create`](../policy/client/sessionaccess/README.md)
 without a placement grant. Decide whether to limit initial creation to self.
 
 ## Scope of #15436

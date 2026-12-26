@@ -1,7 +1,7 @@
 # Orchestration Actions (v1)
 
 For new Identity launches, request `session_read`, `session_control` (includes read), or
-`session_create` in `launcher_grants`. These issue [Session access](../../policy/sessionaccess/README.md)
+`session_create` in `launcher_grants`. These issue [Session access](../../policy/client/sessionaccess/README.md)
 for every Session of the launched Identity, pinned by UID. Creation also grants `read` and `bind_session` on
 the exact launched Environment. Use the caller Identity profile with `sessions` and `history`.
 Inbox delivery remains a separate `send_message` grant. No past launcher approvals are converted.

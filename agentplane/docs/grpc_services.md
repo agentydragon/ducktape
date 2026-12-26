@@ -93,7 +93,7 @@ Two streaming reads, named by operation:
 Both open with what exists, then send what happens next. No stream sends only changes, and none only
 announces a change for the caller to re-read: stream the data itself. Never pair one with a List or
 Get to load the starting state; a one-shot reader stops at the first `caught_up` or value. A Get for
-an item the view lacks yet, as [`identitycache`](../policy/identitycache/cache.go) does for an
+an item the view lacks yet, as [`identitycache`](../policy/client/identitycache/cache.go) does for an
 Identity another service just created, is not a starting read.
 
 ### Watch

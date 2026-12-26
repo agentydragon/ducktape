@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/sessionaccess"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/access"
 	env "github.com/agentydragon/ducktape/agentplane/controlplane/environments/controlplane"
@@ -28,10 +28,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
-	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
-	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
-	"github.com/agentydragon/ducktape/agentplane/policy/inboxaccess"
-	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/identityclaims"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/inboxaccess"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"

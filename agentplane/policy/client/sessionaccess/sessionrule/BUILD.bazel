@@ -3,7 +3,7 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library")
 go_library(
     name = "sessionrule",
     srcs = ["rule.go"],
-    importpath = "github.com/agentydragon/ducktape/agentplane/policy/sessionaccess/sessionrule",
+    importpath = "github.com/agentydragon/ducktape/agentplane/policy/client/sessionaccess/sessionrule",
     visibility = ["//agentplane:__subpackages__"],
     deps = [
         "//agentplane/policy/api:policy_types_go_proto",

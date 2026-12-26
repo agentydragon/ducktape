@@ -6,7 +6,7 @@ import (
 	"sync/atomic"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 )
 
 // followView updates each rule index from the shared Identity cache before marking the view current.

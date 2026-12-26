@@ -11,7 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/sqlcdb"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/identityclaims"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"

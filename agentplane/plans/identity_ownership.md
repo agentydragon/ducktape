@@ -301,7 +301,7 @@ Decided and implemented: see the [Identities ADR](../docs/adr_identities.md#the-
 Open: a create in one service used in another relies on the identity cache's read-through on a miss.
 Database writes and `WatchIdentities` carry monotonic catalog revisions, so a downstream
 `min_revision` field could replace it; the read-through remains the smaller contract (see
-`GetIdentityUID` in `policy/identitycache/cache.go`).
+`GetIdentityUID` in `policy/client/identitycache/cache.go`).
 
 ## 3. Deleting an Identity
 

@@ -17,7 +17,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 )
 
 // RuleType is the type of the PolicySet rules this package reads.

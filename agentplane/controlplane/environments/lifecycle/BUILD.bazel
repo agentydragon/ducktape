@@ -16,7 +16,7 @@ go_library(
         "//agentplane/controlplane/environments/sandboxapi",
         "//agentplane/grpc/rpcerror",
         "//agentplane/identity/auth",
-        "//agentplane/policy/reader",
+        "//agentplane/policy/client/reader",
         "//agentplane/proto:environment_lifecycle_go_proto",
         "//agentplane/proto:identity_go_proto",
         "@io_k8s_api//core/v1:core",

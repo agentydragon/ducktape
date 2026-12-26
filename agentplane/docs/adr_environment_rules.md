@@ -41,7 +41,7 @@ selector whose fields all match the current Environment.
 
 For a fresh native **or** central Session, [Dispatcher](../controlplane/session_dispatcher/dispatcher/SPEC.md#placement-and-creation)
 requires an Identity caller to have both `bind_session` on the live Environment
-and [`session_access.create`](../policy/sessionaccess/README.md) on its execution
+and [`session_access.create`](../policy/client/sessionaccess/README.md) on its execution
 Identity, even for self. Reject unbound, deleting or operator-stopped targets.
 Configured service callers keep separate creation authority. There is no
 per-Environment Session cap. A creator may recover its exact receipt after the
@@ -58,7 +58,7 @@ the destination Identity too, since the workspace survives a rebind.
 ## Evaluation
 
 Environments and Dispatcher use independent indexes fed by
-[PolicyService watches](../policy/reader/policy_feed.go). Check both consumers
+[PolicyService watches](../policy/client/reader/policy_feed.go). Check both consumers
 before granting a new operation. Healthy watches can lag. Failed or
 unsynchronized readers cannot authorize new grant-backed mutations. Explicit resume
 [reauthorizes on write retries](../controlplane/environments/lifecycle/policy.go).

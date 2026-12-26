@@ -17,7 +17,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/identityclaims"
 	"golang.org/x/sync/semaphore"
 	"k8s.io/apimachinery/pkg/types"
 )

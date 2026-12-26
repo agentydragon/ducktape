@@ -62,7 +62,7 @@ authorizes the authenticated sender against its exact UID. A grant covers every 
 and future Session of that Identity. It does not broadcast the message. An Environment
 move, deletion or shared host cannot change which Sessions match.
 
-[Session access](../policy/sessionaccess/README.md) already uses this target for read
+[Session access](../policy/client/sessionaccess/README.md) already uses this target for read
 and control. Create checks the proposed execution Identity before a Session exists;
 placement still requires separate authority. Keep the operations independent: control
 includes read, create grants neither, and none implies cross-Identity mailbox delivery.

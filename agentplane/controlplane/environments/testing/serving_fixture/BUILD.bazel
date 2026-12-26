@@ -27,7 +27,7 @@ go_binary(
         "//agentplane/net/peertls",
         "//agentplane/net/peertls:config_go_proto",
         "//agentplane/observability",
-        "//agentplane/policy/identitycache",
+        "//agentplane/policy/client/identitycache",
         "//agentplane/servicecmd",
         "@io_k8s_apimachinery//pkg/runtime",
         "@io_k8s_client_go//kubernetes/scheme",

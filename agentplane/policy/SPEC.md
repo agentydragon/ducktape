@@ -58,7 +58,7 @@ Readers skip that reference; a replacement needs a new pin.
 | Native ServiceAccount, Role, ClusterRole and namespace | Kubernetes RBAC uses names. Recreating an account or role can restore access through an existing binding.                                                    |
 
 For the matching rules see [Environment access](../controlplane/environments/access/policy.go),
-[inbox access](../policy/inboxaccess/policy.go), [session access](../policy/sessionaccess/policy.go)
+[inbox access](client/inboxaccess/policy.go), [session access](client/sessionaccess/policy.go)
 and [credential resolution](../egress/internal/policy/index.go).
 
 ## Grants
