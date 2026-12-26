@@ -81,10 +81,11 @@ Infrastructure owns the inner system namespaces and admission configuration. Eac
 gets `ap-test-<uuid>`, `ap-test-<uuid>-credentials` and `ap-test-<uuid>-monitoring`.
 The trusted allocator applies the tenant label and Baseline Pod Security. Admission
 matches all ServiceAccount usernames with the reserved prefix, rejects malformed run
-identities and constrains namespaced writes to that identity's three namespaces. It also
-constrains cluster-scoped
-writes, including the policy controller's ClusterRoleBinding operations. The fence
-excludes only CREATE requests for Kubernetes TokenReview and SelfSubjectReview, plus
+identities and constrains namespaced writes to that identity's three namespaces.
+Admission also fences cluster-scoped writes, including ClusterRoleBindings.
+[Permission checks](permissions.py) verify the test client's RBAC separately. The [fixture's Policy Controller](../../deployment/fixture_chart.py)
+uses [namespaced roles](../../../../cluster/cdk8s/agentplane/policy_controller_rbac.py).
+The fence excludes only CREATE requests for Kubernetes TokenReview and SelfSubjectReview, plus
 SubjectAccessReview, LocalSubjectAccessReview, SelfSubjectAccessReview and
 SelfSubjectRulesReview. These review requests return authentication or authorization
 status; they do not persist infrastructure objects, and RBAC must still authorize them.

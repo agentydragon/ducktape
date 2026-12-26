@@ -89,8 +89,8 @@ environment:
   test driver receives a fixture application credential and a separate short-lived observer
   identity, never inner-cluster administrator access or production credentials. Shared issuers and
   trust bundles remain infrastructure-owned; a test run must not reference the production issuer.
-  Keep the Policy Controller's ClusterRoleBinding authority in trusted infrastructure, or prove the
-  reviewed test controller can reconcile with namespace-scoped writes.
+  Verify the [Policy Controller's namespaced grants](../../../cluster/cdk8s/agentplane/policy_controller_rbac.py)
+  against the tenant boundary. Keep cluster-wide RBAC writes with trusted infrastructure.
 - Admission constrains Pods, VMs, VMIs, images, mounts, devices, service accounts and Secrets.
   Network policy blocks other runs, production and node services while permitting only the fixture's
   required model, trace, DNS and Kubernetes routes.
