@@ -12,14 +12,12 @@ const entry = `
   if (navigator.userAgent === "Agent A") {
     if (navigator.platform !== "Platform A") throw 1;
     if (location.origin !== "https://a.example") throw 2;
-    if (typeof Worker !== "undefined") throw 3;
     if ("clipboard" in navigator) throw 4;
     if (devicePixelRatio !== 1.25 || window.devicePixelRatio !== devicePixelRatio) throw 11;
   } else {
     if (navigator.userAgent !== "Agent B") throw 5;
     if (navigator.platform !== "Platform B") throw 6;
     if (location.origin !== "https://b.example") throw 7;
-    if (typeof Worker !== "function") throw 8;
     if (!("clipboard" in navigator)) throw 9;
     if (devicePixelRatio !== 2 || window.devicePixelRatio !== devicePixelRatio) throw 12;
   }
@@ -35,7 +33,7 @@ const first = {
   origin: "https://a.example",
   devicePixelRatio: 1.25,
   navigator: { userAgent: "Agent A", platform: "Platform A" },
-  features: { workerType: "undefined", clipboard: false, topLevel: true, openFilePicker: false },
+  features: { clipboard: false, topLevel: true, openFilePicker: false },
 };
 const second = {
   version: 1,
@@ -43,7 +41,7 @@ const second = {
   origin: "https://b.example",
   devicePixelRatio: 2,
   navigator: { userAgent: "Agent B", platform: "Platform B" },
-  features: { workerType: "function", clipboard: true, topLevel: false, openFilePicker: true },
+  features: { clipboard: true, topLevel: false, openFilePicker: true },
 };
 
 function split(deployment, flags = [], sourceText = entry) {
@@ -95,20 +93,18 @@ test("Window startup preserves argument order and local effects across the split
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
 });
 
-test("neither a Window deployment nor its startup identities supply a console", () => {
+test("a Window has a console, but calling its methods is not modeled", () => {
   for (const [deployment, flags, world] of [
     [first, [], "deployment"],
     [undefined, hostFlags({ builtins: ["window"] }), "reference"],
   ]) {
-    for (const [receiver, missing] of [
-      ["console", { kind: "binding", name: "console" }],
-      ["window.console", { kind: "property", receiver: "window", key: "console" }],
-    ]) {
+    for (const receiver of ["console", "window.console"]) {
       const { status, verdict, out } = split(deployment, flags, `const marker = 7; ${receiver}.log(marker);`);
       assert.equal(status, 1, JSON.stringify(verdict));
       assert.equal(verdict.status, "rejected");
       assert.equal(verdict.reference.world, world);
       assert.equal(verdict.reference.end, "stopped");
+      const missing = { kind: "property", receiver: "console", key: "log" };
       assert.deepEqual(verdict.reference.unansweredHostRef, missing);
       assert.equal(verdict.certificateStartup, undefined);
       assert.equal(existsSync(out), false);
@@ -496,7 +492,7 @@ test("Window startup uses declared clipboard method presence", () => {
 });
 
 test("an explicitly absent feature yields false, while an omitted feature leaves startup unknown", () => {
-  const { status, verdict, out } = split({ ...first, features: { workerType: "undefined" } });
+  const { status, verdict, out } = split({ ...first, features: {} });
   assert.equal(status, 1);
   assert.equal(verdict.reference.end, "stopped");
   assert.match(verdict.reference.reason, /clipboard/);
@@ -533,7 +529,6 @@ test("invalid and unknown deployment fields are refused before publication", () 
     [{ ...first, devicePixelRatio: 0 }, /deployment\.devicePixelRatio/],
     [{ ...first, devicePixelRatio: "2" }, /deployment\.devicePixelRatio/],
     [{ ...first, navigator: { platform: 42 } }, /navigator\.platform/],
-    [{ ...first, features: { workerType: "missing" } }, /features\.workerType/],
     [{ ...first, features: { clipboard: null } }, /features\.clipboard/],
     [{ ...first, features: { topLevel: "true" } }, /features\.topLevel/],
     [{ ...first, features: { topLevel: true, windowPresence: { top: false } } }, /features\.windowPresence\.top/],
@@ -623,18 +618,14 @@ test("feature probes and DOM interfaces must agree on presence and global type",
   for (const [fields, reason] of [
     [{ features: { clipboard, windowPresence: { ClipboardItem: true } } }, /features\.clipboard\.item/],
     [{ features: { clipboard }, dom: interfaces("ClipboardItem") }, /dom\.windowInterfaces: ClipboardItem/],
-    [{ features: { workerType: "undefined" }, dom: interfaces("Worker") }, /dom\.windowInterfaces: Worker/],
-    [
-      { features: { workerType: "function" }, startup: { undefinedGlobals: ["Worker"] } },
-      /startup\.undefinedGlobals: Worker/,
-    ],
+    [{ startup: { undefinedGlobals: ["Worker"] } }, /startup\.undefinedGlobals: Worker/],
   ]) {
     const { status, verdict, out } = split({ version: 1, profile: "window", ...fields });
     assert.equal(status, 1);
     assert.match(verdict.reason, reason);
     assert.equal(existsSync(out), false);
   }
-  const features = { workerType: "function", clipboard, windowPresence: { ClipboardItem: false } };
+  const features = { clipboard, windowPresence: { ClipboardItem: false } };
   const control = split(
     { version: 1, profile: "window", features, dom: interfaces("Worker") },
     [],
@@ -671,12 +662,12 @@ test("a stock Window allocates detached images and accepts SVG sources", () => {
 });
 
 test("host promises cannot override deployment observations, even before a probe runs", () => {
-  const worker = hostFlags({ globals: { Worker: "absent" } });
-  const probe = 'const marker = 1; if (typeof Worker !== "undefined") throw 1; export { marker };';
+  const picker = hostFlags({ globals: { showSaveFilePicker: "absent" } });
+  const probe = 'const marker = 1; if (typeof showSaveFilePicker !== "undefined") throw 1; export { marker };';
   const dead = "const marker = 1; export { marker };";
   for (const [deployment, flags, program, reason] of [
-    [second, worker, probe, /typeof Worker/],
-    [second, ["--placement-only", ...worker], dead, /typeof Worker/],
+    [second, hostFlags({ globals: { Worker: "absent" } }), dead, /typeof Worker/],
+    [second, ["--placement-only", ...hostFlags({ globals: { Worker: "absent" } })], dead, /typeof Worker/],
     [second, hostFlags({ builtins: ["window"], globals: { devicePixelRatio: "absent" } }), dead, /devicePixelRatio/],
     [first, hostFlags({ globals: { document: "absent" } }), dead, /typeof document/],
     [{ ...first, features: { windowPresence: { devicePixelRatio: false } } }, [], dead, /devicePixelRatio/],
@@ -688,15 +679,15 @@ test("host promises cannot override deployment observations, even before a probe
     assert.equal(verdict.certificateStartup, undefined);
     assert.equal(existsSync(out), false);
   }
-  const absent = { ...first, features: { workerType: "undefined", windowPresence: { Worker: false } } };
-  const checked = split(absent, worker, probe + 'if ("Worker" in window) throw 2;');
+  const absent = { ...first, features: { windowPresence: { showSaveFilePicker: false } } };
+  const checked = split(absent, picker, probe + 'if ("showSaveFilePicker" in window) throw 2;');
   assert.equal(checked.status, 0, JSON.stringify(checked.verdict));
   assert.equal(checked.verdict.certificateStartup.candidateCertifiedNormal, true);
   for (const deployment of [first, { version: 1, profile: "window" }]) {
-    const { status, verdict } = split(deployment, worker, probe);
+    const { status, verdict } = split(deployment, picker, probe);
     assert.equal(status, 0, JSON.stringify(verdict));
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-    assert.ok(verdict.hostPromises.some(({ id }) => id === "typeof-undefined:Worker"));
+    assert.ok(verdict.hostPromises.some(({ id }) => id === "typeof-undefined:showSaveFilePicker"));
   }
 });
 

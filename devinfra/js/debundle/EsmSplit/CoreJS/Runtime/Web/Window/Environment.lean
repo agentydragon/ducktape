@@ -7,14 +7,9 @@ public import EsmSplit.CoreJS.Runtime.Operators
 
 /-! Observations one browser deployment makes about its Window before the bundle runs:
 the top window, the viewport scale, the current event outside a dispatcher, the
-Navigator strings, the ambient Worker type, and the clipboard capabilities the editor
-probes. -/
+Navigator strings and the clipboard capabilities the editor probes. -/
 
 namespace CoreJS
-
-def TypeofTag.ofText? (text : String) : Option TypeofTag :=
-  let tags : List TypeofTag := [.undefined, .object, .boolean, .number, .bigint, .string, .symbol, .function]
-  tags.find? (·.text == text)
 
 structure NavigatorData where
   platform : Option String := none
@@ -49,7 +44,6 @@ structure WindowEnvironment where
   outsideEvent : Bool := false
   origin : Option String := none
   navigator : NavigatorData := {}
-  workerType : Option TypeofTag := none
   clipboard : Option ClipboardFeatures := none
   windowPresence : List (String × Bool) := []
   openFilePicker : Option Bool := none
@@ -97,7 +91,6 @@ theorem HostPremises.numericWindowGlobal {p : HostPremises} {w : World} {key : S
     rfl
 
 def WindowEnvironment.premises (env : WindowEnvironment) : HostPremises where
-  typeofBindings := env.workerType.toList.map fun tag => ("Worker", tag)
   refs :=
     (env.topWindow.toList.flatMap fun top => WindowEnvironment.globalRead "top" (.identity top)) ++
     (env.devicePixelRatioBits.toList.flatMap fun bits => WindowEnvironment.globalRead "devicePixelRatio" (.number bits)) ++

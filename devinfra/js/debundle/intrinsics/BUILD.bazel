@@ -12,6 +12,26 @@ js_binary(
     visibility = ["//devinfra/js/debundle:__pkg__"],
 )
 
+js_binary(
+    name = "window",
+    data = [
+        "//:node_modules/@webref/idl",
+        "//:node_modules/web-features",
+        "//:node_modules/webidl2",
+    ],
+    entry_point = "window.mjs",
+    visibility = ["//devinfra/js/debundle:__pkg__"],
+)
+
+genrule(
+    name = "window_json",
+    testonly = True,
+    outs = ["window.json"],
+    cmd = "BAZEL_BINDIR=$(BINDIR) $(execpath :window) --json > $@",
+    tools = [":window"],
+    visibility = ["//devinfra/js/debundle/integration/browser_modules:__pkg__"],
+)
+
 js_test(
     name = "extract_test",
     args = ["$(rootpath @ecma262_spec//file)"],

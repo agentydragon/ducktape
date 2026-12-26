@@ -5,6 +5,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
 public import EsmSplit.CoreJS.Runtime.Web.DOMException
 public import EsmSplit.CoreJS.Runtime.Web.MutationObserver
 public import EsmSplit.CoreJS.Runtime.Web.Window.Globals
+public import EsmSplit.CoreJS.Runtime.Web.Window.Standard
 
 @[expose] public section
 
@@ -13,18 +14,18 @@ namespace CoreJS.HostPremises
 /-- Window functions whose availability and identity are observed at startup. -/
 def windowFeatureFunctions : List String := ["atob", "btoa", "WebSocket", MutationObserver.identity]
 
-/-- Selected Web APIs in a Window deployment. Optional capabilities such as
-Worker and clipboard availability still require separate deployment evidence. -/
+/-- A standard page whose globals are untouched. The generated table says which globals exist and their types.
+What a call of one does needs its own model. A global that needs a secure context or that only some browsers
+have, such as `showSaveFilePicker`, needs separate deployment evidence. -/
 def windowStartup : HostPremises := Id.run do
-  let functions := sameNames ["reportError", "setTimeout", "clearTimeout", WebName.queueMicrotask, WebName.messageChannel,
-    WebName.abortController, WebName.requestAnimationFrame, "HTMLCanvasElement"] ++ sameNames windowFeatureFunctions ++
-      [("DOMException", DOMException.identity)]
-  let objects := sameNames ["document", "location", "navigator", "performance"]
-  let aliases := BrowserGlobals.aliases.map fun name => (name, "window")
+  -- Every major browser has `reportError`, but web-features does not list it.
+  let functions := sameNames ("reportError" :: StandardWindow.functions.filter (· != "DOMException")) ++
+    [("DOMException", DOMException.identity)] ++
+    StandardWindow.eventTargetOperations.map fun name => (name, "EventTarget.prototype." ++ name)
+  let objects := sameNames StandardWindow.objects
+  let aliases := ("frames" :: BrowserGlobals.aliases).map fun name => (name, "window")
   let globals := aliases ++ objects ++ functions
-  let windowKeys := BrowserGlobals.aliases ++ ["document", "location", "navigator", WebName.queueMicrotask,
-    WebName.abortController, WebName.requestAnimationFrame] ++ windowFeatureFunctions ++ ["DOMException"]
-  let windowMembers := globals.filter (fun (name, _) => windowKeys.contains name) ++
+  let windowMembers := globals ++
     ecmascriptBindings.filter (fun (name, _) => ["Object", "Error", "Promise"].contains name)
   let performanceNow := WebName.performanceNow
   return {
@@ -38,8 +39,8 @@ def windowStartup : HostPremises := Id.run do
        (.property "performance" "now", .identity performanceNow),
        (.property "HTMLCanvasElement" "prototype", .identity "HTMLCanvasElement.prototype"),
        (.property DOMException.identity "prototype", .identity DOMException.prototypeHandle)] ++
-      (["window", "document"].flatMap fun owner => ["addEventListener", "removeEventListener"].filterMap fun key =>
-        (WebName.eventTargetMember key).map fun identity => (.property owner key, .identity identity)) }
+      ["addEventListener", "removeEventListener"].filterMap fun key =>
+        (WebName.eventTargetMember key).map fun identity => (.property "document" key, .identity identity) }
 
 end CoreJS.HostPremises
 

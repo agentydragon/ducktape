@@ -10,3 +10,14 @@ object's § 19 properties. It throws on any clause it cannot read.
 
 `intrinsics:extract_test` compares the table with Node 22's realm ([`reflect.mjs`](reflect.mjs)). The test lists the
 expected differences: ES2025 features Node 22 lacks, later proposals and V8 extensions, and one V8 deviation.
+
+## Globals of a page
+
+[`window.mjs`](window.mjs) prints the globals that `window` in the
+[`host` section](../cli/README.md#host-section) promises. Web IDL (`@webref/idl`) says what a page's Window exposes and
+[web-features](https://web-platform-dx.github.io/web-features/) which of it is Baseline "widely available". It leaves out
+globals that need a secure context, values that differ between pages, and `localStorage` and `sessionStorage`, whose
+getters throw if the page may not use storage. The package versions in `package.json` are exact, because an update can
+add globals and so change verdicts.
+
+`integration/browser_modules:standard_window_test` checks the names and types in Chromium.

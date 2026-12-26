@@ -41,7 +41,7 @@ def main : IO Unit := do
   let .ok (.str "undefined") _ := typeOfName "trulyMissing" |
     throw (IO.userError "typeof did not recognize a missing name")
   let empty := ({} : WindowEnvironment).specialize World.probe
-  unless (read empty (.binding "top")).isNone && (empty.globalTypeof "Worker" empty.init).isNone &&
+  unless (read empty (.binding "top")).isNone &&
       (empty.hostIn "navigator" "clipboard" empty.init).isNone &&
       (empty.hostGetValue "navigator" "platform" empty.init).isNone do
     throw (IO.userError "the empty window environment supplied a deployment observation")
@@ -54,7 +54,6 @@ def main : IO Unit := do
     topWindow := some "parentWindow"
     devicePixelRatioBits := some 0x4000000000000000
     navigator := { platform := some "test platform", userAgent := some "test agent" }
-    workerType := some .undefined
     clipboard := some features }
   let frame := env.specialize base
   unless read frame (.binding "top") == some (.identity "parentWindow") &&
@@ -71,8 +70,6 @@ def main : IO Unit := do
     throw (IO.userError "top-level and child window identity evidence was conflated")
   let some (.prim (.str platform), _) := frame.hostGetValue "navigator" "platform" frame.init |
     throw (IO.userError "missing navigator platform")
-  let some (.ret (.str ty), _) := frame.globalTypeof "Worker" frame.init |
-    throw (IO.userError "missing typeof Worker")
-  unless platform == "test platform" && ty == "undefined" do throw (IO.userError "incorrect browser observations")
+  unless platform == "test platform" do throw (IO.userError "incorrect browser observations")
 
 end
