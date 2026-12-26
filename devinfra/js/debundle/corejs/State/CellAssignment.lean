@@ -23,10 +23,6 @@ structure ReachedString (s : State W) (env : Env) (x : Name) (cell : Addr) (text
   linked : env.vars.lookup x = some cell
   live : s.cellAt cell = some ⟨some (.str (.text text)), true⟩
 
-theorem ReachedString.atState {s : State W} {env x cell text} (reached : ReachedString s env x cell text)
-    (t : State w) (same : t.cellAt cell = s.cellAt cell) : ReachedString t env x cell text :=
-  ⟨reached.linked, same.trans reached.live⟩
-
 end CoreJS
 
 end

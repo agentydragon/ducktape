@@ -2,7 +2,6 @@ module
 
 public import Checker.Footprint.Trace
 public import Checker.Footprint.Visible
-public import Checker.Statement.Region
 public import Checker.Compare.PromiseDomain
 public import Std.Data.HashMap
 import CoreJS.Machine.CallIsolation
@@ -510,19 +509,6 @@ theorem keepsLayout {w : World} {fuel : Nat} {u : LinkedUnit} {s t : State w}
   rw [done] at kept
   exact ⟨kept.rows, kept.bindings⟩
 
-/-- A statement confined to its own row leaves every other row alone. -/
-theorem keepsRows {w : World} {s t : State w} {r fuel : Nat} {u : LinkedUnit} (away : r ≠ u.id+1)
-    {R : Addr → Prop} (confined : Local (u.id+1) R (Machine.execStmt fuel u.env u.stmt : M w Flow))
-    (ran : Machine.runUnits fuel [u] s = .ok () t) : Kept r s t := by
-  obtain ⟨_, _, first, rest⟩ := bind_ok ran
-  cases rest
-  obtain ⟨H, C, rfl⟩ := confined.inRegion_put first
-  refine ⟨fun a h => ?_, fun a h => ?_⟩
-  · change (s.put (u.id+1) H C).cellAt a = _
-    simp [State.cellAt_put, h, away]
-  · change (s.put (u.id+1) H C).objAt a = _
-    simp [State.objAt_put, h, away]
-
 /-- Before the first statement without a summary, nothing has been reached. -/
 private def Known.track (k : Known ps ready pre) : Known ps ready pre :=
   match k.linked with
@@ -605,18 +591,15 @@ private def Known.reach? (k : Known ps ready pre) (u : LinkedUnit) : Option (Rea
     else none
 
 /-- Without a summary the probe state does not advance. A region outside the
-reach of the statement survives, and so does every other region if the syntax
-of the statement confines it to its own. -/
+reach of the statement survives. -/
 private def Known.keep (k : Known ps ready pre) (u : LinkedUnit) : Known ps ready (pre ++ [u]) :=
-  let confined := Thunk.mk fun _ => MachineRegion.localFor? k.state.base.cells.size u
   let reach := k.reach? u
   let facts : Facts := {
     -- `k.holds` may ask every earlier statement, so it comes last. Outside the reach it is true.
     base := fun p => (p.region?.any fun r => reach.any fun x => !x.visible.contains r) || (match p with
       | .slot a => (k.state.cellAt a).isSome
       | .bindingCount r | .objectCount r => r != u.id+1
-      | .answer .. => false
-      | .binding a | .object a => a.region != u.id+1 && confined.get.isSome) && k.holds p }
+      | .answer .. | .binding _ | .object _ => false) && k.holds p }
   { state := k.state
     count := k.count+1
     counted := by simp [k.counted]
@@ -672,11 +655,7 @@ private def Known.keep (k : Known ps ready pre) (u : LinkedUnit) : Known ps read
             | bindingCount r => cases at_p; exact congrArg View.count (layout.rows r other).2
             | objectCount r => cases at_p; exact congrArg View.count (layout.rows r other).1
             | answer => cases at_p
-      · have alone {r : Nat} (h : (r != u.id+1 && confined.get.isSome) = true) : Kept r mid t := by
-          rw [Bool.and_eq_true, bne_iff_ne] at h
-          obtain ⟨⟨row⟩, _⟩ := Option.isSome_iff_exists.mp h.2
-          exact keepsRows h.1 (row w fuel) last
-        cases p with
+      · cases p with
         | slot a =>
           simp only [Point.view, View.fill, View.slot.injEq] at before ⊢
           obtain ⟨b, here⟩ := Option.isSome_iff_exists.mp known
@@ -686,9 +665,7 @@ private def Known.keep (k : Known ps ready pre) (u : LinkedUnit) : Known ps read
           simp only [after, there, Option.map_some]
         | bindingCount r => exact congrArg View.count (layout.rows r (by simpa using known)).2
         | objectCount r => exact congrArg View.count (layout.rows r (by simpa using known)).1
-        | binding a => exact congrArg View.binding ((alone known).cells a rfl)
-        | answer => simp at known
-        | object a => exact congrArg View.object ((alone known).objects a rfl) }
+        | binding | object | answer => simp at known }
 
 /-- Advance over a statement with a summary. A symbol replaces a stale value,
 which the statement can then no longer inspect, so its needs stay the same

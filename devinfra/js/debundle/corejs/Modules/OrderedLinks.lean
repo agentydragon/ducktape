@@ -14,10 +14,6 @@ namespace CoreJS.HoistedFunctionLink
 
 open LinkedBehavior
 
-/-- The active statements with exactly the lexical bindings they capture. -/
-def executableUnits (linked : CheckedLink source w display) : List LinkedUnit :=
-  captureUnits ((unitsOf linked.linked).filter fun u => !u.stmt.inert)
-
 theorem captured (us : List LinkedUnit) : SameUnits (captureUnits us) us := by
   induction us with
   | nil => exact .nil

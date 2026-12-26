@@ -87,19 +87,6 @@ theorem runUnits_le (le : n ≤ m) (units : List LinkedUnit) :
     obtain ⟨id, stmt, env⟩ := unit
     exact M.le_bind (unitStep_le le id env stmt) fun _ => ih
 
-/-- Two adjacent budgets determine a monotone machine result: exhaustion
-at the lower budget covers all smaller ones, and success at its successor
-preserves the complete state at every larger budget. -/
-theorem resultAtBoundary {run : Nat → Res W α} {k : Nat} {v : α} {t : State W}
-    (more : ∀ {i j}, i ≤ j → (run i).le (run j))
-    (short : run k = .fuel) (done : run (k+1) = .ok v t) (fuel : Nat) :
-    run fuel = if fuel < k+1 then .fuel else .ok v t := by
-  split
-  · exact (more (i := fuel) (j := k) (by omega)).elim id (·.trans short)
-  · rcases more (i := k+1) (j := fuel) (by omega) with h | h
-    · rw [done] at h; contradiction
-    · exact h.symm.trans done
-
 theorem executeJob_le (le : n ≤ m) (job : Job) :
     (executeJob n job : M W (ReactionResult W)) ⊑ executeJob m job := by
   have sim := mono (W := W) n m le

@@ -43,19 +43,6 @@ theorem Evaluates.member {key : String} (base : Evaluates s env a i x t)
   rw [base]
   exact resumeValue (get n) k n
 
-/-- [EvaluateCall](https://tc39.es/ecma262/#sec-evaluatecall) and
-[EvaluateNew](https://tc39.es/ecma262/#sec-evaluatenew) save the callee
-before ArgumentListEvaluation. Both argument lists start in the state
-left by the callee. A call supplies undefined as thisValue. Construction
-uses the saved value as newTarget too. -/
-theorem Evaluates.beforeArguments (callee : Evaluates s env a i v t) (es : List Expr)
-    (k : List Frame) (n : Nat) :
-    run (n+1+i+1) (.expr env (.call a es), k) s =
-      run n (.args env es, .callArgs v .undef :: k) t ∧
-    run (n+1+i+1) (.expr env (.new a es), k) s =
-      run n (.args env es, .newArgs v :: k) t :=
-  ⟨callee (.callCallee env es :: k) (n+1), callee (.newCallee env es :: k) (n+1)⟩
-
 /-- Evaluate both operands in order before applying the operation. -/
 theorem Evaluates.operands (left : Evaluates s env a i x t) (right : Evaluates t env b j y u)
     (op : BinOp) (k : List Frame) (n : Nat) :
