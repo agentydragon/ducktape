@@ -1383,28 +1383,19 @@ can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
   turn navigation on a long synthetic Session with tool output, removed ranges and
   settlements. Find operator requests and replies without scanning every delta or
   confusing automated inbox notices with user instructions. Preserve read authority.
-- **`SESSION_ATTACH_GUIDANCE` — find the right retained store.** The
-  [Thread picker](../app/frontend/sessions/page.tsx) offers ready same-Identity hosts;
-  the [Dispatcher](../controlplane/session_dispatcher/dispatcher/attach.go) still needs the original
-  HarnessStore and sealed continuation. Show authorized operators why no host qualifies,
-  how to mount the right store and which destinations are compatible. Cover two ready
-  hosts with different stores and no matching host. Keep native conversation IDs private.
-- **`SESSION_HANDOFF_RECOVERY` — recover an interrupted attach.** Reproduce losing
-  destination B after BeginHandoff, both before and after sealed History transfer.
-  [The handoff](../controlplane/session_dispatcher/internal/store/terminal.go) pins B for this generation;
-  [close and archive](../controlplane/session_dispatcher/internal/store/admission.go) reject unfinished
-  transfers. Surface the pinned destination and phase after reload, allow safe same-target
-  retry, and define recovery for permanently deleted B before permitting any retarget.
-  Verify one History writer, unchanged retained events and no duplicate queued delivery.
-- **`RETAINED_VOLUME_UI` — inspect and release retained storage.** Extend the
-  [creation form's inventory](../app/frontend/sandboxes/list.tsx) with a discoverable
-  operator view of Workspace and HarnessStore UIDs, purpose, size, attachment, backing
-  and deletion state. Link dependent Sessions. An unattached volume can still be the
-  only copy of a detached Session's continuation. Resolve those references authoritatively
-  before exposing [DeleteVolume](../controlplane/environments/internal/service/volumes.go), which
-  deletes the PVC. Require explicit confirmation and server-side protection against
-  attachment races, unresolved dependencies and replaced claims. Show pending deletion,
-  refresh and safe retry; verify denied access and preservation of unrelated volumes.
+- **`SESSION_ATTACH_GUIDANCE` — verify destination selection.** Exercise the
+  [Thread picker](../app/frontend/sessions/page.tsx) with two ready hosts of
+  the same Identity and different stores. Check that only the matching
+  HarnessStore is offered. With no match, check the mount guidance and absence
+  of native conversation IDs. Keep [restore checks](../controlplane/session_dispatcher/dispatcher/attach.go)
+  authoritative if the destination changes after selection.
+- **`SESSION_HANDOFF_RECOVERY` — recover an interrupted attach.** Test losing
+  destination B after [BeginHandoff](../controlplane/session_dispatcher/internal/store/terminal.go)
+  for a scoped store and before or after a legacy History transfer.
+  Show the pinned destination and phase after reload. Support safe same-target
+  retry. Define recovery for a permanently lost B before permitting any retarget.
+  Preserve the [close and archive fence](../controlplane/session_dispatcher/internal/store/admission.go).
+  Verify one History writer, unchanged retained events and no duplicate delivery.
 
 ### `SESSION_LAUNCH_FRICTION` — fewer clicks to start useful work
 
