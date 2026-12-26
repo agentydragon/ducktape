@@ -18,13 +18,12 @@ from agentplane.controlplane.environments.testing.environment_service_process im
     run_environment_service,
 )
 from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
-from agentplane.controlplane.session_dispatcher.api import (
+from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2, session_dispatcher_pb2_grpc
+from agentplane.controlplane.session_dispatcher.client import SandboxControlClient, SandboxRunner
+from agentplane.controlplane.session_dispatcher.runtime_proxy_metadata import (
     ENVIRONMENT_UID_HEADER,
     INCARNATION_UID_HEADER,
-    session_dispatcher_pb2,
-    session_dispatcher_pb2_grpc,
 )
-from agentplane.controlplane.session_dispatcher.client import SandboxControlClient, SandboxRunner
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import (
     DispatcherProcess,
     run_dispatcher_with_environment,

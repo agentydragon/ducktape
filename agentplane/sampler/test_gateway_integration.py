@@ -18,6 +18,7 @@ from PIL import Image
 from agentplane.action_service.api import action_service_pb2
 from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import admitted, create_and_wait
+from agentplane.env.api import executor_pb2, executor_pb2_grpc
 from agentplane.env.native.codex.testing.requests import InputMessage, ResponsesRequest
 from agentplane.env.native.codex.testing.responses_sse import (
     CustomToolCall,
@@ -27,7 +28,6 @@ from agentplane.env.native.codex.testing.responses_sse import (
     response_stream,
 )
 from agentplane.env.native.testing.model_endpoint import ModelExchange
-from agentplane.env.api import executor_pb2, executor_pb2_grpc
 from agentplane.env.runtime.execution.testing.executor_companion import ExecutorCompanion, inspect_executor_companion
 from agentplane.grpc.calls import dial
 from agentplane.history_service.api import history_service_pb2

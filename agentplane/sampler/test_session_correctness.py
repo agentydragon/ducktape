@@ -20,9 +20,9 @@ import pytest
 import pytest_bazel
 from tenacity import AsyncRetrying, Retrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
+from agentplane.env.api import executor_pb2, executor_pb2_grpc
 from agentplane.env.native.codex.testing.responses_sse import CustomToolCall, FunctionCall, Message, response_stream
 from agentplane.env.native.testing.model_endpoint import JsonResponse, SseEvent
-from agentplane.env.api import executor_pb2, executor_pb2_grpc
 from agentplane.grpc.serving import serving
 from agentplane.proto import event_pb2
 from agentplane.sampler import config_pb2

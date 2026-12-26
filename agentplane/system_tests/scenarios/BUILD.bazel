@@ -297,7 +297,7 @@ py_library(
     srcs = ["session_deletion.py"],
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_pb2",
-        "//agentplane/controlplane/session_dispatcher:api",
+        "//agentplane/controlplane/session_dispatcher:runtime_proxy_metadata",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2_grpc",
         "//agentplane/grpc:calls",
