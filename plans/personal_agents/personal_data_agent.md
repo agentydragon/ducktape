@@ -1,16 +1,11 @@
 # Personal-data agent
 
-Requirements H1–H4 and W2 are in <../../docs/personal_agents/requirements.md>. The agent is
-not deployed. Select a runtime and verify self-hosting, user-accessible traces, network-isolated
-command execution and durable memory together; execution outside the harness container is a
-preference conditional on preserving memory.
-
-The earlier proposal used the `public-coder-agent` OpenClaw deployment and iron-proxy as its
-baseline. Public Coder is now parked and its Iron proxy is retired; its current status and revival
-conditions are in <../../cluster/parked/public-coder-agent/README.md>. The prior measurements in
-<../../docs/personal_agents/findings/README.md> are useful evidence for that tested setup, not proof
-that a new personal-data deployment meets these requirements. The Console's former tool-call
-execution and approval path is also retired (<../../haku/console/README.md>).
+[H1–H4, W2](../../docs/personal_agents/requirements.md). Test self-hosting,
+inspectable traces, network isolation and durable memory together. Prefer
+separate execution only if recall survives the split.
+[Public Coder](../../cluster/parked/public-coder-agent/README.md) is parked.
+Its [measurements](../../docs/personal_agents/findings/README.md) cover the
+tested versions only.
 
 ## Runtime and execution boundary
 
@@ -26,23 +21,32 @@ execution and approval path is also retired (<../../haku/console/README.md>).
 - Investigate execution outside the harness as W2, without assuming it keeps tool output away from
   the model: the agent may legitimately receive that output. Preserve workspace data and define
   reconciliation for interrupted commands before adopting a split. The `WorkerProvider` evaluation
-  and OpenShell caveats are tracked in <TODO.md>.
+  and OpenShell prerequisites are [conditional](TODO.md#conditional-experiments).
 
 ## Credentials and data access
 
-Keep provider refresh tokens and access tokens outside the agent's execution environment. Scope
-upstream credentials to the minimum per surface; a proxy path rule is defense in depth, not a
-substitute for a read-only grant. Evaluate which existing MCP servers provide the needed narrowly
-scoped operations and which other APIs need a credential broker. The old Console approval queue is
-not an available implementation; name and verify the policy and approval owner for every write.
+- Keep access and refresh tokens outside command execution. Match upstream
+  grants to each surface. Review [Airlock grants](TODO.md#personal-data),
+  consent and expiry. Check network policy for both commands and MCP servers.
+- Compare server-held MCP credentials with proxy substitution. For every
+  write, identify and test the policy and approval owner. The [Console](../../haku/console/README.md)
+  approval queue is retired.
 
-The earlier investigation compared server-held MCP credentials with iron-proxy's `oauth_token`
-transform and rejected mirroring a live access token into the agent. Iron-proxy is a candidate to
-re-evaluate, not a deployed dependency. Before selecting any broker, verify refresh and rotation,
-restart behavior, host/path matching, CONNECT handling, token custody, and network policy for both
-agent and MCP-server processes. The concrete iron-proxy probes remain in <TODO.md>. Re-check the
-current Google consent and token lifetime for the chosen OAuth clients rather than treating the
-prior weekly expiry as a permanent contract.
+### If evaluating Iron again
+
+[Iron](../../docs/personal_agents/credential_proxy.md) is retired.
+Its `oauth_token` example leaves these tests open in an isolated lab.
+
+1. Exercise `grant: refresh_token` with one Google client and one read-only
+   Gmail scope. Expect an authorized read from `gmail.googleapis.com` with
+   no provider credentials in the caller.
+2. Check missing-token failure and `require: true` on `CONNECT` separately.
+   [F15](../../docs/personal_agents/findings/egress_and_tls.md) measured the
+   `secrets` transform. Verify the advertised per-entry `502` behavior for OAuth.
+3. On `www.googleapis.com`, verify path separation between Calendar and
+   Drive, including whether the allowlist needs a paired `CONNECT` rule.
+4. Check concurrent Airlock and broker refresh, token replacement, stale
+   environment copies and restart ordering before sharing a refresh token.
 
 ## Acceptance
 

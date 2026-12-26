@@ -68,7 +68,7 @@ all required Kubernetes wiring.
   `GITHUB_TOKEN` (F7). Reading a token from disk also risks persisting it in
   session memory (F10).
 - The Iron `oauth_token` example suggested a Gmail refresh flow.
-  [Lab checks](../../plans/personal_agents/personal_data_agent.md)
+  [Lab checks](../../plans/personal_agents/personal_data_agent.md#if-evaluating-iron-again)
   remain open. Avoid building a broker merely to duplicate token refresh.
   Response policy belongs at the authorization boundary.
 - Keep provider tokens outside agent-readable namespaces.
@@ -116,4 +116,4 @@ worker trial established W2.
 - Workers authored history without standing model, forge or cloud
   credentials. The gateway adopted commits and owned pushes and PRs.
 - `registerWorkerProvider` exposed the provider interface. Bundled
-  `crabbox` leased cloud VMs. [Pod feasibility checks](../../plans/personal_agents/TODO.md).
+  `crabbox` leased cloud VMs. [Pod feasibility checks](../../plans/personal_agents/TODO.md#conditional-experiments).
