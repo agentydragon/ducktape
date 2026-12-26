@@ -1,26 +1,11 @@
-# Consumers of Sandbox UIDs
+# Finish the Environment UID rename
 
-The Runtime [watch request and response](../env/runtime/control/environment_runtime.proto)
-use `environment_uid` on tag 1 and `incarnation_uid` on tag 2. The [Runtime server](../env/runtime/control/server.go),
-[controller](../controlplane/environments/internal/controller/runtime_states.go),
-[lifecycle observer](../controlplane/environments/internal/runtimecontrol/observer.go),
-[Runtime observer](../controlplane/environments/runtimeproxy/runtime_observer.go) and
-[assignment observer](../controlplane/environments/runtimeproxy/assignment_observer.go) exchange
-binary gRPC messages. Older peers use the same tags. Direct calls still carry
-the separate `agentplane-sandbox-uid` metadata key.
-
-App `CreateSessionRequest.environment_uid` keeps tag 3. The
-[browser](../app/frontend/transport/connect.ts) and [Python test client](../app/testing/client.py)
-both use binary Connect. The nested `spec` contains SessionSpec ProtoJSON in a Struct;
-the target UID is a separate protobuf field. Tests that explicitly send JSON use
-`environmentUid`.
+[Rename scope](../TODO.md) · Preserve field numbers and types, reserved names
+and tags. Inventory both `sandbox_uid` and `sandboxUid` in retained JSON and
+external clients before changing a spelling. A binary-compatible rename still
+changes generated accessors.
 
 ## Remaining protobuf fields
-
-Two active fields still use `sandbox_uid`. Keep their numbers and types.
-A binary peer sees the same field; a generated caller needs the new accessor.
-Check both `sandbox_uid` and `sandboxUid` before changing a JSON contract.
-Leave reserved names and numbers reserved.
 
 1. **[SandboxIncarnationChanged](../env/runtime/execution/executor.proto), tag 1.**
    [Runtime](../env/runtime/internal/coordinator/forward.go) and
@@ -37,15 +22,19 @@ Leave reserved names and numbers reserved.
    key stable until every active restore reader can handle the new format.
    Even writing both keys would break an old strict reader.
 
-## Independent contracts
+## Check independently before changing names
 
+- **Runtime and app.** Keep the [watch UID tags](../env/runtime/control/environment_runtime.proto)
+  and [direct-call metadata](../env/runtime/control/server.go) separate.
+  `agentplane-sandbox-uid` is a literal header. [App `CreateSessionRequest.environment_uid`](../app/app_service.proto)
+  is binary tag 3 (`environmentUid` in JSON), outside the nested SessionSpec Struct.
 - **CLI and Actions.** [Session creation](../cli/internal/session_dispatcher/session_dispatcher.go)
   accepts `--sandbox` and `--sandbox-uid` and checks the spec's placement. Preserve
   those flags for scripts when adding alternatives. JSON output serializes the
   Dispatcher Session, not the app create request. [Environment Actions](../action_service/environments/contract/inputs.go)
-  and Session creation use `target.{name,uid}`; [Session attachment](../action_service/session_dispatcher/contract/inputs.go)
+  and Session creation use `target.uid` with optional `target.name`. [Session attachment](../action_service/session_dispatcher/contract/inputs.go)
   uses `environment_uid`. [MCP](../mcp_edge/internal/mcpserver/direct.go) advertises
-  Action schemas. A watch rename needs no Action rewrite. Before changing target
+  Action schemas. Before changing target
   shapes, check retained arguments and replay old requests against new readers.
 - **Persistence.** The sampler records `execution_scope.sandbox_uid` in
   [executor intent](../sampler/internal/executor/transport/session.go) and
@@ -65,6 +54,3 @@ Leave reserved names and numbers reserved.
   and [sandbox_child_create](../controlplane/environments/internal/sqlcdb/children.sql).
   Use new migrations that allow mixed replicas. Preserve wake uniqueness and
   teardown checks throughout the transition.
-
-This inventory covers checked-in consumers. It cannot establish which spellings
-external clients still send or which historical payloads are retained.
