@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -26,7 +27,7 @@ from ai_session_archive.database import (
 from ai_session_archive.file_staging import FileStaging
 from ai_session_archive.models import Harness, SessionKind, SnapshotImportState
 from ai_session_archive.record_payloads import PARSER_VERSION
-from ai_session_archive.restic import ResticRepository, ResticSnapshot
+from ai_session_archive.restic import REPOSITORY_MISSING_EXIT_CODE, ResticCommandError, ResticRepository, ResticSnapshot
 from ai_session_archive.session_identity import SourceSessionIdentity
 from ai_session_archive.session_kind_projection import project_missing_session_kinds
 from ai_session_archive.snapshot_inventory import (
@@ -46,6 +47,8 @@ from ai_session_archive.statuses import (
     SnapshotProcessingStatus,
 )
 from ai_session_archive.version_lineage import CHECKPOINT_INTERVAL, version_lineage_ranks
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -99,7 +102,25 @@ class SnapshotIngestor:
         )
 
     def ingest(self) -> IngestReport:
-        snapshots = sorted(self._source.restic.list_snapshots(), key=lambda row: (row.captured_at, row.id))
+        try:
+            listed = self._source.restic.list_snapshots()
+        except ResticCommandError as exc:
+            # A host that has never uploaded has no repository yet. Once a listing has succeeded, a
+            # missing repository means it was lost, which stays a failure.
+            if exc.returncode != REPOSITORY_MISSING_EXIT_CODE or self._has_imported():
+                raise
+            logger.warning(f"No Restic repository yet, nothing to import: {self._source.machine_id=}")
+            return IngestReport(
+                snapshots_seen=0,
+                snapshots_complete=0,
+                snapshots_incomplete=0,
+                files_complete=0,
+                files_partial=0,
+                files_failed=0,
+                files_unclassified=0,
+                codex_metadata_partial=0,
+            )
+        snapshots = sorted(listed, key=lambda row: (row.captured_at, row.id))
         self._ensure_source()
         self._inventory.discover(snapshots)
         project_missing_session_kinds(self._session_factory, self._source.machine_id)
@@ -125,6 +146,10 @@ class SnapshotIngestor:
         self._codex_metadata.project_titles(allow_index_only=all_inventoried)
         refresh_claude_titles(self._session_factory, self._source.machine_id)
         return self._report(available_snapshot_ids)
+
+    def _has_imported(self) -> bool:
+        with self._session_factory() as db:
+            return bool(db.scalar(select(exists().where(ResticSnapshotRow.machine_id == self._source.machine_id))))
 
     def _ensure_source(self) -> None:
         with self._session_factory() as db, db.begin():
