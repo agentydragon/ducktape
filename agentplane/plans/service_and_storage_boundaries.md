@@ -869,6 +869,8 @@ migration are still open.
   most common case", so there the creator and the bound Identity coincide. Deferred: binding a new
   box to an Identity with deliberately fewer permissions than the caller's is useful, but "difficult
   ... to implement properly at this point ... in a auto approved workflow" (operator, 2026-12-26).
+  It would need a parent and child relation between Identities, and a rule for the child's grants
+  when the parent "just lost permission A and gained permission B".
 - **Per-Identity quota.** The operator: "One option might be some kind of quota per identity or
   something". EnvironmentService could refuse `CreateEnvironment` past a configured count or
   resource total for the bound Identity. A quota bounds how much piles up; it does not decide who
