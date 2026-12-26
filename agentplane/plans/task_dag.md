@@ -466,112 +466,51 @@ owner lookup applied to legacy writers. Decide how to prove a new attachment and
 writers during Session reassignment. Keep the current writer and Sandbox UID checks until
 that handoff is defined; a Sandbox UID alone cannot replace writer authentication.
 
-### Approved caller-privilege delegation implementation
-
-Approved by the operator on 2026-10-31 ([#13229](https://github.com/agentydragon/ducktape/pull/13229))
-and implemented; the contract is in [Session delegation](../action_service/session_delegation/README.md).
-Fresh provisioning and broader authority keep their own decision gates (`ENVIRONMENT_MANAGEMENT`,
-`AGENT_LAUNCH_POLICY_DESIGN`).
-
 ### `PLATFORM_GUIDANCE_OWNERSHIP_DESIGN` — decide platform-guidance ownership and composition
 
-**Later decision; current duplication is accepted.** Design one authoritative owner/source for
-platform guidance while allowing placement- and environment-specific variants. Compare ownership and
-composition in the Environment Runtime's native harnesses and Central Sampler. Both paths already use
-a shared renderer and template; these do not settle which services distribute or compose guidance, or how deployment-
-specific content and runtime-specific needs reach each Session. Use the [Session and Environment model](session_environment_model.md#one-model-different-constraints)
-to compare concrete native-host and central-Sampler cases with zero, one and multiple attached
-environments, including deployment-specific URLs/configuration, placement and capability-specific
-guidance, and per-environment instructions.
-
-The review outcome is an ownership and composition/distribution proposal that explains update/version
-and failure semantics, and how the default platform guide remains truthful while an additive caller
-brief remains separate, without requiring presets. Keep current duplication until that proposal is
-reviewed; do not assume native and central runtime needs are interchangeable. This entry selects no
-guidance service, new network dependency, Dispatcher ownership, or runtime-unification mechanism.
-The [current guidance contract](../session_instructions/README.md) and
-[managed rollout](../sampler/docs/rollout_acceptance.md#managed-platform-guidance-rollout-2026-11-02-utc)
-remain valid during this later design; it does not block current reliability or delegation work.
-Related deferred work: [consolidate agents' access to documentation and system configuration](task_freezer.md#agent_platform_information_design--consolidate-documentation-and-system-configuration-access).
+**Later decision.** Who configures, composes and distributes [instructions](../session_instructions/README.md)?
+Compare [native and central placements](session_environment_model.md#one-model-different-constraints)
+with zero, one and several Environments. Cover deployment URLs and settings, capabilities,
+[per-Environment guidance](session_delegation_workflows.md#instruction-composition-still-open),
+versions, updates and failures. Require no presets. Keep the
+[existing rollout](../sampler/docs/rollout_acceptance.md#managed-platform-guidance-rollout-2026-11-02-utc)
+and separate configuration during review. Reliability, delegation and
+[agent documentation](task_freezer.md#agent_platform_information_design--consolidate-documentation-and-system-configuration-access)
+can proceed independently.
 
 ### `PLATFORM_GUIDANCE_SINGLE_OWNER` — consolidate platform-guidance ownership
 
-**Future refactor; blocked on `PLATFORM_GUIDANCE_OWNERSHIP_DESIGN` review.** Put the job of knowing
-the platform instructions in one authoritative owner, then migrate Environment Runtime and Central
-Sampler consumers to it. Remove independently maintained guidance configuration and selection rules
-from those consumers. The existing shared renderer and template do not by themselves complete this refactor. Consumers may
-cache or materialize resolved guidance; deployment-specific content, harness differences and
-per-environment instructions still need truthful composition under the reviewed design.
-
-Preserve frozen instructions for existing Sessions, additive caller instructions and harness/provider
-base prompts. Exit with both native and central workflows using the common owner and the redundant
-ownership removed. Owner placement and distribution remain design choices; this item does not
-require a new service and does not block current reliability or delegation work.
+**Blocked on guidance review.** Migrate Runtime and sampler to one owner. Remove duplicate
+configuration and selection rules. Local caches are fine. Preserve frozen Session instructions,
+additive caller briefs and harness or provider base prompts. Verify both workflows.
 
 ### `SESSION_TOOL_SURFACE_CONVERGENCE_DESIGN` — review a common Agentplane tool surface
 
-**Decision recorded; operation review remains.** To the proposal "Make the Dispatcher, EnvironmentService
-and History APIs the one model, authorized as the caller's Identity, with the CLI and MCP tools as
-thin adapters, and retire orchestration_v1", the operator answered "sounds good to me to show the
-actual internal interfaces (assuming the interfaces are sane)". Review the owning API interfaces
-and decide who may create environments and child Identities or grant access to them. The broker now
-writes those records through EnvironmentService and PolicyService. It still exercises its own
-service authority on an Action Decision. [#24213](https://github.com/agentydragon/ducktape/pull/24213)
-removed eight broker Session operations. The [final Session command](../action_service/orchestration_v1/retirement.md) has also retired.
-
-**Original request, operator, 2026-11-01 UTC.** As capabilities are implemented, compare the
-actual workflows and operations in [`orchestration_v1`](../action_service/orchestration_v1/README.md),
-the existing Session CLI, the implemented opt-in Session MCP surface, and the
-delegation/environment tools. Do not assume either tool set is a subset of the other. Map launch
-and provisioning, model change, listing, history reads,
-observation, control and recovery, along with workload/CLI/external-MCP usability. Compare the
-operator-broker authority and approval semantics with caller-privilege enforcement; make no
-implicit authority translation. Execution profiles now select caller or service authority for the
-reviewed service-backed Actions; a flat direct MCP tool can pin one allowed profile. The target
-group boundaries and migration order are recorded in the
-[facade direction](service_and_storage_boundaries.md#how-should-actions-expose-agentplane-services).
-The review also links the [approved delegation contract](session_delegation_workflows.md) and
-[`ORCHESTRATION_V1_BACKEND_GRANTS`](#orchestration_v1_backend_grants--orchestration_v1-operations-on-backend-grants).
+**Decision on remaining workflows.** The operator favors exposing suitable service APIs
+through [thin adapters](service_and_storage_boundaries.md#how-should-actions-expose-agentplane-services).
+Decide who may provision Environments, mint child Identities and grant access. Keep full
+broker retirement on hold.
 
 #### Capability and authority review
 
-Both [orchestration](../action_service/orchestration_v1/README.md) and
-[Session delegation](../action_service/session_delegation/README.md) include workflows spanning
-multiple calls. Both can use execution profiles for supported operations. Compare each operation's
-inputs, observable results and backend authorization when choosing its destination.
+Compare inputs, results, approvals, execution profiles and recovery in CLI, direct MCP and Actions.
+Check launch, model changes, listing, History, observation and control across calls. Preserve
+explicit caller versus service authority, including tools pinned to a single profile.
 
-| Workflow               | `orchestration_v1` workflow                                                                                                                                                                                                                                                             | Replacement path and migration gap                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Discover and provision | `list_launch_presets` returns concrete launch and Session defaults. Approved `launch_sandbox` creates a child Identity, binds chosen PolicySets, creates the Sandbox and can grant the launcher exact-UID access. [Launch implementation](../action_service/orchestration_v1/launch.go) | `environments/list`, `get` and `resume` reuse existing environments. EnvironmentService's template-name and create RPCs are for configured services. The reviewed same-Identity provisioning path still needs a published, revision-pinned catalogue and a recoverable human-approved create. Preserving distinct-Identity workers also needs reviewed launch and delegation policy. [Environment management](../controlplane/environments/internal/service/management.go) |
-
-The broker retains provisioning and preset discovery. Session input uses `sessions/submit_input`.
-
-Before retirement, inventory staged direct tools, approval policies, stored launcher grants and
-clients. Verify replacements through workload CLI and external MCP with the app unavailable. Cover
-denied and revoked access, replaced incarnations, and lost replies. Then remove the broker's tool
-settings and grants used exclusively by the retired broker. Preserve historical Action receipts,
-required inbox grants and the service roles used by replacement Actions. [Staging tools](../../cluster/cdk8s/agentplane/staging.py)
-[Direct Dispatcher roles](../../cluster/cdk8s/agentplane/control_plane_workload.py)
-[History roles](../../cluster/cdk8s/agentplane/history_service.py)
-
-Exit with a reviewed common contract and an explicit decision on each remaining legacy workflow.
-Implementation is tracked by `SESSION_TOOL_SURFACE_CONSOLIDATION`.
+- [Brokered launch](../action_service/orchestration_v1/README.md) provides presets, provisioning
+  and explicit grants. Retaining distinct-Identity workers needs launch and delegation policy.
+- [Caller delegation](session_delegation_workflows.md) reuses Environments. Fresh provisioning
+  needs a published, pinned catalogue and recoverable approved creation.
 
 ### `SESSION_TOOL_SURFACE_CONSOLIDATION` — consolidate orchestration and Session delegation
 
-**Session operations done; launch remains.** History watches policy bindings (#23632), the broker
-Session Actions left staging discovery (#23646), the broker checks placement through `GetSession`
-(#23682), and #24213 removed eight broker Session operations. Clients use
-[Identity-scoped Session access](../policy/sessionaccess/README.md) through the service
-[facades](service_and_storage_boundaries.md#how-should-actions-expose-agentplane-services).
-
-Keep the [staging hide rule](../action_service/orchestration_v1/retirement.md#rollout-and-rollback)
-until rollback images no longer offer broker submission, then remove it and its catalog exception.
-Replace launch and preset listing after
-`AGENT_SANDBOX_LAUNCH`, then remove broker-only roles, tool settings and documentation.
-
-**Exit:** no production caller depends on the retired group, with positive and denied-authority
-coverage for each replacement.
+**Launch remains.** Keep the [staging hide rule](../action_service/orchestration_v1/retirement.md#rollout-and-rollback)
+and catalogue exception until rollback images stop offering broker submission.
+Replace launch and preset listing after `AGENT_SANDBOX_LAUNCH`.
+[Check remaining consumers](../action_service/orchestration_v1/retirement.md#recheck-before-retirement)
+and approval policies. Verify positive, denied and revoked access, replacement and lost replies
+via workload CLI and external MCP without the app. Retire broker-only roles, settings and docs
+after release and migration of the last caller.
 
 ### `ACTION_SERVICE_RPC_SCOPING` — optional per-RPC limits on direct Actions service authority
 
@@ -630,112 +569,60 @@ Environment, another execution Identity and a new launch after grant revocation.
 
 ### `THREAD_CREATE_AUTHORIZATION` — caller-privilege delegation capstone
 
-**Operator normal-use follow-up; no merge or rollout gate and no worker dispatched.** Backend authorization,
-Discovery, guidance, Action/MCP tools, retained-result reads and scripted external OAuth/MCP and
-parent-in-environment CLI workflows are implemented; those fixtures exercise real interfaces but
-prescribe the model's calls. Do not treat scripted acceptance as unaided agent use.
-
-Give an agent an ordinary delegation assignment and verify it discovers the target and tool
-schemas, prepares its directory, opens a child, submits separate input, reads a correlated result
-and uses follow-up/control operations when needed. Cover existing-environment and external-MCP
-entry points; retain actionable failures and lost-reply recovery. The operator may run a prompt
-later; reuse that feedback and evidence for `DAILY_CI_AGENT`.
-Preserve implemented foreign-principal denial, revocation and no-privileged-fallback coverage;
-broader archive and different-SA delegation are not prerequisites. Fresh provisioning remains
-deferred until its catalogue and identity/approval prerequisites; it does not hold reuse.
+**Operator follow-up, no worker or release gate.** Exercise
+[unaided delegation](session_delegation_workflows.md#remaining-usability-capstone)
+from an existing Environment and external MCP. Check foreign-principal denial, revocation
+and recovery without privileged fallback. Reuse feedback for `DAILY_CI_AGENT`.
+Broader reads, different privileges and fresh provisioning can wait.
 
 ### `DAILY_CI_AGENT` — a daily CI-maintenance agent that can delegate fixes
 
-**Unscheduled product capstone; priority reconsidered by the operator, 2026-11-17 13:12 UTC.** Configure a standing agent to wake
-daily, inspect CI latency over the previous 24 hours and open justified, focused fix PRs, or record
-that no fix is warranted. Include creating and coordinating a caller-privilege Agentplane Session for a
-piece of work. Use existing CI analysis capabilities, source access and permission mechanisms;
-this is not a new CI analytics system or a generic agent-role framework.
-
-Completion means an end-to-end useful run from the scheduled wake, with retained run/outcome
-evidence and clear operator visibility. Dedicated sampler disruption acceptance is deferred. Confirm
-that an ordinary task description suffices for tool discovery and delegation; hand-scripting every
-tool call does not prove agent usability. Reuse existing work/PR evidence when deciding whether to
-open another fix. Set the concrete schedule, model, credentials and notification destination before
-activation; activation is follow-up work after this planning review.
+**Unscheduled capstone** (operator, 2026-11-17). Choose schedule, model, credentials and
+notification destination before activation. From a scheduled wake, inspect 24 hours of CI latency
+with existing tools. Delegate part of the task to a caller-privilege Session from ordinary
+instructions. Check existing work and PRs before opening focused fixes. Show the operator
+the run and results, including the case for no fix. Sampler disruption drills stay deferred.
 
 ### `ENVIRONMENT_SHARED_IDENTITY` — environments acting as one existing Identity
 
-**Fresh agent provisioning remains deferred.** Several environments naming one `Identity` in
-`Sandbox.spec.identity` is the
-[identity plan](identity_and_kubernetes_accounts.md#identity-lifetime)'s model; this node finishes
-what those two leave keyed to a Sandbox's own account. Borrowing the caller's Identity is a scoped
-case; define who may name or delegate one. Coordinate native Session creation and
-unbound-before-start creation with `SESSION_IDENTITY_CONTRACT` and
-`ENVIRONMENT_IDENTITY_BINDING_DESIGN`. Controller rendering, shared readers, gateway admission,
-History association and public projections must agree on the Identity; a reader that still assumes
-the account name equals the Sandbox name leaves the contract incomplete, so update every affected
-consumer together. Naming an Identity creates no grant or `PolicyBinding` for it, and a shared
-Identity's grants apply in every environment acting as it. A recreated Identity is the same named
-principal with a new UID; authenticate the current object and fence in-flight work against stale
-incarnations. Discovery follows the Sandbox-owned account relation for its bounded same-account
-lookup; its list backend must move to the Identity reference while preserving the existing paged
-list contract.
+**Fresh agent provisioning deferred.** Decide who may name or delegate a shared
+[Identity](identity_and_kubernetes_accounts.md#identity-lifetime). Review native and unbound
+creation with `SESSION_IDENTITY_CONTRACT` and `ENVIRONMENT_IDENTITY_BINDING_DESIGN`.
+Verify controller rendering, admission, History and public projections agree across Environments.
+Preserve [paged discovery](../controlplane/environments/internal/service/service.go) and fence
+same-name replacements by UID. Naming an Identity creates no grant. Existing grants follow
+that Identity into every Environment acting as it.
 
 ### `ENVIRONMENT_TEMPLATE_CATALOGUE_DESIGN` — catalogue ownership and publication
 
-**Deferred decision; operator, 2026-10-31.** The first release can reuse existing environments
-without exposing creation/templates. Templates live in the Environment schema, written from
-Git-authored `EnvironmentTemplate` declarations (operator, 2026-12-04 and 05). Still open: who
-publishes the backend's full configurations, how templates and app/deployment launch
-defaults become one coherent catalogue, and how revisions/snapshots are retained. No app dependency or new mandatory process is assumed. Full catalogue visibility and pinning approved configuration across
-restarts are accepted; storage/ownership and the explicit update interface remain to review.
-Revisit when selecting fresh-environment creation, not as a gate on Session delegation.
+**Deferred until fresh creation** (operator, 2026-10-31). Combine Git-authored
+`EnvironmentTemplate` records with launch defaults. Decide where to publish complete configurations,
+how to retain approved snapshots and how updates work. [Template names](../controlplane/environments/internal/service/management.go)
+alone do not give callers the published catalogue. Keep reuse independent of this decision.
 
 ### `ENVIRONMENT_MANAGEMENT` — dedicated environment tools and creation
 
-**Deferred by the operator, 2026-10-31; template ownership is intentionally postponed.**
-When selected, implement full published template discovery and creation/status/recovery as
-the caller's `Identity` with a dedicated `environments/create` Action, initially human-approved.
-`EnvironmentService` already provides typed create and basic runtime-template listing RPCs, but its
-template names are not the full published catalogue. This new workflow requires
-`ENVIRONMENT_TEMPLATE_CATALOGUE_DESIGN` and `ENVIRONMENT_SHARED_IDENTITY`; retain the verified
-Action caller UID as admission and in-flight fencing evidence, even when a same-name replacement
-is the same durable principal. Do not guess an unknown legacy caller's incarnation.
-Existing-environment list/get is already available through backend Discovery and does not wait for
-fresh provisioning.
-
-Keep the API/executor over neutral Sandbox domain code and make the concrete backend/process
-placement part of the catalogue decision. No integration-app dependency. Implement owning gRPC
-reads and CLI where straightforward; track any initially Action-only RPC/CLI extraction TODOs.
-Catalogue reads are not creation permission.
-
-Accepted future behavior: act as the caller's existing Identity and permissions without owning it or adding
-grants, and pin the exact approved configuration across restarts. Materialize that snapshot or
-refuse before effects. Bind creation UUID to actual caller UID and exact request, separately from
-the Action key, and reconcile unknown outcomes without replay. Creation returns a Sandbox UID,
-not a Session or readiness promise. Other lifecycle and different-privilege launch remain separate.
+**Deferred. Requires catalogue review and `ENVIRONMENT_SHARED_IDENTITY`.** Implement the
+[approved workflow and recovery cases](session_delegation_workflows.md#accepted-choices-2026-10-31)
+over shared domain code. Include backend reads and CLI without the app. Track any remaining
+Action-only interfaces. Preserve exact caller UID, configuration and separate creation and Action keys.
+Recover unknown outcomes without replay. Never infer a legacy caller's incarnation.
 
 ### `AGENT_LAUNCH_POLICY_DESIGN` — Sandbox launch and delegation policy
 
-Review launch together with assignment, reply and revocation in the [agent delegation walkthrough](service_and_storage_boundaries.md#who-may-delegate-work-to-another-agent).
+**Later decision for different privileges.** Review [assignment, reply and revocation](service_and_storage_boundaries.md#who-may-delegate-work-to-another-agent)
+and [effective launch limits](multiagent_communication.md#sandbox-session-discovery-and-provisioning).
+Choose policy owners and audit records before adding tables. Separate Sandbox isolation from
+co-resident Sessions. Opening a Session as part of launch adds `THREAD_CREATE_AUTHORIZATION`.
 
-**Later decision for broader/different-privilege launch.** Review which callers can use which templates and resource budgets, mounts, images,
-secrets, egress and Kubernetes/Action grants; presets are defaults, not authority. A new Sandbox is
-required for an independent isolation boundary; adding a Session within one is not. Define manager,
-lifetime, parent termination, quota/fanout and revocation without automatic privilege inheritance.
-Choose policy ownership and audit records before adding tables. State separately whether the
-operation also opens a session; if so, depend on `THREAD_CREATE_AUTHORIZATION` for that composition.
+Review the operator's October 2026 questions.
 
-**Operator input, 2026-10-21 UTC (not a decision):** "when a SA makes a sandbox, it should be able to send
-it messages, at least when it requests that (if not by default)". A hand-written rule cannot name a
-Sandbox that does not exist yet, so the launch would create the grant: a PolicySet and PolicyBinding
-owned by the new Sandbox, whose `session_inbox_access` rule has a UID-pinned direct target, deleted with it.
-An explicit launch option keeps "launch alone does not grant messaging"; whether it is the default is
-the operator's to choose. Stamping an inbox tag at launch, which presets already do, is the
-alternative. Spend limits: see the [approved scope boundary](session_delegation_workflows.md#budget-and-broader-policy-boundaries).
-
-**Operator input, 2026-10-27 UTC (not a decision):** decide "how to specify what's the set of things that an agent
-may allow its launched sandboxes to do": the templates, PolicySets and tags a launcher may give the workers it starts,
-and how many it may run at once. In `orchestration_v1` the operator approves every launch, so the launch card is the
-bound. Nothing is inherited, which suggests a list of the launcher's own rather than a subset of its grants, so an
-orchestrator without GitHub access could still start a worker holding `common-github-read`; Kubernetes RBAC's `bind`
-verb has this shape, and its counterpart here would grant attaching named PolicySets.
+- Should requested messaging become the default? Compare an explicit UID-pinned grant owned by
+  the new Sandbox with preset inbox tags. Preserve the current opt-in until review.
+- Which templates, PolicySets and tags may a launcher assign, to how many workers?
+  Compare per-launch approval with explicit `bind`-like rights. Could an orchestrator without
+  GitHub access assign `common-github-read`? Keep [spend limits](session_delegation_workflows.md#budget-and-broader-policy-boundaries)
+  separate.
 
 ### `AGENT_SANDBOX_LAUNCH` — constrained agent-requested launch
 
@@ -746,23 +633,13 @@ does not grant history read, messaging, credentials or execution of another prin
 
 ### `ORCHESTRATION_V1_BACKEND_GRANTS` — `orchestration_v1` operations on backend grants
 
-Review the [split between Identity and placement grants](session_send_authority.md#launcher-lifetime-and-migration)
-before changing launcher ownership or approval scope. Preserve existing grant lifetimes.
+Review [grant lifetimes](session_send_authority.md#launcher-lifetime-and-migration)
+before changing ownership or approval scope. Keep [launcher grants](../action_service/orchestration_v1/README.md#the-contract)
+explicit. Identity grants reach future Sessions. Preserve exact placement and inbox scope.
+Never expand past approvals or reconstruct grants from stopped or archived launches.
 
-Explicit launcher `session_read`, `session_control` and `session_create` grants shipped
-([orchestration README](../action_service/orchestration_v1/README.md)); past approvals are not
-converted. [Session grants](../policy/sessionaccess/README.md) cover every current and future
-Session of the exact execution Identity, so a Sandbox approval cannot imply that scope. Do not
-reconstruct grants from archived or stopped orchestration. Preserve separate `send_message` grants,
-historical receipts and retry recovery.
-
-[Launcher bindings](../policy/internal/rpc/launcher.go) belong to the launched
-Environment even when the rule targets its Identity. `session_create` also grants Environment
-`read` and `bind_session` on that placement. `send_message` targets the exact Sandbox.
-
-Keep approved launch and preset discovery until `AGENT_SANDBOX_LAUNCH` provides a replacement.
-Review wake authority separately. Remove broker-only roles and argument-shaped approvals after
-their final consumers migrate; staging tool removal alone does not retire the executor.
+Keep presets and launch until `AGENT_SANDBOX_LAUNCH` replaces them. Review wake separately.
+Retire broker-only approvals and roles after all consumers migrate. Preserve receipts and retry recovery.
 
 ### `RUNNER_HARNESS_OBJECTS_DESIGN` — decide process diagnostics and placement policy
 
