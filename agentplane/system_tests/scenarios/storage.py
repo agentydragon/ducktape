@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import copy
 import json
 import shlex
@@ -18,6 +19,7 @@ from kubernetes_asyncio import client as k8s
 from opentelemetry.trace import Span
 
 from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.env import config_pb2
 from agentplane.grpc.calls import RefusedError, ServiceError
 from agentplane.proto import identity_pb2, session_pb2
 from agentplane.sandbox_resource import SANDBOX_UID_LABEL
@@ -31,6 +33,7 @@ from agentplane.system_tests.driver.native_platform import (
     native_platform_clients,
     template_writer_client,
 )
+from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER
 from agentplane.system_tests.driver.session import run_session_setup_script
 from agentplane.system_tests.driver.tracing import tracer
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -564,6 +567,42 @@ async def fresh_workspace_storage_survives_replacement(storage: StorageStack, ex
     save()
 
 
+async def _check_managed_launch(
+    cluster: Cluster, target: identity_pb2.EnvironmentTarget, store: environment_service_pb2.Volume
+) -> str:
+    """Read the mounted launch file and return the Environment-owned Runtime PVC UID."""
+    pod = await cluster.get_object("pod", target.name)
+    spec = pod["spec"]
+    runner = next(c for c in spec["containers"] if c["name"] == ENVIRONMENT_RUNTIME_CONTAINER)
+    mounts = {m["mountPath"]: m["name"] for m in runner["volumeMounts"]}
+    claims = {
+        v["name"]: v["persistentVolumeClaim"]["claimName"] for v in spec["volumes"] if "persistentVolumeClaim" in v
+    }
+    assert claims[mounts["/state"]] == store.claim_name
+    runtime = await cluster.get_object("pvc", claims[mounts["/runtime"]])
+    assert runtime["metadata"]["labels"][SANDBOX_UID_LABEL] == target.uid
+    runtime_uid = str(runtime["metadata"]["uid"])
+    assert runtime_uid != store.claim_uid
+
+    encoded = await cluster.exec(
+        target.name,
+        "sh",
+        "-ec",
+        """
+        test -s /runtime/runtime-resources.db
+        test -w /runtime/runtime-resources.db
+        cd /run/agentplane/sandbox
+        test ! -e launch.json.harness-store-uid
+        base64 launch.pb
+        """,
+        container=ENVIRONMENT_RUNTIME_CONTAINER,
+    )
+    launch = config_pb2.Launch.FromString(base64.b64decode(encoded))
+    assert launch.sandbox.uid == target.uid
+    assert launch.harness_store_uid == store.request.uid
+    return runtime_uid
+
+
 async def retained_volumes_survive_environment_deletion(storage: StorageStack, template: str) -> None:
     cluster = storage.cluster
     name = f"systest-retained-{uuid4().hex[:8]}"
@@ -655,6 +694,17 @@ async def retained_volumes_survive_environment_deletion(storage: StorageStack, t
                 await _condition(environment, target, "Ready", check_boot=None)
                 await _condition(environment, target, "Bootstrapped", check_boot=None)
                 await check_reservation(target.uid)
+                runtime_uid = await _check_managed_launch(cluster, target, state)
+                if suffix == "original":
+                    old_pod = await _incarnation(environment, target)
+                    await _suspend(environment, target)
+                    await cluster.kubectl("wait", f"pod/{target.name}", "--for=delete", "--timeout=120s")
+                    await environment.resume_environment(target)
+                    await _condition(environment, target, "Ready", check_boot=None)
+                    await _condition(environment, target, "Bootstrapped", check_boot=None)
+                    assert (await _incarnation(environment, target))["uid"] != old_pod["uid"]
+                    await check_reservation(target.uid)
+                    assert await _check_managed_launch(cluster, target, state) == runtime_uid
                 await _probe(
                     platform,
                     target.name,
