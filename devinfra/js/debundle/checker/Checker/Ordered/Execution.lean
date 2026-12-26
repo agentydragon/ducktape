@@ -140,10 +140,11 @@ theorem arrayValues (env : Env) (x : Name) (vs : List Val) (n : Nat) :
   exact arrayValuesKind .const env x vs n
 
 /-- Equal environments permit arbitrary statements. Changed environments
-use the same scope checker for ordinary statements and direct calls. -/
+use the same scope checker for ordinary statements and direct calls. It
+answers for almost every statement, and scopes are long lists, so it goes first. -/
 def compatible : List LinkedUnit → List LinkedUnit → Bool
   | [], [] => true
-  | u :: us, v :: vs => (decide (u.env = v.env) || MachineScope.supported u.stmt) && compatible us vs
+  | u :: us, v :: vs => (MachineScope.supported u.stmt || decide (u.env = v.env)) && compatible us vs
   | _, _ => false
 
 /-- Transfer an ordered schedule at any budget. The caller discharges the
@@ -169,9 +170,9 @@ theorem runTwo {us vs : List LinkedUnit} (same : SameUnits us vs)
       simp only [compatible, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at ok
       simp only [List.zip_cons_cons, List.forall_mem_cons]
       refine ⟨fun agree => ?_, ih ok.2⟩
-      rcases ok.1 with eq | shape
-      · rw [eq]
+      rcases ok.1 with shape | eq
       · exact MachineScope.statement agree shape n
+      · rw [eq]
 
 def activeRows (full : List LinkedUnit) :=
   full.filter fun u => !u.stmt.inert

@@ -216,8 +216,24 @@ def Program.scopes (P : Program) (frames : List (Nat × List (Name × Addr))) :
     let imported ← P.imported frames m.imports
     pure ((m, { vars := m.scope frames ++ imported, this := .undef }) :: (← P.scopes frames rest))
 
-/-! The compiled linker indexes the frames once per link, instead of once per module scope and
-resolved import (`Module.scope_eq_indexedScope` alone rebuilds the index on every call). -/
+/-- Index the first entry for each name, including repeated declarations. -/
+def bindingMap {α : Type} (vars : List (Name × α)) : Std.HashMap Name α :=
+  vars.foldr (fun b m => m.insert b.1 b.2) {}
+
+theorem bindingMap_lookup {α : Type} (vars : List (Name × α)) (x : Name) :
+    (bindingMap vars)[x]? = vars.lookup x := by
+  induction vars with
+  | nil => simp [bindingMap]
+  | cons b rest ih =>
+    simp only [bindingMap, List.foldr_cons] at ih ⊢
+    rw [Std.HashMap.getElem?_insert, ih]
+    by_cases h : x = b.1
+    · subst h; simp [List.lookup]
+    · have : (x == b.fst) = false := beq_false_of_ne h
+      simp [List.lookup, this, Ne.symm h]
+
+/-! The compiled linker indexes the frames, the modules and the names of each module once per link. Otherwise each
+import would search the module list and build the whole scope of its provider. -/
 
 def Module.scopeIn (index : Std.HashMap Nat (List (Name × Addr))) (m : Module) :
     List (Name × Addr) :=
@@ -227,67 +243,121 @@ private theorem Module.scope_eq_scopeIn (frames : List (Nat × List (Name × Add
     m.scope frames = m.scopeIn (frameIndex frames) := by
   simp only [Module.scope, Module.scopeIn, frameIndex_lookup]
 
-def Program.resolveImportCellIn (P : Program) (index : Std.HashMap Nat (List (Name × Addr))) :
-    Nat → String → Name → Except Abort Addr :=
-  P.resolveImportCellWith (Module.scopeIn index)
+/-- What resolving an import asks of a module. -/
+structure Provider where
+  exports : Name → Option Name
+  cell : Name → Option Addr
+  imports : List Import
 
-private theorem Program.resolveImportCell_eq_in (P : Program) (frames : List (Nat × List (Name × Addr))) :
-    P.resolveImportCell frames = P.resolveImportCellIn (frameIndex frames) :=
-  congrArg P.resolveImportCellWith (funext (Module.scope_eq_scopeIn frames))
+def Provider.ofScope (scope : Module → List (Name × Addr)) (m : Module) : Provider :=
+  ⟨(m.exports.lookup ·), ((scope m).lookup ·), m.imports⟩
 
-def Program.importCellsIn (P : Program) (index : Std.HashMap Nat (List (Name × Addr)))
-    (fuel : Nat) (source : String) : List (Name × Name) → Except Abort (List (Name × Addr))
+/-- `Provider.ofScope` with an index for each list. -/
+def Provider.indexed (index : Std.HashMap Nat (List (Name × Addr))) (m : Module) : Provider :=
+  let exports := bindingMap m.exports
+  let cells := bindingMap (m.scopeIn index)
+  ⟨(exports[·]?), (cells[·]?), m.imports⟩
+
+private theorem Provider.indexed_eq (frames : List (Nat × List (Name × Addr))) :
+    Provider.indexed (frameIndex frames) = Provider.ofScope (Module.scope frames) := by
+  funext m
+  simp only [Provider.indexed, Provider.ofScope, bindingMap_lookup, Module.scope_eq_scopeIn]
+
+abbrev Providers := Std.HashMap String Provider
+
+def Program.providers (P : Program) (index : Std.HashMap Nat (List (Name × Addr))) : Providers :=
+  bindingMap (P.modules.map fun m => (m.name, Provider.indexed index m))
+
+private theorem Program.providers_find (P : Program) (frames : List (Nat × List (Name × Addr))) (name : String) :
+    (P.providers (frameIndex frames))[name]? = (P.find name).map (Provider.ofScope (Module.scope frames)) := by
+  simp only [Program.providers, bindingMap_lookup, Provider.indexed_eq, Program.find]
+  induction P.modules with
+  | nil => rfl
+  | cons m rest ih =>
+    simp only [List.map_cons, List.lookup_cons, List.find?_cons, ih]
+    rw [Bool.beq_comm (a := name)]
+    cases m.name == name <;> rfl
+
+def Providers.resolve (table : Providers) : Nat → String → Name → Except Abort Addr
+  | 0, _, _ => .error (.error .syntax "cyclic re-export of an imported binding")
+  | fuel + 1, source, name => do
+    let some m := table[source]? | throw (.unknown "model: an import of a module that is not in the program")
+    let some x := m.exports name | throw (.error .syntax s!"the module {source} does not export {name}")
+    if let some a := m.cell x then
+      return a
+    let request :=
+      m.imports.findSome? fun i =>
+        (i.names.find? (fun (_, localName) => localName == x)).map fun (publicName, _) =>
+          (i.source, publicName)
+    let some (provider, publicName) :=
+      request | throw (.error .syntax s!"the export {name} of {source} is unbound")
+    table.resolve fuel provider publicName
+
+private theorem Program.resolveImportCell_eq (P : Program) (frames : List (Nat × List (Name × Addr))) (fuel : Nat)
+    (source : String) (name : Name) :
+    P.resolveImportCell frames fuel source name = (P.providers (frameIndex frames)).resolve fuel source name := by
+  unfold Program.resolveImportCell
+  induction fuel generalizing source name with
+  | zero => rfl
+  | succ fuel ih =>
+    simp only [Program.resolveImportCellWith, Providers.resolve, P.providers_find]
+    cases P.find source with
+    | none => rfl
+    | some m => simp only [Option.map_some, Provider.ofScope, ih]
+
+def Providers.importCells (table : Providers) (fuel : Nat) (source : String) :
+    List (Name × Name) → Except Abort (List (Name × Addr))
   | [] => pure []
   | (name, x) :: rest => do
-    let a ← P.resolveImportCellIn index fuel source name
-    pure ((x, a) :: (← P.importCellsIn index fuel source rest))
+    let a ← table.resolve fuel source name
+    pure ((x, a) :: (← table.importCells fuel source rest))
 
-def Program.importedIn (P : Program) (index : Std.HashMap Nat (List (Name × Addr))) (fuel : Nat) :
-    List Import → Except Abort (List (Name × Addr))
+def Providers.imported (table : Providers) (fuel : Nat) : List Import → Except Abort (List (Name × Addr))
   | [] => pure []
   | i :: rest => do
     let cells ←
-      if (P.find i.source).isSome then
-        P.importCellsIn index fuel i.source i.names
+      if table[i.source]?.isSome then
+        table.importCells fuel i.source i.names
       else
         .error (.unknown "model: an import of a module that is not in the program")
-    pure (cells ++ (← P.importedIn index fuel rest))
+    pure (cells ++ (← table.imported fuel rest))
 
-def Program.scopesIn (P : Program) (index : Std.HashMap Nat (List (Name × Addr))) (fuel : Nat) :
+def Providers.scopes (table : Providers) (index : Std.HashMap Nat (List (Name × Addr))) (fuel : Nat) :
     List Module → Except Abort (List (Module × Env))
   | [] => pure []
   | m :: rest => do
-    let imported ← P.importedIn index fuel m.imports
-    pure ((m, { vars := m.scopeIn index ++ imported, this := .undef }) :: (← P.scopesIn index fuel rest))
+    let imported ← table.imported fuel m.imports
+    pure ((m, { vars := m.scopeIn index ++ imported, this := .undef }) :: (← table.scopes index fuel rest))
 
-/-- `Program.scopes` with the frame index and the `importCell` fuel computed once. -/
+/-- `Program.scopes` with the indices and the `importCell` fuel computed once. -/
 def Program.indexedScopes (P : Program) (frames : List (Nat × List (Name × Addr))) (ms : List Module) :
     Except Abort (List (Module × Env)) :=
-  P.scopesIn (frameIndex frames) ((P.modules.map (·.exports.length)).sum + 1) ms
+  let index := frameIndex frames
+  (P.providers index).scopes index ((P.modules.map (·.exports.length)).sum + 1) ms
 
-private theorem Program.importCells_eq_in (P : Program) (frames : List (Nat × List (Name × Addr)))
+private theorem Program.importCells_eq (P : Program) (frames : List (Nat × List (Name × Addr)))
     (source : String) :
     ∀ names, P.importCells frames source names =
-      P.importCellsIn (frameIndex frames) ((P.modules.map (·.exports.length)).sum + 1) source names
+      (P.providers (frameIndex frames)).importCells ((P.modules.map (·.exports.length)).sum + 1) source names
   | [] => rfl
   | (name, x) :: rest => by
-    simp only [Program.importCells, Program.importCellsIn, Program.importCell,
-      Program.resolveImportCell_eq_in, Program.importCells_eq_in P frames source rest] <;> rfl
+    simp only [Program.importCells, Providers.importCells, Program.importCell,
+      Program.resolveImportCell_eq, Program.importCells_eq P frames source rest]
 
-private theorem Program.imported_eq_in (P : Program) (frames : List (Nat × List (Name × Addr))) :
+private theorem Program.imported_eq (P : Program) (frames : List (Nat × List (Name × Addr))) :
     ∀ imports, P.imported frames imports =
-      P.importedIn (frameIndex frames) ((P.modules.map (·.exports.length)).sum + 1) imports
+      (P.providers (frameIndex frames)).imported ((P.modules.map (·.exports.length)).sum + 1) imports
   | [] => rfl
   | i :: rest => by
-    simp only [Program.imported, Program.importedIn, Program.importCells_eq_in,
-      Program.imported_eq_in P frames rest] <;> rfl
+    simp only [Program.imported, Providers.imported, Program.importCells_eq, P.providers_find,
+      Option.isSome_map, Program.imported_eq P frames rest]
 
 private theorem Program.scopes_eq_in (P : Program) (frames : List (Nat × List (Name × Addr))) :
     ∀ ms, P.scopes frames ms = P.indexedScopes frames ms
-  | [] => by simp only [Program.scopes, Program.indexedScopes, Program.scopesIn]
+  | [] => rfl
   | m :: rest => by
-    simp only [Program.scopes, Program.indexedScopes, Program.scopesIn, Program.imported_eq_in,
-      Module.scope_eq_scopeIn, Program.scopes_eq_in P frames rest] <;> rfl
+    simp only [Program.scopes, Program.indexedScopes, Providers.scopes, Program.imported_eq,
+      Module.scope_eq_scopeIn, Program.scopes_eq_in P frames rest]
 
 @[csimp]
 theorem Program.scopes_eq_indexedScopes : @Program.scopes = @Program.indexedScopes := by
@@ -311,22 +381,6 @@ abbrev LinkedUnit.env (u : LinkedUnit) : Env :=
 module after module, and the statements of a module in order. -/
 def unitsOf (linked : List (Module × Env)) : List LinkedUnit :=
   linked.flatMap fun (m, env) => m.body.map fun (id, s) => (id, s, env)
-
-/-- Index the first cell for each name, including repeated declarations. -/
-def bindingMap (vars : List (Name × Addr)) : Std.HashMap Name Addr :=
-  vars.foldr (fun b m => m.insert b.1 b.2) {}
-
-theorem bindingMap_lookup (vars : List (Name × Addr)) (x : Name) :
-    (bindingMap vars)[x]? = vars.lookup x := by
-  induction vars with
-  | nil => simp [bindingMap]
-  | cons b rest ih =>
-    simp only [bindingMap, List.foldr_cons] at ih ⊢
-    rw [Std.HashMap.getElem?_insert, ih]
-    by_cases h : x = b.1
-    · subst h; simp [List.lookup]
-    · have : (x == b.fst) = false := beq_false_of_ne h
-      simp [List.lookup, this, Ne.symm h]
 
 /-- `List.lookup` on a scope's bindings through a hash map. Every unit of a
 module has the module's scope, often tens of thousands of bindings. -/
