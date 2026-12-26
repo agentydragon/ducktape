@@ -80,11 +80,7 @@
   font-feature-settings: "tnum";
 }
 
-.popup-inactive-menu-item.quota-popup-read-only:insensitive {
-  color: inherit;
-}
-
-.popup-separator-menu-item.quota-popup-provider-header {
+.quota-popup-read-only:insensitive {
   color: inherit;
 }
 
