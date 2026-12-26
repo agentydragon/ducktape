@@ -222,6 +222,15 @@ func (r *pageRecorder) Send(frame *ingresspb.PushRequest) error {
 	return nil
 }
 
+func TestExportRequiresBatchLimits(t *testing.T) {
+	for _, limits := range []*ingresspb.BatchLimits{nil, {MaxEntries: 1}, {MaxEntryBytes: 1}} {
+		recorder := &pageRecorder{}
+		if err := sendExportPage(recorder, []*eventlogpb.EventEntry{{Cursor: 1}}, limits); err == nil || len(recorder.frames) != 0 {
+			t.Fatalf("invalid limits %v: got %v and %d frames", limits, err, len(recorder.frames))
+		}
+	}
+}
+
 func TestExportPageFraming(t *testing.T) {
 	// Cursors 1–4 each occupy two bytes. The last entry exceeds the byte limit.
 	page := []*eventlogpb.EventEntry{{Cursor: 1}, {Cursor: 2}, {Cursor: 3}, {Cursor: 4}, {Cursor: 5, Origin: &eventlogpb.EventOrigin{SourceId: "oversized"}}}
@@ -230,7 +239,6 @@ func TestExportPageFraming(t *testing.T) {
 		limits *ingresspb.BatchLimits
 		want   []int
 	}{
-		{"legacy", nil, []int{1, 1, 1, 1, 1, 0}},
 		{"entry bound", &ingresspb.BatchLimits{MaxEntries: 3, MaxEntryBytes: 100}, []int{3, 2}},
 		{"byte bound and oversized entry", &ingresspb.BatchLimits{MaxEntries: 5, MaxEntryBytes: 4}, []int{2, 2, 1, 0}},
 	} {
