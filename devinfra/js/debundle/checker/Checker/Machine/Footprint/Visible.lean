@@ -3,6 +3,7 @@ module
 public import Checker.Machine.Footprint.Probe
 public import Checker.Machine.Unreached
 public import Std.Data.HashSet.Lemmas
+public import Std.Data.TreeSet.Lemmas
 
 public section
 
@@ -81,22 +82,22 @@ private theorem objectOk_fill (known : ∀ name ∈ names, ∀ n ∈ (σ name).n
   simp only [Obj.allNodes, Bool.and_eq_true]
   exact ⟨⟨⟨⟨⟨⟨⟨⟨proto, props⟩, code⟩, set⟩, map⟩, promise⟩, cursor⟩, proxy⟩, generator⟩
 
-@[expose] def within (visible : Std.HashSet Nat) (n : HeapNode) : Bool := visible.contains n.addr.region
+@[expose] def within (visible : Std.TreeSet Nat) (n : HeapNode) : Bool := visible.contains n.addr.region
 
-@[expose] def Closed {w : World} (visible : Std.HashSet Nat) (s : State w) : Prop :=
+@[expose] def Closed {w : World} (visible : Std.TreeSet Nat) (s : State w) : Prop :=
   Access [] (Reached (· ∈ visible)) s
 
 /-- The content of one point refers only to visible regions. -/
-def pointOk (names : Std.HashSet String) (visible : Std.HashSet Nat) (s : Probe) : Point → Bool
+def pointOk (names : Std.HashSet String) (visible : Std.TreeSet Nat) (s : Probe) : Point → Bool
   | .binding a => (s.cellAt a).all (bindingOk names (within visible))
   | .object a => (s.objAt a).all (objectOk names (within visible))
   | _ => true
 
-def regionOk (names : Std.HashSet String) (visible : Std.HashSet Nat) (s : Probe) (r : Nat) : Bool :=
+def regionOk (names : Std.HashSet String) (visible : Std.TreeSet Nat) (s : Probe) (r : Nat) : Bool :=
   ((s.bindings? r).getD #[]).all (bindingOk names (within visible)) &&
     ((s.objects? r).getD #[]).all (objectOk names (within visible))
 
-private theorem regionOk_binding {visible : Std.HashSet Nat} {s : Probe} {a : Addr}
+private theorem regionOk_binding {visible : Std.TreeSet Nat} {s : Probe} {a : Addr}
     (ok : regionOk names visible s a.region = true) : pointOk names visible s (.binding a) = true := by
   simp only [pointOk, Probe.cellAt]
   cases found : (s.bindings? a.region).bind (·[a.index]?) with
@@ -106,7 +107,7 @@ private theorem regionOk_binding {visible : Std.HashSet Nat} {s : Probe} {a : Ad
     simp only [regionOk, hr, Option.getD_some, Bool.and_eq_true] at ok
     exact Array.all_eq_true_iff_forall_mem.mp ok.1 b (Array.mem_of_getElem? hi)
 
-private theorem regionOk_object {visible : Std.HashSet Nat} {s : Probe} {a : Addr}
+private theorem regionOk_object {visible : Std.TreeSet Nat} {s : Probe} {a : Addr}
     (ok : regionOk names visible s a.region = true) : pointOk names visible s (.object a) = true := by
   simp only [pointOk, Probe.objAt]
   cases found : (s.objects? a.region).bind (·[a.index]?) with
@@ -125,7 +126,7 @@ private theorem regionOk_object {visible : Std.HashSet Nat} {s : Probe} {a : Add
 /-- A closed set stays closed when the regions that join refer only to the new
 set, and so does whatever was written into the old one. `s` describes `t` at
 every point that `holds`; outside the old set that is every point. -/
-theorem Closed.grow {w : World} {visible : Std.HashSet Nat} {added : List Nat} {mid t : State w}
+theorem Closed.grow {w : World} {visible : Std.TreeSet Nat} {added : List Nat} {mid t : State w}
     {s : Probe} {holds : Point → Bool} {written : List Point} (old : Closed visible mid)
     (handed : t.world.handed = mid.world.handed) (same : ∀ q r, q.region? = some r → r ∈ visible → q ∉ written → q.view t = q.view mid)
     (agree : ∀ q, holds q = true → q.view t = (q.view s.state).fill σ)
@@ -135,11 +136,11 @@ theorem Closed.grow {w : World} {visible : Std.HashSet Nat} {added : List Nat} {
     (stored : written.all (fun q => holds q && pointOk names (visible.insertMany added) s q) = true) :
     Closed (visible.insertMany added) t := by
   let next := visible.insertMany added
-  have keep {r : Nat} (h : r ∈ visible) : r ∈ next := Std.HashSet.mem_insertMany_list.mpr (.inl h)
+  have keep {r : Nat} (h : r ∈ visible) : r ∈ next := Std.TreeSet.mem_insertMany_list.mpr (.inl h)
   have named : ∀ name ∈ names, ∀ n ∈ (σ name).nodes, within next n = true := fun name mem n node =>
-    Std.HashSet.mem_iff_contains.mp (keep (known name mem n node))
+    Std.TreeSet.mem_iff_contains.mp (keep (known name mem n node))
   have joined {r : Nat} (mem : r ∈ next) (fresh : r ∉ visible) : regionOk names next s r = true := by
-    rcases Std.HashSet.mem_insertMany_list.mp mem with h | h
+    rcases Std.TreeSet.mem_insertMany_list.mp mem with h | h
     · exact absurd h fresh
     · exact List.all_eq_true.mp rows r (List.contains_iff_mem.mp h)
   have write {q : Point} (mem : q ∈ written) : holds q = true ∧ pointOk names next s q = true := by
@@ -155,12 +156,12 @@ theorem Closed.grow {w : World} {visible : Std.HashSet Nat} {added : List Nat} {
       simp only [pointOk, here, Option.all_some] at ok
       exact bindingOk_fill named ok dst (eq ▸ node)
     by_cases mem : Point.binding a ∈ written
-    · exact Std.HashSet.mem_iff_contains.mpr (view (write mem).1 (write mem).2)
+    · exact Std.TreeSet.mem_iff_contains.mpr (view (write mem).1 (write mem).2)
     · by_cases inside : a.region ∈ visible
       · have before := same _ _ rfl inside mem
         simp only [Point.view, View.binding.injEq, found] at before
         exact keep (old.closed (.cell a) dst inside (.cell before.symm node))
-      · exact Std.HashSet.mem_iff_contains.mpr
+      · exact Std.TreeSet.mem_iff_contains.mpr
           (view (exact _ _ rfl inside) (regionOk_binding (joined reached inside)))
   | @obj a o _ found node =>
     have view (q : holds (.object a) = true) (ok : pointOk names next s (.object a) = true) :
@@ -171,18 +172,18 @@ theorem Closed.grow {w : World} {visible : Std.HashSet Nat} {added : List Nat} {
       simp only [pointOk, here, Option.all_some] at ok
       exact objectOk_fill named ok dst (eq ▸ node)
     by_cases mem : Point.object a ∈ written
-    · exact Std.HashSet.mem_iff_contains.mpr (view (write mem).1 (write mem).2)
+    · exact Std.TreeSet.mem_iff_contains.mpr (view (write mem).1 (write mem).2)
     · by_cases inside : a.region ∈ visible
       · have before := same _ _ rfl inside mem
         simp only [Point.view, View.object.injEq, found] at before
         exact keep (old.closed (.obj a) dst inside (.obj before.symm node))
-      · exact Std.HashSet.mem_iff_contains.mpr
+      · exact Std.TreeSet.mem_iff_contains.mpr
           (view (exact _ _ rfl inside) (regionOk_object (joined reached inside)))
 
 /-! ## Finding the regions that join -/
 
 /-- The regions reachable from `todo` that are not yet visible. -/
-partial def reachable (s : Probe) (visible : Std.HashSet Nat) (found : Std.HashSet Nat) :
+partial def reachable (s : Probe) (visible : Std.TreeSet Nat) (found : Std.HashSet Nat) :
     List Nat → Std.HashSet Nat
   | [] => found
   | r :: todo =>

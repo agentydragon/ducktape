@@ -77,7 +77,7 @@ private structure StageEvidence (state : GraphState) (placementOnly : Bool)
 /-- Both request logs and authored placements stage the very state whose
 installed layout passed the publication gate. -/
 def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContext) (input : GraphInput)
-    (out work : System.FilePath) (maxImportDepth : Option Nat) (parsed : Option NativeJs.ResolvedProgram := none)
+    (out work : System.FilePath) (maxImportDepth : Option Nat) (parsed : Std.HashMap String (Task (Except String NativeJs.ResolvedProgram)) := {})
     (initial : GraphState) (accepted : List Operation)
     (selection : ModuleFiles.Readback → Except String CoreJS.Program → Prop)
     (selected : ∀ tree actual, actual = .ok checked.val.checked.program →
