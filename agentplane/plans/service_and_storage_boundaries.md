@@ -785,7 +785,10 @@ Running one without a harness data volume would.
 **Operator direction on the tool surface, 2026-12-26** (current thinking, not a build go): "I
 think we would replace sandbox__\* tools with actions that would basically expose the set of tools
 that would basically reflect the grpc surface of an executor", "And a workflow for creating
-environments", "And disposing and such". Today's pieces:
+environments", "And disposing and such". The motivating use case, in the operator's words: "for
+use by external MCP clients I want them to have ability to make and dispose environments that they
+use to "wiggle their way" into an agentplane environment where they have our egress proxy,
+agentplane CLI, grpc to agentplane components etc". Today's pieces:
 
 | Need                 | Today                                                                                                                 | Would become                                                                                                                                                                                                  |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
