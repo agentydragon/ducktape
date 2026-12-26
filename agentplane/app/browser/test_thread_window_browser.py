@@ -10,9 +10,9 @@ from urllib.parse import urlsplit
 import pytest_bazel
 from playwright.async_api import Page, Request, Route, expect
 
-from agentplane.app.frontend.testing.history_interactions import capture_reading_anchor, expect_reading_anchor, frames
 from agentplane.app.testing.history_requests import older_page_bound, window_read
 from agentplane.app.testing.thread_browser import ThreadBrowser, append_items, message_composer
+from agentplane.frontend.testing.history_interactions import capture_reading_anchor, expect_reading_anchor, frames
 from agentplane.history_service.api import history_service_pb2
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 

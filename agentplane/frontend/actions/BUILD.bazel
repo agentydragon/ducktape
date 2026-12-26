@@ -1,0 +1,518 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//agentplane/frontend:visual_tests.bzl", "agentplane_visual_test")
+load("//agentplane/frontend:vitest.bzl", "agentplane_vitest_test")
+load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs")
+load(":visual_groups.bzl", "visual_group_tests")
+# gazelle:exclude test_visual_*.py
+
+package(default_visibility = ["//agentplane/app:__subpackages__"])
+
+typed_lint_sources(
+    name = "typed_lint_srcs",
+    visibility = ["//agentplane/frontend:__pkg__"],
+)
+
+TSCONFIG = "//agentplane/frontend:tsconfig"
+
+ts_library(
+    name = "ssh_action_schemas",
+    srcs = ["schemas/ssh/exec.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/zod",
+        "//ssh_mcp_server:exec_arguments",
+        "//ssh_mcp_server:exec_result",
+    ],
+)
+
+# Validators and text shared by the GitHub Action widgets and their notification formatters.
+ts_library(
+    name = "github_action_schemas",
+    srcs = [
+        "schemas/github/create_branch.ts",
+        "schemas/github/create_or_update_file.ts",
+        "schemas/github/create_pull_request.ts",
+        "schemas/github/delete_file.ts",
+        "schemas/github/push_files.ts",
+        "schemas/github/search_pull_requests.ts",
+        "schemas/github/titles.ts",
+        "schemas/github/update_pull_request.ts",
+        "schemas/github/update_pull_request_branch.ts",
+    ],
+    tsconfig = TSCONFIG,
+    deps = ["//:node_modules/zod"],
+)
+
+ts_library(
+    name = "gmail_titles",
+    srcs = ["schemas/gmail_titles.ts"],
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
+    name = "grocy_titles",
+    srcs = ["schemas/grocy_titles.ts"],
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
+    name = "presentation",
+    srcs = ["presentation.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/action_service/api:execution_profile_mode_pb",
+    ],
+)
+
+ts_library(
+    name = "environment_read_schemas",
+    srcs = ["schemas/environment_reads.ts"],
+    tsconfig = TSCONFIG,
+    deps = ["//:node_modules/zod"],
+)
+
+ts_library(
+    name = "session_read_schemas",
+    srcs = ["schemas/session_reads.ts"],
+    tsconfig = TSCONFIG,
+    deps = ["//:node_modules/zod"],
+)
+
+ts_library(
+    name = "action_client",
+    srcs = ["client.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/action_service/api:executor_kind_pb",
+        "//agentplane/action_service/api:operator_action_service_pb",
+        "//agentplane/frontend/transport:actions_client",
+        "//agentplane/frontend/transport:client",
+        "//agentplane/frontend/transport:connect",
+        "//agentplane/frontend/transport:response_fields",
+        "//agentplane/frontend/transport:stream_reader",
+    ],
+)
+
+ts_library(
+    name = "call",
+    srcs = ["call.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":presentation",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/frontend/actions/rendering:dispatch",
+        "//agentplane/frontend/connections:service_accounts",
+        "//agentplane/frontend/transport:response_fields",
+        "//agentplane/frontend/ui:placeholder",
+        "//agentplane/frontend/ui:raw_switch",
+        "//agentplane/frontend/ui:text_block",
+        "//agentplane/frontend/ui:time_ago",
+        "//util/frontend:clamped_block",
+        "//util/frontend:disclosure",
+    ],
+)
+
+ts_library(
+    name = "requests",
+    srcs = ["requests.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":action_client",
+        ":call",
+        ":presentation",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/frontend/transport:query",
+        "//agentplane/frontend/transport:response_fields",
+        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/frontend/transport:watch_collection",
+        "//agentplane/frontend/ui:change_failure",
+        "//agentplane/frontend/ui:icons",
+        "//agentplane/frontend/ui:last_seen",
+        "//agentplane/frontend/ui:placeholder",
+    ],
+)
+
+ts_library(
+    name = "sidebar",
+    srcs = [
+        "sidebar.tsx",
+    ],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":presentation",
+        ":requests",
+        ":sidebar_css",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/frontend/actions/rendering:dispatch",
+        "//agentplane/frontend/ui:icons",
+        "//agentplane/frontend/ui:last_seen",
+        "//agentplane/frontend/ui:placeholder",
+        "//agentplane/frontend/ui:text_block",
+        "//util/frontend:resize_handle",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "requests_test",
+    srcs = ["requests.test.tsx"],
+    deps = [
+        ":action_client",
+        ":presentation",
+        ":requests",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/action_service/api:operator_action_service_pb",
+        "//agentplane/frontend/actions/testing:harness",
+        "//agentplane/frontend/testing:connect_fetch",
+        "//agentplane/frontend/transport:response_fields",
+        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/proto:identity_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "sidebar_test",
+    srcs = ["sidebar.test.tsx"],
+    deps = [
+        ":requests",
+        ":sidebar",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/action_service/api:execution_profile_mode_pb",
+        "//agentplane/action_service/api:operator_action_service_pb",
+        "//agentplane/frontend/actions/rendering:dispatch",
+        "//agentplane/frontend/actions/testing:harness",
+        "//agentplane/frontend/testing:connect_fetch",
+    ],
+)
+
+ts_library(
+    name = "detail",
+    srcs = ["detail.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":history",
+        ":presentation",
+        ":requests",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/action_service/api:executor_kind_pb",
+        "//agentplane/frontend/transport:client",
+        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/frontend/ui:icons",
+        "//agentplane/frontend/ui:placeholder",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "detail_test",
+    srcs = ["detail.test.tsx"],
+    deps = [
+        ":detail",
+        ":requests",
+        ":sidebar",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/action_service/api:execution_profile_mode_pb",
+        "//agentplane/action_service/api:executor_kind_pb",
+        "//agentplane/action_service/api:operator_action_service_pb",
+        "//agentplane/frontend/actions/testing:harness",
+        "//agentplane/frontend/testing:connect_fetch",
+        "//agentplane/proto:identity_pb",
+        "//util/frontend:deferred_test_utils",
+    ],
+)
+
+ts_library(
+    name = "history",
+    srcs = ["history.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":action_client",
+        ":call",
+        ":call_tool_result",
+        ":presentation",
+        ":requests",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/action_service/api:executor_kind_pb",
+        "//agentplane/frontend/actions/rendering:dispatch",
+        "//agentplane/frontend/shell:topbar",
+        "//agentplane/frontend/transport:client",
+        "//agentplane/frontend/transport:response_fields",
+        "//agentplane/frontend/transport:stream_reader",
+        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/frontend/ui:format_time",
+        "//agentplane/frontend/ui:icons",
+        "//agentplane/frontend/ui:placeholder",
+        "//agentplane/frontend/ui:raw_switch",
+        "//agentplane/frontend/ui:text_block",
+        "//agentplane/frontend/ui:time_ago",
+        "//util/frontend:clamped_block",
+        "//util/frontend:disclosure",
+    ],
+)
+
+ts_library(
+    name = "call_tool_result",
+    srcs = ["call_tool_result.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":kubernetes_action_schemas",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/yaml",
+        "//:node_modules/zod",
+        "//agentplane/frontend/transport:parsed_json",
+        "//agentplane/frontend/ui:text_block",
+        "//util/frontend/transcript:text_block",
+    ],
+)
+
+# React-free Kubernetes Action helpers shared by the app's renderers and the service worker's notifications.
+ts_library(
+    name = "kubernetes_action_schemas",
+    srcs = [
+        "schemas/kubernetes_admin/arguments.ts",
+        "schemas/kubernetes_admin/manifest.ts",
+        "schemas/kubernetes_admin/pods_exec.ts",
+        "schemas/kubernetes_admin/pods_log.ts",
+        "schemas/kubernetes_admin/resource_list.ts",
+        "schemas/kubernetes_admin/target.ts",
+    ],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/yaml",
+        "//:node_modules/zod",
+    ],
+)
+
+ts_library(
+    name = "sandbox_action_schemas",
+    srcs = ["schemas/sandbox/exec.ts"],
+    tsconfig = TSCONFIG,
+)
+
+agentplane_vitest_test(
+    name = "call_tool_result_test",
+    srcs = ["call_tool_result.test.tsx"],
+    deps = [
+        ":call_tool_result",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "history_test",
+    srcs = ["history.test.tsx"],
+    deps = [
+        ":history",
+        ":requests",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/action_service/api:executor_kind_pb",
+        "//agentplane/frontend/actions/testing:harness",
+        "//agentplane/frontend/testing:connect_fetch",
+        "//util/frontend:test_intersection_observer",
+    ],
+)
+
+# sidebar.tsx imports this stylesheet for the bundler.
+js_library(
+    name = "sidebar_css",
+    srcs = ["sidebar.css"],
+)
+
+ts_library(
+    name = "policy",
+    srcs = ["policy.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/frontend/transport:actions_client",
+        "//agentplane/frontend/transport:connect",
+        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/frontend/transport:watch_value",
+        "//util/frontend:code_block",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "policy_test",
+    srcs = ["policy.test.tsx"],
+    deps = [
+        ":policy",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/frontend/transport:stream_reader",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+ts_library(
+    name = "home_assistant_titles",
+    srcs = ["schemas/home_assistant_titles.ts"],
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
+    name = "integration_preview_schemas",
+    srcs = ["schemas/integration_previews.ts"],
+    tsconfig = TSCONFIG,
+    deps = ["//:node_modules/zod"],
+)
+
+ts_library(
+    name = "tana_action_titles",
+    srcs = ["schemas/tana_titles.ts"],
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
+    name = "notifications",
+    srcs = [
+        "notifications/command.ts",
+        "notifications/common.ts",
+        "notifications/decision.ts",
+        "notifications/environments.ts",
+        "notifications/github/create_branch.ts",
+        "notifications/github/create_pull_request.ts",
+        "notifications/github/push_files.ts",
+        "notifications/github/update_pull_request.ts",
+        "notifications/history.ts",
+        "notifications/index.ts",
+        "notifications/integration_previews.ts",
+        "notifications/kubernetes_admin/events_list.ts",
+        "notifications/kubernetes_admin/pods_delete.ts",
+        "notifications/kubernetes_admin/pods_exec.ts",
+        "notifications/kubernetes_admin/pods_get.ts",
+        "notifications/kubernetes_admin/pods_list_in_namespace.ts",
+        "notifications/kubernetes_admin/pods_log.ts",
+        "notifications/kubernetes_admin/resources_create_or_update.ts",
+        "notifications/kubernetes_admin/resources_delete.ts",
+        "notifications/kubernetes_admin/resources_get.ts",
+        "notifications/kubernetes_admin/resources_list.ts",
+        "notifications/sandbox/exec.ts",
+        "notifications/sessions.ts",
+        "notifications/ssh/exec.ts",
+        "notifications/types.ts",
+    ],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":environment_read_schemas",
+        ":github_action_schemas",
+        ":gmail_titles",
+        ":grocy_titles",
+        ":home_assistant_titles",
+        ":integration_preview_schemas",
+        ":kubernetes_action_schemas",
+        ":presentation",
+        ":sandbox_action_schemas",
+        ":session_read_schemas",
+        ":ssh_action_schemas",
+        ":tana_action_titles",
+        "//:node_modules/zod",
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/frontend/ui:argv_text",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "notifications_test",
+    srcs = ["notifications/index.test.ts"],
+    deps = [
+        ":notifications",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/vitest",
+        "//agentplane/frontend/actions/testing:proto_fixtures",
+    ],
+)
+
+check_vitest_specs()
+
+visual_group_tests()
+
+agentplane_visual_test(
+    name = "visual_operation_presentation",
+    src = "test_visual_operation_presentation.py",
+    bundle = "//agentplane/frontend/actions/testing:operation_bundle",
+    index = "//agentplane/frontend/actions/testing:operation_index",
+    title = "Agentplane: shared Action presentation",
+)
+
+agentplane_visual_test(
+    name = "visual_action_cards",
+    src = "test_visual_action_cards.py",
+    bundle = "//agentplane/frontend/actions/testing:card_bundle",
+    index = "//agentplane/frontend/actions/testing:card_index",
+    title = "Agentplane: Action approvals and receipts",
+)
+
+# The compositor bug is intermittent. Run the pixel comparison explicitly when testing a fix.
+agentplane_visual_test(
+    name = "visual_sticky_receipt",
+    src = "test_visual_sticky_receipt.py",
+    bundle = "//agentplane/frontend/actions/testing:home_assistant_bundle",
+    index = "//agentplane/frontend/actions/testing:home_assistant_index",
+    tags = ["manual"],
+    test_deps = [
+        "//agentplane/frontend/actions/testing:home_assistant",
+        "@pypi//pillow",
+    ],
+    title = "Agentplane: sticky receipt after a scroll round trip",
+)

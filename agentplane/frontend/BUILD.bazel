@@ -1,0 +1,277 @@
+# gazelle:exclude test_visual_notifications.py
+# gazelle:exclude test_visual_disclosures.py
+# gazelle:exclude test_visual_historical_threads.py
+# gazelle:exclude test_visual_history.py
+# gazelle:exclude test_visual_identities.py
+# gazelle:exclude test_visual_environment_identity.py
+# gazelle:exclude test_visual_history_layout.py
+# gazelle:exclude test_visual_live_history.py
+# gazelle:exclude test_visual_policies.py
+# gazelle:exclude test_visual_policy_inventory.py
+# gazelle:exclude test_visual_navigation.py
+# gazelle:exclude test_visual_scenes.py
+
+load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
+load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test", "typed_lint_sources")
+load("//devinfra/js:vite_bundle.bzl", "vite_bundle")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_config")
+load("//devinfra/python:defs.bzl", "py_test")
+load(":visual_tests.bzl", "agentplane_visual_test")
+
+package(default_visibility = ["//agentplane/app:__subpackages__"])
+
+TSCONFIG = ":tsconfig"
+
+typed_lint_sources(
+    name = "typed_lint_srcs",
+    testonly = True,
+    extra_srcs = [
+        "//agentplane/frontend/actions:typed_lint_srcs",
+        "//agentplane/frontend/actions/mcp:typed_lint_srcs",
+        "//agentplane/frontend/actions/push:typed_lint_srcs",
+        "//agentplane/frontend/actions/push/service_worker:typed_lint_srcs",
+        "//agentplane/frontend/actions/rendering:typed_lint_srcs",
+        "//agentplane/frontend/actions/testing:typed_lint_srcs",
+        "//agentplane/frontend/app_config:typed_lint_srcs",
+        "//agentplane/frontend/connections:typed_lint_srcs",
+        "//agentplane/frontend/connections/testing:typed_lint_srcs",
+        "//agentplane/frontend/egress:typed_lint_srcs",
+        "//agentplane/frontend/identities:typed_lint_srcs",
+        "//agentplane/frontend/notifications:typed_lint_srcs",
+        "//agentplane/frontend/observability:typed_lint_srcs",
+        "//agentplane/frontend/policy:typed_lint_srcs",
+        "//agentplane/frontend/sandboxes:typed_lint_srcs",
+        "//agentplane/frontend/sessions:typed_lint_srcs",
+        "//agentplane/frontend/sessions/fold:typed_lint_srcs",
+        "//agentplane/frontend/sessions/history_sync:typed_lint_srcs",
+        "//agentplane/frontend/sessions/testing:typed_lint_srcs",
+        "//agentplane/frontend/shell:typed_lint_srcs",
+        "//agentplane/frontend/system:typed_lint_srcs",
+        "//agentplane/frontend/testing:typed_lint_srcs",
+        "//agentplane/frontend/transport:typed_lint_srcs",
+        "//agentplane/frontend/ui:typed_lint_srcs",
+    ],
+)
+
+filegroup(
+    name = "typed_lint_program_data",
+    srcs = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@mantine/hooks",
+        "//:node_modules/@opentelemetry/api",
+        "//:node_modules/@opentelemetry/context-zone",
+        "//:node_modules/@opentelemetry/core",
+        "//:node_modules/@opentelemetry/exporter-trace-otlp-proto",
+        "//:node_modules/@opentelemetry/instrumentation",
+        "//:node_modules/@opentelemetry/instrumentation-fetch",
+        "//:node_modules/@opentelemetry/resources",
+        "//:node_modules/@opentelemetry/sdk-trace",
+        "//:node_modules/@tabler/icons-react",
+        "//:node_modules/@types/node",
+        "//:node_modules/date-fns",
+        "//:node_modules/happy-dom",
+        "//:node_modules/react-router",
+        "//:node_modules/yaml",
+        "//:node_modules/zod",
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/action_service/api:operator_action_service_pb",
+        "//agentplane/action_service/api:web_push_service_pb",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/harness_host:harness_host_pb",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/mcp_edge/api:connection_service_pb",
+        "//agentplane/policy/api:policy_service_pb",
+        "//agentplane/policy/api:policy_types_pb",
+        "//agentplane/proto:command_pb",
+        "//agentplane/proto:event_log_pb",
+        "//agentplane/proto:event_pb",
+        "//agentplane/proto:kubernetes_pb",
+        "//agentplane/proto:session_pb",
+        "//agentplane/thread_service/api:threads_pb",
+    ],
+)
+
+typed_eslint_test(
+    name = "eslint_typed_test",
+    srcs = ":typed_lint_srcs",
+    config = "eslint.typed.config.js",
+    extra_data = [
+        "//agentplane/frontend/shell:app",
+        ":typed_lint_program_data",
+        "//agentplane/frontend/actions/push/service_worker:typed_lint_tsconfigs",
+        "//util/frontend:typed_lint_program_data",
+    ],
+    source_data = [
+        "//agentplane/frontend/ui:brand_icon_data.ts",
+        "//util/frontend:typed_lint_srcs",
+    ],
+    tsconfig = "tsconfig.json",
+)
+
+ts_config(
+    name = "tsconfig",
+    src = "tsconfig.json",
+)
+
+ts_library(
+    name = "settings",
+    srcs = ["settings/dialog.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/actions/mcp:mcp_servers",
+        "//agentplane/frontend/actions/push",
+        "//agentplane/frontend/connections:management",
+        "//agentplane/frontend/sessions:thread_cache",
+        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/frontend/ui:placeholder",
+    ],
+)
+
+ts_library(
+    name = "main_lib",
+    srcs = ["main.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
+        "//:node_modules/react",
+        "//:node_modules/react-dom",
+        "//agentplane/frontend/observability:tracing",
+        "//agentplane/frontend/sessions/history_sync:sync",
+        "//agentplane/frontend/shell:app",
+        "//agentplane/frontend/shell:theme",
+        "//agentplane/frontend/transport:operator_login",
+    ],
+)
+
+# The served directory: index.html beside main.js and main.css, mounted by the app.
+# Split chunks live under /chunks/, the one prefix the Gateway routes to the frontend.
+vite_bundle(
+    name = "bundle",
+    srcs = [
+        "index.html",
+        ":main_lib",
+    ] + glob(["public/**"]),
+)
+
+vitest_config(
+    name = "vitest_config",
+    # Specs that need a DOM select a suite-specific environment.
+    data = [
+        "//:node_modules/happy-dom",
+        "//util/frontend:test_setup",
+    ],
+    environment = "node",
+    setup_files = ["//util/frontend:test_setup.js"],
+)
+
+agentplane_visual_test(
+    name = "visual_scenes",
+    src = "test_visual_scenes.py",
+    shard_count = 4,
+    title = "Agentplane: mounted views",
+)
+
+agentplane_visual_test(
+    name = "visual_disclosures",
+    src = "test_visual_disclosures.py",
+    title = "Agentplane: disclosures",
+)
+
+agentplane_visual_test(
+    name = "visual_notifications",
+    src = "test_visual_notifications.py",
+    title = "Agentplane: notification diagnostics",
+)
+
+agentplane_visual_test(
+    name = "visual_history",
+    src = "test_visual_history.py",
+    shard_count = 4,
+    title = "Agentplane: history",
+)
+
+agentplane_visual_test(
+    name = "visual_historical_threads",
+    src = "test_visual_historical_threads.py",
+    title = "Agentplane: historical Threads",
+)
+
+agentplane_visual_test(
+    name = "visual_history_layout",
+    src = "test_visual_history_layout.py",
+    shard_count = 2,
+    test_deps = ["//agentplane/frontend/testing:history_interactions"],
+    title = "Agentplane: history layout",
+)
+
+agentplane_visual_test(
+    name = "visual_live_history",
+    src = "test_visual_live_history.py",
+    shard_count = 2,
+    test_deps = [
+        "//agentplane/app/testing:thread_view_marks",
+        "//agentplane/frontend/testing:history_interactions",
+        "//agentplane/proto:event_pb2",
+        "@pypi//protobuf",
+    ],
+    title = "Agentplane: live history",
+)
+
+agentplane_visual_test(
+    name = "visual_identities",
+    src = "test_visual_identities.py",
+    title = "Agentplane: identities",
+)
+
+agentplane_visual_test(
+    name = "visual_environment_identity",
+    src = "test_visual_environment_identity.py",
+    title = "Agentplane: environment identity",
+)
+
+agentplane_visual_test(
+    name = "visual_policy_inventory",
+    src = "test_visual_policy_inventory.py",
+    shard_count = 2,
+    title = "Agentplane: realistic policy grants",
+)
+
+agentplane_visual_test(
+    name = "visual_navigation",
+    src = "test_visual_navigation.py",
+    shard_count = 2,
+    title = "Agentplane: navigation",
+)
+
+agentplane_visual_test(
+    name = "visual_policies",
+    src = "test_visual_policies.py",
+    shard_count = 8,
+    title = "Agentplane: policies",
+)
+
+check_vitest_specs()
+
+py_test(
+    name = "test_browser_tracing",
+    srcs = ["test_browser_tracing.py"],
+    data = [":bundle"],
+    env = {"AGENTPLANE_BUNDLE": "$(rlocationpath :bundle)"},
+    deps = [
+        "//:conftest",
+        "//util:playwright",
+        "@pypi//opentelemetry_proto",
+        "@pypi//playwright",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
+    ],
+)

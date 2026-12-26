@@ -126,7 +126,7 @@ when assigning H to E2. Defer automatic scheduling and live migration.
 
 Use the [existing index](../controlplane/session_dispatcher/migrations/migrations.go)
 on `session.harness_store_uid` to enumerate every Session that needs H.
-Show [volume dependencies](../app/frontend/sandboxes/volumes.tsx) alongside
+Show [volume dependencies](../frontend/sandboxes/volumes.tsx) alongside
 each recovery result. Keep input eligibility separate.
 
 - [Environments reserves H](../controlplane/environments/internal/recordstore/volumes.go)
@@ -611,7 +611,7 @@ multi-target UI need not block initial zero-Environment support.
   attachments from [execution incarnations](../sampler/internal/sessionstore/execution.go).
   Test no-target errors, ordered provider-only continuation, owner outage and
   restart after an unknown effect.
-- [App delivery](../app/frontend/sessions/command_delivery.ts), [agent CLI](../docs/agent_cli.md)
+- [App delivery](../frontend/sessions/command_delivery.ts), [agent CLI](../docs/agent_cli.md)
   and [Actions](../action_service/session_dispatcher/contract/inputs.go) —
   preserve Session-ID addressing and saved browser requests with original
   Sandbox targets. Check exact destination and generation on native restore.
@@ -625,8 +625,8 @@ multi-target UI need not block initial zero-Environment support.
   Keep [reads](../history_service/api/history_service.proto) available
   by Session ID without live placement. Preserve [Action authority](../action_service/history/contract/inputs.go).
 - [App listings](../app/TODO.md#session-and-environment-listings) —
-  adapt [Thread views](../app/frontend/sessions/client.ts),
-  [grouping](../app/frontend/sessions/thread_groups.ts), pagination and
+  adapt [Thread views](../frontend/sessions/client.ts),
+  [grouping](../frontend/sessions/thread_groups.ts), pagination and
   [History presentation](task_dag.md#session_history_presentation--represent-sessions-without-a-required-sandbox).
 - [Gateway](../controlplane/environments/runtimeproxy/sandboxes.go),
   [Runtime](../env/api/environment_runtime.proto) and

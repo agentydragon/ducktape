@@ -38,7 +38,7 @@ edit during downtime if deletion follows before recovery.
 ## Deleting a Sandbox
 
 Keep the last observed record after deletion. History retains evidence and cannot restore a
-workspace. Stop a Sandbox meant to run again. Review [deletion and cleanup](../app/frontend/SPEC.md#sandbox-deletion-and-identity-cleanup)
+workspace. Stop a Sandbox meant to run again. Review [deletion and cleanup](../frontend/SPEC.md#sandbox-deletion-and-identity-cleanup)
 separately from archive access.
 
 ## Deferred

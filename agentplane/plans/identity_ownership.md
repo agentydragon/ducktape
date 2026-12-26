@@ -78,11 +78,11 @@ successor inherits none of them. None of them blocks `DeleteIdentity`.
 | Connection claim   | refuses           | dry-run refusal         | outside this scan                             |
 
 The Identity page and list row dry-run `DeleteIdentity` and show the controller's refusal
-([`delete.tsx`](../app/frontend/identities/delete.tsx)). The Sandbox dialog still scans locally; the
+([`delete.tsx`](../frontend/identities/delete.tsx)). The Sandbox dialog still scans locally; the
 browser cannot read WorkloadCredentials, so it can miss a running workload that the controller will
 refuse. The current Session scan matches `identity.uid`; only a Session
 without a UID falls back to the name, and the UI labels that reference "unknown Identity UID"
-([`references.ts`](../app/frontend/identities/references.ts)). A known earlier same-name incarnation
+([`references.ts`](../frontend/identities/references.ts)). A known earlier same-name incarnation
 does not block the current Identity. This scan is advisory; the final UID-targeted delete is still
 checked by PolicyService. None of the client-side checks is atomic with creating a reference.
 
@@ -290,7 +290,7 @@ Every Session has exactly one Sandbox; central V1 requires its executor Sandbox.
 records "the exact Identity its Sandbox names now" for both placements, and dispatch refuses when they
 later differ. A rebind changes only the Sandbox: `SetEnvironmentIdentity` sets or clears its acting
 Identity while it is stopped ([`SetIdentity`](../controlplane/environments/internal/service/management/access.go);
-[`identity.tsx`](../app/frontend/sandboxes/identity.tsx)). Sessions keep their pinned UID and fail
+[`identity.tsx`](../frontend/sandboxes/identity.tsx)). Sessions keep their pinned UID and fail
 dispatch on a mismatch. [Retained Sessions do not block the Sandbox change](../controlplane/environments/internal/service/SPEC.md#caller-and-object-authorization).
 Several attachments per Session are future work
 ([Sandbox-free central Sessions](task_dag.md#sandbox-free-central-sessions)).

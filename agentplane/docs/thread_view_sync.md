@@ -56,7 +56,7 @@ flowchart LR
   a plain proxy calling History with the App's SVID. Browser-session authorization stays at the
   App. The App sets its `Agentplane-Cache-Account` header on `ListSessionTurns`, the browser's first
   read of a thread.
-- **The browser's window** (`app/frontend/sessions/history_sync/window.ts`) holds Events and folds
+- **The browser's window** (`frontend/sessions/history_sync/window.ts`) holds Events and folds
   them with `sessions/fold/thread_fold.ts` into the same `ThreadEntity` rows History's fold writes,
   so the row views render either. Both folds are held to `threadfold/golden.json`.
 

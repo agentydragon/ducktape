@@ -1,0 +1,11 @@
+load("//devinfra/oci:defs.bzl", "oci_layout_py")
+
+package(
+    default_testonly = True,
+    default_visibility = ["//agentplane/app:__subpackages__"],
+)
+
+oci_layout_py(
+    name = "image",
+    image = "//agentplane/frontend/serving:static_image",
+)

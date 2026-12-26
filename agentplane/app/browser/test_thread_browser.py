@@ -24,7 +24,6 @@ from playwright.async_api import APIResponse, Locator, Page, Request, Response, 
 from python.runfiles import Runfiles
 
 from agentplane.app.api import app_service_pb2
-from agentplane.app.frontend.testing.history_interactions import expect_history_bottom, expect_projected_cursor, frames
 from agentplane.app.testing import thread_view_marks
 from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.history import SessionHistory
@@ -47,6 +46,7 @@ from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import
     accepted_session,
 )
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
+from agentplane.frontend.testing.history_interactions import expect_history_bottom, expect_projected_cursor, frames
 from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
@@ -388,7 +388,7 @@ async def test_returning_to_a_thread_lays_its_rows_out_at_the_heights_they_had(
 
 
 def cache_probe() -> Path:
-    return Runfiles.CreateOrRaise().root() / "ducktape/agentplane/app/frontend/testing/bundled/cache_probe.js"
+    return Runfiles.CreateOrRaise().root() / "ducktape/agentplane/frontend/testing/bundled/cache_probe.js"
 
 
 async def install_cache_probe(page: Page) -> None:

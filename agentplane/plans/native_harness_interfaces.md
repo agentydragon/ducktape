@@ -58,7 +58,7 @@ under both alternatives.
 - **Content.** Check [History Actions](../action_service/history/executor.go),
   [Thread fold](../history_service/internal/threadfold/fold.go) and [summaries](../history_service/internal/projection/summary.go).
   [Delta settlement](../history_service/internal/storage/settlement.go) and
-  [shell rendering](../app/frontend/sessions/shell_calls.ts) already depend
+  [shell rendering](../frontend/sessions/shell_calls.ts) already depend
   on harness details. [Codex image views](task_freezer.md#codex_image_view_item--project-workspace-image-view-lifecycle)
   lack a generic success signal.
 - **Storage.** Compare native, semantic and projected copies using the

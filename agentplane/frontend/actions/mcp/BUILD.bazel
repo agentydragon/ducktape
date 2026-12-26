@@ -1,0 +1,88 @@
+load("//agentplane/frontend:vitest.bzl", "agentplane_vitest_test")
+load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs")
+
+package(default_visibility = ["//agentplane/app:__subpackages__"])
+
+typed_lint_sources(
+    name = "typed_lint_srcs",
+    visibility = ["//agentplane/frontend:__pkg__"],
+)
+
+TSCONFIG = "//agentplane/frontend:tsconfig"
+
+ts_library(
+    name = "mcp_linkage_client",
+    srcs = ["mcp_linkage_client.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//agentplane/action_service/api:operator_action_service_pb",
+        "//agentplane/frontend/transport:actions_client",
+        "//agentplane/frontend/transport:client",
+        "//agentplane/frontend/transport:connect",
+        "//agentplane/frontend/transport:response_fields",
+        "//agentplane/frontend/transport:stream_reader",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "mcp_linkage_client_test",
+    srcs = ["mcp_linkage_client.test.ts"],
+    deps = [
+        ":mcp_linkage_client",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@types/react",
+        "//:node_modules/vitest",
+        "//agentplane/action_service/api:operator_action_service_pb",
+        "//agentplane/frontend/testing:connect_fetch",
+        "//agentplane/frontend/testing:rpc_watch",
+        "//agentplane/frontend/transport:stream_reader",
+    ],
+)
+
+ts_library(
+    name = "mcp_servers",
+    srcs = ["mcp_servers.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":mcp_linkage_client",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/action_service/api:executor_kind_pb",
+        "//agentplane/action_service/api:operator_action_service_pb",
+        "//agentplane/frontend/actions:action_client",
+        "//agentplane/frontend/actions:presentation",
+        "//agentplane/frontend/transport:query",
+        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/frontend/transport:watch_collection",
+        "//agentplane/frontend/ui:change_failure",
+        "//agentplane/frontend/ui:last_seen",
+        "//agentplane/frontend/ui:placeholder",
+        "//agentplane/frontend/ui:time_ago",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "mcp_servers_test",
+    srcs = ["mcp_servers.test.tsx"],
+    deps = [
+        ":mcp_servers",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/action_service/api:executor_kind_pb",
+        "//agentplane/action_service/api:operator_action_service_pb",
+        "//agentplane/frontend/actions/testing:harness",
+        "//agentplane/frontend/testing:connect_fetch",
+    ],
+)
+
+check_vitest_specs()

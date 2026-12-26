@@ -1,0 +1,92 @@
+load("//agentplane/frontend:vitest.bzl", "agentplane_vitest_test")
+load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs")
+
+package(default_visibility = ["//agentplane/app:__subpackages__"])
+
+typed_lint_sources(
+    name = "typed_lint_srcs",
+    visibility = ["//agentplane/frontend:__pkg__"],
+)
+
+TSCONFIG = "//agentplane/frontend:tsconfig"
+
+ts_library(
+    name = "view",
+    srcs = ["view.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:event_log_pb",
+        "//agentplane/proto:event_pb",
+    ],
+)
+
+ts_library(
+    name = "window",
+    srcs = ["window.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":view",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/cockatiel",
+        "//agentplane/frontend/sessions:thread_cache",
+        "//agentplane/frontend/sessions/fold:thread_fold",
+        "//agentplane/frontend/transport:client",
+        "//agentplane/frontend/transport:listeners",
+        "//agentplane/frontend/transport:stream_reader",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:event_log_pb",
+    ],
+)
+
+ts_library(
+    name = "reads",
+    srcs = ["reads.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":window",
+        "//agentplane/frontend/transport:connect",
+        "//agentplane/frontend/transport:history_service_client",
+    ],
+)
+
+ts_library(
+    name = "sync",
+    srcs = ["sync.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":reads",
+        ":window",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/@types/react",
+        "//:node_modules/cockatiel",
+        "//:node_modules/react",
+        "//agentplane/frontend/sessions:thread_cache",
+        "//agentplane/frontend/sessions:thread_sync",
+        "//agentplane/frontend/transport:client",
+        "//agentplane/frontend/transport:history_service_client",
+        "//agentplane/frontend/transport:listeners",
+        "//agentplane/frontend/transport:stream_reader",
+        "//agentplane/history_service/api:history_service_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "window_test",
+    srcs = ["window.test.ts"],
+    deps = [
+        ":window",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/vitest",
+        "//agentplane/frontend/sessions:thread_cache",
+        "//agentplane/frontend/transport:stream_reader",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:event_log_pb",
+        "//agentplane/proto:event_pb",
+    ],
+)
+
+check_vitest_specs()

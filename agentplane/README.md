@@ -34,7 +34,7 @@ the approval gateway for any MCP-capable LLM product, exposed externally through
   delivered to Dispatcher subscriptions, and GitHub reads for Actions.
 - [Indexing](x/indexing/README.md): Git semantic search.
 - [Integration app](app/README.md): the human-facing frontend over the services above, and a
-  client of them. Its static browser shell has a separate [frontend image](app/frontend/serving/README.md).
+  client of them. Its static browser shell has a separate [frontend image](frontend/serving/README.md).
 
 A future SSH proxy for access to machines could use [sshpiper](https://github.com/tg123/sshpiper)
 and its [Pipe CRD](https://github.com/tg123/sshpiper/blob/v1.6.2/plugin/kubernetes/crd.yaml).

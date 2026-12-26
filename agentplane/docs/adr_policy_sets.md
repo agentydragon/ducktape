@@ -13,7 +13,7 @@
   PolicyService pins the subject and sets. A same-name replacement needs a new
   pin. Older storage and wire types can still represent ServiceAccount subjects.
 - **Separate writers from readers.** Flux declares standing grants. The
-  [app](../app/frontend/identities/client.ts) requests Identity grants.
+  [app](../frontend/identities/client.ts) requests Identity grants.
   [Orchestration](../action_service/orchestration_v1/README.md#the-contract)
   can issue constrained launcher grants. Each service evaluates its own rules.
   Treat writer access as grant authority.

@@ -58,19 +58,19 @@ genrule(
     ],
     cmd = "$(location :export_frontend_schema_bin) $(RULEDIR)/exec.arguments.schema.json $(RULEDIR)/exec.result.schema.json",
     tools = [":export_frontend_schema_bin"],
-    visibility = ["//agentplane/app/frontend/actions:__pkg__"],
+    visibility = ["//agentplane/frontend/actions:__pkg__"],
 )
 
 json_schema_js_library(
     name = "exec_arguments",
     schema = ":exec.arguments.schema.json",
-    visibility = ["//agentplane/app/frontend/actions:__pkg__"],
+    visibility = ["//agentplane/frontend/actions:__pkg__"],
 )
 
 json_schema_js_library(
     name = "exec_result",
     schema = ":exec.result.schema.json",
-    visibility = ["//agentplane/app/frontend/actions:__pkg__"],
+    visibility = ["//agentplane/frontend/actions:__pkg__"],
 )
 
 py_library(
@@ -97,14 +97,14 @@ genrule(
     outs = ["exec_payload_fixture.json"],
     cmd = "$(location :export_exec_payload_fixture_bin) $@",
     tools = [":export_exec_payload_fixture_bin"],
-    visibility = ["//agentplane/app/frontend/actions/rendering:__pkg__"],
+    visibility = ["//agentplane/frontend/actions/rendering:__pkg__"],
 )
 
 js_library(
     name = "exec_payload_fixture_js",
     testonly = True,
     srcs = [":exec_payload_fixture.json"],
-    visibility = ["//agentplane/app/frontend/actions/rendering:__pkg__"],
+    visibility = ["//agentplane/frontend/actions/rendering:__pkg__"],
 )
 
 py_test(

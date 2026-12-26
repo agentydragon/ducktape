@@ -1,0 +1,66 @@
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { timestampFromDate } from "@bufbuild/protobuf/wkt";
+
+import {
+  type GetRuntimeDiagnosticsResponse,
+  GetRuntimeDiagnosticsResponseSchema,
+} from "../../controlplane/environments/api/environment_service_pb";
+
+import {
+  EnvironmentRuntimeLifecycleBlockerKind,
+  EnvironmentRuntimeLifecycleMode,
+  EnvironmentRuntimeLifecycleStage,
+  type EnvironmentRuntimeLifecycleStatusSchema,
+  EnvironmentRuntimeStatusSchema,
+} from "../../proto/session_pb";
+
+type AcknowledgedQuiescingLifecycle = {
+  generation: bigint;
+  sessionId: string;
+  journalSealUid: string;
+  journalSealCursor: bigint;
+  acknowledgementCursor: bigint;
+};
+
+export function acknowledgedQuiescingLifecycleFixture(
+  fixture: AcknowledgedQuiescingLifecycle
+): MessageInitShape<typeof EnvironmentRuntimeLifecycleStatusSchema> {
+  return {
+    desiredMode: EnvironmentRuntimeLifecycleMode.QUIESCING,
+    desiredGeneration: fixture.generation,
+    progressGeneration: fixture.generation,
+    progressAvailable: true,
+    progressCurrent: true,
+    stage: EnvironmentRuntimeLifecycleStage.FLUSHING,
+    error: "",
+    blocker: {
+      kind: EnvironmentRuntimeLifecycleBlockerKind.INGRESS_ACKNOWLEDGEMENT,
+      error: "",
+      resourceType: "IngressAcknowledgements.agentplane",
+      resourceId: fixture.sessionId,
+      processId: "",
+      resourcePresent: true,
+      admissions: 0n,
+      journalSealPresent: true,
+      journalSealUid: fixture.journalSealUid,
+      expectedJournalSealUid: fixture.journalSealUid,
+      journalSealCursor: fixture.journalSealCursor,
+      acknowledgementPresent: true,
+      acknowledgementSealed: true,
+      acknowledgementCursor: fixture.acknowledgementCursor,
+      finalizersPending: false,
+    },
+  };
+}
+
+export function runtimeDiagnosticsFixture(
+  environmentUid: string,
+  status: MessageInitShape<typeof EnvironmentRuntimeStatusSchema>
+): GetRuntimeDiagnosticsResponse {
+  return create(GetRuntimeDiagnosticsResponseSchema, {
+    environmentUid,
+    incarnationUid: "fixture-incarnation",
+    observedAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
+    status: create(EnvironmentRuntimeStatusSchema, status),
+  });
+}

@@ -191,8 +191,8 @@
       "registries": ["gitlab"]
     },
     "agentplane-frontend": {
-      "target": "//agentplane/app/frontend/serving:static_image",
-      "test": "//agentplane/app/frontend/serving/...",
+      "target": "//agentplane/frontend/serving:static_image",
+      "test": "//agentplane/frontend/serving/...",
       "registries": ["gitlab"]
     },
     "agentplane-action-service": {

@@ -5,10 +5,10 @@ collapsed hover shape, summary position on opening, nested sticky heading layout
 sticky command identity, returning long output to its preview, tool evidence controls, and user-message
 diagnostics below the bubble. Shell metadata moved above the command and a single
 Raw switch now covers arguments and output. The
-[current disclosure design](../app/frontend/sessions/README.md#disclosure-layout-ownership)
-owns layout policy. The [history layout tests](../app/frontend/test_visual_history_layout.py)
+[current disclosure design](../frontend/sessions/README.md#disclosure-layout-ownership)
+owns layout policy. The [history layout tests](../frontend/test_visual_history_layout.py)
 cover header alignment and collapse on desktop and phone, and the
-[history visual tests](../app/frontend/test_visual_history.py) cover sticky headings,
+[history visual tests](../frontend/test_visual_history.py) cover sticky headings,
 tool inspection, and Raw.
 
 ## Historical screenshots

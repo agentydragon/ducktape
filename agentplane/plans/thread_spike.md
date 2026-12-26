@@ -4,7 +4,7 @@ Can the operator follow real work through [authored messages](../thread_service/
 
 ## Evaluate the messenger
 
-Compare launches with and without [the attachment](../app/frontend/SPEC.md#authored-threads). Record missed posts, missed or misapplied edits, interventions and reasons for opening History in the [feedback log](../x/feedback/thread_feedback.md). Include the Session, harness, model and [launch guidance](../app/frontend/sandboxes/sandbox_page.tsx).
+Compare launches with and without [the attachment](../frontend/SPEC.md#authored-threads). Record missed posts, missed or misapplied edits, interventions and reasons for opening History in the [feedback log](../x/feedback/thread_feedback.md). Include the Session, harness, model and [launch guidance](../frontend/sandboxes/sandbox_page.tsx).
 
 - Reproduce the [CLI reset and correction cases](../debug/authored_conversation/README.md#publication-and-yield). Edit a request during a tool call. Verify both participants see the same revisions, the correction gets a new reply, and reconnect preserves order. Count missing final answers even after progress posts. Never substitute unposted model output.
 - Trace post → notice → wake → reread → reply with the app down. After a Dispatcher interruption, check whether the agent catches up and answers the right revision. [Thread replay](../thread_service/internal/delivery/provider_test.go) covers a lost delivery reply and [Dispatcher retries](../controlplane/session_dispatcher/dispatcher/provider_integration_test.go) cover duplicate mailbox delivery. A receipt alone cannot show which revision the agent read.

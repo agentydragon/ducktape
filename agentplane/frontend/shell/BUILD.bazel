@@ -1,0 +1,226 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//agentplane/frontend:vitest.bzl", "agentplane_vitest_test")
+load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs")
+
+package(default_visibility = ["//agentplane/app:__subpackages__"])
+
+typed_lint_sources(
+    name = "typed_lint_srcs",
+    testonly = True,
+)
+
+ts_library(
+    name = "tab_metadata",
+    srcs = ["tab_metadata.ts"],
+    tsconfig = "//agentplane/frontend:tsconfig",
+    deps = ["//agentplane/frontend/ui:status_mark"],
+)
+
+agentplane_vitest_test(
+    name = "tab_metadata_test",
+    srcs = ["tab_metadata.test.ts"],
+    deps = [
+        ":tab_metadata",
+        "//:node_modules/vitest",
+        "//agentplane/frontend/ui:status_mark",
+    ],
+)
+
+js_library(
+    name = "sidebar_css",
+    srcs = ["sidebar.css"],
+)
+
+js_library(
+    name = "shell_css",
+    srcs = ["shell.css"],
+)
+
+ts_library(
+    name = "sidebar",
+    srcs = [
+        "sidebar.tsx",
+    ],
+    tsconfig = "//agentplane/frontend:tsconfig",
+    deps = [
+        ":sidebar_css",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/frontend/actions:sidebar",
+        "//agentplane/frontend/sessions:thread_list",
+        "//agentplane/frontend/sessions:thread_view_recorder",
+        "//agentplane/frontend/ui:icons",
+        "//util/frontend:resize_handle",
+        "//util/frontend/transcript:history_recorder_tools",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "sidebar_test",
+    srcs = ["sidebar.test.tsx"],
+    deps = [
+        ":sidebar",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/actions/rendering:dispatch",
+        "//agentplane/frontend/actions/rendering:index",
+        "//agentplane/frontend/sandboxes:live",
+        "//agentplane/frontend/sessions:client",
+        "//agentplane/frontend/sessions:live",
+        "//agentplane/frontend/sessions:thread_view_recorder",
+        "//agentplane/frontend/sessions/testing:state",
+        "//agentplane/frontend/sessions/testing:thread_list_watch_routes",
+        "//agentplane/frontend/testing:connect_fetch",
+        "//agentplane/frontend/testing:rpc_watch",
+        "//agentplane/frontend/testing:sandbox",
+        "//agentplane/frontend/transport:query",
+        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/harness_host:harness_host_pb",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:session_pb",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+ts_library(
+    name = "topbar",
+    srcs = ["topbar.tsx"],
+    tsconfig = "//agentplane/frontend:tsconfig",
+    deps = [
+        "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
+        "//:node_modules/react",
+        "//:node_modules/react-dom",
+    ],
+)
+
+ts_library(
+    name = "app",
+    srcs = [
+        "app.tsx",
+    ],
+    tsconfig = "//agentplane/frontend:tsconfig",
+    deps = [
+        ":lazy_screen",
+        ":new_version",
+        ":shell_css",
+        ":sidebar",
+        ":tab_metadata",
+        ":topbar",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/frontend:settings",
+        "//agentplane/frontend/actions:detail",
+        "//agentplane/frontend/actions:history",
+        "//agentplane/frontend/actions:requests",
+        "//agentplane/frontend/actions:sidebar",
+        "//agentplane/frontend/actions/rendering:dispatch",
+        "//agentplane/frontend/actions/rendering:index",
+        "//agentplane/frontend/connections:consent",
+        "//agentplane/frontend/identities:identity_page",
+        "//agentplane/frontend/identities:list",
+        "//agentplane/frontend/sandboxes:list",
+        "//agentplane/frontend/sandboxes:live",
+        "//agentplane/frontend/sandboxes:sandbox_page",
+        "//agentplane/frontend/sessions:authored",
+        "//agentplane/frontend/sessions:authored_client",
+        "//agentplane/frontend/sessions:draft_presence",
+        "//agentplane/frontend/sessions:home",
+        "//agentplane/frontend/sessions:live",
+        "//agentplane/frontend/sessions:page",
+        "//agentplane/frontend/sessions:thread_sync",
+        "//agentplane/frontend/system",
+        "//agentplane/frontend/transport:change_views",
+        "//agentplane/frontend/transport:query",
+        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/frontend/ui:icons",
+        "//agentplane/frontend/ui:placeholder",
+    ],
+)
+
+ts_library(
+    name = "lazy_screen",
+    srcs = ["lazy_screen.tsx"],
+    tsconfig = "//agentplane/frontend:tsconfig",
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/ui:placeholder",
+        "//util/frontend:chunk_load",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "lazy_screen_test",
+    srcs = ["lazy_screen.test.tsx"],
+    deps = [
+        ":lazy_screen",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//util/frontend:chunk_load",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+ts_library(
+    name = "new_version",
+    srcs = ["new_version.tsx"],
+    tsconfig = "//agentplane/frontend:tsconfig",
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/transport:stream_reader",
+        "//util/frontend:chunk_load",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "new_version_test",
+    srcs = ["new_version.test.tsx"],
+    deps = [
+        ":new_version",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//agentplane/frontend/transport:stream_reader",
+        "//util/frontend:chunk_load",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+js_library(
+    name = "theme_css",
+    srcs = ["theme.css"],
+)
+
+ts_library(
+    name = "theme",
+    srcs = ["theme.tsx"],
+    tsconfig = "//agentplane/frontend:tsconfig",
+    deps = [
+        ":theme_css",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+    ],
+)
+
+check_vitest_specs()

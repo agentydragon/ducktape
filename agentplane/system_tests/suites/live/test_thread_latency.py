@@ -71,7 +71,7 @@ class Stage(StrEnum):
 CEILINGS = {Stage.LISTING: 1.0, Stage.FOLLOW: 2.0}
 
 # What the browser asks History for, as `opening`, `VIEW_KINDS` and `viewFilter` in
-# app/frontend/sessions/history_sync/{window,view}.ts form it. Keep them in step.
+# frontend/sessions/history_sync/{window,view}.ts form it. Keep them in step.
 LISTED_TURNS = 20
 VIEW_KINDS = [
     history_service_pb2.EVENT_KIND_HARNESS_STARTED,

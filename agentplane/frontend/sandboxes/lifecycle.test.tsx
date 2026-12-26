@@ -1,0 +1,228 @@
+// @vitest-environment happy-dom
+import { create } from "@bufbuild/protobuf";
+import { MantineProvider } from "@mantine/core";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { beforeEach, expect, it, vi } from "vitest";
+
+import { EnvironmentDescriptorSchema } from "../../controlplane/environments/api/environment_service_pb";
+import { IdentitySchema } from "../../policy/api/policy_service_pb";
+import {
+  SessionSchema,
+  SessionStatus_Admission as Admission,
+} from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { createAppQueryClient } from "../transport/query";
+import { ConfirmDelete } from "./lifecycle";
+
+const mocks = vi.hoisted(() => ({
+  inventory: null as unknown,
+  identities: null as unknown,
+  policy: null as unknown,
+  sessions: vi.fn(),
+  deleteIdentity: vi.fn(),
+  deleteEnvironment: vi.fn(),
+}));
+vi.mock("./live", () => ({
+  useRequiredSandboxesLive: () => mocks.inventory,
+  sandboxInventoryFresh: (live: { stream: { standing: string }; health: { healthy: boolean } }) =>
+    live.stream.standing === "current" && live.health.healthy,
+}));
+vi.mock("../policy/watch", () => ({
+  useIdentities: () => ({ identities: mocks.identities, current: true }),
+  usePolicyResources: () => ({ resources: mocks.policy, current: true }),
+}));
+vi.mock("../identities/client", () => ({
+  deleteIdentity: mocks.deleteIdentity,
+}));
+vi.mock("../sessions/session_client", () => ({ listIdentitySessions: mocks.sessions }));
+vi.mock("./client", () => ({ deleteEnvironment: mocks.deleteEnvironment }));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+async function mountConfirmation(identityUid: string | undefined) {
+  const target = { name: "sandbox", uid: "sandbox-uid" };
+  const sandbox = create(EnvironmentDescriptorSchema, { ...target, identityName: "reader", identityUid });
+  mocks.inventory = {
+    snapshot: [sandbox],
+    health: { healthy: true, failing: {} },
+    stream: { standing: "current", connection: { phase: "live", since: 0 } },
+  };
+  mocks.identities = [create(IdentitySchema, { identity: { namespace: "tools", name: "reader", uid: "reader-uid" } })];
+  mocks.policy = { bindings: [], sets: [] };
+  mocks.sessions.mockResolvedValue([]);
+  mocks.deleteEnvironment.mockResolvedValue(undefined);
+  mocks.deleteIdentity.mockResolvedValue({ case: "deleted" });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const onDeleted = vi.fn();
+  const queryClient = createAppQueryClient();
+  const render = async () =>
+    act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <MantineProvider defaultColorScheme="auto">
+            <ConfirmDelete
+              target={target}
+              identityName="reader"
+              identityUid={identityUid}
+              onCancel={vi.fn()}
+              onDeleted={onDeleted}
+            />
+          </MantineProvider>
+        </QueryClientProvider>
+      )
+    );
+  await render();
+  const checkbox = document.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  const button = (label: string): HTMLButtonElement => {
+    const found = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+      (item) => item.textContent === label
+    );
+    if (!found) throw new Error(`Missing ${label} button`);
+    return found;
+  };
+  const unmount = async () => {
+    await act(async () => root.unmount());
+    container.remove();
+  };
+  // A change's end reaches the dialog on react-query's next notification tick, after `act` has returned: until then
+  // the dialog still holds its controls.
+  const settled = () =>
+    vi.waitFor(() => expect(document.querySelector('[role="dialog"] button[data-loading]')).toBeNull());
+  return { target, sandbox, render, checkbox, button, onDeleted, unmount, settled };
+}
+
+it("waits for Sandbox removal and rechecks references before retrying identity deletion", async () => {
+  const { target, render, checkbox, button, onDeleted, unmount, settled } = await mountConfirmation("reader-uid");
+  expect(checkbox.disabled).toBe(false);
+  await act(async () => checkbox.click());
+  await act(async () => button("Delete").click());
+  expect(mocks.deleteEnvironment).toHaveBeenCalledWith(target);
+  expect(mocks.deleteIdentity).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain("Sandbox deletion has not completed in inventory");
+  mocks.inventory = { ...(mocks.inventory as object), snapshot: [] };
+  await render();
+  await settled();
+  await act(async () => button("Retry identity deletion").click());
+  expect(mocks.deleteIdentity).toHaveBeenCalledTimes(1);
+  expect(onDeleted).toHaveBeenCalledTimes(1);
+  await unmount();
+});
+
+it.each(["former-reader-uid", undefined])(
+  "leaves Sandbox-only deletion available when its binding UID is %s",
+  async (identityUid) => {
+    const { target, checkbox, button, onDeleted, unmount } = await mountConfirmation(identityUid);
+    expect(checkbox.disabled).toBe(true);
+    await act(async () => button("Delete").click());
+    expect(mocks.deleteEnvironment).toHaveBeenCalledWith(target);
+    expect(mocks.deleteIdentity).not.toHaveBeenCalled();
+    expect(onDeleted).toHaveBeenCalledTimes(1);
+    await unmount();
+  }
+);
+
+it("rechecks the Sandbox's binding UID after the Session inventory returns", async () => {
+  const { target, sandbox, render, checkbox, button, unmount, settled } = await mountConfirmation("reader-uid");
+  await act(async () => checkbox.click());
+  let finishListing!: () => void;
+  mocks.sessions.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishListing = () => resolve([]);
+    })
+  );
+  await act(async () => button("Delete").click());
+  sandbox.identityUid = "rebound-reader-uid";
+  await render();
+  await act(async () => finishListing());
+  expect(document.body.textContent).toContain("The selected Sandbox or its identity changed");
+  expect(mocks.deleteEnvironment).not.toHaveBeenCalled();
+  expect(mocks.deleteIdentity).not.toHaveBeenCalled();
+  await settled();
+  await act(async () => checkbox.click());
+  await act(async () => button("Delete").click());
+  expect(mocks.deleteEnvironment).toHaveBeenCalledWith(target);
+  expect(mocks.deleteIdentity).not.toHaveBeenCalled();
+  await unmount();
+});
+
+const environment = { name: "sandbox", uid: "sandbox-uid" };
+const hosted = create(SessionSchema, {
+  sessionId: "hosted",
+  placement: { kind: { case: "environmentHosted", value: { environment } } },
+  status: { admission: Admission.OPEN },
+});
+const central = create(SessionSchema, {
+  sessionId: "central",
+  placement: { kind: { case: "centralSamplerV1", value: { executorEnvironment: environment } } },
+  status: { admission: Admission.OPEN },
+});
+
+it("links to both kinds of open Session even without a verified Identity", async () => {
+  mocks.sessions.mockResolvedValueOnce([hosted, central]);
+  const { button, unmount } = await mountConfirmation(undefined);
+  expect(button("Delete").disabled).toBe(true);
+  for (const id of ["hosted", "central"]) {
+    expect(document.querySelector(`[role="dialog"] a[href="/threads/${id}"]`)?.textContent).toBe(id);
+  }
+  await unmount();
+});
+
+it("ignores closed Sessions and a different incarnation, but catches a late attachment", async () => {
+  mocks.sessions.mockResolvedValueOnce([
+    create(SessionSchema, {
+      sessionId: hosted.sessionId,
+      placement: hosted.placement,
+      status: { admission: Admission.CLOSED },
+    }),
+    create(SessionSchema, {
+      sessionId: central.sessionId,
+      status: central.status,
+      placement: {
+        kind: { case: "centralSamplerV1", value: { executorEnvironment: { ...environment, uid: "other" } } },
+      },
+    }),
+  ]);
+  const { button, unmount } = await mountConfirmation("reader-uid");
+  expect(button("Delete").disabled).toBe(false);
+  mocks.sessions.mockResolvedValueOnce([central]);
+  await act(async () => button("Delete").click());
+  expect(mocks.deleteEnvironment).not.toHaveBeenCalled();
+  expect(button("Delete").disabled).toBe(true);
+  expect(document.body.textContent).toContain("central");
+  await unmount();
+});
+
+it("blocks deletion if the Session inventory fails", async () => {
+  mocks.sessions.mockRejectedValueOnce(new Error("inventory unavailable"));
+  const { button, unmount } = await mountConfirmation(undefined);
+  expect(button("Delete").disabled).toBe(true);
+  expect(document.body.textContent).toContain("inventory unavailable");
+  await unmount();
+});
+
+it("names what Delete and identity cleanup wait for until the Sessions are listed", async () => {
+  let finishListing!: () => void;
+  mocks.sessions.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishListing = () => resolve([]);
+    })
+  );
+  const { checkbox, button, unmount } = await mountConfirmation("reader-uid");
+  const waits = () =>
+    [...document.querySelectorAll('[role="dialog"] [role="status"]')].map((status) =>
+      status.getAttribute("aria-label")
+    );
+  expect(waits()).toEqual(["Waiting for Sessions", "Waiting for Sessions"]);
+  expect(button("Delete").disabled).toBe(true);
+  expect(checkbox.disabled).toBe(true);
+  await act(async () => finishListing());
+  expect(waits()).toEqual([]);
+  expect(button("Delete").disabled).toBe(false);
+  expect(checkbox.disabled).toBe(false);
+  await unmount();
+});

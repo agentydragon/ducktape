@@ -669,7 +669,7 @@ their own traces directly there as well.
 ## Authored Threads
 
 [Staging](../../cluster/cdk8s/agentplane/staging.py) enables the [Thread service](../thread_service/README.md).
-The [messenger](../app/frontend/sessions/authored_client.ts) connects through the app at
+The [messenger](../frontend/sessions/authored_client.ts) connects through the app at
 `/upstream/threads`. [Session subscriptions](../controlplane/session_dispatcher/README.md#subscription-management)
 carry change notices. Messages stay in Threads.
 
