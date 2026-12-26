@@ -62,9 +62,8 @@ private def pairing : IO Unit := do
 
 public def main : IO Unit := do
   pairing
-  -- Rust's selector_outcomes_test.rs uses a resolved source match plus a later
-  -- name pin as the duplicate-claim witness. This exercises the same exact
-  -- binding collision across separate logical owners and distinct `var`
+  -- A resolved source match plus a later name pin claim the same
+  -- binding across separate logical owners and distinct `var`
   -- source-unit ordinals; matching the second declaration must not make the
   -- binding a second owner.
   let duplicateInput ← mkInput "var value = 1; var value = 2; const fine = 3;" #[
@@ -98,7 +97,7 @@ public def main : IO Unit := do
         ("entity", Json.mkObj [("export", .str "PinnedValue")])])]),
     ("severity", .str "error")]
   check (duplicateRows.contains expectedDuplicateRow)
-    "duplicate claim outcome did not match Rust's serialized row shape"
+    "duplicate claim outcome did not match the serialized row shape"
   match Debundle.Checker.SelectorOutput.resolveChunk duplicateInput with
   | .error message =>
     check (message.contains "duplicate_claim") "duplicate binding error omitted its outcome kind"
@@ -106,7 +105,7 @@ public def main : IO Unit := do
     check (message.contains "var" && message.contains "body[0]")
       "duplicate binding error omitted the first declaration"
     check (message.contains "already claimed by witness/keep as `PinnedValue`; duplicate owner keep/me")
-      "duplicate claim ordering should keep Rust's direct-pin owner before the source match"
+      "duplicate claim ordering should keep the direct-pin owner before the source match"
   | .ok _ => throw (IO.userError "same binding in two source units produced a typed placement")
   -- Two declarators in one body statement are separate source units and may
   -- belong to different owners when their binding names differ. This guards

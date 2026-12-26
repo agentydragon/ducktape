@@ -19,8 +19,7 @@ public section
 
 This is the pre-resolution adapter from authored source matches and a parsed
 chunk program to candidate rows. It preserves every top-level alignment and
-the original source-unit mapping. Nested list matching remains greedy, as in
-the Rust matcher. Binding-anchor predicates are left as stable empty-row
+the original source-unit mapping. Nested list matching is greedy. Binding-anchor predicates are left as stable empty-row
 placeholders and replayed by `settleCandidates` when their named exports settle.
 -/
 
@@ -43,13 +42,13 @@ structure Target where
 
 structure Identity where
   chunk : String
-  /-- Authored spelling retained in Rust-compatible selector diagnostics. -/
+  /-- Authored spelling retained in selector diagnostics. -/
   modulePath : String
   /-- Canonical identity used to classify references and construct placement. -/
   canonicalModulePath : String
   kind : SelectorKind
   selectorIndex : Nat
-  /-- Index among this module's anonymous claims, matching Rust `EntityName`. -/
+  /-- Index among this module's anonymous claims. -/
   anonymousStatementIndex : Option Nat := none
   groupIndex : Nat
   selectorPreview : String
@@ -551,8 +550,7 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
       throw s!"{module.path}: source_matches[{selectorIndex}] claim_statement requires a fixed final statement"
     if template.body.size > 1 && !(Lower.topDefs template.body[template.body.size - 1]!.item).isEmpty then
       throw s!"{module.path}: source_matches[{selectorIndex}] anonymous claim ends in a binding declaration"
-  -- Rust collects template free identifiers in a sorted set. Preserve that
-  -- order in diagnostics as well as reference classification.
+  -- Sorted, so that diagnostics and reference classification have a stable order.
   let freeNames := (patternFreeNames pattern).toList.mergeSort (· ≤ ·) |>.toArray
   let targets ← match sourceMatch.kind with
     | .claimStatement .. => pure #[]

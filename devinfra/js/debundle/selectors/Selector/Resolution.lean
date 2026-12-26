@@ -120,7 +120,7 @@ def classify (name module : String) (exports : Array Export)
   | [] => return if globals.contains name && !shadowed.contains name then .global else .wildcard
   | _ => return .ambiguous (named.map (·.module))
 
-/-- Indexed counterpart to `classify`. The supplied arrays preserve Rust's
+/-- Indexed counterpart to `classify`. The supplied arrays preserve
 export order within each name; global and shadowed names use set membership. -/
 def classifyIndexed (name module : String) (exports : ExportIndex)
     (globals shadowed : Std.HashSet String) : Meaning := Id.run do
