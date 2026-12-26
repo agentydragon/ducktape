@@ -1495,17 +1495,22 @@ debundle --spec-config spec/config.yaml --modules-root spec/modules \
   --chunk main=main.js --chunk editor=editor.js main.js OUT
 ```
 
-The config provides `module_roots` and per-chunk `import_order`; `--chunk`
-binds those chunk IDs to files relative to the graph root. The config can hold
-the same map instead, which keeps hashed file names in one place:
+The config has one block per chunk; `--chunk` binds those chunk IDs to files
+relative to the graph root. A block can name its file instead, which keeps
+hashed file names in one place:
 
 ```yaml
-chunk_files:
-  main: main-3f9c.js
-  editor: chunk-71ad.js
+chunks:
+  main:
+    file: main-3f9c.js
+    module_roots: [main]
+    unassigned_mode: { kind: inline_in_entry }
+    import_order: [toolbar]
+    imports: [{ chunk: editor }, { module: toolbar }]
+  editor: { file: chunk-71ad.js }
 ```
 
-Every other section then uses the names `main` and `editor`. A chunk may be
+The rest of the spec then uses the names `main` and `editor`. A chunk may be
 bound in one of the two places only, and a file may have one name. The Lean spec reader
 accepts the YAML forms used by the current specs and rejects unsupported forms.
 Selectors that cannot be resolved refuse the run before any output is
@@ -1554,8 +1559,8 @@ The emitted file is
 `../core/base.mjs`. Two files in the same chunk cannot define both
 `Core/Base` and `core/base`, even on a case-sensitive filesystem.
 
-With `unassigned_mode: {main: {kind: catchall_file, target: rest}}`, list
-`rest` in `main`'s `import_order` when it receives units. The target defaults
+With `unassigned_mode: {kind: catchall_file, target: rest}` in `main`'s block, list
+`rest` in its `import_order` when it receives units. The target defaults
 to `residual/unhandled`. Give it a YAML file with at least an `imports:` row.
 After resolving explicit claims, Debundle assigns the remaining executable
 units to that target. Imports and export lists stay in the entry. For example,
@@ -1597,9 +1602,9 @@ resolver before a move runs:
 - **Import lists.** Each move [declares](#import-order) its target's import
   list. The authored `imports:` list is used as written: `module:` entries
   name targets of the same chunk, and `chunk:` entries name the module bound
-  by `chunk_files` or `--chunk`. An entry with both keys names a generated module of that
-  chunk, relative to its bound source directory. The config's `chunk_imports:`
-  must give the ordered requests of the entry and each authored chunk.
+  by the chunk's `file` or `--chunk`. An entry with both keys names a generated module of that
+  chunk, relative to its bound source directory. The `imports:` of each
+  chunk block gives the ordered requests of that chunk's entry.
   Every emitted owner needs `imports:`, even when empty. Write `[]` for
   no requests. `import_order` lists owners; it supplies no requests.
 
@@ -1611,10 +1616,11 @@ registrations close over bindings initialized later in the catchall `body`.
 To run the registrations first, enter the cycle through `body`:
 
 ```yaml
-unassigned_mode: { main: { kind: catchall_file, target: body } }
-import_order: { main: [helper, root, external, body] }
-chunk_imports:
-  main: [{ module: body }, { module: helper }, { module: root }, { module: external }]
+chunks:
+  main:
+    unassigned_mode: { kind: catchall_file, target: body }
+    import_order: [helper, root, external, body]
+    imports: [{ module: body }, { module: helper }, { module: root }, { module: external }]
 ```
 
 In the [two-getter example](tests/selectors/authored_spec_test.mjs), set each module's

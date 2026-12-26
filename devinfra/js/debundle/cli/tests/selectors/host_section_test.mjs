@@ -24,9 +24,14 @@ function stage(entry = "entry.mjs") {
       config,
       `main_chunk_id: main
 inputs: { root: ., js_list_path: js-files.txt }
-unassigned_mode: { main: { kind: inline_in_entry }, node_path: { kind: inline_in_entry } }
-import_order: { main: [mode] }
-chunk_imports: { main: [{ chunk: node_path }, { module: mode }], node_path: [] }
+chunks:
+  main:
+    unassigned_mode: { kind: inline_in_entry }
+    import_order: [mode]
+    imports: [{ chunk: node_path }, { module: mode }]
+  node_path:
+    unassigned_mode: { kind: inline_in_entry }
+    imports: []
 ${host ? `host: ${JSON.stringify(host)}\n` : ""}`
     );
     return [

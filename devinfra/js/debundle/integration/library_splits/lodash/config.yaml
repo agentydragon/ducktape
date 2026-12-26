@@ -1,221 +1,219 @@
 main_chunk_id: main
-module_roots:
-  main: main
 inputs:
   root: devinfra/js/debundle/integration/library_splits/real_bundles
   js_list_path: devinfra/js/debundle/integration/library_splits/lodash/js-files.txt
 host:
   builtins: [ecmascript]
-unassigned_mode:
-  main: { kind: inline_in_entry }
-import_order:
+chunks:
   main:
-    - _arrayMap
-    - _baseSlice
-    - _baseIsNaN
-    - eq
-    - isObjectLike
-    - _arrayPush
-    - _arrayEach
-    - _arrayEachRight
-    - _arrayEvery
-    - _arraySome
-    - _arrayFilter
-    - _arrayReduce
-    - _arrayReduceRight
-    - _arrayAggregator
-    - _arrayIncludesWith
-    - _baseTimes
-    - _strictIndexOf
-    - _strictLastIndexOf
-    - _baseFindIndex
-    - _baseIndexOfWith
-    - _copyArray
-    - _assocIndexOf
-    - isObject
-    - isArrayLike
-    - isInteger
-    - isNaN
-    - isNil
-    - isNull
-    - isUndefined
-    - toInteger
-    - defaultTo
-    - head
-    - last
-    - compact
-    - castArray
-    - constant
-    - tap
-    - thru
-    - _countHolders
-    - _asciiToArray
-    - _getHolder
-    - _baseGt
-    - _baseLt
-    - _basePropertyOf
-    - _baseUnary
-    - _getValue
-    - _overArg
-    - _apply
-    - _listCacheClear
-    - _stackDelete
-    - _stackGet
-    - _cacheHas
-    - _isKeyable
-    - _setToPairs
-    - _setToArray
-    - _mapToArray
-    - _iteratorToArray
-    - _baseSortBy
-    - _baseZipObject
-    - _baseSum
-    - _baseClamp
-    - identity
-    - _LodashWrapper
-    - _hashDelete
-    - _baseAt
-    - capitalize
-    - chain
-    - _isStrictComparable
-    - _baseHasIn
-    - _baseConformsTo
-    - _safeGet
-    - _baseFill
-    - _castArrayLikeObject
-    - isElement
-    - _baseExtremum
-    - next
-    - once
-    - _compareAscending
-    - replace
-    - _baseSortedUniq
-    - toIterator
-    - toLower
-    - toUpper
-    - unary
-    - wrapperChain
-    - _createBaseFor
-    - _baseReduce
-    - _baseFindKey
-    - _stackHas
-    - _setCacheHas
-    - stubArray
-    - stubObject
-    - stubTrue
-    - stubFalse
-    - stubString
-    - _Hash
-    - _ListCache
-    - _MapCache
-    - isArrayLikeObject
-    - _customOmitClone
-    - _castFunction
-    - noop
-    - _baseLodash
-# The strict run refuses before writing files; this is the placement preview.
-chunk_imports:
-  main:
-    - module: _arrayMap
-    - module: _baseSlice
-    - module: _baseIsNaN
-    - module: eq
-    - module: isObjectLike
-    - module: _arrayPush
-    - module: _arrayEach
-    - module: _arrayEachRight
-    - module: _arrayEvery
-    - module: _arraySome
-    - module: _arrayFilter
-    - module: _arrayReduce
-    - module: _arrayReduceRight
-    - module: _arrayAggregator
-    - module: _arrayIncludesWith
-    - module: _baseTimes
-    - module: _strictIndexOf
-    - module: _strictLastIndexOf
-    - module: _baseFindIndex
-    - module: _baseIndexOfWith
-    - module: _copyArray
-    - module: _assocIndexOf
-    - module: isObject
-    - module: isArrayLike
-    - module: isInteger
-    - module: isNaN
-    - module: isNil
-    - module: isNull
-    - module: isUndefined
-    - module: toInteger
-    - module: defaultTo
-    - module: head
-    - module: last
-    - module: compact
-    - module: castArray
-    - module: constant
-    - module: tap
-    - module: thru
-    - module: _countHolders
-    - module: _asciiToArray
-    - module: _getHolder
-    - module: _baseGt
-    - module: _baseLt
-    - module: _basePropertyOf
-    - module: _baseUnary
-    - module: _getValue
-    - module: _overArg
-    - module: _apply
-    - module: _listCacheClear
-    - module: _stackDelete
-    - module: _stackGet
-    - module: _cacheHas
-    - module: _isKeyable
-    - module: _setToPairs
-    - module: _setToArray
-    - module: _mapToArray
-    - module: _iteratorToArray
-    - module: _baseSortBy
-    - module: _baseZipObject
-    - module: _baseSum
-    - module: _baseClamp
-    - module: identity
-    - module: _LodashWrapper
-    - module: _hashDelete
-    - module: _baseAt
-    - module: capitalize
-    - module: chain
-    - module: _isStrictComparable
-    - module: _baseHasIn
-    - module: _baseConformsTo
-    - module: _safeGet
-    - module: _baseFill
-    - module: _castArrayLikeObject
-    - module: isElement
-    - module: _baseExtremum
-    - module: next
-    - module: once
-    - module: _compareAscending
-    - module: replace
-    - module: _baseSortedUniq
-    - module: toIterator
-    - module: toLower
-    - module: toUpper
-    - module: unary
-    - module: wrapperChain
-    - module: _createBaseFor
-    - module: _baseReduce
-    - module: _baseFindKey
-    - module: _stackHas
-    - module: _setCacheHas
-    - module: stubArray
-    - module: stubObject
-    - module: stubTrue
-    - module: stubFalse
-    - module: stubString
-    - module: _Hash
-    - module: _ListCache
-    - module: _MapCache
-    - module: isArrayLikeObject
-    - module: _customOmitClone
-    - module: _castFunction
-    - module: noop
-    - module: _baseLodash
+    module_roots: [main]
+    unassigned_mode: { kind: inline_in_entry }
+    import_order:
+      - _arrayMap
+      - _baseSlice
+      - _baseIsNaN
+      - eq
+      - isObjectLike
+      - _arrayPush
+      - _arrayEach
+      - _arrayEachRight
+      - _arrayEvery
+      - _arraySome
+      - _arrayFilter
+      - _arrayReduce
+      - _arrayReduceRight
+      - _arrayAggregator
+      - _arrayIncludesWith
+      - _baseTimes
+      - _strictIndexOf
+      - _strictLastIndexOf
+      - _baseFindIndex
+      - _baseIndexOfWith
+      - _copyArray
+      - _assocIndexOf
+      - isObject
+      - isArrayLike
+      - isInteger
+      - isNaN
+      - isNil
+      - isNull
+      - isUndefined
+      - toInteger
+      - defaultTo
+      - head
+      - last
+      - compact
+      - castArray
+      - constant
+      - tap
+      - thru
+      - _countHolders
+      - _asciiToArray
+      - _getHolder
+      - _baseGt
+      - _baseLt
+      - _basePropertyOf
+      - _baseUnary
+      - _getValue
+      - _overArg
+      - _apply
+      - _listCacheClear
+      - _stackDelete
+      - _stackGet
+      - _cacheHas
+      - _isKeyable
+      - _setToPairs
+      - _setToArray
+      - _mapToArray
+      - _iteratorToArray
+      - _baseSortBy
+      - _baseZipObject
+      - _baseSum
+      - _baseClamp
+      - identity
+      - _LodashWrapper
+      - _hashDelete
+      - _baseAt
+      - capitalize
+      - chain
+      - _isStrictComparable
+      - _baseHasIn
+      - _baseConformsTo
+      - _safeGet
+      - _baseFill
+      - _castArrayLikeObject
+      - isElement
+      - _baseExtremum
+      - next
+      - once
+      - _compareAscending
+      - replace
+      - _baseSortedUniq
+      - toIterator
+      - toLower
+      - toUpper
+      - unary
+      - wrapperChain
+      - _createBaseFor
+      - _baseReduce
+      - _baseFindKey
+      - _stackHas
+      - _setCacheHas
+      - stubArray
+      - stubObject
+      - stubTrue
+      - stubFalse
+      - stubString
+      - _Hash
+      - _ListCache
+      - _MapCache
+      - isArrayLikeObject
+      - _customOmitClone
+      - _castFunction
+      - noop
+      - _baseLodash
+    # The strict run refuses before writing files; this is the placement preview.
+    imports:
+      - module: _arrayMap
+      - module: _baseSlice
+      - module: _baseIsNaN
+      - module: eq
+      - module: isObjectLike
+      - module: _arrayPush
+      - module: _arrayEach
+      - module: _arrayEachRight
+      - module: _arrayEvery
+      - module: _arraySome
+      - module: _arrayFilter
+      - module: _arrayReduce
+      - module: _arrayReduceRight
+      - module: _arrayAggregator
+      - module: _arrayIncludesWith
+      - module: _baseTimes
+      - module: _strictIndexOf
+      - module: _strictLastIndexOf
+      - module: _baseFindIndex
+      - module: _baseIndexOfWith
+      - module: _copyArray
+      - module: _assocIndexOf
+      - module: isObject
+      - module: isArrayLike
+      - module: isInteger
+      - module: isNaN
+      - module: isNil
+      - module: isNull
+      - module: isUndefined
+      - module: toInteger
+      - module: defaultTo
+      - module: head
+      - module: last
+      - module: compact
+      - module: castArray
+      - module: constant
+      - module: tap
+      - module: thru
+      - module: _countHolders
+      - module: _asciiToArray
+      - module: _getHolder
+      - module: _baseGt
+      - module: _baseLt
+      - module: _basePropertyOf
+      - module: _baseUnary
+      - module: _getValue
+      - module: _overArg
+      - module: _apply
+      - module: _listCacheClear
+      - module: _stackDelete
+      - module: _stackGet
+      - module: _cacheHas
+      - module: _isKeyable
+      - module: _setToPairs
+      - module: _setToArray
+      - module: _mapToArray
+      - module: _iteratorToArray
+      - module: _baseSortBy
+      - module: _baseZipObject
+      - module: _baseSum
+      - module: _baseClamp
+      - module: identity
+      - module: _LodashWrapper
+      - module: _hashDelete
+      - module: _baseAt
+      - module: capitalize
+      - module: chain
+      - module: _isStrictComparable
+      - module: _baseHasIn
+      - module: _baseConformsTo
+      - module: _safeGet
+      - module: _baseFill
+      - module: _castArrayLikeObject
+      - module: isElement
+      - module: _baseExtremum
+      - module: next
+      - module: once
+      - module: _compareAscending
+      - module: replace
+      - module: _baseSortedUniq
+      - module: toIterator
+      - module: toLower
+      - module: toUpper
+      - module: unary
+      - module: wrapperChain
+      - module: _createBaseFor
+      - module: _baseReduce
+      - module: _baseFindKey
+      - module: _stackHas
+      - module: _setCacheHas
+      - module: stubArray
+      - module: stubObject
+      - module: stubTrue
+      - module: stubFalse
+      - module: stubString
+      - module: _Hash
+      - module: _ListCache
+      - module: _MapCache
+      - module: isArrayLikeObject
+      - module: _customOmitClone
+      - module: _castFunction
+      - module: noop
+      - module: _baseLodash

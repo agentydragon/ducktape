@@ -44,9 +44,11 @@ members:
       "spec.yaml",
       `main_chunk_id: main
 inputs: {root: ., js_list_path: js-files.txt}
-unassigned_mode: {main: {kind: inline_in_entry}}
-import_order: {main: ${JSON.stringify(owners)}}
-chunk_imports: {main: ${JSON.stringify(owners.length ? owners.map((module) => ({ module })) : [{ chunk: "dep" }])}}
+chunks:
+  main:
+    unassigned_mode: {kind: inline_in_entry}
+    import_order: ${JSON.stringify(owners)}
+    imports: ${JSON.stringify(owners.length ? owners.map((module) => ({ module })) : [{ chunk: "dep" }])}
 `
     );
     return run(status, [

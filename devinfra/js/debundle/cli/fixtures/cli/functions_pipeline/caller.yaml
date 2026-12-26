@@ -1,6 +1,8 @@
 main_chunk_id: main
 inputs: { root: ., js_list_path: js-files.txt }
-module_roots: { scale: main, owned: main, call: main }
-unassigned_mode: { main: { kind: inline_in_entry } }
-import_order: { main: [change, double, compose] }
-chunk_imports: { main: [{ module: change }, { module: double }, { module: compose }] }
+chunks:
+  main:
+    module_roots: [scale, owned, call]
+    unassigned_mode: { kind: inline_in_entry }
+    import_order: [change, double, compose]
+    imports: [{ module: change }, { module: double }, { module: compose }]

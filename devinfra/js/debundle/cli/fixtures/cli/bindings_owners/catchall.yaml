@@ -1,6 +1,8 @@
 inputs: { root: ., js_list_path: js-files.txt }
 main_chunk_id: main
-unassigned_mode: { main: { kind: catchall_file, target: rest } }
-import_order: { main: [left, rest] }
-chunk_imports: { main: [{ module: left }, { module: rest }] }
-module_roots: { first: main, rest: main }
+chunks:
+  main:
+    module_roots: [first, rest]
+    unassigned_mode: { kind: catchall_file, target: rest }
+    import_order: [left, rest]
+    imports: [{ module: left }, { module: rest }]

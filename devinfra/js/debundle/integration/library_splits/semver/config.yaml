@@ -1,113 +1,111 @@
 main_chunk_id: main
-module_roots:
-  main: main
 inputs:
   root: devinfra/js/debundle/integration/library_splits/real_bundles
   js_list_path: devinfra/js/debundle/integration/library_splits/semver/js-files.txt
 host:
   builtins: [ecmascript]
   globals: { process: absent }
-unassigned_mode:
-  main: { kind: inline_in_entry }
-# Follow factory creation order. Range and Comparator require one another
-# lazily, after the entry calls the package index.
-import_order:
+chunks:
   main:
-    - commonjs
-    - internal/constants
-    - internal/debug
-    - internal/re
-    - internal/parse-options
-    - internal/identifiers
-    - classes/semver
-    - functions/parse
-    - functions/valid
-    - functions/clean
-    - functions/inc
-    - functions/diff
-    - functions/major
-    - functions/minor
-    - functions/patch
-    - functions/prerelease
-    - functions/compare
-    - functions/rcompare
-    - functions/compare-loose
-    - functions/compare-build
-    - functions/sort
-    - functions/rsort
-    - functions/gt
-    - functions/lt
-    - functions/eq
-    - functions/neq
-    - functions/gte
-    - functions/lte
-    - functions/cmp
-    - functions/coerce
-    - functions/truncate
-    - internal/lrucache
-    - internal/trim-comparator-whitespace
-    - classes/range
-    - classes/comparator
-    - functions/satisfies
-    - ranges/to-comparators
-    - ranges/max-satisfying
-    - ranges/min-satisfying
-    - ranges/min-version
-    - ranges/valid
-    - ranges/outside
-    - ranges/gtr
-    - ranges/ltr
-    - ranges/intersects
-    - ranges/simplify
-    - ranges/subset
-    - index
-chunk_imports:
-  main:
-    - module: commonjs
-    - module: internal/constants
-    - module: internal/debug
-    - module: internal/re
-    - module: internal/parse-options
-    - module: internal/identifiers
-    - module: classes/semver
-    - module: functions/parse
-    - module: functions/valid
-    - module: functions/clean
-    - module: functions/inc
-    - module: functions/diff
-    - module: functions/major
-    - module: functions/minor
-    - module: functions/patch
-    - module: functions/prerelease
-    - module: functions/compare
-    - module: functions/rcompare
-    - module: functions/compare-loose
-    - module: functions/compare-build
-    - module: functions/sort
-    - module: functions/rsort
-    - module: functions/gt
-    - module: functions/lt
-    - module: functions/eq
-    - module: functions/neq
-    - module: functions/gte
-    - module: functions/lte
-    - module: functions/cmp
-    - module: functions/coerce
-    - module: functions/truncate
-    - module: internal/lrucache
-    - module: internal/trim-comparator-whitespace
-    - module: classes/comparator
-    - module: classes/range
-    - module: functions/satisfies
-    - module: ranges/to-comparators
-    - module: ranges/max-satisfying
-    - module: ranges/min-satisfying
-    - module: ranges/min-version
-    - module: ranges/valid
-    - module: ranges/outside
-    - module: ranges/gtr
-    - module: ranges/ltr
-    - module: ranges/intersects
-    - module: ranges/simplify
-    - module: ranges/subset
-    - module: index
+    module_roots: [main]
+    unassigned_mode: { kind: inline_in_entry }
+    # Follow factory creation order. Range and Comparator require one another
+    # lazily, after the entry calls the package index.
+    import_order:
+      - commonjs
+      - internal/constants
+      - internal/debug
+      - internal/re
+      - internal/parse-options
+      - internal/identifiers
+      - classes/semver
+      - functions/parse
+      - functions/valid
+      - functions/clean
+      - functions/inc
+      - functions/diff
+      - functions/major
+      - functions/minor
+      - functions/patch
+      - functions/prerelease
+      - functions/compare
+      - functions/rcompare
+      - functions/compare-loose
+      - functions/compare-build
+      - functions/sort
+      - functions/rsort
+      - functions/gt
+      - functions/lt
+      - functions/eq
+      - functions/neq
+      - functions/gte
+      - functions/lte
+      - functions/cmp
+      - functions/coerce
+      - functions/truncate
+      - internal/lrucache
+      - internal/trim-comparator-whitespace
+      - classes/range
+      - classes/comparator
+      - functions/satisfies
+      - ranges/to-comparators
+      - ranges/max-satisfying
+      - ranges/min-satisfying
+      - ranges/min-version
+      - ranges/valid
+      - ranges/outside
+      - ranges/gtr
+      - ranges/ltr
+      - ranges/intersects
+      - ranges/simplify
+      - ranges/subset
+      - index
+    imports:
+      - module: commonjs
+      - module: internal/constants
+      - module: internal/debug
+      - module: internal/re
+      - module: internal/parse-options
+      - module: internal/identifiers
+      - module: classes/semver
+      - module: functions/parse
+      - module: functions/valid
+      - module: functions/clean
+      - module: functions/inc
+      - module: functions/diff
+      - module: functions/major
+      - module: functions/minor
+      - module: functions/patch
+      - module: functions/prerelease
+      - module: functions/compare
+      - module: functions/rcompare
+      - module: functions/compare-loose
+      - module: functions/compare-build
+      - module: functions/sort
+      - module: functions/rsort
+      - module: functions/gt
+      - module: functions/lt
+      - module: functions/eq
+      - module: functions/neq
+      - module: functions/gte
+      - module: functions/lte
+      - module: functions/cmp
+      - module: functions/coerce
+      - module: functions/truncate
+      - module: internal/lrucache
+      - module: internal/trim-comparator-whitespace
+      - module: classes/comparator
+      - module: classes/range
+      - module: functions/satisfies
+      - module: ranges/to-comparators
+      - module: ranges/max-satisfying
+      - module: ranges/min-satisfying
+      - module: ranges/min-version
+      - module: ranges/valid
+      - module: ranges/outside
+      - module: ranges/gtr
+      - module: ranges/ltr
+      - module: ranges/intersects
+      - module: ranges/simplify
+      - module: ranges/subset
+      - module: index

@@ -44,7 +44,7 @@ private def AuthoredInput.host (input : AuthoredInput) (flagged : Flags) (sessio
     Except String AuthoredSpec.HostSpec := do
   unless session || flagged.hostFile.isNone do throw "--host is for an input without a spec; use the spec's `host` section"
   unless session || flagged.graphRoot.isNone do
-    throw "--graph-root is for an input without a spec; the main chunk's path in `chunk_files` or --chunk fixes the root of a spec's graph"
+    throw "--graph-root is for an input without a spec; the main chunk's `file` or --chunk fixes the root of a spec's graph"
   match input.tree.config.host with
   | none => return flagged.host
   | some host => return host

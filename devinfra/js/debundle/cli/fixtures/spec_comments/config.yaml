@@ -1,9 +1,8 @@
 main_chunk_id: main
-module_roots: { input: main }
 inputs: { root: ., js_list_path: js-files.txt }
-unassigned_mode:
-  main: { kind: inline_in_entry }
-import_order:
-  main: [math/scale, events/record]
-chunk_imports:
-  main: [{ module: math/scale }, { module: events/record }]
+chunks:
+  main:
+    module_roots: [input]
+    unassigned_mode: { kind: inline_in_entry }
+    import_order: [math/scale, events/record]
+    imports: [{ module: math/scale }, { module: events/record }]

@@ -1,10 +1,12 @@
 main_chunk_id: main
 inputs: { root: ., js_list_path: js-files.txt }
-module_roots: { together: leaf }
-unassigned_mode:
-  main: { kind: inline_in_entry }
-  leaf: { kind: inline_in_entry }
-import_order:
-  main: []
-  leaf: [pair]
-chunk_imports: { leaf: [{ module: pair }], main: [{ chunk: leaf }] }
+chunks:
+  leaf:
+    module_roots: [together]
+    unassigned_mode: { kind: inline_in_entry }
+    import_order: [pair]
+    imports: [{ module: pair }]
+  main:
+    unassigned_mode: { kind: inline_in_entry }
+    import_order: []
+    imports: [{ chunk: leaf }]

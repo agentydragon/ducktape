@@ -1,6 +1,8 @@
 main_chunk_id: main
 inputs: { root: ., js_list_path: js-files.txt }
-unassigned_mode: { main: { kind: inline_in_entry } }
-import_order: { main: [state, startup] }
-chunk_imports: { main: [{ module: state }, { module: startup }] }
-module_roots: { direct: main }
+chunks:
+  main:
+    module_roots: [direct]
+    unassigned_mode: { kind: inline_in_entry }
+    import_order: [state, startup]
+    imports: [{ module: state }, { module: startup }]

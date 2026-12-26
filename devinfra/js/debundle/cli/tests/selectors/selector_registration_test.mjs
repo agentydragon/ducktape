@@ -27,9 +27,11 @@ const config = write(
   "config.yaml",
   `main_chunk_id: main
 inputs: {root: ., js_list_path: js-files.txt}
-unassigned_mode: {main: {kind: inline_in_entry}}
-import_order: {main: [extra, cell]}
-chunk_imports: {main: [{module: extra}, {module: cell}]}
+chunks:
+  main:
+    unassigned_mode: {kind: inline_in_entry}
+    import_order: [extra, cell]
+    imports: [{module: extra}, {module: cell}]
 `
 );
 write(

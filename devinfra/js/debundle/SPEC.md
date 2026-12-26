@@ -65,9 +65,19 @@ Freeze one layout of whole top-level statements and its complete ordered
 request lists. Check it once. A failed check goes back to the author;
 never infer an order, retain earlier requests or retry a different plan.
 
+## Chunk blocks
+
+The spec root has one `chunks` block per chunk that the spec configures. It
+holds everything about that chunk: its bundle `file`, `module_roots`,
+`unassigned_mode`, `import_order` and `imports`. The block's key is the chunk
+name used everywhere else in the spec, so a spec can use readable names. Refuse
+a chunk without a file, a chunk bound both by `file` and by `--chunk`, two names
+for one file, a module root claimed by two chunks, and unknown keys. When no
+chunk claims a module root, the whole module tree belongs to the main chunk.
+
 ## Import priorities
 
-Every materialized chunk requires an `import_order` entry containing each
+Every materialized chunk requires an `import_order` containing each
 emitted nonentry owner exactly once, including retained empty authored modules
 and residual modules. Paths are logical module paths relative to the
 chunk's configured module roots. Entry is implicit and must not appear in the
@@ -79,17 +89,14 @@ finish in owner priority order.
 
 ### Declared module imports
 
-Every emitted owner needs an explicit ordered list. Use `imports` for
-each module and `chunk_imports` for each chunk entry. Account for retained
+Every emitted owner needs an explicit ordered list: `imports` in the
+module's YAML, and `imports` in the chunk's block for the chunk entry. Account for retained
 empty modules and residual owners too. Require the same information from
 operation logs. Write `[]` for no requests; omission is an error even if
 the checker could guess the only possible order.
 
 An entry names a logical `module` in the same chunk, a `chunk` entry, or a
 `module` relative to the specified `chunk`. Resolve paths as in `import_order`.
-`chunk_files` maps each chunk name to its bundle file, so that a spec can use
-readable names. Refuse a chunk without a file, a chunk bound both there and by
-`--chunk`, and two names for one file.
 Reject missing rows, duplicates, unknown keys or targets and uncovered
 dependencies. Several imports of one target share one entry, at the first of
 them. Preserve side-effect requests and list order from input

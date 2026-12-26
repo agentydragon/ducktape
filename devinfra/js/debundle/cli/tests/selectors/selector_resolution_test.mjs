@@ -54,11 +54,13 @@ async function runSpec(
   writeFileSync(
     config,
     `main_chunk_id: main
-module_roots: {library: main}
 inputs: {root: ., js_list_path: js-files.txt}
-unassigned_mode: {main: ${JSON.stringify(mode)}}
-import_order: {main: ${JSON.stringify(order)}}
-chunk_imports: {main: ${JSON.stringify(chunkImports)}}
+chunks:
+  main:
+    module_roots: [library]
+    unassigned_mode: ${JSON.stringify(mode)}
+    import_order: ${JSON.stringify(order)}
+    imports: ${JSON.stringify(chunkImports)}
 `
   );
   for (const [owner, spec] of members) {

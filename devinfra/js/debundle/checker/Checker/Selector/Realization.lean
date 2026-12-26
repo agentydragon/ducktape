@@ -72,7 +72,7 @@ def declaredRequests (inputs : Declarations) (bindings : List ChunkModule) :
       | .qualified id owner => do
         let some target := ChunkModule.lookup bindings id | throw s!"missing chunk {id}"
         return moduleTarget target id owner
-    let some entry := spec.chunkImports | throw s!"missing chunk_imports.{spec.chunk}"
+    let some entry := spec.chunkImports | throw s!"missing chunks.{spec.chunk}.imports"
     rows := rows.push (file, ← entry.toList.mapM path)
     for m in spec.modules do
       let owner ← AuthoredSpec.canonicalModulePath m.path

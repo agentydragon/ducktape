@@ -813,7 +813,7 @@ for (const route of ["rename", "batch", "selector", "window"]) {
         mkdirSync(modules);
         writeFileSync(
           config,
-          "main_chunk_id: main\ninputs: {root: ., js_list_path: js-files.txt}\nunassigned_mode: {main: {kind: inline_in_entry}}\nimport_order: {main: [piece]}\nchunk_imports: {main: [{module: piece}]}\n"
+          "main_chunk_id: main\ninputs: {root: ., js_list_path: js-files.txt}\nchunks:\n  main:\n    unassigned_mode: {kind: inline_in_entry}\n    import_order: [piece]\n    imports: [{module: piece}]\n"
         );
         writeFileSync(
           path.join(modules, "piece.yaml"),
