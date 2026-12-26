@@ -49,7 +49,7 @@ def test_agentplane_dashboard_links_and_folder(scratch_app: App) -> None:
     pages = {
         "agentplane",
         "agentplane-history",
-        "agentplane-notifications",
+        "agentplane-github-observer",
         "agentplane-postgres",
         "agentplane-environments",
         "agentplane-runtime-gateway",
@@ -84,7 +84,7 @@ def test_agentplane_dashboard_links_and_folder(scratch_app: App) -> None:
         if name == "agentplane":
             assert "cnpg_sampler_wal" not in dashboards[name]["json"]
             assert "Stream throughput" not in stacked
-        if name == "agentplane-notifications":
+        if name == "agentplane-github-observer":
             assert "Webhook traffic" not in stacked
             assert "Mailbox retries scheduled · 5 min" in stacked
 

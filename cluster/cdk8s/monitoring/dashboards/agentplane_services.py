@@ -6,9 +6,9 @@ from cluster.cdk8s.monitoring.dashboards.agentplane_panels import AgentplaneDash
 
 _NS = 'namespace="agentplane-staging"'
 _SERVICES = (
-    "central-sampler|actions|history-service|llm-ingress|app|notifications|sessions|environments|mcp-edge|egress"
+    "central-sampler|actions|history-service|llm-ingress|app|github-observer|sessions|environments|mcp-edge|egress"
 )
-_CONTAINERS = f'{_NS},container=~"central-sampler|actions|history-service|ingress|app|notifications|sessions|environments|mcp-edge|proxy",pod=~"({_SERVICES})-.+"'
+_CONTAINERS = f'{_NS},container=~"central-sampler|actions|history-service|ingress|app|github-observer|sessions|environments|mcp-edge|proxy",pod=~"({_SERVICES})-.+"'
 
 
 def build_dashboard() -> dashboard.Dashboard:

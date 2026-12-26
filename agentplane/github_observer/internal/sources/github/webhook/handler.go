@@ -246,7 +246,7 @@ type requestMetrics struct {
 
 func newRequestMetrics() requestMetrics {
 	meter := otel.Meter("agentplane/github_observer/github")
-	const prefix = "agentplane_notifications_github_webhook_"
+	const prefix = "agentplane_github_observer_webhook_"
 	counter := func(name, description string) metric.Int64Counter {
 		c, err := meter.Int64Counter(prefix+name, metric.WithDescription(description))
 		if err != nil {

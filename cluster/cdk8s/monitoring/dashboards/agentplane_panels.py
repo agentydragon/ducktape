@@ -15,7 +15,7 @@ _PAGES = {
     "agentplane": "Sampler",
     "agentplane-history": "History",
     "agentplane-postgres": "PostgreSQL",
-    "agentplane-notifications": "GitHub notifications",
+    "agentplane-github-observer": "GitHub Observer",
 }
 
 

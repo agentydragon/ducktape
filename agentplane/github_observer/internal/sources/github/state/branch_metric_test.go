@@ -14,7 +14,7 @@ func TestBranchObservationCounterUsesOnlyBoundedWebhookOutcomes(t *testing.T) {
 	countBranchObservation(t.Context(), &seen)
 	countBranchObservation(t.Context(), &missing)
 	countBranchObservation(t.Context(), nil)
-	item, ok := metrics.Collect(t, reader)["agentplane_notifications_github_branch_observations_total"]
+	item, ok := metrics.Collect(t, reader)["agentplane_github_observer_branch_observations_total"]
 	if !ok {
 		t.Fatal("branch observation counter was not recorded")
 	}

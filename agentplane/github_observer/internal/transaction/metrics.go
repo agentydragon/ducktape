@@ -283,18 +283,18 @@ var defaultMetrics = sync.OnceValue(func() *instruments {
 		return must(meter.Int64Counter(name, metric.WithDescription(description)))
 	}
 	return &instruments{
-		setup:                    seconds("agentplane_notifications_transaction_setup_seconds", "Client-observed setup through PostgreSQL transaction naming, before participant work."),
-		lockHold:                 seconds("agentplane_notifications_github_lock_hold_seconds", "Client-observed GitHub advisory-lock hold through commit or rollback."),
-		phase:                    seconds("agentplane_notifications_github_phase_seconds", "Client-observed duration of a GitHub transaction or matching phase."),
-		oldestOverdue:            seconds("agentplane_notifications_worker_oldest_overdue_seconds", "Overdue age of the oldest claimable subscription when a worker claims source work."),
-		matches:                  must(meter.Float64Histogram("agentplane_notifications_github_match_deliveries", metric.WithDescription("Number of deliveries returned by a GitHub matching query."), metric.WithUnit("{delivery}"), metric.WithExplicitBucketBoundaries(0, 1, 2, 4, 8, 16, 32, 64))),
-		transactions:             count("agentplane_notifications_transactions_total", "GitHub Observer SQL transactions by operation and commit outcome."),
-		matchDeliveries:          count("agentplane_notifications_github_matches_total", "GitHub matching queries by bounded event family and empty result."),
-		receiptStorage:           count("agentplane_notifications_github_receipt_storage_total", "Coordinator outcomes for GitHub receipt storage by bounded event family."),
-		rpcCodes:                 count("agentplane_notifications_mailbox_append_rpc_total", "Mailbox append RPC results by bounded gRPC status code."),
-		prRowsChanged:            count("agentplane_notifications_github_pr_invalidation_rows_total", "PR subject rows invalidated by committed GitHub transactions."),
-		subscriptionsSelected:    count("agentplane_notifications_github_wake_subscriptions_selected_total", "Subscriptions selected by committed GitHub wake transactions."),
-		subscriptionsRescheduled: count("agentplane_notifications_github_wake_subscriptions_rescheduled_total", "Subscriptions moved to an earlier due time by committed GitHub wake transactions."),
+		setup:                    seconds("agentplane_github_observer_transaction_setup_seconds", "Client-observed setup through PostgreSQL transaction naming, before participant work."),
+		lockHold:                 seconds("agentplane_github_observer_lock_hold_seconds", "Client-observed GitHub advisory-lock hold through commit or rollback."),
+		phase:                    seconds("agentplane_github_observer_phase_seconds", "Client-observed duration of a GitHub transaction or matching phase."),
+		oldestOverdue:            seconds("agentplane_github_observer_worker_oldest_overdue_seconds", "Overdue age of the oldest claimable subscription when a worker claims source work."),
+		matches:                  must(meter.Float64Histogram("agentplane_github_observer_match_deliveries", metric.WithDescription("Number of deliveries returned by a GitHub matching query."), metric.WithUnit("{delivery}"), metric.WithExplicitBucketBoundaries(0, 1, 2, 4, 8, 16, 32, 64))),
+		transactions:             count("agentplane_github_observer_transactions_total", "GitHub Observer SQL transactions by operation and commit outcome."),
+		matchDeliveries:          count("agentplane_github_observer_matches_total", "GitHub matching queries by bounded event family and empty result."),
+		receiptStorage:           count("agentplane_github_observer_receipt_storage_total", "Coordinator outcomes for GitHub receipt storage by bounded event family."),
+		rpcCodes:                 count("agentplane_github_observer_mailbox_append_rpc_total", "Mailbox append RPC results by bounded gRPC status code."),
+		prRowsChanged:            count("agentplane_github_observer_pr_invalidation_rows_total", "PR subject rows invalidated by committed GitHub transactions."),
+		subscriptionsSelected:    count("agentplane_github_observer_wake_subscriptions_selected_total", "Subscriptions selected by committed GitHub wake transactions."),
+		subscriptionsRescheduled: count("agentplane_github_observer_wake_subscriptions_rescheduled_total", "Subscriptions moved to an earlier due time by committed GitHub wake transactions."),
 	}
 })
 

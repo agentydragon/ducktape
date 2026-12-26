@@ -19,7 +19,7 @@ func TestFirstAdmissionRefusalHasAnExportedBaseline(t *testing.T) {
 	h := New(s, nil, "", nil)
 	check := func(busy, timeout int64) {
 		t.Helper()
-		const name = "agentplane_notifications_github_webhook_failures_total"
+		const name = "agentplane_github_observer_webhook_failures_total"
 		counter, ok := metrics.Collect(t, reader)[name].Data.(metricdata.Sum[int64])
 		if !ok {
 			t.Fatal("missing webhook failure counter")

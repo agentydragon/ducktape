@@ -18,7 +18,7 @@ func TestLockWaitRecordsSuccessAndCanceledWaits(t *testing.T) {
 	defer cancel()
 	recordLockWait(ctx, transaction.OperationRefreshAcquire, 10*time.Second, context.DeadlineExceeded)
 	got := map[string]float64{}
-	item := metrics.Collect(t, reader)["agentplane_notifications_github_lock_wait_seconds"]
+	item := metrics.Collect(t, reader)["agentplane_github_observer_lock_wait_seconds"]
 	hist, ok := item.Data.(metricdata.Histogram[float64])
 	if !ok {
 		t.Fatalf("unexpected metric: %#v", item.Data)

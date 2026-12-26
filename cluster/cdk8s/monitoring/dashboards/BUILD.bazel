@@ -386,8 +386,8 @@ grafana_dashboard_visual_test(
 )
 
 grafana_dashboard(
-    name = "agentplane_notifications",
-    srcs = ["agentplane_notifications.py"],
+    name = "agentplane_github_observer",
+    srcs = ["agentplane_github_observer.py"],
     deps = [
         ":agentplane_panels",
         "@pypi//grafana_foundation_sdk",
@@ -395,9 +395,9 @@ grafana_dashboard(
 )
 
 grafana_dashboard_visual_test(
-    name = "agentplane_notifications_dashboard_visual_test",
-    src = "test_agentplane_notifications_dashboard_visual.py",
-    dashboard = ":agentplane-notifications.json",
+    name = "agentplane_github_observer_dashboard_visual_test",
+    src = "test_agentplane_github_observer_dashboard_visual.py",
+    dashboard = ":agentplane-github-observer.json",
 )
 
 grafana_dashboard(

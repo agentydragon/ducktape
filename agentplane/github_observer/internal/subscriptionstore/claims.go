@@ -207,7 +207,7 @@ func (s *Store) SourceFailed(ctx context.Context, claim Claim, source Subscripti
 	if err != nil || !updated {
 		return err
 	}
-	slog.WarnContext(ctx, "notification source retry", "subscription", source.ID,
+	slog.WarnContext(ctx, "subscription source retry", "subscription", source.ID,
 		"provider", source.SourceProvider, "kind", kind, "cause", message, "retry_seconds", retryAfter.Seconds())
 	if kind == model.FailureProcessingError {
 		s.recordMailboxRetry(ctx, source.SourceProvider, message)

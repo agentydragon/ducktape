@@ -104,7 +104,7 @@ are appended to the Session's Dispatcher mailbox, which owns notices, acknowledg
 
 Branch-head reconciliation logs changed observations with repository, branch, previous and current head, and
 whether a matching push was visible since the previous poll. The counter
-`agentplane_notifications_github_branch_observations_total` uses only the `webhook` attribute: `seen`,
+`agentplane_github_observer_branch_observations_total` uses only the `webhook` attribute: `seen`,
 `not_seen_at_poll`, or `unknown` for a first observation or rename. `not_seen_at_poll` is not proof of a lost
 webhook because the delivery may arrive later. No repository, branch or SHA is a metric attribute.
 
@@ -219,17 +219,17 @@ continues immediately. A drained subscription goes idle only when it has no repa
 
 The service exports these reconciliation metrics through the shared OTLP metrics pipeline:
 
-- `notification.github.subscription.reconciliation.attempts` counts each due GitHub subscription read started.
-- `notification.github.subscription.reconciliation.completed` counts finished reads with one `outcome` attribute:
+- `agentplane.github_observer.subscription.reconciliation.attempts` counts each due GitHub subscription read started.
+- `agentplane.github_observer.subscription.reconciliation.completed` counts finished reads with one `outcome` attribute:
   `success`, `deferred`, `error`, `superseded` (the claim was lost), or `canceled` (the caller was canceled).
-- `notification.github.subscription.reconciliation.duration` records processing time in seconds for each finished read.
-- `notification.github.subscription.reconciliation.start_delay` records seconds from the persisted scheduled attempt
+- `agentplane.github_observer.subscription.reconciliation.duration` records processing time in seconds for each finished read.
+- `agentplane.github_observer.subscription.reconciliation.start_delay` records seconds from the persisted scheduled attempt
   time to when processing starts, for reads with a scheduled time. It describes worker delay for a claimed
   subscription; it does not measure webhook delivery gaps or branch-head recovery.
 
 Only the fixed `outcome` values are metric attributes. The service exports cumulative OTLP metrics.
 A failed read counts toward `error` even if cancellation or renewal prevents a retry. Look for
-`notification source retry` to see which retries committed. Each warning identifies the subscription,
+`subscription source retry` to see which retries committed. Each warning identifies the subscription,
 provider, failure kind, safe cause and retry delay. A [closed mailbox](#mailbox-retries) can cause
 a retry even when webhook receipt and publication succeeded.
 The delay comes from `source_failure_retry` (default a fixed 60s), growing with how long the source has failed
@@ -238,11 +238,11 @@ with the same kind; a wait the source names itself, such as GitHub's rate-limit 
 The earliest scheduled or lease deadline cannot tell you how many subscriptions await processing.
 The [receipt queue](#github-webhook-troubleshooting) measures a separate stage.
 
-The `agentplane_notifications_github_lock_wait_seconds` histogram measures time waiting to acquire the shared
+The `agentplane_github_observer_lock_wait_seconds` histogram measures time waiting to acquire the shared
 GitHub-state advisory lock, including deadline and canceled attempts. The lock wait and hold histograms
 break down time by `operation` and `outcome`. Hold time includes commit or rollback.
-The `agentplane_notifications_database_connections_{open,in_use,limit}` gauges and
-`agentplane_notifications_database_pool_waits_total` / `agentplane_notifications_database_pool_wait_seconds_total`
+The `agentplane_github_observer_database_connections_{open,in_use,limit}` gauges and
+`agentplane_github_observer_database_pool_waits_total` / `agentplane_github_observer_database_pool_wait_seconds_total`
 counters sample the service's `database/sql` pool. These metrics contain no SQL text, delivery IDs, or repository labels.
 
 ### Why work was due
@@ -250,17 +250,17 @@ counters sample the service's `database/sql` pool. These metrics contain no SQL 
 Every write of a subscription's `next_attempt` also writes `due_reason`, and `due_reason_at` with the same
 deadline. A deadline moved without them, such as by an older replica during a roll, reads as `unknown`.
 
-- `agentplane_notifications_github_passes_total` counts worker reads by `reason` and `outcome`. Reasons:
+- `agentplane_github_observer_passes_total` counts worker reads by `reason` and `outcome`. Reasons:
   `follow`, `wake`, `catch_up`, `continuation`, `repair`, `budget_deferral`, `lease_deferral`,
   `mergeability_recheck`, `branch_freshness`, `failure_retry`, `unknown`. Outcomes: `delivered`, `empty`,
   `lapsed`, `deferred`, `failed`. Many `empty` passes for one reason is churn; start there.
-- `agentplane_notifications_github_delivery_latency_seconds` measures each webhook delivery from a `clock`
+- `agentplane_github_observer_delivery_latency_seconds` measures each webhook delivery from a `clock`
   until its mailbox append, by event `family`, for pages that checkpointed. `received` starts at storage.
   `provider_update` starts at the `updated_at` GitHub sent on the event's object, for events that carry one
   within the day before receipt. A page retried after its checkpoint failed measures the retry's append.
-- `agentplane_notifications_subscriptions` counts unexpired subscriptions by `provider`, `subject_kind` and the
+- `agentplane_github_observer_subscriptions` counts unexpired subscriptions by `provider`, `subject_kind` and the
   stored `pr_state` (`open`, `closed`, `merged`, `unknown` before the first read).
-  `agentplane_notifications_expired_subscriptions` counts expired rows still stored. Every replica samples the
+  `agentplane_github_observer_expired_subscriptions` counts expired rows still stored. Every replica samples the
   same rows, so take the maximum across replicas.
 
 ## Mailbox retries
@@ -269,9 +269,9 @@ When the Dispatcher refuses an event append, the worker records a processing err
 a retry. A closed Session reports `MailboxSessionClosed`. Other refusals report `MailboxError`.
 Transport failures follow the separate unavailable path.
 
-- `agentplane_notifications_mailbox_retries_total` counts committed retry schedules by `provider`
+- `agentplane_github_observer_mailbox_retries_total` counts committed retry schedules by `provider`
   and `reason` (`session_closed` or `other`). Sum increases across replicas.
-- `agentplane_notifications_mailbox_retry_subscriptions` counts active subscriptions by the last refusal
+- `agentplane_github_observer_mailbox_retry_subscriptions` counts active subscriptions by the last refusal
   reason, including those in backoff. Each replica samples the same database once per export, so take
   the maximum across replicas for each reason.
 
@@ -344,7 +344,7 @@ per refresh, shared by followers of the same PR and installation. Each list has 
 diagnostics and backoff. The first read starts with the oldest active follower. Subsequent reads
 overlap the previous success by one configured repair interval.
 
-**What repair finds.** `agentplane_notifications_github_repair_observations_total` counts the entities each
+**What repair finds.** `agentplane_github_observer_repair_observations_total` counts the entities each
 committed repair read returned: the PR's lifecycle (`pull_request`), `check_run`, `status`,
 `pull_request_review`, `issue_comment` and `pull_request_review_comment`. Attributes are `resource`,
 `pr_state` (`open`, `closed` including merged, `unknown` before the PR's first read, `none` off a PR) and
@@ -356,13 +356,13 @@ committed repair read returned: the PR's lifecycle (`pull_request`), `check_run`
   arrived when the read was claimed. GitHub may still deliver it later.
 - `changed_receipts_pending`: new to stored state while receipts were still queued; one may carry it.
 
-`agentplane_notifications_github_repair_change_age_seconds` (by `resource`, `pr_state`) records how old each
+`agentplane_github_observer_repair_change_age_seconds` (by `resource`, `pr_state`) records how old each
 `changed_not_seen_at_poll` change was by GitHub's own timestamp: a check run's completion or start, a
 status's update, a review's submission, a comment version's update. PR lifecycle changes carry none.
 
 To tune `pr_repair_interval` and `closed_pr_repair_interval`, compare `changed_not_seen_at_poll` per
 `resource` and `pr_state` with webhook-delivered changes
-(`agentplane_notifications_github_receipt_storage_total{outcome="new"}`). Near zero means repair rarely
+(`agentplane_github_observer_receipt_storage_total{outcome="new"}`). Near zero means repair rarely
 finds anything a webhook missed and can run less often. Ages of a few seconds are mostly webhooks still in
 flight; ages near the interval are changes repair alone delivered.
 
@@ -384,30 +384,30 @@ The following gauges use one database snapshot per scrape. They count each resou
 by an active PR subscription once, even when multiple followers share it. Use `max by (resource)`
 across replicas. A failed snapshot omits the gauges.
 
-- `agentplane_notifications_github_pr_refresh_outstanding` counts missing, stale, failed and
+- `agentplane_github_observer_pr_refresh_outstanding` counts missing, stale, failed and
   in-flight refreshes. A stale cache can be waiting for its normal jittered repair deadline.
-- `agentplane_notifications_github_pr_refresh_oldest_success_seconds` reports the age of the
+- `agentplane_github_observer_pr_refresh_oldest_success_seconds` reports the age of the
   oldest retained success. It is absent for a resource with no retained successes.
-- `agentplane_notifications_github_pr_refresh_without_success` counts selected refreshes
+- `agentplane_github_observer_pr_refresh_without_success` counts selected refreshes
   with no retained success, including rows whose success was invalidated.
 
 A successful reconciliation can still reschedule individual resources. To diagnose slow repair,
 compare these counters by shared `resource` and budget `scope` (`installation` or `app`).
 
-- `agentplane_notifications_github_pr_api_requests_total` counts request attempts by `outcome`.
+- `agentplane_github_observer_pr_api_requests_total` counts request attempts by `outcome`.
   `admitted` charges the budget. `local_pacing` and `github_backoff` defer the request before
   it reaches GitHub. An active GitHub block takes precedence when both limits apply.
-- `agentplane_notifications_github_pr_api_rate_limits_total` counts GitHub responses that
+- `agentplane_github_observer_pr_api_rate_limits_total` counts GitHub responses that
   impose a block, including successful responses with no quota remaining. One such response
   can defer many later requests.
 
-`agentplane_notifications_github_pr_api_wait_seconds` measures wall time from a shared
+`agentplane_github_observer_pr_api_wait_seconds` measures wall time from a shared
 resource's first budget deferral to its next admission in the same scope. The histogram
 groups completed waits by `resource`. It includes time between worker attempts, even across
 replicas or restarts. It omits requests admitted immediately and waits still in progress.
 A token mint or the first page can end the wait. Further pages do not add samples.
 
-`agentplane_notifications_github_pr_api_budget_lag_seconds` is how far the App's furthest budget clock runs
+`agentplane_github_observer_pr_api_budget_lag_seconds` is how far the App's furthest budget clock runs
 ahead of now: the seconds of requests already queued, 0 when idle. A lag that keeps growing means demand
 exceeds `pr_api_requests_per_hour`. Take the maximum across replicas.
 
@@ -433,7 +433,7 @@ not subscription-controlled destinations, and do not alter egress authorization.
 
 ## GitHub webhook troubleshooting
 
-Open [GitHub notifications](https://grafana.allegedly.works/d/agentplane-notifications) in Grafana’s
+Open [GitHub Observer](https://grafana.allegedly.works/d/agentplane-github-observer) in Grafana’s
 **Agentplane** folder to compare admission failures with database contention and worker activity.
 First distinguish requests waiting for a replica to read the body from committed receipts
 waiting for the worker. Only committed receipts survive a restart.
@@ -447,7 +447,7 @@ response. Up to `webhook_queue_size` more can wait before a body read. A zero or
 rejects overflow immediately. The wait consumes up to `webhook_queue_wait` of the total
 `webhook_timeout` budget.
 
-Under `agentplane_notifications_github_webhook_`, compare `attempts_total` with `accepted_total`
+Under `agentplane_github_observer_webhook_`, compare `attempts_total` with `accepted_total`
 (outcomes `new`, `duplicate`, `ping`) and `failures_total` by reason. Short bursts can fall between
 samples of `active` and `waiting`. If a counter's first sample is already positive, an increase
 over the window can miss those failures. Check raw values, replica restarts and rejection logs.
@@ -480,7 +480,7 @@ The GitHub Observer always queues stored deliveries. See
 
 HTTP 202 confirms durable receipt for non-ping deliveries. Compare `github.ingest` transaction
 latency with `github.apply_receipt`. The queue metrics share the prefix
-`agentplane_notifications_github_receipt_queue_`.
+`agentplane_github_observer_receipt_queue_`.
 
 - Take the maximum of `depth` and of `oldest_seconds` across replicas. Each samples the same
   database. Age measures the receipt at the lowest pending position, the one the worker tries
@@ -548,7 +548,7 @@ runner received the notification or an agent acknowledged it.
 
 Check for unpredicted nonempty pages before narrowing wakeups. In `shadow` mode the prediction
 tests subject and revision selection. In `targeted` mode it tests CI event selection and records
-`agentplane_notifications_github_event_shadow_pages_total`. Look for
+`agentplane_github_observer_event_shadow_pages_total`. Look for
 `GitHub shadow routing missed a nonempty page` in the service logs. The `raw` and `generated` counts
 distinguish matching deliveries from entries generated by state observations. Independent triggers
 can also schedule a read. Shadow and branch totals reset as replicas turn over.

@@ -36,7 +36,7 @@ func observeReceiptQueue(t *testing.T, c *Coordinator) func() map[string]float64
 	}
 }
 
-const queuePrefix = "agentplane_notifications_github_receipt_queue_"
+const queuePrefix = "agentplane_github_observer_receipt_queue_"
 
 func TestReceiptQueueMetrics(t *testing.T) {
 	g := newGitHubFixture(t)

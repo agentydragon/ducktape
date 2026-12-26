@@ -10,7 +10,7 @@ _OTLP = 'job=~"agentplane/.+"'
 _SCRAPED = 'namespace="agentplane-staging",job=~"environments|mcp-edge|policy-controller"'
 _CONTAINERS = (
     'namespace="agentplane-staging",pod!="",'
-    'container=~"central-sampler|actions|history-service|ingress|app|notifications|sessions|environments|mcp-edge|proxy|policy-controller"'
+    'container=~"central-sampler|actions|history-service|ingress|app|github-observer|sessions|environments|mcp-edge|proxy|policy-controller"'
 )
 
 
@@ -59,7 +59,7 @@ def build_dashboard() -> dashboard.Dashboard:
         1,
         "Services reporting",
         f"count({_RSS})",
-        "Services with Go process metrics. Eleven are expected: sampler, actions, history, notifications, "
+        "Services with Go process metrics. Eleven are expected: sampler, actions, history, GitHub Observer, "
         "egress, app, llm-ingress, sessions, environments, mcp-edge and policy-controller.",
     )
     result.summary(2, "Largest process RSS", f"max({_RSS})", "Resident memory of the biggest Go process.", unit="bytes")

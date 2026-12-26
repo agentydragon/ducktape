@@ -19,7 +19,7 @@ type receiptMetrics struct {
 // RegisterReceiptMetrics runs before the webhook and worker start. Counters are
 // local to this replica. Every replica samples the same durable queue.
 func (c *Coordinator) RegisterReceiptMetrics(meter metric.Meter) (metric.Registration, error) {
-	const prefix = "agentplane_notifications_github_receipt_queue_"
+	const prefix = "agentplane_github_observer_receipt_queue_"
 	enqueued, err := meter.Int64Counter(prefix+"enqueued_total",
 		metric.WithDescription("GitHub receipts committed to the queue"))
 	if err != nil {

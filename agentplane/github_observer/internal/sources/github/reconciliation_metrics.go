@@ -16,13 +16,13 @@ import (
 const (
 	reconciliationMeterName = "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github"
 
-	apiWaitMetric                  = "agentplane_notifications_github_pr_api_wait_seconds"
-	apiRequestsMetric              = "agentplane_notifications_github_pr_api_requests_total"
-	apiRateLimitsMetric            = "agentplane_notifications_github_pr_api_rate_limits_total"
-	reconciliationAttemptsMetric   = "notification.github.subscription.reconciliation.attempts"
-	reconciliationCompletedMetric  = "notification.github.subscription.reconciliation.completed"
-	reconciliationDurationMetric   = "notification.github.subscription.reconciliation.duration"
-	reconciliationStartDelayMetric = "notification.github.subscription.reconciliation.start_delay"
+	apiWaitMetric                  = "agentplane_github_observer_pr_api_wait_seconds"
+	apiRequestsMetric              = "agentplane_github_observer_pr_api_requests_total"
+	apiRateLimitsMetric            = "agentplane_github_observer_pr_api_rate_limits_total"
+	reconciliationAttemptsMetric   = "agentplane.github_observer.subscription.reconciliation.attempts"
+	reconciliationCompletedMetric  = "agentplane.github_observer.subscription.reconciliation.completed"
+	reconciliationDurationMetric   = "agentplane.github_observer.subscription.reconciliation.duration"
+	reconciliationStartDelayMetric = "agentplane.github_observer.subscription.reconciliation.start_delay"
 )
 
 var prRefreshResources = [...]string{

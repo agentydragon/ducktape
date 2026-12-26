@@ -24,7 +24,7 @@ func countBranchObservation(ctx context.Context, seen *bool) {
 	branchObservationCounterOnce.Do(func() {
 		var err error
 		branchObservationCounter, err = otel.Meter("agentplane/github_observer/github").Int64Counter(
-			"agentplane_notifications_github_branch_observations_total",
+			"agentplane_github_observer_branch_observations_total",
 			metric.WithDescription("Committed branch-head observations by webhook visibility at observation time"),
 		)
 		if err != nil {

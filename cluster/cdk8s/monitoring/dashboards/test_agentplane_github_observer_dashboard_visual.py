@@ -1,4 +1,4 @@
-"""Exercise the Notifications dashboard with webhook bursts and a shadow discrepancy."""
+"""Exercise the GitHub Observer dashboard with webhook bursts and a shadow discrepancy."""
 
 from __future__ import annotations
 
@@ -16,9 +16,9 @@ from testing.frontend_visual.context import FROZEN_NOW_MS
 
 _END = FROZEN_NOW_MS // 1000
 _START = _END - 3600
-_GITHUB = "agentplane_notifications_github"
-_RECONCILIATION = "notification_github_subscription_reconciliation"
-_PR_API = "agentplane_notifications_github_pr_"
+_GITHUB = "agentplane_github_observer"
+_RECONCILIATION = "agentplane_github_observer_subscription_reconciliation"
+_PR_API = "agentplane_github_observer_pr_"
 _PR_API_RESOURCES = (
     "access",
     "pull_request",
@@ -106,10 +106,10 @@ def _samples() -> str:
             instance = f',instance="{replica}"'
             sample(f"{_GITHUB}_receipt_queue_depth", pending, instance, gauge=True)
             sample(f"{_GITHUB}_receipt_queue_oldest_seconds", round(30 * pending / accepted), instance, gauge=True)
-        sample("agentplane_notifications_database_connections_in_use", min(16, 3 + pressure // 4), gauge=True)
-        sample("agentplane_notifications_database_connections_open", min(16, 8 + pressure // 4), gauge=True)
-        sample("agentplane_notifications_database_connections_limit", 16, gauge=True)
-        sample("agentplane_notifications_database_pool_waits_total", max(0, pressure - 52))
+        sample("agentplane_github_observer_database_connections_in_use", min(16, 3 + pressure // 4), gauge=True)
+        sample("agentplane_github_observer_database_connections_open", min(16, 8 + pressure // 4), gauge=True)
+        sample("agentplane_github_observer_database_connections_limit", 16, gauge=True)
+        sample("agentplane_github_observer_database_pool_waits_total", max(0, pressure - 52))
         for operation, scale in [("github.ingest", 0.05), ("github.page_prepare", 0.02), ("github.checkpoint", 0.01)]:
             histogram(f"{_GITHUB}_lock_wait_seconds", scale, f',operation="{operation}",outcome="acquired"')
             histogram(f"{_GITHUB}_lock_hold_seconds", scale / 4, f',operation="{operation}",outcome="committed"')
@@ -175,30 +175,30 @@ def _samples() -> str:
         sample(f"{_PR_API}api_budget_lag_seconds", pressure, gauge=True)
         for pr_state, live in (("open", 5), ("merged", 70), ("closed", 10)):
             labels = f',provider="github",subject_kind="pull_request",pr_state="{pr_state}"'
-            sample("agentplane_notifications_subscriptions", live, labels, gauge=True)
-        sample("agentplane_notifications_expired_subscriptions", 760, ',provider="github"', gauge=True)
+            sample("agentplane_github_observer_subscriptions", live, labels, gauge=True)
+        sample("agentplane_github_observer_expired_subscriptions", 760, ',provider="github"', gauge=True)
         sample(f"{_RECONCILIATION}_completed", accepted * 2, ',outcome="success"')
         sample(f"{_RECONCILIATION}_completed", pressure // 3, ',outcome="deferred"')
         histogram(f"{_RECONCILIATION}_start_delay", 0.25)
         histogram(f"{_RECONCILIATION}_duration", 0.05)
-        histogram("agentplane_notifications_worker_oldest_overdue_seconds", 0.5)
-        sample("agentplane_notifications_mailbox_append_rpc_total", accepted // 8, ',code="ok"')
+        histogram("agentplane_github_observer_worker_oldest_overdue_seconds", 0.5)
+        sample("agentplane_github_observer_mailbox_append_rpc_total", accepted // 8, ',code="ok"')
         closed = 12 if 32 <= i < 86 else 0
         other = 2 if 76 <= i < 105 else 0
-        sample("agentplane_notifications_mailbox_append_rpc_total", closed + other, ',code="failed_precondition"')
+        sample("agentplane_github_observer_mailbox_append_rpc_total", closed + other, ',code="failed_precondition"')
         for reason, source, count in [("session_closed", "github", closed), ("other", "actions", other)]:
             labels = f',reason="{reason}"'
-            sample("agentplane_notifications_mailbox_retries_total", count, f'{labels},provider="{source}"')
+            sample("agentplane_github_observer_mailbox_retries_total", count, f'{labels},provider="{source}"')
             for replica in ("a", "b"):
                 gauges = f'{labels},instance="{replica}"'
-                sample("agentplane_notifications_mailbox_retry_subscriptions", count * 2, gauges, gauge=True)
+                sample("agentplane_github_observer_mailbox_retry_subscriptions", count * 2, gauges, gauge=True)
     return "\n".join([*lines, "# EOF", ""])
 
 
 @pytest.mark.asyncio
-async def test_notifications_dashboard_visual(tmp_path: Path, test_outputs: BoundTestOutputs) -> None:
+async def test_github_observer_dashboard_visual(tmp_path: Path, test_outputs: BoundTestOutputs) -> None:
     async with prometheus_dashboard(
-        tmp_path, test_outputs, title="Agentplane GitHub notifications", samples=_samples(), start=_START, end=_END
+        tmp_path, test_outputs, title="Agentplane GitHub Observer", samples=_samples(), start=_START, end=_END
     ) as (view, url):
         page = view.page
         await page.goto(url, wait_until="domcontentloaded")

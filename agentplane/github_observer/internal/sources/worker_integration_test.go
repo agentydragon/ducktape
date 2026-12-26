@@ -329,7 +329,7 @@ func TestExpiryDuringProviderReadDoesNotAnnounceARetry(t *testing.T) {
 		t.Fatalf("source step = %v, %v", worked, err)
 	}
 	h.requireNoSourceDue(t)
-	if retries := logs.Records(t, "msg", "notification source retry"); len(retries) != 0 {
+	if retries := logs.Records(t, "msg", "subscription source retry"); len(retries) != 0 {
 		t.Fatalf("expired subscription announced a retry: %v", retries)
 	}
 }

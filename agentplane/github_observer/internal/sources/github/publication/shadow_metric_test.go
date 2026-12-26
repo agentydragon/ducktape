@@ -14,8 +14,8 @@ func TestShadowCountersSeparateRoutingPredictions(t *testing.T) {
 	Adapter{Mode: "targeted"}.ObservePage(t.Context(), false, true)
 	export := metrics.Collect(t, reader)
 	for name, candidate := range map[string]bool{
-		"agentplane_notifications_github_shadow_pages_total":       true,
-		"agentplane_notifications_github_event_shadow_pages_total": false,
+		"agentplane_github_observer_shadow_pages_total":       true,
+		"agentplane_github_observer_event_shadow_pages_total": false,
 	} {
 		sum, ok := export[name].Data.(metricdata.Sum[int64])
 		if !ok || len(sum.DataPoints) != 1 {

@@ -96,7 +96,7 @@ apply installation grants, event and action filters, creation boundaries and che
 - `WAKE_MODE_SHADOW` keeps broad scheduling and records whether any change since the last complete drain
   would have selected each subscription. An already-due, unclaimed row needs a write only to
   start a comparison window or to record its first candidate. A committed worker page increments
-  `agentplane_notifications_github_shadow_pages_total` with boolean `candidate` and `matched`
+  `agentplane_github_observer_shadow_pages_total` with boolean `candidate` and `matched`
   attributes. A nonempty page without a candidate logs the subscription ID and generation.
   Investigate these pages before cutover. Independent repairs, startup and in-flight pages can
   also provide work. Multiple changes can coalesce, so this comparison is per drain window and
@@ -108,7 +108,7 @@ apply installation grants, event and action filters, creation boundaries and che
   Webhooks and polled observations use the same adapter.
 
 In targeted mode, compare the current schedule with a narrower CI event prediction using
-`agentplane_notifications_github_event_shadow_pages_total{candidate,matched}`. A targeted
+`agentplane_github_observer_event_shadow_pages_total{candidate,matched}`. A targeted
 wake opens a comparison window. A later match can promote the prediction on an already-due
 row without changing its generation or deadline or notifying workers. The window closes on
 a complete drain. The two comparisons share the window column, so exclude mixed-version
@@ -134,7 +134,7 @@ candidate. To roll back, set `github.app.wake_policy` to `WAKE_MODE_APP` and res
 ## Transaction and matching measurements
 
 The runner names write transactions with a closed operation set in PostgreSQL's
-`application_name`. `agentplane_notifications_transaction_setup_seconds` measures
+`application_name`. `agentplane_github_observer_transaction_setup_seconds` measures
 client time from transaction start through backend naming, before participant work.
 The existing lock-wait histogram includes the operation label. The lock-hold
 histogram starts when `pg_advisory_xact_lock` returns successfully and ends after
