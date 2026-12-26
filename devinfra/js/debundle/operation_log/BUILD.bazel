@@ -1,0 +1,40 @@
+load("@rules_lean//lean:defs.bzl", "lean_library")
+
+package(
+    default_testonly = True,
+    default_visibility = [
+        "//devinfra/js/debundle:__pkg__",
+        "//devinfra/js/debundle:__subpackages__",
+    ],
+)
+
+lean_library(
+    name = "operation",
+    testonly = False,
+    srcs = ["Operation.lean"],
+    import_prefix = "OperationLog",
+    module_system = True,
+)
+
+lean_library(
+    name = "fields",
+    testonly = False,
+    srcs = ["Fields.lean"],
+    import_prefix = "OperationLog",
+    module_system = True,
+)
+
+lean_library(
+    name = "parse",
+    testonly = False,
+    srcs = ["Parse.lean"],
+    import_prefix = "OperationLog",
+    module_system = True,
+    private_deps = [":fields"],
+    deps = [":operation"],
+)
+
+filegroup(
+    name = "proof_sources",
+    srcs = glob(["*.lean"]),
+)

@@ -2,7 +2,7 @@ module
 
 public import ESTree.OutputCheck
 public import SplitPlan.Emit
-public import NativeJs.Lexer
+public import NativeJS.Lexer
 
 public section
 
@@ -54,8 +54,8 @@ def render (source : OutputCheck.Original) (original : TopLevel) (helper : Strin
   unless rhs matches .call .. do throw "expected a call initializer"
   let some span := v.span | throw "missing declarator source range"
   let text ← source.renderSlice span (.declarator v)
-  let (binding, rest) ← NativeJs.scan (.start text) false
-  let (equals, _) ← NativeJs.scan rest false
+  let (binding, rest) ← NativeJS.scan (.start text) false
+  let (equals, _) ← NativeJS.scan rest false
   unless binding.kind == .word name.name && equals.kind == .punct "=" do throw "declarator source differs"
   let value := (String.Pos.Raw.mk equals.byteStop).extract text text.rawEndPos
   return (s!"{kind.toString} {name.name} = {helper}();", s!"const {helper} = () => ({value});")

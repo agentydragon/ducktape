@@ -1,8 +1,8 @@
 # How selectors are resolved
 
 [SPEC](../SPEC.md#matching) says what matches and what each outcome means. This page says how the outcomes are computed, and
-which other designs were measured and rejected. Code: [`selectors/`](../selectors/) and
-[`checker/Checker/Selector/`](../checker/Checker/Selector/).
+which other designs were measured and rejected. Code: [`selector/`](../selector/) and
+[`checker/Ownership/`](../checker/Ownership/).
 
 ## Steps
 
@@ -10,10 +10,10 @@ Each chunk is resolved alone.
 
 1. **Entities.** A name selector, a `source_matches[]` entry with all its bindings, and a claimed statement are one entity
    each.
-2. **Candidates.** The [matcher](../selectors/Selector/Match.lean) lists every place where the template matches, with its unit
+2. **Candidates.** The [matcher](../selector/Match.lean) lists every place where the template matches, with its unit
    and binding. Entities without a place, with too many, or with an invalid template are decided here. A binding
    [pinned by use site](selectors.md#pinning-by-use-site) is placed at the declaration that its name refers to.
-3. **References.** [`settle`](../selectors/Selector/Resolution.lean) repeats until nothing changes: if all places of an entity
+3. **References.** [`settle`](../selector/Resolution.lean) repeats until nothing changes: if all places of an entity
    agree on one binding, the templates that name the entity keep only the places where the name has that binding.
 4. **Decision.** One place left resolves the entity. Several leave it `ambiguous`.
 5. **Collisions.** Two entities with templates that resolve to one unit are both `unsatisfiable`.
@@ -23,7 +23,7 @@ Each chunk is resolved alone.
 ### Template references
 
 A template with `AST_CONTAINS_BINDING(Entity)` is matched only once that entity has one binding, and then joins step 3
-([`Deferred.lean`](../selectors/Selector/Deferred.lean)). Matching it against every possible binding would leave nearly every
+([`Deferred.lean`](../selector/Deferred.lean)). Matching it against every possible binding would leave nearly every
 function as a candidate.
 
 ## Strict resolution

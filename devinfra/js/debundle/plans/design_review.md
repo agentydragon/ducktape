@@ -72,11 +72,11 @@ stable. Remove resolved items. Priorities live in the [work queue](../TODO.md#re
 
 ## E. Retire or retain with evidence
 
-- [ ] **E1. Replay.** Inventory sort plans, clocks, entropy and [deployment startup](../checker/Checker/Deployment/Startup.lean). Keep differential tests separate from the publication requirements.
+- [ ] **E1. Replay.** Inventory sort plans, clocks, entropy and [deployment startup](../checker/Startup/DeploymentStartup.lean). Keep differential tests separate from the publication requirements.
       Cover [configured replay](../cli/STARTUP.md#window-deployment-configuration)
-      for `--placement-only --lower-all` too. Trace [startup selection](../cli/Cli/Application/Startup.lean)
+      for `--placement-only --lower-all` too. Trace [startup selection](../cli/Application/Startup.lean)
       and the check against staged output.
 - [ ] **E2. Concrete worlds.** List CLI, model and integration consumers of the ECMAScript and Window worlds. Keep the implementations needed for diagnostics and comparisons.
 - [ ] **E3. Old paths.** Audit [stand-ins](../cli/README.md#untouched-modules-as-opaque-stand-ins) separately: account for opaque callbacks or require full lowering for D1.
-- [ ] **E5. Reachability.** Check initializer proofs and [experimental tools](code_structure.md)
+- [ ] **E5. Reachability.** Check initializer proofs and experimental tools
       against binaries, tests and downstream users before retiring them.

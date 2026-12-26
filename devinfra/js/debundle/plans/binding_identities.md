@@ -2,7 +2,7 @@
 
 Design (owner-picked): bindings carry identities. A presentation `d` maps them to display names and is consulted only where JavaScript exposes a spelling. A rename changes only `d`.
 
-Current behavior: [README](../cli/README.md#renaming-bindings), [`Rename.lean`](../checker/Checker/Rename.lean). Below: what it still refuses.
+Current behavior: [README](../cli/README.md#renaming-bindings), [`Rename.lean`](../checker/Graph/Rename.lean). Below: what it still refuses.
 
 Paths are relative to `devinfra/js/debundle/`.
 

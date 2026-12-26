@@ -1,7 +1,7 @@
 module
 
 public import CoreJS.Runtime.ECMAScript.RegExp.Substitution
-import NativeJs.RegExp
+import NativeJS.RegExp
 
 public section
 
@@ -23,11 +23,11 @@ character consumes it, so escaped bars and parentheses never split groups. -/
 def literal : List Char → Option (Units × List Char)
   | [] => some ([], [])
   | '\\' :: c :: rest => do
-    guard (NativeJs.RegExp.syntaxCharacter.contains c)
+    guard (NativeJS.RegExp.syntaxCharacter.contains c)
     let (units, tail) ← literal rest
     return (c.toNat.toUInt16 :: units, tail)
   | c :: rest => do
-    if NativeJs.RegExp.syntaxCharacter.contains c then return ([], c :: rest)
+    if NativeJS.RegExp.syntaxCharacter.contains c then return ([], c :: rest)
     guard (32 ≤ c.toNat && c.toNat < 127)
     let (units, tail) ← literal rest
     return (c.toNat.toUInt16 :: units, tail)

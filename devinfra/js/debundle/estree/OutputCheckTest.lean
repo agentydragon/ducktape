@@ -2,7 +2,7 @@ module
 
 import ESTree.Map
 import ESTree.OutputCheck
-import NativeJs.Input
+import NativeJS.Input
 
 public section
 
@@ -14,7 +14,7 @@ private def mapIdentifiers (f : Identifier → Identifier) (program : Program) :
 
 private def checkBinderIdentity : IO Unit := do
   let source := "((value) => ((value) => value)(2))(3); ((value) => value)(5);"
-  let planned := (← IO.ofExcept (NativeJs.resolveSource source (identifierSpans := true))).program
+  let planned := (← IO.ofExcept (NativeJS.resolveSource source (identifierSpans := true))).program
   let input ← IO.ofExcept (original source [])
   let renumbered := mapIdentifiers (fun id => { id with binder := id.binder.map (· + 10) }) planned
   discard <| IO.ofExcept (compare input planned renumbered)
@@ -42,8 +42,8 @@ private def checkBinderIdentity : IO Unit := do
 private def checkRereadUnits : IO Unit := do
   let source := "const a = 1; const b = x => x;"
   let emitted := "const a = 1, b = x => x;"
-  let planned := (← IO.ofExcept (NativeJs.resolveSource source)).program
-  let observed := (← IO.ofExcept (NativeJs.resolveSource emitted)).program
+  let planned := (← IO.ofExcept (NativeJS.resolveSource source)).program
+  let observed := (← IO.ofExcept (NativeJS.resolveSource emitted)).program
   let input ← IO.ofExcept (original source [])
   let checked ← IO.ofExcept (compare input planned observed)
   let #[first, second] := checked.body | throw (IO.userError "expected two declaration units")
@@ -58,12 +58,12 @@ private def checkRereadUnits : IO Unit := do
 def main : IO Unit := do
   -- The prefix exercises UTF-16 offsets, and moving a callable's offset preserves its text.
   let source := "/* 😀 */ export function f() { return 7; }"
-  let planned := (← IO.ofExcept (NativeJs.resolveSource source)).program
+  let planned := (← IO.ofExcept (NativeJS.resolveSource source)).program
   let input ← IO.ofExcept (original source [])
-  let shifted := (← IO.ofExcept (NativeJs.resolveSource ("\n" ++ source))).program
+  let shifted := (← IO.ofExcept (NativeJS.resolveSource ("\n" ++ source))).program
   discard <| IO.ofExcept (compare input planned shifted)
   -- This edit changes Function.prototype.toString() without changing syntax.
-  let edited := (← IO.ofExcept (NativeJs.resolveSource (source.replace "return 7" "return  7"))).program
+  let edited := (← IO.ofExcept (NativeJS.resolveSource (source.replace "return 7" "return  7"))).program
   let .error "callable source text differs" := compare input planned edited |
     throw (IO.userError "expected refusal of changed callable text")
   checkBinderIdentity

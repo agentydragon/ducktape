@@ -1,14 +1,14 @@
 module
 
 import SplitPlan.InitializerSource
-import NativeJs.Input
+import NativeJS.Input
 
 public section
 
 open ESTree.InitializerSource
 
 private def units (source : String) : Except String (Array ESTree.TopLevel) := do
-  ESTree.Units.nodes (← NativeJs.resolveSource source).program
+  ESTree.Units.nodes (← NativeJS.resolveSource source).program
 
 private def exercise : Except String Unit := do
   let source := "/* 😀 */ var a = 1, item /* = */ = make((x) => /* exact */ x, 2), b = 3;"

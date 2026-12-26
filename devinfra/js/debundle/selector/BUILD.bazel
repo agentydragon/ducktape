@@ -1,0 +1,206 @@
+load("@rules_lean//lean:defs.bzl", "lean_library")
+load("//devinfra/js/debundle:executable_test.bzl", "executable_test")
+
+package(default_visibility = ["//devinfra/js/debundle:__subpackages__"])
+
+lean_library(
+    name = "resolution",
+    srcs = ["Resolution.lean"],
+    import_prefix = "Selector",
+    module_system = True,
+    deps = [":source"],
+)
+
+lean_library(
+    name = "diagnostics",
+    srcs = ["Diagnostics.lean"],
+    import_prefix = "Selector",
+    module_system = True,
+    deps = [
+        ":project",
+        "//devinfra/js/debundle/estree:syntax",
+    ],
+)
+
+lean_library(
+    name = "export",
+    srcs = ["Export.lean"],
+    import_prefix = "Selector",
+    module_system = True,
+    deps = [
+        ":diagnostics",
+        ":resolution",
+        ":source",
+    ],
+)
+
+executable_test(
+    name = "export_test",
+    src = "ExportTest.lean",
+    import_prefix = "Selector",
+    module_system = True,
+    deps = [
+        ":export",
+        ":resolution",
+        ":source",
+        "//devinfra/js/debundle/estree:syntax",
+    ],
+)
+
+executable_test(
+    name = "resolution_test",
+    src = "ResolutionTest.lean",
+    import_prefix = "Selector",
+    module_system = True,
+    deps = [
+        ":globals",
+        ":resolution",
+    ],
+)
+
+lean_library(
+    name = "deferred",
+    srcs = ["Deferred.lean"],
+    import_prefix = "Selector",
+    module_system = True,
+    deps = [":resolution"],
+)
+
+executable_test(
+    name = "deferred_test",
+    src = "DeferredTest.lean",
+    import_prefix = "Selector",
+    module_system = True,
+    deps = [":deferred"],
+)
+
+lean_library(
+    name = "alpha",
+    srcs = ["Alpha.lean"],
+    import_prefix = "Selector",
+    module_system = True,
+)
+
+executable_test(
+    name = "alpha_test",
+    src = "AlphaTest.lean",
+    import_prefix = "Selector",
+    module_system = True,
+    deps = [":alpha"],
+)
+
+lean_library(
+    name = "align",
+    srcs = ["Align.lean"],
+    import_prefix = "Selector",
+    module_system = True,
+)
+
+executable_test(
+    name = "align_test",
+    src = "AlignTest.lean",
+    import_prefix = "Selector",
+    module_system = True,
+    deps = [":align"],
+)
+
+lean_library(
+    name = "match",
+    srcs = ["Match.lean"],
+    import_prefix = "Selector",
+    module_system = True,
+    deps = [
+        ":align",
+        ":alpha",
+        ":regex",
+    ],
+)
+
+lean_library(
+    name = "project",
+    srcs = ["Project.lean"],
+    import_prefix = "Selector",
+    module_system = True,
+    deps = [
+        ":match",
+        ":regex",
+        "//devinfra/js/debundle/estree:syntax",
+    ],
+)
+
+executable_test(
+    name = "project_test",
+    src = "ProjectTest.lean",
+    import_prefix = "Selector",
+    module_system = True,
+    deps = [
+        ":match",
+        ":project",
+        "//devinfra/js/debundle/native_js:parser",
+        "//devinfra/js/debundle/native_js:resolve",
+    ],
+)
+
+executable_test(
+    name = "match_test",
+    src = "MatchTest.lean",
+    import_prefix = "Selector",
+    module_system = True,
+    deps = [":match"],
+)
+
+# The identifier array, with a # prefix, is a Lean array literal.
+genrule(
+    name = "globals_source",
+    srcs = ["globals.json"],
+    outs = ["Globals.lean"],
+    cmd = """
+        printf 'module\n\n@[expose] public def Selector.Globals.names : Array String := #' > "$@"
+        cat "$<" >> "$@"
+    """,
+)
+
+lean_library(
+    name = "globals",
+    srcs = [":globals_source"],
+    import_prefix = "Selector",
+    module_system = True,
+)
+
+lean_library(
+    name = "source",
+    srcs = ["Source.lean"],
+    import_prefix = "Selector",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/estree:scan",
+        "//devinfra/js/debundle/estree:units",
+    ],
+)
+
+executable_test(
+    name = "source_test",
+    src = "SourceTest.lean",
+    import_prefix = "Selector",
+    module_system = True,
+    deps = [
+        ":source",
+        "//devinfra/js/debundle/native_js:parser",
+    ],
+)
+
+lean_library(
+    name = "regex",
+    testonly = False,
+    srcs = ["Regex.lean"],
+    import_prefix = "Selector",
+    module_system = True,
+)
+
+executable_test(
+    name = "regex_test",
+    src = "RegexTest.lean",
+    import_prefix = "Selector",
+    module_system = True,
+    deps = [":regex"],
+)

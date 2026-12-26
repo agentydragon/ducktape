@@ -13,26 +13,28 @@ js_binary(
 js_test(
     name = "unicode_tables_test",
     data = [
-        "NativeJs/RegExp.lean",
-        "NativeJs/Unicode.lean",
+        "RegExp.lean",
+        "Unicode.lean",
         "//devinfra/js/debundle/frontend:parser",
     ],
     entry_point = "unicode_tables.mjs",
     env = {
-        "REGEXP_FILE": "$(rootpath NativeJs/RegExp.lean)",
-        "UNICODE_FILE": "$(rootpath NativeJs/Unicode.lean)",
+        "REGEXP_FILE": "$(rootpath RegExp.lean)",
+        "UNICODE_FILE": "$(rootpath Unicode.lean)",
     },
 )
 
 lean_library(
     name = "unicode",
-    srcs = ["NativeJs/Unicode.lean"],
+    srcs = ["Unicode.lean"],
+    import_prefix = "NativeJS",
     module_system = True,
 )
 
 lean_library(
     name = "regexp",
-    srcs = ["NativeJs/RegExp.lean"],
+    srcs = ["RegExp.lean"],
+    import_prefix = "NativeJS",
     module_system = True,
     visibility = [
         "//devinfra/js/debundle/corejs:__pkg__",
@@ -46,7 +48,8 @@ lean_library(
 
 lean_library(
     name = "lexer",
-    srcs = ["NativeJs/Lexer.lean"],
+    srcs = ["Lexer.lean"],
+    import_prefix = "NativeJS",
     module_system = True,
     private_deps = [
         ":regexp",
@@ -64,29 +67,32 @@ lean_library(
 
 lean_library(
     name = "parser",
-    srcs = ["NativeJs/Parser.lean"],
+    srcs = ["Parser.lean"],
+    import_prefix = "NativeJS",
     module_system = True,
     private_deps = [":lexer"],
     visibility = [
         "//devinfra/js/debundle/checker:__pkg__",
-        "//devinfra/js/debundle/selectors:__pkg__",
+        "//devinfra/js/debundle/selector:__pkg__",
     ],
     deps = ["//devinfra/js/debundle/estree:syntax"],
 )
 
 lean_library(
     name = "resolve",
-    srcs = ["NativeJs/Resolve.lean"],
+    srcs = ["Resolve.lean"],
+    import_prefix = "NativeJS",
     module_system = True,
     visibility = [
-        "//devinfra/js/debundle/selectors:__pkg__",
+        "//devinfra/js/debundle/selector:__pkg__",
     ],
     deps = ["//devinfra/js/debundle/estree:syntax"],
 )
 
 executable_test(
     name = "sha256_test",
-    src = "NativeJs/Sha256Test.lean",
+    src = "Sha256Test.lean",
+    import_prefix = "NativeJS",
     module_system = True,
     deps = [
         "@lean4_hash//:fast",
@@ -96,7 +102,8 @@ executable_test(
 
 lean_library(
     name = "input",
-    srcs = ["NativeJs/Input.lean"],
+    srcs = ["Input.lean"],
+    import_prefix = "NativeJS",
     module_system = True,
     visibility = [
         "//devinfra/js/debundle/checker:__pkg__",
@@ -113,7 +120,8 @@ lean_library(
 
 lean_library(
     name = "constructor_sites",
-    srcs = ["NativeJs/ConstructorSites.lean"],
+    srcs = ["ConstructorSites.lean"],
+    import_prefix = "NativeJS",
     module_system = True,
     visibility = [
         "//devinfra/js/debundle/checker:__pkg__",
@@ -128,7 +136,8 @@ lean_library(
 
 lean_library(
     name = "main",
-    srcs = ["NativeJs/Main.lean"],
+    srcs = ["Main.lean"],
+    import_prefix = "NativeJS",
     module_system = True,
     deps = [
         ":constructor_sites",
@@ -159,9 +168,10 @@ lean_binary(
 )
 
 lean_library(
-    name = "typed_differential_main",
+    name = "typed_differential_test",
     testonly = True,
-    srcs = ["NativeJs/TypedDifferentialTest.lean"],
+    srcs = ["TypedDifferentialTest.lean"],
+    import_prefix = "NativeJS",
     module_system = True,
     deps = [
         ":input",
@@ -172,7 +182,7 @@ lean_library(
 lean_binary(
     name = "typed_differential",
     testonly = True,
-    deps = [":typed_differential_main"],
+    deps = [":typed_differential_test"],
 )
 
 js_test(

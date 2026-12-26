@@ -212,7 +212,7 @@ source_matches:
 ### Strings
 
 `STR_LITERAL_MATCHING_RE("^WidgetShell-[0-9]+$")` matches a string literal whose value fits the regular expression
-([syntax](../selector_regex/SelectorRegex.lean)). It is not anchored unless you write `^` and `$`. Escape backslashes as
+([syntax](../selector/Regex.lean)). It is not anchored unless you write `^` and `$`. Escape backslashes as
 in a JavaScript string: `"\\d+"`.
 
 ### Contained strings and bindings

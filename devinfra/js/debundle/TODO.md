@@ -100,7 +100,7 @@ These bounds come from the implementation, not ECMAScript. Reaching a model boun
 - [String replacement](corejs/Runtime/ECMAScript/String/Replace.lean): report expansion work separately from a missing `Symbol.replace` assumption. Preserve the operation and source site through the CLI.
 - [Proxy property access](corejs/Runtime/Property/Basic.lean): `proxyGetDispatchLimit` and `proxySetDispatchLimit` each allow 32 Proxy dispatches. A longer chain can be valid. Replace the fixed depth with an explicit evaluation budget and test exhaustion separately from exceptions thrown by a trap.
 - [Typed array allocation](corejs/Runtime/ECMAScript/TypedArrays/Operations.lean) now checks `maxBufferBytes`. Keep [allocation and copy](model/TypedArraysTest.lean) distinct from invalid lengths when surfacing the budget through the verdict. [Apply](corejs/Runtime/ECMAScript/Function/Apply.lean) already meters visited indices; keep the [early getter and fuel controls](cli/tests/reporting/resource_limits_test.mjs).
-- [Comparing orders](checker/Checker/Relational/Certify.lean): a refusal with `why: "work"` means the checker's own bound ran out, not that the orders differ.
+- [Comparing orders](checker/Compare/Certify.lean): a refusal with `why: "work"` means the checker's own bound ran out, not that the orders differ.
 
 ## Other work
 
@@ -112,6 +112,8 @@ These bounds come from the implementation, not ECMAScript. Reaching a model boun
 - **Incomplete remote proof-build logs.** On 2026-11-21, `bbr` exited 1 with its streamed log ending during runner cleanup of the checkout, while [invocation c308531d](https://app.buildbuddy.io/invocation/c308531d-d73d-4f83-9b7b-16dc12991c4b) had completed with Lean errors. BuildBuddy's `GetInvocation` and `GetLog` recovered the diagnostics. A later run also lost its execution-tool websocket; the failing layer is not established. Investigate the execution transport and CLI stream; until then, check authoritative invocation logs before classifying a silent exit as a runner failure.
 
 - **Generator construction.** Calling a generator whose parameters are plain identifiers makes a generator object suspended at its start (`Invocation.suspended`); resuming it stops. Still open: parameters whose binding runs code (defaults, destructuring), which need a concrete parameter prologue beside the opaque body, resumption itself, and async generators.
+
+- **Split the CLI manual.** Break [`cli/README.md`](cli/README.md) up by topic under `cli/docs/`.
 
 ## Retired Rust pipeline
 

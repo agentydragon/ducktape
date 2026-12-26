@@ -12,59 +12,64 @@ package(
 )
 
 lean_library(
-    name = "checker_relational_certify",
+    name = "compare_certify",
     testonly = False,
-    srcs = ["Checker/Relational/Certify.lean"],
+    srcs = ["Compare/Certify.lean"],
+    import_prefix = "Checker",
     module_system = True,
     private_deps = [
         "//devinfra/js/debundle/corejs:equivalence_state_match",
         "//devinfra/js/debundle/corejs:modules_entry_exports",
     ],
     deps = [
-        ":checker_machine_checkpoint",
-        ":checker_ordered_execution",
-        ":checker_relational_product",
+        ":compare_product",
+        ":ordered_execution",
+        ":statement_checkpoint",
     ],
 )
 
 lean_library(
-    name = "checker_relational_effect",
+    name = "compare_effect",
     testonly = False,
-    srcs = ["Checker/Relational/Effect.lean"],
+    srcs = ["Compare/Effect.lean"],
+    import_prefix = "Checker",
     module_system = True,
     private_deps = ["//devinfra/js/debundle/corejs:fuel_suspending"],
-    deps = [":checker_machine_footprint_known"],
+    deps = [":footprint_known"],
 )
 
 lean_library(
-    name = "checker_relational_product",
+    name = "compare_product",
     testonly = False,
-    srcs = ["Checker/Relational/Product.lean"],
+    srcs = ["Compare/Product.lean"],
+    import_prefix = "Checker",
     module_system = True,
     private_deps = ["//devinfra/js/debundle/corejs:fuel_suspending"],
     deps = [
-        ":checker_machine_segments",
-        ":checker_relational_effect",
-        ":checker_relational_refusal",
+        ":compare_effect",
+        ":compare_refusal",
+        ":statement_segments",
     ],
 )
 
 lean_library(
-    name = "checker_relational_missing_lines",
+    name = "compare_missing_lines",
     testonly = False,
-    srcs = ["Checker/Relational/MissingLines.lean"],
+    srcs = ["Compare/MissingLines.lean"],
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_machine_footprint_known"],
+    deps = [":footprint_known"],
 )
 
 lean_library(
-    name = "checker_relational_refusal",
+    name = "compare_refusal",
     testonly = False,
-    srcs = ["Checker/Relational/Refusal.lean"],
+    srcs = ["Compare/Refusal.lean"],
+    import_prefix = "Checker",
     module_system = True,
     private_deps = ["//devinfra/js/debundle/corejs:machine"],
     deps = [
-        ":checker_machine_footprint_edit",
+        ":footprint_edit",
         "//devinfra/js/debundle/corejs:modules_program_link",
     ],
 )
@@ -72,9 +77,9 @@ lean_library(
 lean_proof_test(
     name = "relational_axioms_test",
     modules = [
-        "Checker.Relational.Certify",
-        "Checker.Relational.Effect",
-        "Checker.Relational.Product",
+        "Checker.Compare.Certify",
+        "Checker.Compare.Effect",
+        "Checker.Compare.Product",
     ],
     required_theorems = [
         "Debundle.Checker.Relational.Effect.append",
@@ -84,50 +89,55 @@ lean_proof_test(
         "Debundle.Checker.Relational.coincide",
     ],
     deps = [
-        ":checker_relational_certify",
-        ":checker_relational_effect",
-        ":checker_relational_product",
+        ":compare_certify",
+        ":compare_effect",
+        ":compare_product",
     ],
 )
 
 executable_test(
-    name = "relational_orders_test",
-    src = "Checker/Relational/Test/OrdersTest.lean",
+    name = "compare_orders_test",
+    src = "Compare/OrdersTest.lean",
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_relational_certify"],
+    deps = [":compare_certify"],
 )
 
 lean_library(
-    name = "checker_schedule_evidence",
+    name = "refusal_evidence",
     testonly = False,
-    srcs = ["Checker/Schedule/Evidence.lean"],
+    srcs = ["Refusal/Evidence.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_relational_missing_lines",
-        ":checker_relational_refusal",
+        ":compare_missing_lines",
+        ":compare_refusal",
     ],
 )
 
 lean_library(
-    name = "checker_schedule_report",
+    name = "refusal_report",
     testonly = False,
-    srcs = ["Checker/Schedule/Report.lean"],
+    srcs = ["Refusal/Report.lean"],
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_schedule_evidence"],
+    deps = [":refusal_evidence"],
 )
 
 lean_library(
-    name = "checker_graph_identity",
+    name = "graph_identity",
     testonly = False,
-    srcs = ["Checker/Graph/Identity.lean"],
+    srcs = ["Graph/Identity.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = ["//devinfra/js/debundle/corejs:syntax"],
 )
 
 lean_library(
-    name = "checker_graph_module",
+    name = "graph_module",
     testonly = False,
-    srcs = ["Checker/Graph/Module.lean"],
+    srcs = ["Graph/Module.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
         "//devinfra/js/debundle/corejs:modules_module_input",
@@ -138,25 +148,27 @@ lean_library(
 )
 
 lean_library(
-    name = "checker_diagnostics_refusal",
+    name = "refusal",
     testonly = False,
-    srcs = ["Checker/Diagnostics/Refusal.lean"],
+    srcs = ["Refusal/Basic.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_graph_identity",
-        ":checker_replay_execution",
-        ":checker_schedule_evidence",
+        ":graph_identity",
+        ":graph_replay",
+        ":refusal_evidence",
     ],
 )
 
 lean_library(
-    name = "checker_graph_input",
+    name = "graph_input",
     testonly = False,
-    srcs = ["Checker/Graph/Input.lean"],
+    srcs = ["Graph/Input.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_graph_identity",
-        ":checker_graph_module",
+        ":graph_identity",
+        ":graph_module",
         "//devinfra/js/debundle/corejs:modules_linked_input",
         "//devinfra/js/debundle/corejs:opaque_stand_in",
         "//devinfra/js/debundle/estree:stand_in_summary",
@@ -165,106 +177,115 @@ lean_library(
 )
 
 lean_library(
-    name = "checker_graph_source_index",
+    name = "graph_source_index",
     testonly = False,
-    srcs = ["Checker/Graph/SourceIndex.lean"],
+    srcs = ["Graph/SourceIndex.lean"],
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_graph_input"],
+    deps = [":graph_input"],
 )
 
 lean_library(
-    name = "checker_replay_execution",
+    name = "graph_replay",
     testonly = False,
-    srcs = ["Checker/Replay/Execution.lean"],
-    module_system = True,
-)
-
-lean_library(
-    name = "checker_execution_budget",
-    testonly = False,
-    srcs = ["Checker/ExecutionBudget.lean"],
+    srcs = ["Graph/Replay.lean"],
+    import_prefix = "Checker",
     module_system = True,
 )
 
 lean_library(
-    name = "checker_promise_domain",
+    name = "startup_execution_budget",
     testonly = False,
-    srcs = ["Checker/PromiseDomain.lean"],
+    srcs = ["Startup/ExecutionBudget.lean"],
+    import_prefix = "Checker",
+    module_system = True,
+)
+
+lean_library(
+    name = "compare_promise_domain",
+    testonly = False,
+    srcs = ["Compare/PromiseDomain.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = ["//devinfra/js/debundle/corejs:host_contract_promise"],
 )
 
 lean_library(
-    name = "checker_graph_plan",
+    name = "graph_plan",
     testonly = False,
-    srcs = ["Checker/Graph/Plan.lean"],
+    srcs = ["Graph/Plan.lean"],
+    import_prefix = "Checker",
     module_system = True,
     private_deps = [
-        ":checker_import_providers",
+        ":ownership_import_providers",
         "//devinfra/js/debundle/corejs:frame_heap_reachability",
         "//devinfra/js/debundle/corejs:modules_module_location",
         "//devinfra/js/debundle/corejs:split_program",
         "//devinfra/js/debundle/split_plan:file_plan",
     ],
     deps = [
-        ":checker_graph_identity",
-        ":checker_graph_module",
-        ":checker_move",
-        ":checker_rename",
+        ":graph_identity",
+        ":graph_module",
+        ":graph_move",
+        ":graph_rename",
         "//devinfra/js/debundle/corejs:modules_module_input",
         "//devinfra/js/debundle/estree:units",
-        "//devinfra/js/debundle/request:request_operation",
+        "//devinfra/js/debundle/operation_log:operation",
     ],
 )
 
 lean_library(
-    name = "checker_pinned_unit",
+    name = "graph_pinned_unit",
     testonly = False,
-    srcs = ["Checker/PinnedUnit.lean"],
+    srcs = ["Graph/PinnedUnit.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = ["//devinfra/js/debundle/corejs:modules_module_location"],
 )
 
 lean_library(
-    name = "checker_move",
+    name = "graph_move",
     testonly = False,
-    srcs = ["Checker/Move.lean"],
+    srcs = ["Graph/Move.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_pinned_unit",
+        ":graph_pinned_unit",
         "//devinfra/js/debundle/corejs:modules_module_location",
         "//devinfra/js/debundle/corejs:syntax_fragment",
         "//devinfra/js/debundle/corejs:syntax_primitive_rhs",
         "//devinfra/js/debundle/corejs:syntax_statement_summary",
         "//devinfra/js/debundle/estree:scan",
-        "//devinfra/js/debundle/request:request_operation",
+        "//devinfra/js/debundle/operation_log:operation",
         "//devinfra/js/debundle/split_plan:module_path",
     ],
 )
 
 lean_library(
-    name = "checker_rename",
+    name = "graph_rename",
     testonly = False,
-    srcs = ["Checker/Rename.lean"],
+    srcs = ["Graph/Rename.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
         "//devinfra/js/debundle/corejs:modules_module_input",
         "//devinfra/js/debundle/estree:class_self",
         "//devinfra/js/debundle/estree:map",
         "//devinfra/js/debundle/estree:node",
-        "//devinfra/js/debundle/request:request_operation",
+        "//devinfra/js/debundle/operation_log:operation",
         "//devinfra/js/debundle/split_plan:emit",
     ],
 )
 
 lean_library(
-    name = "checker_placement_intent",
+    name = "ownership_placement_intent",
     testonly = False,
-    srcs = ["Checker/PlacementIntent.lean"],
+    srcs = ["Ownership/PlacementIntent.lean"],
+    import_prefix = "Checker",
     module_system = True,
     private_deps = ["//devinfra/js/debundle/corejs:equivalence_syntax_match"],
     deps = [
-        ":checker_move",
+        ":graph_move",
         "//devinfra/js/debundle/corejs:modules_deployment_placement",
     ],
 )
@@ -272,8 +293,8 @@ lean_library(
 lean_proof_test(
     name = "placement_axioms_test",
     modules = [
-        "Checker.Graph",
-        "Checker.PlacementIntent",
+        "Checker.Graph.Transition",
+        "Checker.Ownership.PlacementIntent",
     ],
     required_theorems = [
         "Debundle.Checker.GraphState.applyAll_invariant",
@@ -285,94 +306,101 @@ lean_proof_test(
         "Debundle.Checker.PlacementIntent.Realizes.readback",
     ],
     deps = [
-        ":checker_graph",
-        ":checker_placement_intent",
+        ":graph_transition",
+        ":ownership_placement_intent",
     ],
 )
 
 lean_library(
-    name = "checker_import_providers",
+    name = "ownership_import_providers",
     testonly = False,
-    srcs = ["Checker/ImportProviders.lean"],
+    srcs = ["Ownership/ImportProviders.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = ["//devinfra/js/debundle/corejs:modules_module_input"],
 )
 
 lean_library(
-    name = "checker_public_exports",
+    name = "graph_public_exports",
     testonly = False,
-    srcs = ["Checker/PublicExports.lean"],
+    srcs = ["Graph/PublicExports.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_machine_checkpoint",
+        ":statement_checkpoint",
         "//devinfra/js/debundle/corejs:modules_checked_link",
         "//devinfra/js/debundle/corejs:modules_entry_exports",
     ],
 )
 
 lean_library(
-    name = "checker_graph",
+    name = "graph_transition",
     testonly = False,
-    srcs = ["Checker/Graph.lean"],
+    srcs = ["Graph/Transition.lean"],
+    import_prefix = "Checker",
     module_system = True,
     private_deps = [
         "//devinfra/js/debundle/corejs:frame_heap_reachability",
         "//devinfra/js/debundle/corejs:split_program",
     ],
     deps = [
-        ":checker_diagnostics_refusal",
-        ":checker_graph_identity",
-        ":checker_graph_input",
-        ":checker_graph_module",
-        ":checker_graph_plan",
-        ":checker_move",
-        ":checker_placement_intent",
-        ":checker_public_exports",
-        ":checker_relational_certify",
-        ":checker_rename",
-        ":checker_replay_execution",
-        ":checker_schedule_evidence",
+        ":compare_certify",
+        ":graph_identity",
+        ":graph_input",
+        ":graph_module",
+        ":graph_move",
+        ":graph_plan",
+        ":graph_public_exports",
+        ":graph_rename",
+        ":graph_replay",
+        ":ownership_placement_intent",
+        ":refusal",
+        ":refusal_evidence",
         "//devinfra/js/debundle/corejs:modules_entry_exports",
         "//devinfra/js/debundle/corejs:modules_linked_input",
         "//devinfra/js/debundle/corejs:modules_module_input",
         "//devinfra/js/debundle/corejs:modules_module_location",
         "//devinfra/js/debundle/corejs:opaque_stand_in",
         "//devinfra/js/debundle/estree:units",
-        "//devinfra/js/debundle/request:request_operation",
+        "//devinfra/js/debundle/operation_log:operation",
     ],
 )
 
 lean_library(
-    name = "checker_mixed_batch_fixture",
+    name = "graph_mixed_batch_fixture",
     testonly = True,
-    srcs = ["Checker/Test/Fixtures/MixedBatchFixture.lean"],
+    srcs = ["Graph/MixedBatchFixture.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_graph",
+        ":graph_transition",
         "//devinfra/js/debundle/native_js:input",
     ],
 )
 
 executable_test(
-    name = "mixed_batch_refusal_test",
-    src = "Checker/Test/MixedBatchRefusalTest.lean",
+    name = "graph_mixed_batch_refusal_test",
+    src = "Graph/MixedBatchRefusalTest.lean",
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_mixed_batch_fixture"],
+    deps = [":graph_mixed_batch_fixture"],
 )
 
 executable_test(
-    name = "motion_boundary_test",
-    src = "Checker/Test/MotionBoundaryTest.lean",
+    name = "graph_motion_boundary_test",
+    src = "Graph/MotionBoundaryTest.lean",
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_mixed_batch_fixture"],
+    deps = [":graph_mixed_batch_fixture"],
 )
 
 executable_test(
-    name = "batch_attempt_test",
-    src = "Checker/Test/BatchAttemptTest.lean",
+    name = "graph_batch_attempt_test",
+    src = "Graph/BatchAttemptTest.lean",
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_graph",
+        ":graph_transition",
         "//devinfra/js/debundle/native_js:input",
     ],
 )
@@ -380,7 +408,7 @@ executable_test(
 lean_proof_test(
     name = "graph_realization_axioms_test",
     modules = [
-        "Checker.Graph",
+        "Checker.Graph.Transition",
         "Checker.Graph.Realization",
     ],
     required_theorems = [
@@ -394,20 +422,21 @@ lean_proof_test(
         "Debundle.Checker.GraphRealization.Checked.strict",
     ],
     deps = [
-        ":checker_graph",
-        ":checker_graph_realization",
+        ":graph_realization",
+        ":graph_transition",
     ],
 )
 
 lean_library(
-    name = "checker_graph_output",
+    name = "graph_output",
     testonly = False,
-    srcs = ["Checker/Graph/Output.lean"],
+    srcs = ["Graph/Output.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_graph",
-        ":checker_graph_realization",
-        ":checker_spec_comments",
+        ":graph_realization",
+        ":graph_transition",
+        ":spec_comment_placement",
         "//devinfra/js/debundle/corejs:modules_linked_input",
         "//devinfra/js/debundle/split_plan:emit",
         "//devinfra/js/debundle/split_plan:module_files",
@@ -415,12 +444,13 @@ lean_library(
 )
 
 lean_library(
-    name = "checker_graph_realization",
+    name = "graph_realization",
     testonly = False,
-    srcs = ["Checker/Graph/Realization.lean"],
+    srcs = ["Graph/Realization.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_graph",
+        ":graph_transition",
         "//devinfra/js/debundle/corejs:modules_constructed_output",
         "//devinfra/js/debundle/split_plan:emit",
         "//devinfra/js/debundle/split_plan:module_files",
@@ -430,8 +460,8 @@ lean_library(
 lean_proof_test(
     name = "full_layout_axioms_test",
     modules = [
-        "Checker.Graph",
-        "Checker.Deployment.Startup",
+        "Checker.Graph.Transition",
+        "Checker.Startup.DeploymentStartup",
     ],
     required_theorems = [
         "Debundle.Checker.GraphInput.push_sources",
@@ -445,50 +475,53 @@ lean_proof_test(
         "Debundle.Checker.GraphState.applyKeepGoing_sources",
     ],
     deps = [
-        ":checker_deployment_startup",
-        ":checker_graph",
+        ":graph_transition",
+        ":startup_deployment_startup",
     ],
 )
 
 executable_test(
-    name = "checker_full_layout_test",
-    src = "Checker/Test/FullLayoutTest.lean",
+    name = "graph_full_layout_test",
+    src = "Graph/FullLayoutTest.lean",
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_deployment_startup",
-        ":checker_graph",
+        ":graph_transition",
+        ":startup_deployment_startup",
         "//devinfra/js/debundle/corejs:machine",
         "//devinfra/js/debundle/native_js:input",
     ],
 )
 
 lean_library(
-    name = "checker_machine_advance",
+    name = "statement_advance",
     testonly = False,
-    srcs = ["Checker/Machine/Advance.lean"],
+    srcs = ["Statement/Advance.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = ["//devinfra/js/debundle/corejs:machine"],
 )
 
 lean_proof_test(
     name = "machine_advance_axioms_test",
-    modules = ["Checker.Machine.Advance"],
+    modules = ["Checker.Statement.Advance"],
     required_theorems = [
         "Debundle.Checker.MachineScope.advance_bind",
         "Debundle.Checker.MachineScope.advance_saved",
         "Debundle.Checker.MachineScope.advanceBindOk",
         "Debundle.Checker.MachineScope.advanceBind",
     ],
-    deps = [":checker_machine_advance"],
+    deps = [":statement_advance"],
 )
 
 lean_library(
-    name = "checker_ordered_global_read",
+    name = "ordered_global_read",
     testonly = False,
-    srcs = ["Checker/Ordered/GlobalRead.lean"],
+    srcs = ["Ordered/GlobalRead.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_machine_advance",
+        ":statement_advance",
         "//devinfra/js/debundle/corejs:equivalence_scope_kernel",
     ],
 )
@@ -498,30 +531,32 @@ lean_proof_test(
     modules = ["Checker.Ordered.GlobalRead"],
     required_theorems = [
     ],
-    deps = [":checker_ordered_global_read"],
+    deps = [":ordered_global_read"],
 )
 
 executable_test(
     name = "ordered_global_read_test",
-    src = "Checker/Ordered/Test/GlobalReadTest.lean",
+    src = "Ordered/GlobalReadTest.lean",
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_ordered_global_read",
+        ":ordered_global_read",
         "//devinfra/js/debundle/corejs:runtime_web_startup",
     ],
 )
 
 lean_library(
-    name = "checker_machine_scope_statements",
+    name = "scope_statements",
     testonly = False,
-    srcs = ["Checker/Machine/Scope/Statements.lean"],
+    srcs = ["Scope/Statements.lean"],
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_machine_scope_logic"],
+    deps = [":scope_logic"],
 )
 
 lean_proof_test(
     name = "machine_scope_statements_axioms_test",
-    modules = ["Checker.Machine.Scope.Statements"],
+    modules = ["Checker.Scope.Statements"],
     required_theorems = [
         "Debundle.Checker.MachineScope.enterAt",
         "Debundle.Checker.MachineScope.ScopedStmt.bounded",
@@ -538,60 +573,64 @@ lean_proof_test(
         "Debundle.Checker.MachineScope.ScopedStmts.cons",
         "Debundle.Checker.MachineScope.jump",
     ],
-    deps = [":checker_machine_scope_statements"],
+    deps = [":scope_statements"],
 )
 
 lean_library(
-    name = "checker_machine_scope_loop",
+    name = "scope_loop",
     testonly = False,
-    srcs = ["Checker/Machine/Scope/Loop.lean"],
+    srcs = ["Scope/Loop.lean"],
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_machine_scope_binding"],
+    deps = [":scope_binding"],
 )
 
 executable_test(
-    name = "machine_scope_loop_test",
-    src = "Checker/Machine/Scope/Test/LoopTest.lean",
+    name = "scope_loop_test",
+    src = "Scope/LoopTest.lean",
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_graph",
-        ":checker_machine_scope_check",
-        ":checker_ordered_execution",
+        ":graph_transition",
+        ":ordered_execution",
+        ":scope_check",
         "//devinfra/js/debundle/corejs:equivalence_unit_match",
         "//devinfra/js/debundle/native_js:input",
     ],
 )
 
 lean_library(
-    name = "checker_machine_scope_chain",
+    name = "scope_chain",
     testonly = False,
-    srcs = ["Checker/Machine/Scope/Chain.lean"],
+    srcs = ["Scope/Chain.lean"],
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_machine_arguments"],
+    deps = [":statement_arguments"],
 )
 
 lean_proof_test(
     name = "machine_scope_chain_axioms_test",
-    modules = ["Checker.Machine.Scope.Chain"],
+    modules = ["Checker.Scope.Chain"],
     required_theorems = [
         "Debundle.Checker.MachineScope.Chain.get",
         "Debundle.Checker.MachineScope.Chain.call",
         "Debundle.Checker.MachineScope.Scoped.chain",
     ],
-    deps = [":checker_machine_scope_chain"],
+    deps = [":scope_chain"],
 )
 
 lean_library(
-    name = "checker_machine_scope_binding",
+    name = "scope_binding",
     testonly = False,
-    srcs = ["Checker/Machine/Scope/Binding.lean"],
+    srcs = ["Scope/Binding.lean"],
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_machine_scope_statements"],
+    deps = [":scope_statements"],
 )
 
 lean_proof_test(
     name = "machine_scope_binding_axioms_test",
-    modules = ["Checker.Machine.Scope.Binding"],
+    modules = ["Checker.Scope.Binding"],
     required_theorems = [
         "Debundle.Checker.MachineScope.ScopedStmt.bind",
         "Debundle.Checker.MachineScope.ScopedBinding.bounded",
@@ -604,104 +643,111 @@ lean_proof_test(
         "Debundle.Checker.MachineScope.ScopedBinding.object",
         "Debundle.Checker.MachineScope.ScopedProperties.cons",
     ],
-    deps = [":checker_machine_scope_binding"],
+    deps = [":scope_binding"],
 )
 
 executable_test(
-    name = "machine_scope_chain_test",
-    src = "Checker/Machine/Scope/Test/ChainTest.lean",
+    name = "scope_chain_test",
+    src = "Scope/ChainTest.lean",
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_machine_scope_check"],
+    deps = [":scope_check"],
 )
 
 executable_test(
-    name = "machine_scope_binding_test",
-    src = "Checker/Machine/Scope/Test/BindingTest.lean",
+    name = "scope_binding_test",
+    src = "Scope/BindingTest.lean",
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_ordered_execution",
+        ":ordered_execution",
         "//devinfra/js/debundle/corejs:equivalence_unit_match",
     ],
 )
 
 executable_test(
-    name = "machine_scope_statements_test",
-    src = "Checker/Machine/Scope/Test/StatementsTest.lean",
+    name = "scope_statements_test",
+    src = "Scope/StatementsTest.lean",
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_machine_scope_check",
+        ":scope_check",
         "//devinfra/js/debundle/corejs:equivalence_unit_match",
     ],
 )
 
 lean_library(
-    name = "checker_machine_scope_reference",
+    name = "scope_reference",
     testonly = False,
-    srcs = ["Checker/Machine/Scope/Reference.lean"],
+    srcs = ["Scope/Reference.lean"],
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_machine_scope"],
+    deps = [":scope"],
 )
 
 lean_proof_test(
     name = "machine_scope_reference_axioms_test",
-    modules = ["Checker.Machine.Scope.Reference"],
+    modules = ["Checker.Scope.Reference"],
     required_theorems = [
         "Debundle.Checker.MachineScope.ScopedTarget.member",
         "Debundle.Checker.MachineScope.ScopedTarget.superMember",
         "Debundle.Checker.MachineScope.Scoped.delete",
         "Debundle.Checker.MachineScope.Scoped.update",
     ],
-    deps = [":checker_machine_scope_reference"],
+    deps = [":scope_reference"],
 )
 
 lean_library(
-    name = "checker_machine_scope_class",
+    name = "scope_class",
     testonly = False,
-    srcs = ["Checker/Machine/Scope/Class.lean"],
+    srcs = ["Scope/Class.lean"],
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_machine_scope_call"],
+    deps = [":scope_call"],
 )
 
 lean_proof_test(
     name = "machine_scope_class_axioms_test",
-    modules = ["Checker.Machine.Scope.Class"],
+    modules = ["Checker.Scope.Class"],
     required_theorems = [
         "Debundle.Checker.MachineScope.Scoped.cls",
         "Debundle.Checker.MachineScope.Scoped.derived",
     ],
-    deps = [":checker_machine_scope_class"],
+    deps = [":scope_class"],
 )
 
 lean_library(
-    name = "checker_machine_scope",
+    name = "scope",
     testonly = False,
-    srcs = ["Checker/Machine/Scope/Basic.lean"],
+    srcs = ["Scope/Basic.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_ordered_global_read",
+        ":ordered_global_read",
         "//devinfra/js/debundle/corejs:machine_compose",
     ],
 )
 
 lean_library(
-    name = "checker_machine_scope_check",
+    name = "scope_check",
     testonly = False,
-    srcs = ["Checker/Machine/Scope/Check.lean"],
+    srcs = ["Scope/Check.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_machine_arguments",
-        ":checker_machine_scope",
-        ":checker_machine_scope_assign",
-        ":checker_machine_scope_binding",
-        ":checker_machine_scope_call",
-        ":checker_machine_scope_chain",
-        ":checker_machine_scope_class",
-        ":checker_machine_scope_logic",
-        ":checker_machine_scope_loop",
-        ":checker_machine_scope_method",
-        ":checker_machine_scope_reference",
-        ":checker_machine_scope_statements",
-        ":checker_ordered_object",
+        ":ordered_object",
+        ":scope",
+        ":scope_assign",
+        ":scope_binding",
+        ":scope_call",
+        ":scope_chain",
+        ":scope_class",
+        ":scope_logic",
+        ":scope_loop",
+        ":scope_method",
+        ":scope_reference",
+        ":scope_statements",
+        ":statement_arguments",
         "//devinfra/js/debundle/corejs:value_primitive_literal",
     ],
 )
@@ -709,10 +755,10 @@ lean_library(
 lean_proof_test(
     name = "machine_scope_axioms_test",
     modules = [
-        "Checker.Machine.Arguments",
-        "Checker.Machine.Scope.Basic",
-        "Checker.Machine.Scope.Check",
-        "Checker.Machine.Scope.Loop",
+        "Checker.Statement.Arguments",
+        "Checker.Scope.Basic",
+        "Checker.Scope.Check",
+        "Checker.Scope.Loop",
     ],
     required_theorems = [
         "Debundle.Checker.MachineScope.ResultKind.bounded",
@@ -729,182 +775,184 @@ lean_proof_test(
         "Debundle.Checker.MachineScope.statement",
     ],
     deps = [
-        ":checker_machine_arguments",
-        ":checker_machine_scope",
-        ":checker_machine_scope_check",
-        ":checker_machine_scope_loop",
+        ":scope",
+        ":scope_check",
+        ":scope_loop",
+        ":statement_arguments",
     ],
 )
 
 lean_library(
-    name = "checker_ordered_object",
+    name = "ordered_object",
     testonly = False,
-    srcs = ["Checker/Ordered/Object.lean"],
+    srcs = ["Ordered/Object.lean"],
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_machine_scope"],
+    deps = [":scope"],
 )
 
 lean_proof_test(
     name = "ordered_object_axioms_test",
     modules = ["Checker.Ordered.Object"],
     required_theorems = ["Debundle.Checker.MachineScope.Scoped.obj"],
-    deps = [":checker_ordered_object"],
+    deps = [":ordered_object"],
 )
 
 executable_test(
     name = "ordered_object_test",
-    src = "Checker/Ordered/Test/ObjectTest.lean",
+    src = "Ordered/ObjectTest.lean",
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_machine_scope_check"],
+    deps = [":scope_check"],
 )
 
 lean_library(
-    name = "checker_machine_arguments",
+    name = "statement_arguments",
     testonly = False,
-    srcs = ["Checker/Machine/Arguments.lean"],
+    srcs = ["Statement/Arguments.lean"],
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_machine_scope"],
+    deps = [":scope"],
 )
 
 lean_proof_test(
     name = "machine_arguments_axioms_test",
-    modules = ["Checker.Machine.Arguments"],
+    modules = ["Checker.Statement.Arguments"],
     required_theorems = [
         "Debundle.Checker.MachineScope.Args.eval",
         "Debundle.Checker.MachineScope.Scoped.array",
     ],
-    deps = [":checker_machine_arguments"],
-)
-
-executable_test(
-    name = "writer_order_test",
-    src = "Checker/Test/WriterOrderTest.lean",
-    module_system = True,
-    deps = [
-        "//devinfra/js/debundle/corejs:equivalence_state_match",
-        "//devinfra/js/debundle/corejs:machine",
-    ],
+    deps = [":statement_arguments"],
 )
 
 lean_library(
-    name = "checker_machine_scope_call",
+    name = "scope_call",
     testonly = False,
-    srcs = ["Checker/Machine/Scope/Call.lean"],
+    srcs = ["Scope/Call.lean"],
+    import_prefix = "Checker",
     module_system = True,
     private_deps = ["//devinfra/js/debundle/corejs:frame_machine_argument"],
-    deps = [":checker_machine_arguments"],
+    deps = [":statement_arguments"],
 )
 
 lean_proof_test(
     name = "machine_scope_call_axioms_test",
-    modules = ["Checker.Machine.Scope.Call"],
+    modules = ["Checker.Scope.Call"],
     required_theorems = [
         "Debundle.Checker.MachineScope.ReturnsArgs.call",
         "Debundle.Checker.MachineScope.ReturnsArgs.construct",
         "Debundle.Checker.MachineScope.Scoped.call",
         "Debundle.Checker.MachineScope.Scoped.new",
     ],
-    deps = [":checker_machine_scope_call"],
+    deps = [":scope_call"],
 )
 
 executable_test(
-    name = "machine_scope_call_test",
-    src = "Checker/Machine/Scope/Test/CallTest.lean",
+    name = "scope_call_test",
+    src = "Scope/CallTest.lean",
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_machine_scope_check"],
+    deps = [":scope_check"],
 )
 
 lean_library(
-    name = "checker_machine_scope_assign",
+    name = "scope_assign",
     testonly = False,
-    srcs = ["Checker/Machine/Scope/Assign.lean"],
+    srcs = ["Scope/Assign.lean"],
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_machine_scope_reference"],
+    deps = [":scope_reference"],
 )
 
 lean_proof_test(
     name = "machine_scope_assign_axioms_test",
-    modules = ["Checker.Machine.Scope.Assign"],
+    modules = ["Checker.Scope.Assign"],
     required_theorems = [
         "Debundle.Checker.MachineScope.Scoped.assign",
         "Debundle.Checker.MachineScope.Scoped.assignLogical",
         "Debundle.Checker.MachineScope.Scoped.assignOp",
     ],
-    deps = [":checker_machine_scope_assign"],
+    deps = [":scope_assign"],
 )
 
 executable_test(
-    name = "machine_scope_assign_test",
-    src = "Checker/Machine/Scope/Test/AssignTest.lean",
+    name = "scope_assign_test",
+    src = "Scope/AssignTest.lean",
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_machine_scope_assign",
-        ":checker_machine_scope_check",
+        ":scope_assign",
+        ":scope_check",
         "//devinfra/js/debundle/corejs:equivalence_unit_match",
     ],
 )
 
 lean_library(
-    name = "checker_machine_scope_method",
+    name = "scope_method",
     testonly = False,
-    srcs = ["Checker/Machine/Scope/Method.lean"],
+    srcs = ["Scope/Method.lean"],
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_machine_scope_call"],
+    deps = [":scope_call"],
 )
 
 lean_proof_test(
     name = "machine_scope_method_axioms_test",
-    modules = ["Checker.Machine.Scope.Method"],
+    modules = ["Checker.Scope.Method"],
     required_theorems = [
         "Debundle.Checker.MachineScope.Scoped.callMethod",
         "Debundle.Checker.MachineScope.Scoped.callSuper",
     ],
-    deps = [":checker_machine_scope_method"],
+    deps = [":scope_method"],
 )
 
 executable_test(
-    name = "machine_scope_method_test",
-    src = "Checker/Machine/Scope/Test/MethodTest.lean",
+    name = "scope_method_test",
+    src = "Scope/MethodTest.lean",
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_machine_scope_check"],
+    deps = [":scope_check"],
 )
 
 lean_library(
-    name = "checker_machine_scope_logic",
+    name = "scope_logic",
     testonly = False,
-    srcs = ["Checker/Machine/Scope/Logic.lean"],
+    srcs = ["Scope/Logic.lean"],
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_machine_scope"],
+    deps = [":scope"],
 )
 
 lean_proof_test(
     name = "machine_scope_logic_axioms_test",
-    modules = ["Checker.Machine.Scope.Logic"],
+    modules = ["Checker.Scope.Logic"],
     required_theorems = [
         "Debundle.Checker.MachineScope.Scoped.cond",
         "Debundle.Checker.MachineScope.Scoped.logical",
         "Debundle.Checker.MachineScope.Scoped.seq",
         "Debundle.Checker.MachineScope.Scoped.unary",
     ],
-    deps = [":checker_machine_scope_logic"],
+    deps = [":scope_logic"],
 )
 
 executable_test(
-    name = "machine_scope_logic_test",
-    src = "Checker/Machine/Scope/Test/LogicTest.lean",
+    name = "scope_logic_test",
+    src = "Scope/LogicTest.lean",
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_machine_scope_check"],
+    deps = [":scope_check"],
 )
 
 lean_library(
-    name = "checker_ordered_execution",
+    name = "ordered_execution",
     testonly = False,
-    srcs = ["Checker/Ordered/Execution.lean"],
+    srcs = ["Ordered/Execution.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_machine_checkpoint",
-        ":checker_machine_scope_check",
-        ":checker_ordered_global_read",
+        ":ordered_global_read",
+        ":scope_check",
+        ":statement_checkpoint",
         "//devinfra/js/debundle/corejs:equivalence_ordered_rows",
         "//devinfra/js/debundle/corejs:equivalence_unit_match",
         "//devinfra/js/debundle/corejs:fuel_suspending",
@@ -915,7 +963,7 @@ lean_library(
 )
 
 lean_proof_test(
-    name = "checker_ordered_machine_axioms_test",
+    name = "ordered_machine_axioms_test",
     modules = ["Checker.Ordered.Execution"],
     required_theorems = [
         "Debundle.Checker.OrderedMachine.arrayValues",
@@ -927,13 +975,14 @@ lean_proof_test(
         "Debundle.Checker.OrderedMachine.filter_inert",
         "Debundle.Checker.OrderedMachine.literalHead",
     ],
-    deps = [":checker_ordered_execution"],
+    deps = [":ordered_execution"],
 )
 
 lean_library(
-    name = "checker_machine_checkpoint",
+    name = "statement_checkpoint",
     testonly = False,
-    srcs = ["Checker/Machine/Checkpoint.lean"],
+    srcs = ["Statement/Checkpoint.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
         "//devinfra/js/debundle/corejs:machine",
@@ -943,31 +992,33 @@ lean_library(
 
 lean_proof_test(
     name = "machine_checkpoint_axioms_test",
-    modules = ["Checker.Machine.Checkpoint"],
+    modules = ["Checker.Statement.Checkpoint"],
     required_theorems = [
         "Debundle.Checker.MachineCheckpoint.finish",
         "Debundle.Checker.MachineCheckpoint.transfer",
     ],
-    deps = [":checker_machine_checkpoint"],
+    deps = [":statement_checkpoint"],
 )
 
 lean_library(
-    name = "checker_machine_segments",
+    name = "statement_segments",
     testonly = False,
-    srcs = ["Checker/Machine/Segments.lean"],
+    srcs = ["Statement/Segments.lean"],
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_ordered_execution"],
+    deps = [":ordered_execution"],
 )
 
 lean_library(
-    name = "checker_machine_sites",
+    name = "statement_sites",
     testonly = False,
-    srcs = ["Checker/Machine/Sites.lean"],
+    srcs = ["Statement/Sites.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_machine_checkpoint",
-        ":checker_machine_initializer",
-        ":checker_machine_segments",
+        ":statement_checkpoint",
+        ":statement_initializer",
+        ":statement_segments",
         "//devinfra/js/debundle/corejs:machine_argument_read",
         "//devinfra/js/debundle/corejs:state_cell_assignment",
     ],
@@ -975,7 +1026,7 @@ lean_library(
 
 lean_proof_test(
     name = "machine_sites_axioms_test",
-    modules = ["Checker.Machine.Sites"],
+    modules = ["Checker.Statement.Sites"],
     required_theorems = [
         "Debundle.Checker.MachineSites.finish",
         "Debundle.Checker.MachineSites.applyCall",
@@ -984,28 +1035,30 @@ lean_proof_test(
         "Debundle.Checker.MachineSites.Reached.before",
         "Debundle.Checker.MachineSites.Reached.program",
     ],
-    deps = [":checker_machine_sites"],
+    deps = [":statement_sites"],
 )
 
 executable_test(
-    name = "machine_sites_test",
-    src = "Checker/Machine/Test/SitesTest.lean",
+    name = "statement_sites_test",
+    src = "Statement/SitesTest.lean",
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_graph_trace",
-        ":checker_machine_sites",
+        ":graph_trace",
+        ":statement_sites",
         "//devinfra/js/debundle/native_js:input",
     ],
 )
 
 lean_library(
-    name = "checker_machine_region",
+    name = "statement_region",
     testonly = False,
-    srcs = ["Checker/Machine/Region.lean"],
+    srcs = ["Statement/Region.lean"],
+    import_prefix = "Checker",
     module_system = True,
     private_deps = ["//devinfra/js/debundle/corejs:fuel_suspending"],
     deps = [
-        ":checker_machine_advance",
+        ":statement_advance",
         "//devinfra/js/debundle/corejs:frame_heap_region_local",
         "//devinfra/js/debundle/corejs:machine_expression",
         "//devinfra/js/debundle/corejs:modules_program_link",
@@ -1015,8 +1068,8 @@ lean_library(
 )
 
 lean_proof_test(
-    name = "checker_machine_region_axioms_test",
-    modules = ["Checker.Machine.Region"],
+    name = "machine_region_axioms_test",
+    modules = ["Checker.Statement.Region"],
     required_theorems = [
         "Debundle.Checker.MachineRegion.advance",
         "Debundle.Checker.MachineRegion.Operand.binary",
@@ -1029,20 +1082,22 @@ lean_proof_test(
         "Debundle.Checker.MachineRegion.declaration",
         "Debundle.Checker.MachineRegion.localFor?",
     ],
-    deps = [":checker_machine_region"],
+    deps = [":statement_region"],
 )
 
 executable_test(
-    name = "checker_machine_region_test",
-    src = "Checker/Machine/Test/RegionTest.lean",
+    name = "statement_region_test",
+    src = "Statement/RegionTest.lean",
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_machine_region"],
+    deps = [":statement_region"],
 )
 
 lean_library(
-    name = "checker_machine_initializer",
+    name = "statement_initializer",
     testonly = False,
-    srcs = ["Checker/Machine/Initializer.lean"],
+    srcs = ["Statement/Initializer.lean"],
+    import_prefix = "Checker",
     module_system = True,
     private_deps = [
         "//devinfra/js/debundle/corejs:fuel_suspending",
@@ -1057,24 +1112,26 @@ lean_library(
 )
 
 lean_library(
-    name = "checker_machine_string_append",
+    name = "statement_string_append",
     testonly = False,
-    srcs = ["Checker/Machine/StringAppend.lean"],
+    srcs = ["Statement/StringAppend.lean"],
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_machine_initializer"],
+    deps = [":statement_initializer"],
 )
 
 lean_library(
-    name = "checker_machine_projection",
+    name = "statement_projection",
     testonly = False,
-    srcs = ["Checker/Machine/Projection.lean"],
+    srcs = ["Statement/Projection.lean"],
+    import_prefix = "Checker",
     module_system = True,
     private_deps = [
         "//devinfra/js/debundle/corejs:fuel_suspending",
         "//devinfra/js/debundle/corejs:host_contract_admission",
     ],
     deps = [
-        ":checker_machine_initializer",
+        ":statement_initializer",
         "//devinfra/js/debundle/corejs:frame_heap_cells_agree",
         "//devinfra/js/debundle/corejs:frame_heap_property_read",
         "//devinfra/js/debundle/corejs:host_contract_promise",
@@ -1085,8 +1142,8 @@ lean_library(
 )
 
 lean_proof_test(
-    name = "checker_machine_projection_axioms_test",
-    modules = ["Checker.Machine.Projection"],
+    name = "machine_projection_axioms_test",
+    modules = ["Checker.Statement.Projection"],
     required_theorems = [
         "Debundle.Checker.MachineProjection.Access.live",
         "Debundle.Checker.MachineProjection.Evidence.read",
@@ -1104,43 +1161,47 @@ lean_proof_test(
         "Debundle.Checker.MachineProjection.path?",
         "Debundle.Checker.MachineProjection.project",
     ],
-    deps = [":checker_machine_projection"],
+    deps = [":statement_projection"],
 )
 
 executable_test(
-    name = "machine_read_sequence_test",
-    src = "Checker/Machine/Test/ReadSequenceTest.lean",
+    name = "statement_read_sequence_test",
+    src = "Statement/ReadSequenceTest.lean",
+    import_prefix = "Checker",
     module_system = True,
     deps = ["//devinfra/js/debundle/corejs:machine"],
 )
 
 executable_test(
-    name = "machine_read_window_fuel_test",
-    src = "Checker/Machine/Test/ReadWindowFuelTest.lean",
+    name = "statement_read_window_fuel_test",
+    src = "Statement/ReadWindowFuelTest.lean",
+    import_prefix = "Checker",
     module_system = True,
     deps = ["//devinfra/js/debundle/corejs:machine"],
 )
 
 lean_library(
-    name = "checker_machine_declaration",
+    name = "statement_declaration",
     testonly = False,
-    srcs = ["Checker/Machine/Declaration.lean"],
+    srcs = ["Statement/Declaration.lean"],
+    import_prefix = "Checker",
     module_system = True,
     private_deps = ["//devinfra/js/debundle/corejs:machine_read_eval"],
     deps = [
-        ":checker_machine_projection",
-        ":checker_machine_string_append",
-        ":checker_shared_prefix",
+        ":statement_projection",
+        ":statement_shared_prefix",
+        ":statement_string_append",
     ],
 )
 
 lean_library(
-    name = "checker_isolated_initializer",
+    name = "statement_isolated_initializer",
     testonly = False,
-    srcs = ["Checker/IsolatedInitializer.lean"],
+    srcs = ["Statement/IsolatedInitializer.lean"],
+    import_prefix = "Checker",
     module_system = True,
     private_deps = [
-        ":checker_machine_sites",
+        ":statement_sites",
         "//devinfra/js/debundle/corejs:fuel_suspending",
         "//devinfra/js/debundle/corejs:machine_call_isolation",
     ],
@@ -1153,16 +1214,16 @@ lean_library(
 
 lean_proof_test(
     name = "isolated_initializer_axioms_test",
-    modules = ["Checker.IsolatedInitializer"],
+    modules = ["Checker.Statement.IsolatedInitializer"],
     required_theorems = [
     ],
-    deps = [":checker_isolated_initializer"],
+    deps = [":statement_isolated_initializer"],
 )
 
 lean_proof_test(
-    name = "checker_machine_exchange_axioms_test",
+    name = "machine_exchange_axioms_test",
     modules = [
-        "Checker.Machine.Segments",
+        "Checker.Statement.Segments",
     ],
     required_theorems = [
         "Debundle.Checker.MachineExchange.append",
@@ -1170,30 +1231,31 @@ lean_proof_test(
         "Debundle.Checker.MachineExchange.Ordered.runs",
     ],
     deps = [
-        ":checker_machine_segments",
+        ":statement_segments",
     ],
 )
 
 lean_library(
-    name = "checker_shared_prefix",
+    name = "statement_shared_prefix",
     testonly = False,
-    srcs = ["Checker/SharedPrefix.lean"],
+    srcs = ["Statement/SharedPrefix.lean"],
+    import_prefix = "Checker",
     module_system = True,
-    private_deps = [":checker_ordered_execution"],
+    private_deps = [":ordered_execution"],
     deps = [
-        ":checker_machine_initializer",
-        ":checker_machine_projection",
+        ":statement_initializer",
+        ":statement_projection",
         "//devinfra/js/debundle/corejs:modules_link_world",
         "//devinfra/js/debundle/corejs:state_cell_assignment",
     ],
 )
 
 lean_proof_test(
-    name = "checker_shared_prefix_axioms_test",
+    name = "shared_prefix_axioms_test",
     modules = [
-        "Checker.Machine.Initializer",
-        "Checker.Machine.Declaration",
-        "Checker.SharedPrefix",
+        "Checker.Statement.Initializer",
+        "Checker.Statement.Declaration",
+        "Checker.Statement.SharedPrefix",
     ],
     required_theorems = [
         "Debundle.Checker.SharedPrefix.writeLive",
@@ -1216,15 +1278,16 @@ lean_proof_test(
         "Debundle.Checker.MachineDeclaration.function?",
     ],
     deps = [
-        ":checker_machine_declaration",
-        ":checker_shared_prefix",
+        ":statement_declaration",
+        ":statement_shared_prefix",
     ],
 )
 
 lean_library(
-    name = "checker_machine_host_free",
+    name = "statement_host_free",
     testonly = False,
-    srcs = ["Checker/Machine/HostFree.lean"],
+    srcs = ["Statement/HostFree.lean"],
+    import_prefix = "Checker",
     module_system = True,
     private_deps = [
         "//devinfra/js/debundle/corejs:fuel_suspending",
@@ -1232,32 +1295,34 @@ lean_library(
         "//devinfra/js/debundle/corejs:runtime_own_data_read",
     ],
     deps = [
-        ":checker_machine_class_world",
-        ":checker_machine_declaration",
+        ":statement_class_world",
+        ":statement_declaration",
     ],
 )
 
 lean_proof_test(
-    name = "checker_machine_host_free_axioms_test",
-    modules = ["Checker.Machine.HostFree"],
+    name = "machine_host_free_axioms_test",
+    modules = ["Checker.Statement.HostFree"],
     required_theorems = ["Debundle.Checker.HostFree.budget?"],
-    deps = [":checker_machine_host_free"],
+    deps = [":statement_host_free"],
 )
 
 executable_test(
-    name = "checker_machine_host_free_test",
-    src = "Checker/Machine/Test/HostFreeTest.lean",
+    name = "statement_host_free_test",
+    src = "Statement/HostFreeTest.lean",
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_machine_host_free",
+        ":statement_host_free",
         "//devinfra/js/debundle/corejs:equivalence_state_match",
     ],
 )
 
 lean_library(
-    name = "checker_machine_footprint_symbol",
+    name = "footprint_symbol",
     testonly = False,
-    srcs = ["Checker/Machine/Footprint/Symbol.lean"],
+    srcs = ["Footprint/Symbol.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
         "//devinfra/js/debundle/corejs:runtime_ecmascript_array_construction",
@@ -1267,140 +1332,152 @@ lean_library(
 )
 
 lean_library(
-    name = "checker_machine_footprint_edit",
+    name = "footprint_edit",
     testonly = False,
-    srcs = ["Checker/Machine/Footprint/Edit.lean"],
+    srcs = ["Footprint/Edit.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_machine_footprint_symbol",
+        ":footprint_symbol",
         "//devinfra/js/debundle/corejs:state",
         "//devinfra/js/debundle/corejs:state_cell_assignment",
     ],
 )
 
 lean_library(
-    name = "checker_machine_footprint_probe",
+    name = "footprint_probe",
     testonly = False,
-    srcs = ["Checker/Machine/Footprint/Probe.lean"],
+    srcs = ["Footprint/Probe.lean"],
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_machine_footprint_edit"],
+    deps = [":footprint_edit"],
 )
 
 lean_library(
-    name = "checker_machine_footprint_run",
+    name = "footprint_run",
     testonly = False,
-    srcs = ["Checker/Machine/Footprint/Run.lean"],
+    srcs = ["Footprint/Run.lean"],
+    import_prefix = "Checker",
     module_system = True,
     private_deps = ["//devinfra/js/debundle/corejs:runtime_guarded_property_write"],
     deps = [
-        ":checker_machine_footprint_probe",
-        ":checker_machine_host_free",
+        ":footprint_probe",
+        ":statement_host_free",
     ],
 )
 
 lean_library(
-    name = "checker_machine_footprint_symbolic",
+    name = "footprint_symbolic",
     testonly = False,
-    srcs = ["Checker/Machine/Footprint/Symbolic.lean"],
+    srcs = ["Footprint/Symbolic.lean"],
+    import_prefix = "Checker",
     module_system = True,
     private_deps = ["//devinfra/js/debundle/corejs:runtime_own_data_read"],
-    deps = [":checker_machine_footprint_run"],
+    deps = [":footprint_run"],
 )
 
 lean_library(
-    name = "checker_machine_footprint_classes",
+    name = "footprint_classes",
     testonly = False,
-    srcs = ["Checker/Machine/Footprint/Classes.lean"],
+    srcs = ["Footprint/Classes.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_machine_footprint_symbolic",
+        ":footprint_symbolic",
         "//devinfra/js/debundle/corejs:machine",
     ],
 )
 
 lean_library(
-    name = "checker_machine_footprint_host_read",
+    name = "footprint_host_read",
     testonly = False,
-    srcs = ["Checker/Machine/Footprint/HostRead.lean"],
+    srcs = ["Footprint/HostRead.lean"],
+    import_prefix = "Checker",
     module_system = True,
     private_deps = ["//devinfra/js/debundle/corejs:runtime_stable_intrinsic_descriptor"],
-    deps = [":checker_machine_footprint_run"],
+    deps = [":footprint_run"],
 )
 
 lean_library(
-    name = "checker_machine_footprint_intrinsic",
+    name = "footprint_intrinsic",
     testonly = False,
-    srcs = ["Checker/Machine/Footprint/Intrinsic.lean"],
+    srcs = ["Footprint/Intrinsic.lean"],
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_machine_footprint_run"],
+    deps = [":footprint_run"],
 )
 
 lean_library(
-    name = "checker_machine_footprint_interpreter",
+    name = "footprint_interpreter",
     testonly = False,
-    srcs = ["Checker/Machine/Footprint/Interpreter.lean"],
+    srcs = ["Footprint/Interpreter.lean"],
+    import_prefix = "Checker",
     module_system = True,
     private_deps = ["//devinfra/js/debundle/corejs:machine_call"],
     deps = [
-        ":checker_machine_footprint_classes",
-        ":checker_machine_footprint_host_read",
-        ":checker_machine_footprint_intrinsic",
+        ":footprint_classes",
+        ":footprint_host_read",
+        ":footprint_intrinsic",
     ],
 )
 
 lean_library(
-    name = "checker_machine_footprint_summary",
+    name = "footprint_summary",
     testonly = False,
-    srcs = ["Checker/Machine/Footprint/Summary.lean"],
+    srcs = ["Footprint/Summary.lean"],
+    import_prefix = "Checker",
     module_system = True,
     private_deps = ["//devinfra/js/debundle/corejs:fuel_suspending"],
-    deps = [":checker_machine_footprint_interpreter"],
+    deps = [":footprint_interpreter"],
 )
 
 lean_library(
-    name = "checker_machine_footprint_trace",
+    name = "footprint_trace",
     testonly = False,
-    srcs = ["Checker/Machine/Footprint/Trace.lean"],
+    srcs = ["Footprint/Trace.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_machine_footprint_summary",
-        ":checker_machine_segments",
+        ":footprint_summary",
+        ":statement_segments",
         "//devinfra/js/debundle/corejs:equivalence_state_match",
     ],
 )
 
 lean_library(
-    name = "checker_machine_footprint_visible",
+    name = "footprint_visible",
     testonly = False,
-    srcs = ["Checker/Machine/Footprint/Visible.lean"],
+    srcs = ["Footprint/Visible.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_machine_footprint_probe",
-        ":checker_machine_unreached",
+        ":footprint_probe",
+        ":statement_unreached",
     ],
 )
 
 lean_library(
-    name = "checker_machine_footprint_known",
+    name = "footprint_known",
     testonly = False,
-    srcs = ["Checker/Machine/Footprint/Known.lean"],
+    srcs = ["Footprint/Known.lean"],
+    import_prefix = "Checker",
     module_system = True,
     private_deps = ["//devinfra/js/debundle/corejs:machine_call_isolation"],
     deps = [
-        ":checker_machine_footprint_trace",
-        ":checker_machine_footprint_visible",
-        ":checker_machine_region",
-        ":checker_promise_domain",
+        ":compare_promise_domain",
+        ":footprint_trace",
+        ":footprint_visible",
+        ":statement_region",
     ],
 )
 
 lean_proof_test(
-    name = "checker_machine_footprint_axioms_test",
+    name = "machine_footprint_axioms_test",
     modules = [
-        "Checker.Machine.Footprint.Known",
-        "Checker.Machine.Footprint.Summary",
-        "Checker.Machine.Footprint.Trace",
-        "Checker.Machine.Footprint.Visible",
+        "Checker.Footprint.Known",
+        "Checker.Footprint.Summary",
+        "Checker.Footprint.Trace",
+        "Checker.Footprint.Visible",
     ],
     required_theorems = [
         "Debundle.Checker.Footprint.Closed.grow",
@@ -1412,24 +1489,26 @@ lean_proof_test(
         "Debundle.Checker.Footprint.summary?",
     ],
     deps = [
-        ":checker_machine_footprint_known",
-        ":checker_machine_footprint_summary",
-        ":checker_machine_footprint_trace",
-        ":checker_machine_footprint_visible",
+        ":footprint_known",
+        ":footprint_summary",
+        ":footprint_trace",
+        ":footprint_visible",
     ],
 )
 
 executable_test(
-    name = "checker_machine_footprint_test",
-    src = "Checker/Machine/Test/FootprintTest.lean",
+    name = "footprint_footprint_test",
+    src = "Footprint/FootprintTest.lean",
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_machine_footprint_known"],
+    deps = [":footprint_known"],
 )
 
 lean_library(
-    name = "checker_machine_class_world",
+    name = "statement_class_world",
     testonly = False,
-    srcs = ["Checker/Machine/ClassWorld.lean"],
+    srcs = ["Statement/ClassWorld.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
         "//devinfra/js/debundle/corejs:machine",
@@ -1438,26 +1517,27 @@ lean_library(
 )
 
 lean_proof_test(
-    name = "checker_machine_class_world_axioms_test",
-    modules = ["Checker.Machine.ClassWorld"],
+    name = "machine_class_world_axioms_test",
+    modules = ["Checker.Statement.ClassWorld"],
     required_theorems = [
         "CoreJS.LinkedBehavior.createData_from_probe",
         "CoreJS.LinkedBehavior.defineMethod_from_probe",
         "CoreJS.LinkedBehavior.defineOwn_from_probe",
     ],
-    deps = [":checker_machine_class_world"],
+    deps = [":statement_class_world"],
 )
 
 # After an opaque statement, regions that it cannot reach are unchanged.
 lean_library(
-    name = "checker_machine_unreached",
+    name = "statement_unreached",
     testonly = False,
-    srcs = ["Checker/Machine/Unreached.lean"],
+    srcs = ["Statement/Unreached.lean"],
+    import_prefix = "Checker",
     module_system = True,
     private_deps = ["//devinfra/js/debundle/corejs:fuel_suspending"],
     deps = [
-        ":checker_isolated_initializer",
-        ":checker_machine_scope_check",
+        ":scope_check",
+        ":statement_isolated_initializer",
         "//devinfra/js/debundle/corejs:frame_heap_reachability",
         "//devinfra/js/debundle/corejs:machine_call_isolation",
     ],
@@ -1465,18 +1545,18 @@ lean_library(
 
 lean_proof_test(
     name = "machine_unreached_axioms_test",
-    modules = ["Checker.Machine.Unreached"],
+    modules = ["Checker.Statement.Unreached"],
     required_theorems = [
         "Debundle.Checker.MachineUnreached.Covers.frame",
         "Debundle.Checker.MachineUnreached.Covers.kept",
     ],
-    deps = [":checker_machine_unreached"],
+    deps = [":statement_unreached"],
 )
 
 lean_proof_test(
-    name = "checker_startup_transfer_axioms_test",
+    name = "startup_transfer_axioms_test",
     modules = [
-        "Checker.Machine.Declaration",
+        "Checker.Statement.Declaration",
         "Checker.Startup.Checkpoint",
     ],
     required_theorems = [
@@ -1486,8 +1566,8 @@ lean_proof_test(
         "Debundle.Checker.MachineDeclaration.scalar?",
     ],
     deps = [
-        ":checker_machine_declaration",
-        ":checker_startup_checkpoint",
+        ":startup_checkpoint",
+        ":statement_declaration",
     ],
 )
 
@@ -1495,20 +1575,21 @@ lean_proof_test(
 lean_proof_test(
     name = "ordered_publication_axioms_test",
     modules = [
-        "Checker.Graph",
+        "Checker.Graph.Transition",
     ],
     deps = [
-        ":checker_graph",
+        ":graph_transition",
     ],
 )
 
 executable_test(
-    name = "checker_rename_readback_test",
-    src = "Checker/Test/RenameReadbackTest.lean",
+    name = "graph_rename_readback_test",
+    src = "Graph/RenameReadbackTest.lean",
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_graph",
-        ":checker_rename",
+        ":graph_rename",
+        ":graph_transition",
         "//devinfra/js/debundle/corejs:modules_constructed_output",
         "//devinfra/js/debundle/estree:output_check",
         "//devinfra/js/debundle/estree:print",
@@ -1518,64 +1599,69 @@ executable_test(
 )
 
 lean_library(
-    name = "checker_unit_trace",
+    name = "graph_unit_trace",
     testonly = False,
-    srcs = ["Checker/UnitTrace.lean"],
+    srcs = ["Graph/UnitTrace.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = ["//devinfra/js/debundle/corejs:modules_program_link"],
 )
 
 lean_library(
-    name = "checker_startup_checkpoint",
+    name = "startup_checkpoint",
     testonly = False,
-    srcs = ["Checker/Startup/Checkpoint.lean"],
+    srcs = ["Startup/Checkpoint.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_machine_checkpoint",
-        ":checker_reference",
+        ":startup_reference",
+        ":statement_checkpoint",
     ],
 )
 
 assert_no_deps(
-    name = "checker_startup_checkpoint_no_eval_test",
+    name = "startup_checkpoint_no_eval_test",
     forbidden = [
-        "//devinfra/js/debundle/checker:checker_graph$",
+        "//devinfra/js/debundle/checker:graph_transition$",
         "//devinfra/js/debundle/checker:checker_relational_",
     ],
-    targets = ["//devinfra/js/debundle/checker:checker_startup_checkpoint"],
+    targets = ["//devinfra/js/debundle/checker:startup_checkpoint"],
 )
 
 lean_library(
-    name = "checker_graph_host_use",
+    name = "graph_host_use",
     testonly = False,
-    srcs = ["Checker/Graph/HostUse.lean"],
+    srcs = ["Graph/HostUse.lean"],
+    import_prefix = "Checker",
     module_system = True,
-    private_deps = [":checker_relational_effect"],
+    private_deps = [":compare_effect"],
     deps = [
-        ":checker_graph",
-        ":checker_selector_host",
+        ":graph_transition",
+        ":spec_host",
     ],
 )
 
 lean_library(
-    name = "checker_graph_promise_lapse",
+    name = "graph_promise_lapse",
     testonly = False,
-    srcs = ["Checker/Graph/PromiseLapse.lean"],
+    srcs = ["Graph/PromiseLapse.lean"],
+    import_prefix = "Checker",
     module_system = True,
-    private_deps = [":checker_machine_footprint_known"],
-    deps = [":checker_graph"],
+    private_deps = [":footprint_known"],
+    deps = [":graph_transition"],
 )
 
 lean_library(
-    name = "checker_graph_trace",
+    name = "graph_trace",
     testonly = False,
-    srcs = ["Checker/Graph/Trace.lean"],
+    srcs = ["Graph/Trace.lean"],
+    import_prefix = "Checker",
     module_system = True,
     private_deps = ["//devinfra/js/debundle/corejs:equivalence_syntax_match"],
     deps = [
-        ":checker_graph",
-        ":checker_startup_checkpoint",
-        ":checker_unit_trace",
+        ":graph_transition",
+        ":graph_unit_trace",
+        ":startup_checkpoint",
         "//devinfra/js/debundle/estree:scan",
     ],
 )
@@ -1583,7 +1669,7 @@ lean_library(
 lean_proof_test(
     name = "startup_display_axioms_test",
     modules = [
-        "Checker.Deployment.Startup",
+        "Checker.Startup.DeploymentStartup",
         "Checker.Graph.Trace",
     ],
     required_theorems = [
@@ -1593,17 +1679,17 @@ lean_proof_test(
         "Debundle.Checker.GraphState.readback",
     ],
     deps = [
-        ":checker_deployment_startup",
-        ":checker_graph_trace",
+        ":graph_trace",
+        ":startup_deployment_startup",
     ],
 )
 
 lean_proof_test(
-    name = "checker_graph_readback_trace_axioms_test",
+    name = "graph_readback_trace_axioms_test",
     modules = [
-        "Checker.Graph",
+        "Checker.Graph.Transition",
         "Checker.Graph.Trace",
-        "Checker.UnitTrace",
+        "Checker.Graph.UnitTrace",
     ],
     required_theorems = [
         "Debundle.Checker.GraphState.init_promises",
@@ -1611,19 +1697,20 @@ lean_proof_test(
         "Debundle.Checker.GraphState.applyKeepGoing_baseline",
         "Debundle.Checker.GraphState.applyKeepGoing_context",
     ],
-    deps = [":checker_graph_trace"],
+    deps = [":graph_trace"],
 )
 
 lean_library(
-    name = "checker_deployment_startup",
+    name = "startup_deployment_startup",
     testonly = False,
-    srcs = ["Checker/Deployment/Startup.lean"],
+    srcs = ["Startup/DeploymentStartup.lean"],
+    import_prefix = "Checker",
     module_system = True,
-    private_deps = [":checker_execution_budget"],
+    private_deps = [":startup_execution_budget"],
     deps = [
-        ":checker_deployment",
-        ":checker_graph_trace",
-        ":checker_reference",
+        ":graph_trace",
+        ":startup_deployment",
+        ":startup_reference",
         "//devinfra/js/debundle/corejs:equivalence_syntax_match",
         "//devinfra/js/debundle/corejs:runtime_ecmascript_collections_intrinsics",
         "//devinfra/js/debundle/corejs:value_show_val",
@@ -1631,131 +1718,141 @@ lean_library(
 )
 
 assert_no_deps(
-    name = "checker_main_no_corejs_run_test",
+    name = "main_no_corejs_run_test",
     forbidden = ["//devinfra/js/debundle/corejs:exe_run$"],
     targets = [
-        "//devinfra/js/debundle/checker:checker_deployment_startup",
-        "//devinfra/js/debundle/cli:cli_main",
+        "//devinfra/js/debundle/checker:startup_deployment_startup",
+        "//devinfra/js/debundle/cli:main",
     ],
 )
 
 lean_library(
-    name = "checker_selector_host",
+    name = "spec_host",
     testonly = False,
-    srcs = ["Checker/Selector/Host.lean"],
+    srcs = ["Spec/Host.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_spec_yaml",
+        ":spec_yaml",
         "//devinfra/js/debundle/corejs:host_contract_promise",
         "//devinfra/js/debundle/corejs:modules_module_input",
     ],
 )
 
 executable_test(
-    name = "checker_selector_host_test",
-    src = "Checker/Selector/Test/HostTest.lean",
+    name = "spec_host_test",
+    src = "Spec/HostTest.lean",
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_selector_host"],
+    deps = [":spec_host"],
 )
 
 lean_library(
-    name = "checker_selector_spec",
+    name = "spec_decode",
     testonly = False,
-    srcs = ["Checker/Selector/Spec.lean"],
+    srcs = ["Spec/Decode.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_selector_host",
-        ":checker_spec_yaml",
+        ":spec_host",
+        ":spec_yaml",
     ],
 )
 
 executable_test(
-    name = "checker_selector_spec_test",
-    src = "Checker/Selector/Test/SpecTest.lean",
+    name = "spec_decode_test",
+    src = "Spec/DecodeTest.lean",
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_selector_spec"],
+    deps = [":spec_decode"],
 )
 
 lean_library(
-    name = "checker_placement",
+    name = "ownership_placement",
     testonly = False,
-    srcs = ["Checker/Placement.lean"],
+    srcs = ["Ownership/Placement.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = ["//devinfra/js/debundle/split_plan:resolver_export"],
 )
 
 lean_library(
-    name = "checker_resolved",
+    name = "ownership_moves",
     testonly = False,
-    srcs = ["Checker/Resolved.lean"],
+    srcs = ["Ownership/Moves.lean"],
+    import_prefix = "Checker",
     module_system = True,
     private_deps = [
-        ":checker_graph_source_index",
-        "//devinfra/js/debundle/selectors:source",
+        ":graph_source_index",
+        "//devinfra/js/debundle/selector:source",
     ],
     deps = [
-        ":checker_graph",
-        ":checker_placement",
+        ":graph_transition",
+        ":ownership_placement",
         "//devinfra/js/debundle/split_plan:bundle",
         "//devinfra/js/debundle/split_plan:resolver_export",
     ],
 )
 
 lean_library(
-    name = "checker_selector_readback",
+    name = "ownership_readback",
     testonly = False,
-    srcs = ["Checker/Selector/Readback.lean"],
+    srcs = ["Ownership/Readback.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_placement_intent",
-        ":checker_resolved",
+        ":ownership_moves",
+        ":ownership_placement_intent",
     ],
 )
 
 lean_proof_test(
     name = "selector_readback_axioms_test",
-    modules = ["Checker.Selector.Readback"],
+    modules = ["Checker.Ownership.Readback"],
     required_theorems = [
         "Debundle.Checker.SelectorReadback.check",
         "Debundle.Checker.SelectorReadback.published",
     ],
-    deps = [":checker_selector_readback"],
+    deps = [":ownership_readback"],
 )
 
 lean_library(
-    name = "checker_selector_resolution",
+    name = "ownership_claims",
     testonly = False,
-    srcs = ["Checker/Selector/Resolution.lean"],
+    srcs = ["Ownership/Claims.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_selector_output",
-        ":checker_selector_readback",
+        ":ownership_candidate",
+        ":ownership_readback",
         "//devinfra/js/debundle/corejs:modules_linked_input",
     ],
 )
 
 lean_library(
-    name = "checker_spec_comments",
+    name = "spec_comment_placement",
     testonly = False,
-    srcs = ["Checker/SpecComments.lean"],
+    srcs = ["Spec/CommentPlacement.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = ["//devinfra/js/debundle/estree:print"],
 )
 
 lean_library(
-    name = "checker_selector_comments",
+    name = "spec_comments",
     testonly = False,
-    srcs = ["Checker/Selector/Comments.lean"],
+    srcs = ["Spec/Comments.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_selector_resolution",
-        ":checker_spec_comments",
+        ":ownership_claims",
+        ":spec_comment_placement",
     ],
 )
 
 lean_proof_test(
     name = "selector_resolution_axioms_test",
-    modules = ["Checker.Selector.Resolution"],
+    modules = ["Checker.Ownership.Claims"],
     required_theorems = [
         "Debundle.Checker.SelectorResolution.Checked.anonymousStatement",
         "Debundle.Checker.SelectorResolution.Checked.authorized",
@@ -1768,44 +1865,46 @@ lean_proof_test(
         "Debundle.Checker.SelectorResolution.published",
         "Debundle.Checker.SelectorResolution.Published.selected",
     ],
-    deps = [":checker_selector_resolution"],
+    deps = [":ownership_claims"],
 )
 
 lean_library(
-    name = "checker_selector_coverage",
+    name = "ownership_coverage",
     testonly = False,
-    srcs = ["Checker/Selector/Coverage.lean"],
+    srcs = ["Ownership/Coverage.lean"],
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_selector_resolution"],
+    deps = [":ownership_claims"],
 )
 
 lean_proof_test(
     name = "selector_coverage_axioms_test",
-    modules = ["Checker.Selector.Coverage"],
+    modules = ["Checker.Ownership.Coverage"],
     required_theorems = [
         "Debundle.Checker.SelectorCoverage.check",
         "Debundle.Checker.SelectorCoverage.Covers.required",
         "Debundle.Checker.SelectorCoverage.Covers.once",
     ],
-    deps = [":checker_selector_coverage"],
+    deps = [":ownership_coverage"],
 )
 
 lean_library(
-    name = "checker_selector_realization",
+    name = "ownership_realization",
     testonly = False,
-    srcs = ["Checker/Selector/Realization.lean"],
+    srcs = ["Ownership/Realization.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_graph_realization",
-        ":checker_graph_trace",
-        ":checker_selector_coverage",
+        ":graph_realization",
+        ":graph_trace",
+        ":ownership_coverage",
     ],
 )
 
 lean_proof_test(
     name = "selector_realization_axioms_test",
     modules = [
-        "Checker.Selector.Realization",
+        "Checker.Ownership.Realization",
     ],
     required_theorems = [
         "Debundle.Checker.SelectorRealization.checkFiles",
@@ -1822,16 +1921,17 @@ lean_proof_test(
         "Debundle.Checker.SelectorRealization.Evidence.injective",
     ],
     deps = [
-        ":checker_selector_realization",
+        ":ownership_realization",
     ],
 )
 
 executable_test(
-    name = "checker_selector_realization_test",
-    src = "Checker/Selector/Test/RealizationTest.lean",
+    name = "ownership_realization_test",
+    src = "Ownership/RealizationTest.lean",
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_selector_realization",
+        ":ownership_realization",
         "//devinfra/js/debundle/native_js:input",
         "@lean4_hash//:fast",
         "@lean4_hash//:hex",
@@ -1839,48 +1939,53 @@ executable_test(
 )
 
 lean_library(
-    name = "checker_spec_yaml",
+    name = "spec_yaml",
     testonly = False,
-    srcs = ["Checker/SpecYaml.lean"],
+    srcs = ["Spec/Yaml.lean"],
+    import_prefix = "Checker",
     module_system = True,
 )
 
 executable_test(
-    name = "checker_spec_yaml_test",
-    src = "Checker/Test/SpecYamlTest.lean",
+    name = "spec_yaml_test",
+    src = "Spec/YamlTest.lean",
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_spec_yaml"],
+    deps = [":spec_yaml"],
 )
 
 lean_library(
-    name = "checker_resolved_test",
+    name = "ownership_moves_test",
     testonly = True,
-    srcs = ["Checker/Test/ResolvedTest.lean"],
+    srcs = ["Ownership/MovesTest.lean"],
+    import_prefix = "Checker",
     meta_deps = [
-        ":checker_import_providers",
-        ":checker_resolved",
+        ":ownership_import_providers",
+        ":ownership_moves",
     ],
     module_system = True,
     deps = [
-        ":checker_import_providers",
-        ":checker_resolved",
+        ":ownership_import_providers",
+        ":ownership_moves",
     ],
 )
 
 lean_library(
-    name = "checker_discover",
+    name = "graph_discover",
     testonly = False,
-    srcs = ["Checker/Discover.lean"],
+    srcs = ["Graph/Discover.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_graph_input",
+        ":graph_input",
         "//devinfra/js/debundle/split_plan:module_files",
     ],
 )
 
 executable_test(
-    name = "frame_map_import_test",
-    src = "Checker/Test/FrameMapImportTest.lean",
+    name = "graph_frame_map_import_test",
+    src = "Graph/FrameMapImportTest.lean",
+    import_prefix = "Checker",
     module_system = True,
     deps = [
         "//devinfra/js/debundle/corejs:modules_linked_input",
@@ -1889,9 +1994,10 @@ executable_test(
 )
 
 lean_library(
-    name = "checker_frame_map",
+    name = "graph_frame_map",
     testonly = False,
-    srcs = ["Checker/FrameMap.lean"],
+    srcs = ["Graph/FrameMap.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
         "//devinfra/js/debundle/corejs:modules_linked_input",
@@ -1903,28 +2009,30 @@ lean_library(
 )
 
 lean_library(
-    name = "checker_deployment_request",
+    name = "startup_deployment_request",
     testonly = False,
-    srcs = ["Checker/Deployment/Request.lean"],
+    srcs = ["Startup/DeploymentRequest.lean"],
+    import_prefix = "Checker",
     module_system = True,
     private_deps = [
         "//devinfra/js/debundle/corejs:host_contract_profile",
         "//devinfra/js/debundle/corejs:runtime_ecmascript_function_native_source",
     ],
     deps = [
-        ":checker_deployment",
-        ":checker_node_vm",
+        ":startup_deployment",
+        ":startup_node_vm",
     ],
 )
 
 lean_library(
-    name = "checker_deployment",
+    name = "startup_deployment",
     testonly = False,
-    srcs = ["Checker/Deployment/Basic.lean"],
+    srcs = ["Startup/Deployment.lean"],
+    import_prefix = "Checker",
     module_system = True,
     private_deps = [
         "//devinfra/js/debundle/corejs:modules_program_link",
-        "//devinfra/js/debundle/request:request_fields",
+        "//devinfra/js/debundle/operation_log:fields",
     ],
     deps = [
         "//devinfra/js/debundle/corejs:runtime_web_startup",
@@ -1935,16 +2043,17 @@ lean_library(
 )
 
 lean_library(
-    name = "checker_fresh_global",
+    name = "statement_fresh_global",
     testonly = False,
-    srcs = ["Checker/FreshGlobal.lean"],
+    srcs = ["Statement/FreshGlobal.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = ["//devinfra/js/debundle/corejs:host_contract_promise"],
 )
 
 lean_proof_test(
     name = "fresh_global_axioms_test",
-    modules = ["Checker.FreshGlobal"],
+    modules = ["Checker.Statement.FreshGlobal"],
     required_theorems = [
         "Debundle.Checker.FreshGlobal.absent_integrity",
         "Debundle.Checker.FreshGlobal.compile_requires_isolation",
@@ -1953,42 +2062,45 @@ lean_proof_test(
         "Debundle.Checker.FreshGlobal.specialize_slot",
         "Debundle.Checker.FreshGlobal.specialized_absence",
     ],
-    deps = [":checker_fresh_global"],
+    deps = [":statement_fresh_global"],
 )
 
 lean_library(
-    name = "checker_receipt",
+    name = "ownership_receipt",
     testonly = False,
-    srcs = ["Checker/Receipt.lean"],
+    srcs = ["Ownership/Receipt.lean"],
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_resolved"],
+    deps = [":ownership_moves"],
 )
 
 build_test(
-    name = "checker_runtime_guard_test",
-    targets = ["//devinfra/js/debundle/cli:cli_runtime_guard"],
+    name = "runtime_guard_test",
+    targets = ["//devinfra/js/debundle/cli:runtime_guard_test"],
 )
 
 lean_library(
-    name = "checker_machine_trace",
+    name = "statement_trace",
     testonly = False,
-    srcs = ["Checker/Machine/Trace.lean"],
+    srcs = ["Statement/Trace.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_machine_checkpoint",
-        ":checker_unit_trace",
+        ":graph_unit_trace",
+        ":statement_checkpoint",
         "//devinfra/js/debundle/corejs:modules_checked_link",
     ],
 )
 
 lean_library(
-    name = "checker_reference",
+    name = "startup_reference",
     testonly = False,
-    srcs = ["Checker/Reference.lean"],
+    srcs = ["Startup/Reference.lean"],
+    import_prefix = "Checker",
     module_system = True,
-    private_deps = [":checker_execution_budget"],
+    private_deps = [":startup_execution_budget"],
     deps = [
-        ":checker_machine_trace",
+        ":statement_trace",
         "//devinfra/js/debundle/corejs:host_contract_admission",
         "//devinfra/js/debundle/corejs:modules_link_world",
         "//devinfra/js/debundle/corejs:runtime_web_startup",
@@ -1996,15 +2108,16 @@ lean_library(
 )
 
 executable_test(
-    name = "reference_coverage_test",
-    src = "Checker/Test/ReferenceCoverageTest.lean",
+    name = "startup_reference_coverage_test",
+    src = "Startup/ReferenceCoverageTest.lean",
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_reference"],
+    deps = [":startup_reference"],
 )
 
 lean_proof_test(
     name = "reference_axioms_test",
-    modules = ["Checker.Reference"],
+    modules = ["Checker.Startup.Reference"],
     required_theorems = [
         "Debundle.Checker.machineTrace_bind",
         "Debundle.Checker.machineTrace_beforeJobs",
@@ -2013,32 +2126,34 @@ lean_proof_test(
         "Debundle.Checker.ReferenceRun.covered_iff",
         "Debundle.Checker.ReferenceRun.ofWithExecution",
     ],
-    deps = [":checker_reference"],
+    deps = [":startup_reference"],
 )
 
 lean_library(
-    name = "checker_node_vm",
+    name = "startup_node_vm",
     testonly = False,
-    srcs = ["Checker/NodeVm.lean"],
+    srcs = ["Startup/NodeVm.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_reference",
+        ":startup_reference",
         "//devinfra/js/debundle/corejs:runtime_ecmascript_function_native_source",
     ],
 )
 
 executable_test(
-    name = "checker_selector_readback_test",
-    src = "Checker/Selector/Test/ReadbackTest.lean",
+    name = "ownership_readback_test",
+    src = "Ownership/ReadbackTest.lean",
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_graph_trace",
-        ":checker_reference",
-        ":checker_selector_coverage",
-        ":checker_selector_output",
-        ":checker_selector_readback",
-        ":checker_selector_resolution",
-        ":checker_startup_checkpoint",
+        ":graph_trace",
+        ":ownership_candidate",
+        ":ownership_claims",
+        ":ownership_coverage",
+        ":ownership_readback",
+        ":startup_checkpoint",
+        ":startup_reference",
         "//devinfra/js/debundle/corejs:modules_constructed_output",
         "//devinfra/js/debundle/native_js:input",
         "//devinfra/js/debundle/split_plan:emit",
@@ -2049,24 +2164,26 @@ executable_test(
 )
 
 executable_test(
-    name = "checker_placement_intent_test",
-    src = "Checker/Test/PlacementIntentTest.lean",
+    name = "ownership_placement_intent_test",
+    src = "Ownership/PlacementIntentTest.lean",
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_graph",
-        ":checker_placement_intent",
+        ":graph_transition",
+        ":ownership_placement_intent",
         "//devinfra/js/debundle/corejs:modules_constructed_output",
         "//devinfra/js/debundle/native_js:input",
     ],
 )
 
 executable_test(
-    name = "checker_graph_host_reply_test",
-    src = "Checker/Graph/Test/HostReplyTest.lean",
+    name = "graph_host_reply_test",
+    src = "Graph/HostReplyTest.lean",
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_graph",
-        ":checker_ordered_execution",
+        ":graph_transition",
+        ":ordered_execution",
         "//devinfra/js/debundle/corejs:machine",
         "//devinfra/js/debundle/corejs:modules_link_world",
         "//devinfra/js/debundle/native_js:input",
@@ -2074,26 +2191,27 @@ executable_test(
 )
 
 lean_proof_test(
-    name = "checker_graph_invariants_axioms_test",
-    modules = ["Checker.Graph"],
+    name = "graph_invariants_axioms_test",
+    modules = ["Checker.Graph.Transition"],
     required_theorems = [
         "Debundle.Checker.GraphState.apply_batch_frame",
         "Debundle.Checker.GraphState.applyKeepGoing_baseline",
         "Debundle.Checker.GraphState.init_promises",
     ],
-    deps = [":checker_graph"],
+    deps = [":graph_transition"],
 )
 
 test_runner(
-    name = "writable_global_runner",
-    src = "Checker/Test/WritableGlobalTest.lean",
+    name = "graph_writable_global_test_runner",
+    src = "Graph/WritableGlobalTest.lean",
+    import_prefix = "Checker",
     module_system = True,
     visibility = [
         "//devinfra/js/debundle/model:__pkg__",
     ],
     deps = [
-        ":checker_graph",
-        ":checker_reference",
+        ":graph_transition",
+        ":startup_reference",
         "//devinfra/js/debundle/corejs:modules_constructed_output",
         "//devinfra/js/debundle/corejs:modules_linked_input",
         "//devinfra/js/debundle/estree:units",
@@ -2102,155 +2220,163 @@ test_runner(
 )
 
 lean_library(
-    name = "checker_selector_spec_tree",
+    name = "spec_tree",
     testonly = False,
-    srcs = ["Checker/Selector/SpecTree.lean"],
+    srcs = ["Spec/Tree.lean"],
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_selector_spec"],
+    deps = [":spec_decode"],
 )
 
 lean_library(
-    name = "checker_selector_candidates",
+    name = "ownership_candidates",
     testonly = False,
-    srcs = ["Checker/Selector/Candidates.lean"],
+    srcs = ["Ownership/Candidates.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_selector_spec",
+        ":spec_decode",
         "//devinfra/js/debundle/estree:scan",
         "//devinfra/js/debundle/native_js:parser",
-        "//devinfra/js/debundle/selectors:align",
-        "//devinfra/js/debundle/selectors:alpha",
-        "//devinfra/js/debundle/selectors:deferred",
-        "//devinfra/js/debundle/selectors:globals",
-        "//devinfra/js/debundle/selectors:match",
-        "//devinfra/js/debundle/selectors:project",
-        "//devinfra/js/debundle/selectors:resolution",
-        "//devinfra/js/debundle/selectors:source",
+        "//devinfra/js/debundle/selector:align",
+        "//devinfra/js/debundle/selector:alpha",
+        "//devinfra/js/debundle/selector:deferred",
+        "//devinfra/js/debundle/selector:globals",
+        "//devinfra/js/debundle/selector:match",
+        "//devinfra/js/debundle/selector:project",
+        "//devinfra/js/debundle/selector:resolution",
+        "//devinfra/js/debundle/selector:source",
     ],
 )
 
 executable_test(
-    name = "checker_selector_candidates_test",
-    src = "Checker/Selector/Test/CandidatesTest.lean",
+    name = "ownership_candidates_test",
+    src = "Ownership/CandidatesTest.lean",
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_selector_candidates",
-        ":checker_selector_spec",
+        ":ownership_candidates",
+        ":spec_decode",
         "//devinfra/js/debundle/native_js:input",
     ],
 )
 
 executable_test(
-    name = "checker_selector_resolution_e2e_test",
-    src = "Checker/Selector/Test/ResolutionE2ETest.lean",
+    name = "ownership_claims_e2e_test",
+    src = "Ownership/ClaimsE2ETest.lean",
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_selector_output",
-        ":checker_selector_spec_tree",
+        ":ownership_candidate",
+        ":spec_tree",
         "//devinfra/js/debundle/native_js:input",
     ],
 )
 
 executable_test(
-    name = "checker_selector_spec_tree_test",
-    src = "Checker/Selector/Test/SpecTreeTest.lean",
+    name = "spec_tree_test",
+    src = "Spec/TreeTest.lean",
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":checker_selector_spec_tree"],
+    deps = [":spec_tree"],
 )
 
 lean_library(
-    name = "checker_selector_placement",
+    name = "ownership_from_selectors",
     testonly = False,
-    srcs = ["Checker/Selector/Placement.lean"],
+    srcs = ["Ownership/FromSelectors.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_placement",
-        "//devinfra/js/debundle/selectors:export",
+        ":ownership_placement",
+        "//devinfra/js/debundle/selector:export",
     ],
 )
 
 lean_library(
-    name = "checker_selector_output",
+    name = "ownership_candidate",
     testonly = False,
-    srcs = ["Checker/Selector/Output.lean"],
+    srcs = ["Ownership/Candidate.lean"],
+    import_prefix = "Checker",
     module_system = True,
     private_deps = ["//devinfra/js/debundle/corejs:modules_linked_input"],
     deps = [
-        ":checker_selector_candidates",
-        ":checker_selector_placement",
-        "//devinfra/js/debundle/selectors:export",
-        "//devinfra/js/debundle/selectors:resolution",
+        ":ownership_candidates",
+        ":ownership_from_selectors",
+        "//devinfra/js/debundle/selector:export",
+        "//devinfra/js/debundle/selector:resolution",
     ],
 )
 
 lean_proof_test(
     name = "selector_decision_axioms_test",
-    modules = ["Checker.Selector.Output"],
+    modules = ["Checker.Ownership.Candidate"],
     required_theorems = [
         "Debundle.Checker.SelectorOutput.projectGroup",
         "Debundle.Checker.SelectorOutput.projectAll",
         "Debundle.Checker.SelectorOutput.Projected.backed",
         "Debundle.Checker.SelectorOutput.resolveChunkWithDiagnostics",
     ],
-    deps = [":checker_selector_output"],
+    deps = [":ownership_candidate"],
 )
 
 executable_test(
-    name = "checker_selector_output_test",
-    src = "Checker/Selector/Test/OutputTest.lean",
+    name = "ownership_candidate_test",
+    src = "Ownership/CandidateTest.lean",
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_selector_output",
+        ":ownership_candidate",
         "//devinfra/js/debundle/native_js:parser",
     ],
 )
 
 lean_proof_test(
-    name = "checker_lexical_exchange_axioms_test",
+    name = "lexical_exchange_axioms_test",
     modules = [
-        "Checker.Machine.Declaration",
+        "Checker.Statement.Declaration",
     ],
     required_theorems = [
         "Debundle.Checker.MachineDeclaration.lexicalBudget?",
     ],
     deps = [
-        ":checker_machine_declaration",
+        ":statement_declaration",
     ],
 )
 
 assert_no_deps(
     name = "operation_log_no_checker_test",
     forbidden = [
-        "//devinfra/js/debundle/checker:checker_graph$",
+        "//devinfra/js/debundle/checker:graph_transition$",
         "//devinfra/js/debundle/checker:checker_relational_",
         "//devinfra/js/debundle/corejs:",
     ],
-    targets = ["//devinfra/js/debundle/request:operation_log"],
+    targets = ["//devinfra/js/debundle/operation_log:parse"],
 )
 
 assert_no_deps(
     name = "input_no_planner_test",
     forbidden = [
-        "//devinfra/js/debundle/checker:checker_graph$",
+        "//devinfra/js/debundle/checker:graph_transition$",
         "//devinfra/js/debundle/checker:checker_relational_",
     ],
     targets = [
-        "//devinfra/js/debundle/checker:checker_discover",
-        "//devinfra/js/debundle/checker:checker_graph_input",
-        "//devinfra/js/debundle/checker:checker_graph_module",
-        "//devinfra/js/debundle/checker:checker_selector_candidates",
-        "//devinfra/js/debundle/cli:cli_args",
+        "//devinfra/js/debundle/checker:graph_discover",
+        "//devinfra/js/debundle/checker:graph_input",
+        "//devinfra/js/debundle/checker:graph_module",
+        "//devinfra/js/debundle/checker:ownership_candidates",
+        "//devinfra/js/debundle/cli:args",
     ],
 )
 
 assert_no_deps(
     name = "operation_log_no_selector_publication_test",
     forbidden = [
-        "//devinfra/js/debundle/checker:checker_selector_comments$",
-        "//devinfra/js/debundle/checker:checker_selector_realization$",
-        "//devinfra/js/debundle/checker:checker_selector_resolution$",
+        "//devinfra/js/debundle/checker:spec_comments$",
+        "//devinfra/js/debundle/checker:ownership_realization$",
+        "//devinfra/js/debundle/checker:ownership_claims$",
     ],
-    targets = ["//devinfra/js/debundle/cli:cli_application_run_log"],
+    targets = ["//devinfra/js/debundle/cli:application_run_log"],
 )
 
 assert_no_deps(
@@ -2258,10 +2384,10 @@ assert_no_deps(
     forbidden = [
         "//devinfra/js/debundle/cli:cli_application_",
         "//devinfra/js/debundle/cli:cli_",
-        "//devinfra/js/debundle/checker:checker_graph_output$",
+        "//devinfra/js/debundle/checker:graph_output$",
         "//devinfra/js/debundle/cli:cli_reporting_",
     ],
-    targets = ["//devinfra/js/debundle/checker:checker_graph"],
+    targets = ["//devinfra/js/debundle/checker:graph_transition"],
 )
 
 assert_no_deps(
@@ -2269,23 +2395,24 @@ assert_no_deps(
     forbidden = [
         "//devinfra/js/debundle/corejs:",
         "//devinfra/js/debundle/checker:checker_diagnostics_",
-        "//devinfra/js/debundle/checker:checker_graph",
+        "//devinfra/js/debundle/checker:graph_transition",
         "//devinfra/js/debundle/checker:checker_relational_",
     ],
-    targets = ["//devinfra/js/debundle/checker:checker_replay_execution"],
+    targets = ["//devinfra/js/debundle/checker:graph_replay"],
 )
 
 filegroup(
     name = "proof_sources",
-    srcs = glob(["Checker/**/*.lean"]),
+    srcs = glob(["**/*.lean"]),
 )
 
 executable_test(
-    name = "machine_projection_budget_test",
-    src = "Checker/Machine/ProjectionBudgetTest.lean",
+    name = "statement_projection_budget_test",
+    src = "Statement/ProjectionBudgetTest.lean",
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":checker_machine_projection",
+        ":statement_projection",
         "//devinfra/js/debundle/corejs:equivalence_unit_match",
         "//devinfra/js/debundle/corejs:machine",
         "//devinfra/js/debundle/corejs:modules_link_world",
@@ -2296,13 +2423,13 @@ lean_proof_test(
     name = "axioms_test",
     allow_empty = True,
     modules = [
-        "Checker.Deployment.Startup",
-        "Checker.Graph",
+        "Checker.Startup.DeploymentStartup",
+        "Checker.Graph.Transition",
         "Checker.Graph.Trace",
-        "Checker.Reference",
-        "Checker.Rename",
-        "Checker.UnitTrace",
-        "Checker.Move",
+        "Checker.Startup.Reference",
+        "Checker.Graph.Rename",
+        "Checker.Graph.UnitTrace",
+        "Checker.Graph.Move",
         "CoreJS.HostContract.Promise",
     ],
     required_theorems = [
@@ -2344,54 +2471,57 @@ lean_proof_test(
         "Debundle.Checker.applyKeepGoing_replay",
     ],
     deps = [
-        ":checker_deployment_startup",
-        ":checker_graph",
-        ":checker_graph_trace",
-        ":checker_move",
-        ":checker_reference",
-        ":checker_rename",
-        ":checker_unit_trace",
+        ":graph_move",
+        ":graph_rename",
+        ":graph_trace",
+        ":graph_transition",
+        ":graph_unit_trace",
+        ":startup_deployment_startup",
+        ":startup_reference",
     ],
 )
 
 lean_library(
-    name = "machine_scope_sparse_metadata_test",
+    name = "scope_sparse_metadata_test",
     testonly = True,
-    srcs = ["Checker/Machine/Scope/SparseMetadataTest.lean"],
+    srcs = ["Scope/SparseMetadataTest.lean"],
+    import_prefix = "Checker",
     module_system = True,
     visibility = ["//visibility:private"],
     deps = [
-        ":checker_machine_scope_check",
-        ":checker_ordered_execution",
+        ":ordered_execution",
+        ":scope_check",
         "//devinfra/js/debundle/corejs:modules_checked_link",
         "//devinfra/js/debundle/corejs:modules_deployment_placement",
     ],
 )
 
 lean_library(
-    name = "machine_scope_sparse_metadata_padding_test",
+    name = "scope_sparse_metadata_padding_test",
     testonly = True,
-    srcs = ["Checker/Machine/Scope/SparseMetadataPaddingTest.lean"],
+    srcs = ["Scope/SparseMetadataPaddingTest.lean"],
+    import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":machine_scope_sparse_metadata_test",
+        ":scope_sparse_metadata_test",
         "//devinfra/js/debundle/corejs:machine_job",
     ],
 )
 
 executable_test(
-    name = "machine_scope_sparse_metadata_machine_run_test",
-    src = "Checker/Machine/Scope/SparseMetadataMachineRunTest.lean",
+    name = "scope_sparse_metadata_machine_run_test",
+    src = "Scope/SparseMetadataMachineRunTest.lean",
+    import_prefix = "Checker",
     module_system = True,
-    deps = [":machine_scope_sparse_metadata_test"],
+    deps = [":scope_sparse_metadata_test"],
 )
 
 lean_proof_test(
     name = "sparse_metadata_axioms_test",
     allow_empty = True,
     modules = [
-        "Checker.Machine.Scope.SparseMetadataPaddingTest",
-        "Checker.Machine.Scope.SparseMetadataTest",
+        "Checker.Scope.SparseMetadataPaddingTest",
+        "Checker.Scope.SparseMetadataTest",
     ],
     required_theorems = [
         "SparseMetadataExamples.abrupt_region_counterexamples",
@@ -2406,5 +2536,5 @@ lean_proof_test(
         "SparseMetadataExamples.terminal_region_counterexample",
         "SparseMetadataExamples.wrong_order_observed",
     ],
-    deps = [":machine_scope_sparse_metadata_padding_test"],
+    deps = [":scope_sparse_metadata_padding_test"],
 )

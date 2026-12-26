@@ -7,7 +7,7 @@ public import ESTree.Print
 public import ESTree.StandInSummary
 public import ESTree.Units
 public import SplitPlan.ModulePath
-public import NativeJs.Input
+public import NativeJS.Input
 
 public section
 
@@ -27,7 +27,7 @@ structure ParsedModule where
   writtenImports : Option (List String) := none
   constructorOffsets : Option (Array Nat) := none
   /-- Native resolution with identifier spans, suitable for deriving rename edits. -/
-  resolvedWithSpans : Option NativeJs.ResolvedProgram := none
+  resolvedWithSpans : Option NativeJS.ResolvedProgram := none
 
 /-- The graph uses the span-free identifier representation also produced by
 output readback. Retain the original identifiers separately for rename edits. -/
@@ -43,11 +43,11 @@ private def withoutIdentifierSpans (program : ESTree.Program) (staticResolve : B
   return { program with body }
 
 private def readNative (path : System.FilePath) (collectConstructorOffsets : Bool)
-    (identifierSpans := false) : IO (NativeJs.ResolvedProgram × Option (Array Nat)) := do
+    (identifierSpans := false) : IO (NativeJS.ResolvedProgram × Option (Array Nat)) := do
   if collectConstructorOffsets then
-    let parsed ← NativeJs.readModuleWithConstructorOffsets path identifierSpans
+    let parsed ← NativeJS.readModuleWithConstructorOffsets path identifierSpans
     return (parsed.resolved, some parsed.constructorOffsets)
-  return (← NativeJs.readModule path identifierSpans, none)
+  return (← NativeJS.readModule path identifierSpans, none)
 
 /-- Read each static request and each literal `import()` below `baseUrl` in module `name` as the relative request for
 the same file. The source text keeps its spelling, so an untouched module is still published byte for byte. -/
@@ -141,7 +141,7 @@ def startReadModules (root : System.FilePath) (requests : Array String)
 def startSummarizeModules (root : System.FilePath) (requests : Array String) (baseUrl : Option String := none) :
     IO (Task (Except IO.Error (Std.TreeMap String ESTree.StandInSummary.Summary))) := do
   let read name path := do
-    let parsed ← NativeJs.readModule path
+    let parsed ← NativeJS.readModule path
     let program := relativeRequests baseUrl name parsed.program
     IO.ofExcept ((ESTree.StandInSummary.summarize program parsed.writtenImports.toList).mapError
       fun why => s!"{path}: {why}")
@@ -189,7 +189,7 @@ the reread file: the frontend parses equal bytes to equal trees. -/
   renames : List (String × String) := []
   /-- Native resolution with identifier spans, used for rename checking when its text
   matches this part's source. -/
-  parsed : Option (Task (Except String NativeJs.ResolvedProgram)) := none
+  parsed : Option (Task (Except String NativeJS.ResolvedProgram)) := none
   /-- Text printed before body items, by module and item index: the authored spec
   comments. Rereading checks each gap holds exactly this text. -/
   leading : Std.TreeMap String (Array (Nat × String)) := {}
@@ -233,11 +233,11 @@ def compareDirectory
       if part.verbatim && !part.host then
         unless (← IO.FS.readBinFile path) == part.source.toUTF8 do
           throw (IO.userError s!"unchanged module {name} differs from its input")
-      let (parsed, siteOffsets) : NativeJs.ResolvedProgram × Option (Array Nat) ←
+      let (parsed, siteOffsets) : NativeJS.ResolvedProgram × Option (Array Nat) ←
         match part.verbatim, part.standIn, part.writtenImports with
         | true, true, _ => pure ({ program := planned, writtenImports := #[] }, none)
         | true, false, some written => pure ({ program := planned, writtenImports := written.toArray }, none)
-        | true, false, none => pure (← IO.ofExcept (NativeJs.resolveSource part.source), none)
+        | true, false, none => pure (← IO.ofExcept (NativeJS.resolveSource part.source), none)
         | false, _, _ => readNative path collectConstructorOffsets
       let program ← match original with
         | some original =>

@@ -206,13 +206,13 @@ js_test(
     data = [
         "fixtures/writable_global/entry.mjs",
         "//devinfra/js/debundle",
-        "//devinfra/js/debundle/checker:writable_global_runner",
+        "//devinfra/js/debundle/checker:graph_writable_global_test_runner",
         "//devinfra/js/debundle/cli:check_move",
     ] + _TEST262_COMMON_DATA,
     entry_point = "writable_global_test.mjs",
     env = _TEST262_COMMON_ENV | {
         "DEBUNDLE": "$(rootpath //devinfra/js/debundle)",
-        "WRITABLE_GLOBAL_RUNNER": "$(rootpath //devinfra/js/debundle/checker:writable_global_runner)",
+        "WRITABLE_GLOBAL_RUNNER": "$(rootpath //devinfra/js/debundle/checker:graph_writable_global_test_runner)",
     },
 )
 
@@ -900,7 +900,7 @@ test_runner(
     src = "LinkedAsyncTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/checker:checker_machine_scope_check",
+        "//devinfra/js/debundle/checker:scope_check",
         "//devinfra/js/debundle/corejs:machine",
         "//devinfra/js/debundle/corejs:modules_checked_link",
         "//devinfra/js/debundle/corejs:modules_linked_input",

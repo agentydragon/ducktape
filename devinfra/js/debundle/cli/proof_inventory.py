@@ -7,7 +7,11 @@ from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 
-IMPORT = re.compile(r"^(?:(?:public|private|meta) )*import (?:all )?((?:Checker|Cli|Request)\.[\w.]+)", re.MULTILINE)
+# Each package and the `import_prefix` of its Lean targets.
+PACKAGES = {"checker": "Checker", "cli": "Cli", "operation_log": "OperationLog"}
+IMPORT = re.compile(
+    r"^(?:(?:public|private|meta) )*import (?:all )?((?:Checker|Cli|OperationLog)\.[\w.]+)", re.MULTILINE
+)
 
 
 def audit_roots(build: str) -> set[str]:
@@ -17,7 +21,7 @@ def audit_roots(build: str) -> set[str]:
         if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "lean_proof_test":
             modules = next(arg.value for arg in call.keywords if arg.arg == "modules")
             roots.update(
-                name for name in ast.literal_eval(modules) if name.startswith(("Checker.", "Cli.", "Request."))
+                name for name in ast.literal_eval(modules) if name.startswith(("Checker.", "Cli.", "OperationLog."))
             )
     return roots
 
@@ -35,23 +39,21 @@ def closure(edges: dict[str, list[str]], roots: set[str]) -> set[str]:
 
 def inventory(root: Path) -> Iterator[tuple[str, str, int]]:
     source = {
-        ".".join(path.relative_to(package).with_suffix("").parts): path.read_text()
-        for name in ("Checker", "Cli", "Request")
-        for package in [root / name.lower()]
-        for path in sorted((package / name).rglob("*.lean"))
+        ".".join((prefix, *path.relative_to(root / package).with_suffix("").parts)): path.read_text()
+        for package, prefix in PACKAGES.items()
+        for path in sorted((root / package).rglob("[A-Z]*.lean"))
+        if not path.is_relative_to(root / "cli/examples")
     }
     edges = {name: IMPORT.findall(text) for name, text in source.items()}
     cli = closure(edges, {"Cli.Main"})
-    audit = set().union(
-        *(
-            audit_roots((package / "BUILD.bazel").read_text())
-            for package in (root / "checker", root / "cli", root / "request")
-        )
-    )
+    audit = set().union(*(audit_roots((root / package / "BUILD.bazel").read_text()) for package in PACKAGES))
     fixtures = {
         name
         for name in source
-        if any(part.startswith(("Test", "Fixture", "Example")) or part.endswith("Test") for part in name.split("."))
+        if any(
+            part.startswith(("Test", "Fixture", "Example")) or part.endswith(("Test", "Fixture"))
+            for part in name.split(".")
+        )
     }
     groups = {
         "cli": cli,

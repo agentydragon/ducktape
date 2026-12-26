@@ -1,7 +1,7 @@
 module
 
 import ESTree.OutputCheck
-import NativeJs.Input
+import NativeJS.Input
 
 public section
 
@@ -9,8 +9,8 @@ public section
 def main : List String → IO UInt32
   | [source, path] => do
     let input ← IO.ofExcept (ESTree.OutputCheck.original source [])
-    let planned ← IO.ofExcept (NativeJs.resolveSource source)
-    let observed ← NativeJs.readModule path
+    let planned ← IO.ofExcept (NativeJS.resolveSource source)
+    let observed ← NativeJS.readModule path
     match ESTree.OutputCheck.compare input planned.program observed.program with
     | .ok _ => return 0
     | .error why =>

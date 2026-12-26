@@ -1,0 +1,308 @@
+module
+
+import Checker.Footprint.Known
+
+open CoreJS CoreJS.LinkedBehavior Debundle.Checker
+
+private def arrow (params : List Name) (body : List Stmt) : Expr :=
+  .func (.mk (.fixed "") .arrow false params body none)
+
+private def const (x : Name) (e : Expr) : Stmt := .decl .const x e
+private def call (f : Name) (args : List Expr := []) : Expr := .call (.var f) args
+private def host (args : List Expr := []) : Expr := .call (.host "external") args
+private def record (n : Float) : Expr := .obj [.init (.str "v") (.num n)]
+private def read (x : Name) : Expr := .get (.var x) (.str "v")
+
+private inductive Verdict where
+  /-- Both statements have summaries, and they may swap. -/
+  | swap
+  /-- Both have summaries, but they meet or need a fact the prefix lost. -/
+  | keep
+  /-- One of them has no summary. -/
+  | opaque
+  deriving BEq, Repr
+
+private def linkUnits (body : List Stmt) : IO (State World.probe × List LinkedUnit) := do
+  let p := Program.single body
+  let .ok linked ready := link p (initialState World.probe p.regions [])
+    | throw (IO.userError "link failed")
+  return (ready, unitsOf linked)
+
+/-- Compare the last `n` statements with their reversal, after the ones before them. -/
+private def decide (n : Nat) (body : List Stmt) (ps : List HostPromise := []) : IO Verdict := do
+  let (ready, units) ← linkUnits body
+  let window := units.drop (units.length-n)
+  let k := (Footprint.Known.start ps ready).extend (units.take (units.length-n))
+  if (k.compare? window window.reverse List.reverse fun rows same => by rw [List.map_reverse, same]).isSome then
+    return .swap
+  return if window.all fun u => (Footprint.summary? k.answers k.state u).isSome then .keep else .opaque
+
+/-- The summary of the last statement from the exactly known state. -/
+private def lastSummary (body : List Stmt) : IO (Option (Option (Nat × Bool))) := do
+  let (ready, units) ← linkUnits body
+  let some u := units.getLast? | throw (IO.userError "empty program")
+  let k := (Footprint.Known.start [] ready).extend units.dropLast
+  return some ((Footprint.summary? k.answers k.state u).map fun x => (x.threshold, x.throws))
+
+public def main : IO Unit := do
+  let check (name : String) (expected : Verdict) (body : List Stmt) (window := 2) (ps : List HostPromise := []) := do
+    let got ← decide window body ps
+    unless got == expected do throw (IO.userError s!"{name}: {repr got} instead of {repr expected}")
+  let start := const "start" (host)
+  let box := const "box" (record 1)
+  let label := const "label" (.str "ready")
+  let counter := Stmt.decl .let_ "calls" (.num 0)
+  let assign (n : Float) := Stmt.expr (.assign (.var "calls") (.num n))
+  let put (n : Float) := Stmt.expr (.assign (.member (.var "box") (.str "v")) (.num n))
+  let count := const "count" (arrow [] [assign 1, .ret (.num 7)])
+  let twice := const "twice" (arrow ["x"] [.ret (.binary .add (.var "x") (.var "x"))])
+  -- Both statements follow the host call and use only what it cannot reach.
+  check "literals" .swap [start, const "a" (.num 1), label]
+  check "own read" .swap [start, box, const "picked" (read "box"), label]
+  check "two allocations" .swap [start, box, const "other" (record 2)]
+  check "two arrays" .swap [start, const "a" (.arr [.num 1]), const "b" (.arr [.num 2])]
+  check "local call" .swap [start, twice, const "picked" (call "twice" [.num 21]), label]
+  check "two local calls" .swap [start, twice, const "a" (call "twice" [.num 1]), const "b" (call "twice" [.num 2])]
+  check "writer beside a literal" .swap [start, counter, count, const "a" (call "count"), label]
+  check "own property write beside a literal" .swap [start, box, put 2, label]
+  check "class beside a literal" .swap [start, .decl .const "C" (.cls (.fixed "C") false (.mk (.fixed "C") .classCtor false [] [] none)
+    [.method false (.str "m") (.mk (.fixed "m") .method false [] [.ret (.num 1)] none)]), label]
+  check "completed reads" .swap [start, box, .expr (.var "box"), .expr (.var "box")]
+  -- The two footprints meet, but both orders leave the same state.
+  check "two writes of one value" .swap [start, counter, assign 1, assign 1]
+  check "two calls that write one value" .swap [start, counter, count, const "a" (call "count"), const "b" (call "count")]
+  check "overwritten value" .swap [start, counter, assign 1, assign 2, assign 1] (window := 3)
+  check "three allocations" .swap [start, box, const "other" (record 2), label] (window := 3)
+  -- The two orders end differently.
+  check "two writes of one binding" .keep [start, counter, assign 1, assign 2]
+  check "two writes of one property" .keep [start, box, put 2, put 3]
+  check "property read by its neighbor" .keep [start, box, put 2, const "seen" (read "box")]
+  check "property of an object handed to the host" .keep [box, const "start" (host [.var "box"]), put 2, label]
+  check "last value differs" .keep [start, counter, assign 1, assign 2, assign 3] (window := 3)
+  -- Reading an uninitialized binding throws an error object of the realm.
+  check "binding read by its neighbor" .opaque [start, const "a" (.num 1), const "b" (.var "a")]
+  check "write captured by a call" .keep [start, counter, count, const "a" (call "count"),
+    const "seen" (.var "calls")]
+  -- The host may keep and change what it can reach.
+  check "object handed to the host" .keep [box, const "start" (host [.var "box"]), const "picked" (read "box"), label]
+  check "closure handed to the host" .keep [counter,
+    const "start" (host [arrow [] [assign 1]]), const "seen" (.var "calls"), label]
+  -- The reply is unknown, so the binding that holds it stays uninitialized here.
+  check "reply of the host" .opaque [start, const "seen" (.var "start"), label]
+  -- A second host call can reach only what the statements so far have exposed.
+  let again (args : List Expr := []) := const "again" (host args)
+  let picked := const "picked" (read "box")
+  let slot := Stmt.decl .let_ "slot" (.num 0)
+  let open_ := const "start" (host [arrow [] [.expr (.assign (.var "slot") (.num 1)), .ret (.var "slot")]])
+  let store (x : Name) := Stmt.expr (.assign (.var "slot") (.var x))
+  check "object private to two host calls" .swap [start, box, again, picked, label]
+  check "function private to two host calls" .swap [start, twice, again, const "a" (call "twice" [.num 2]), label]
+  check "object handed to the second host call" .keep [start, box, again [.var "box"], picked, label]
+  check "object captured by the second host call" .keep [start, box, again [arrow [] [.ret (.var "box")]], picked, label]
+  check "object stored within reach of the host" .keep [box, slot, open_, store "box", again, picked, label]
+  check "object beside a stored one" .swap [box, slot, open_, const "other" (record 2), store "other", again, picked, label]
+  check "object reached through a stored one" .keep
+    [box, slot, open_, const "outer" (.obj [.init (.str "inner") (.var "box")]), store "outer", again, picked, label]
+  check "object beside an unknown value" .swap
+    [box, slot, open_, const "copy" (.var "slot"), again [arrow [] [.ret (.var "copy")]], picked, label]
+  -- `typeof` reads its operand, and an object to see whether it is callable.
+  let typeOf (e : Expr) := const "kind" (.unary .typeof e)
+  check "typeof a primitive" .swap [start, counter, typeOf (.var "calls"), label]
+  check "typeof an object" .swap [start, box, typeOf (.var "box"), label]
+  check "typeof a function" .swap [start, twice, typeOf (.var "twice"), label]
+  check "typeof a computed value" .swap [start, box, typeOf (.seq (.num 1) (.var "box")), label]
+  check "typeof an undeclared name" .swap [start, typeOf (.var "missing"), label]
+  check "typeof an uninitialized binding" .opaque [start, typeOf (.var "later"), const "later" (.num 1)]
+  check "typeof an object the host received" .keep [box, const "start" (host [.var "box"]), typeOf (.var "box"), label]
+  check "typeof a value the host wrote" .opaque [counter,
+    const "start" (host [arrow [] [assign 1]]), const "copy" (.var "calls"), typeOf (.var "copy"), label]
+  check "typeof a reassigned binding" .keep [start, counter, typeOf (.var "calls"), .expr (.assign (.var "calls") (.str "none"))]
+  -- An update reads and writes one reference.
+  let update (t : Target) (inc := true) (pre := false) := Expr.update t inc pre
+  let field_ := Target.member (.var "box") (.str "v")
+  for (name, e) in [("postfix increment", update (.var "calls")), ("prefix decrement", update (.var "calls") false true),
+      ("property increment", update field_), ("prefix property increment", update field_ true true)] do
+    check name .swap [start, counter, box, const "seen" e, label]
+    check s!"two of {name}" .keep [start, counter, box, const "seen" e, const "again" e]
+  check "bigint increment" .swap [start, .decl .let_ "big" (.prim (.bigint 7) []), const "seen" (update (.var "big")), label]
+  check "increment of a string" .swap [start, .decl .let_ "text" (.str "7"), const "seen" (update (.var "text")), label]
+  check "increment beside a read" .keep [start, counter, .expr (update (.var "calls")), const "seen" (.var "calls")]
+  check "increment of an object" .opaque [start, box, .decl .let_ "held" (.var "box"), const "seen" (update (.var "held")), label]
+  check "increment of a const" .opaque [start, twice, const "one" (.num 1), const "seen" (update (.var "one")), label]
+  check "increment of a value the host wrote" .keep [counter,
+    const "start" (host [arrow [] [assign 1]]), const "seen" (update (.var "calls")), label]
+  -- Neither statement may be the host call, since it can throw or stop.
+  check "across the host call" .opaque [start, label]
+  check "two host calls" .opaque [start, const "again" (host)]
+  -- A throw stops the second statement of either order.
+  check "throwing neighbor" .keep [start, .throw (.num 1), label]
+  let threw ← lastSummary [box, .throw (read "box")]
+  unless threw matches some (some (_, true)) do throw (IO.userError "expected a summary that throws")
+  let opaqueCall ← lastSummary [start]
+  unless opaqueCall matches some none do throw (IO.userError "summarized a host call")
+  -- The host can write a hoisted binding, but not uninitialize it. A copy of its
+  -- unknown value only passes the value on.
+  let shared := Stmt.decl .var "shared" (.num 1)
+  let other := Stmt.decl .var "other" (.num 2)
+  let leak := const "start" (host [arrow [] [.expr (.assign (.var "shared") (.num 3)),
+    .expr (.assign (.var "other") (.num 4))]])
+  let after (rows : List Stmt) := [shared, other, leak] ++ rows
+  let field (x : Name) : PropDef := .init (.str "v") (.var x)
+  let copy := const "copy" (.var "shared")
+  for (name, peer) in [("literal", label), ("another copy", const "peer" (.var "shared")),
+      ("record", const "peer" (.obj [field "shared", .init (.str "v") (.var "other")])),
+      ("array", const "peer" (.arr [.var "shared", .num 1, .var "other"])),
+      ("sparse array", const "peer" (.prim (.sparseArray [1]) [.var "shared", .undef, .var "other"])),
+      ("write", .expr (.assign (.var "other") (.var "shared")))] do
+    check s!"unknown value beside a {name}" .swap (after [copy, peer])
+    check s!"{name} beside an unknown value" .swap (after [peer, copy])
+  check "chained copies" .swap (after [copy, const "again" (.var "copy"), label])
+  check "stored in a record" .swap (after [const "kept" (.obj [field "shared"]), const "again" (read "kept"), label])
+  check "two copies overwritten" .swap (after [.expr (.assign (.var "other") (.var "shared")),
+    .expr (.assign (.var "other") (.var "shared"))])
+  check "call that copies" .swap (after [const "f" (arrow [] [
+    .expr (.assign (.var "other") (.var "shared"))]), const "done" (call "f"), label])
+  check "two hundred fields" .swap (after [const "many" (.obj ((List.range 200).map fun i =>
+    .init (.str s!"key{i}") (.var "shared"))), label])
+  check "two thousand elements" .swap (after [const "many" (.arr (List.replicate 2000 (.var "shared"))), label])
+  -- The binding is written between, or the copy it reads has not run.
+  check "source overwritten" .keep (after [copy, .expr (.assign (.var "shared") (.num 5))])
+  check "source overwritten by an unknown value" .keep (after [copy, .expr (.assign (.var "shared") (.var "other"))])
+  check "different unknown values" .keep (after [.expr (.assign (.var "other") (.var "shared")),
+    .expr (.assign (.var "shared") (.var "other"))])
+  check "copy of its neighbor" .opaque (after [copy, const "again" (.var "copy")])
+  check "uninitialized source" .opaque [start, copy, const "shared" (.num 1)]
+  check "source the host call initializes" .opaque [start, const "seen" (.obj [field "start"]), label]
+  -- A const established before an opaque row was not initialized at the link.
+  check "const within reach of the host" .keep [const "note" (.num 1),
+    const "start" (host [arrow [] [.ret (.var "note")]]), const "seen" (.var "note"), label]
+  -- These rows look at the unknown value.
+  for (name, look, stale) in [("branch", Expr.cond (.var "shared") (.num 1) (.num 2), Verdict.keep), ("call", call "shared", .opaque),
+      ("operator", .binary .add (.var "shared") (.num 1), .keep), ("negation", .unary .not (.var "shared"), .keep),
+      ("property", read "shared", .opaque), ("argument", .call (arrow ["x"] [.ret (.num 1)]) [.var "shared"], .keep)] do
+    check s!"{name} on an unknown value" stale (after [const "seen" look, label])
+    check s!"{name} on a copied value" .opaque (after [copy, const "seen" (match look with
+      | .call f _ => .call f [.var "copy"]
+      | .cond _ a b => .cond (.var "copy") a b
+      | .binary op _ b => .binary op (.var "copy") b
+      | .unary op _ => .unary op (.var "copy")
+      | .get _ k => .get (.var "copy") k
+      | e => e), label])
+  -- The unknown value may be the object that the other row changes.
+  check "unknown pointer to a changed object" .opaque [box, shared, const "start" (host [arrow [] [
+    .expr (.assign (.var "shared") (.var "box"))]]), put 2, const "seen" (read "shared")]
+  check "pointer to a moved allocation" .keep (after [.expr (.assign (.var "shared") (.obj [])), copy])
+  check "pointers to two allocations" .keep (after [.expr (.assign (.var "shared") (.obj [])),
+    .expr (.assign (.var "shared") (.obj []))])
+  -- A promised answer counts only while the host is still in its first state.
+  let min := HostRef.property "%Math%" "min"
+  let promises := [HostPromise.ecmascript, .importMetaAbsent "env"]
+  let answers (ps : List HostPromise) (before : List Stmt) (needs : List Footprint.Point) := do
+    let (ready, units) ← linkUnits before
+    let k := (Footprint.Known.start ps ready).extend units
+    return if k.covers needs then some (k.uses needs) else none
+  let native := Footprint.Point.answer (.read min (.identity "%Math.min%"))
+  let env := Footprint.Point.answer (.read (.importMeta "env") .undef)
+  for (name, ps, before, needs, expected) in [
+      ("no promise", [], [box], [native], none),
+      ("promised answers", promises, [box], [native, env], some true),
+      ("no answer needed", promises, [box], [], some false),
+      ("another answer", promises, [box], [.answer (.read min .undef)], none),
+      ("after a local call", promises, [count, counter, const "a" (call "count")], [native], some true),
+      ("after a host call", promises, [start], [native], none),
+      ("after a host call without promises", promises, [start], [], some false)] do
+    let got ← answers ps before needs
+    unless got == expected do throw (IO.userError s!"{name}: {repr got} instead of {repr expected}")
+  -- GetValue on a promised global and [[Get]] on the object it names.
+  let global (x : String) := Expr.prim (.globalRef x) []
+  let member (x k : String) := Expr.get (global x) (.str k)
+  let native := member "Math" "min"
+  for (name, look) in [("global", global "Math"), ("constant", member "Math" "PI"), ("method", native),
+      ("constructor", member "Array" "isArray"), ("prototype", member "Object" "prototype"),
+      ("well-known symbol", member "Symbol" "iterator"), ("local call", .call (arrow [] [.ret native]) [])] do
+    check s!"promised {name}" .swap [const "seen" look, label] (ps := promises)
+    check s!"{name} without the promise" .opaque [const "seen" look, label]
+    check s!"{name} after a host call" .opaque [start, const "seen" look, label] (ps := promises)
+  -- `typeof` of a global that the host does not have.
+  let kind := const "kind" (.prim (.globalTypeof "process") [])
+  let absent := [HostPromise.typeofUndefined "process"]
+  check "typeof of an absent global" .swap [kind, label] (ps := absent)
+  check "typeof of an unknown global" .opaque [kind, label] (ps := [HostPromise.typeofUndefined "other"])
+  for (name, answered, ps) in [("Math", true, promises), ("Symbol", true, promises), ("document", false, promises),
+      ("document", true, HostPromise.windowStartup :: promises), ("fetch", true, HostPromise.windowStartup :: promises)] do
+    check s!"typeof {name}" (if answered then .swap else .opaque) [const "kind" (.prim (.globalTypeof name) []), label]
+      (ps := ps)
+  check "typeof of an absent global after a host call" .opaque [start, kind, label] (ps := absent)
+  let realm := const "realm" (global "Math")
+  check "promised read through an alias" .swap [realm, const "seen" (.get (.var "realm") (.str "min")), label]
+    (ps := promises)
+  check "unlisted member" .opaque [const "seen" (member "Math" "unlisted"), label] (ps := promises)
+  check "constant without a promise" .swap [const "seen" (.get (.host "%Math%") (.str "PI")), label]
+  -- [[Call]] on an intrinsic that the evaluator answers itself.
+  let members := promises ++ [.observations "more-members" { refs := [
+    (.property IntrinsicName.symbol "keyFor", .identity IntrinsicName.symbolKeyFor),
+    (.property IntrinsicName.object "freeze", .identity Object.freezeHandle)] }]
+  let invoke (x k : String) (args : List Expr) := Expr.callMethod (global x) (.str k) args
+  let tag := invoke "Symbol" "for" [.str "node"]
+  for (name, look) in [("registry", tag), ("registry key", invoke "Symbol" "keyFor" [tag]),
+      ("fresh symbol", .call (global "Symbol") [.str "note"]), ("symbol without a description", .call (global "Symbol") []),
+      ("conversion", .call (global "String") [.num 1]), ("array length", .call (global "Array") [.num 3]),
+      ("array elements", .call (global "Array") [.num 1, .num 2]), ("array test", invoke "Array" "isArray" [.arr []]),
+      ("array test of a number", invoke "Array" "isArray" [.num 1]),
+      ("expression", .call (global "RegExp") [.str "a+", .str "g"]),
+      ("null prototype", invoke "Object" "create" [.null]), ("own prototype", invoke "Object" "create" [.obj []]),
+      ("frozen record", invoke "Object" "freeze" [record 1]), ("frozen number", invoke "Object" "freeze" [.num 1]),
+      ("sealed record", invoke "Object" "seal" [record 1]), ("frozen test", invoke "Object" "isFrozen" [record 1]),
+      ("extensible test", invoke "Object" "isExtensible" [record 1]),
+      ("closed record", invoke "Object" "preventExtensions" [record 1]),
+      ("local call", .call (arrow [] [.ret tag]) [])] do
+    check s!"called {name}" .swap [const "seen" look, label] (ps := members)
+    check s!"called {name} without the promise" .opaque [const "seen" look, label]
+    check s!"called {name} after a host call" .opaque [start, const "seen" look, label] (ps := members)
+  check "call through an alias" .swap [const "make" (member "Symbol" "for"), const "seen" (call "make" [.str "node"]), label]
+    (ps := members)
+  check "two fresh symbols" .swap [const "a" (.call (global "Symbol") []), const "b" (.call (global "Symbol") [])]
+    (ps := members)
+  let freeze := const "done" (invoke "Object" "freeze" [.var "box"])
+  check "freezing beside a write" .keep [box, const "unused" (.num 1), freeze, put 2] (ps := members)
+  check "freezing beside a read" .keep [box, freeze, const "seen" (invoke "Object" "isFrozen" [.var "box"])]
+    (ps := members)
+  -- These conversions run program code, throw an error object of the members or ask the host.
+  for (name, look) in [("object key", invoke "Symbol" "for" [.obj []]), ("invalid length", .call (global "Array") [.num (-1)]),
+      ("frozen intrinsic", invoke "Object" "freeze" [global "Math"]), ("array test of an intrinsic", invoke "Array" "isArray" [global "Math"]),
+      ("frozen prototype", invoke "Object" "freeze" [member "Object" "prototype"]),
+      ("primitive prototype", invoke "Object" "create" [.num 1]), ("random number", invoke "Math" "random" [])] do
+    check s!"refused {name}" .opaque [const "seen" look, label] (ps := members)
+  -- [[Construct]] on an intrinsic that the evaluator answers itself.
+  let make (x : String) (args : List Expr := []) := Expr.new (global x) args
+  for (name, look) in [("map", make "Map"), ("set", make "Set"), ("weak map", make "WeakMap"), ("weak set", make "WeakSet"),
+      ("map of nothing", make "Map" [.undef]), ("set of nothing", make "Set" [.null]), ("array", make "Array" [.num 3]),
+      ("expression", make "RegExp" [.str "a+", .str "g"]), ("local result", .call (arrow [] [.ret (make "Map")]) [])] do
+    check s!"constructed {name}" .swap [const "seen" look, label] (ps := members)
+    check s!"constructed {name} without the promise" .opaque [const "seen" look, label]
+    check s!"constructed {name} after a host call" .opaque [start, const "seen" look, label] (ps := members)
+  check "constructor through an alias" .swap [const "Kind" (global "Map"), const "seen" (.new (.var "Kind") []), label]
+    (ps := members)
+  check "two maps" .swap [const "a" (make "Map"), const "b" (make "Map")] (ps := members)
+  check "argument writes" .keep [counter, const "seen" (make "Array" [.assign (.var "calls") (.num 1)]),
+    const "read" (.var "calls")] (ps := members)
+  -- A collection reads its iterable, and the host makes a date.
+  for (name, look) in [("set of an array", make "Set" [.arr [.num 1]]), ("map of an array", make "Map" [.arr []]),
+      ("invalid length", make "Array" [.num (-1)]), ("date", make "Date"), ("object", make "Object"),
+      ("host function", .new (.host "external") []), ("number", .new (.num 1) [])] do
+    check s!"refused {name} construction" .opaque [const "seen" look, label] (ps := members)
+  -- However the program replaces the method, no later read may use the promise.
+  let replace (target : Expr) (key : Expr := .str "min") := Expr.assign (.member target key) (.num 1)
+  for (name, write) in [("direct write", [Stmt.expr (replace (global "Math"))]),
+      ("write through an alias", [realm, .expr (replace (.var "realm"))]),
+      ("computed key", [.expr (replace (global "Math") (.binary .add (.str "m") (.str "in")))]),
+      ("write in a local call", [.expr (.call (arrow [] [.expr (replace (global "Math"))]) [])]),
+      ("write in a callback", [.expr (host [arrow [] [.expr (replace (global "Math"))]])]),
+      ("deletion", [.expr (.delete (global "Math") (.str "min"))])] do
+    check s!"read after a {name}" .opaque (write ++ [const "seen" native, label]) (ps := promises)
+    check s!"read beside a {name}" .opaque (write ++ [const "seen" native]) (ps := promises)
+  -- Exhaustion is part of the summary: this pair has different thresholds.
+  let some (some (short, false)) ← lastSummary [label] | throw (IO.userError "expected a literal summary")
+  let some (some (long, false)) ← lastSummary [twice, const "a" (call "twice" [.num 1])]
+    | throw (IO.userError "expected a call summary")
+  unless short < long do throw (IO.userError "expected a longer call")

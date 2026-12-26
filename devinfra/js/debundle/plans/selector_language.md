@@ -33,7 +33,7 @@ Reserve `...` for JavaScript spread.
   skipped statements unclaimed. For an [anonymous claim](../docs/selectors.md#anonymous-side-effect-statements),
   require a fixed final statement. Test leading gaps, rejection of a trailing gap,
   and [collisions](../cli/tests/selectors/selector_resolution_test.mjs).
-  Check [ambiguous references](../selectors/Selector/ResolutionTest.lean)
+  Check [ambiguous references](../selector/ResolutionTest.lean)
   and multiple alignments separately.
 - Keep [binding containment](../docs/selectors.md#syntactic-holes) sensitive
   to shadowing and anchor resolution. As a statement in a block or case body
@@ -54,7 +54,7 @@ Defer qualified names until needed. Keep [use-site claims](../docs/selectors.md#
 local. Other bare free names match unshadowed selector globals or alpha-rename.
 
 Recognize `@` plus an identifier in template tokens before
-[`NativeJs.parse`](../checker/Checker/Selector/Candidates.lean).
+[`NativeJS.parse`](../checker/Ownership/Candidates.lean).
 Leave strings, regexes, template text and comments intact. Check decorator
 conflicts on the actual inputs before reserving this syntax.
 
@@ -65,7 +65,7 @@ conflicts on the actual inputs before reserving this syntax.
    desktop, Claude web and CLI, and MyQuest. Capture Lean outcomes and
    placements for each fixed source/spec pair.
 2. Accept both spellings and keep implicit references during conversion.
-   Exercise both through the [projection tests](../selectors/Selector/ProjectTest.lean)
+   Exercise both through the [projection tests](../selector/ProjectTest.lean)
    and the CLI.
 3. For this syntax change, use the matcher's position and cardinality
    classification and the resolver's [reference classification](../docs/selector_resolution.md#template-references).

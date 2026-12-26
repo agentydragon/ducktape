@@ -11,7 +11,7 @@ lean_library(
     visibility = [
         "//devinfra/js/debundle/corejs:__pkg__",
         "//devinfra/js/debundle/native_js:__pkg__",
-        "//devinfra/js/debundle/selectors:__pkg__",
+        "//devinfra/js/debundle/selector:__pkg__",
     ],
 )
 
@@ -152,7 +152,7 @@ lean_library(
     visibility = [
         "//devinfra/js/debundle/checker:__pkg__",
         "//devinfra/js/debundle/corejs:__pkg__",
-        "//devinfra/js/debundle/selectors:__pkg__",
+        "//devinfra/js/debundle/selector:__pkg__",
         "//devinfra/js/debundle/split_plan:__pkg__",
     ],
     deps = [":node"],

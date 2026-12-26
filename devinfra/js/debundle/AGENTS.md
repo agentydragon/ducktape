@@ -63,7 +63,7 @@ normally.
 ## Selector resolution
 
 Read <docs/selector_resolution.md> before touching
-[`selectors/`](selectors) or `checker/Checker/Selector/`.
+[`selector/`](selector) or [`checker/Ownership/`](checker/Ownership/).
 § Rejected: tree matching as solver constraints and § Rejected: joint assignment
 are measured dead ends — reopen only with a new measurement.
 
@@ -158,8 +158,8 @@ axioms; the test fails when declarations depend on disallowed axioms.
 
 ## Directory layout
 
-- Each Bazel package is `snake_case`. Lean directories and files below it are `CamelCase`, starting with the package
-  name: `checker/Checker/Graph/Plan.lean` is `Checker.Graph.Plan`. Keep acronyms upper case (`ESTree`, `CoreJS`).
+- Each Bazel package is `snake_case`. Lean directories and files below it are `CamelCase`. Don't repeat the package
+  name inside it: `checker/Graph/Plan.lean` is module `Checker.Graph.Plan` through `import_prefix`. Keep acronyms upper case (`ESTree`, `CoreJS`).
 - Plans go in `plans/` and investigations in `debug/`, both at the top of this project. Subdirectories have none.
 - A new top-level directory gets a row in the [README layout](README.md#layout).
 

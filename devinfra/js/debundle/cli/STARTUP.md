@@ -66,7 +66,7 @@ stops the run. It takes no `builtins` or `globals` lines, and only the default m
 
 Both record what [tests](../integration/library_splits/native_source_test.mjs) measured in Node 22.23.5, and both need
 `builtins: [ecmascript]`. The file must equal the pinned record
-([`Request.lean`](../checker/Checker/Deployment/Request.lean)).
+([`DeploymentRequest.lean`](../checker/Startup/DeploymentRequest.lean)).
 
 - `node_native_source`: `Function.prototype.toString` returns the recorded text of
   `Object.prototype.hasOwnProperty`. Refuses `window` and `--reference-string-compilation`.
@@ -126,6 +126,6 @@ Everything after `profile` is optional, and what you omit stays unanswered. With
 `nativeReplaceChildren`.
 
 `startup` holds recorded inputs, such as `now`, `random`, `arraySorts` and `numberFormatting`, and page state, such as
-`rootId`, `windowStrings` and `expandos` ([parser](../checker/Checker/Deployment/Basic.lean)). It needs a spec. Debundle then
+`rootId`, `windowStrings` and `expandos` ([parser](../checker/Startup/Deployment.lean)). It needs a spec. Debundle then
 replays the original with these inputs, which it must use exactly. In a preview, which then needs `--lower-all`, it
 replays the split as well. A failed replay publishes nothing.
