@@ -7,7 +7,7 @@ can start a grader for every synced snapshot. Confirm the upstream, data sharing
 spending authorization for critics and graders before starting.
 
 [Base Compose](../compose.yaml) provides PostgreSQL, an upstream OCI registry, the
-backend and the LLM proxy. It lacks the [registry proxy](agent_infrastructure.md#registry-proxy).
+backend and the LLM proxy. It lacks the [registry proxy](../registry_proxy/).
 This example keeps `localhost:8000` for the agent `:push` targets and moves the
 host dashboard/API to `8001`. Keep the internal backend port at `8000`.
 

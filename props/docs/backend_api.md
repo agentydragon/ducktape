@@ -44,12 +44,13 @@ schema = httpx.get(f"{backend_url}/openapi.json").json()
 
 ## Available Endpoints
 
-| Endpoint              | Method | Description                                                        |
-| --------------------- | ------ | ------------------------------------------------------------------ |
-| `/api/definitions`    | GET    | List registered agent image digests; filter with `agent_type`      |
-| `/api/runs/critic`    | POST   | Run critic on an example                                           |
-| `/api/runs/{id}`      | GET    | Status, exit code, costs and type-specific details                 | \n  | `/api/runs/{id}/llm_requests` | GET | A run's LLM transcript (request/response rows); RLS-scoped |
-| `/api/runs/{id}/logs` | GET    | A run's container logs (from Loki); RLS-scoped to your descendants |
+| Endpoint                      | Method | Description                                        |
+| ----------------------------- | ------ | -------------------------------------------------- |
+| `/api/definitions`            | GET    | Registered image digests; filter by `agent_type`   |
+| `/api/runs/critic`            | POST   | Start a critic run on an example                   |
+| `/api/runs/{id}`              | GET    | Status, exit code, costs and type-specific details |
+| `/api/runs/{id}/llm_requests` | GET    | RLS-scoped LLM request/response rows               |
+| `/api/runs/{id}/logs`         | GET    | RLS-scoped container logs from Loki                |
 
 The LLM proxy (`/v1/responses`, `/v1/chat/completions`, and `/v1/messages`) is a
 **separate service** (`props-llm-proxy`), reached via `OPENAI_BASE_URL`, not this
@@ -73,7 +74,8 @@ even when it has a richer renderer for a shape.
 
 ## Access Control
 
-[Run submission](../backend/auth.py) accepts admins, evaluators and critic-dev
-agents (optimize or improve). Localhost alone grants no access. Reads use the
-caller's database permissions. The [registry proxy](agent_infrastructure.md#registry-proxy)
-and [LLM proxy](../llm_proxy/routes.py) check access separately.
+[Run submission](../backend/auth.py) accepts admins and evaluators; critic-dev
+credentials can also start child critic runs. Localhost alone grants no access.
+Read routes use caller database permissions and RLS. Authentik SSO is admin-only
+when configured. The [registry proxy](../registry_proxy/) and
+[LLM proxy](../llm_proxy/routes.py) enforce access separately.
