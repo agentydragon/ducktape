@@ -138,38 +138,24 @@ TODO: Consider a separate recovery copy of the Restic repository if needed.
 
 ## Archive projection and browser
 
-The separate `ai-session-archive` Flux Kustomization imports each host repository into a CNPG
-database in this namespace and serves the owner-authenticated browser at
-`https://ai-session-archive.allegedly.works`. It depends on this session-backup Kustomization,
-CNPG, External Secrets, the Forgejo image credential and image policies, and SSO providers.
-The session-backup Kustomization depends only on Piraeus, so an unavailable archive dependency
-does not suspend the Rest Server.
+[Owner browser](https://ai-session-archive.allegedly.works) ·
+[Importer, retry and rebuild](../../../ai_session_archive/README.md) ·
+[Deployment](../../cdk8s/session_archive.py)
 
-Each workstation has a 15-minute CronJob that scans all retained snapshots. Failed or interrupted
-imports retry on a later run, and newly uploaded snapshots appear without a one-time backfill
-command. Each host has its own `Forbid` concurrency policy. Runs are offset by five minutes to
-spread database and repository load. The database is a rebuildable projection and is not backed up;
-the retained Restic snapshots are the durable backup. Database recovery requires reimporting them.
-
-The importers use the workstation's existing REST credentials and the shared Restic encryption
-password for snapshot inventory, diff, file listing, and extraction against the append-only
-server. Those credentials are not read-only: the server permits appends, but rejects pruning and
-deletion. The archive ArtifactGenerator copies the encrypted `secrets/shared/session-backup.yaml`
-file into its own Kustomize directory. Kustomize's `secretGenerator` packages those encrypted file
-contents under the `session-backup.yaml` Secret key; Flux then decrypts that generated Secret
-value after the Kustomize build and before applying it. Each importer reads only the three keys
-for its machine from the mounted file. Restic receives those values in its child process
-environment; the importer does not log them. The separate `session-backup-rest-server-auth` Secret
-continues to hold only `.htpasswd` for the Rest Server.
-
-The deployment's SSO provider creates and reflects `ai-session-archive-oidc` into this namespace.
-Its Authentik application policy and the API's numeric subject check both restrict access to the
-owner. The CNPG app Secret supplies database credentials. Web and importer pods run the
-importer image with `--migrate-database` as an init container before starting, using a
-database migration lock to serialize concurrent runs. The CNPG database and reflected OIDC
-Secret must be ready before the web process can start.
-
-The import root arguments are `/.claude` and `/.codex`. The source service backs up relative
-`.claude` and `.codex` paths from each workstation home, and these are the roots present in the
-Restic tree. A snapshot's presence alone does not establish that all files were read successfully;
-the importer reports incomplete snapshots or failed files as job failures, and those are retried.
+- `ai-session-archive` depends on the backup server, CNPG, External Secrets,
+  SSO providers and image automation. Backup can continue during an archive
+  outage. Restic holds durable history. CNPG has no separate backup.
+- One CronJob per host every 15 min, staggered by 5 min, concurrency `Forbid`.
+  Import `/.claude` and `/.codex`. Incomplete snapshots or failed files fail
+  the Job for retry next cycle. Both importer and web pods run the importer
+  image with `--migrate-database` under an advisory lock before startup.
+- [ArtifactGenerator](../../cdk8s/generate_manifests.py) copies encrypted
+  `secrets/shared/session-backup.yaml`. Kustomize packages it under
+  `session-backup.yaml` in `session-backup-importer-credentials`. Flux
+  decrypts after the build. Each importer mounts the shared file, selects
+  three keys for its host and passes them to Restic via environment.
+  REST credentials allow appends and reads. The server rejects prune and
+  deletion. `session-backup-rest-server-auth` holds only `.htpasswd`.
+- GitLab pull secret for images, CNPG app Secret for SQL, reflected
+  `ai-session-archive-oidc` for web. Authentik policy and the API's
+  numeric subject check both restrict access to the owner.
