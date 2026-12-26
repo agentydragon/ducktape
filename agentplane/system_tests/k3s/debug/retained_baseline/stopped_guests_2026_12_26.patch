@@ -1,0 +1,102 @@
+diff --git a/agentplane/system_tests/deployment/pytest_plugin.py b/agentplane/system_tests/deployment/pytest_plugin.py
+index 6155dfb1db5..16604b01777 100644
+--- a/agentplane/system_tests/deployment/pytest_plugin.py
++++ b/agentplane/system_tests/deployment/pytest_plugin.py
+@@ -101 +101 @@ def deployment(
+-        persist_infrastructure=retain_running_baseline(),
++        persist_infrastructure=retain_running_baseline() or os.environ.get("STOPPED_PROBE") in {"seed", "restart"},
+diff --git a/agentplane/system_tests/deployment/stack.py b/agentplane/system_tests/deployment/stack.py
+index be2523aa60f..f1906ba53a7 100644
+--- a/agentplane/system_tests/deployment/stack.py
++++ b/agentplane/system_tests/deployment/stack.py
+@@ -930,0 +931,7 @@ def running_stack(
++            if os.environ.get("STOPPED_PROBE"):
++                with tracer.start_as_current_span("system_test.probe.stop"):
++                    assert baseline_warm == (os.environ["STOPPED_PROBE"] == "restart")
++                    assert baseline_marker["state"] == "clean"
++                    baseline.stop_previous()
++                    k3s._write_image_store_state("clean")
++                    (baseline._BASELINE_ROOT / "stopped.json").write_text(json.dumps(baseline_marker))
+diff --git a/agentplane/system_tests/k3s/baseline.py b/agentplane/system_tests/k3s/baseline.py
+index 45b0ece4812..cb0a241b7c8 100644
+--- a/agentplane/system_tests/k3s/baseline.py
++++ b/agentplane/system_tests/k3s/baseline.py
+@@ -118 +118 @@ def _shadow_kernel_sysctls() -> None:
+-def _reset_previous_stack(data_dir: Path) -> None:
++def _reset_previous_stack(data_dir: Path, *, preserve_server: bool = False) -> None:
+@@ -129,0 +130,2 @@ def _reset_previous_stack(data_dir: Path) -> None:
++        if preserve_server and entry == data_dir / "server":
++            continue
+@@ -352,0 +355 @@ class K3s:
++        preserve_server: bool = False,
+@@ -356 +359 @@ class K3s:
+-        _reset_previous_stack(self.data_dir)
++        _reset_previous_stack(self.data_dir, preserve_server=preserve_server)
+@@ -373 +376 @@ class K3s:
+-        if not detached:
++        if not detached or os.environ.get("STOPPED_PROBE"):
+@@ -1158 +1161 @@ def _check_endpoint_controller(k3s: K3s) -> None:
+-    kubectl = partial(k3s.kubectl, "-n", "default", "--request-timeout=5s", timeout=10)
++    kubectl = partial(k3s.kubectl, "-n", "default", "--request-timeout=45s", timeout=50)
+@@ -1160 +1163 @@ def _check_endpoint_controller(k3s: K3s) -> None:
+-    kubectl("wait", resource, "-l", controller_selector, "--for=create", "--timeout=5s")
++    kubectl("wait", resource, "-l", controller_selector, "--for=create", "--timeout=45s")
+@@ -1163,2 +1166,2 @@ def _check_endpoint_controller(k3s: K3s) -> None:
+-    kubectl("delete", f"service/{name}", "--cascade=foreground", "--timeout=5s")
+-    kubectl("wait", resource, "-l", selector, "--for=delete", "--timeout=5s")
++    kubectl("delete", f"service/{name}", "--cascade=foreground", "--timeout=45s")
++    kubectl("wait", resource, "-l", selector, "--for=delete", "--timeout=45s")
+@@ -1371 +1374,15 @@ def open_baseline(source: Path, fingerprint: str, *, layers_in_memory: bool) ->
+-            process = k3s.start(layers_in_memory=layers_in_memory, detached=True)
++            stopped = _BASELINE_ROOT / "stopped.json"
++            saved = json.loads(stopped.read_text()) if stopped.exists() else None
++            if saved is not None:
++                assert saved["state"] == "clean"
++                assert saved["fingerprint"] == fingerprint
++                assert saved["identity"]["boot_id"] == Path("/proc/sys/kernel/random/boot_id").read_text().strip()
++                assert k3s.image_store_is_retainable()
++                stopped.unlink()
++            process = k3s.start(
++                layers_in_memory=layers_in_memory,
++                detached=True,
++                metadata_in_memory=True,
++                preserve_image_store=k3s.image_store_is_retainable(),
++                preserve_server=saved is not None,
++            )
+@@ -1381,0 +1399,7 @@ def open_baseline(source: Path, fingerprint: str, *, layers_in_memory: bool) ->
++            if saved is not None:
++                for key in ("namespace_uid", "node_uid", "node_internal_ip"):
++                    assert marker["identity"][key] == saved["identity"][key]
++                assert marker["identity"]["pid"] != saved["identity"]["pid"]
++                _check_endpoint_controller(k3s)
++                for key in ("pki_controller_uids", "vm_controller_uids"):
++                    marker[key] = saved[key]
+@@ -1384,2 +1408,2 @@ def open_baseline(source: Path, fingerprint: str, *, layers_in_memory: bool) ->
+-        span.set_attribute("persistence.outcome", "cold")
+-        return k3s, marker, False
++        span.set_attribute("persistence.outcome", "restart" if saved else "cold")
++        return k3s, marker, saved is not None
+diff --git a/agentplane/system_tests/k3s/recycling_probe.py b/agentplane/system_tests/k3s/recycling_probe.py
+index a478640029f..09095218a76 100644
+--- a/agentplane/system_tests/k3s/recycling_probe.py
++++ b/agentplane/system_tests/k3s/recycling_probe.py
+@@ -85,0 +86,4 @@ def pytest_sessionstart(session: pytest.Session) -> None:
++    arm = {"seed": "restart", "restart": "control", None: "seed"}[previous["arm"] if previous else None]
++    if previous:
++        assert previous["exit_status"] == 0 and not previous["discard_requested"]
++    os.environ["STOPPED_PROBE"] = arm
+@@ -86,0 +91 @@ def pytest_sessionstart(session: pytest.Session) -> None:
++        "arm": arm,
+@@ -120,0 +126,2 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
++        if receipt["arm"] == "control":
++            receipt["discard_requested"] = True
+diff --git a/agentplane/system_tests/vm/defs.bzl b/agentplane/system_tests/vm/defs.bzl
+index 8c2396a604b..9417a7e4808 100644
+--- a/agentplane/system_tests/vm/defs.bzl
++++ b/agentplane/system_tests/vm/defs.bzl
+@@ -3 +3 @@
+-load("//agentplane/system_tests/k3s:defs.bzl", "K3S_PERSISTENCE_PROPERTIES", "K3S_TAGS", "KUBEVIRT_IMAGE_STORE_RECYCLING_KEY", "KVM_EXEC_PROPERTIES", "VM_DIAGNOSTICS_OFF", "k3s_fixture", "k3s_recycling_key")
++load("//agentplane/system_tests/k3s:defs.bzl", "K3S_PERSISTENCE_PROPERTIES", "K3S_TAGS", "KVM_EXEC_PROPERTIES", "VM_DIAGNOSTICS_OFF", "k3s_fixture", "k3s_recycling_key")
+@@ -34 +34 @@ def vm_test(
+-            "test.runner-recycling-key": "kvm-docker-spike-ext4-reclaim-v1-" + k3s_recycling_key(vm = True) if retain_k3s else KUBEVIRT_IMAGE_STORE_RECYCLING_KEY,
++            "test.runner-recycling-key": "kvm-docker-spike-ext4-reclaim-v1-" + k3s_recycling_key(vm = True) if retain_k3s else "kvm-stopped-guests-dec26-0528-v2",
