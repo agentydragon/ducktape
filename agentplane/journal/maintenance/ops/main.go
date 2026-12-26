@@ -1,4 +1,4 @@
-// Command ops renders a guarded Sampler journal or Code Mode frame Job for manual review.
+// Command ops renders a guarded Sampler journal Job for manual review.
 package main
 
 import (
@@ -13,7 +13,6 @@ import (
 	"text/template"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/journal/maintenance"
 )
 
@@ -21,11 +20,9 @@ import (
 var jobYAML string
 
 type job struct {
-	// Image is the Sampler's: the monitor runs it, and so does the worker unless HistoryImage is set.
+	// Image is the deployed Sampler image that the monitor and the worker run.
 	Image string
-	// CodeModeFrames selects prune-code-mode-frames over bulk-reclaim-journal.
-	CodeModeFrames               bool
-	HistoryImage                 string
+	// Apply reclaims, so the worker needs the Sampler's workload identity to reach History.
 	Apply                        bool
 	JournalScope                 maintenance.Scope
 	RecentTail                   uint64
@@ -33,13 +30,7 @@ type job struct {
 	DiskMaxAge                   time.Duration
 }
 
-// Reclaims reports whether the worker needs the Sampler's workload identity to reach History.
-func (j job) Reclaims() bool { return j.Apply && !j.CodeModeFrames }
-
-var (
-	deployedImage        = regexp.MustCompile(`^registry-gitlab\.allegedly\.works/agentydragon/ducktape/agentplane-central-sampler(:devel-[0-9]{14}-[a-f0-9]{7,40}|@sha256:[a-f0-9]{64})$`)
-	deployedHistoryImage = regexp.MustCompile(`^registry-gitlab\.allegedly\.works/agentydragon/ducktape/agentplane-history-service(:devel-[0-9]{14}-[a-f0-9]{7,40}|@sha256:[a-f0-9]{64})$`)
-)
+var deployedImage = regexp.MustCompile(`^registry-gitlab\.allegedly\.works/agentydragon/ducktape/agentplane-central-sampler(:devel-[0-9]{14}-[a-f0-9]{7,40}|@sha256:[a-f0-9]{64})$`)
 
 // guardFlags are the pacing and safety limits every rendered Job takes.
 type guardFlags struct {
@@ -92,44 +83,12 @@ func renderJournal(out io.Writer, args []string) error {
 	return template.Must(template.New("job").Parse(jobYAML)).Execute(out, j)
 }
 
-func renderCodeModeFrames(out io.Writer, args []string) error {
-	flags := flag.NewFlagSet("render-code-mode-frames", flag.ContinueOnError)
-	sampler := flags.String("sampler-image", "", "deployed Sampler image, for the monitor and the Sampler pass")
-	history := flags.String("history-image", "", "run the History pass with this deployed image instead of the Sampler pass")
-	session := flags.String("session", "", "scan one Session UUID")
-	all := flags.Bool("all", false, "scan every Session")
-	apply := flags.Bool("apply", false, "empty the payloads of Code Mode host frames")
-	dryRun := flags.Bool("dry-run", false, "count the frames without writing")
-	guard := addGuardFlags(flags)
-	if err := flags.Parse(args); err != nil {
-		return err
-	}
-	if flags.NArg() != 0 || *apply == *dryRun || *all == (*session != "") || (*session != "" && !canonicaluuid.Valid(*session)) {
-		return errors.New("select exactly one of --session UUID / --all and --dry-run / --apply")
-	}
-	j, err := guard.job()
-	if err != nil {
-		return err
-	}
-	if !deployedImage.MatchString(*sampler) || (*history != "" && !deployedHistoryImage.MatchString(*history)) {
-		return errors.New("expected deployed images for central-sampler and, for the History pass, history-service")
-	}
-	j.CodeModeFrames, j.Image, j.HistoryImage, j.Apply = true, *sampler, *history, *apply
-	if *session != "" {
-		j.JournalScope.Sessions = []string{*session}
-	}
-	return template.Must(template.New("job").Parse(jobYAML)).Execute(out, j)
-}
-
 func main() {
-	render := map[string]func(io.Writer, []string) error{
-		"render-journal": renderJournal, "render-code-mode-frames": renderCodeModeFrames,
-	}
-	if len(os.Args) < 2 || render[os.Args[1]] == nil {
-		slog.Error("use render-journal -h or render-code-mode-frames -h to prepare a guarded Job")
+	if len(os.Args) < 2 || os.Args[1] != "render-journal" {
+		slog.Error("use render-journal -h to prepare a guarded Job")
 		os.Exit(1)
 	}
-	if err := render[os.Args[1]](os.Stdout, os.Args[2:]); err != nil && !errors.Is(err, flag.ErrHelp) {
+	if err := renderJournal(os.Stdout, os.Args[2:]); err != nil && !errors.Is(err, flag.ErrHelp) {
 		slog.Error("render journal maintenance Job", "error", err)
 		os.Exit(1)
 	}

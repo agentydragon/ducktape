@@ -100,8 +100,7 @@ background migrations rewrite whole provider response objects stored before the 
 [summaries](../docs/adr_provider_recording.md), with the rewrite the Sampler applies to its own
 journal, so both journals keep the same payloads. They walk Sessions in id order. A batch ends
 before a Session whose lock is held rather than skipping it, since a skip costs another pass over
-every Session. It waits up to `lock_timeout` only when that Session comes first. Don't repack
-during the block pass: a block merged across the cursor keeps its whole objects.
+every Session. It waits up to `lock_timeout` only when that Session comes first.
 
 An admitted Push stream does not retain writer authority for its lifetime. Before binding or
 reopening a journal, each durable entry batch or attached-snapshot write, and the final seal write,
@@ -142,9 +141,9 @@ still qualifies. These calls cannot bind a writer, authorize a push or reopen a 
    matched this request. The durable watermark may be higher after a concurrent call.
    Retry the same page after a lost reply. An empty verified range gives no new proof.
 
-Append and historical settlement retain the entire item if settlement would delete a
-protected delta or linked frame. The database also rejects removal and settlement ranges
-that touch the prefix. Lossless packing and repacking may still change the physical rows.
+Append settlement retains the entire item if settlement would delete a protected delta or
+linked frame. The database also rejects removal and settlement ranges that touch the prefix.
+Lossless packing may still change the physical rows.
 
 **Rollout and rollback.** New proofs require `ingress.allow_sampler_protection: true`, off
 by default. Drain incompatible History writers and maintenance jobs before enabling it.
@@ -356,8 +355,7 @@ reads at most as many bytes from the tail as the append supplies.
 Other incomplete groups commit immediately as ordinary rows that a later append can pack.
 
 Canonicalized entries, blocks, ordinary rows, settlements, the cursor and the notification all
-commit together. The change uses the existing block format and leaves historical repacking
-to the separate maintenance command.
+commit together.
 
 ### Append and packing metrics
 
@@ -399,99 +397,6 @@ values, 14 cut outcomes, and five storage operations, these eight metric familie
 runtime and resource metrics). Counters include `_total` in their instrument names; Alloy has
 `add_metric_suffixes=false`, so it does not append another counter suffix.
 
-### Online historical repack
-
-Deploy reader support to every History replica before starting an apply run.
-The maintenance command loads the service YAML named by
-`AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE` plus `AGENTPLANE_HISTORY_SERVICE_DATABASE_URL`. It uses
-the same `ingress.event_block_profile` and `ingress.event_block_target_bytes_by_kind` settings as
-the writer, including when live event-block writes are disabled. It does not invoke harnesses or
-providers.
-
-Preview one Session as a canary before applying it:
-
-```sh
-AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE=/etc/agentplane-history/config.yaml \
-AGENTPLANE_HISTORY_SERVICE_DATABASE_URL="$HISTORY_DATABASE_URL" \
-history-service compact-history --session "$SESSION_ID" --dry-run
-```
-
-The command requires exactly one scope (`--session UUID` or `--all`) and one mode (`--dry-run`
-or `--apply`). Dry-run uses a read-only repeatable-read snapshot and writes no journal or progress
-state. It simulates the configured packer over ordinary rows and APB blocks in cursor order. Its totals
-include source block counts, candidate block counts, logical event bytes and estimated packed bytes.
-
-Apply holds the opening `recorded_position`, each Session cursor watermark, and run cursors in
-memory only. It enumerates `session_history` directly, including inactive Sessions, in pages of 100. Candidate decoding and compression happen outside the append lock. A short transaction then
-acquires the Session row with a 250 ms lock timeout and
-a 5 second transaction budget (`--batch-transaction-budget`), revalidates the exact source and
-settlement/removal state, and atomically installs up to four output blocks (`--max-blocks-per-txn`). The whole
-packing transaction is bounded to 256 frames and 8 MiB of block input. Set the flag to 1
-to install a single block per commit. PostgreSQL `transaction_timeout` and the transaction context enforce the budget;
-an expired batch rolls back and retries the same candidate up to three times. Existing blocks matching the next cut and encoded payload stay in place. Other blocks are
-unpacked in bounded units as their frames are merged with ordinary rows and repacked, which
-handles sparse cursors, interleaved kinds and partial block boundaries without nested block spans. The unpack transaction compares raw block metadata and bytes to its prepared
-candidate and inserts already-validated raw frames without decoding the source payload under lock.
-
-Each batch logs `lock_wait`, `lock_wait_budget`, `lock_hold`, `budget` and `outcome` separately.
-Repacker database connections use `application_name=history-repack` for canary observation. A
-synthetic integration canary stalls one unpack transaction for 750 ms with a 2 second budget and
-verifies that a concurrent append waits only for that transaction. It records the measured wait,
-hold and append wait in the test output; this PR did not run a live apply canary.
-
-The database stores no repack run or per-Session progress records. Each bounded batch commits its
-event-row/block replacement atomically. If the process stops, the next invocation rescans Sessions
-from the beginning; previously committed blocks and ordinary rows remain valid inputs, so the scan
-can safely repeat work. A rescan with the same profile and unchanged input leaves journal rows untouched. Within one process, Session watermarks and cursors advance in memory.
-Busy Sessions and batches that exhaust their budget are deferred while the command scans the rest,
-then retried in three bounded sweeps. If contention remains, the command exits with a busy or budget
-error; a later invocation starts a fresh safe scan. Avoid overlapping all-session runs because they
-can increase lock contention and repeat work, even though each batch revalidates its source under
-the Session lock.
-
-The default processing limit is 1 MiB of source payload per second. Use
-`--bytes-per-second N` to tune it. `--pause-file PATH` pauses before the next batch while the file
-exists and resumes when it is removed. A live control file can also be set with `--guard-file PATH`:
-
-```json
-{ "updated_at": "2026-11-26T12:00:00Z", "replica_lag_bytes": 0, "free_bytes": 10737418240, "pause": false }
-```
-
-Missing, malformed or stale guard data pauses the job. Set
-`--max-replica-lag-bytes N` and `--min-free-bytes N` to pause at those thresholds; both require a
-guard file. Refresh `updated_at` from the operator's existing replica-lag and free-space monitoring.
-Keep a pause file or set `pause: true` when the source metrics are unavailable.
-
-After the canary apply, inspect aggregate inventory:
-
-```sh
-AGENTPLANE_HISTORY_SERVICE_DATABASE_URL="$HISTORY_DATABASE_URL" history-service inventory-history
-```
-
-The JSON reports ordinary row counts and bytes plus total and invalid block counts. Invalid blocks
-are counted separately and must be investigated before relying on the inventory.
-Run another all-session dry-run, then schedule `compact-history --all --apply` in bounded windows.
-Use [the manual Job template](ops/compact-history-job.yaml) and the
-[inventory Job template](ops/inventory-history-job.yaml) with the deployed image. Watch database
-free space, WAL archiving and replication lag throughout. Ordinary vacuum makes freed space
-reusable; repacking does not shrink relation files.
-
-For a one-Session canary on PostgreSQL 18.1, sample the repacker backends while the command keeps
-its connections open:
-
-```sql
-SELECT pid, (pg_stat_get_backend_wal(pid)).wal_bytes AS wal_bytes
-FROM pg_stat_activity
-WHERE application_name = 'history-repack'
-ORDER BY pid;
-```
-
-Record the initial and final `wal_bytes` for every repacker PID, allow backend statistics to flush,
-and capture the final sample before those connections close. Sum per-PID deltas for committed work.
-If a PID appears after the initial sample or disappears before the final sample, mark WAL attribution
-incomplete rather than substituting a cluster LSN delta. Cluster WAL and replica lag remain pressure
-signals. Agentplane does not need to be quiesced for this one-Session measurement.
-
 ### Live ingress packing probe
 
 `bb run //agentplane/history_service/ops:probe_ingress -- --target HOST:PORT --ca-file PATH
@@ -511,7 +416,7 @@ executor metadata.
 
 Readback alone does not prove packing is enabled: inspect `session_event_block` for the probe's
 Session UUID, require at least one block, and check that the sum of block cursor-array lengths plus
-ordinary row count equals 162. This also separates live packing from a historical maintenance pass.
+ordinary row count equals 162.
 
 ## Delta settlement
 
@@ -527,42 +432,6 @@ them; the fold and the app's raw-history readers treat a settled cursor as absen
 journal keeps every entry. On by default; setting `ingress.settle_deltas` to false keeps every
 stored entry, for debugging. Why and what it drops:
 [delta settlement ADR](../docs/adr_delta_settlement.md).
-
-### Historical settlement
-
-The same image supports `history-service settle-history --session UUID --dry-run` and `--apply`.
-Use `--all` instead of `--session UUID` to visit retained Sessions in recording order. Both the scope
-and mode are required. This command needs only `AGENTPLANE_HISTORY_SERVICE_DATABASE_URL`; it does
-not start the service, run migrations, restart runners or call providers.
-
-Each Session is scanned in pages of at most 128 entries / 1 MiB, with an oversized entry alone.
-The scan retains completion cursors and the last observation referencing each source cursor, not
-event bodies. Memory grows with the number of source references in one Session. Each eligible
-completion uses the ordinary settlement checks, including the 20,000-entry span limit. A later
-observation citing a chunk keeps that item's deltas. Dry runs use read-only transactions and log eligible logical entries and uncompressed protobuf
-payload bytes, including packed entries; these are not physical storage savings estimates.
-
-Apply commits one completion per transaction, with a 30-second deadline and a 1-second lock timeout.
-It checks eligibility in a read-only transaction before taking any write lease; ineligible or
-already settled completions leave the projector alone.
-It acquires the projection lease and locks the Session against appends. A changed prefix or a live
-projection lease stops that Session's pass; `--all` visits the other Sessions before exiting nonzero.
-Rerun after the Session quiets or the fold catches up. Earlier commits remain applied. Recorded
-settlements are skipped on rerun.
-The transaction removes the deltas and their projection evidence, records settlement metadata and
-cleanup ranges, and wakes History followers. Cleanup ranges correct readers already past the old
-completion; item bodies, checkpoints and stderr stay intact. A projector holding an old fetched
-page loses its lease fence and cannot restore deleted evidence.
-
-For staging, copy [the manual Job template](ops/settle-history-job.yaml), replace its image with the
-deployed History image containing this command, and create it with `kubectl create -f`.
-The template starts with a dry run of the measured reasoning Session. Inspect the Job's logs,
-then create a new Job with `--apply`. Verify History page/sequence reads, completion/stderr retention,
-and projection evidence before replacing the Session scope with `--all`. The Job uses the existing
-History ServiceAccount, network-policy label and database Secret; no new RBAC or permanent workload.
-It is not included in Flux. Kubernetes retries are safe; cancel by deleting the Job. Cancellation
-keeps already committed settlements. Reverting the code does not restore deleted chunk boundaries.
-Ordinary PostgreSQL vacuum makes freed space reusable; this command does not shrink relation files.
 
 ## Removed ranges
 

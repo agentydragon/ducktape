@@ -129,48 +129,6 @@ func TestOwnershipCommandParsesMaintenanceModesBeforeOpeningDatabase(t *testing.
 	}
 }
 
-func TestCompactJournalRequiresScopeAndMode(t *testing.T) {
-	t.Setenv(samplersettings.DatabaseURLEnv, "")
-	for _, args := range [][]string{
-		{},
-		{"--all"},
-		{"--apply"},
-		{"--all", "--session", "one", "--dry-run"},
-		{"--session", "one", "--apply", "--dry-run"},
-		{"--all", "--apply", "extra"},
-	} {
-		if err := runCompactJournal(t.Context(), args); err == nil || !strings.Contains(err.Error(), "select exactly one") {
-			t.Errorf("compact-journal %v: got %v, want scope/mode error", args, err)
-		}
-	}
-	for _, args := range [][]string{{"--session", "one", "--dry-run"}, {"--all", "--apply"}} {
-		if err := runCompactJournal(t.Context(), args); err == nil || !strings.Contains(err.Error(), samplersettings.DatabaseURLEnv) {
-			t.Errorf("compact-journal %v: got %v, want missing database URL", args, err)
-		}
-	}
-	if err := runCompactJournal(t.Context(), []string{
-		"--session", "one", "--dry-run", "--event-block-level=5",
-	}); err == nil || !strings.Contains(err.Error(), "invalid event block profile") {
-		t.Fatalf("invalid compact-journal profile error=%v", err)
-	}
-}
-
-func TestCompactJournalRejectsExplicitInvalidLimitsBeforeConnecting(t *testing.T) {
-	t.Setenv(samplersettings.DatabaseURLEnv, "")
-	for _, args := range [][]string{
-		{"--max-blocks-per-txn=0"},
-		{"--lock-wait=0", "--lock-hold=0"},
-		{"--busy-retries=-1"},
-		{"--batch-delay=-1s"},
-		{"--retry-delay=-1s"},
-	} {
-		err := runCompactJournal(t.Context(), append([]string{"--all", "--dry-run"}, args...))
-		if err == nil || strings.Contains(err.Error(), samplersettings.DatabaseURLEnv) {
-			t.Errorf("compact-journal %v: expected invalid limits before database access, got %v", args, err)
-		}
-	}
-}
-
 func TestVerifyJournalRejectsArgumentsAndRequiresDatabaseURL(t *testing.T) {
 	t.Setenv(samplersettings.DatabaseURLEnv, "")
 	if err := runVerifyJournal(t.Context(), []string{"--all"}); err == nil || err.Error() != "verify-journal does not accept arguments" {

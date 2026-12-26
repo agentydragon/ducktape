@@ -63,22 +63,6 @@ SELECT sized.first_sequence::bigint AS first_sequence, sized.last_sequence::bigi
     (CASE WHEN sized.bytes <= sqlc.arg(max_bytes)::bigint THEN sized.payload END)::bytea AS payload, sized.is_block::bool AS is_block
 FROM sized ORDER BY sized.first_sequence, sized.last_sequence, sized.is_block;
 
--- name: NextJournalStorage :one
-WITH next_storage AS (
-    (SELECT e.sequence AS first_sequence, e.sequence AS last_sequence, e.entry AS payload, FALSE AS is_block
-     FROM sampler_event e WHERE e.session_id = sqlc.arg(session_id)::text AND e.sequence BETWEEN sqlc.arg(first)::bigint AND sqlc.arg(last)::bigint
-     ORDER BY e.sequence LIMIT 1)
-    UNION ALL
-    (SELECT b.first_sequence, b.last_sequence, b.payload, TRUE FROM sampler_event_block b
-     WHERE b.session_id = sqlc.arg(session_id)::text
-        AND b.first_sequence BETWEEN sqlc.arg(earliest)::bigint AND sqlc.arg(last)::bigint AND b.last_sequence >= sqlc.arg(first)::bigint
-     ORDER BY b.first_sequence LIMIT 1)
-)
-SELECT next_storage.first_sequence::bigint AS first_sequence, next_storage.last_sequence::bigint AS last_sequence,
-    (CASE WHEN octet_length(next_storage.payload) <= sqlc.arg(max_bytes)::bigint THEN next_storage.payload END)::bytea AS payload,
-    next_storage.is_block::bool AS is_block, octet_length(next_storage.payload)::bigint AS stored_bytes
-FROM next_storage ORDER BY next_storage.first_sequence LIMIT 1;
-
 -- Fetch payloads only when the combined tail might seal. The pending run uses part of the entry and byte
 -- targets. A gap or possibly compressed persisted row requires packing even below the remaining targets.
 -- name: LiveJournalTail :many
@@ -138,15 +122,6 @@ VALUES (sqlc.arg(session_id), sqlc.arg(destination), sqlc.arg(store_id), 0, sqlc
 
 -- name: SetJournalVerifiedThrough :exec
 UPDATE sampler_journal_protection SET verified_through = sqlc.arg(verified_through) WHERE session_id = sqlc.arg(session_id);
-
--- name: ReplaceJournalBlockPayload :execrows
-UPDATE sampler_event_block SET payload = sqlc.arg(replacement)
-WHERE session_id = sqlc.arg(session_id) AND first_sequence = sqlc.arg(first_sequence) AND last_sequence = sqlc.arg(last_sequence)
-    AND payload = sqlc.arg(previous);
-
--- name: ReplaceJournalEvent :execrows
-UPDATE sampler_event SET entry = sqlc.arg(replacement)
-WHERE session_id = sqlc.arg(session_id) AND sequence = sqlc.arg(sequence) AND entry = sqlc.arg(previous);
 
 -- name: AdvanceJournalReclaim :one
 UPDATE sampler_journal_protection SET reclaimed_through = sqlc.arg(reclaimed_through)

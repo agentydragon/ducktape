@@ -23,8 +23,7 @@ import (
 // summaries. Rows go before blocks: ingress seals rows into a new block, which can land behind the block cursor.
 //
 // Only boundary-record entries hold responses, so a batch walks Sessions in id order and reads each one's
-// entries of that kind through the kind index. It holds the session_history row lock that ingress and
-// repacking take.
+// entries of that kind through the kind index. It holds the session_history row lock that ingress takes.
 
 // sessionKey is a scan position: entries of SessionID after Cursor remain, then every later Session.
 type sessionKey struct {

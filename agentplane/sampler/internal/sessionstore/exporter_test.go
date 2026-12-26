@@ -337,20 +337,12 @@ func TestHistoryExportReconcilesLostAcknowledgementAndConcurrentCommits(t *testi
 			t.Fatal(err)
 		}
 	}
-	if _, err := store.CompactJournal(t.Context(), session.ID, true); err != nil {
-		t.Fatal(err)
-	}
+	packJournalSuffix(t, store, session.ID)
 	if count := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_event_block WHERE session_id=$1`, session.ID); count == 0 {
 		t.Fatal("export fixture produced no event blocks")
 	}
 	history := &fixtureHistory{entries: map[uint64]*eventlogpb.EventEntry{}, loseAcknowledgement: true, received: make(chan uint64, 1024)}
-	history.onEntry = func() error {
-		if err := admitExportEvent(t.Context(), store, session.ID, sealAt); err != nil {
-			return err
-		}
-		_, err := store.CompactJournal(t.Context(), session.ID, true)
-		return err
-	}
+	history.onEntry = func() error { return admitExportEvent(t.Context(), store, session.ID, sealAt) }
 	target, tls := startFixtureHistory(t, history)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
@@ -546,10 +538,6 @@ func TestJournalReclaimedPrefixAndCorruptSuffix(t *testing.T) {
 	if err != nil || inv.Totals().ReclaimedEntries != 2 || inv.Totals().VerificationError() != nil {
 		t.Fatalf("inventory: %+v %v", inv, err)
 	}
-	result, err := store.CompactJournal(ctx, id, false)
-	if err != nil || result.Events != 6 {
-		t.Fatalf("repack: %+v %v", result, err)
-	}
 	postgres.Exec(t, store.DB(), `DELETE FROM sampler_event WHERE session_id=$1 AND sequence=7`, id)
 	if _, err := store.Events(ctx, id, 2, 10); err == nil {
 		t.Fatal("read crossed gap")
@@ -557,9 +545,6 @@ func TestJournalReclaimedPrefixAndCorruptSuffix(t *testing.T) {
 	inv, err = store.VerifyJournalInventory(ctx)
 	if err != nil || inv.Totals().MissingSequences != 1 || inv.Totals().VerificationError() == nil {
 		t.Fatalf("gap: %+v %v", inv, err)
-	}
-	if _, err := store.CompactJournal(ctx, id, true); err == nil {
-		t.Fatal("repacked across gap")
 	}
 }
 

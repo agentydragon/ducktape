@@ -134,7 +134,7 @@ func TestBulkJournalRangeRespectsReviewedBoundsAndRetries(t *testing.T) {
 		entries != 5 || removed != got.EncodedBytes || removed <= 0 {
 		t.Fatalf("resumed: %+v protected=%d entries=%d removed=%d, %v", got, history.protected, entries, removed, err)
 	}
-	if bounds, err := store.journalBounds(ctx, id); err != nil || bounds != (journalBounds{floor: 6, tail: 8}) {
+	if bounds, err := readJournalBounds(ctx, store.db, id); err != nil || bounds != (journalBounds{floor: 6, tail: 8}) {
 		t.Fatalf("bounds %+v: %v", bounds, err)
 	}
 }
@@ -166,7 +166,7 @@ func TestBulkJournalRangeRejectsIncompleteProof(t *testing.T) {
 	if err == nil || got.Through != 0 || history.protected != 2 {
 		t.Fatalf("incomplete proof: %+v, %v", got, err)
 	}
-	if bounds, err := store.journalBounds(t.Context(), id); err != nil || bounds.floor != 0 {
+	if bounds, err := readJournalBounds(t.Context(), store.db, id); err != nil || bounds.floor != 0 {
 		t.Fatalf("floor changed: %+v, %v", bounds, err)
 	}
 }

@@ -416,9 +416,8 @@ where simpler. Housekeeping purges can wait.
    consider retaining UID, name, owner and creation and deactivation times.
    Keep names unique among live records in scope.
 2. Trace model context, requests, responses, tool outputs and diagnostic copies
-   through journals, packed blocks and projections. Existing [History compaction](../history_service/internal/storage/compact_history.go)
-   and [sampler repacking](../sampler/internal/sessionstore/compact_journal.go)
-   cannot prove deletion. Verify the payloads are gone and measure space
+   through journals, packed blocks and projections. Lossless block packing ([History](../history_service/internal/storage/pack.go),
+   [Sampler](../sampler/internal/sessionstore/journal_packing.go)) cannot prove deletion. Verify the payloads are gone and measure space
    reclaimed per store. A hidden transcript may still have a full replay copy.
 3. Compare explicit purge with expiry after stop. Preserve unread mail and
    History until [explicit deletion](task_dag.md#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes).

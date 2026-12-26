@@ -93,7 +93,7 @@ The migration fails on incomplete data. Only roll back to releases that write al
 See [effect recovery](docs/effect_json_rollout.md) for settlement nullness, retry suppression and the legacy column drop.
 
 For image rollback, check [provider intent requirements](SPEC.md#continuation-and-schema-compatibility),
-[sampling recovery](SPEC.md#sampling-recovery) and [journal packing and verification](#apb-v1-journal-repacking-and-verification).
+[sampling recovery](SPEC.md#sampling-recovery) and [journal packing and verification](#apb-v1-journal-blocks-and-verification).
 Before rollout, drain writers that do not maintain the recovery projection. Check for unresolved
 sampling attempts with missing dispatch evidence:
 
@@ -226,8 +226,7 @@ earlier releases stored, in that order. Enqueue them only once every writer stor
 a pass never revisits a row behind its cursor. Records split into fragments stay whole.
 **Deviation:** a journal batch doesn't skip a locked Session. It ends before that Session, and waits
 up to `lock_timeout` only when the Session is first in its page, because a skip costs another pass
-over the whole journal. Don't run `compact-journal` during the block pass: a block it merges across
-the cursor keeps its whole objects. To stop a migration, set `finished_at = now()` on its row; clear
+over the whole journal. To stop a migration, set `finished_at = now()` on its row; clear
 it to resume from the stored cursor.
 An attempt's `correlation_id` links its dispatch, events and result.
 
@@ -245,10 +244,9 @@ and these frames had grown to ~69 GiB across the Sampler and History journals. W
 `cell`, `tool` and `executor` records still tie each exec call to its nested effects and result,
 but the host's requests, replies and delegate exchanges are not kept, and the
 `sampler_javascript_send_*` metrics record nothing. No recovery path reads these frames.
-[`prune-code-mode-frames`](../journal/maintenance/README.md#empty-stored-code-mode-host-frames)
-empties frames already stored in both journals.
+Records stored before staging turned it off keep their cursors with empty payloads, in both journals.
 
-## APB v1 journal repacking and verification
+## APB v1 journal blocks and verification
 
 Sampler compares each APB v1 block with its events' standalone encodings. For a protobuf of at
 least 4 KiB, the standalone encoding uses gzip when compression saves space. An APB block
@@ -263,20 +261,6 @@ fill a quarter of the entry target. Every frame in the run must be at most 2 KiB
 must use less than half the bytes needed for the new standalone encodings. Other events stay
 in standalone rows. An event larger than the byte target can still fit within the 8 MiB
 hard limit, including framing.
-
-The `compact-journal` command repacks retained rows and APB blocks with the configured profile.
-For each Session, it captures a fixed opening cursor and processes batches
-of at most 256 entries and 8 MiB. Its cursor exists only in process memory and advances after each
-batch commits. The repacker prepares frames and compresses them outside the Session lock. Under
-the lock, it matches the exact source rows and payloads before replacing them in one transaction.
-By default each transaction installs at most four APB blocks. Set `--max-blocks-per-txn=1`
-to commit one output block at a time. The existing entry and byte limits still apply.
-Set `--lock-wait` (default 5s) for acquisition and `--lock-hold` (default 250ms) for work after acquisition.
-Both accept whole milliseconds from 1ms to 1m. On restart, it scans from the beginning and skips batches whose stored bytes already
-match the profile. After the short `--busy-retries` are exhausted, a single-Session command waits
-5 seconds and retries from its last committed batch. Consecutive waits double up to 5 minutes.
-`--all` finishes its keyset scan before revisiting only the busy Sessions in rounds with the same
-backoff. Both modes release the transaction before waiting and stop on cancellation.
 
 Sampler and History share the nested `event_block_profile` settings. The base profile targets 64 KiB
 with zstd level 3 and 128 entries for Sampler or 32 for History. History can override the byte
@@ -310,30 +294,8 @@ ordinary inserts and packing deletes per cursor, and History WAL per cursor. Mea
 commit to visible History and Thread separately for sparse, busy, first and terminal observations.
 Clear the window setting to end the trial.
 
-Set the repack flags `--event-block-target-bytes`, `--event-block-target-entries` and
-`--event-block-level` to match the live writer’s `target_bytes`, `target_entries` and `level`. The
-`compression` setting accepts `EVENT_BLOCK_COMPRESSION_ZSTD`.
-
-A maintenance page seals its final partial block. Preview and apply compare the complete output
-(including ordinary rows) with the original stored payloads. If the page would grow,
-the repacker keeps the original layout.
-Compare `output_bytes` with `stored_bytes`; `packed_bytes` counts block payloads only.
-The size comparison covers a completed page: an interrupted multi-transaction page can still have
-temporary standalone suffix rows until replay resumes.
-
-Preview a canary, then apply the same scope:
-
-```text
-compact-journal --session ID --dry-run
-compact-journal --session ID --apply
-compact-journal --all --apply
-```
-
-The command requires an explicit `--dry-run` or `--apply`. Optional delay and pause-file settings
-control pacing. Each invocation processes its full opening watermark. For a manual Kubernetes
-run, set the image in the
-[`compact-journal` Job template](ops/compact-journal-job.yaml) or
-[`verify-journal` Job template](ops/verify-journal-job.yaml) to the deployed Sampler image.
+For a manual Kubernetes run of `verify-journal`, set the image in the
+[Job template](ops/verify-journal-job.yaml) to the deployed Sampler image.
 Verification inventories every owner and Session in one repeatable-read snapshot. It counts
 reclaimed entries separately and rejects gaps in the retained range, unsupported encodings,
 invalid records, overlaps and out-of-range entries. Only `reclaimed_through` changes the first

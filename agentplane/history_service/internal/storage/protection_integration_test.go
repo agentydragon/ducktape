@@ -63,7 +63,7 @@ func TestSamplerJournalStatusSeparatesDataAndSnapshotCursors(t *testing.T) {
 	}
 }
 
-func TestProtectPrefixRetriesAfterRepackingAndLostReply(t *testing.T) {
+func TestProtectPrefixRetriesAfterLostReply(t *testing.T) {
 	events := repackTestEntries(128)
 	events[1].Event.SourceSequences = []uint64{1}
 	store, journal, storeID := protectionFixture(t, events)
@@ -99,12 +99,6 @@ func TestProtectPrefixRetriesAfterRepackingAndLostReply(t *testing.T) {
 	p, err = restarted.SamplerJournalStatus(ctx, journal)
 	if err != nil || p.ProtectedThrough != 64 || p.StoreID != storeID {
 		t.Fatalf("restarted History = %+v, err %v", p, err)
-	}
-	if _, err := restarted.RepackSession(ctx, journal.SessionID, true, nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, blocks := packedRows(t, store, journal.SessionID); blocks == 0 {
-		t.Fatal("expected repacked prefix")
 	}
 	for _, page := range []struct {
 		after, verified, protected uint64
@@ -174,7 +168,7 @@ func TestProtectedNativeFramePreventsLaterSettlementAndRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if err := RecordSettlement(ctx, tx, j.SessionID, settle(events)); err == nil {
+	if err := recordSettlement(ctx, tx, j.SessionID, settle(events), nil); err == nil {
 		t.Fatal("legacy settlement crossed protection")
 	}
 }

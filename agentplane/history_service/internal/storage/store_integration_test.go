@@ -1205,7 +1205,7 @@ func TestProviderHTTPBodyIsCanonicalizedAtIngressAndOnRead(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	seedBlockFromRows(t, store.db, sessionID, []int64{2}, false)
+	seedBlockFromRows(t, store.db, sessionID, []int64{2})
 	assertEntries(t, readPage(t, store, sessionID, 0, 2).GetEntries(), wants...)
 	assertEntries(t, foldEntries(), wants...)
 	assertEntries(t, followPage(t, store, sessionID, 0).Entries, wants...)

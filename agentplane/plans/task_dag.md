@@ -1964,7 +1964,7 @@ considering expansion. No backup re-enable.
 ### `SAMPLER_EXPORT_COALESCING_TRIAL` — deferred staging experiment
 
 **Deferred. Keep the window at zero.** Outside [maintenance windows](../debug/storage/2026_12_18_sampler.md#between-the-history-scan-and-its-retry), compare the
-[50 ms, 64-entry trial](../sampler/README.md#apb-v1-journal-repacking-and-verification)
+[50 ms, 64-entry trial](../sampler/README.md#apb-v1-journal-blocks-and-verification)
 against a matched zero-window control. Keep the 512-entry cap, byte budgets, packing thresholds
 and workload fixed. Measure backlog, visibility, write cost and catch-up. Check ordered replay,
 digests and commit-before-ACK. Restore zero and record results and rollout decision before

@@ -284,32 +284,6 @@ func loadEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, reference
 	return entries, nil
 }
 
-// ReadEntry reads an exact retained cursor, including a packed entry. Callers hold their own snapshot.
-func ReadEntry(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, cursor uint64) (*eventlogpb.EventEntry, error) {
-	if cursor == 0 {
-		return nil, sql.ErrNoRows
-	}
-	refs, err := eventReferences(ctx, tx, sessionID, cursor-1, cursor, nil, 1, false)
-	if err != nil {
-		return nil, err
-	}
-	entries, err := loadEntries(ctx, tx, sessionID, refs)
-	if err != nil {
-		return nil, err
-	}
-	if len(entries) == 0 {
-		return nil, sql.ErrNoRows
-	}
-	return entries[0], nil
-}
-
-// CountEventPayloads counts logical events and uncompressed protobuf bytes, including packed entries.
-// Block compression is shared across entries, so it has no exact per-entry physical byte cost.
-func CountEventPayloads(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, first, last uint64) (int64, int64, error) {
-	countEventPayloadsRow, err := sqlcdb.New(tx).CountEventPayloads(ctx, sessionID, int64(first), int64(last))
-	return countEventPayloadsRow.Count, countEventPayloadsRow.Total, err
-}
-
 func deleteEventRangesObserved(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, ranges []*historypb.CursorRange, measured *appendMeasurements) error {
 	q := sqlcdb.New(tx)
 	if len(ranges) == 0 {
@@ -356,7 +330,7 @@ func deleteEventRangesObserved(ctx context.Context, tx *sql.Tx, sessionID uuid.U
 			return err
 		}
 		if len(block.frames) > 0 {
-			// Restore exact survivor frames as ordinary rows; a later repack can seal them again.
+			// Restore exact survivor frames as ordinary rows.
 			for i, f := range block.frames {
 				e := block.entries[i]
 				if err := q.RestoreEvent(ctx, sqlcdb.RestoreEventParams{
@@ -372,4 +346,18 @@ func deleteEventRangesObserved(ctx context.Context, tx *sql.Tx, sessionID uuid.U
 		}
 	}
 	return nil
+}
+
+// Bound payloads buffered by sqlc :many queries. Each block can hold 8 MiB.
+const blockReadBatch = 4
+
+func unmarshalRawEntry(payload []byte) (*eventlogpb.EventEntry, error) {
+	entry := new(eventlogpb.EventEntry)
+	if err := proto.Unmarshal(payload, entry); err != nil {
+		return nil, err
+	}
+	if entry.GetCursor() == 0 || entry.GetEvent() == nil {
+		return nil, errors.New("invalid event row")
+	}
+	return entry, nil
 }

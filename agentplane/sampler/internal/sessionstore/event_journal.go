@@ -52,12 +52,6 @@ func (s *Store) Events(ctx context.Context, id string, after uint64, limit int) 
 // change which absolute cursors must still exist locally.
 type journalBounds struct{ floor, tail uint64 }
 
-func (s *Store) journalBounds(ctx context.Context, id string) (journalBounds, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
-	defer cancel()
-	return readJournalBounds(ctx, s.db, id)
-}
-
 func readJournalBounds(ctx context.Context, db sqlcdb.DBTX, id string) (journalBounds, error) {
 	row, err := sqlcdb.New(db).JournalBounds(ctx, id)
 	b := journalBounds{floor: uint64(row.Floor), tail: uint64(row.Cursor)}
