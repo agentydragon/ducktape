@@ -507,6 +507,8 @@ def _certify_baseline(
     marker: dict[str, Any],
     resources: contextlib.ExitStack,
     volumes: contextlib.ExitStack,
+    *,
+    publish_running: bool = True,
 ) -> int:
     with tracer.start_as_current_span("system_test.stack.resources.close"):
         resources.close()
@@ -521,7 +523,8 @@ def _certify_baseline(
         volumes.close()
     with tracer.start_as_current_span("system_test.stack.baseline.certify"):
         marker["state"] = "clean"
-        baseline.write_marker(marker)
+        if publish_running:
+            baseline.write_marker(marker)
     return workspace_storage.released_devices if workspace_storage is not None else 0
 
 
@@ -567,6 +570,8 @@ def running_stack(
         raise ValueError("VM/Firecracker deployment and lifecycle extension do not match")
     work = Path(tempfile.mkdtemp())
     runtime = runtime_factory(work) if runtime_factory is not None else None
+    stopped_baseline = runtime.stopped_baseline if runtime is not None else None
+    persist_infrastructure = persist_infrastructure or stopped_baseline is not None
     guest = runtime.guest if runtime is not None else None
     runtime_setup = runtime.runtime_setup if runtime is not None else None
     retained_infrastructure = runtime.retained_infrastructure if runtime is not None else None
@@ -594,6 +599,7 @@ def running_stack(
     k3s = K3s(work, inputs.binary)
     with (
         baseline.invalidate_snapshot_on_action_error(enabled=persist_infrastructure),
+        contextlib.ExitStack() as work_cleanup,
         contextlib.ExitStack() as trace_cleanup,
         contextlib.ExitStack() as block_cleanup,
         contextlib.ExitStack() as retained_cleanup,
@@ -605,35 +611,32 @@ def running_stack(
             )
             if staged_guest_root is not None:
                 # Registered before k3s so it unmounts only after k3s and its VMs are gone.
-                cleanup.enter_context(guest_root.mounted(staged_guest_root))
+                work_cleanup.enter_context(guest_root.mounted(staged_guest_root))
             # A VM stack's layers would leave too little memory for its guests (README § Image layers in memory).
             baseline_warm = False
             if persist_infrastructure:
-                # The retained daemon writes outside this action's outputs, even on cold start.
-                # Register before attach so a failed baseline shutdown also leaves its logs.
-                trace_cleanup.callback(baseline.capture_retained_logs, k3s.data_dir, undeclared_outputs_dir())
-                k3s, baseline_marker, baseline_warm = baseline.open_baseline(
+                fingerprint = baseline.fingerprint(
                     inputs.binary,
-                    baseline.fingerprint(
-                        inputs.binary,
-                        cert_manager
-                        + trust_manager
-                        + baseline_resources
-                        + (retained_infrastructure.baseline_objects() if retained_infrastructure is not None else []),
-                        pki_images | infrastructure_images,
-                        layers_in_memory=not uses_guest_runtime,
-                        helpers={
-                            "certificates.py": Path(certificates.__file__),
-                            **(
-                                retained_infrastructure.baseline_helpers()
-                                if retained_infrastructure is not None
-                                else {}
-                            ),
-                        },
-                    ),
+                    cert_manager
+                    + trust_manager
+                    + baseline_resources
+                    + (retained_infrastructure.baseline_objects() if retained_infrastructure is not None else []),
+                    pki_images | infrastructure_images,
                     layers_in_memory=not uses_guest_runtime,
+                    helpers={
+                        "certificates.py": Path(certificates.__file__),
+                        **(retained_infrastructure.baseline_helpers() if retained_infrastructure is not None else {}),
+                    },
                 )
-                retained_cleanup.enter_context(_stop_retained_baseline_on_error(k3s, baseline_marker))
+                if stopped_baseline is not None:
+                    baseline_marker, baseline_warm = retained_cleanup.enter_context(stopped_baseline(k3s, fingerprint))
+                else:
+                    # A retained daemon writes outside this action's outputs, even on cold start.
+                    trace_cleanup.callback(baseline.capture_retained_logs, k3s.data_dir, undeclared_outputs_dir())
+                    k3s, baseline_marker, baseline_warm = baseline.open_baseline(
+                        inputs.binary, fingerprint, layers_in_memory=not uses_guest_runtime
+                    )
+                    retained_cleanup.enter_context(_stop_retained_baseline_on_error(k3s, baseline_marker))
             else:
                 # An executor can restore a retained snapshot even when this action opts out.
                 # Stop its exact owned server before resetting the ordinary stack's state.
@@ -662,7 +665,7 @@ def running_stack(
                 else:
                     logger.error("preserving %s because a fixture loop device did not detach", work)
 
-            block_cleanup.callback(remove_work)
+            work_cleanup.callback(remove_work)
             if workspace_storage is not None:
                 block_cleanup.enter_context(workspace_storage)
             with tracer.start_as_current_span("system_test.collector.expose"):
@@ -921,7 +924,14 @@ def running_stack(
             # must pass before we can certify the baseline, while the API and retained node stay live.
             with tracer.start_as_current_span("system_test.stack.cleanup"):
                 released_devices = _certify_baseline(
-                    k3s, fixture, guest, workspace_storage, baseline_marker, cleanup, block_cleanup
+                    k3s,
+                    fixture,
+                    guest,
+                    workspace_storage,
+                    baseline_marker,
+                    cleanup,
+                    block_cleanup,
+                    publish_running=stopped_baseline is None,
                 )
                 persistence_evidence["workspace_loop_devices_released"] = released_devices
                 persistence_evidence["cleanup"] = "complete"

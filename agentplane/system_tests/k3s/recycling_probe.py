@@ -7,6 +7,7 @@ import os
 import socket
 import subprocess
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -15,8 +16,8 @@ from python.runfiles import Runfiles
 from agentplane.system_tests.k3s import baseline
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
-_RECEIPT = Path("/var/lib/k3s-recycling-probe.json")
-_DATA = Path("/var/lib/k3s-recycled")
+_RECEIPT = baseline.RECYCLING_RECEIPT
+_DATA = baseline.RECYCLING_DATA
 _BACKING = Path("/var/lib/k3s-recycled.ext4")
 _CGROUP = Path("/sys/fs/cgroup")
 
@@ -81,13 +82,26 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
 
 
+def _publish(receipt: dict[str, Any]) -> None:
+    temporary = _RECEIPT.with_suffix(".tmp")
+    temporary.write_text(json.dumps(receipt))
+    temporary.replace(_RECEIPT)
+    (undeclared_outputs_dir() / "recycled-runner.json").write_text(json.dumps(receipt))
+
+
 def pytest_sessionstart(session: pytest.Session) -> None:
-    previous = json.loads(_RECEIPT.read_text()) if _RECEIPT.exists() else None
+    try:
+        previous = json.loads(_RECEIPT.read_text())
+    except FileNotFoundError, ValueError:
+        previous = None
+    if not isinstance(previous, dict) or not previous.get("action_instance") or not previous.get("runner_instance"):
+        previous = None
     receipt = {
         "runner_instance": previous["runner_instance"] if previous else str(uuid4()),
         "action_instance": str(uuid4()),
         "previous_action": previous["action_instance"] if previous else None,
         "previous_exit_status": previous.get("exit_status") if previous else None,
+        "previous_discard_requested": previous.get("discard_requested") if previous else None,
         "container_hostname": socket.gethostname(),
         "pid_namespace": str(Path("/proc/self/ns/pid").readlink()),
         "mount_namespace": str(Path("/proc/self/ns/mnt").readlink()),
@@ -95,15 +109,13 @@ def pytest_sessionstart(session: pytest.Session) -> None:
         "cgroup_membership_at_start": Path("/proc/self/cgroup").read_text().strip(),
         "data_directory": os.environ.get("AGENTPLANE_K3S_DATA_DIR"),
     }
-    _RECEIPT.write_text(json.dumps(receipt))
-    (undeclared_outputs_dir() / "recycled-runner.json").write_text(json.dumps(receipt))
+    _publish(receipt)
     try:
         _prepare_data_disk()
         receipt["data_mount"] = next(
             line for line in Path("/proc/self/mountinfo").read_text().splitlines() if line.split()[4] == str(_DATA)
         )
-        _RECEIPT.write_text(json.dumps(receipt))
-        (undeclared_outputs_dir() / "recycled-runner.json").write_text(json.dumps(receipt))
+        _publish(receipt)
     except BaseException:
         baseline.discard_executor_runner()
         raise
@@ -122,8 +134,7 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
         receipt["discard_requested"] = True
         baseline.discard_executor_runner()
         raise
-    _RECEIPT.write_text(json.dumps(receipt))
-    (undeclared_outputs_dir() / "recycled-runner.json").write_text(json.dumps(receipt))
+    _publish(receipt)
     if receipt["discard_requested"]:
         with contextlib.ExitStack() as cleanup:
             cleanup.callback(baseline.discard_executor_runner)

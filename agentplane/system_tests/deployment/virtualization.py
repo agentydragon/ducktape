@@ -75,6 +75,7 @@ class RuntimeCapabilities:
     retained_infrastructure: RetainedInfrastructure | None = None
     workspace_storage: WorkspaceStorage | None = None
     runtime_setup: RuntimeSetup | None = None
+    stopped_baseline: Callable[[K3s, str], AbstractContextManager[tuple[dict[str, Any], bool]]] | None = None
 
 
 RuntimeFactory = Callable[[Path], RuntimeCapabilities]

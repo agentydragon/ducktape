@@ -336,7 +336,7 @@ py_test(
 )
 
 # Every VM scenario boots independently on the same stack and runs concurrently.
-# The recycled runner keeps the image store only (issue #20575).
+# Stop k3s to stay under the paused-runner cap. Keep only certified infrastructure and images.
 vm_test(
     name = "test_vm",
     guest_root_host_disk = True,

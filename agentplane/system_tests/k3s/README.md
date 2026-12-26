@@ -10,8 +10,9 @@ adapter, and workload cleanup belong to [`deployment/`](../deployment/README.md)
 KubeVirt controllers, VM volumes and guest evidence belong to [`vm/`](../vm/README.md).
 
 Retention requires the executor-injected `AGENTPLANE_K3S_EXECUTOR_PERSISTENCE=1` permission;
-`AGENTPLANE_K3S_RETAIN_RUNNING=0` keeps only the image store instead (`retain_running_baseline`). A
-missing, unhealthy, dirty or incompatible baseline rebuilds cold. Infrastructure fingerprints
+`AGENTPLANE_K3S_RETAIN_RUNNING=0` stops K3s between actions. The required KubeVirt suite can
+[restart a certified API](../vm/stopped.py) from the runner's private disk. A missing, unhealthy, dirty
+or incompatible baseline rebuilds cold. Infrastructure fingerprints
 cover [server launch and Pod egress](server.py), the API audience, bootstrap, iptables,
 [release application](release_manifests.py), cleanup helpers, rendered infrastructure and pinned
 images. Keep daemon configuration in `server.py` and PKI installation writes in `release_manifests.py`.
@@ -24,9 +25,21 @@ metadata on a 64 MiB tmpfs inside the runner. A missing mount or database forces
 the whole store, even after a clean stop. The `system_test.image_store.prepare` span records reuse
 and storage choices. See `storage/*/filesystems.txt` for mount usage.
 
+A stopped baseline is eligible for 24 hours from its original cold start. It requires a matching
+infrastructure fingerprint, a clean image store with its original mounts and database, and a clean
+shutdown after certifying workload and volume cleanup. The preceding action's successful exit and
+absence of a discard request must match the owner in `stopped.json`. The next action consumes that
+file before touching the API. A stale or interrupted handoff starts a fresh API and may still reuse
+compatible images. The live daemon ownership marker remains separate.
+
 A warm attach checks that the EndpointSlice controller can reconcile a new headless Service,
-then confirms that the probe objects are gone. Admin API reads alone can succeed after a runner
-resumes with expired controller credentials. A failed probe rebuilds the owned cluster and
+then confirms that the probe objects are gone. A restored Node can report Ready from its previous
+boot. A restarted controller has up to 45 seconds to create the slice, compared with five for a live
+attach. The restart also verifies the Node, kube-system namespace, PKI, KubeVirt and Kyverno identities
+before creating workloads. A failed restart preserves `k3s-restart-failed.log` and starts a fresh
+API once, only after successful shutdown. A cleanup failure fails the action and requests disposal.
+Admin API reads alone can succeed after a runner
+resumes with expired controller credentials. A failed live attach rebuilds the owned cluster and
 preserves its logs under `retained-reuse-failure/`.
 
 `AGENTPLANE_K3S_DATA_DIR` can select an absolute data directory and participates

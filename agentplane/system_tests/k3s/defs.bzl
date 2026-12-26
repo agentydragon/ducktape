@@ -62,9 +62,8 @@ def k3s_recycling_key(vm):
     )
 
 # Stopped KubeVirt runners keep a private ext4 store with Bolt metadata on tmpfs.
-# Only K3s and this storage layout need to match. Every action restarts K3s, reinstalls
-# the operators from its own inputs, and checks each cached image against its OCI layout.
-KUBEVIRT_IMAGE_STORE_RECYCLING_KEY = "kvm-docker-images-bolt-tmpfs-v2-" + K3S_LINUX_AMD64_SHA256
+# An infrastructure fingerprint mismatch rebuilds the API without giving up a compatible store.
+KUBEVIRT_STOPPED_RECYCLING_KEY = "kvm-docker-stopped-api-v1-" + K3S_LINUX_AMD64_SHA256
 
 POD_EXEC_PROPERTIES = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
     "test.runner-recycling-key": k3s_recycling_key(vm = False),

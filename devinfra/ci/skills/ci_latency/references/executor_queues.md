@@ -119,9 +119,9 @@ worth. Two sources, tested 2026-11-27:
 
 **Per-test evidence.** The two required `kvm-vm` suites write `test.outputs/recycled-runner.json`.
 `previous_action: null` means a fresh Docker runner. A previous action proves container reuse only.
-`test_vm` stops K3s and retains its image store. Count skipped imports in `test-spans.jsonl` to
-measure the benefit. For `test_firecracker`, inspect `system_test.k3s.baseline.open` for a warm
-attach or a rebuild and its reason. List the target's invocations, then fetch each receipt:
+`test_vm` stops K3s and can restart a certified API on the next action. Count skipped imports in
+`test-spans.jsonl` separately from API reuse. Both suites record `system_test.k3s.baseline.open`
+with the warm or cold outcome and its reason. List the target's invocations, then fetch each receipt:
 
 ```bash
 bbapi target history --label //agentplane/system_tests/suites:test_vm \

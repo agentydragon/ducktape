@@ -33,7 +33,7 @@ def test_detached_server_bootstraps_with_owned_files(retained_root: Path, monkey
     monkeypatch.setenv("TEST_UNDECLARED_OUTPUTS_DIR", str(retained_root))
     monkeypatch.setenv("AGENTPLANE_K3S_REQUIRE_KVM", "0")
     monkeypatch.setattr(baseline, "_data_directory", lambda: retained_root / "data")
-    monkeypatch.setattr(baseline, "_reset_previous_stack", lambda *_: None)
+    monkeypatch.setattr(baseline, "_reset_previous_stack", lambda *args, **kwargs: None)
     monkeypatch.setattr(baseline, "_shadow_kernel_sysctls", lambda: None)
     monkeypatch.setattr(baseline, "node_ip", lambda: "127.0.0.1")
     monkeypatch.setattr(baseline.bootstrap.Bootstrap, "wait_for", lambda *args, **kwargs: None)
@@ -237,7 +237,7 @@ def test_matching_clean_baseline_requires_endpoint_controller_probe(
 ) -> None:
     identity = {"pid": os.getpid(), "test": "owned-identity"}
     baseline.write_marker({"state": "clean", "fingerprint": "compatible", "identity": identity})
-    monkeypatch.setattr(baseline, "_baseline_identity", lambda _node, _pid: identity)
+    monkeypatch.setattr(baseline, "baseline_identity", lambda _node, _pid: identity)
     monkeypatch.setenv("TEST_UNDECLARED_OUTPUTS_DIR", str(retained_root / "outputs"))
     probe_commands: list[tuple[str, ...]] = []
     probe_name = ""
@@ -320,7 +320,7 @@ def test_unhealthy_clean_baseline_cannot_attach(retained_root: Path, monkeypatch
         stopped.append(marker)
         raise RuntimeError("test stops at cold rebuild boundary")
 
-    monkeypatch.setattr(baseline, "_baseline_identity", unhealthy)
+    monkeypatch.setattr(baseline, "baseline_identity", unhealthy)
     monkeypatch.setattr(baseline, "stop_owned", stop_owned)
     with pytest.raises(RuntimeError, match="cold rebuild boundary"):
         baseline.open_baseline(retained_root / "unused-binary", "compatible", layers_in_memory=True)
