@@ -36,8 +36,8 @@ runtime_integration_test(
     size = "medium",
     srcs = ["test_recovery.py"],
     data = [
+        "//agentplane/env/native/claude:pinned_cli",  # keep: this contract launches the pinned Claude CLI
         "//agentplane/env/runtime/cmd:agentplane-environment-runtime",  # keep: production Runtime subprocess
-        "//agentplane/native/claude:pinned_cli",  # keep: this contract launches the pinned Claude CLI
     ],
     deps = [
         ":conftest",
@@ -72,8 +72,8 @@ runtime_integration_test(
     size = "medium",
     srcs = ["test_admission_reply_loss.py"],
     data = [
+        "//agentplane/env/native/claude:pinned_cli",
         "//agentplane/env/runtime/cmd:admission-reply-loss-test-environment-runtime",
-        "//agentplane/native/claude:pinned_cli",
     ],
     deps = [
         ":conftest",
@@ -101,8 +101,8 @@ runtime_integration_test(
     size = "medium",
     srcs = ["test_quiesce_cutoff.py"],
     data = [
+        "//agentplane/env/native/claude:pinned_cli",
         "//agentplane/env/runtime/cmd:deletion-test-environment-runtime",
-        "//agentplane/native/claude:pinned_cli",
     ],
     deps = [
         ":conftest",
@@ -141,8 +141,8 @@ runtime_integration_test(
     size = "medium",
     srcs = ["test_session_driver.py"],
     data = [
+        "//agentplane/env/native/claude:pinned_cli",  # keep: this contract launches the pinned Claude CLI
         "//agentplane/env/runtime/cmd:agentplane-environment-runtime",  # keep: production Runtime subprocess
-        "//agentplane/native/claude:pinned_cli",  # keep: this contract launches the pinned Claude CLI
     ],
     deps = [
         ":conftest",

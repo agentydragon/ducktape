@@ -11,8 +11,8 @@ import grpc
 import pytest
 import pytest_bazel
 
+from agentplane.env.native.codex.testing.responses_sse import Message, response_stream
 from agentplane.harness_host import harness_host_pb2
-from agentplane.native.codex.testing.responses_sse import Message, response_stream
 from agentplane.proto import event_pb2, session_pb2
 from agentplane.sampler import config_pb2
 from agentplane.sampler.testing import (

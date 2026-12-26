@@ -22,10 +22,10 @@ from agentplane.env.e2e.testing.driver import RunnerDriver, SessionFollow, runne
 from agentplane.env.e2e.testing.failure_journal import FailureEvidence
 from agentplane.env.e2e.testing.gateway import Gateway
 from agentplane.env.e2e.testing.process_fixtures import RunnerProcess
+from agentplane.env.native.codex.testing import model_catalog
+from agentplane.env.native.codex.testing.responses import OpenAIResponses
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.testing.go_service import GoHistoryService
-from agentplane.native.codex.testing import model_catalog
-from agentplane.native.codex.testing.responses import OpenAIResponses
 from agentplane.proto import event_pb2, session_pb2
 from agentplane.testing.scripted_model import Reasoning, ScriptedModel, ShellCall, Text
 

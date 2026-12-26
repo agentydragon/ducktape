@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import itertools
 
-from agentplane.native.claude.blocks import ResultBlock, TextBlock, ToolResultBlock
-from agentplane.native.claude.testing import anthropic_sse
-from agentplane.native.claude.testing.messages import AnthropicMessages
-from agentplane.native.claude.testing.model import MODEL
-from agentplane.native.claude.testing.requests import MessagesRequest
-from agentplane.native.testing.model_endpoint import ModelExchange, SseEvent
+from agentplane.env.native.claude.blocks import ResultBlock, TextBlock, ToolResultBlock
+from agentplane.env.native.claude.testing import anthropic_sse
+from agentplane.env.native.claude.testing.messages import AnthropicMessages
+from agentplane.env.native.claude.testing.model import MODEL
+from agentplane.env.native.claude.testing.requests import MessagesRequest
+from agentplane.env.native.testing.model_endpoint import ModelExchange, SseEvent
 from agentplane.testing.scripted_model import Item, ModelRequest, Reasoning, ScriptedModel, ShellCall, Text, ToolOutput
 
 _signatures = (f"sig_test_{n}" for n in itertools.count(1))

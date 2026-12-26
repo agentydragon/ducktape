@@ -20,8 +20,8 @@ from typing import Any
 
 from aiohttp import web
 
-from agentplane.native.claude.testing.messages import AnthropicMessages
-from agentplane.native.codex.testing.responses import OpenAIResponses
+from agentplane.env.native.claude.testing.messages import AnthropicMessages
+from agentplane.env.native.codex.testing.responses import OpenAIResponses
 from agentplane.proto import session_pb2
 from agentplane.testing.claude_model import ClaudeModel
 from agentplane.testing.codex_model import CodexModel

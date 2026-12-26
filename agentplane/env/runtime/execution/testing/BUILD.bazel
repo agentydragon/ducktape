@@ -6,8 +6,8 @@ py_library(
     name = "executor_companion",
     srcs = ["executor_companion.py"],
     data = [
+        "//agentplane/env/native/codex:pinned_cli",  # keep: pinned Codex process mounted by the fixture
         "//agentplane/env/runtime/execution/cmd:agentplane-execution-service",  # keep: companion process launched by the fixture
-        "//agentplane/native/codex:pinned_cli",  # keep: pinned Codex process mounted by the fixture
     ],
     visibility = [
         "//agentplane/controlplane/session_dispatcher:__pkg__",

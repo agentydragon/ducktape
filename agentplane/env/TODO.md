@@ -296,7 +296,7 @@ the supported harnesses and model routes before replacing their defaults.
 
 ## Verify Claude interrupted-turn reconciliation across transcript flush timing
 
-The [native interrupted-turn test](../native/claude/test_turns.py) waits for the interrupt marker to
+The [native interrupted-turn test](native/claude/test_turns.py) waits for the interrupt marker to
 persist; it does not establish the no-flush case or the Runtime's reconciliation result. Compare
 those boundaries against `runtime/internal/harnesses/claude/history.go` and `adapter.go` with real-binary tests;
 retain unknown results when the transcript does not prove what survived.
@@ -304,7 +304,7 @@ retain unknown results when the transcript does not prove what survived.
 ## Reconcile conversations that were compacted
 
 Codex history RPCs report `UNKNOWN` when a compaction item appears in the recovery window;
-Claude's transcript reader does the same for `compact_boundary`. The [manual-compaction probe](../native/codex/test_history_projection.py)
+Claude's transcript reader does the same for `compact_boundary`. The [manual-compaction probe](native/codex/test_history_projection.py)
 shows that retained history items need not remain in the model context. Keep the `UNKNOWN` barrier
 until real-binary evidence covers automatic compaction, interruption or process loss during
 compaction, compaction outside the observed recovery window, and external rollback.

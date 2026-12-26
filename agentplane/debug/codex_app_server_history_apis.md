@@ -11,7 +11,7 @@ The omission claim is **true for legacy history in the pinned 0.157.0 binary**. 
 as a justification for private rollout parsing on every thread: new persisted threads on the local store default to
 paginated history, which preserves the tested items and their identities.
 
-[`test_history_projection_against_resumed_model_input`](../native/codex/test_history_projection.py)
+[`test_history_projection_against_resumed_model_input`](../env/native/codex/test_history_projection.py)
 starts the real pinned binary against the scripted Responses endpoint. It completes one turn with
 reasoning A, a successful `exec_command`, reasoning B, and an assistant message. It reads every
 page (page size 1), closes the process, reads from a fresh process before resume, resumes with
@@ -32,7 +32,7 @@ The rollout retains each reasoning record under the ID announced by `item/comple
 asserts those identities against the live notifications. This is not an inference from the word
 "projection", an empty first page, or `excludeTurns: true`.
 
-Run `bbr test //agentplane/native/codex:test_history_projection`. Both cases passed on
+Run `bbr test //agentplane/env/native/codex:test_history_projection`. Both cases passed on
 2026-10-24 ([BuildBuddy invocation](https://app.buildbuddy.io/invocation/b2e513cd-9c39-4811-8786-295e4db9e58e)).
 Its undeclared outputs contain
 `native/test_history_projection_against_resumed_model_input[None]/history-comparison.json` and
@@ -51,7 +51,7 @@ reports unknown when those RPCs cannot establish continuation; see the
 
 ### Completed compaction
 
-[`test_compaction_history_projection_against_resumed_model_input`](../native/codex/test_history_projection.py)
+[`test_compaction_history_projection_against_resumed_model_input`](../env/native/codex/test_history_projection.py)
 uses `thread/compact/start` on a persisted paginated thread with a reasoning item, a completed shell
 call, and an assistant answer. It answers the compaction request with a distinctive summary, closes
 the app-server after the compaction item completes, reads history from a fresh process before and

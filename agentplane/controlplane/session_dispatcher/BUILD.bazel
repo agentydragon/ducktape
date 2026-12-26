@@ -54,7 +54,7 @@ runtime_integration_test(
     name = "test_client",
     size = "medium",
     srcs = ["test_client.py"],
-    data = ["//agentplane/native:pinned_clis"],  # keep
+    data = ["//agentplane/env/native:pinned_clis"],  # keep
     deps = [
         ":client",
         "//:conftest",
@@ -73,7 +73,7 @@ runtime_integration_test(
     name = "test_grpc_native",
     size = "large",
     srcs = ["test_grpc_native.py"],
-    data = ["//agentplane/native:pinned_clis"],  # keep
+    data = ["//agentplane/env/native:pinned_clis"],  # keep
     deps = [
         ":client",
         "//:conftest",

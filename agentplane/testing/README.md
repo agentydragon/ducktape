@@ -148,7 +148,7 @@ here or in the owning service's `testing/`.
   [Environments path](../env/e2e/README.md#tests-through-environments).
 - [`env/runtime/execution/testing/executor_companion.py`](../env/runtime/execution/testing/executor_companion.py):
   execution backends of the Runtime companion container.
-- `native/testing/`, `native/{claude,codex}/testing/`: [`model_endpoint.py`](../native/testing/model_endpoint.py)
+- `env/native/testing/`, `env/native/{claude,codex}/testing/`: [`model_endpoint.py`](../env/native/testing/model_endpoint.py)
   (typed loopback model endpoint), per-harness wire endpoints (`messages.py`, `responses.py`), SSE builders
   (`anthropic_sse.py`, `responses_sse.py`), request models (`requests.py`), test model names (`model.py`), Codex
   `frames.py` and `model_catalog.py`. Wrapped by `scripted_model.py` above.

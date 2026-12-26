@@ -20,9 +20,9 @@ from agentplane.env.e2e.testing.driver import RunnerDriver, running
 from agentplane.env.e2e.testing.failure_journal import FailureEvidence
 from agentplane.env.e2e.testing.gateway import Gateway, serve_gateway
 from agentplane.env.e2e.testing.process import RunningRunner
+from agentplane.env.native.claude.testing.messages import AnthropicMessages
+from agentplane.env.native.codex.testing.responses import OpenAIResponses
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService, go_history_service
-from agentplane.native.claude.testing.messages import AnthropicMessages
-from agentplane.native.codex.testing.responses import OpenAIResponses
 from agentplane.net.peertls.config import HISTORY_SERVICE_URI
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import session_pb2

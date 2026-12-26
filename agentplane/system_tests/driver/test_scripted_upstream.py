@@ -7,8 +7,8 @@ import httpx
 import pytest
 import pytest_bazel
 
-from agentplane.native.claude.testing.requests import Message, MessagesRequest, ThinkingConfig
-from agentplane.native.codex.testing.requests import ClientMetadata, InputMessage, ResponsesRequest
+from agentplane.env.native.claude.testing.requests import Message, MessagesRequest, ThinkingConfig
+from agentplane.env.native.codex.testing.requests import ClientMetadata, InputMessage, ResponsesRequest
 from agentplane.proto import session_pb2
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.testing.scripted_model import Text

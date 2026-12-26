@@ -95,7 +95,7 @@ third-party binaries we do not control, so when one misbehaves the exact frames 
 received are the evidence. The runner journals those frames verbatim in both directions, and
 derived events cite the native frames they came from ([Runtime session protocol](../env/runtime/docs/session_protocol.md)). A weird
 bug's frames can then be pulled straight out of the log and turned into a harness ↔ runner
-behavior test ([scripted harness tests](../native/README.md)). Any change that trims or
+behavior test ([scripted harness tests](../env/native/README.md)). Any change that trims or
 reshapes payloads must keep this boundary verbatim.
 
 Elsewhere:

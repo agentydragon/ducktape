@@ -16,12 +16,12 @@ import pytest_bazel
 
 from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import admitted, create_and_wait
+from agentplane.env.native.codex.testing.requests import InputMessage, ResponsesRequest
+from agentplane.env.native.codex.testing.responses_sse import FunctionCall, Message, response_stream
+from agentplane.env.native.testing.model_endpoint import ModelExchange
 from agentplane.env.runtime.execution.testing.executor_companion import ExecutorCompanion
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.testing.fixtures import workload_policy_controllers
-from agentplane.native.codex.testing.requests import InputMessage, ResponsesRequest
-from agentplane.native.codex.testing.responses_sse import FunctionCall, Message, response_stream
-from agentplane.native.testing.model_endpoint import ModelExchange
 from agentplane.net.peertls.config import HISTORY_SERVICE_URI
 from agentplane.proto import event_log_pb2, event_pb2
 from agentplane.sampler.api import sampler_pb2

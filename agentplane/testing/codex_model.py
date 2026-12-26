@@ -5,11 +5,11 @@ from __future__ import annotations
 import itertools
 import json
 
-from agentplane.native.codex.testing import responses_sse
-from agentplane.native.codex.testing.model import MODEL
-from agentplane.native.codex.testing.requests import InputText, ResponsesRequest
-from agentplane.native.codex.testing.responses import OpenAIResponses
-from agentplane.native.testing.model_endpoint import ModelExchange, SseEvent
+from agentplane.env.native.codex.testing import responses_sse
+from agentplane.env.native.codex.testing.model import MODEL
+from agentplane.env.native.codex.testing.requests import InputText, ResponsesRequest
+from agentplane.env.native.codex.testing.responses import OpenAIResponses
+from agentplane.env.native.testing.model_endpoint import ModelExchange, SseEvent
 from agentplane.testing.scripted_model import Item, ModelRequest, Reasoning, ScriptedModel, ShellCall, Text, ToolOutput
 
 _encrypted = (f"enc_test_{n}" for n in itertools.count(1))

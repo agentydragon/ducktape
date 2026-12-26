@@ -604,8 +604,8 @@ def test_vm_native_profile_uses_single_manual_root_and_oom_only_sampling(
     selected_args = selected["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
     other_args = other["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
     assert other_args == original_other_args
-    assert selected_args == original_args + " agentplane.native-profile=1"
-    assert "agentplane.native-profile=1" not in other_args
+    assert selected_args == original_args + " agentplane.env.native-profile=1"
+    assert "agentplane.env.native-profile=1" not in other_args
     selected_volumes = selected["vm"]["template"]["spec"]["volumes"]
     other_volumes = other["vm"]["template"]["spec"]["volumes"]
     assert next(volume for volume in selected_volumes if volume["name"] == "rootdisk")["containerDisk"][
@@ -617,7 +617,7 @@ def test_vm_native_profile_uses_single_manual_root_and_oom_only_sampling(
     vm_sandboxes.select_native_profile(control.objects, enabled=False, profile_root=True)
     control_oom = _template(control.objects, OOM_TEMPLATE)
     control_spec = control_oom["vm"]["template"]["spec"]
-    assert "agentplane.native-profile=1" not in control_spec["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
+    assert "agentplane.env.native-profile=1" not in control_spec["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
     assert next(volume for volume in control_spec["volumes"] if volume["name"] == "rootdisk")["containerDisk"][
         "image"
     ].endswith("/agentplane-vm-guest-root-profile:unset")

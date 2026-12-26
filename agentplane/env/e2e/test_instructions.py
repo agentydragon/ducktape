@@ -9,8 +9,8 @@ import pytest_bazel
 from agentplane.env.e2e.testing import events, launches
 from agentplane.env.e2e.testing.driver import RunnerDriver, refusal
 from agentplane.env.e2e.testing.process import RunningRunner
-from agentplane.native.codex.testing import responses_sse
-from agentplane.native.codex.testing.responses import OpenAIResponses
+from agentplane.env.native.codex.testing import responses_sse
+from agentplane.env.native.codex.testing.responses import OpenAIResponses
 from agentplane.proto import session_pb2
 from agentplane.testing.scripted_model import ScriptedModel, Text
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir

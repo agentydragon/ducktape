@@ -205,8 +205,8 @@ py_library(
     name = "scripted_upstream",
     srcs = ["scripted_upstream.py"],
     deps = [
-        "//agentplane/native/claude/testing:messages",
-        "//agentplane/native/codex/testing:responses",
+        "//agentplane/env/native/claude/testing:messages",
+        "//agentplane/env/native/codex/testing:responses",
         "//agentplane/proto:session_pb2",
         "//agentplane/testing:claude_model",
         "//agentplane/testing:codex_model",
@@ -223,8 +223,8 @@ py_test(
     deps = [
         ":scripted_upstream",
         "//:conftest",
-        "//agentplane/native/claude/testing:requests",
-        "//agentplane/native/codex/testing:requests",
+        "//agentplane/env/native/claude/testing:requests",
+        "//agentplane/env/native/codex/testing:requests",
         "//agentplane/proto:session_pb2",
         "//agentplane/system_tests:conftest",
         "//agentplane/testing:scripted_model",

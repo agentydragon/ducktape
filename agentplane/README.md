@@ -17,7 +17,7 @@ the approval gateway for any MCP-capable LLM product, exposed externally through
   [deployment and schema migrations](controlplane/session_dispatcher/README.md#deployment).
 - [History Service](history_service/README.md): retained Session history, read by the
   integration app and other authorized clients.
-- [Environment Runtime](env/README.md) and [native drivers](native/README.md): manage the Sandbox
+- [Environment Runtime](env/README.md) and [native drivers](env/native/README.md): manage the Sandbox
   environment and run Claude Code or Codex through Runtime, which journals Session activity;
   Runtime delivers those journals to History.
 - [Environment execution service](env/runtime/execution/README.md): typed process/filesystem API

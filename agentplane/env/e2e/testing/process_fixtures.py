@@ -19,9 +19,9 @@ from agentplane.env.e2e.testing import launches
 from agentplane.env.e2e.testing.gateway import Gateway
 from agentplane.env.e2e.testing.history_ingress import history_ingress
 from agentplane.env.e2e.testing.model_config import model_config
+from agentplane.env.native.claude.testing.messages import AnthropicMessages
+from agentplane.env.native.codex.testing.responses import OpenAIResponses
 from agentplane.history_service.testing.go_service import GoHistoryService
-from agentplane.native.claude.testing.messages import AnthropicMessages
-from agentplane.native.codex.testing.responses import OpenAIResponses
 from agentplane.proto import session_pb2
 from devinfra.oci.oci import load_oci_image
 from testing.container_logs import LoggedContainer

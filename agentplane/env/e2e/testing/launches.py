@@ -12,8 +12,8 @@ from python.runfiles import Runfiles
 from agentplane.controlplane.environments.testing.sandboxcluster.identity import SandboxIdentity
 from agentplane.env import config_pb2
 from agentplane.env.e2e.testing.config import NativeLaunch, RunnerTestConfig, SandboxLaunch
-from agentplane.native.claude.testing import model as claude_model
-from agentplane.native.codex.testing import model as codex_model
+from agentplane.env.native.claude.testing import model as claude_model
+from agentplane.env.native.codex.testing import model as codex_model
 from agentplane.proto import session_pb2
 
 # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
@@ -26,7 +26,7 @@ EXECUTION_BINARY = (
     "ducktape/agentplane/env/runtime/execution/cmd/agentplane-execution-service_/agentplane-execution-service"
 )
 TOKEN = "test-key"
-# A failed model request must fail the turn promptly; these match `agentplane/native/codex/scenarios.py`.
+# A failed model request must fail the turn promptly; these match `agentplane/env/native/codex/scenarios.py`.
 CODEX_RETRY_CONFIG = {
     "model_providers.agentplane.request_max_retries": 0,
     "model_providers.agentplane.stream_max_retries": 2,

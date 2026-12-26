@@ -17,9 +17,9 @@ from google.protobuf import duration_pb2, json_format
 from google.protobuf.message import Message
 from python.runfiles import Runfiles
 
+from agentplane.env.native.testing.model_endpoint import ModelEndpoint, ModelExchange
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.identity.auth import listener_pb2
-from agentplane.native.testing.model_endpoint import ModelEndpoint, ModelExchange
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, SESSIONS_URI
 from agentplane.postgres.background import runner_pb2

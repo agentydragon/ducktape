@@ -1,0 +1,370 @@
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
+
+package(default_visibility = ["//agentplane:__subpackages__"])
+
+py_library(
+    name = "driver",
+    srcs = ["driver.py"],
+    deps = [":wire"],
+)
+
+py_library(
+    name = "scenarios",
+    srcs = ["scenarios.py"],
+)
+
+py_library(
+    name = "wire",
+    srcs = ["wire.py"],
+    deps = [
+        "//agentplane/env/native:omit_none",
+        "//agentplane/env/native:tagged",
+        "@pypi//pydantic",
+    ],
+)
+
+py_test(
+    name = "test_wire",
+    srcs = ["test_wire.py"],
+    deps = [
+        ":conftest",
+        ":driver",
+        ":wire",
+        "//:conftest",
+        "//agentplane/env/native:conftest",
+        "@pypi//pydantic",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "conftest",
+    testonly = True,
+    srcs = ["conftest.py"],
+    deps = [
+        "//agentplane/env/native/codex/testing:harness",
+        "//agentplane/env/native/codex/testing:responses",
+        "@pypi//pytest",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+# Only tests that drive the CLI inherit its platform requirements.
+filegroup(
+    name = "pinned_cli",
+    testonly = True,
+    srcs = ["@agentplane_codex_cli_linux_x64//:files"],
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+)
+
+py_test(
+    name = "test_active_turn",
+    size = "medium",
+    srcs = ["test_active_turn.py"],
+    data = [":pinned_cli"],  # keep: launched by conftest.py
+    deps = [
+        ":conftest",
+        ":scenarios",
+        ":wire",
+        "//:conftest",
+        "//agentplane/env/native:conftest",
+        "//agentplane/env/native/codex/testing:frames",
+        "//agentplane/env/native/codex/testing:harness",
+        "//agentplane/env/native/codex/testing:model",
+        "//agentplane/env/native/codex/testing:responses",
+        "//agentplane/env/native/codex/testing:responses_sse",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_client_user_message_id",
+    size = "medium",
+    srcs = ["test_client_user_message_id.py"],
+    data = [":pinned_cli"],  # keep: launched by conftest.py
+    deps = [
+        ":conftest",
+        ":scenarios",
+        "//:conftest",
+        "//agentplane/env/native:conftest",
+        "//agentplane/env/native/codex/testing:frames",
+        "//agentplane/env/native/codex/testing:harness",
+        "//agentplane/env/native/codex/testing:model",
+        "//agentplane/env/native/codex/testing:probe_support",
+        "//agentplane/env/native/codex/testing:responses",
+        "//agentplane/env/native/codex/testing:responses_sse",
+        "//agentplane/env/native/testing:async_process",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_compaction",
+    size = "medium",
+    srcs = ["test_compaction.py"],
+    data = [":pinned_cli"],  # keep: launched by conftest.py
+    deps = [
+        ":conftest",
+        ":scenarios",
+        ":wire",
+        "//:conftest",
+        "//agentplane/env/native:conftest",
+        "//agentplane/env/native/codex/testing:harness",
+        "//agentplane/env/native/codex/testing:model",
+        "//agentplane/env/native/codex/testing:responses",
+        "//agentplane/env/native/codex/testing:responses_sse",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_connection_loss",
+    size = "medium",
+    srcs = ["test_connection_loss.py"],
+    data = [":pinned_cli"],  # keep: launched by conftest.py
+    deps = [
+        ":conftest",
+        ":scenarios",
+        ":wire",
+        "//:conftest",
+        "//agentplane/env/native:conftest",
+        "//agentplane/env/native/codex/testing:frames",
+        "//agentplane/env/native/codex/testing:harness",
+        "//agentplane/env/native/codex/testing:model",
+        "//agentplane/env/native/codex/testing:responses",
+        "//agentplane/env/native/codex/testing:responses_sse",
+        "//agentplane/env/native/testing:model_endpoint",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_dynamic_tools",
+    size = "medium",
+    srcs = ["test_dynamic_tools.py"],
+    data = [":pinned_cli"],  # keep: launched by conftest.py
+    deps = [
+        ":conftest",
+        ":wire",
+        "//:conftest",
+        "//agentplane/env/native:conftest",
+        "//agentplane/env/native/codex/testing:dynamic_tools",
+        "//agentplane/env/native/codex/testing:frames",
+        "//agentplane/env/native/codex/testing:harness",
+        "//agentplane/env/native/codex/testing:model",
+        "//agentplane/env/native/codex/testing:responses",
+        "//agentplane/env/native/codex/testing:responses_sse",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_hooks",
+    size = "medium",
+    srcs = ["test_hooks.py"],
+    data = [":pinned_cli"],  # keep: launched by conftest.py
+    deps = [
+        ":conftest",
+        ":scenarios",
+        ":wire",
+        "//:conftest",
+        "//agentplane/env/native:conftest",
+        "//agentplane/env/native/capture:codex_hook",
+        "//agentplane/env/native/codex/testing:frames",
+        "//agentplane/env/native/codex/testing:harness",
+        "//agentplane/env/native/codex/testing:model",
+        "//agentplane/env/native/codex/testing:responses",
+        "//agentplane/env/native/codex/testing:responses_sse",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_instructions",
+    size = "medium",
+    srcs = ["test_instructions.py"],
+    data = [":pinned_cli"],  # keep: launched by conftest.py
+    deps = [
+        ":conftest",
+        ":scenarios",
+        ":wire",
+        "//:conftest",
+        "//agentplane/env/native:conftest",
+        "//agentplane/env/native/codex/testing:harness",
+        "//agentplane/env/native/codex/testing:model",
+        "//agentplane/env/native/codex/testing:responses",
+        "//agentplane/env/native/codex/testing:responses_sse",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_multiplexing",
+    size = "medium",
+    srcs = ["test_multiplexing.py"],
+    data = [":pinned_cli"],  # keep: launched by conftest.py
+    deps = [
+        ":conftest",
+        ":scenarios",
+        ":wire",
+        "//:conftest",
+        "//agentplane/env/native:conftest",
+        "//agentplane/env/native/codex/testing:harness",
+        "//agentplane/env/native/codex/testing:model",
+        "//agentplane/env/native/codex/testing:responses",
+        "//agentplane/env/native/codex/testing:responses_sse",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_tools",
+    size = "medium",
+    srcs = ["test_tools.py"],
+    data = [":pinned_cli"],  # keep: launched by conftest.py
+    deps = [
+        ":conftest",
+        ":scenarios",
+        ":wire",
+        "//:conftest",
+        "//agentplane/env/native:conftest",
+        "//agentplane/env/native/codex/testing:frames",
+        "//agentplane/env/native/codex/testing:harness",
+        "//agentplane/env/native/codex/testing:model",
+        "//agentplane/env/native/codex/testing:responses",
+        "//agentplane/env/native/codex/testing:responses_sse",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_turns",
+    size = "medium",
+    srcs = ["test_turns.py"],
+    data = [":pinned_cli"],  # keep: launched by conftest.py
+    deps = [
+        ":conftest",
+        ":scenarios",
+        ":wire",
+        "//:conftest",
+        "//agentplane/env/native:conftest",
+        "//agentplane/env/native/codex/testing:frames",
+        "//agentplane/env/native/codex/testing:harness",
+        "//agentplane/env/native/codex/testing:model",
+        "//agentplane/env/native/codex/testing:responses",
+        "//agentplane/env/native/codex/testing:responses_sse",
+        "@pypi//more_itertools",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_v2_discovery",
+    size = "medium",
+    srcs = ["test_v2_discovery.py"],
+    data = [":pinned_cli"],  # keep: launched by conftest.py
+    deps = [
+        ":conftest",
+        ":scenarios",
+        ":wire",
+        "//:conftest",
+        "//agentplane/env/native:conftest",
+        "//agentplane/env/native/codex/testing:harness",
+        "//agentplane/env/native/codex/testing:model",
+        "//agentplane/env/native/codex/testing:probe_support",
+        "//agentplane/env/native/codex/testing:responses",
+        "//agentplane/env/native/codex/testing:responses_sse",
+        "//agentplane/env/native/testing:async_process",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_child_reconnect",
+    size = "medium",
+    srcs = ["test_child_reconnect.py"],
+    data = [":pinned_cli"],  # keep: launched by conftest.py
+    deps = [
+        ":conftest",
+        ":scenarios",
+        "//:conftest",
+        "//agentplane/env/native:conftest",
+        "//agentplane/env/native/codex/testing:harness",
+        "//agentplane/env/native/codex/testing:model",
+        "//agentplane/env/native/codex/testing:probe_support",
+        "//agentplane/env/native/codex/testing:responses",
+        "//agentplane/env/native/codex/testing:responses_sse",
+        "//agentplane/env/native/testing:async_process",
+        "@pypi//aiohttp",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//tenacity",
+    ],
+)
+
+py_test(
+    name = "test_environment",
+    size = "medium",
+    srcs = ["test_environment.py"],
+    data = [":pinned_cli"],  # keep: launched by conftest.py
+    deps = [
+        ":conftest",
+        ":wire",
+        "//:conftest",
+        "//agentplane/env/native:conftest",
+        "//agentplane/env/native/codex/testing:harness",
+        "//agentplane/env/native/codex/testing:model",
+        "//agentplane/env/native/codex/testing:responses",
+        "//agentplane/env/native/codex/testing:responses_sse",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_history_projection",
+    size = "medium",
+    srcs = ["test_history_projection.py"],
+    data = [":pinned_cli"],  # keep: launched by conftest.py
+    deps = [
+        ":conftest",
+        ":scenarios",
+        "//:conftest",
+        "//agentplane/env/native:conftest",
+        "//agentplane/env/native/codex/testing:harness",
+        "//agentplane/env/native/codex/testing:model",
+        "//agentplane/env/native/codex/testing:probe_support",
+        "//agentplane/env/native/codex/testing:responses",
+        "//agentplane/env/native/codex/testing:responses_sse",
+        "//agentplane/env/native/testing:async_process",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_code_mode_output",
+    size = "medium",
+    srcs = ["test_code_mode_output.py"],
+    data = [":pinned_cli"],  # keep: launched by conftest.py
+    deps = [
+        ":conftest",
+        ":wire",
+        "//:conftest",
+        "//agentplane/env/native:conftest",
+        "//agentplane/env/native/codex/testing:harness",
+        "//agentplane/env/native/codex/testing:model",
+        "//agentplane/env/native/codex/testing:model_catalog",
+        "//agentplane/env/native/codex/testing:responses",
+        "//agentplane/env/native/codex/testing:responses_sse",
+        "@pypi//pydantic",
+        "@pypi//pytest_bazel",
+    ],
+)

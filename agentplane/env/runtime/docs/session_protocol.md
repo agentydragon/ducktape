@@ -94,7 +94,7 @@ retained verbatim as `Native`.
 | item    | `ItemStarted` (assistant text, reasoning, tool call), `TextDelta`, `ToolArgumentsDelta`, `ToolArguments`, `ToolOutputDelta`, `ItemCompleted`               |
 | native  | `Native` (direction, exact line)                                                                                                                           |
 
-Connection-loss behavior pinned by `native/{claude,codex}/test_connection_loss.py` and
+Connection-loss behavior pinned by `env/native/{claude,codex}/test_connection_loss.py` and
 [`test_turns.py`](../../e2e/test_turns.py): with the Runtime driving the
 real harnesses against scripted model endpoints, both survive native retry exhaustion before
 content as one admitted input and one `FAILED` turn, then accept another input successfully.
@@ -154,7 +154,7 @@ reply fields. User tool results have their own wire type.
   `ReasoningEffortChanged` Events that confirm the change. Callers cannot select a timing boundary.
   - Claude sends `set_model` or `apply_flag_settings` with `effortLevel` and waits for the
     corresponding successful control response. A refusal fails that command. The pinned CLI
-    accepts a model change during an active turn. The [native tests](../../../native/claude/test_active_turn.py)
+    accepts a model change during an active turn. The [native tests](../../native/claude/test_active_turn.py)
     check the next model request.
   - Codex selects the latest pending value of each setting for the next `turn/start`.
     Superseded requests end as `CommandNoop`. A successful response confirms the selected
@@ -318,7 +318,7 @@ also checks the continuation request after compaction following actual Pod repla
   closing stdin, and the Runtime's own termination does the same for every session, so the pod's
   SIGTERM path gives Claude an orderly flush opportunity but does not turn an earlier
   `CommandAdmitted` into proof of native persistence. See
-  the [native source findings](../../../native/docs/claude_source_findings.md#transcript-writer-static-inspection-of-21252).
+  the [native source findings](../../native/docs/claude_source_findings.md#transcript-writer-static-inspection-of-21252).
 - Codex reports no aggregated output for a shell command that outlived its first read, and keeps a
   streamed model connection open after an interrupt; neither changes the events above.
 - Native approval prompts, user dialogs, and hook callbacks never block a turn. Claude Code runs

@@ -11,9 +11,9 @@ import pytest_bazel
 
 from agentplane.env.e2e.testing import events
 from agentplane.env.e2e.testing.driver import RunnerDriver
-from agentplane.native.codex.testing import model_catalog
-from agentplane.native.codex.testing.model import MODEL
-from agentplane.native.codex.testing.responses import OpenAIResponses
+from agentplane.env.native.codex.testing import model_catalog
+from agentplane.env.native.codex.testing.model import MODEL
+from agentplane.env.native.codex.testing.responses import OpenAIResponses
 from agentplane.proto import event_pb2, session_pb2
 from agentplane.testing.scripted_model import ScriptedModel, ShellCall, Text
 

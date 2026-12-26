@@ -463,7 +463,7 @@ async def test_claude_interrupt_right_after_thinking_reports_it_absent_and_does_
     driver: RunnerDriver, model: ScriptedModel, spec: session_pb2.SessionSpec
 ) -> None:
     """Claude keeps a thinking block only beside another block of its message, which the interrupt
-    came too early to write; `native/claude/test_turns.py` pins that on the real binary."""
+    came too early to write; `env/native/claude/test_turns.py` pins that on the real binary."""
     session = await driver.attach("interrupt-thinking-1", spec=spec)
     await session.submit_input("input-1", "Think, then answer.")
     await model.hold_through(
