@@ -2,7 +2,7 @@
 
 from agentplane.egress.sidecar.config_pb2 import WorkloadRoute
 from agentplane.net.peertls.config import ACTIONS_URI, LLM_INGRESS_URI, SESSION_DISPATCHER_URI
-from cluster.cdk8s.agentplane import actions, docs, llm_ingress, runner_gateway
+from cluster.cdk8s.agentplane import actions, docs, llm_ingress, session_dispatcher
 
 
 def sidecar_routes(namespace: str) -> dict[str, WorkloadRoute]:
@@ -10,7 +10,7 @@ def sidecar_routes(namespace: str) -> dict[str, WorkloadRoute]:
     for service, server_uri in (
         (actions.service(namespace), ACTIONS_URI),
         (llm_ingress.service(namespace), LLM_INGRESS_URI),
-        (runner_gateway.sessions_service(namespace), SESSION_DISPATCHER_URI),
+        (session_dispatcher.sessions_service(namespace), SESSION_DISPATCHER_URI),
     ):
         authority = service.authority
         routes[authority] = WorkloadRoute(upstream=authority, server_uri=server_uri)

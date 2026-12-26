@@ -54,7 +54,7 @@ Sessions. The implemented behavior and authorization are in the
 ### Dispatcher-owned Session mailboxes
 
 Dispatcher creates a mailbox with each Session and owns its entries, cursors, acknowledgements and
-retention. Notification Service owns subscriptions and provider processing. See the
+retention. Dispatcher also owns subscriptions; providers such as GitHub Observer process their sources. See the
 [mailbox contract](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes).
 
 ## Where the lines could fall

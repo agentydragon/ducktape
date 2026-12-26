@@ -31,8 +31,8 @@ from cluster.cdk8s.agentplane import (
     environment_sandbox,
     github_observer,
     mounted_settings,
-    runner_gateway,
     sandbox_controller,
+    session_dispatcher,
     staging,
 )
 from cluster.cdk8s.agentplane.environment import ServiceActionGroupProps
@@ -43,7 +43,7 @@ def test_dispatcher_serves_and_dials_with_its_respective_identities(
     staging_delivery_manifests: list[dict[str, Any]],
 ) -> None:
     docs = staging_delivery_manifests
-    deployment = find_resource(docs, "Deployment", runner_gateway.NAME)
+    deployment = find_resource(docs, "Deployment", session_dispatcher.NAME)
     pod = deployment["spec"]["template"]["spec"]
     container = one(pod["containers"])
     volumes = {volume["name"]: volume for volume in pod["volumes"]}
@@ -92,11 +92,11 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
 ) -> None:
     docs = staging_delivery_manifests
     assert not [doc for doc in docs if doc["kind"] == "Service"]
-    deployment = find_resource(docs, "Deployment", runner_gateway.NAME)
+    deployment = find_resource(docs, "Deployment", session_dispatcher.NAME)
     pod = deployment["spec"]["template"]["spec"]
     assert not pod.get("initContainers")
-    container = one(c for c in pod["containers"] if c["name"] == runner_gateway.NAME)
-    assert pod["serviceAccountName"] == runner_gateway.NAME
+    container = one(c for c in pod["containers"] if c["name"] == session_dispatcher.NAME)
+    assert pod["serviceAccountName"] == session_dispatcher.NAME
     listener_ports = {port["name"]: port["containerPort"] for port in container["ports"]}
     settings = mounted_settings.sessions(docs)
     assert settings["policy_namespace"] == staging.ENV.namespace
@@ -104,8 +104,8 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
     assert settings["rpc"]["listen_address"] == "0.0.0.0:8080"
     assert int(settings["rpc"]["listen_address"].rsplit(":", 1)[1]) == listener_ports["grpc"]
     assert set(settings["dispatcher_service_callers"]) == {ACTIONS_URI, APP_URI, GITHUB_OBSERVER_URI}
-    service = find_resource(staging_manifests, "Service", runner_gateway.NAME)["spec"]
-    assert service["selector"] == {"app.kubernetes.io/name": runner_gateway.NAME}
+    service = find_resource(staging_manifests, "Service", session_dispatcher.NAME)["spec"]
+    assert service["selector"] == {"app.kubernetes.io/name": session_dispatcher.NAME}
     assert service["selector"].items() <= deployment["spec"]["template"]["metadata"]["labels"].items()
     assert one(service["ports"]) == {
         "name": "grpc",
@@ -113,7 +113,7 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
         "protocol": "TCP",
         "targetPort": listener_ports["grpc"],
     }
-    policy = find_resource(docs, "CiliumNetworkPolicy", runner_gateway.NAME)["spec"]
+    policy = find_resource(docs, "CiliumNetworkPolicy", session_dispatcher.NAME)["spec"]
     ingress = {
         (endpoint["matchLabels"].get("app.kubernetes.io/name"), port["port"])
         for rule in policy["ingress"]
@@ -122,11 +122,11 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
     }
     assert (app.NAME, "8080") in ingress
     assert (github_observer.NAME, "8080") in ingress
-    assert (runner_gateway.NAME, "8080") not in ingress
-    assert (egress.NAME, str(runner_gateway.sessions_service(staging.ENV.namespace).pod_port)) in ingress
+    assert (session_dispatcher.NAME, "8080") not in ingress
+    assert (egress.NAME, str(session_dispatcher.sessions_service(staging.ENV.namespace).pod_port)) in ingress
     assert (sandbox_controller.NAME, "8080") not in ingress
-    assert find_resource(docs, "ServiceAccount", runner_gateway.NAME)["automountServiceAccountToken"] is False
-    pod = find_resource(docs, "Deployment", runner_gateway.NAME)["spec"]["template"]["spec"]
+    assert find_resource(docs, "ServiceAccount", session_dispatcher.NAME)["automountServiceAccountToken"] is False
+    pod = find_resource(docs, "Deployment", session_dispatcher.NAME)["spec"]["template"]["spec"]
     assert pod["automountServiceAccountToken"] is True
     assert "embed_environments" not in settings
     rules = find_resource(docs, "Role", "sessions-controller")["rules"]
@@ -193,7 +193,7 @@ def test_dispatcher_subscription_limits(scratch_app: App) -> None:
     config = one(
         node
         for node in chart.node.find_all()
-        if isinstance(node, ConfigMap) and node.name == f"{runner_gateway.NAME}-settings"
+        if isinstance(node, ConfigMap) and node.name == f"{session_dispatcher.NAME}-settings"
     )
     settings = yaml.safe_load(config.data["settings.yaml"])
     assert settings["subscription_limits"] == {"active_per_session": 64, "sessions_per_identity": 64}
@@ -225,7 +225,7 @@ def test_dispatcher_component_role_for_a_service_profile(scratch_app: App, servi
     config = one(
         node
         for node in chart.node.find_all()
-        if isinstance(node, ConfigMap) and node.name == f"{runner_gateway.NAME}-settings"
+        if isinstance(node, ConfigMap) and node.name == f"{session_dispatcher.NAME}-settings"
     )
     settings = yaml.safe_load(config.data["settings.yaml"])
     assert set(settings["dispatcher_service_callers"]) == {APP_URI, GITHUB_OBSERVER_URI} | (
@@ -242,13 +242,13 @@ def test_runner_mtls_is_direct_and_outside_platform_routes(staging_manifests: li
         port["port"]
         for rule in routes["egress"]
         for endpoint in rule.get("toEndpoints", [])
-        if endpoint["matchLabels"].get("app.kubernetes.io/name") == runner_gateway.NAME
+        if endpoint["matchLabels"].get("app.kubernetes.io/name") == session_dispatcher.NAME
         for target in rule.get("toPorts", [])
         for port in target["ports"]
     }
-    assert routed_ports == {str(runner_gateway.sessions_service(staging.ENV.namespace).pod_port)}
+    assert routed_ports == {str(session_dispatcher.sessions_service(staging.ENV.namespace).pod_port)}
 
-    gateway = find_resource(staging_manifests, "CiliumNetworkPolicy", runner_gateway.NAME)["spec"]
+    gateway = find_resource(staging_manifests, "CiliumNetworkPolicy", session_dispatcher.NAME)["spec"]
     assert all(
         port["port"] != "8090"
         for rule in gateway["ingress"]
@@ -269,7 +269,7 @@ def test_runner_mtls_is_direct_and_outside_platform_routes(staging_manifests: li
 
 
 def test_dispatcher_senders_have_credentials_and_egress(staging_manifests: list[dict[str, Any]]) -> None:
-    pod = find_resource(staging_manifests, "Deployment", runner_gateway.NAME)["spec"]["template"]["spec"]
+    pod = find_resource(staging_manifests, "Deployment", session_dispatcher.NAME)["spec"]["template"]["spec"]
     container = one(pod["containers"])
     settings = mounted_settings.sessions(staging_manifests)
     callers = set(settings["dispatcher_service_callers"])
@@ -288,7 +288,7 @@ def test_dispatcher_senders_have_credentials_and_egress(staging_manifests: list[
     for sender in senders:
         policy = find_resource(staging_manifests, "CiliumNetworkPolicy", sender)["spec"]
         assert any(
-            target["matchLabels"].get("app.kubernetes.io/name") == runner_gateway.NAME
+            target["matchLabels"].get("app.kubernetes.io/name") == session_dispatcher.NAME
             for rule in policy["egress"]
             for target in rule.get("toEndpoints", [])
         )
@@ -305,7 +305,9 @@ def test_app_reads_its_serving_database_uri(staging_manifests: list[dict[str, An
 
 
 def test_app_uses_dispatcher_grpc_target(staging_manifests: list[dict[str, Any]]) -> None:
-    service = find_resource(staging_manifests, "Service", runner_gateway.sessions_service(staging.ENV.namespace).name)
+    service = find_resource(
+        staging_manifests, "Service", session_dispatcher.sessions_service(staging.ENV.namespace).name
+    )
     grpc_port = one(port for port in service["spec"]["ports"] if port["name"] == "grpc")
     endpoint = f"{service['metadata']['name']}.{staging.ENV.namespace}.svc.cluster.local:{grpc_port['port']}"
     app_config = mounted_settings.app(staging_manifests)

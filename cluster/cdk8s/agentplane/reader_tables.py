@@ -36,7 +36,7 @@ READER_TABLES = ReaderTables(
             "mcp_edge_goose_version",
             "oauth_registered_client",
         ),
-        Database.NOTIFICATIONS: (
+        Database.GITHUB_OBSERVER: (
             "github_branch_observation",
             "github_branch_subscription_checkpoint",
             "github_comment_event",

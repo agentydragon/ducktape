@@ -16,7 +16,7 @@ from agentplane.controlplane.environments.runtimeconfig.model_catalog import WOR
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
 from agentplane.egress.sidecar_config import POSTGRES_LISTEN_PORT
 from agentplane.net.peertls.config import SESSION_DISPATCHER_URI
-from cluster.cdk8s.agentplane import environment_firecracker, guest_contract, runner_gateway, staging
+from cluster.cdk8s.agentplane import environment_firecracker, guest_contract, session_dispatcher, staging
 from cluster.cdk8s.agentplane.app_settings import sandbox_preset_named
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
 from cluster.cdk8s.agentplane.egress import DEFAULT_POLICIES
@@ -123,7 +123,7 @@ def test_firecracker_native_grpc_urls_use_the_guest_relay_gateway(
     ):
         target = urlsplit(url)
         assert (target.hostname, target.port) == (environment_firecracker.GATEWAY, listener.port)
-    sessions = runner_gateway.sessions_service(staging.ENV.namespace).authority
+    sessions = session_dispatcher.sessions_service(staging.ENV.namespace).authority
     assert harness["AGENTPLANE_SESSIONS_URL"] == f"http://{sessions}"
     assert relay_settings["workload_routes"][sessions] == {"upstream": sessions, "server_uri": SESSION_DISPATCHER_URI}
 

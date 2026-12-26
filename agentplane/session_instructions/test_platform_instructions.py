@@ -26,11 +26,9 @@ def test_platform_guide_describes_the_selected_runtime(runtime: SessionRuntime) 
     assert "/notifications/inbox_handling.md" in guide
     assert "agentplane egress rules" in guide
     assert "/actions/session_delegation.md" in guide
-    assert "Notifications HTTP" not in guide
     assert "GitHub Observer HTTP listener is reserved for the signed GitHub webhook" in guide
     assert "agentplane guide PATH" in guide
     assert "/platform.md" in guide
-    assert "Runner Gateway" not in guide
     match runtime:
         case SessionRuntime.NATIVE_HARNESS:
             assert "You run inside an Agentplane Sandbox" in guide

@@ -61,7 +61,7 @@ from agentplane.egress.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
 from agentplane.net.peertls import config_pb2
 from agentplane.net.peertls.config import APP_URI, EGRESS_PROXY_URI, POLICY_CONTROLLER_URI
 from cluster.cdk8s import cilium, node_scheduling, public_web_pki
-from cluster.cdk8s.agentplane import actions, database, llm_ingress, policy_controller, runner_gateway, workload_tls
+from cluster.cdk8s.agentplane import actions, database, llm_ingress, policy_controller, session_dispatcher, workload_tls
 from cluster.cdk8s.agentplane.egress_credentials import BUILDBUDDY_API_KEY_SECRET, GITHUB_PAT_SECRET
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.kubernetes_account_ref import KubernetesAccountRef
@@ -849,7 +849,7 @@ class Egress(Construct):
                 EgressRule.to_entities(Entity.KUBE_APISERVER),
                 llm_ingress.service(namespace).egress(),
                 actions.service(namespace).egress(),
-                runner_gateway.sessions_service(namespace).egress(),
+                session_dispatcher.sessions_service(namespace).egress(),
                 policy_controller.tls_service(namespace).egress(),
                 litellm.SERVICE.egress(),
                 # hostNetwork: Cilium sees the node, not an endpoint.

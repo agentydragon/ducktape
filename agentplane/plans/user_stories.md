@@ -129,7 +129,7 @@ Missing:
   asked to be woken, is the same delivery path as an approval decision; the batcher makes a burst
   of results one input.
 - **Every agent-addressed event in the inbox.** The
-  [notification service](../github_observer/README.md) inbox is the queue an agent reads
+  [Dispatcher mailbox](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes) is the queue an agent reads
   and explicitly acknowledges, with a notice telling it the inbox is non-empty; it receives Action
   and GitHub events and peer messages. A sandbox dying and a turn completing are not sources yet.
 - **Cross-transcript reads for the orchestrator**, tier-scoped, so Haku can read what a specialist
@@ -172,7 +172,7 @@ paragraph that led to it. One agent writes the interaction surface it is then dr
 
 Standing under it:
 
-- The [notification service](../github_observer/README.md): a UI event
+- [Dispatcher subscriptions](../subscriptions/README.md): a UI event
   can later be another source-owned subscription. Events go to a runner-session inbox; a batched automated
   user-message notice tells the agent to retrieve them. UI providers and automatic wake are not v1.
 - Haku already owns a deployed UI: it authors the `haku/ui` repository on Forgejo, the image is

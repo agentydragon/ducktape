@@ -38,8 +38,8 @@ def render(
 ) -> RenderedFixture:
     if not include_history and (include_app or include_mcp_edge or include_central_sampler):
         raise ValueError("App, MCP Edge and central sampler fixtures require History")
-    # Firecracker drives native Sessions and History; the VM scenario also probes Notifications.
-    include_notifications = include_history and runtime is not SandboxRuntime.FIRECRACKER
+    # Firecracker drives native Sessions and History; the VM scenario also probes GitHub Observer.
+    include_github_observer = include_history and runtime is not SandboxRuntime.FIRECRACKER
     models = MODEL_PLACEHOLDERS[backend]
     if include_central_sampler:
         if backend is not Backend.LOCAL_MODEL:
@@ -85,8 +85,8 @@ def render(
     databases = list(fixture_chart.BACKEND_DATABASES)
     if not include_history:
         databases.remove(Database.HISTORY)
-    if not include_notifications:
-        databases.remove(Database.NOTIFICATIONS)
+    if not include_github_observer:
+        databases.remove(Database.GITHUB_OBSERVER)
     if include_app:
         databases.append(Database.APP)
     if include_mcp_edge:
@@ -102,7 +102,7 @@ def render(
         env,
         models=models,
         include_history=include_history,
-        include_notifications=include_notifications,
+        include_github_observer=include_github_observer,
         platform_callers=fixture_chart.APP_CALLERS if include_app else fixture_chart.NATIVE_CALLERS,
     )
     sampler = fixture_chart.add_central_sampler(chart, env) if include_central_sampler else None

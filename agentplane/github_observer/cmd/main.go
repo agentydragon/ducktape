@@ -200,7 +200,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	}
 	serverOptions = append(serverOptions, grpc.Creds(security))
 	grpcServer := grpc.NewServer(serverOptions...)
-	notifications := rpc.NewNotifications(options)
+	dispatcherProvider := rpc.NewProvider(options)
 	healthpb.RegisterHealthServer(grpcServer, health)
 	readspb.RegisterGitHubHintsServer(grpcServer, hints)
 	readspb.RegisterGitHubReadsServer(grpcServer, &publicrepo.Server{Visibility: visibility})
@@ -235,7 +235,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	workContext, stopWorkers := context.WithCancel(context.WithoutCancel(ctx))
 	running := runWorkers(workContext, workers+3, failed, func(ctx context.Context, index int) error {
 		if index == workers+2 {
-			return notifications.RunProvider(ctx, dispatcher)
+			return dispatcherProvider.RunProvider(ctx, dispatcher)
 		}
 		if index == workers+1 {
 			return githubFanout.RunReceipts(ctx, receipts)

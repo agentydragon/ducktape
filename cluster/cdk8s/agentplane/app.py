@@ -31,7 +31,7 @@ from cluster.cdk8s.agentplane import (
     egress,
     history_service,
     policy_controller,
-    runner_gateway,
+    session_dispatcher,
     workload_tls,
 )
 from cluster.cdk8s.agentplane.environment import Environment
@@ -230,7 +230,7 @@ class App(Construct):
                 cilium.dns_egress(),
                 EgressRule.to_entities(Entity.KUBE_APISERVER),
                 *self._oidc_egress_rules(),
-                runner_gateway.sessions_service(namespace).egress(),
+                session_dispatcher.sessions_service(namespace).egress(),
                 history_service.service(namespace).egress(),
                 *([central_sampler.service(namespace).egress()] if self.env.central_sampler is not None else []),
                 policy_controller.tls_service(namespace).egress(),

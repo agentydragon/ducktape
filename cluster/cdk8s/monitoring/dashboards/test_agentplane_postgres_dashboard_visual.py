@@ -16,7 +16,7 @@ from testing.frontend_visual.context import FROZEN_NOW_MS
 _END = FROZEN_NOW_MS // 1000
 _START = _END - 3600
 _FAMILIES = (
-    ("Notifications", "notifications", "receipt_ingest", "subscriptions"),
+    ("GitHub Observer", "notifications", "receipt_ingest", "subscriptions"),
     ("Sampler", "central_sampler", "journal_pack", "intent_insert"),
     ("History", "sandbox_service", "thread_payload", "journal_append"),
 )

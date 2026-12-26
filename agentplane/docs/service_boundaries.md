@@ -57,7 +57,7 @@ session into a backend dependency.
 Services serve native gRPC and no direct HTTP/JSON endpoints. The browser's only facade is the App's
 Connect facade: the [`browser_access` method option](../proto/browser_access.proto)
 selects which RPCs the App exposes through Connect. The browser uses Dispatcher methods for
-mailboxes and subscriptions. The `agentplane notifications` CLI uses native gRPC. Agents and automation can use the Notifications CLI
+mailboxes and subscriptions. The `agentplane notifications` CLI uses native gRPC. Agents and automation can use it
 while the app is unavailable; the app remains a separate browser boundary and does not become a dependency
 for workload access.
 

@@ -1,7 +1,7 @@
 # Session Dispatcher
 
 The durable command queue is the Dispatcher role of the
-[Sessions binary](../README.md). The Go integration app and the Notification Service use the
+[Sessions binary](../README.md). The Go integration app and GitHub Observer use the
 Session Dispatcher gRPC contract; the stable `sessions` Service maps port `8080` to the binary's
 shared TLS listener. The credential-holding Sandbox relay reaches that same listener through
 central-proxy CONNECT and presents its Runner SVID. Dispatcher methods retain their caller rules,

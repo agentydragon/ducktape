@@ -8586,8 +8586,8 @@ data:
     lists the rest. A short synchronous wait is reasonable for an immediately finishing operation.
     For approval waits, longer execution, or parallel work, use the shared Notification subscription
     workflow at `/notifications/subscriptions.md`. You may subscribe
-    immediately. An already-finished Action needs a result read, not a new subscription. Notifications
-    replay Action history, so completion between submit and subscribe is
+    immediately. An already-finished Action needs a result read, not a new subscription. Action
+    subscriptions replay the request's history, so completion between submit and subscribe is
     recoverable. A healthy subscription replaces repeated polling; always inspect the Action's own
     API before proceeding with dependent work.
 

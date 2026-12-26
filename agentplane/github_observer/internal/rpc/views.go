@@ -9,7 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/sourcecodec"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
-	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common notification model types.
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"

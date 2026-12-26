@@ -9,7 +9,7 @@ from agentplane.net.peertls import config_pb2 as tls_pb2
 from agentplane.net.peertls.config import POLICY_CONTROLLER_URI, SESSION_DISPATCHER_URI, THREADS_URI
 from agentplane.thread_service import config_pb2
 from cluster.cdk8s import cilium, node_scheduling
-from cluster.cdk8s.agentplane import database, policy_controller, runner_gateway, workload_tls
+from cluster.cdk8s.agentplane import database, policy_controller, session_dispatcher, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
@@ -33,7 +33,7 @@ class Threads(Construct):
         namespace = env.namespace
         endpoint = service(namespace)
         policy = policy_controller.tls_service(namespace)
-        sessions = runner_gateway.sessions_service(namespace)
+        sessions = session_dispatcher.sessions_service(namespace)
         health = TlsGrpcHealth(port=endpoint.pod_port, ca_file=workload_tls.TRUST_BUNDLE_FILE, server_uri=THREADS_URI)
         workload = add_service_workload(
             self,

@@ -187,7 +187,7 @@ Worker failures propagate to fixture teardown. This gives the VM test guest a re
 device while keeping state on the fixture's filesystem class. The fixture runs the Go egress service through the same construct as staging, with fixture-only
 PostgreSQL TLS settings. Its serving process applies the embedded Goose migrations before opening
 listeners. The shared construct supplies the egress RBAC, policies, trust mounts, images and flags.
-Actions and Notifications apply Goose migrations from their serving processes before opening
+Actions and GitHub Observer apply Goose migrations from their serving processes before opening
 listeners or starting workers. Their startup probes wait for initialization; the fixture renders no
 separate migration containers for either service.
 The fixture selects that runtime explicitly; staging selects its own independently.

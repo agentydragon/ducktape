@@ -205,7 +205,7 @@ _ACTION_EXECUTION_PROFILES = {
         ),
     ),
 }
-_NOTIFICATIONS_HOSTNAME = "agentplane-notifications-staging.allegedly.works"
+_GITHUB_WEBHOOK_HOSTNAME = "agentplane-notifications-staging.allegedly.works"
 _AUTHENTIK = "https://auth.allegedly.works"
 _ACTIONS_OIDC_APP = f"{_AUTHENTIK}/application/o/agentplane-staging-actions"
 # The push services web-push subscriptions may target: both the Action Service's own
@@ -939,7 +939,7 @@ def environment() -> Environment:
         history_frame_queue_limit=16,
         history_event_block_writes=True,
         threads=True,
-        notifications_github=GitHubAppProps(app_id=5188971, secret_name="agentplane-github-app"),
+        github_observer_app=GitHubAppProps(app_id=5188971, secret_name="agentplane-github-app"),
         llm_ingress=LlmIngressProps(
             litellm_key_secret_name=_LITELLM_KEY_SECRET,
             models=[],
@@ -1211,7 +1211,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         chart,
         "notifications-github-webhook-route",
         metadata=ApiObjectMetadata(name="notifications-github-webhook", namespace=STAGING_NAMESPACE),
-        hostnames=[_NOTIFICATIONS_HOSTNAME],
+        hostnames=[_GITHUB_WEBHOOK_HOSTNAME],
         backend=observer_webhook,
         paths=["/v1/webhooks/github"],
     )

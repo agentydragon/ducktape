@@ -409,7 +409,7 @@ Sessions admits exact service SVIDs for Dispatcher component calls. Runtime Gate
 HarnessHost to Sessions and Executor to Central Sampler.
 Dispatcher also admits live workload Identity SVIDs and configured service delegation.
 EnvironmentService has its own receiver and separate reader, manager, launcher and operator grants.
-App and Notifications have exact service-SVID automatic wake-broker grants, separately from
+App and GitHub Observer have exact service-SVID automatic wake-broker grants, separately from
 explicit operator resume. Actions is also a service wake broker for rows carrying its Action proof.
 Environments holds these grants in `wake_service_callers` and admits Sessions to `WakeEnvironment`
 through `wake_executors`. Notification wake remains conditional on the target's wake-on-send policy.
@@ -818,7 +818,7 @@ The required mTLS hop resolves the SVID's live registration before using its sub
 Identity as the policy subject; no bearer authenticates it. Rules uses that same
 authentication policy
 and terminates TLS through an opaque central tunnel;
-the proxy never asserts the caller. History, Notifications, Sessions and Actions apply their
+the proxy never asserts the caller. History, Sessions and Actions apply their
 own method authorization. LLM ingress authenticates
 workload and service SVIDs on its primary TLS listener, with no bearer admission. With `service_callers` configured, the central sampler's TLS listener
 presents its service SVID and admits exact service peers. Its History exporter presents the
@@ -827,7 +827,7 @@ The Qwen4 Chat Completions route posts to `/v1/chat/completions` over this hop, 
 it to Basalt.
 The proxy uses its own Kubernetes credential to impersonate the explicitly granted ServiceAccount
 for Kubernetes API requests; runners do not project a destination-scoped token.
-Rules, Notification, ModelConfig and telemetry share the local gRPC listener on port 3130; exact
+Rules, ModelConfig, History, Environments and telemetry share the local gRPC listener on port 3130; exact
 service prefixes select independent upstream connections and authentication.
 
 EgressAdmin admits only the exact configured service identities over mTLS. The App presents

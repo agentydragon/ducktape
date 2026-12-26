@@ -1,13 +1,13 @@
 # Source and subscription transaction contract
 
-This contract governs source writes, the matching and projection boundaries inside the Notification
-Service, and the order of a mailbox append and its checkpoint. The mailboxes belong to the Session
+This contract governs source writes, the matching and projection boundaries inside GitHub
+Observer, and the order of a mailbox append and its checkpoint. The mailboxes belong to the Session
 Dispatcher; this service holds subscriptions, source state and source scheduling.
 
 ## Authority and participants
 
-`internal/transaction.Runner` owns begin, commit and rollback for Notification
-Service writes. Production wiring shares one runner between `internal/subscriptionstore.Store`, GitHub state
+`internal/transaction.Runner` owns begin, commit and rollback for GitHub
+Observer writes. Production wiring shares one runner between `internal/subscriptionstore.Store`, GitHub state
 and the GitHub fanout coordinator. It delegates the SQL lifecycle to
 `postgres.Transaction`; participants do not own that lifecycle. Its callback
 receives a concrete `transaction.Tx` with generated sqlc queries bound to that transaction.

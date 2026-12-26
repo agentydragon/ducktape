@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from agentplane.session_instructions.platform_instructions import SessionRuntime, render_platform_instructions
-from cluster.cdk8s.agentplane import actions, docs, platform_routes, runner_gateway
+from cluster.cdk8s.agentplane import actions, docs, platform_routes, session_dispatcher
 from cluster.cdk8s.agentplane.environment import Environment
 
 
@@ -19,7 +19,7 @@ class ServiceUrls:
 
 def service_urls(env: Environment, *, egress_host: str = "127.0.0.1") -> ServiceUrls:
     actions_service = actions.service(env.namespace)
-    sessions_service = runner_gateway.sessions_service(env.namespace)
+    sessions_service = session_dispatcher.sessions_service(env.namespace)
     return ServiceUrls(
         platform_routes=platform_routes.listener_url(host=egress_host),
         actions=f"http://{actions_service.authority}",

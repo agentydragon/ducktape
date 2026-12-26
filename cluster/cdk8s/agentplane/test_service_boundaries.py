@@ -1,5 +1,5 @@
 """Staging manifests keep each service to its own data and authority: History owns its database, the Sandbox
-Controller and Sessions serve environment management, and Notifications never calls the app."""
+Controller and Sessions serve environment management, and GitHub Observer never calls the app."""
 
 import re
 from collections.abc import Callable
@@ -19,7 +19,7 @@ from cluster.cdk8s.agentplane import (
     database,
     github_observer,
     history_service,
-    runner_gateway,
+    session_dispatcher,
     staging,
 )
 from cluster.cdk8s.agentplane.service_database import Database
@@ -83,7 +83,7 @@ def test_only_management_replicas_receive_record_database_credentials(staging_ma
             secrets.update(source.get("secretRef", {}).get("name") for source in container.get("envFrom", []))
         if Database.SESSION_DISPATCHER.secret_name in secrets:
             consumers.add(deployment["metadata"]["name"])
-    assert consumers == {runner_gateway.NAME}
+    assert consumers == {session_dispatcher.NAME}
 
 
 def test_app_environment_management_authority(staging_manifests: list[dict[str, Any]]) -> None:
@@ -99,7 +99,7 @@ def test_app_environment_management_authority(staging_manifests: list[dict[str, 
     }
 
 
-def test_notifications_have_their_own_account_without_app_egress(staging_manifests: list[dict[str, Any]]) -> None:
+def test_github_observer_has_its_own_account_without_app_egress(staging_manifests: list[dict[str, Any]]) -> None:
     pod = find_resource(staging_manifests, "Deployment", github_observer.NAME)["spec"]["template"]["spec"]
     assert pod["serviceAccountName"] == github_observer.NAME
     policy = find_resource(staging_manifests, "CiliumNetworkPolicy", github_observer.NAME)["spec"]

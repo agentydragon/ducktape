@@ -155,7 +155,7 @@ func TestStaticEnvironmentVariablesDoNotOverrideTheSettingsFile(t *testing.T) {
 	}
 }
 
-func TestOutboundPeersRequireTheNotificationsSVID(t *testing.T) {
+func TestOutboundPeersRequireTheGitHubObserverSVID(t *testing.T) {
 	file := requiredFile
 	for name, invalid := range map[string]string{
 		"no Dispatcher client identity": strings.Replace(file, "spiffe://agentplane/session-dispatcher\n    cert_file: /test/notifications.crt\n    key_file: /test/notifications.key\n    client_uri: "+peertls.GitHubObserverURI+"\n",

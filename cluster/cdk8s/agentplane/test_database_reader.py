@@ -86,7 +86,7 @@ def test_staging_database_reader_role(staging_manifests: list[dict[str, Any]]) -
         ),
         (Database.MCP_EDGE, "external_connection", {"connection_enrollment", "oauth_authorization", "oauth_token"}),
         (Database.EGRESS, "egress_decision", set()),
-        (Database.NOTIFICATIONS, "github_pull_request", set()),
+        (Database.GITHUB_OBSERVER, "github_pull_request", set()),
         (Database.HISTORY, "session_history", set()),
         (Database.SESSION_DISPATCHER, "session", set()),
         (Database.CENTRAL_SAMPLER, "sampler_session", set()),

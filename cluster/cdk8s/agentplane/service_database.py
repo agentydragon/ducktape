@@ -19,7 +19,7 @@ class Database(StrEnum):
     ACTIONS = "actions"
     EGRESS = "egress"
     MCP_EDGE = "mcp_edge"
-    NOTIFICATIONS = "notifications"
+    GITHUB_OBSERVER = "notifications"  # Persisted GitHub Observer data lives under this legacy name.
     THREADS = "threads"
     HISTORY = "sandbox_service"  # Persisted History data lives under this legacy name.
     SESSION_DISPATCHER = "session_dispatcher"

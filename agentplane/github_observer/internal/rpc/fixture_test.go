@@ -9,7 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common notification model types.
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -37,10 +37,10 @@ func (g *fakeGitHub) failWith(err error) {
 }
 
 type testServer struct {
-	store         *subscriptionstore.Store
-	github        *fakeGitHub
-	identity      *identitypb.Identity
-	notifications *Notifications
+	store    *subscriptionstore.Store
+	github   *fakeGitHub
+	identity *identitypb.Identity
+	provider *Provider
 }
 
 func newServer(t *testing.T) testServer {
@@ -54,6 +54,6 @@ func newServer(t *testing.T) testServer {
 		github:   &fakeGitHub{access: githubstate.AccessKey{AppID: 11, InstallationID: 22, RepositoryID: 33}},
 		identity: &identitypb.Identity{Name: "test", Uid: "test-uid"},
 	}
-	server.notifications = NewNotifications(Options{Store: server.store, GitHub: server.github, RequestTimeout: 30 * time.Second})
+	server.provider = NewProvider(Options{Store: server.store, GitHub: server.github, RequestTimeout: 30 * time.Second})
 	return server
 }

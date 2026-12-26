@@ -32,7 +32,7 @@ from cluster.cdk8s.agentplane import (
     llm_ingress,
     mounted_settings,
     policy_controller,
-    runner_gateway,
+    session_dispatcher,
     staging,
     workload_tls,
 )
@@ -241,16 +241,16 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert _admits(runtime, source=central_sampler.NAME, port=8082)
 
     sampler_policy = find_resource(staging_manifests, "CiliumNetworkPolicy", central_sampler.NAME)["spec"]
-    assert not _admits(sampler_policy, source=runner_gateway.NAME, port=8080)
+    assert not _admits(sampler_policy, source=session_dispatcher.NAME, port=8080)
     assert _admits(
         find_resource(staging_manifests, "CiliumNetworkPolicy", "sessions-sampler")["spec"],
-        source=runner_gateway.NAME,
+        source=session_dispatcher.NAME,
         port=central_sampler.PORT,
     )
     assert not _admits(
-        find_resource(staging_manifests, "CiliumNetworkPolicy", runner_gateway.NAME)["spec"],
+        find_resource(staging_manifests, "CiliumNetworkPolicy", session_dispatcher.NAME)["spec"],
         source=central_sampler.NAME,
-        port=runner_gateway.sessions_service(namespace).pod_port,
+        port=session_dispatcher.sessions_service(namespace).pod_port,
     )
     assert _admits(
         find_resource(staging_manifests, "CiliumNetworkPolicy", history_service.NAME)["spec"],

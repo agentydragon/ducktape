@@ -50,7 +50,7 @@ go_test(
     ],
     data = ["//agentplane/github_observer/internal/subscriptionstore:golden.json"],
     embed = [":github"],
-    x_defs = {"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github.notificationGoldenRlocation": "$(rlocationpath //agentplane/github_observer/internal/subscriptionstore:golden.json)"},
+    x_defs = {"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github.goldenRlocation": "$(rlocationpath //agentplane/github_observer/internal/subscriptionstore:golden.json)"},
     deps = [
         "//agentplane/github_observer/internal/sources",
         "//agentplane/github_observer/internal/sources/github/client",

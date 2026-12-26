@@ -45,7 +45,7 @@ from cluster.cdk8s.agentplane import (
     llm_ingress,
     mcp_edge,
     mounted_settings,
-    runner_gateway,
+    session_dispatcher,
     workload_tls,
 )
 from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource, mounted_config_file
@@ -480,8 +480,6 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(full_fixture: rend
     app_config = mounted_settings.app(docs)
     assert app_config["session_dispatcher_target"] == endpoint
     assert app_config["session_dispatcher_tls"]["server_uri"] == SESSION_DISPATCHER_URI
-    assert "runner_gateway_tls" not in app_config
-    assert "runner_gateway_target" not in app_config
     app_container = find_resource(docs, "Deployment", "app")["spec"]["template"]["spec"]["containers"][0]
     assert app_container.get("args", []) == []
     app_env = {entry["name"]: entry for entry in app_container["env"]}
@@ -493,13 +491,13 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(full_fixture: rend
         "AGENTPLANE_OIDC_CLIENT_SECRET",
         "AGENTPLANE_OIDC_SESSION_SECRET",
     }
-    notifications = mounted_settings.notifications(docs)
-    assert "resolve_workloads_via_policy_service" not in notifications
+    observer = mounted_settings.github_observer(docs)
+    assert "resolve_workloads_via_policy_service" not in observer
     assert not any(
         obj["kind"] in {"Role", "RoleBinding"} and obj["metadata"]["name"] == "github-observer" for obj in docs
     )
-    assert notifications["session_dispatcher"]["target"] == endpoint
-    assert notifications["session_dispatcher"]["tls"]["server_uri"] == SESSION_DISPATCHER_URI
+    assert observer["session_dispatcher"]["target"] == endpoint
+    assert observer["session_dispatcher"]["tls"]["server_uri"] == SESSION_DISPATCHER_URI
     actions_config = mounted_settings.actions(docs)
     assert actions_config["session_dispatcher"]["target"] == endpoint
     assert actions_config["session_dispatcher"]["tls"]["server_uri"] == SESSION_DISPATCHER_URI
@@ -716,9 +714,8 @@ def test_vm_fixture_uses_raw_block_workspace_and_filesystem_state(vm_fixture: re
     )
     harness_env = config["harness_environment"]["values"]
     assert _host_port(harness_env["AGENTPLANE_EGRESS_GRPC_URL"]) == guest_listener
-    assert "AGENTPLANE_NOTIFICATIONS_GRPC_URL" not in harness_env
     assert _host_port(harness_env["AGENTPLANE_ENVIRONMENTS_URL"]) == guest_listener
-    sessions = runner_gateway.sessions_service(vm_fixture.namespace)
+    sessions = session_dispatcher.sessions_service(vm_fixture.namespace)
     environment_route = relay["platform_routes"]["routes"]["environments"]
     assert environment_route["upstream"] == sessions.authority
     assert environment_route["transport"] == {"tls_connect": {"server_uri": SESSION_DISPATCHER_URI}}
@@ -730,7 +727,6 @@ def test_vm_fixture_uses_raw_block_workspace_and_filesystem_state(vm_fixture: re
     }
     vm_runtime_env = dict(line.split("=", 1) for line in config_map["data"]["environment-runtime.env"].splitlines())
     assert _host_port(vm_runtime_env["OTEL_EXPORTER_OTLP_ENDPOINT"].strip('"')) == guest_listener
-    assert "AGENTPLANE_NOTIFICATIONS_GRPC_CREDENTIAL" not in config["harness_environment"]["values"]
     assert "AGENTPLANE_EGRESS_GRPC_CREDENTIAL" not in config["harness_environment"]["values"]
     oom_config_map = find_resource(vm_fixture.objects, "ConfigMap", oom_config_volume["configMap"]["name"])
     oom_config = json.loads(oom_config_map["data"]["environment-runtime.json"])
@@ -860,7 +856,7 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
 
 
 @pytest.mark.parametrize(
-    ("location", "central_enabled", "notifications_enabled"),
+    ("location", "central_enabled", "observer_enabled"),
     [
         ("K3S_CENTRAL_NATIVE_FIXTURE_RLOCATION", True, True),
         ("K3S_POD_NATIVE_FIXTURE_RLOCATION", False, True),
@@ -869,7 +865,7 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     ],
 )
 def test_native_recovery_profile_uses_service_caller_without_app(
-    runfiles: Runfiles, location: str, central_enabled: bool, notifications_enabled: bool
+    runfiles: Runfiles, location: str, central_enabled: bool, observer_enabled: bool
 ) -> None:
     fixture = _read_fixture(runfiles, location)
     assert fixture.central_sampler is central_enabled
@@ -879,7 +875,7 @@ def test_native_recovery_profile_uses_service_caller_without_app(
     docs = fixture.objects
     deployments = {doc["metadata"]["name"] for doc in docs if doc["kind"] == "Deployment"}
     assert {"sessions", "history-service"} <= deployments
-    assert ("github-observer" in deployments) is notifications_enabled
+    assert ("github-observer" in deployments) is observer_enabled
     assert ("central-sampler" in deployments) is central_enabled
     assert not {"app", "dex", "mcp-edge"} & deployments
     assert not any(doc["metadata"]["name"] in {"postgres-app", "agentplane-oidc", "app-config"} for doc in docs)
@@ -901,11 +897,11 @@ def test_native_recovery_profile_uses_service_caller_without_app(
     ]
     assert runtime_proxy_test_reader["uris"] == [fixture_chart.RUNTIME_PROXY_TEST_READER_URI]
     assert proxy_readers == set(runtime_proxy_test_reader["uris"])
-    if notifications_enabled:
-        notifications_certificate = find_resource(docs, "Certificate", "github-observer-workload")["spec"]
-        assert notifications_certificate["uris"] == ["spiffe://agentplane/github-observer"]
-        assert set(notifications_certificate["uris"]).isdisjoint(proxy_readers)
-    assert ("github_observer" in mounted_settings.actions(docs)) is notifications_enabled
+    if observer_enabled:
+        observer_certificate = find_resource(docs, "Certificate", "github-observer-workload")["spec"]
+        assert observer_certificate["uris"] == ["spiffe://agentplane/github-observer"]
+        assert set(observer_certificate["uris"]).isdisjoint(proxy_readers)
+    assert ("github_observer" in mounted_settings.actions(docs)) is observer_enabled
     history = mounted_settings.history(docs)
     assert set(certificate["uris"]) <= set(history["reader_service_callers"])
     assert "resolve_workloads_via_policy_service" not in history
@@ -913,7 +909,7 @@ def test_native_recovery_profile_uses_service_caller_without_app(
     assert history_pod["automountServiceAccountToken"] is False
     _, bootstrap = _postgres_bootstrap(docs)
     assert "CREATE ROLE app " not in bootstrap
-    assert ("CREATE ROLE notifications " in bootstrap) is notifications_enabled
+    assert ("CREATE ROLE notifications " in bootstrap) is observer_enabled
 
 
 def test_firecracker_fixture_uses_production_construct_and_discloses_cilium_boundary(runfiles: Runfiles) -> None:

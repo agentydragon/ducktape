@@ -16,7 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func (s *Notifications) RunProvider(ctx context.Context, client pb.SessionDispatcherClient) error {
+func (s *Provider) RunProvider(ctx context.Context, client pb.SessionDispatcherClient) error {
 	return (notificationprovider.Client{Dispatcher: client}).Run(ctx, "github", s.timeout, func(ctx context.Context, provider string, watch *pb.ProviderSubscription) (notificationprovider.Follow, error) {
 		follow, err := s.prepareWatch(ctx, provider, watch)
 		if err != nil || follow != nil || !watch.Accepted {
@@ -41,7 +41,7 @@ func (s *Notifications) RunProvider(ctx context.Context, client pb.SessionDispat
 	})
 }
 
-func (s *Notifications) prepareWatch(ctx context.Context, provider string, watch *pb.ProviderSubscription) (notificationprovider.Follow, error) {
+func (s *Provider) prepareWatch(ctx context.Context, provider string, watch *pb.ProviderSubscription) (notificationprovider.Follow, error) {
 	if provider != "github" {
 		return nil, errors.New("unexpected watch provider")
 	}

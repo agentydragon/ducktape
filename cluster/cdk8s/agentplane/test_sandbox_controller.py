@@ -36,9 +36,9 @@ from cluster.cdk8s.agentplane import (
     environment_sandbox,
     mounted_settings,
     policy_controller,
-    runner_gateway,
     runtime_gateway,
     sandbox_controller,
+    session_dispatcher,
     staging,
     workload_tls,
 )
@@ -52,7 +52,9 @@ def controller_settings(staging_manifests: list[dict[str, Any]]) -> Settings:
 
 
 def _environments_grpc_target(staging_manifests: list[dict[str, Any]]) -> str:
-    service = find_resource(staging_manifests, "Service", runner_gateway.sessions_service(staging.ENV.namespace).name)
+    service = find_resource(
+        staging_manifests, "Service", session_dispatcher.sessions_service(staging.ENV.namespace).name
+    )
     port = one(port for port in service["spec"]["ports"] if port["name"] == "grpc")
     return f"{service['metadata']['name']}.{service['metadata']['namespace']}.svc.cluster.local:{port['port']}"
 
@@ -72,10 +74,10 @@ def test_environments_monitor_scrapes_the_controllers_metrics_listener(
         and doc["metadata"]["name"] == sandbox_controller.NAME
         for doc in staging_manifests
     )
-    controller = find_resource(staging_manifests, "Deployment", runner_gateway.NAME)
+    controller = find_resource(staging_manifests, "Deployment", session_dispatcher.NAME)
     assert service["spec"]["selector"].items() <= controller["spec"]["template"]["metadata"]["labels"].items()
-    management = find_resource(staging_manifests, "Service", runner_gateway.NAME)
-    sessions = find_resource(staging_manifests, "Deployment", runner_gateway.NAME)["spec"]["template"]
+    management = find_resource(staging_manifests, "Service", session_dispatcher.NAME)
+    sessions = find_resource(staging_manifests, "Deployment", session_dispatcher.NAME)["spec"]["template"]
     selector = management["spec"]["selector"]
     assert selector.items() <= sessions["metadata"]["labels"].items()
     assert one(management["spec"]["ports"])["targetPort"] in {
@@ -91,7 +93,7 @@ def test_controller_uses_its_mounted_service_certificate(
 ) -> None:
     name = sandbox_controller.NAME
     config_env = sandbox_controller.CONFIG_FILE_ENV
-    deployment = find_resource(staging_manifests, "Deployment", runner_gateway.NAME)
+    deployment = find_resource(staging_manifests, "Deployment", session_dispatcher.NAME)
     pod = deployment["spec"]["template"]["spec"]
     container = one(pod["containers"])
     env = {entry["name"]: entry for entry in container["env"]}
@@ -124,7 +126,7 @@ def test_controller_uses_its_mounted_service_certificate(
 
 
 def test_controller_uses_the_retained_sessions_database(staging_manifests: list[dict[str, Any]]) -> None:
-    deployment = find_resource(staging_manifests, "Deployment", runner_gateway.NAME)
+    deployment = find_resource(staging_manifests, "Deployment", session_dispatcher.NAME)
     namespace = deployment["metadata"]["namespace"]
     container = one(deployment["spec"]["template"]["spec"]["containers"])
     url = one(entry for entry in container["env"] if entry["name"] == control_plane_workload.DATABASE_URL_ENV)
@@ -135,7 +137,7 @@ def test_controller_uses_the_retained_sessions_database(staging_manifests: list[
     assert (uri.path, uri.username) == (f"/{database['name']}", database["owner"])
     assert database["databaseReclaimPolicy"] == "retain"
 
-    policy = find_resource(staging_manifests, "CiliumNetworkPolicy", runner_gateway.NAME)["spec"]
+    policy = find_resource(staging_manifests, "CiliumNetworkPolicy", session_dispatcher.NAME)["spec"]
     assert any(
         endpoint["matchLabels"].get("k8s:cnpg.io/cluster") == database["cluster"]["name"]
         for rule in policy["egress"]
@@ -159,7 +161,7 @@ def test_controller_and_runtime_policies_admit_the_runtime_listener(staging_mani
     )
 
     runtime_listener = find_resource(staging_manifests, "CiliumNetworkPolicy", "embedded-runtime")["spec"]
-    environments = runner_gateway.sessions_service(staging.ENV.namespace).pods
+    environments = session_dispatcher.sessions_service(staging.ENV.namespace).pods
     assert runtime_listener["ingress"] == [
         {
             "fromEndpoints": [{"matchLabels": environments.cilium}],
@@ -200,7 +202,7 @@ def test_environment_receiver_owns_authority_on_shared_listener(
     assert not any(
         doc["kind"] == "Service" and doc["metadata"]["name"] == sandbox_controller.NAME for doc in staging_manifests
     )
-    deployment = find_resource(staging_manifests, "Deployment", runner_gateway.NAME)
+    deployment = find_resource(staging_manifests, "Deployment", session_dispatcher.NAME)
     container = one(deployment["spec"]["template"]["spec"]["containers"])
     assert 8082 not in {entry["containerPort"] for entry in container["ports"]}
 
@@ -359,7 +361,7 @@ def test_runtime_proxy_receiver_limits_service_grants_and_separates_binding_iden
     assert proxy.runner_security.mtls.cert_file != controller_settings.runner_security.mtls.cert_file
     certificate = find_resource(staging_manifests, "Certificate", f"{name}-runtime-proxy-client-workload")
     assert certificate["spec"]["uris"] == [RUNTIME_PROXY_URI]
-    deployment = find_resource(staging_manifests, "Deployment", runner_gateway.NAME)
+    deployment = find_resource(staging_manifests, "Deployment", session_dispatcher.NAME)
     pod = deployment["spec"]["template"]["spec"]
     volume = one(
         volume
@@ -374,11 +376,11 @@ def test_runtime_proxy_receiver_limits_service_grants_and_separates_binding_iden
 def test_environment_receiver_network_reachability_matches_enabled_callers(
     staging_manifests: list[dict[str, Any]],
 ) -> None:
-    receiver = runner_gateway.sessions_service(staging.ENV.namespace)
+    receiver = session_dispatcher.sessions_service(staging.ENV.namespace)
     callers = [
         app.service(staging.ENV.namespace).pods,
         egress.proxy(staging.ENV.namespace).pods,
-        runner_gateway.sessions_service(staging.ENV.namespace).pods,
+        session_dispatcher.sessions_service(staging.ENV.namespace).pods,
         policy_controller.tls_service(staging.ENV.namespace).pods,
         runtime_gateway.service(staging.ENV.namespace).pods,
         environment_sandbox.pods(staging.ENV.namespace),
@@ -432,7 +434,7 @@ def test_runtime_gateway_allows_runtime_clients_without_controller_authority(
     settings = ParseDict(
         mounted_config_yaml(staging_manifests, name, name, runtime_gateway.CONFIG_FILE_ENV), RuntimeGatewaySettings()
     )
-    assert settings.environments_target == runner_gateway.sessions_service(staging.ENV.namespace).authority
+    assert settings.environments_target == session_dispatcher.sessions_service(staging.ENV.namespace).authority
     assert settings.environments_tls.client_uri == RUNTIME_PROXY_URI
     assert settings.environments_tls.server_uri == SESSION_DISPATCHER_URI
     assert settings.runner_security.mtls.cert_file == settings.environments_tls.cert_file
@@ -445,7 +447,10 @@ def test_runtime_gateway_allows_runtime_clients_without_controller_authority(
 
     gateway = runtime_gateway.service(staging.ENV.namespace)
     assert controller_settings.lifecycle_gateway_target == gateway.authority
-    callers = [runner_gateway.sessions_service(staging.ENV.namespace).pods, central_sampler.pods(staging.ENV.namespace)]
+    callers = [
+        session_dispatcher.sessions_service(staging.ENV.namespace).pods,
+        central_sampler.pods(staging.ENV.namespace),
+    ]
     service = find_resource(staging_manifests, "Service", name)
     metrics = one(port for port in service["spec"]["ports"] if port["name"] == "metrics")
     policy = find_resource(staging_manifests, "CiliumNetworkPolicy", name)["spec"]

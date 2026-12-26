@@ -1,11 +1,11 @@
 package sourceadapter
 
 import (
-	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common notification model types.
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 )
 
-// Source is the closed set of subscription sources accepted at the Notifications boundary.
+// Source is the closed set of subscription sources accepted by GitHub Observer.
 type Source interface{ isSource() }
 
 // ActionsSource and GitHubSource wrap values owned by their source domains.

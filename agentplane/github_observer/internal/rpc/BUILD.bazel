@@ -6,7 +6,6 @@ go_library(
     name = "rpc",
     srcs = [
         "errors.go",
-        "notifications.go",
         "provider.go",
         "service.go",
         "subscribe.go",
@@ -56,8 +55,8 @@ go_test(
     srcs = [
         "fixture_test.go",
         "integration_testmain_test.go",
-        "notifications_test.go",
         "provider_test.go",
+        "request_test.go",
     ],
     embed = [":rpc"],
     tags = ["requires_docker"],

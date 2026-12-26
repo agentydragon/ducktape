@@ -1,7 +1,7 @@
 # Dispatcher cleanup timeout
 
 The original CI invocation `6195e2a1-c114-51d5-b40d-dea24592409a` failed in
-`test_deployed_dispatcher_wakes_only_opted_in_sandbox_for_app_and_notification_sends`. The
+`test_deployed_dispatcher_wakes_only_opted_in_sandbox_for_app_and_github_observer_sends`. The
 test's evidence file recorded `passed: true`, then `finally` cleanup timed out waiting for
 `Ready.reason=Stopped` after the Sandbox reported `operatingMode=Suspended`. The Pod remained
 running with one restart. Wake and admission assertions passed; stop and quiesce did not finish

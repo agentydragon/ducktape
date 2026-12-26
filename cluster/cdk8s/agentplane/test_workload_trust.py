@@ -31,7 +31,7 @@ from agentplane.net.peertls.config import (
     SESSIONS_URI,
     THREADS_URI,
 )
-from cluster.cdk8s.agentplane import egress, mounted_settings, runner_gateway, staging
+from cluster.cdk8s.agentplane import egress, mounted_settings, session_dispatcher, staging
 from cluster.cdk8s.agentplane.sandbox_pod import SIDECAR_SETTINGS_VOLUME_NAME
 from cluster.cdk8s.cert_manager import cluster_ca
 from cluster.cdk8s.testing.manifests import find_resource
@@ -124,7 +124,7 @@ def test_every_deployment_verifies_agentplane_svids_against_the_workload_ca_alon
     trust = _deployment_trust(staging_manifests)
     # Client-SVID listeners (the egress proxy's forward listener, the services through `workload_tls`),
     # backend clients of service SVIDs (the app), and the Gateway dialing runners' server SVIDs.
-    assert {egress.NAME, "actions", "llm-ingress", "app", "policy-controller", runner_gateway.NAME} <= trust.keys()
+    assert {egress.NAME, "actions", "llm-ingress", "app", "policy-controller", session_dispatcher.NAME} <= trust.keys()
     assert {name: bundles for name, bundles in trust.items() if bundles != {cluster_ca.WORKLOAD_BUNDLE}} == {}
 
 
@@ -194,8 +194,8 @@ def test_mcp_tls_listener_uses_its_mounted_certificate_and_only_admits_app(stagi
         (egress.NAME, mounted_settings.egress, EGRESS_PROXY_URI),
         ("actions", mounted_settings.actions, ACTIONS_URI),
         # The Session Dispatcher calls out only as the gateway Sessions SVID.
-        (runner_gateway.NAME, mounted_settings.sessions, SESSIONS_URI),
-        (runner_gateway.NAME, mounted_settings.environments, SANDBOX_CONTROLLER_URI),
+        (session_dispatcher.NAME, mounted_settings.sessions, SESSIONS_URI),
+        (session_dispatcher.NAME, mounted_settings.environments, SANDBOX_CONTROLLER_URI),
     ],
 )
 def test_service_reaches_policy_service_as_itself(
@@ -259,9 +259,9 @@ def test_policy_service_exposes_its_tls_listener_to_the_app(staging_manifests: l
     }
 
 
-def test_notifications_calls_backends_with_its_mounted_service_svid(staging_manifests: list[Body]) -> None:
+def test_github_observer_calls_backends_with_its_mounted_service_svid(staging_manifests: list[Body]) -> None:
     _, mounts = _service_container(staging_manifests, "github-observer")
-    settings = mounted_settings.notifications(staging_manifests)
+    settings = mounted_settings.github_observer(staging_manifests)
     tls = settings["session_dispatcher"]["tls"]
     assert tls["server_uri"] == SESSION_DISPATCHER_URI
     assert tls["client_uri"] == GITHUB_OBSERVER_URI
@@ -271,7 +271,6 @@ def test_notifications_calls_backends_with_its_mounted_service_svid(staging_mani
 def test_app_service_calls_use_its_mounted_svid(staging_manifests: list[Body]) -> None:
     _, mounts = _service_container(staging_manifests, "app")
     settings = mounted_settings.app(staging_manifests)
-    assert "notifications_tls" not in settings
     for name, server_uri in (
         ("egress_admin", EGRESS_PROXY_URI),
         ("session_dispatcher", SESSION_DISPATCHER_URI),

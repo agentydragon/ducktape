@@ -1,4 +1,4 @@
-"""The app's Runner Gateway and History Service path against authenticated gRPC peers."""
+"""The app's Session Dispatcher and History Service path against authenticated gRPC peers."""
 
 from uuid import UUID, uuid4
 

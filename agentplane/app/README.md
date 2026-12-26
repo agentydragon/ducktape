@@ -98,7 +98,7 @@ History over gRPC using its App service SVID. History grants that exact SVID its
 scope, while browser-session authorization stays at the App boundary. These reads do not require an
 app Thread row. The app's Thread metadata routes have their own checks. History streams end when the
 app drains and, for a browser session, when it logs out.
-Notifications depends on that backend and Actions, not this app. The app's own state is browser
+GitHub Observer depends on the Dispatcher, not this app. The app's own state is browser
 sessions and its `thread` table: each Thread, keyed by its Session's ID, with the name an operator
 sets; like any state the app holds, these are candidates to move into a dedicated
 service ([principles](../docs/principles.md#composable-services-not-a-platform-you-sign-up-for-whole)).

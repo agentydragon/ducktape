@@ -10,10 +10,10 @@ legacy unknown causes, owner and host fencing, and evidence needed before automa
 decision is tracked by [`SAMPLER_BLOCK_CAUSE_DESIGN`](../plans/task_dag.md#sampler_block_cause_design--represent-blocked-session-causes).
 The staging shutdown wedge is to be recovered separately after its mechanism is fixed.
 
-## Compare sampler and notification-service notifications
+## Compare sampler notifications and Dispatcher mailbox notices
 
-Consider whether the sampler's Codex-derived in-turn notifications and the Notification Service's
-notifications should share a mechanism. Compare their recipients, delivery timing, ordering,
+Consider whether the sampler's Codex-derived in-turn notifications and the Dispatcher's mailbox
+notices should share a mechanism. Compare their recipients, delivery timing, ordering,
 durability, authority, and recovery semantics first; unify them only if those contracts fit.
 
 ## Define model continuation compatibility

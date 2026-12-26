@@ -300,9 +300,6 @@ def test_runner_clients_use_loopback_and_the_launcher_relay_accepts_guest_connec
     for key in ("AGENTPLANE_EGRESS_GRPC_URL", "OTEL_EXPORTER_OTLP_ENDPOINT"):
         assert env[key] == f"http://{listener}", key
     assert "AGENTPLANE_EGRESS_GRPC_CREDENTIAL" not in env
-    assert "notifications" not in runner_settings["platform_routes"]["routes"]
-    assert "AGENTPLANE_NOTIFICATIONS_GRPC_URL" not in env
-    assert "AGENTPLANE_NOTIFICATIONS_GRPC_CREDENTIAL" not in env
     assert _runner_configuration(staging_manifests, pod)["model_config_target"] == listener
     assert launcher_settings["proxy"]["transport"] == runner_settings["proxy"]["transport"]
 

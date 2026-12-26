@@ -219,7 +219,7 @@ the ready peer after expiring the Session's PostgreSQL lease. The test checks th
 attempt, one Runtime journal admission for that command ID, and a subsequent admitted command.
 The real Environment identity probe rejects mutation while running and checks that a stopped
 rebind cannot deliver commands using the retained Session's old Identity. The suite restores
-Sessions to one replica. The Dispatcher wake suite covers opted-in app and Notification
+Sessions to one replica. The Dispatcher wake suite covers opted-in app and GitHub Observer
 submissions sharing a wake generation and graceful Pod replacement while a Runtime is live.
 
 Shared Session polling lives in [`dispatcher_operations.py`](driver/dispatcher_operations.py).

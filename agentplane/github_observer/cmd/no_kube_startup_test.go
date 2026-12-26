@@ -33,7 +33,7 @@ func TestMain(m *testing.M) {
 	}))
 }
 
-func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
+func TestRunServesWithoutKubernetes(t *testing.T) {
 	configtest.WithoutKubernetes(t)
 
 	ca := peertesting.NewCA(t)

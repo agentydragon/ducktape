@@ -11,14 +11,14 @@ from cluster.cdk8s.agentplane import (
     actions as action_service,
     github_observer,
     mounted_settings,
-    runner_gateway,
+    session_dispatcher,
     staging,
     workload_tls,
 )
 from cluster.cdk8s.testing.manifests import find_resource
 
 
-def test_public_notification_routes_are_webhook_only(staging_manifests: list[dict[str, Any]]) -> None:
+def test_public_github_observer_routes_are_webhook_only(staging_manifests: list[dict[str, Any]]) -> None:
     rules = [
         rule
         for doc in staging_manifests
@@ -31,7 +31,7 @@ def test_public_notification_routes_are_webhook_only(staging_manifests: list[dic
     assert all(filter_["type"] == "ResponseHeaderModifier" for filter_ in rule.get("filters", []))
 
 
-def test_only_staging_notifications_admit_gateway(staging_manifests: list[dict[str, Any]]) -> None:
+def test_only_staging_github_observer_admits_gateway(staging_manifests: list[dict[str, Any]]) -> None:
     endpoint = github_observer.webhook_service(staging.ENV.namespace)
     ingress = [
         rule
@@ -68,14 +68,14 @@ def test_github_credentials_reference_the_staging_secret(
         assert not ref.get("optional", False)
 
 
-def test_notifications_do_not_mount_service_account_tokens(staging_manifests: list[dict[str, Any]]) -> None:
+def test_github_observer_does_not_mount_service_account_tokens(staging_manifests: list[dict[str, Any]]) -> None:
     pod = find_resource(staging_manifests, "Deployment", github_observer.NAME)["spec"]["template"]["spec"]
     account = find_resource(staging_manifests, "ServiceAccount", github_observer.NAME)
     assert pod["automountServiceAccountToken"] is False
     assert account["automountServiceAccountToken"] is False
 
 
-def test_notifications_export_metrics_through_otlp(staging_manifests: list[dict[str, Any]]) -> None:
+def test_github_observer_exports_metrics_through_otlp(staging_manifests: list[dict[str, Any]]) -> None:
     deployment = find_resource(staging_manifests, "Deployment", github_observer.NAME)
     server = one(c for c in deployment["spec"]["template"]["spec"]["containers"] if c["name"] == github_observer.NAME)
     environment = {item["name"]: item.get("value") for item in server["env"]}
@@ -84,13 +84,13 @@ def test_notifications_export_metrics_through_otlp(staging_manifests: list[dict[
     assert environment["OTEL_EXPORTER_OTLP_ENDPOINT"]
 
 
-def test_notifications_use_the_configured_backend_targets(staging_manifests: list[dict[str, Any]]) -> None:
-    settings = mounted_settings.notifications(staging_manifests)
+def test_github_observer_uses_the_configured_backend_targets(staging_manifests: list[dict[str, Any]]) -> None:
+    settings = mounted_settings.github_observer(staging_manifests)
     assert not settings.get("operator_reader_services")
     assert settings["rpc"]["spiffe"]["ca_file"] == workload_tls.TRUST_BUNDLE_FILE
     actions = action_service.service(staging.ENV.namespace)
     assert "actions" not in settings
-    dispatcher = runner_gateway.sessions_service(staging.ENV.namespace)
+    dispatcher = session_dispatcher.sessions_service(staging.ENV.namespace)
     assert settings["session_dispatcher"]["target"] == dispatcher.authority
     policy = find_resource(staging_manifests, "CiliumNetworkPolicy", github_observer.NAME)["spec"]
     egress_services = {

@@ -12,8 +12,8 @@ type Credentials struct {
 	TLSKey  string
 	// WorkloadCA is the projected `agentplane-workload-ca-bundle`, the workload CA alone, which the
 	// guest receives as its Workload API bundle for the `agentplane` trust domain. The cluster bundle
-	// projected beside it as `ca.crt` never reaches the guest, so its control listener refuses a
-	// `cluster-internal-ca` leaf naming the Runner Gateway.
+	// projected beside it as `ca.crt` never reaches the guest, so its control listener refuses
+	// `cluster-internal-ca` leaves.
 	WorkloadCA string
 }
 

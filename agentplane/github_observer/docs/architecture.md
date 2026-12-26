@@ -61,8 +61,8 @@ source cursors and retry state.
 
 The Dispatcher submits each notice as an ordinary input command. Mailbox status uses that command's
 delivery receipt, whose admission state reports delivery to the execution path. Harness consumption
-is a separate outcome. The Dispatcher and App serve mailbox diagnostics, and Notification
-Service serves subscription diagnostics.
+is a separate outcome. The Dispatcher and App serve mailbox and subscription
+diagnostics.
 
 ## Shared GitHub state
 

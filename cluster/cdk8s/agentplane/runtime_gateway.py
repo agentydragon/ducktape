@@ -15,7 +15,7 @@ from cluster.cdk8s.agentplane import (
     central_sampler,
     environment_sandbox,
     environment_service,
-    runner_gateway,
+    session_dispatcher,
     workload_tls,
 )
 from cluster.cdk8s.agentplane.environment import Environment
@@ -96,7 +96,7 @@ class RuntimeGateway(Construct):
         ).mount_into(workload.container, env=CONFIG_FILE_ENV)
 
         runtimes = environment_sandbox.pods(namespace)
-        clients = [runner_gateway.sessions_service(namespace).pods]
+        clients = [session_dispatcher.sessions_service(namespace).pods]
         if env.central_sampler is not None:
             clients.append(central_sampler.pods(namespace))
         for client in clients:

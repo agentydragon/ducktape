@@ -56,17 +56,17 @@ group, so another service joins as one more group under them.
 | `environments list [--limit N] [--after TOKEN]`                                                                                                                                                           | `EnvironmentService.ListEnvironments`                                |
 | `environments get {NAME \| --uid UID \| NAME UID}`                                                                                                                                                        | `EnvironmentService.GetEnvironmentByName` or `GetEnvironment`        |
 | `environments resume [NAME] UID --resume-token TOKEN`                                                                                                                                                     | `EnvironmentService.ResumeEnvironment`                               |
-| `notifications subscribe github pr OWNER/REPO#NUMBER [--feedback] [--conflicts] [--lifecycle] [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`              | `Notifications.CreateSubscription`                                   |
-| `notifications subscribe github branch OWNER/REPO NAME [--head] [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                                            | `Notifications.CreateSubscription`                                   |
-| `notifications subscribe github commit OWNER/REPO SHA [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                                                      | `Notifications.CreateSubscription`                                   |
-| `notifications subscribe create --request-file FILE\|-`                                                                                                                                                   | `Notifications.CreateSubscription` from protobuf JSON                |
+| `notifications subscribe github pr OWNER/REPO#NUMBER [--feedback] [--conflicts] [--lifecycle] [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`              | `SessionDispatcher.CreateSubscription`                               |
+| `notifications subscribe github branch OWNER/REPO NAME [--head] [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                                            | `SessionDispatcher.CreateSubscription`                               |
+| `notifications subscribe github commit OWNER/REPO SHA [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                                                      | `SessionDispatcher.CreateSubscription`                               |
+| `notifications subscribe create --request-file FILE\|-`                                                                                                                                                   | `SessionDispatcher.CreateSubscription` from protobuf JSON            |
 | `notifications inbox get SESSION_ID`                                                                                                                                                                      | `SessionDispatcher.GetMailboxStatus`                                 |
 | `notifications inbox read SESSION_ID [--after CURSOR] [--limit N]`                                                                                                                                        | `SessionDispatcher.ReadMailbox`, one page                            |
 | `notifications inbox ack SESSION_ID --through CURSOR`                                                                                                                                                     | `SessionDispatcher.AcknowledgeMailbox`                               |
-| `notifications subscriptions`                                                                                                                                                                             | `Notifications.ListSubscriptions`, paged                             |
-| `notifications subscription ID`                                                                                                                                                                           | `Notifications.GetSubscription`                                      |
+| `notifications subscriptions`                                                                                                                                                                             | `SessionDispatcher.ListSubscriptions`, paged                         |
+| `notifications subscription ID`                                                                                                                                                                           | `SessionDispatcher.GetSubscription`                                  |
 | `notifications renew ID [--lifetime-days N]`                                                                                                                                                              | `GetSubscription`, then `RenewSubscription` with its version         |
-| `notifications cancel ID`                                                                                                                                                                                 | `Notifications.CancelSubscription`                                   |
+| `notifications cancel ID`                                                                                                                                                                                 | `SessionDispatcher.CancelSubscription`                               |
 | `notifications send SESSION_ID {--body TEXT \| --body-file FILE\|-} [--from-session ID] [--key KEY]`                                                                                                      | `SessionDispatcher.AppendMailboxMessage`                             |
 | `notifications message ID`                                                                                                                                                                                | `SessionDispatcher.GetMailboxMessage`                                |
 | `egress rules`                                                                                                                                                                                            | `EgressRules.GetRules`                                               |
@@ -160,7 +160,7 @@ Left out on purpose:
   delivery state, reason and timestamps where present. History commands print the generated History
   responses as ProtoJSON. Composite Session Action results follow the Action result contract.
 
-- Notifications and Egress emit ProtoJSON. A Notification RPC response wraps each answer in
+- `notifications` and `egress` commands emit ProtoJSON. A subscription RPC response wraps each answer in
   a named field (`{"subscription": {...}}`, `{"subscriptions": [...]}`); the `notifications` commands
   generally print that field's value. `notifications inbox read --json` prints the full response with its
   `inbox`, `entries` and optional `notice`; `notifications inbox ack --json` prints the updated inbox.
@@ -193,7 +193,7 @@ Left out on purpose:
 
 The CLI reads its service configuration from environment variables. Commands that discover an
 Environment, including Session creation with missing UIDs, use the EnvironmentService URL. Actions,
-Sessions, Environments, Egress, and Notifications use generated gRPC over HTTP/2.
+Sessions (including the `notifications` commands), Environments and Egress use generated gRPC over HTTP/2.
 
 | Variable                                                                                                                                                                      | Value                                                                                                            |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -215,7 +215,7 @@ Session to receive the current prompt and environment. Stored prompts and Histor
 
 The Action and Session gRPC clients use `HTTPS_PROXY` for proxy resolution even when their configured service URL is
 `http`; they open an HTTP CONNECT tunnel, carrying h2c to the egress proxy. `NO_PROXY` excludes targets
-from proxying. Egress rules and Notifications use local sidecar gRPC routes, bypassing the forward proxy. `subscribe` also accepts `--session ID`, which wins over the metadata variable.
+from proxying. Egress rules use a local sidecar gRPC route, bypassing the forward proxy. `subscribe` also accepts `--session ID`, which wins over the metadata variable.
 Only that Session ID is sent to the subscription API; the service resolves its exact native placement.
 The CLI reads a raw Session ID; it has no Sandbox identity or destination envelope.
 
@@ -235,7 +235,7 @@ Credential scope:
 
 ## Errors and exit codes
 
-Action, Session, Notification and Egress RPC failures use the returned gRPC status code and message.
+Action, Session and Egress RPC failures use the returned gRPC status code and message.
 The proxy and sidecar use a single JSON `X-Agentplane-Egress` header on HTTP refusals
 ([egress spec](../egress/SPEC.md)). Error envelopes use the same
 gRPC status vocabulary. They appear

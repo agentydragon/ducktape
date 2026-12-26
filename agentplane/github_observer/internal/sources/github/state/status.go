@@ -11,7 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
-	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common notification model types.
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 )
