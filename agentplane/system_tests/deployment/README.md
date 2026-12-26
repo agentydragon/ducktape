@@ -61,8 +61,10 @@ its running KubeVirt baseline exceeds the KVM workers' 2 GiB paused-runner cap
 
 Pod/MCP/real-model suites share one tmpfs snapshot family. Managed VM suites with retention
 use a separate disk-backed snapshot family. Baseline fingerprints include the layer mode, k3s, CRDs,
-`baseline.py`, its bootstrap, iptables and release helpers, `pki_infrastructure.py`,
-`certificates.py`, and PKI releases/images. VM stacks also include `vm/infrastructure.py` and VM
+the [server launch](../k3s/server.py) and API audience, bootstrap, iptables and release helpers,
+`certificates.py`, and PKI releases/images. PKI rollout and admission checks run on every attach.
+Changes to wait logic, diagnostics or stopped-store preparation leave a clean server eligible for reuse.
+VM stacks also include `vm/infrastructure.py` and VM
 releases/images/configuration. `stack.py` owns fresh workload orchestration and cleanup;
 `vm/runtime.py` owns guest configuration and evidence; its runtime composition selects retained
 KubeVirt infrastructure and optional workspace block storage. The fingerprint includes

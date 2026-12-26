@@ -358,7 +358,7 @@ def test_enabled_image_import_profiles_cancel_incomplete_on_short_fixture_failur
     binary.write_text(source)
     binary.chmod(0o700)
     monkeypatch.setattr(baseline.Path, "is_socket", lambda _path: True)
-    monkeypatch.setattr(baseline, "CONTAINERD_DEBUG_SOCKET", str(tmp_path / "containerd-debug.sock"))
+    monkeypatch.setattr(baseline.server, "CONTAINERD_DEBUG_SOCKET", str(tmp_path / "containerd-debug.sock"))
     monkeypatch.setattr(stack, "undeclared_outputs_dir", lambda: tmp_path)
     node = baseline.K3s(tmp_path, binary)
 

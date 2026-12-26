@@ -12,8 +12,12 @@ KubeVirt controllers, VM volumes and guest evidence belong to [`vm/`](../vm/READ
 Retention requires the executor-injected `AGENTPLANE_K3S_EXECUTOR_PERSISTENCE=1` permission;
 `AGENTPLANE_K3S_RETAIN_RUNNING=0` keeps only the image store instead (`retain_running_baseline`). A
 missing, unhealthy, dirty or incompatible baseline rebuilds cold. Infrastructure fingerprints
-include their actual helpers and pinned releases/images; per-action workload changes do not enter
-that compatibility boundary. Snapshot publication uses BuildBuddy's default save policy.
+cover [server launch and Pod egress](server.py), the API audience, bootstrap, iptables,
+[release application](release_manifests.py), cleanup helpers, rendered infrastructure and pinned
+images. Keep daemon configuration in `server.py` and PKI installation writes in `release_manifests.py`.
+Changes to PKI waits, diagnostics and stopped-store preparation do not invalidate a running server.
+For an incompatible lifecycle change outside those helpers, bump the version in `baseline.fingerprint`.
+Snapshot publication uses BuildBuddy's default save policy.
 
 For stopped, recycled KubeVirt fixtures, containerd keeps blobs and snapshots on disk and its Bolt
 metadata on a 64 MiB tmpfs inside the runner. A missing mount or database forces a cold rebuild of

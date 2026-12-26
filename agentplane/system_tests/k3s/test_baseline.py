@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 import pytest_bazel
 
-from agentplane.system_tests.k3s import baseline
+from agentplane.system_tests.k3s import baseline, pki_infrastructure, server
 
 
 @pytest.fixture
@@ -139,7 +139,9 @@ def test_docker_namespace_guard_refuses_unprepared_action(
     assert not mount_commands
 
 
-@pytest.mark.parametrize("changed", ["binary", "release", "image", "helper", "layer_mode", "data_directory"])
+@pytest.mark.parametrize(
+    "changed", ["binary", "release", "image", "helper", "layer_mode", "data_directory", "server", "audience", "apply"]
+)
 def test_infrastructure_inputs_change_compatibility(
     tmp_path: Path, changed: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -164,6 +166,12 @@ def test_infrastructure_inputs_change_compatibility(
     match changed:
         case "binary" | "helper" | "image":
             {"binary": binary, "helper": helper, "image": layout / "index.json"}[changed].write_text("after")
+        case "server":
+            monkeypatch.setattr(server, "__file__", str(helper))
+        case "apply":
+            monkeypatch.setattr(baseline.release_manifests, "__file__", str(helper))
+        case "audience":
+            monkeypatch.setattr(server, "API_AUDIENCES", "new-audience")
         case "release":
             releases[0]["spec"] = {"replicas": 2}
         case "layer_mode":
@@ -171,6 +179,19 @@ def test_infrastructure_inputs_change_compatibility(
         case "data_directory":
             monkeypatch.setenv("AGENTPLANE_K3S_DATA_DIR", str(tmp_path / "runner-private"))
     assert fingerprint(layers_in_memory=changed != "layer_mode") != previous
+
+
+def test_diagnostics_and_pki_waits_do_not_invalidate_a_running_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    binary = tmp_path / "k3s"
+    binary.write_bytes(b"test binary")
+    previous = baseline.fingerprint(binary, [], {}, layers_in_memory=False, helpers={})
+    for module in (baseline, pki_infrastructure):
+        changed = tmp_path / module.__name__
+        changed.write_text("# changed per-action code")
+        monkeypatch.setattr(module, "__file__", str(changed))
+    assert baseline.fingerprint(binary, [], {}, layers_in_memory=False, helpers={}) == previous
 
 
 def test_relative_data_directory_cannot_reset_an_action_workspace(
@@ -356,7 +377,7 @@ def _fake_containerd_profiler(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, s
     binary.chmod(0o700)
     debug_socket = tmp_path / "containerd-debug.sock"
     monkeypatch.setattr(baseline.Path, "is_socket", lambda _path: True)
-    monkeypatch.setattr(baseline, "CONTAINERD_DEBUG_SOCKET", str(debug_socket))
+    monkeypatch.setattr(server, "CONTAINERD_DEBUG_SOCKET", str(debug_socket))
     return baseline.K3s(tmp_path, binary)
 
 
