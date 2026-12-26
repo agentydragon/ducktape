@@ -48,13 +48,27 @@ def GraphInput.finishLowering (input : GraphInput) (entry : String) : GraphInput
     (file, (modules.find raw.name).getD raw, sites)
   return { input with files, literalOrigin := some ⟨original, h⟩ }
 
-def GraphInput.push (input : GraphInput) (file : GraphModule) : Except String GraphInput := do
-  let (original, sites) ← (LinkedInput.decodeOperationsModule file.name file.nodes input.nextUnit.toNat
-    input.sharedMeta input.staticResolve input.profile).mapError
-    fun why => s!"{file.name}: {why}"
-  return { input with
-    files := input.files.push (file, original, sites),
+/-- Lower `file` with units numbered from `base`. Only the settings of `input` matter, not its files. -/
+def GraphInput.decode (input : GraphInput) (base : GraphUnitId) (file : GraphModule) :
+    Except String (Module × List LinkedInput.TemplateSite) :=
+  (LinkedInput.decodeOperationsModule file.name file.nodes base.toNat
+    input.sharedMeta input.staticResolve input.profile).mapError fun why => s!"{file.name}: {why}"
+
+def GraphInput.add (input : GraphInput) (file : GraphModule) (decoded : Module × List LinkedInput.TemplateSite) :
+    GraphInput :=
+  { input with
+    files := input.files.push (file, decoded),
     nextUnit := input.nextUnit.advance file.nodes.size }
+
+def GraphInput.push (input : GraphInput) (file : GraphModule) : Except String GraphInput :=
+  return input.add file (← input.decode input.nextUnit file)
+
+/-- Push each file in turn. Their numbers follow from their sizes, so they are lowered side by side. -/
+def GraphInput.pushAll (input : GraphInput) (files : Array GraphModule) : Except String GraphInput := do
+  let settings := { input with files := #[] }
+  let (lowering, _) := files.foldl (init := (#[], input.nextUnit)) fun (tasks, base) file =>
+    (tasks.push (file, Task.spawn fun _ => settings.decode base file), base.advance file.nodes.size)
+  lowering.foldlM (init := input) fun input (file, decoded) => return input.add file (← decoded.get)
 
 /-- JavaScript standing for the host module `name`, which has no source here. Its loop is one opaque unit that declares a
 cell for each of the `exports` the graph imports and one for its namespace. The world runs that unit where the module
