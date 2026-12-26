@@ -497,33 +497,11 @@ the machine-readable receipt and notification matching unchanged.
 
 ## 3. Multiagent decisions before implementations
 
-The caller-privilege delegation contract is approved for implementation. Broader multiagent
-possibilities below retain their own decision gates. The selected first slice is caller-privilege
-Session creation; it does not wait for the complete multiagent model or
-different-privilege launch policy. Broader delegation still needs its identity/authority review.
-Do not equate creating a resource, reading history, sending a message or receiving/acking it.
-
-[The cross-agent plan](multiagent_communication.md#tentative-implementation-direction) tentatively
-selects service-enforced Session-access `PolicySet` rules assigned through existing `PolicyBinding`s.
-Resource-owning backends share evaluation code and enforce their own APIs. Native RBAC variants
-remain alternatives if implementation reveals a poor fit; comparing or building them is not a gate.
-**Operator clarification, 2026-10-30 PDT:** inbox tags and history tags are the current direction
-for cross-ServiceAccount sends and reads, and may be reconsidered. Their presence in implementation
-or existing plans does not make them a permanent domain constraint. Use the realistic workflow
-examples to evaluate the mechanism; an alternative may require backend work and replanning.
-Existing authorization continues to apply until a replacement contract is selected and implemented.
-Session–Environment separation also requires revisiting what these groups label and how access
-survives attachment changes or Environment deletion. `SESSION_ACCESS_GROUPING_DESIGN` gates new
-cross-principal grouping and the proposed Sandbox history record; the Sandbox-scoped design below
-is historical direction, not a settled prerequisite. Existing send enforcement remains in force.
-SA-level caller attribution, configurable topology and live shared bundles are agreed constraints.
-Replacing the authorization machinery across services is a separate deferred evaluation, not a
-multiagent prerequisite. Preserve existing auth semantics; a concrete limitation must justify any
-separately reviewed broader proposal.
-Send and transcript-read permissions are independent in both directions. A2A is open at this
-communication boundary; its harness/thread-protocol rejection has a different scope. Transport
-facades are not prerequisite decisions, and content classification is outside v1. Exact schemas and
-the broader contracts below retain their individual review gates.
+For [caller-privilege delegation](../action_service/session_delegation/README.md), see
+[remaining usability work](#thread_create_authorization--caller-privilege-delegation-capstone).
+Broader delegation requires review. Keep creation, reads, sends and acknowledgement separate.
+Revisit tags and membership across attachment changes and deletion before extending access.
+Preserve existing grants until a replacement works.
 
 ```mermaid
 flowchart TD
@@ -568,67 +546,38 @@ flowchart TD
 
 ### `MULTIAGENT_MODEL` — shared identity and authority vocabulary
 
-**Decision; no runtime work implied.** Present concrete API examples for independent agents,
-Sandboxes and Sessions, with creator, manager and parent/provenance represented separately. Ask
-the operator to choose remaining addressing/ownership and delegation semantics. Use the agreed
-SA-level caller attribution and the [tentative Session-access rule direction](multiagent_communication.md#tentative-implementation-direction),
-without choosing a mandatory topology. No permission inheritance from an organizational edge or
-preset. Review how native harness children could later be ingested: linked execution in the same
-Sandbox trust boundary versus independently provisioned Sandboxes, addressability, observability
-and which controls must remain unavailable. Native integration itself stays frozen, and v1 excludes
-native children from the messaging and access model.
+**Decision.** Show concrete APIs for independent agents, Sandboxes and Sessions.
+Review [topology, attribution and delegation](multiagent_communication.md#topology-neutral-authorization)
+with the operator. Distinguish creator, manager and parent. Compare linked native children sharing
+a Sandbox with separately provisioned children for addressing, observation and unavailable controls.
+Native integration stays frozen and outside v1 messaging.
 
-This gates broader different-privilege create/delegation and `AGENT_LAUNCH_POLICY_DESIGN`; the
-approved caller-privilege delegation slice proceeds with its own contract.
-Messaging needs only the
-[Session inbox access rule](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes) and
-history reads only their own rule type, so creator, manager and parent semantics do not hold them up. The app's existing auth path may remain a special case for v1. Reducing that
-special handling is optional, separately reviewed follow-up work and does not gate multiagent
-implementation.
+This gates different-privilege delegation and `AGENT_LAUNCH_POLICY_DESIGN`.
+[Inbox access](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes)
+and reads can proceed under their own rules. [A2A](multiagent_communication.md#prior-art-and-protocol-scope)
+remains open for communication. Transport, app auth replacement and content classification can wait.
 
 ### `THREAD_READ_POLICY_DESIGN` — scoped history read policy
 
-**Decision, held by the operator for now (2026-10-17 UTC): do not raise it until the operator reopens
-it. Earlier Sandbox minimum, history tags and all-Sandboxes direction must be revisited with
-`SESSION_ACCESS_GROUPING_DESIGN` before selection for independent Sessions.**
-The [held ServiceAccount proposal](scoped_session_reads.md) is separate from
-[Identity-scoped Session reads](../policy/sessionaccess/README.md). If reopened, review
-caller replacement, persistent launch tags, collection membership after Sandbox deletion,
-and a listing-only permission distinct from raw reads and follows. Keep read independent of send.
-Cover discovery, linked evidence, live-feed revocation and unknown historical associations. Do not block
-this on a messaging transport.
-
-**Question for review:** should an `allSandboxes` grant also reach histories with no recorded Sandbox
-UID? Those rows may retain a namespace but cannot match an exact Sandbox incarnation. Existing
-same-principal reads use the retained execution principal independently of the Sandbox UID; rows
-without a trustworthy principal remain limited to configured backend readers
-([History README](../history_service/README.md#session-writer-and-execution-sandbox)).
+**Held since 2026-10-17 UTC. Wait for the operator to reopen it.**
+Revisit the [ServiceAccount proposal](scoped_session_reads.md) with `SESSION_ACCESS_GROUPING_DESIGN`.
+Decide caller replacement, listing-only access, grant scope and membership after deletion.
+Should `allSandboxes` reach histories with a namespace but no recorded Sandbox UID?
+Preserve [Identity reads](../policy/sessionaccess/README.md) independently of Sandbox and send access.
 
 ### `THREAD_READ_POLICY` — authorized retained-history access
 
-**Blocked on the held read policy and `SESSION_ACCESS_GROUPING_DESIGN`.** The proposed
-`HISTORY_SANDBOX_RECORD` is required only if the reviewed access design selects it. Same-principal
-retained reads already use the exact recorded execution identity. Add reviewed broader grants and
-association handling through shared rule evaluation at the owning backend across
-list, raw/native evidence, direct reads and feeds, including reconnect and revocation. Keep app-only UI
-folds separate. Test allowed/denied histories, two principals, deleted Sandboxes and revocation with
-deterministic service tests plus a bounded deployed auth check. Cover a listing-only caller separately
-from transcript/evidence reads and follows. Recheck stream authorization/freshness and stop Event
-emission on observed grant loss or stale required policy state.
+**Blocked on both reviews.** Enforce the selected rules in History for list, reads, linked evidence
+and feeds. Require `HISTORY_SANDBOX_RECORD` only if selected. Keep app folds separate.
+Run the [service cases](scoped_session_reads.md#implementation-readiness-and-acceptance),
+including reconnect, revocation and stale-policy cutoff, plus a bounded deployed authorization check.
 
 ### `HISTORY_SANDBOX_RECORD` — History's Sandbox record and history tags
 
-**Conditional on `SESSION_ACCESS_GROUPING_DESIGN` selecting a Sandbox-scoped record.** #11835
-records Sandbox UID, but does not decide access grouping for independent Sessions. Sandboxes are now
-Environment records, so History would read tags through EnvironmentService rather than the
-Kubernetes watch below. The historical [design](sandbox_tags.md#historys-record-of-a-sandbox) would add a set-typed `spec.historyTags` to `Sandbox`
-in the same change, since History is its only reader; app presets supply a launch's initial history tags.
-The Role granting History `get`, `list` and `watch` on Sandboxes lands first, then the code. History
-keeps one record per Sandbox UID with namespace, name and history tags; a read-only watch writes it and
-never deletes it. The History rule in [service boundaries](../docs/service_boundaries.md) and the
-[History README](../history_service/README.md) change in the same PR. Test a tag edit reaching the
-record, a deleted Sandbox keeping its last tags, a same-name replacement getting its own record, and a
-restarted watch catching up.
+**Only if `SESSION_ACCESS_GROUPING_DESIGN` selects Sandbox scope.** Review the
+[per-UID record and watch](sandbox_tags.md#historys-record-of-a-sandbox). Grant read access
+through EnvironmentService first. Preserve last-seen tags across deletion and test replacement
+and catch-up. Recording a UID alone leaves grouping open.
 
 ### `HISTORY_SANDBOX_ASSOCIATION_SOURCE` — an authoritative Sandbox UID source for History
 
