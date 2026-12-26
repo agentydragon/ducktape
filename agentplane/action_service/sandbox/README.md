@@ -71,7 +71,14 @@ the egress rule granting its use is bound to the box's Identity.
 `create`, `exec` and `list`, with `get`, `get_template` and `dispose`. `create` returns once the Pod
 exists rather than once it is ready: an image pull or a full node can hold a box unready for longer
 than a call should wait, where `get` reports why. A full namespace quota refuses `create` outright;
-an evicted box stays `Failed`, so `dispose` plus `create` is how a caller gets it back.
+an evicted box stays `Failed`, with its Pod's status reason and message saying why, so `dispose` plus
+`create` is how a caller gets it back.
+
+Nothing disposes of a box automatically. An operator follows every Identity's boxes, with when each
+last started an `exec`, through `OperatorActionService.WatchActionBoxes`, which reads them again on
+each change to a box's Pod (the Action Service watches Pods for it) and each request commit. It
+disposes of one with `DisposeActionBox`, named by its group, caller incarnation and name, by the
+same revoke-then-delete path as the caller's `dispose`.
 
 `exec` takes one bounded Bash script per call: the deployment's ceiling on timeout and retained
 output is patched into the advertised schema, and a nonzero exit is a result rather than a transport

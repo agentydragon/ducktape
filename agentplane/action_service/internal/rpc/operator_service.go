@@ -20,10 +20,14 @@ type OperatorService struct {
 	gate     *grpcgate.Gate
 	linkages *linkage.Authority
 	previews IntegrationPreviews
+	boxes    ActionBoxes
 }
 
-func NewOperatorService(requests *store.Store, updates *wakeups.Hub, gate *grpcgate.Gate, linkages *linkage.Authority, previews IntegrationPreviews) *OperatorService {
-	return &OperatorService{store: requests, updates: updates, gate: gate, linkages: linkages, previews: previews}
+func NewOperatorService(
+	requests *store.Store, updates *wakeups.Hub, gate *grpcgate.Gate, linkages *linkage.Authority, previews IntegrationPreviews,
+	boxes ActionBoxes,
+) *OperatorService {
+	return &OperatorService{store: requests, updates: updates, gate: gate, linkages: linkages, previews: previews, boxes: boxes}
 }
 
 // DecideActionRequest records the Decision. The store queues an allowed request for dispatch in the same

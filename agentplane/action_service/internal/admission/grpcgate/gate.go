@@ -94,6 +94,8 @@ var methodPolicies = map[string]methodPolicy{
 	operator_action_servicepb.OperatorActionService_WatchMcpServers_FullMethodName:            methodOperator,
 	operator_action_servicepb.OperatorActionService_StartMcpServerLinkage_FullMethodName:      methodOperator,
 	operator_action_servicepb.OperatorActionService_DisconnectMcpServer_FullMethodName:        methodOperator,
+	operator_action_servicepb.OperatorActionService_WatchActionBoxes_FullMethodName:           methodOperator,
+	operator_action_servicepb.OperatorActionService_DisposeActionBox_FullMethodName:           methodOperator,
 	web_push_servicepb.WebPushService_GetPushConfig_FullMethodName:                            methodOperator,
 	web_push_servicepb.WebPushService_ListPushSubscriptions_FullMethodName:                    methodOperator,
 	web_push_servicepb.WebPushService_WatchPushSubscriptions_FullMethodName:                   methodOperator,

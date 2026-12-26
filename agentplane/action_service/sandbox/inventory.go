@@ -13,6 +13,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
+	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/sandbox/contract"
@@ -24,6 +25,7 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
+	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/kubernetes"
 )
 
@@ -99,6 +101,10 @@ type Info struct {
 	// Phase is absent until Kubernetes reports one. "Failed" is a box evicted from its node, which only dispose
 	// and a new create recover.
 	Phase *string `json:"phase"`
+	// Reason and Message are the Pod's own, which Kubernetes sets when it stops the Pod: an evicted box's say what it
+	// ran out of.
+	Reason  *string `json:"reason"`
+	Message *string `json:"message"`
 	// Conditions are the Pod's, verbatim: "Ready" with status "True" is what exec requires, and until then that
 	// condition says why.
 	Conditions []Condition `json:"conditions"`
@@ -475,6 +481,72 @@ func (i *Inventory) List(ctx context.Context, caller Identity) ([]Info, error) {
 	return boxes, nil
 }
 
+// Box is one box and the Identity incarnation that created it.
+type Box struct {
+	Caller Identity
+	Info
+}
+
+// Boxes is every box of every Identity, for the operator: Identity deletion deletes no box, so a box can outlive its
+// caller. Dispose with a box's Caller acts on it as on any other. A box from before boxes were keyed by Identity is
+// not listed.
+func (i *Inventory) Boxes(ctx context.Context) ([]Box, error) {
+	pods, err := i.client.CoreV1().Pods(i.binding.Namespace).List(ctx, metav1.ListOptions{
+		LabelSelector: labels.SelectorFromSet(labels.Set{managedLabel: "true"}).String(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	boxes := make([]Box, 0, len(pods.Items))
+	for n := range pods.Items {
+		pod := &pods.Items[n]
+		caller := Identity{Name: pod.Labels[identityLabel], UID: pod.Labels[identityUIDLabel]}
+		if caller.Name != "" && caller.UID != "" {
+			boxes = append(boxes, Box{Caller: caller, Info: info(pod)})
+		}
+	}
+	return boxes, nil
+}
+
+// Changes signals, coalesced, each change to any box's Pod until ctx ends. It follows a watch of the Pods, which the
+// API server ends from time to time, from a fresh list each time, and signals once that watch has started, since a
+// change before then is not otherwise seen: a reader of Boxes after the first signal misses nothing.
+func (i *Inventory) Changes(ctx context.Context) <-chan struct{} {
+	changes := make(chan struct{}, 1)
+	signal := func() {
+		select {
+		case changes <- struct{}{}:
+		default:
+		}
+	}
+	pods := i.client.CoreV1().Pods(i.binding.Namespace)
+	selector := labels.SelectorFromSet(labels.Set{managedLabel: "true"}).String()
+	go func() {
+		_ = streaming.FollowSnapshots(ctx, func(ctx context.Context) (bool, error) {
+			listed, err := pods.List(ctx, metav1.ListOptions{LabelSelector: selector})
+			if err != nil {
+				return false, err
+			}
+			watcher, err := pods.Watch(ctx, metav1.ListOptions{LabelSelector: selector, ResourceVersion: listed.ResourceVersion})
+			if err != nil {
+				return false, err
+			}
+			defer watcher.Stop()
+			signal()
+			for event := range watcher.ResultChan() {
+				if event.Type == watch.Error {
+					return true, apierrors.FromObject(event.Object)
+				}
+				signal()
+			}
+			return true, errors.New("the API server ended the watch")
+		}, func(err error) {
+			slog.Warn("box Pod watch ended; following it again", "namespace", i.binding.Namespace, "error", err)
+		})
+	}()
+	return changes
+}
+
 // Dispose revokes the caller's box's credential and deletes the box; false when it had none to delete. The
 // credential goes first, so the box's SVID stops authenticating before its Pod has stopped.
 func (i *Inventory) Dispose(ctx context.Context, caller Identity, name string) (bool, error) {
@@ -639,6 +711,8 @@ func info(pod *corev1.Pod) Info {
 		Name:       pod.Labels[nameLabel],
 		Template:   pod.Labels[templateLabel],
 		Phase:      optional(string(pod.Status.Phase)),
+		Reason:     optional(pod.Status.Reason),
+		Message:    optional(pod.Status.Message),
 		Conditions: conditions,
 		CreatedAt:  optionalTime(pod.CreationTimestamp),
 		NodeName:   optional(pod.Spec.NodeName),

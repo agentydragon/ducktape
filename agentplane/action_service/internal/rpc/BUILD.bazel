@@ -5,6 +5,7 @@ package(default_visibility = ["//agentplane/action_service:__subpackages__"])
 go_library(
     name = "rpc",
     srcs = [
+        "action_boxes.go",
         "calendar_previews.go",
         "catalog.go",
         "errors.go",
@@ -40,6 +41,8 @@ go_library(
         "//agentplane/action_service/internal/shellpreview",
         "//agentplane/action_service/internal/store",
         "//agentplane/action_service/internal/worker",
+        "//agentplane/action_service/sandbox",
+        "//agentplane/action_service/sandbox/contract",
         "//agentplane/canonicaluuid",
         "//agentplane/grpc/streaming",
         "//agentplane/identity/auth",
@@ -67,6 +70,7 @@ go_library(
 go_test(
     name = "unit_test",
     srcs = [
+        "action_boxes_test.go",
         "attribution_test.go",
         "catalog_golden_test.go",
         "catalog_settings_test.go",
@@ -76,16 +80,19 @@ go_test(
     x_defs = {"github.com/agentydragon/ducktape/agentplane/action_service/internal/rpc.catalogGoldenRlocation": "$(rlocationpath //agentplane/action_service/internal/admission/catalog:golden.json)"},
     deps = [
         "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/action_service/api/contracts:operator_action_service_go_proto",
         "//agentplane/action_service/internal/admission/catalog",
         "//agentplane/action_service/internal/store",
         "//agentplane/action_service/testing/settingstest",
         "//agentplane/net/peertls",
         "//agentplane/proto:delegation_go_proto",
+        "//agentplane/proto:identity_go_proto",
         "//agentplane/testing/jsonassert",
         "//agentplane/testing/yamltest",
         "@com_github_google_uuid//:uuid",
         "@io_bazel_rules_go//go/runfiles",
         "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//types/known/emptypb",
     ],
 )
 

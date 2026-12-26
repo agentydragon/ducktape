@@ -302,3 +302,26 @@ func (s *Store) RecordExecutorHeartbeat(ctx context.Context, executorID string) 
 	}
 	return sqlcdb.New(s.db).RecordHeartbeat(ctx, executorID, now())
 }
+
+// NamedStart keys LastExecutionStarts: an Action group, the Identity incarnation that submitted the request, and the
+// value of its `name` argument.
+type NamedStart struct {
+	Group       string
+	IdentityUID string
+	Name        string
+}
+
+// LastExecutionStarts is when an Execution of the Action named action, in each of groups, last started, for each
+// Identity caller and value of the request's `name` argument. Requests without one, and those of ServiceAccount
+// callers, are left out.
+func (s *Store) LastExecutionStarts(ctx context.Context, groups []string, action string) (map[NamedStart]time.Time, error) {
+	rows, err := sqlcdb.New(s.db).LastExecutionStarts(ctx, groups, action)
+	if err != nil {
+		return nil, err
+	}
+	starts := make(map[NamedStart]time.Time, len(rows))
+	for _, row := range rows {
+		starts[NamedStart{Group: row.ActionGroup, IdentityUID: row.CallerIdentityUID, Name: row.Name}] = row.StartedAt
+	}
+	return starts, nil
+}

@@ -62,19 +62,22 @@ func TestAnActionRoutesToItsGroupsExecutorWhileTheCatalogOffersIt(t *testing.T) 
 }
 
 func TestKubernetesBackedExecutorsRequireKubernetes(t *testing.T) {
-	if _, err := sandboxExecutors(t.Context(), sandboxGroups(t, "test-agentplane", `[]`), nil, time.Second, nil); err == nil || !strings.Contains(err.Error(), "requires Kubernetes") {
+	if _, _, err := sandboxExecutors(t.Context(), sandboxGroups(t, "test-agentplane", `[]`), nil, time.Second, nil); err == nil || !strings.Contains(err.Error(), "requires Kubernetes") {
 		t.Fatalf("sandboxExecutors without Kubernetes = %v; want fail closed", err)
 	}
 }
 
 func TestASandboxGroupOffersTheSandboxActionsAndRunsThem(t *testing.T) {
 	groups := sandboxGroups(t, sandboxNamespace(t, kube, true), `["create"]`)
-	byGroup, err := sandboxExecutors(t.Context(), groups, kube.Config, time.Second, nil)
+	byGroup, boxes, err := sandboxExecutors(t.Context(), groups, kube.Config, time.Second, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, bound := byGroup["test-mcp"]; bound || len(byGroup) != 1 {
 		t.Errorf("executors are bound to %v, want the sandbox group alone", byGroup)
+	}
+	if _, listed := boxes["test-sandbox"]; !listed || len(boxes) != 1 {
+		t.Errorf("the operator lists the boxes of %v, want the sandbox group's alone", boxes)
 	}
 	router := executors{catalog: groups, byGroup: byGroup}
 	if executor, ready := router.Route(store.ActionIdentity{Group: "test-sandbox", Name: "create"}); executor == nil || !ready {
@@ -110,7 +113,7 @@ func TestAStartupCheckRefusesASandboxGroup(t *testing.T) {
 				}
 			}
 			groups := sandboxGroups(t, namespace, test.directTools)
-			if byGroup, err := sandboxExecutors(t.Context(), groups, kube.Config, time.Second, nil); !test.refused(err) {
+			if byGroup, _, err := sandboxExecutors(t.Context(), groups, kube.Config, time.Second, nil); !test.refused(err) {
 				t.Errorf("sandboxExecutors() = %v, %v; want it refused", byGroup, err)
 			}
 		})

@@ -135,9 +135,10 @@ func Bind(binding catalog.PodBinding, patternBudget time.Duration) (Inputs, erro
 		return Inputs{}, err
 	}
 	get, err := catalog.NewInput[NameArgs](nameOptions(Get,
-		fmt.Sprintf("Inspect one sandbox of yours without changing it: its Pod's phase and conditions, "+
-			"verbatim. Poll it until %q has status \"True\"; until then that condition's reason and message say "+
-			"what it is waiting on.", ReadyCondition),
+		fmt.Sprintf("Inspect one sandbox of yours without changing it: its Pod's phase, status reason and message, "+
+			"and conditions, verbatim. Poll it until %q has status \"True\"; until then that condition's reason and "+
+			"message say what it is waiting on. A \"Failed\" box was stopped by its node, and its reason and "+
+			"message say why: only %s and a new %s recover it.", ReadyCondition, Dispose, Create),
 		"Inspect sandbox", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}, patternBudget))
 	if err != nil {
 		return Inputs{}, err

@@ -545,6 +545,90 @@ func TestAListHoldsOnlyTheCallersBoxes(t *testing.T) {
 	}
 }
 
+// The operator sees every caller's boxes with the Identity incarnation that created each, and disposes of one as that
+// incarnation, though the Identity is gone. A Pod without an Identity's labels is not listed.
+func TestTheOperatorListsEveryCallersBoxesAndDisposesOfAGoneIdentitys(t *testing.T) {
+	f := newFixture(t, nil)
+	other := workloadIdentity(t, f.identities, "test-other")
+	inventory := f.inventory()
+	for _, caller := range []struct {
+		identity Identity
+		box      string
+	}{{f.caller, "mine"}, {other, "theirs"}} {
+		if _, err := f.create(t, inventory, caller.identity, caller.box, testTemplate); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := server.Clientset.CoreV1().Pods(f.binding.Namespace).Create(t.Context(), &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "test-unkeyed", Labels: map[string]string{managedLabel: "true", nameLabel: "unkeyed"}},
+		Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "workspace", Image: "registry.test/unused"}}},
+	}, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := f.record(t, other, "theirs")
+	f.identities.DeleteOutOfBandAndWait(t, auth.Identity{Name: other.Name, UID: other.UID})
+
+	boxes, err := inventory.Boxes(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := map[Identity]string{}
+	for _, box := range boxes {
+		listed[box.Caller] = box.Name
+	}
+	if want := map[Identity]string{f.caller: "mine", other: "theirs"}; len(boxes) != 2 || !reflect.DeepEqual(listed, want) {
+		t.Errorf("Boxes() = %+v, want %v", boxes, want)
+	}
+	theirs := one(t, boxes, func(box Box) bool { return box.Caller == other })
+	if disposed, err := inventory.Dispose(t.Context(), theirs.Caller, theirs.Name); err != nil || !disposed {
+		t.Fatalf("Dispose() of the gone Identity's box = %t, %v", disposed, err)
+	}
+	f.revoked(t, record.Name)
+	if _, err := server.Clientset.CoreV1().Pods(f.binding.Namespace).Get(t.Context(), objectName(other, "theirs"), metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		t.Errorf("the disposed box's Pod: %v, want it gone", err)
+	}
+}
+
+// Changes signals once its watch has started, and then for each change to a box's Pod, so a reader of Boxes after
+// each signal sees the change.
+func TestChangesSignalsAChangeToABoxsPod(t *testing.T) {
+	f := newFixture(t, nil)
+	inventory := f.inventory()
+	if _, err := f.create(t, inventory, f.caller, "box", testTemplate); err != nil {
+		t.Fatal(err)
+	}
+	changes := inventory.Changes(t.Context())
+	<-changes
+	f.report(t, f.caller, "box", ready)
+	for running := false; !running; {
+		<-changes
+		boxes, err := inventory.Boxes(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		box := one(t, boxes, func(box Box) bool { return box.Name == "box" })
+		running = box.Phase != nil && *box.Phase == string(corev1.PodRunning)
+	}
+}
+
+// An evicted box's Pod says why in its own status, beside its conditions.
+func TestAnEvictedBoxSaysWhatItRanOutOf(t *testing.T) {
+	f := newFixture(t, nil)
+	if _, err := f.create(t, f.inventory(), f.caller, "box", testTemplate); err != nil {
+		t.Fatal(err)
+	}
+	const evicted = "test eviction message"
+	f.report(t, f.caller, "box", corev1.PodStatus{Phase: corev1.PodFailed, Reason: "Evicted", Message: evicted})
+	box, err := f.inventory().Get(t.Context(), f.caller, "box")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if box.Reason == nil || *box.Reason != "Evicted" || box.Message == nil || *box.Message != evicted {
+		t.Errorf("an evicted box reports reason %v, message %v", box.Reason, box.Message)
+	}
+}
+
 func TestDisposingDeletesTheBoxOnce(t *testing.T) {
 	f := newFixture(t, nil)
 	if _, err := f.create(t, f.inventory(), f.caller, "box", testTemplate); err != nil {

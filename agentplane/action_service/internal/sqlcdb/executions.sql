@@ -58,3 +58,11 @@ INSERT INTO action_execution (id, request_id, state, created_at) VALUES ($1, $2,
 -- name: DecisionByKey :one
 SELECT request_id, verdict FROM action_decision
 WHERE provider = $1 AND operator_issuer = $2 AND operator_subject = $3 AND idempotency_key = $4;
+
+-- name: LastExecutionStarts :many
+SELECT r.action_group, r.caller_identity_uid::text AS caller_identity_uid, (r.arguments->>'name')::text AS name,
+    max(e.started_at)::timestamptz AS started_at
+FROM action_request r JOIN action_execution e ON e.request_id = r.id
+WHERE r.action_group = ANY(sqlc.arg(action_groups)::text[]) AND r.action_name = sqlc.arg(action_name)::text
+    AND r.caller_identity_uid IS NOT NULL AND e.started_at IS NOT NULL AND r.arguments->>'name' IS NOT NULL
+GROUP BY r.action_group, r.caller_identity_uid, r.arguments->>'name';

@@ -12,6 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator/testissuer"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -127,15 +128,34 @@ func TestAWorkloadsBearerNeverReachesTheOperatorService(t *testing.T) {
 	s := serveWith(t, &catalog.Catalog{})
 	request := s.submit(t, s.caller, "test-pending")
 	disconnection := &operator_action_servicepb.DisconnectMcpServerRequest{ServerId: testServer}
+	disposal := &operator_action_servicepb.DisposeActionBoxRequest{Box: &operator_action_servicepb.ActionBoxKey{
+		Group: "test-sandboxes", Caller: &identitypb.Identity{Name: "test-identity", Uid: "test-identity-uid"}, Name: "test-box",
+	}}
+	openBoxes := func(token string) (*operator_action_servicepb.WatchActionBoxesResponse, error) {
+		watch, err := s.operators.WatchActionBoxes(as(t, token), &operator_action_servicepb.WatchActionBoxesRequest{})
+		if err != nil {
+			return nil, err
+		}
+		return watch.Recv()
+	}
 	for _, token := range []string{callerCertificate, readerCertificate, validKubernetesToken} {
 		_, err := s.decideAs(t, token, decision(request, allow))
 		wantCode(t, "a workload's decision", err, codes.Unauthenticated)
 		_, err = s.operators.DisconnectMcpServer(as(t, token), disconnection)
 		wantCode(t, "a workload's disconnection", err, codes.Unauthenticated)
+		_, err = openBoxes(token)
+		wantCode(t, "a workload's box watch", err, codes.Unauthenticated)
+		_, err = s.operators.DisposeActionBox(as(t, token), disposal)
+		wantCode(t, "a workload's box disposal", err, codes.Unauthenticated)
 	}
-	// An operator's reaches the service, which configures no MCP server.
+	// An operator's reaches the service, which configures no MCP server and runs no sandbox group.
 	_, err := s.operators.DisconnectMcpServer(as(t, s.operatorToken), disconnection)
 	wantCode(t, "an operator's disconnection", err, codes.NotFound)
+	if opening, err := openBoxes(s.operatorToken); err != nil || opening.GetCaughtUp() == nil {
+		t.Errorf("an operator's box watch opens with %v, %v; want caught_up alone", opening, err)
+	}
+	_, err = s.operators.DisposeActionBox(as(t, s.operatorToken), disposal)
+	wantCode(t, "an operator's box disposal", err, codes.NotFound)
 }
 
 func TestOfTwoOperatorsDecidingAtOnceOneDecidesAndTheOtherIsTold(t *testing.T) {

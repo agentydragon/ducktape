@@ -9,17 +9,18 @@ import "agentplane/action_service/api/contracts/action_service.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 import "agentplane/proto/browser_access.proto";
+import "agentplane/proto/identity.proto";
 
 // The caller is the integration app acting for an operator. The bearer is the operator's OIDC token, whose issuer,
 // audience and signature the service verifies; a workload's bearer never reaches this service. An operator decides
-// requests, reads integration summaries and manages MCP server linkage.
+// requests, reads integration summaries, manages MCP server linkage and disposes of any caller's Action boxes.
 //
 // An error carries the gRPC status code that names it. `UNAUTHENTICATED` is a bearer that is missing, invalid or
 // expired. `INVALID_ARGUMENT` is a malformed request, or scopes the MCP server is not configured for. `NOT_FOUND` is a
-// request or MCP server that does not exist. `ALREADY_EXISTS` is a decision key already used for another decision.
-// `ABORTED` is an `expected_version` that is no longer current. `FAILED_PRECONDITION` is a state that refuses the
-// call: a request already decided, or an MCP server whose OAuth metadata cannot be used. `UNAVAILABLE` is a draining
-// service.
+// request, MCP server or sandbox Action group that does not exist. `ALREADY_EXISTS` is a decision key already used for
+// another decision. `ABORTED` is an `expected_version` that is no longer current. `FAILED_PRECONDITION` is a state
+// that refuses the call: a request already decided, an MCP server whose OAuth metadata cannot be used, or a box's name
+// held by a Pod that is not that box. `UNAVAILABLE` is a draining service.
 //
 // An `*_UNSPECIFIED` enum value in a request fails `INVALID_ARGUMENT`; a response never carries one.
 //
@@ -105,6 +106,25 @@ service OperatorActionService {
 
   // Discards the server's token state and answers with its now unlinked linkage. Idempotent.
   rpc DisconnectMcpServer(DisconnectMcpServerRequest) returns (DisconnectMcpServerResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+
+  // Every Action box of every Identity in each sandbox group this service runs, as the API server reports its Pod,
+  // with when it last started an `exec`, then each box again whenever it changes. A caller's own `list` Action shows
+  // only its own boxes; a box outlives the session that created it, and its Identity too. It opens with one `upsert`
+  // per box, then `caught_up` (alone, for none), then an `upsert` of each box that changes and a `removed` of each that
+  // goes. A client replaces what it holds under the box's key. Changes in quick succession may arrive as one `upsert`.
+  // Nothing is replayed: a new stream opens with the whole set again. The bearer is checked, and an idle drain ends the
+  // stream, as for `WatchMcpServers`.
+  rpc WatchActionBoxes(WatchActionBoxesRequest) returns (stream WatchActionBoxesResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+
+  // Revokes one box's credential and deletes its Pod, as its caller's `dispose` Action does. The key names the exact
+  // Identity incarnation, deleted or not: a box of a later Identity of the same name is not reached, and a Pod of the
+  // name that is not that incarnation's box fails `FAILED_PRECONDITION`. A box already gone answers `disposed` false. A
+  // group that runs no sandbox Actions fails `NOT_FOUND`.
+  rpc DisposeActionBox(DisposeActionBoxRequest) returns (DisposeActionBoxResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 }
@@ -398,4 +418,64 @@ enum McpRefreshAction {
   MCP_REFRESH_ACTION_RECONNECT = 1;
   // The refresh failed in a way that may pass: the service retries.
   MCP_REFRESH_ACTION_RETRYING = 2;
+}
+
+message WatchActionBoxesRequest {}
+
+// Exactly one field is set.
+message WatchActionBoxesResponse {
+  oneof frame {
+    ActionBox upsert = 1;
+    ActionBoxKey removed = 2;
+    google.protobuf.Empty caught_up = 3;
+    // Planned renewal: reconnect with fresh authorization. A successful stream ends with it; bare EOF is a failure.
+    google.protobuf.Empty reconnect_required = 4;
+  }
+}
+
+// What names one Action box.
+message ActionBoxKey {
+  // The sandbox Action group that created it.
+  string group = 1;
+  // The Identity incarnation that created it. It may since have been deleted, which revoked the box's credential.
+  agentplane.proto.Identity caller = 2;
+  // The name its caller gave it, unique among that caller's boxes in the group.
+  string name = 3;
+}
+
+// One Action box: a Pod an Identity created through a sandbox group's `create` Action.
+message ActionBox {
+  ActionBoxKey key = 1;
+  string template = 2;
+  // The Pod's phase; absent until Kubernetes reports one. "Failed" is a box evicted from its node.
+  optional string phase = 3;
+  // The Pod's own status reason and message, which Kubernetes sets when it stops the Pod: an evicted box's say what it
+  // ran out of.
+  optional string reason = 4;
+  optional string message = 5;
+  // The Pod's conditions, verbatim. "Ready" with status "True" is what `exec` requires.
+  repeated ActionBoxCondition conditions = 6;
+  google.protobuf.Timestamp created_at = 7;
+  // The node it was scheduled to; absent while it is unscheduled.
+  optional string node_name = 8;
+  // When an `exec` Action of its caller last started running in it; absent if none has.
+  google.protobuf.Timestamp last_exec_started_at = 9;
+}
+
+// One condition of a box's Pod, as Kubernetes reports it.
+message ActionBoxCondition {
+  string type = 1;
+  string status = 2;
+  optional string reason = 3;
+  optional string message = 4;
+  google.protobuf.Timestamp last_transition_time = 5;
+}
+
+message DisposeActionBoxRequest {
+  ActionBoxKey box = 1;
+}
+
+message DisposeActionBoxResponse {
+  // False when no such box remained to delete.
+  bool disposed = 1;
 }

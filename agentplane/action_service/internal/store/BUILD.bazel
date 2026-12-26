@@ -67,6 +67,7 @@ go_test(
         "leases_integration_test.go",
         "python_rows_integration_test.go",
         "reads_integration_test.go",
+        "starts_integration_test.go",
         "submit_integration_test.go",
         "wakeups_integration_test.go",
     ],

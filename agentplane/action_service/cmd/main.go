@@ -199,13 +199,15 @@ func declaredExecutors[B catalog.Binding](groups *catalog.Catalog, build func(st
 	return byGroup, nil
 }
 
-// Check the offered templates once at startup so a missing or unsafe template stops the service.
+// Check the offered templates once at startup so a missing or unsafe template stops the service. Each group's
+// inventory is also the operator's.
 func sandboxExecutors(
 	ctx context.Context, groups *catalog.Catalog, kube *rest.Config, patternBudget time.Duration, credentials requester.Lifecycle,
-) (map[string]worker.Executor, error) {
+) (map[string]worker.Executor, rpc.ActionBoxes, error) {
 	var exec sandbox.Exec
 	var kubeClient kubernetes.Interface
-	return declaredExecutors(groups, func(_ string, binding catalog.PodBinding) (declaredExecutor, error) {
+	boxes := rpc.ActionBoxes{}
+	executors, err := declaredExecutors(groups, func(key string, binding catalog.PodBinding) (declaredExecutor, error) {
 		if kubeClient == nil {
 			if kube == nil {
 				return nil, errors.New("sandbox executor requires Kubernetes")
@@ -220,8 +222,10 @@ func sandboxExecutors(
 		if err := inventory.CheckTemplates(ctx); err != nil {
 			return nil, err
 		}
+		boxes[key] = inventory
 		return sandbox.NewExecutor(binding, inventory, patternBudget)
 	})
+	return executors, boxes, err
 }
 
 type executionProfileSupport interface {
@@ -484,7 +488,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	if err != nil {
 		return err
 	}
-	byGroup, err := sandboxExecutors(ctx, c.actionGroups, d.Kube, c.argumentPatternBudget(), registrations)
+	byGroup, boxes, err := sandboxExecutors(ctx, c.actionGroups, d.Kube, c.argumentPatternBudget(), registrations)
 	if err != nil {
 		return err
 	}
@@ -686,7 +690,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			previews.Grocy[binding.PresentationBindingID] = supervisors[key]
 		}
 	}
-	operator_action_servicepb.RegisterOperatorActionServiceServer(grpcServer, rpc.NewOperatorService(requests, hub, admission, linkages, previews))
+	operator_action_servicepb.RegisterOperatorActionServiceServer(grpcServer, rpc.NewOperatorService(requests, hub, admission, linkages, previews, boxes))
 	// The callback is public: its single-use state, not a bearer, authorizes completion.
 	linkage_servicepb.RegisterLinkageServiceServer(grpcServer, linkage.NewService(linkages))
 	web_push_servicepb.RegisterWebPushServiceServer(grpcServer, rpc.NewPushService(push.NewSubscriptions(db), pushIdentity, hub, admission))

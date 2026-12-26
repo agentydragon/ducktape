@@ -141,7 +141,7 @@ func TestKubernetesBackedExecutorsFailClosedWithoutKubernetes(t *testing.T) {
       namespace: test-agentplane
       templates: {test-template: test-template}
 `)
-	if _, err := sandboxExecutors(t.Context(), pod, nil, time.Second, nil); err == nil || !strings.Contains(err.Error(), "requires Kubernetes") {
+	if _, _, err := sandboxExecutors(t.Context(), pod, nil, time.Second, nil); err == nil || !strings.Contains(err.Error(), "requires Kubernetes") {
 		t.Fatalf("sandboxExecutors without Kubernetes = %v; want fail closed", err)
 	}
 }
