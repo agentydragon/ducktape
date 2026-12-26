@@ -61,6 +61,11 @@ def k3s_recycling_key(vm):
         _COMMON_BASELINE_DIGESTS + (_VM_BASELINE_DIGESTS if vm else []),
     )
 
+# Stopped KubeVirt runners keep a private ext4 store with Bolt metadata on tmpfs.
+# Only K3s and this storage layout need to match. Every action restarts K3s, reinstalls
+# the operators from its own inputs, and checks each cached image against its OCI layout.
+KUBEVIRT_IMAGE_STORE_RECYCLING_KEY = "kvm-docker-images-bolt-tmpfs-v2-" + K3S_LINUX_AMD64_SHA256
+
 POD_EXEC_PROPERTIES = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
     "test.runner-recycling-key": k3s_recycling_key(vm = False),
 }

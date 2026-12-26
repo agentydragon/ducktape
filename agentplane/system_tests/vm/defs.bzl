@@ -1,6 +1,6 @@
 """VM Sandbox scenarios on hosted KVM or managed QEMU emulation."""
 
-load("//agentplane/system_tests/k3s:defs.bzl", "K3S_PERSISTENCE_PROPERTIES", "K3S_TAGS", "KVM_EXEC_PROPERTIES", "VM_DIAGNOSTICS_OFF", "k3s_fixture", "k3s_recycling_key")
+load("//agentplane/system_tests/k3s:defs.bzl", "K3S_PERSISTENCE_PROPERTIES", "K3S_TAGS", "KUBEVIRT_IMAGE_STORE_RECYCLING_KEY", "KVM_EXEC_PROPERTIES", "VM_DIAGNOSTICS_OFF", "k3s_fixture", "k3s_recycling_key")
 load("//devinfra/python:defs.bzl", "py_test")
 
 def vm_test(
@@ -31,7 +31,7 @@ def vm_test(
         recycling_properties = {
             "test.recycle-runner": "true",
             # Runners holding a running baseline and runners holding only images never trade places.
-            "test.runner-recycling-key": ("kvm-docker-spike-ext4-reclaim-v1-" if retain_k3s else "kvm-docker-images-bolt-tmpfs-v1-") + k3s_recycling_key(vm = True),
+            "test.runner-recycling-key": "kvm-docker-spike-ext4-reclaim-v1-" + k3s_recycling_key(vm = True) if retain_k3s else KUBEVIRT_IMAGE_STORE_RECYCLING_KEY,
             "test.runner-recycling-max-wait": "5s",
             "test.env-overrides": "AGENTPLANE_K3S_EXECUTOR_PERSISTENCE=1,AGENTPLANE_K3S_DATA_DIR=/var/lib/k3s-recycled",
         }

@@ -49,21 +49,19 @@ Three lifetimes affect the cost:
 - **Worker VM and work disk.** Docker image layers, Bazel input file cache, and the worker-wide
   K3s image store can outlive an action or a worker restart on the same claim. Scale-in or
   replacement that deletes the claim loses its caches.
-- **Docker runner and inner API.** Required `suites:test_vm` enables Docker runner recycling.
-  On a compatible warm hit, K3s, its datastore and containerd, PKI, KubeVirt and Kyverno stay
-  alive. The K3s data lives on the retained runner's private ext4 loop mount, outside the
-  worker-wide mount another action can reset. BuildBuddy chooses whether it can reuse a runner.
-  The fixture checks the clean marker, fingerprint, server identity and health. It rebuilds
-  when compatibility or health fails and requests disposal on action failure. Manual
-  `x/vm_kvm:test_vm_kvm` stops its server and creates a new API and controllers each
-  action. It can keep the worker-wide image store after a clean stop. The store must match
-  the K3s binary and have sufficient free space. Image reuse also checks the exact manifest,
-  containerd content and unpack state, and CRI pin.
+- **Docker runner and inner API.** Required `suites:test_vm` stops K3s after every
+  action. BuildBuddy can recycle the Docker runner and its private ext4 store with
+  containerd metadata on tmpfs. The recycling key matches the K3s binary pin and store
+  layout. Each action checks the clean-stop marker, binary, free space and mounts before
+  reusing the store. It starts a fresh K3s API, installs the pinned PKI, KubeVirt and
+  Kyverno releases, and checks each reused image's manifest, content, unpack state and
+  CRI pin. The fixture requests disposal on action failure. Manual
+  `x/vm_kvm:test_vm_kvm` can keep images in the worker-wide store after a clean stop.
 - **Test workloads.** Both paths recreate the application services and database, model and trace
-  endpoints, fixture CA and credentials, Sandboxes and guest storage. The retained path must
-  verify workload namespaces, fixture cluster objects and bindings, and workspace PVs and
-  loop devices are gone before certifying the baseline clean. Fixture names such as `systest`
-  and `monitoring` are reused inside the private API.
+  endpoints, fixture CA and credentials, Sandboxes and guest storage. Fixture names such
+  as `systest` and `monitoring` are reused inside each new private API. The live baseline
+  used by earlier experiments checked that workload namespaces, fixture cluster objects and
+  bindings, workspace PVs and loop devices were gone before certifying the baseline clean.
   [VM target definitions](../vm/defs.bzl) · [Required target](../suites/BUILD.bazel) ·
   [Manual target](../x/vm_kvm/BUILD.bazel) · [Baseline checks](../k3s/baseline.py) ·
   [Private disk and disposal](../k3s/recycling_probe.py) · [Fixture teardown](stack.py)
@@ -125,8 +123,8 @@ inputs.
 
 | Option                                                 | What it saves or preserves                                                                                                                                                                                                                           | Cost, constraint or evidence still needed                                                                                                                                                                                                                                                                                                                             |
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Fresh K3s per action, warm image store where available | Whole fixture remains self-contained. Warm store skips exact usable images. Provides the cold-bootstrap control.                                                                                                                                     | Restarts the API and reinstalls and waits for operators. Cold disk pays all imports. Compare clean-restart and cold-disk rates separately.                                                                                                                                                                                                                            |
-| Retain K3s inside the executor                         | Current required route. Reuses the API, operators and unpacked images on a warm runner while exercising fresh workload and guest lifecycles.                                                                                                         | Requires compatible runner affinity, RAM and ext4 space. New or dirty runners rebuild. Track the roll, mismatch and eviction tails.                                                                                                                                                                                                                                   |
+| Fresh K3s per action, warm image store where available | Current required route. A warm store skips exact usable images and keeps bootstrap self-contained.                                                                                                                                                   | Restarts the API and reinstalls and waits for operators. Cold disk pays all imports. Compare clean-restart and cold-disk rates separately.                                                                                                                                                                                                                            |
+| Retain K3s inside the executor                         | Reuses the API, operators and unpacked images while exercising fresh workload and guest lifecycles.                                                                                                                                                  | Requires compatible runner affinity, RAM and ext4 space. New or dirty runners rebuild. Track the roll, mismatch and eviction tails.                                                                                                                                                                                                                                   |
 | Seed a fresh executor's image store                    | A digest-keyed seed for pinned infrastructure images could save some cold unpacking while preserving the private API and current test privileges.                                                                                                    | Test speculative savings against the cost to publish, fetch, mount and invalidate the seed. Application and guest images still follow the revision. Cap disk use and validate the restore as strictly as a retained store.                                                                                                                                            |
 | Dedicated persistent test K3s with shared operators    | Parked prototype: amortizes K3s, KubeVirt, Kyverno and PKI while keeping their API and settings separate from production. A trusted allocator modeled namespaces, quotas, short-lived observer tokens and a capacity lease.                          | Its trusted privileged node container shared the backing host kernel. Application deployment, immutable image delivery, driver handoff, live admission/runtime and storage/TTL cleanup remain open. Revisit node isolation and capacity before letting PR jobs in. [Parked prototype](../x/shared_cluster/README.md) · [Tenant contract](../x/shared_cluster/SPEC.md) |
 | Use the main cluster's KubeVirt and PKI                | May avoid nested K3s and nested KVM on bare-metal nodes. Shared operators and node image caches could amortize bootstrap and cold image work. Disposable tenant workloads could still exercise real launcher admission, volumes and guest lifecycle. | Needs a different fixture deployment, policy, networking, storage and image-delivery boundary. Existing tenant runs would share controller versions, admission availability, node pressure and capacity with production. Needs independent validation before use.                                                                                                     |
