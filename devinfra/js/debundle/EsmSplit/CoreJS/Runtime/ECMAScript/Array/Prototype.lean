@@ -12,7 +12,7 @@ namespace CoreJS
 @[match_pattern] abbrev Array.isArrayHandle : String := "%Array.isArray%"
 @[match_pattern] abbrev Array.prototypeHandle : String := "%Array.prototype%"
 
-def Array.prototypeAtHandle : String := IntrinsicName.prototypeMethod "Array.prototype" "at"
+def Array.prototypeAtHandle : String := "%Array.prototype.at%"
 
 def arrayProtoMethods : List String :=
   ["at", "concat", "copyWithin", "fill", "find", "findIndex", "findLast",
@@ -26,7 +26,7 @@ def arrayPrototype : Obj :=
     props :=
       ("length", .data (.num 0) true false false) ::
         ([intrinsicLink "constructor" .array] ++ hostMembers "Array.prototype" arrayProtoMethods ++
-          [hostIterator "Array.prototype.values"]) }
+          [hostIterator "%Array.prototype.values%"]) }
 
 /-- The spec-owned Array Iterator next function, reached through the
 spec-materialized `%ArrayIteratorPrototype%` object. -/

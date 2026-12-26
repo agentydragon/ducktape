@@ -49,8 +49,8 @@ private def remove {w : World} (prototype : Val) : M w Unit :=
   discard (deleteProp prototype (.str "apply"))
 
 def main : IO Unit := do
-  let native := host (some (.identity "Function.prototype.apply"))
-  checkReads (initial native) (fun _ => .ok (.host "Function.prototype.apply"))
+  let native := host (some (.identity "%Function.prototype.apply%"))
+  checkReads (initial native) (fun _ => .ok (.host "%Function.prototype.apply%"))
   let changed (owner : String) : Except UnknownReason Val :=
     .error (.model s!"cannot verify {owner}.apply after Function.prototype.apply changed")
   checkReads (← afterUpdate native remove) changed

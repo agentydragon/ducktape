@@ -71,7 +71,7 @@ def strictArgumentsObject (vs : List Val) : Obj :=
         [(PropertyKey.str "length", Property.data (.num (Float.ofNat vs.length)) true false true),
           (PropertyKey.str "callee", Property.accessor poison poison false false),
           (PropertyKey.symbol (.wellKnown .iterator),
-            Property.data (.host "Array.prototype.values") true false true)] }
+            Property.data (.host "%Array.prototype.values%") true false true)] }
 
 /-- Arrow functions resolve arguments through the environment captured at creation. -/
 def strictArgumentsBindings (f : Func) (vs : List Val) : M W (List (Name × Binding)) := do

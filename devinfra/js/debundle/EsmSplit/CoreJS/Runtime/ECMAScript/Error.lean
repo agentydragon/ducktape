@@ -10,7 +10,7 @@ namespace CoreJS
 
 @[match_pattern] abbrev Error.identity : String := "%Error%"
 @[match_pattern] abbrev Error.prototypeHandle : String := "%Error.prototype%"
-@[match_pattern] abbrev Error.prototypeToStringHandle : String := "Error.prototype.toString"
+@[match_pattern] abbrev Error.prototypeToStringHandle : String := "%Error.prototype.toString%"
 @[match_pattern] abbrev Error.isErrorHandle : String := "Error.isError"
 
 /-- NativeError constructors observed in the startup realm.

@@ -109,8 +109,8 @@ private def traversalWorld : World where
   init := []
   step := fun _ _ _ s => (.unknown "unexpected primitive host call", s)
   talk := fun
-    | .host "Set.prototype.forEach" receiver args false, s => setStep s (SetMethods.start receiver args)
-    | .host "Set.prototype.add" (.handle _) [.host "opaque key"] false, s =>
+    | .host "%Set.prototype.forEach%" receiver args false, s => setStep s (SetMethods.start receiver args)
+    | .host "%Set.prototype.add%" (.handle _) [.host "opaque key"] false, s =>
       (.unknown "the world received an opaque Set.add key", s)
     | .host name _ _ false, s => (.unknown s!"host function {name} is called", s)
     | result, pending :: rest => setStep rest (SetMethods.resume pending result)
@@ -177,7 +177,7 @@ private def checkTraversalBoundaries : IO Unit := do
   let deleting := Expr.func (.mk (.fixed "remove") .normal false ["item", "duplicate", "set"]
     [.expr (.callMethod (.var "set") (.str "delete") [.var "item"])])
   let unsupported := [(add empty (.host "opaque key"), UnknownReason.world "the world received an opaque Set.add key"),
-    (forEach (setExpr [.arr [.num 1]]) [deleting], .world "host function Set.prototype.delete is called"),
+    (forEach (setExpr [.arr [.num 1]]) [deleting], .world "host function %Set.prototype.delete% is called"),
     (forEach empty [.host "opaque callback"], .world "Set.forEach requires a modeled callback")]
   for (expr, expected) in unsupported do
     match run expr with

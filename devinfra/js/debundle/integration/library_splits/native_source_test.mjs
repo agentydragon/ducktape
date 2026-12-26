@@ -60,7 +60,7 @@ const original = await entryGraph(file, { observe: nativeSource });
 const { deployment } = original.observations;
 const unsupported = "unimplemented host function %Function.prototype.toString%";
 const missingSource = (id) => `${unsupported} (receiver ${id})`;
-const unsupportedTagCall = "unimplemented host function Object.prototype.toString";
+const unsupportedTagCall = "unimplemented host function %Object.prototype.toString%";
 const missingTagCall = (id) => `${unsupportedTagCall} (receiver ${id})`;
 
 test("a nested refusal identifies the receiver saved before the next argument runs", async () => {
@@ -80,7 +80,7 @@ test("a nested refusal identifies the receiver saved before the next argument ru
 test("a verified intrinsic source can start the moved program only in the explicit realm", async () => {
   assert.equal(original.api.result, deployment.source);
   const open = move(file, undefined, 1);
-  assert.equal(open.verdict.reference.reason, missingSource("Object.prototype.hasOwnProperty"));
+  assert.equal(open.verdict.reference.reason, missingSource("%Object.prototype.hasOwnProperty%"));
   const { entry, verdict } = move(file, deployment, 0);
   assert.deepEqual(verdict.deployment, deployment);
   assert.equal(verdict.mode, "certified-startup");
@@ -96,8 +96,8 @@ test("a verified intrinsic source can start the moved program only in the explic
 test("profile mismatches fail before the reference run", () => {
   for (const mismatch of [
     { node: "0.0.0" },
-    { callee: "Object.prototype.toString" },
-    { receiver: "Object.prototype.valueOf" },
+    { callee: "%Object.prototype.toString%" },
+    { receiver: "%Object.prototype.valueOf%" },
     { source: deployment.source + " " },
     { extra: true },
   ]) {
@@ -166,7 +166,7 @@ test("the standalone observations do not authorize the combined program", () => 
   assert.equal(move(file, deployment, 1).verdict.reference.reason, "unimplemented host function %Function%");
   assert.equal(
     move(file, undefined, 1, [...standardBuiltins, permit]).verdict.reference.reason,
-    missingSource("Object.prototype.hasOwnProperty")
+    missingSource("%Object.prototype.hasOwnProperty%")
   );
   const { verdict } = move(file, deployment, 1, [...standardBuiltins, permit]);
   assert.match(verdict.reason, /node-native-source conflicts with --reference-string-compilation/);
@@ -229,7 +229,7 @@ test("Window compilation permission and Node source observations stay in their o
   `);
   assert.equal(
     move(source, windowProfile, 1, pageBuiltins).verdict.reference.reason,
-    missingSource("Object.prototype.hasOwnProperty")
+    missingSource("%Object.prototype.hasOwnProperty%")
   );
   const { verdict } = move(combined, { ...vmProfile, codeGeneration: undefined, features }, 1);
   assert.match(verdict.reason, /node-isolated-vm requires/);
@@ -243,7 +243,7 @@ test("the VM still declines unobserved source, open bodies and an unpromised glo
     ['inspect.call(Function("return true"))', unsupported],
     ["inspect.call(function hasOwnProperty() {})", unsupported],
     ["inspect.call(WeakMap)", missingSource("%WeakMap%")],
-    ["inspect.call(Object.prototype.hasOwnProperty, 1)", missingSource("Object.prototype.hasOwnProperty")],
+    ["inspect.call(Object.prototype.hasOwnProperty, 1)", missingSource("%Object.prototype.hasOwnProperty%")],
   ]) {
     const file = input(`const inspect = Function.prototype.toString; export const value = ${expression};`);
     await entryGraph(file, { observe: observeNodeVm });
@@ -286,7 +286,7 @@ test("other builtins, program functions and extra arguments have no source obser
   for (const [args, reason] of [
     ["Object.prototype.valueOf", unsupported],
     ["function hasOwnProperty() {}", unsupported],
-    ["Object.prototype.hasOwnProperty, 1", missingSource("Object.prototype.hasOwnProperty")],
+    ["Object.prototype.hasOwnProperty, 1", missingSource("%Object.prototype.hasOwnProperty%")],
   ]) {
     const source = input(`const inspect = Function.prototype.toString; export const result = inspect.call(${args});`);
     const { verdict } = move(source, deployment, 1);
@@ -601,7 +601,7 @@ test("only the measured method inherits the verified call identity", async () =>
   for (const profile of [undefined, deployment, tagged]) {
     assert.deepEqual(move(callFile, profile, 1).verdict.reference.unansweredHostRef, {
       kind: "property",
-      receiver: "Object.prototype.toString",
+      receiver: "%Object.prototype.toString%",
       key: "call",
     });
   }
@@ -622,7 +622,7 @@ test("only the measured method inherits the verified call identity", async () =>
     const file = input(`const inspect = Object.prototype.${method}; export const method = inspect.${key};`);
     assert.deepEqual(move(file, withCall, 1).verdict.reference.unansweredHostRef, {
       kind: "property",
-      receiver: `Object.prototype.${method}`,
+      receiver: `%Object.prototype.${method}%`,
       key,
     });
   }
@@ -654,7 +654,7 @@ test("a live getter, replacement or deletion invalidates the observed call metho
     const { reference } = move(file, withCall, 1).verdict;
     assert.equal(
       reference.reason,
-      "cannot verify Object.prototype.toString.call after Function.prototype.call changed"
+      "cannot verify %Object.prototype.toString%.call after Function.prototype.call changed"
     );
   }
 });
@@ -667,7 +667,7 @@ test("mutating the host method itself stops before a stale inherited lookup", as
     const file = input(`const inspect = Object.prototype.toString; ${setup} export const method = inspect.call;`);
     await assert.rejects(entryGraph(file, { observe: toStringCall }), refusal);
     const { reference } = move(file, withCall, 1).verdict;
-    assert.equal(reference.reason, "host value Object.prototype.toString is inspected");
+    assert.equal(reference.reason, "host value %Object.prototype.toString% is inspected");
     assert.equal(reference.ordinal, 1);
   }
 });
@@ -685,9 +685,9 @@ test("the observer rejects a changed method or inheritance link without invoking
 
 test("only the exact inherited call observation is accepted", () => {
   for (const change of [
-    { receiver: "Object.prototype.valueOf" },
+    { receiver: "%Object.prototype.valueOf%" },
     { key: "apply" },
-    { value: "Function.prototype.apply" },
+    { value: "%Function.prototype.apply%" },
     { prototype: "%Object.prototype%" },
     { own: true },
   ]) {
@@ -705,7 +705,7 @@ function observeBuiltin(context, previous) {
   const { ctor } = methods.tag;
   assert.equal(Reflect.get(ctor, Symbol.toStringTag), undefined);
   const weakMapToString = {
-    callee: "Object.prototype.toString",
+    callee: "%Object.prototype.toString%",
     receiver: "%WeakMap%",
     arguments: [],
     result: Reflect.apply(methods.method, ctor, []),
@@ -761,7 +761,7 @@ test("the builtin observation is scoped to an exact invocation and requires the 
   const noMethod = { ...tagged, weakMapToString: withBuiltin.weakMapToString };
   assert.deepEqual(move(builtinFile, noMethod, 1).verdict.reference.unansweredHostRef, {
     kind: "property",
-    receiver: "Object.prototype.toString",
+    receiver: "%Object.prototype.toString%",
     key: "call",
   });
 });
@@ -1147,7 +1147,7 @@ test("both measured sources survive a move independently of tag lookup", async (
 
 test("a source record cannot be transferred to another request", async () => {
   for (const change of [
-    { callee: "Object.prototype.toString" },
+    { callee: "%Object.prototype.toString%" },
     { receiver: "%Map%" },
     { arguments: [1] },
     { source: deployment.source },
@@ -1240,7 +1240,7 @@ test("the same VM uses each supplied observation independently", async () => {
   delete noCall.inheritedCall;
   assert.deepEqual(move(vmIntrinsics, noCall, 1).verdict.reference.unansweredHostRef, {
     kind: "property",
-    receiver: "Object.prototype.toString",
+    receiver: "%Object.prototype.toString%",
     key: "call",
   });
   const wrong = { ...profile, weakMapSource: { ...profile.weakMapSource, source: profile.source } };
@@ -1323,7 +1323,7 @@ test("the VM rejects stale source, other receiver keys and changed call shapes b
   const { definePropertySource } = profile;
   const file = input("const inspect = Function.prototype.toString; inspect.call(Object.defineProperty);");
   for (const change of [
-    { callee: "Object.prototype.toString" },
+    { callee: "%Object.prototype.toString%" },
     { receiver: "%Object.defineProperties%" },
     { receiver: "defineProperty" },
     { arguments: [0] },
@@ -1579,7 +1579,7 @@ test("the isolated create probe needs separate presence, callable, call and sour
   assert.equal(installed.api.source, original.api.source);
   for (const [field, reason] of [
     ["createTag", missingCreateTag],
-    ["inheritedCall", "unsupported host reference Object.prototype.toString.call"],
+    ["inheritedCall", "unsupported host reference %Object.prototype.toString%.call"],
     ["createSource", missingSource("%Object.create%")],
   ]) {
     const reduced = { ...profile };
@@ -1648,7 +1648,7 @@ test("create records authorize only the observed symbol, source, receiver and re
     ["createSource", { receiver: "%Object.defineProperty%" }],
     ["createSource", { source: profile.createSource.source + " " }],
     ["createSource", { arguments: [0] }],
-    ["createSource", { callee: "Object.prototype.toString" }],
+    ["createSource", { callee: "%Object.prototype.toString%" }],
   ]) {
     const wrong = { ...profile, [field]: { ...profile[field], ...changed } };
     assert.equal(move(createProbe, wrong, 1).verdict.reference, undefined);
@@ -1785,7 +1785,7 @@ test("each constructor observation has one operation and one exact identity", ()
   for (const [field, reason] of [
     ["mapTag", "a symbol property of host value %Map%"],
     ["mapSource", missingSource("%Map%")],
-    ["inheritedCall", "unsupported host reference Object.prototype.toString.call"],
+    ["inheritedCall", "unsupported host reference %Object.prototype.toString%.call"],
   ]) {
     const incomplete = { ...profile };
     delete incomplete[field];

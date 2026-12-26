@@ -31,7 +31,7 @@ private def world : World where
   hostObject := fun name => if BoundFunctions.isIdentity name then some {identity := name} else none
   hostTypeof := fun name => if BoundFunctions.isIdentity name then some "function" else none
   talk := fun
-    | .host "Function.prototype.bind" target args false, page =>
+    | .host "%Function.prototype.bind%" target args false, page =>
       advance page (BoundFunctions.start page.functions target args)
     | .host name _ args false, page =>
       match BoundFunctions.call? page.functions name args with

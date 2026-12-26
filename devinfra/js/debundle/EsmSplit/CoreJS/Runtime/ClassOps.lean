@@ -18,7 +18,7 @@ def isConstructor (v : Val) : M W Bool := do
     | some (.closure f _ _) =>
       pure (f.kind == .normal || f.kind == .classCtor)
     | some (.host name) =>
-      if name == "Function.prototype" then
+      if name == "%Function.prototype%" then
         pure false
       else if name == IntrinsicName.object || (errorRealmConstructor? name).isSome ||
           name == CollectionKind.map.identity || name == CollectionKind.set.identity then

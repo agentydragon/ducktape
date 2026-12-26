@@ -241,7 +241,7 @@ theorem declined_ineligible {W : World} {s : State W} {a : Addr} {obj : Obj}
     (atObj : s.objAt a = some obj) (slots : obj.regexp = some rx) (global : rx.flags = "g")
     (multi : literalMatchUnits rx.pattern = none) (matcher : compile rx.pattern = some choices)
     (declined : replace choices text replacement = none) (args : List Val) :
-    regexpWordReplaceEligible s "String.prototype.replace" (.str text)
+    regexpWordReplaceEligible s "%String.prototype.replace%" (.str text)
       (.obj a :: .str replacement :: args) = false := by
   rw [← RegExpData.replaceString_capture global multi matcher] at declined
   exact RegExpSubstitution.declined_ineligible atObj slots declined args

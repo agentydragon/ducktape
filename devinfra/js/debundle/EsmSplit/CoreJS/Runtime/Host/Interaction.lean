@@ -69,7 +69,7 @@ def staticFunctionIdentities : List String :=
 def worldFunction (name : String) : Option Bool :=
   if (qualifiedMembers (fun owner key => (IntrinsicIdentity.member owner key).handle) worldMethodNames).contains name then some true
   else
-    if hostFunctions.contains name || staticFunctionIdentities.contains name then some false
+    if hostFunctions.any (IntrinsicName.ofPath · == name) || staticFunctionIdentities.contains name then some false
     else none
 
 /-- The receiver and the arguments the world gets, if it answers for `name` and all of them are primitives. A function

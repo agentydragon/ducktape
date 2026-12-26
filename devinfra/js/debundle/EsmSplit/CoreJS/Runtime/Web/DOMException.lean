@@ -8,8 +8,8 @@ public import EsmSplit.CoreJS.ObjectModel
 
 namespace CoreJS
 
-@[match_pattern] abbrev DOMException.identity : String := "%DOMException%"
-@[match_pattern] abbrev DOMException.prototypeHandle : String := "%DOMException.prototype%"
+@[match_pattern] abbrev DOMException.identity : String := "DOMException"
+@[match_pattern] abbrev DOMException.prototypeHandle : String := "DOMException.prototype"
 
 /-- Accessor keys and the corresponding native getter identities. -/
 def DOMException.getters : List (String × String) :=

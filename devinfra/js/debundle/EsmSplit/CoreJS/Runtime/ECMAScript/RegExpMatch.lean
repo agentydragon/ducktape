@@ -14,7 +14,7 @@ intrinsic exec method check the receiver's internal slots directly. -/
 
 namespace CoreJS.RegExpMatch
 
-@[match_pattern] abbrev execIdentity : String := "RegExp.prototype.exec"
+@[match_pattern] abbrev execIdentity : String := "%RegExp.prototype.exec%"
 
 structure Slots where
   receiver : WVal
@@ -102,9 +102,9 @@ def start (message : Told) : Option Next :=
     -- Check the brand before Get(lastIndex). Source and flags are internal
     -- slot reads, independent of shadowing getters on the receiver.
     some (.prim (.regExpGet .source) [pattern], some (.source pattern input true))
-  | .host "String.prototype.match" (.prim (.str input)) (pattern@(.handle _) :: _) false =>
+  | .host "%String.prototype.match%" (.prim (.str input)) (pattern@(.handle _) :: _) false =>
     some (.get pattern (.wellKnownSymbol .matchSymbol), some (.hook pattern input))
-  | .host "RegExp.prototype[Symbol.match]" pattern@(.handle _) (.prim (.str input) :: _) false =>
+  | .host "%RegExp.prototype[%Symbol.match%]%" pattern@(.handle _) (.prim (.str input) :: _) false =>
     some (.get pattern (key "global"), some (.global pattern input))
   | _ => none
 

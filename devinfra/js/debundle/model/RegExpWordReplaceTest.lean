@@ -58,7 +58,7 @@ private def replacementFallbackWorld : World :=
   { World.probe with
     talk := fun told state =>
       match told with
-      | .host "String.prototype.replace" _ _ false => (.done (.prim (.str "world-fallback")), state)
+      | .host "%String.prototype.replace%" _ _ false => (.done (.prim (.str "world-fallback")), state)
       | _ => (.unknown "unexpected host fallback", state) }
 
 private def shadowedSymbolReplace : M replacementFallbackWorld Val := do

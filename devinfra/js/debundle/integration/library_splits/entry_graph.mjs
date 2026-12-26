@@ -25,7 +25,7 @@ export function nativeSource(context, previous) {
     profile: "node-native-source",
     node: process.versions.node,
     callee: "%Function.prototype.toString%",
-    receiver: "Object.prototype.hasOwnProperty",
+    receiver: "%Object.prototype.hasOwnProperty%",
     source: Reflect.apply(method, receiver, []),
   };
   return { object, fn, objectProto, functionProto, receiver, method, deployment };
@@ -69,11 +69,11 @@ export function toStringCall(context, previous) {
   assert.ok(Reflect.getPrototypeOf(method) === functionProto, "changed method prototype");
   assert.ok(Reflect.getOwnPropertyDescriptor(method, "call") === undefined, "own call property");
   const inheritedCall = {
-    receiver: "Object.prototype.toString",
+    receiver: "%Object.prototype.toString%",
     key: "call",
     prototype: "%Function.prototype%",
     own: false,
-    value: "Function.prototype.call",
+    value: "%Function.prototype.call%",
   };
   return { tag, method, call, deployment: { ...tag.deployment, inheritedCall } };
 }

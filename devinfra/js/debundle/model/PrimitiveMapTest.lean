@@ -179,8 +179,8 @@ def main : IO Unit := do
     let map ← newMap []
     call (← getProp call map (.str "delete")) map [.str "key"]
   match opaqueReceiver state, unsupportedMethod state with
-  | .unknown (.world "host function Map.prototype.get is called") _,
-    .unknown (.world "host function Map.prototype.delete is called") _ => pure ()
+  | .unknown (.world "host function %Map.prototype.get% is called") _,
+    .unknown (.world "host function %Map.prototype.delete% is called") _ => pure ()
   | _, _ => throw (IO.userError "opaque Map receivers and unmodeled methods must reach the world")
 
 end

@@ -127,4 +127,4 @@ const native = fixture(
 `
 );
 assert.deepEqual((await import(pathToFileURL(native))).observations, [1, 0]);
-assert.deepEqual(model(native), { unknown: "host function Array.prototype.shift is called" });
+assert.deepEqual(model(native), { unknown: "host function %Array.prototype.shift% is called" });

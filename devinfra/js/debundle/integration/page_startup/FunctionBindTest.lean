@@ -54,9 +54,9 @@ private def program : Program :=
 private def boundApply : M (PageStartup.page "https://example.test" {}) Val := do
   let function ← machineExpr (.func (.mk (.fixed "add") .normal false ["first", "second"]
     [.ret (.binary .add (.var "first") (.var "second"))]))
-  let bound ← Machine.call 200 (.host "Function.prototype.bind") function [.null, .num 4]
+  let bound ← Machine.call 200 (.host "%Function.prototype.bind%") function [.null, .num 4]
   let arguments ← machineExpr (.arr [.num 3])
-  Machine.call 200 (.host "Function.prototype.apply") bound [.undef, arguments]
+  Machine.call 200 (.host "%Function.prototype.apply%") bound [.undef, arguments]
 
 private def bindSetPrototypeOf : M (PageStartup.page "https://example.test" {}) (List Val) := do
   let call := Machine.call 200

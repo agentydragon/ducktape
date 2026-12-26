@@ -218,16 +218,16 @@ def CollectionCall.local? (name : String) (receiver : Val) (args : List Val) : O
   if receiver matches .host _ then none
   else
     match name with
-    | "Set.prototype.add" =>
+    | "%Set.prototype.add%" =>
       guard (SetKey.ofVal? (args.headD .undef)).isSome
       return .setAdd
-    | "Set.prototype.has" => return .setHas
-    | "get Set.prototype.size" => return .setSize
-    | "Map.prototype.has" => return .mapHas
-    | "Map.prototype.get" => return .mapGet
-    | "Map.prototype.set" => return .mapSet
-    | "WeakSet.prototype.has" => return .weakSetHas
-    | "WeakSet.prototype.add" => return .weakSetAdd
+    | "%Set.prototype.has%" => return .setHas
+    | "get %Set.prototype.size%" => return .setSize
+    | "%Map.prototype.has%" => return .mapHas
+    | "%Map.prototype.get%" => return .mapGet
+    | "%Map.prototype.set%" => return .mapSet
+    | "%WeakSet.prototype.has%" => return .weakSetHas
+    | "%WeakSet.prototype.add%" => return .weakSetAdd
     | _ => none
 
 def CollectionCall.run (op : CollectionCall) (receiver : Val) (args : List Val) : M W Val :=
@@ -246,11 +246,11 @@ def guardCollectionInput (kind : CollectionKind) (method : String) (iterable : V
     (empty : α) (read : M W α) : M W α := do
   if isNullish iterable then return empty
   let prototype ← getNonProxyObj (collectionProto kind)
-  let expected := s!"{kind.global}.prototype.{method}"
+  let path := s!"{kind.global}.prototype.{method}"
   let intrinsic := match prototype.props.lookup (.str method) with
-    | some (.data (.host name) ..) => name == expected
+    | some (.data (.host name) ..) => name == IntrinsicName.ofPath path
     | _ => false
-  if intrinsic then read else unknown s!"{kind.global} constructor requires the intrinsic {expected}"
+  if intrinsic then read else unknown s!"{kind.global} constructor requires the intrinsic {path}"
 
 /-- The native Set adder always accepts a string. Map and weak collections
 can reject it and require [IteratorClose](https://tc39.es/ecma262/#sec-iteratorclose). -/

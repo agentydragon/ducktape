@@ -60,7 +60,7 @@ def regexpWordReplace (search : Val) (prepared : Option (Bool × JSString)) : M 
   | _ => unknown "RegExp replacement needs primitive strings and a modeled RegExp"
 
 def regexpWordReplaceCall (name : String) (this : Val) (args : List Val) : Bool :=
-  name == "String.prototype.replace" &&
+  name == "%String.prototype.replace%" &&
     (match this, args with
     | .str _, .obj _ :: .str _ :: _ => true
     | _, _ => false)

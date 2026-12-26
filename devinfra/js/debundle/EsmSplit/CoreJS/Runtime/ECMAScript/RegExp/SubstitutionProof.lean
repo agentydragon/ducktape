@@ -206,7 +206,7 @@ theorem declined_ineligible {W : World} {s : State W} {a : Addr} {obj : Obj}
     {rx : RegExpData} {text replacement : JSString}
     (atObj : s.objAt a = some obj) (slots : obj.regexp = some rx)
     (no : rx.replaceString text replacement = none) (args : List Val) :
-    regexpWordReplaceEligible s "String.prototype.replace" (.str text)
+    regexpWordReplaceEligible s "%String.prototype.replace%" (.str text)
       (.obj a :: .str replacement :: args) = false := by
   have refused (proto : Obj) : guardedWordReplacement obj proto text replacement = none := by
     simp only [guardedWordReplacement, slots]
@@ -223,7 +223,7 @@ theorem unsupported_ineligible {W : World} {s : State W} {a : Addr} {obj : Obj}
     (atObj : s.objAt a = some obj) (slots : obj.regexp = some rx) (global : rx.flags = "g")
     (matcher : literalMatchUnits rx.pattern = some units) (declined : parse false replacement.units = none)
     (text : JSString) (args : List Val) :
-    regexpWordReplaceEligible s "String.prototype.replace" (.str text)
+    regexpWordReplaceEligible s "%String.prototype.replace%" (.str text)
       (.obj a :: .str replacement :: args) = false := by
   have no : rx.replaceString text replacement = none := by
     rw [RegExpData.replaceString_units global matcher]

@@ -49,8 +49,8 @@ def assumptions (p : HostPremises) : List String :=
         | .number bits => s!"the Number with binary64 bits {bits.toNat}"
         | .identity id =>
           match ref with
-          | .property "Symbol" k =>
-            if (WellKnownSymbol.ofMember? k).any (fun (sym : WellKnownSymbol) => sym.description == id) then s!"the well-known {k} symbol"
+          | .property IntrinsicName.symbol k =>
+            if (WellKnownSymbol.ofMember? k).any (fun (sym : WellKnownSymbol) => sym.identity == id) then s!"the well-known {k} symbol"
             else s!"the stable host reference {id}"
           | _ => match id with
             | IntrinsicName.array => "the intrinsic Array constructor"

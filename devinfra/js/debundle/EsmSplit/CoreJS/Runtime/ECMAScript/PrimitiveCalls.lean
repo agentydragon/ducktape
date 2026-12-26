@@ -28,7 +28,7 @@ inductive NumericOperation where
 def numericOperation? : String → Option NumericOperation
   | "%Math.max%" => some .max
   | "%Math.min%" => some .min
-  | "parseFloat" => some .parseFloat
+  | "%parseFloat%" => some .parseFloat
   | "%Math.atan2%" => some .atan2
   | "%Math.cos%" => some .cos
   | "%Math.sin%" => some .sin
@@ -39,7 +39,7 @@ def numericOperation? : String → Option NumericOperation
   | "%Math.ceil%" => some .ceil
   | "%Math.trunc%" => some .trunc
   | "%Math.imul%" => some .imul
-  | "Number" => some .number
+  | "%Number%" => some .number
   | "%Math.clz32%" => some .clz32
   | _ => none
 
@@ -114,14 +114,14 @@ def stringSearch (fn : String) (receiver : Primitive) (args : List Primitive) : 
   let needle := query.units
   let position := rest.headD .undef
   let offset ← match fn, position with
-    | "String.prototype.endsWith", .undef => some source.length
+    | "%String.prototype.endsWith%", .undef => some source.length
     | _, _ => (stringBound source.length position).toOption
   match fn with
-  | "String.prototype.startsWith" => return .ret (.bool (needle.isPrefixOf (source.drop offset)))
-  | "String.prototype.endsWith" =>
+  | "%String.prototype.startsWith%" => return .ret (.bool (needle.isPrefixOf (source.drop offset)))
+  | "%String.prototype.endsWith%" =>
     return .ret (.bool (needle.length ≤ offset && needle.isPrefixOf (source.drop (offset - needle.length))))
-  | "String.prototype.includes" => return .ret (.bool (stringIndexOf source needle offset).isSome)
-  | "String.prototype.indexOf" =>
+  | "%String.prototype.includes%" => return .ret (.bool (stringIndexOf source needle offset).isSome)
+  | "%String.prototype.indexOf%" =>
     match stringIndexOf source needle offset with
     | some i => return .ret (.num (Float.ofNat i))
     | none => return .ret (.num (-1))
@@ -129,11 +129,11 @@ def stringSearch (fn : String) (receiver : Primitive) (args : List Primitive) : 
 
 /-- ASCII case conversion needs only simple one-to-one mappings. -/
 def asciiCase (fn : String) (receiver : Primitive) (args : List Primitive) : Option HostResult := do
-  guard (args.isEmpty && (fn == "String.prototype.toLowerCase" || fn == "String.prototype.toUpperCase"))
+  guard (args.isEmpty && (fn == "%String.prototype.toLowerCase%" || fn == "%String.prototype.toUpperCase%"))
   let .str input := receiver | none
   guard (input.units.all (fun unit => unit.toNat < 128))
   let text ← input.toString?
-  let converted := if fn == "String.prototype.toUpperCase" then text.toUpper else text.toLower
+  let converted := if fn == "%String.prototype.toUpperCase%" then text.toUpper else text.toLower
   return .ret (.str converted)
 
 /-- Encode the UTF-8 octets of a well-formed JavaScript string, preserving the
@@ -165,32 +165,32 @@ def primitiveCall (fn : String) (self : Primitive) (args : List Primitive) : Opt
     | .error (.unknown why) => .unknown why
   match fn, self, args with
   | IntrinsicName.stringFromCharCode, _, args => some (stringResult (stringFromCharCode args))
-  | "String.prototype.charAt", .str text, args
-  | "String.prototype.charCodeAt", .str text, args =>
+  | "%String.prototype.charAt%", .str text, args
+  | "%String.prototype.charCodeAt%", .str text, args =>
     match toNumber (args.headD .undef).val with
     | .ok n =>
       let i := Num.truncInt n
       let unit := if n.isInf || i < 0 then none else text.units[i.toNat]?
-      if fn == "String.prototype.charAt" then
+      if fn == "%String.prototype.charAt%" then
         some (.ret (.str (JSString.ofUnits unit.toList)))
       else
         some (.ret (.num (unit.map (fun c => Float.ofNat c.toNat) |>.getD Num.nan)))
     | .error (.error k msg) => some (.error k msg)
     | .error (.unknown why) => some (.unknown why)
-  | "String.prototype.codePointAt", .str text, args =>
+  | "%String.prototype.codePointAt%", .str text, args =>
     match stringCodePointAt text args with
     | .ok (some codePoint) => some (.ret (.num (Float.ofNat codePoint)))
     | .ok none => some (.ret .undef)
     | .error (.error kind message) => some (.error kind message)
     | .error (.unknown why) => some (.unknown why)
   | IntrinsicName.stringPrototypeSubstring, .str text, args => some (stringResult (stringSubstring text args))
-  | "String.prototype.trim", .str text, [] =>
+  | "%String.prototype.trim%", .str text, [] =>
     -- All WhiteSpace and LineTerminator characters are BMP code points.
     -- Keep the remaining UTF-16 units intact, including lone surrogates.
     let space := fun u : UInt16 => Num.isSpace (Char.ofNat u.toNat)
     let units := ((text.units.dropWhile space).reverse.dropWhile space).reverse
     some (.ret (.str (JSString.ofUnits units)))
-  | "String.prototype.slice", .str text, args => some (stringResult (stringSlice text args))
+  | "%String.prototype.slice%", .str text, args => some (stringResult (stringSlice text args))
   | _, _, _ =>
     ((numericCall fn args).orElse fun _ => stringSearch fn self args).orElse fun _ => asciiCase fn self args
 

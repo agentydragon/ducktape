@@ -24,7 +24,7 @@ def isCallable (s : State W) : Val → Bool
 /-- Type of a known intrinsic identity, independent of which binding or
 property produced it. Opaque identities still require a world observation. -/
 def intrinsicType? : String → Option TypeofTag
-  | "Number" | "String" | IntrinsicName.symbol | IntrinsicName.symbolFor | IntrinsicName.symbolKeyFor
+  | "%Number%" | "%String%" | IntrinsicName.symbol | IntrinsicName.symbolFor | IntrinsicName.symbolKeyFor
   | IntrinsicName.array | Array.isArrayHandle | IntrinsicName.regExp
   | IntrinsicName.function | IntrinsicName.object | Object.createHandle
   | Object.definePropertiesHandle | Object.definePropertyHandle | Object.freezeHandle | Object.hasOwnHandle
@@ -33,7 +33,7 @@ def intrinsicType? : String → Option TypeofTag
   | Object.isExtensibleHandle | Object.isFrozenHandle | Object.isSealedHandle
   | Object.preventExtensionsHandle | Object.sealHandle
   | IntrinsicName.reflectIsExtensible | IntrinsicName.reflectPreventExtensions
-  | "Set.prototype.add" | "Set.prototype.has"
+  | "%Set.prototype.add%" | "%Set.prototype.has%"
   | IntrinsicName.throwTypeError | Promise.identity | Error.identity => some .function
   | IntrinsicName.math | IntrinsicName.reflect => some .object
   | id => if staticFunctionIdentities.contains id then some .function

@@ -8,10 +8,10 @@ public import EsmSplit.CoreJS.RealmLayout
 
 namespace CoreJS
 
-@[match_pattern] abbrev Iterator.prototypeIteratorHandle : String := "%Iterator.prototype[Symbol.iterator]%"
+@[match_pattern] abbrev Iterator.prototypeIteratorHandle : String := "%Iterator.prototype[%Symbol.iterator%]%"
 @[match_pattern] abbrev Function.prototypeHandle : String := "%Function.prototype%"
-@[match_pattern] abbrev Function.prototypeApplyHandle : String := "Function.prototype.apply"
-@[match_pattern] abbrev Function.prototypeBindHandle : String := "Function.prototype.bind"
+@[match_pattern] abbrev Function.prototypeApplyHandle : String := "%Function.prototype.apply%"
+@[match_pattern] abbrev Function.prototypeBindHandle : String := "%Function.prototype.bind%"
 @[match_pattern] abbrev Function.prototypeCallHandle : String := IntrinsicName.functionCall
 
 def FuncKind.hasOwnPrototype : FuncKind → Bool
@@ -30,12 +30,12 @@ def Func.intrinsicProto (f : Func) : Addr :=
     else if f.kind == .generator then generatorFunctionProto else functionProto
 
 def functionPrototype : Obj :=
-  { proto := some objectProto, code := some (.host "Function.prototype"),
+  { proto := some objectProto, code := some (.host Function.prototypeHandle),
     props :=
       [(PropertyKey.str "length", Property.data (.num 0) false false true),
           ("name", .data (.str "") false false true),
           (.symbol (.wellKnown .hasInstance),
-            .data (.host "Function.prototype[Symbol.hasInstance]") false false false),
+            .data (.host "%Function.prototype[%Symbol.hasInstance%]%") false false false),
           hostAccessor "Function.prototype" "arguments",
           hostAccessor "Function.prototype" "caller"] ++
         [intrinsicLink "apply" ⟨Function.prototypeApplyHandle⟩,
@@ -52,12 +52,12 @@ def functionToStringObject : Obj :=
 def asyncFunctionPrototype : Obj :=
   { proto := some functionProto,
     props :=
-      [("constructor", .data (.host "AsyncFunction") false false true), stringTag "AsyncFunction"] }
+      [("constructor", .data (.host "%AsyncFunction%") false false true), stringTag "AsyncFunction"] }
 
 def hostTagAccessor : PropertyKey × Property :=
   (.symbol (.wellKnown .toStringTag),
-    .accessor (.host "get Iterator.prototype[Symbol.toStringTag]")
-      (.host "set Iterator.prototype[Symbol.toStringTag]") false true)
+    .accessor (.host "get %Iterator.prototype[%Symbol.toStringTag%]%")
+      (.host "set %Iterator.prototype[%Symbol.toStringTag%]%") false true)
 
 /-- The modeled properties on the synchronous generator prototype chain. -/
 def iteratorPrototype : Obj :=
@@ -69,21 +69,21 @@ def iteratorPrototype : Obj :=
             "flatMap"] ++
         [hostIterator Iterator.prototypeIteratorHandle, hostTagAccessor] }
 
-def generatorBase (parent fn : Addr) (brand : String) : Obj :=
+def generatorBase (parent fn : Addr) (owner brand : String) : Obj :=
   { proto := some parent,
     props :=
       [(PropertyKey.str "constructor", Property.data (.obj fn) false false true)] ++
-        hostMembers (brand ++ ".prototype") ["next", "return", "throw"] ++
+        hostMembers owner ["next", "return", "throw"] ++
         [stringTag brand] }
 
 def generatorFunctionBase (parent : Addr) (name : String) : Obj :=
   { proto := some functionProto,
     props :=
       [("prototype", .data (.obj parent) false false true),
-        ("constructor", .data (.host name) false false true), stringTag name] }
+        ("constructor", .data (.host (IntrinsicName.ofPath name)) false false true), stringTag name] }
 
 def generatorPrototype :=
-  generatorBase iteratorProto generatorFunctionProto "Generator"
+  generatorBase iteratorProto generatorFunctionProto "GeneratorFunction.prototype.prototype" "Generator"
 
 def generatorFunctionPrototype :=
   generatorFunctionBase generatorProto "GeneratorFunction"
@@ -92,7 +92,7 @@ def asyncIteratorPrototype : Obj :=
   { proto := some objectProto, props := [] }
 
 def asyncGeneratorPrototype :=
-  generatorBase asyncIteratorProto asyncGeneratorFunctionProto "AsyncGenerator"
+  generatorBase asyncIteratorProto asyncGeneratorFunctionProto "AsyncGeneratorFunction.prototype.prototype" "AsyncGenerator"
 
 def asyncGeneratorFunctionPrototype :=
   generatorFunctionBase asyncGeneratorProto "AsyncGeneratorFunction"

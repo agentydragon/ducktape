@@ -34,14 +34,14 @@ private def comparisonWorld : World :=
       | _ => none }
 
 private def checkHostComparisons : IO Unit := do
-  match strictEq (.host "Number") (.host "Number") with
+  match strictEq (.host "%Number%") (.host "%Number%") with
   | .ok true => pure ()
   | _ => throw (IO.userError "the registered Number identity was not compared as an intrinsic")
-  match strictEq (.host "Number") (.host "%Number.isFinite%") with
+  match strictEq (.host "%Number%") (.host "%Number.isFinite%") with
   | .ok false => pure ()
   | _ => throw (IO.userError "distinct registered Number identities were conflated")
-  match strictEq (.host "Number") (.host "unclassified") with
-  | .error (.unknown "host value Number is inspected") => pure ()
+  match strictEq (.host "%Number%") (.host "unclassified") with
+  | .error (.unknown "host value %Number% is inspected") => pure ()
   | _ => throw (IO.userError "a native identity compared with an opaque host value")
   let window := Expr.prim (.globalRef "window") []
   let self := Expr.get window (.str "self")
@@ -82,7 +82,7 @@ private def checkHostComparisons : IO Unit := do
 
 private def splitWorld : World :=
   { World.probe with talk := fun
-      | .host "String.prototype.split" receiver [separator, limit] false, state =>
+      | .host "%String.prototype.split%" receiver [separator, limit] false, state =>
         (.prim .stringSplit [receiver, separator, limit], state)
       | .value result, state => (.done result, state)
       | message, state => World.probe.talk message state }
@@ -239,7 +239,7 @@ def main : IO Unit := do
   require (!(language.typeofIdentities.any fun (id, _) =>
       ["%Math.abs%", "%Math.clz32%", "%Math.floor%"].contains id))
     "ECMAScript derives registered Math callable types without duplicate observations"
-  require ((intrinsicType? "Number").map TypeofTag.text == some "function" &&
+  require ((intrinsicType? "%Number%").map TypeofTag.text == some "function" &&
       (intrinsicType? "%Math.abs%").map TypeofTag.text == some "function")
     "registered native identities supply their ECMAScript typeof"
   let symbol := HostRef.property "%Symbol%" "for"
@@ -290,7 +290,7 @@ def main : IO Unit := do
     (window.typeofBindings.lookup "Worker").isNone && (window.refs.lookup symbol).isNone)
     "selecting Window described an undeclared capability"
   let given ← IO.ofExcept (({} : HostPromises).add HostPromise.ecmascript)
-  refuses (given.add (.observations "other" { typeofIdentities := [("Proxy", .object)] }))
+  refuses (given.add (.observations "other" { typeofIdentities := [("%Proxy%", .object)] }))
     "same typeof observation" "conflicting host identity types"
   refuses (given.add (.observations "other" { typeofBindings := [("Proxy", .undefined)] }))
     "type of the value read from Proxy" "conflicting global types"

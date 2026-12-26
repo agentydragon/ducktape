@@ -22,7 +22,8 @@ def ecmascriptBindings : List (String × String) :=
    ("Function", IntrinsicName.function), ("Error", Error.identity), ("Promise", Promise.identity)] ++
   CollectionKind.all.map (fun k => (k.global, k.identity)) ++
   [("FinalizationRegistry", IntrinsicName.finalizationRegistry)] ++
-  sameNames ["Date", "String", "Number", "Proxy", "parseFloat", "parseInt", IntrinsicName.encodeURIComponent] ++
+  ["Date", "String", "Number", "Proxy", "parseFloat", "parseInt", "encodeURIComponent"].map
+    (fun name => (name, IntrinsicName.ofPath name)) ++
   IntegerViewKind.all.map (fun kind => (kind.name, kind.identity.handle))
 
 /-- The isolated realm exposes its global this value through the writable
@@ -53,7 +54,7 @@ def inheritedFunctionReads : List (HostRef × HostValue) :=
    member Object.prototypeHasOwnPropertyHandle "call" Function.prototypeCallHandle]
 
 /-- Separate observations installed only by their respective worlds. -/
-def arrayValuesCall := member "Array.prototype.values" "call" Function.prototypeCallHandle
+def arrayValuesCall := member "%Array.prototype.values%" "call" Function.prototypeCallHandle
 def objectToStringCall := member Object.prototypeToStringHandle "call" Function.prototypeCallHandle
 
 /-- Select a guard on an existing observation. This lookup cannot supply a
@@ -71,13 +72,13 @@ def ecmascript : HostPremises := Id.run do
     member IntrinsicName.math key (IntrinsicIdentity.member "Math" key).handle
   return {
     typeofBindings := types .function ["BigInt"]
-    typeofIdentities := types .function (mapIteratorFunctions ++ ["Proxy",
+    typeofIdentities := types .function (mapIteratorFunctions ++ ["%Proxy%",
       Promise.resolve, Promise.reject, Promise.prototypeThen,
       Promise.prototypeCatch, IntrinsicName.finalizationRegistry,
       Array.prototypeAtHandle, IntrinsicName.arrayPrototypeSlice, IntrinsicName.arrayPrototypeReverse,
       IntrinsicName.arrayPrototypeJoin,
       Object.isHandle, Object.assignHandle, Object.setPrototypeOfHandle,
-      "String.prototype.match", "RegExp.prototype[Symbol.match]",
+      "%String.prototype.match%", "%RegExp.prototype[%Symbol.match%]%",
       Error.isErrorHandle, Error.prototypeToStringHandle] ++ IntegerViewKind.all.map (·.identity.handle))
     refs := bindings ecmascriptBindings ++
       [member IntrinsicName.reflect "defineProperty" IntrinsicName.reflectDefineProperty,
@@ -106,12 +107,12 @@ def ecmascript : HostPremises := Id.run do
       [member Error.identity "prototype" Error.prototypeHandle] ++
       [member IntrinsicName.function "prototype" Function.prototypeHandle] ++
       members Promise.identity [("resolve", Promise.resolve), ("reject", Promise.reject)] ++
-      members "Symbol" [("replace", "Symbol.replace"), ("split", "Symbol.split"),
-        ("isConcatSpreadable", "Symbol.isConcatSpreadable")] ++
-      [member "Date" "now" IntrinsicName.dateNow] ++
+      members IntrinsicName.symbol
+        ([.replace, .split, .isConcatSpreadable].map fun (sym : WellKnownSymbol) => (sym.member, sym.identity)) ++
+      [member "%Date%" "now" IntrinsicName.dateNow] ++
       mathMethods ++
       [(.property IntrinsicName.math "LN2", .number 0x3fe62e42fefa39ef),
-       member "String" "fromCharCode" fromCharCode,
+       member "%String%" "fromCharCode" fromCharCode,
        (.property Object.setPrototypeOfHandle "length", .number 0x4000000000000000)] ++
       inheritedFunctionReads }
 

@@ -212,7 +212,7 @@ structure World where
   /-- Observe a host property that may contain a handed object. Used when the
   ordinary ambient-reference observation has no answer. -/
   hostGetValue : String → String → σ → Option (WVal × σ) := fun _ _ _ => none
-  /-- `%Error%` and `%DOMException%` observations name the constructors of
+  /-- `%Error%` and `DOMException` observations name the constructors of
   the same realm, with the initial own properties and prototype links of
   the selected Error snapshot. Those objects use the CoreJS
   heap for property operations and still delegate calls and construction. -/

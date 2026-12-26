@@ -48,7 +48,7 @@ theorem weakMapToStringEligible_read {s : State W} {args : List Val}
 
 theorem hostAnswers_objectToString (s : State W) (this : Val) (args : List Val) :
     hostAnswers s Object.prototypeToStringHandle this args = callableToStringEligible s this args := by
-  have untyped : Object.prototypeToStringHandle.startsWith "get TypedArray.prototype." = false :=
+  have untyped : Object.prototypeToStringHandle.startsWith "get %TypedArray.prototype." = false :=
     String.startsWith_string_eq_false_iff.mpr (by decide)
   have skipped : (regexpWordReplacement? s Object.prototypeToStringHandle this args).isSome = false := by
     unfold regexpWordReplacement?

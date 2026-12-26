@@ -30,11 +30,11 @@ private def searchResults : IO Json := do
     ("indexOf", input, [.str lone]), ("indexOf", input, [.str "x"]),
     ("indexOf", input, [.str "z"]), ("indexOf", "", [.str ""])]
   return Lean.toJson (← cases.mapM fun (method, text, args) =>
-    hostResult method (stringSearch s!"String.prototype.{method}" (.str text) args))
+    hostResult method (stringSearch s!"%String.prototype.{method}%" (.str text) args))
 
 private def caseResults : IO Json := do
-  let lower ← hostResult "toLowerCase" (asciiCase "String.prototype.toLowerCase" (.str "INDEX_42") [])
-  let upper ← hostResult "toUpperCase" (asciiCase "String.prototype.toUpperCase" (.str "index_42") [])
+  let lower ← hostResult "toLowerCase" (asciiCase "%String.prototype.toLowerCase%" (.str "INDEX_42") [])
+  let upper ← hostResult "toUpperCase" (asciiCase "%String.prototype.toUpperCase%" (.str "index_42") [])
   let some localized := asciiLocaleUpperCase "canvas I 42!" |
     throw (IO.userError "locale-independent ASCII was refused")
   return Lean.toJson [lower, upper, ← textJSON localized]
@@ -68,10 +68,10 @@ private def checkRefusals : IO Unit := do
       throw (IO.userError s!"unsupported regexp was evaluated: /{source}/{flags}")
   unless (regexpSearch "word" "" "éword").isNone do
     throw (IO.userError "literal regexp accepted non-ASCII input")
-  unless (stringSearch "String.prototype.includes" (.str "word") [.num 0]).isNone do
+  unless (stringSearch "%String.prototype.includes%" (.str "word") [.num 0]).isNone do
     throw (IO.userError "substring search accepted a non-string query")
-  unless (asciiCase "String.prototype.toUpperCase" (.str "ß") []).isNone &&
-      (asciiCase "String.prototype.toLowerCase" (.str "I") [.str "tr"]).isNone &&
+  unless (asciiCase "%String.prototype.toUpperCase%" (.str "ß") []).isNone &&
+      (asciiCase "%String.prototype.toLowerCase%" (.str "I") [.str "tr"]).isNone &&
       (asciiLocaleUpperCase "i").isNone && (asciiLocaleUpperCase (JSString.ofUnits [0xd800])).isNone do
     throw (IO.userError "unsupported case conversion was evaluated")
 

@@ -8,7 +8,7 @@ open CoreJS
 @@replace guard. Change the actual spec object between calls. -/
 public def main : IO Unit := do
   let s := initialState World.probe 0 []
-  let invoke := Machine.call (W := World.probe) 8 (.host "String.prototype.replace")
+  let invoke := Machine.call (W := World.probe) 8 (.host "%String.prototype.replace%")
     (.str "hello") [.str "h", .str "y"]
   let .ok (.str (.text "yello")) _ := invoke s | throw (IO.userError "plain replacement failed")
   let proto := SpecRealm.addr "%String.prototype%"

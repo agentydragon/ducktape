@@ -20,7 +20,7 @@ private def world : World where
   init := []
   step := fun _ _ _ pending => (.ret .undef, pending)
   talk := fun
-    | .host Object.assignHandle _ args false, pending =>
+    | .host "%Object.assign%" _ args false, pending =>
       match ObjectAssign.start args with
       | some next => advance pending next
       | none => (.unknown "Object.assign needs a modeled target object", pending)

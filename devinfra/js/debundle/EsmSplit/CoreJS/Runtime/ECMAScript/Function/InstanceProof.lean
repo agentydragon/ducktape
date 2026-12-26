@@ -25,7 +25,7 @@ theorem read_symbol_dispatch (n : Nat) (self target : Val) (key : WellKnownSymbo
 A noncallable receiver of the actual intrinsic gives false. -/
 theorem instance_read_intrinsic (call : Call W) (value : Val) (ctor : Addr) {s t : State W}
     (read : getProp call (.obj ctor) (.symbol (.wellKnown .hasInstance)) s =
-      .ok (.host "Function.prototype[Symbol.hasInstance]") t) :
+      .ok (.host "%Function.prototype[%Symbol.hasInstance%]%") t) :
     instanceOf call value (.obj ctor) s =
       if isCallable t (.obj ctor) then ordinaryInstance call value (.obj ctor) t
       else .ok (.bool false) t := by

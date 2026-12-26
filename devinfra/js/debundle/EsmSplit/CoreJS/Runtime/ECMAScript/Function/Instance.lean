@@ -29,7 +29,7 @@ custom method receives the RHS as its receiver and the LHS as its argument. -/
 def instanceOf (call : Call W) (value ctor : Val) : M W Val := do
   let _ ← requireObj "right-hand side of instanceof" ctor
   let method ← getProp call ctor (.symbol (.wellKnown .hasInstance))
-  if method == .host "Function.prototype[Symbol.hasInstance]" then
+  if method == .host "%Function.prototype[%Symbol.hasInstance%]%" then
     if
         ←
           (do

@@ -80,7 +80,7 @@ def observedHostProperty (owner key : String) : Bool :=
     (owner == IntrinsicName.object &&
       (key == "defineProperties" || key == "defineProperty" || key == "freeze" || key == "getOwnPropertyDescriptors")) ||
     (owner == IntrinsicName.symbol && (key == "for" || key == "keyFor")) ||
-    ((hostNamespaces.lookup (if owner == IntrinsicName.math then "Math" else owner)).getD []).contains key
+    hostNamespaces.any fun (path, keys) => IntrinsicName.ofPath path == owner && keys.contains key
 
 /-- OrdinaryHasProperty on an observed callable. Check the host's own
 descriptor and both live prototype objects. No Get of the tag occurs, so
@@ -117,7 +117,7 @@ def symbolMember (k : String) : M W Val :=
   | some sym =>
     if sym.inEveryRealm then pure (.symbol (.wellKnown sym))
     else do
-      if (← readHostRef (.property IntrinsicName.symbol k)) == .host sym.description then
+      if (← readHostRef (.property IntrinsicName.symbol k)) == .host sym.identity then
         pure (.symbol (.wellKnown sym))
       else unknown s!"ambient {sym.description} has an unsupported identity"
   | none =>
@@ -127,16 +127,16 @@ def symbolMember (k : String) : M W Val :=
     if k == "prototype" then pure (.host Symbol.prototypeHandle)
     else unknown "a property of host value %Symbol%"
 
-/-- The supported fixed constants. The host handle for %Number% uses the
-constructor name; %Math% already uses the spec id. -/
+/-- The supported fixed constants. -/
 def intrinsicConstant? (owner key : String) : Option HostValue := do
-  let id ← match owner, key with
-    | IntrinsicName.math, "PI" => some owner
-    | "Number", "EPSILON" | "Number", "MAX_SAFE_INTEGER" | "Number", "MIN_SAFE_INTEGER"
-    | "Number", "MAX_VALUE" | "Number", "MIN_VALUE" | "Number", "NaN"
-    | "Number", "NEGATIVE_INFINITY" | "Number", "POSITIVE_INFINITY" => some (IntrinsicName.ofPath owner)
-    | _, _ => none
-  return .number (← SpecRealm.fixedNumber? SpecRealm.objects id key)
+  let supported : Bool := match owner, key with
+    | IntrinsicName.math, "PI"
+    | "%Number%", "EPSILON" | "%Number%", "MAX_SAFE_INTEGER" | "%Number%", "MIN_SAFE_INTEGER"
+    | "%Number%", "MAX_VALUE" | "%Number%", "MIN_VALUE" | "%Number%", "NaN"
+    | "%Number%", "NEGATIVE_INFINITY" | "%Number%", "POSITIVE_INFINITY" => true
+    | _, _ => false
+  guard supported
+  return .number (← SpecRealm.fixedNumber? SpecRealm.objects owner key)
 
 /-- [Math.PI](https://tc39.es/ecma262/#sec-math.pi) on the intrinsic receiver. -/
 def mathPI : HostValue :=

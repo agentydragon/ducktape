@@ -39,20 +39,20 @@ is `entries`, and `Set.prototype.keys` and `[@@iterator]` are `values`. -/
 def collectionPrototype (k : CollectionKind) : Obj :=
   let owner := k.global ++ ".prototype"
   let size : PropertyKey × Property :=
-    ("size", .accessor (.host s!"get {owner}.size") .undef false true)
+    ("size", .accessor (.host s!"get %{owner}.size%") .undef false true)
   let members :=
     match k with
     | .map =>
       hostMembers owner ["clear", "delete", "entries", "forEach", "get", "has", "keys", "set"] ++
-        [size] ++ [intrinsicLink "values" ⟨Collection.mapPrototypeValuesHandle⟩, hostIterator "Map.prototype.entries"]
+        [size] ++ [intrinsicLink "values" ⟨Collection.mapPrototypeValuesHandle⟩, hostIterator "%Map.prototype.entries%"]
     | .set =>
       hostMembers owner
           ["add", "clear", "delete", "difference", "entries", "forEach", "has", "intersection",
             "isDisjointFrom", "isSubsetOf", "isSupersetOf"] ++
-        [(PropertyKey.str "keys", Property.data (.host "Set.prototype.values") true false true),
+        [(PropertyKey.str "keys", Property.data (.host "%Set.prototype.values%") true false true),
           size] ++
         hostMembers owner ["symmetricDifference", "union", "values"] ++
-        [hostIterator "Set.prototype.values"]
+        [hostIterator "%Set.prototype.values%"]
     | .weakMap => hostMembers owner ["delete", "get", "has", "set"]
     | .weakSet => hostMembers owner ["add", "delete", "has"]
   { proto := some objectProto,

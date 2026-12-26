@@ -117,7 +117,7 @@ theorem declined_ineligible {W : World} {s : State W} {a : Addr} {obj : Obj}
       RegExpCapture.compile rx.pattern = none ∧ RegExpCapture.prefix? rx.pattern = none)
     (words : rx.replaceWords text replacement = none)
     (declined : replace rx.pattern rx.flags text replacement = none) (args : List Val) :
-    regexpWordReplaceEligible s "String.prototype.replace" (.str text)
+    regexpWordReplaceEligible s "%String.prototype.replace%" (.str text)
       (.obj a :: .str replacement :: args) = false := by
   rw [← RegExpData.replaceString_literal prior words] at declined
   exact RegExpSubstitution.declined_ineligible atObj slots declined args

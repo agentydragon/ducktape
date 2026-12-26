@@ -3254,6 +3254,16 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_ecmascript_spec_realm_name",
+    srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/SpecRealm/Name.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_intrinsic_name",
+        ":corejs_runtime_ecmascript_spec_realm_table",
+    ],
+)
+
+lean_library(
     name = "corejs_runtime_ecmascript_spec_realm_heap",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/SpecRealm/Heap.lean"],
     module_system = True,
@@ -3294,7 +3304,11 @@ executable_test(
     name = "corejs_runtime_ecmascript_spec_realm_heap_test",
     src = "EsmSplit/CoreJS/Runtime/ECMAScript/SpecRealm/HeapTest.lean",
     module_system = True,
-    deps = [":corejs_runtime_ecmascript_spec_realm_heap_map"],
+    deps = [
+        ":corejs_runtime_ecmascript_premises",
+        ":corejs_runtime_ecmascript_spec_realm_heap_map",
+        ":corejs_runtime_ecmascript_spec_realm_name",
+    ],
 )
 
 lean_library(
@@ -3953,6 +3967,7 @@ lean_library(
         ":corejs_module_input",
         ":corejs_number",
         ":corejs_opaque_context",
+        ":corejs_runtime_ecmascript_spec_realm_name",
         ":corejs_structural_refusal",
         ":estree_node",
     ],
@@ -4297,6 +4312,7 @@ lean_library(
     deps = [
         ":corejs_runtime_ecmascript_native_calls",
         ":corejs_runtime_ecmascript_premises",
+        ":corejs_runtime_ecmascript_spec_realm_name",
         ":corejs_runtime_ecmascript_spec_realm_table",
         ":corejs_runtime_web_window_standard",
     ],

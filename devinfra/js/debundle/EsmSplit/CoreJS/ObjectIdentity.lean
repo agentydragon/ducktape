@@ -22,7 +22,7 @@ theorem objectIdentityEligible_iff (s : State W) (arg : Val) :
 
 theorem hostAnswers_object (s : State W) (this : Val) (args : List Val) :
     hostAnswers s IntrinsicName.object this args = objectIdentityEligible s (args.headD .undef) := by
-  have untyped : IntrinsicName.object.startsWith "get TypedArray.prototype." = false :=
+  have untyped : IntrinsicName.object.startsWith "get %TypedArray.prototype." = false :=
     String.startsWith_string_eq_false_iff.mpr (by decide)
   have skipped : (regexpWordReplacement? s IntrinsicName.object this args).isSome = false := by
     unfold regexpWordReplacement?

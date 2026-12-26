@@ -80,7 +80,7 @@ Both record what [tests](../integration/library_splits/native_source_test.mjs) m
   "node": "22.23.5",
   "codeGeneration": { "strings": true },
   "callee": "%Function.prototype.toString%",
-  "receiver": "Object.prototype.hasOwnProperty",
+  "receiver": "%Object.prototype.hasOwnProperty%",
   "source": "function hasOwnProperty() { [native code] }"
 }
 ```

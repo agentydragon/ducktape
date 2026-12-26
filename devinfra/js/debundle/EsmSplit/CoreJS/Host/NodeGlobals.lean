@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.Runtime.ECMAScript.NativeCalls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
+public import EsmSplit.CoreJS.Runtime.ECMAScript.SpecRealm.Name
 public import EsmSplit.CoreJS.Runtime.ECMAScript.SpecRealm.Table
 public import EsmSplit.CoreJS.Runtime.Web.Window.Standard
 
@@ -14,7 +15,7 @@ and calls that `HostProfile.openWorldReferences` lowers, as in the `debundle` CL
 
 namespace CoreJS.NodeGlobals
 
-/-- The globals the world binds, each to a host value of the same name unless `HostPremises.ecmascript` names it. -/
+/-- The globals the world binds, each to the host value `SpecRealm.hostName name` unless `HostPremises.ecmascript` names it. -/
 def binds (name : String) : Bool :=
   StandardWindow.functions.contains name || StandardWindow.objects.contains name ||
     SpecRealm.globalProperties.any fun
@@ -76,7 +77,7 @@ def extend (w : World) : World :=
         | some (value, s) => some (value, s, talks)
         | none =>
           match ref with
-          | .binding name => if binds name then some (.identity name, s, talks) else none
+          | .binding name => if binds name then some (.identity (SpecRealm.hostName name), s, talks) else none
           | .property "console" "log" => some (.identity consoleLog, s, talks)
           | _ => none
       integerElement := fun view index (s, _) => w.integerElement view index s

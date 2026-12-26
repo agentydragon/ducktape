@@ -1,6 +1,8 @@
 module
 
+import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
 import EsmSplit.CoreJS.Runtime.ECMAScript.SpecRealm.HeapMap
+import EsmSplit.CoreJS.Runtime.ECMAScript.SpecRealm.Name
 
 public section
 
@@ -26,8 +28,37 @@ private def checkAddresses : IO Unit := do
   require (!valid (table.insert a { SpecRealm.addr a with region := 1 })) "accepted a wrong region"
   require (!valid (table.insert a ⟨0, builtins.size⟩)) "accepted an out-of-bounds object"
 
+/-- The host names a value or a property holds. -/
+private def hostNames (o : Obj) : List String :=
+  (match o.code with | some (.host name) => [name] | _ => []) ++ o.props.flatMap fun (_, prop) =>
+    let values : List Val := match prop with
+      | .data v .. => [v]
+      | .accessor get set .. => [get, set]
+      | .named .. | .unobserved => []
+    values.filterMap fun
+      | .host name => some name
+      | _ => none
+
+/-- Every ECMA-262 name the initial heap and the host premises use is an id of the generated table. -/
+private def checkNames : IO Unit := do
+  -- The model gives these two their own accessors where the spec has %ThrowTypeError%.
+  let own := ["arguments", "caller"].flatMap fun key =>
+    [s!"get %Function.prototype.{key}%", s!"set %Function.prototype.{key}%"]
+  let premises := HostPremises.ecmascript.refs.flatMap fun (ref, value) =>
+    (match ref with | .property owner _ => [owner] | _ => []) ++
+      (match value with | .identity name => [name] | _ => [])
+  let types := HostPremises.ecmascript.typeofIdentities.map (·.1)
+  let world := hostFunctions.map IntrinsicName.ofPath ++ staticFunctionIdentities ++
+    qualifiedMembers (fun owner key => (IntrinsicIdentity.member owner key).handle) worldMethodNames
+  let symbols := WellKnownSymbol.all.map (·.identity)
+  let wrong := (builtins.toList.flatMap hostNames ++ premises ++ types ++ world).filter fun name =>
+    if name.contains '%' then !(SpecRealm.isIntrinsic name || symbols.contains name || own.contains name)
+    else SpecRealm.isIntrinsic (SpecRealm.hostName name)
+  require wrong.isEmpty s!"intrinsic names that are not ids of the generated table: {wrong}"
+
 def main : IO Unit := do
   checkAddresses
+  checkNames
   let read := fun (writable configurable : Bool) =>
     let prop := SpecRealm.Property.data (.str "x") (.number 0) writable true configurable
     SpecRealm.fixedNumber? [⟨"obj", none, true, .ordinary, [prop]⟩] "obj" "x"
@@ -49,7 +80,7 @@ def main : IO Unit := do
       some (Property.data (.str "next") false false true))
     "the saved Array Iterator next function must keep its spec name"
   require (match arrayIteratorNext.code with
-      | some (.host "ArrayIterator.prototype.next") => true
+      | some (.host "%ArrayIteratorPrototype.next%") => true
       | _ => false)
     "the spec next function must retain its modeled host behavior"
   -- A fresh object's own keys are its row's, after a built-in function's "length" and "name".
