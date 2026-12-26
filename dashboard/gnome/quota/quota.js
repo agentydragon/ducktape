@@ -124,23 +124,13 @@ function formatExpiry(expiry, details = false) {
   return `expires ${formatDeadline(expiry, new Date(nowMs()), details) ?? "expiry unknown"}`;
 }
 
-function formatGrant(grant, details = false) {
-  const parts = [];
-  if (details) {
-    const facts = [];
-    if (!grant.original_repeats_remaining) facts.push(`original ${grant.original}`);
-    if (grant.exact_remaining) facts.push(`exact remaining ${grant.exact_remaining}`);
-    if (grant.expires_at) facts.push(formatExpiry(grant.expires_at, true));
-    if (grant.scope_detail && grant.scope_detail !== grant.scope) facts.push(`scope: ${grant.scope_detail}`);
-    if (facts.length === 0) return "";
-    parts.push(`${grant.label}: ${facts.join(" · ")}`);
-  } else {
-    parts.push(`${grant.label}: ${grant.remaining} left`);
-    parts.push(formatExpiry(grant.expires_at));
-    if (grant.scope) parts.push(`scope: ${grant.scope}`);
-    if (grant.status) parts.push(grant.status);
-  }
-  return parts.join(" · ");
+function grantDetails(grant) {
+  const facts = [];
+  if (!grant.original_repeats_remaining) facts.push(`original ${grant.original}`);
+  if (grant.exact_remaining) facts.push(`exact remaining ${grant.exact_remaining}`);
+  if (grant.expires_at) facts.push(formatExpiry(grant.expires_at, true));
+  if (grant.scope_detail && grant.scope_detail !== grant.scope) facts.push(`scope: ${grant.scope_detail}`);
+  return facts.length ? [facts.join(" · ")] : [];
 }
 
 function readingGroups(state) {
@@ -458,17 +448,6 @@ export const QuotaIndicator = GObject.registerClass(
       }
     }
 
-    _readingText(provider, key) {
-      return (
-        this._providers
-          .find(({ id }) => id === provider)
-          ?.readingSections.map((section) => section[key])
-          .filter((row) => row.visible)
-          .map((row) => (key === "grantRow" ? row._lines.join("\n") : row.label.get_text()))
-          .join("\n") ?? ""
-      );
-    }
-
     _buildPanel() {
       const box = new St.BoxLayout({
         style_class: "quota-indicator",
@@ -549,14 +528,14 @@ export const QuotaIndicator = GObject.registerClass(
           name: group.name,
           header: groups.length > 1 && group.name ? this._makeHeader() : null,
           balanceRow: this._makeSummaryRow(),
-          grantRow: this._makeGrantRow(),
+          grantRows: group.grants.map(() => this._makeGrantRow()),
         }));
         p.resetRow = this._makeSummaryRow();
         p.statusRow = this._makeSummaryRow();
         p.burnRow = this._makeSummaryRow();
         p.spendRow = this._makeSummaryRow();
         for (const row of [p.resetRow, p.burnRow, p.spendRow]) row.label.add_style_class_name("quota-popup-secondary");
-        p.meterRow = this._makeStackedRow();
+        p.meterRow = this._makeContentRow(Clutter.Orientation.VERTICAL);
         p.windowRows = p.state.windows.map(() => this._makeQuotaRow("quota"));
         for (const row of p.windowRows) p.meterRow._box.add_child(row);
         this.menu.addMenuItem(p.header);
@@ -565,7 +544,7 @@ export const QuotaIndicator = GObject.registerClass(
         for (const section of p.readingSections) {
           if (section.header) this.menu.addMenuItem(section.header);
           this.menu.addMenuItem(section.balanceRow);
-          this.menu.addMenuItem(section.grantRow);
+          for (const row of section.grantRows) this.menu.addMenuItem(row);
         }
         this.menu.addMenuItem(p.resetRow);
         this.menu.addMenuItem(p.burnRow);
@@ -594,12 +573,12 @@ export const QuotaIndicator = GObject.registerClass(
       return item;
     }
 
-    _makeStackedRow() {
+    _makeContentRow(orientation) {
       const item = this._makeSummaryRow();
       item.label.hide();
       item.label_actor = null;
-      item._box = new St.BoxLayout({ orientation: Clutter.Orientation.VERTICAL, x_expand: true });
-      // Let the stack take all available width before the native trailing arrow.
+      item._box = new St.BoxLayout({ orientation, x_expand: true });
+      // Let the content take all available width before the native trailing arrow.
       const spacer = item.get_children().find((child) => child.has_style_class_name("popup-menu-item-expander"));
       item.replace_child(spacer, item._box);
       return item;
@@ -643,9 +622,21 @@ export const QuotaIndicator = GObject.registerClass(
     }
 
     _makeGrantRow() {
-      const item = this._makeStackedRow();
-      item._grantRows = [];
-      item._lines = [];
+      const item = this._makeContentRow(Clutter.Orientation.HORIZONTAL);
+      item.add_style_class_name("quota-popup-grant-row");
+      item._box.add_style_class_name("quota-popup-grant-columns");
+      const column = (expand = false) => {
+        const label = new St.Label({ style_class: "quota-popup-row quota-popup-secondary", x_expand: expand });
+        label.clutter_text.line_wrap = true;
+        label.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
+        label.clutter_text.ellipsize = 0;
+        item._box.add_child(label);
+        return label;
+      };
+      item._grantLabel = column();
+      item._amount = column();
+      item._amount.clutter_text.line_alignment = Pango.Alignment.RIGHT;
+      item._context = column(true);
       return item;
     }
 
@@ -837,7 +828,10 @@ export const QuotaIndicator = GObject.registerClass(
         return (
           p.windowRows.length !== p.state.windows.length ||
           p.readingSections.length !== groups.length ||
-          p.readingSections.some((section, index) => section.name !== groups[index].name)
+          p.readingSections.some(
+            (section, index) =>
+              section.name !== groups[index].name || section.grantRows.length !== groups[index].grants.length
+          )
         );
       });
       if (needsRebuild) this._buildPopup();
@@ -971,7 +965,7 @@ export const QuotaIndicator = GObject.registerClass(
           const group = groups[index];
           if (section.header) this._renderProviderHeader(section.header, group.name, inlineBalance ? group : null);
           this._renderBalanceRow(section.balanceRow, group, inlineBalance && (single || section.header !== null));
-          this._renderGrantRow(section.grantRow, group);
+          section.grantRows.forEach((row, i) => this._renderGrantRow(row, group.grants[i]));
         });
         this._renderStatusRow(p.statusRow, p.state);
         this._renderBurnRow(p.burnRow, p.state);
@@ -987,11 +981,9 @@ export const QuotaIndicator = GObject.registerClass(
         ["_usageLabel", 55],
         ["_resetLabel", 90],
       ]);
-      const grants = this._providers.flatMap((p) =>
-        p.readingSections.flatMap((section) => section.grantRow._grantRows)
-      );
+      const grants = this._providers.flatMap((p) => p.readingSections.flatMap((section) => section.grantRows));
       this._alignColumns(grants, [
-        ["_name", 110],
+        ["_grantLabel", 110],
         ["_amount", 80],
       ]);
     }
@@ -1030,37 +1022,15 @@ export const QuotaIndicator = GObject.registerClass(
       this._renderDetails(item, item.visible ? balanceDetails(group.balances) : []);
     }
 
-    _renderGrantRow(item, group) {
-      item._lines = group.grants.map((grant) => formatGrant(grant));
-      item.visible = item._lines.length > 0;
-      this._renderDetails(
-        item,
-        group.grants.map((grant) => formatGrant(grant, true))
-      );
-      item.accessible_name = item._lines.join("; ");
-      while (item._grantRows.length > group.grants.length) item._grantRows.pop().box.destroy();
-      while (item._grantRows.length < group.grants.length) {
-        const box = new St.BoxLayout({ style_class: "quota-popup-grant-columns", x_expand: true });
-        const labels = [0, 1, 2].map((index) => {
-          const label = new St.Label({ style_class: "quota-popup-row quota-popup-secondary", x_expand: index === 2 });
-          label.clutter_text.line_wrap = true;
-          label.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
-          label.clutter_text.ellipsize = 0;
-          box.add_child(label);
-          return label;
-        });
-        item._box.add_child(box);
-        item._grantRows.push({ box, _name: labels[0], _amount: labels[1], _context: labels[2] });
-      }
-      group.grants.forEach((grant, index) => {
-        const row = item._grantRows[index];
-        row._name.set_text(`${grant.label}:`);
-        row._amount.set_text(`${grant.remaining} left`);
-        const context = [formatExpiry(grant.expires_at)];
-        if (grant.scope) context.push(`scope: ${grant.scope}`);
-        if (grant.status) context.push(grant.status);
-        row._context.set_text(context.join(" · "));
-      });
+    _renderGrantRow(item, grant) {
+      const context = [formatExpiry(grant.expires_at)];
+      if (grant.scope) context.push(`scope: ${grant.scope}`);
+      if (grant.status) context.push(grant.status);
+      item._grantLabel.set_text(grant.label);
+      item._amount.set_text(`${grant.remaining} left`);
+      item._context.set_text(context.join(" · "));
+      item.accessible_name = `${grant.label}: ${item._amount.get_text()} · ${item._context.get_text()}`;
+      this._renderDetails(item, grantDetails(grant));
     }
 
     _renderResetRow(item, state) {

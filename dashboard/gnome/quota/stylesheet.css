@@ -166,8 +166,14 @@
   spacing: 5px;
 }
 
+.quota-popup-grant-row {
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+
 .quota-popup-grant-columns {
-  spacing: 8px;
+  font-size: 0.9em;
+  spacing: 12px;
 }
 
 .quota-popup-timing,
