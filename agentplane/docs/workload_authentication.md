@@ -44,9 +44,9 @@ cleared or the Sandbox, and with it the record, is removed. See the [egress cont
 The [2026-11-12 Sandbox Identity cutover record](sandbox_identity_cutover_2026_11_12/README.md)
 contains the accepted live checks, exact serving revisions and owned-resource cleanup. Sandboxes use
 bound Identities, default Kubernetes ServiceAccounts with token automount disabled, and separately
-selected grants. Direct and caller-delegated Identity Session creation and Identity lifecycle control
-remain denied until explicit lifecycle grants exist; an operator-approved broker acts under its own
-platform authority.
+selected grants. Direct and delegated Identity callers need both
+[`create` on the execution Identity and `bind_session` on the Environment](../controlplane/session_dispatcher/dispatcher/api.go).
+An approved broker uses its own platform authority.
 
 For a later roll, observe the `ducktape-flux` Kustomizations `agentplane-staging` and
 `agentplane-staging-delivery`, their ExternalArtifact revisions, Deployment generations and actual
@@ -123,18 +123,11 @@ sidecar alone. Any Pod Haku creates in `haku-sandbox` could mount it. haku-gitla
 (`haku-gitlab-ci-egress`, a Deployment in `haku-gitlab-ci`;
 `cluster/cdk8s/haku_gitlab_ci/egress_gateway.py`) is one too, acting as the `haku-gitlab-ci-egress`
 `Identity`; only the relay mounts `svid-haku-gitlab-ci-egress`, so the CI job Pods never hold it. The Pods keep running as their ServiceAccounts,
-which the proxy's network policies select; those accounts are no policy subject. A standing
-Git declares the Identity name because its UID is resolved at reconciliation time. The stored
-registration pins that UID, so a same-name replacement does not inherit the credential (the standing
-credential is already the weaker one: `plans/task_freezer.md` §
-`STANDING_WORKLOAD_INCARNATIONS`). The CRD refuses a changed subject, so changing one replaces the
-declaration, which Flux does for the declarations' `kustomize.toolkit.fluxcd.io/force` annotation;
-deleting a declaration revokes its registration, and the new one has a new credential ID.
-
-Every replica presents the same SVID and proves no Pod: the proxy drops any Pod token such a caller
-forwards, and decisions record no source Pod ([egress SPEC](../egress/SPEC.md)). This is weaker
-than a per-incarnation credential. Revocation is deleting the declaration, which Flux recreates with
-a fresh ID, or a Flux prune.
+which the proxy's network policies select; those accounts are no policy subject.
+All replicas present the same SVID. The proxy drops forwarded Pod tokens
+and records no source Pod ([egress SPEC](../egress/SPEC.md#identity)).
+Changing the immutable subject requires replacing the declaration. Deletion
+revokes the registration. Recreation issues a fresh credential ID.
 
 **Gotcha:** a running sidecar refuses a reloaded SVID whose URI differs from the first it loaded
 (`peertls` pins it), so after a registration is recreated the workload regains

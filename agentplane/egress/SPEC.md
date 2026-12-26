@@ -98,18 +98,11 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   Central cannot read these calls or assert their caller. Other destinations retain normal rules
   and credential substitution.
 
-- A subject's egress rules come from `PolicyBinding`s. A `PolicyBinding` names one subject -- a
-  namespaced ServiceAccount, or `identity: {name}` -- and `PolicySet` names, and grants the sets'
-  `egress` rules while the binding is live. A missing set leaves other sets on the binding
-  effective. The shared policy reader checks expiry even while the Policy Controller is down.
-  [Binding expiry](../policy/SPEC.md#expiry)
-  The forward listener resolves a Sandbox workload to its Identity. Sandboxes that share an
-  Identity share its egress grants. A namespaced ServiceAccount is a distinct policy subject. An
-  Identity binding answers only while the live Identity of its name is the one the caller's record
-  names: a record naming the Identity's UID binds that incarnation, so a credential of a deleted
-  Identity gains nothing from a same-named successor, while a record naming no UID (a standing
-  record rendered from git) follows a same-name replacement
-  ([workload authentication](../docs/workload_authentication.md) § Standing workloads).
+- [PolicyService](../policy/SPEC.md#reference-resolution) pins the Identity and
+  ordered PolicySets by UID. Sandboxes acting as one Identity share its egress
+  grants. Missing sets leave other sets effective. Readers enforce
+  [expiry](../policy/SPEC.md#expiry) during controller outages. A same-name
+  replacement cannot inherit a [standing workload's credential](../docs/workload_authentication.md#standing-workloads).
 - Hosts admit exact names, `*.` suffix wildcards (not their apex), or `*` for any public
   destination. A blanket `*` rule cannot set `credentialRef` or `clusterInternal`, enforced by
   both CRD admission and runtime parsing. It grants no credential substitution or private-address
@@ -145,10 +138,9 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   configured local API server host and port over TLS the proxy verifies; plaintext, another
   admitted host or another port refuses with `credential-unavailable`. No token is minted or cached
   for the account. What the proxy may impersonate is its RBAC: `impersonate` on `serviceaccounts`
-  in one accounts namespace. Which subjects act as an account is which subjects hold a use rule:
-  a rule naming its credential, granted by a binding. Several Identities or ServiceAccounts may
-  hold one, each by a binding of its own, and nothing else ties a subject to an account; static
-  Kubernetes bindings decide what the account may do, not who acts as it. Revocation
+  in one accounts namespace. [Account use](../policy/SPEC.md#kubernetes-access)
+  requires a rule naming its credential. GitOps binds roles to the account.
+  Several Identities may independently hold that use grant. Revocation
   of a subject's use rule also ends that subject's active requests that depend on it. Other holders
   continue acting as the account. The account's own roles are revoked when their RoleBindings go.
   The decision records the impersonated account beside the subject, and the API server's audit log
