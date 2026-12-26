@@ -23,6 +23,38 @@ Record failures that require more than one managed document.
 6. Repeat reads after viewer disconnect, Pod restart and real credential renewal
    with tabs in the background. Check session loss and recovery after sign-in.
 
+## Memory baseline
+
+At 03:01 UTC on 2026-12-26, about 57 minutes after startup, all five connections
+were ready. The measured processes used **1.91 GiB** in total with runtime
+`c133a13` and providers `84f20a7`. Peak usage remains unmeasured.
+
+| Profile       | Providers                 | Open tabs | Chrome (MiB) | With Xvfb and socat (MiB) |
+| ------------- | ------------------------- | --------: | -----------: | ------------------------: |
+| `primary`     | Anthropic                 |         3 |          369 |                       385 |
+| `alternate`   | OpenAI Platform           |         3 |          423 |                       439 |
+| `openai-main` | OpenAI Platform + ChatGPT |         4 |          601 |                       619 |
+| `thrive`      | Thrive Market             |         3 |          404 |                       422 |
+
+The total also includes Python (87 MiB) and Chrome crash handlers (5 MiB).
+Figures are rounded. The separate billing container used 8 MiB in `kubectl top`.
+
+To repeat, sum proportional set size (PSS) from `/proc/<pid>/smaps_rollup`
+by Chrome process tree. Identify each root by `--user-data-dir`, include its
+native messaging bridge and match Xvfb by display. PSS divides shared pages
+among processes. Summing `attendant_browser_rss_bytes` counts them repeatedly.
+
+For capacity planning, the runtime container had a 2 GiB request and a 4 GiB
+limit. Its cgroup charged 2,128 MiB including cache. Subtracting inactive file
+pages gave a working set of 1,716 MiB. These measures account for shared pages
+and cache differently from PSS.
+
+TODO: Measure how much RAM an additional provider costs. The two OpenAI
+profiles differed by 180 MiB, but they also used different accounts and tabs.
+Compare the same workload with one provider, two in one profile and two in
+separate profiles. Start by closing extra tabs in a disposable profile.
+Check that reads and session renewal still work before changing defaults.
+
 ## Future work
 
 - Check whether useful API requests reveal expired sessions early enough to
