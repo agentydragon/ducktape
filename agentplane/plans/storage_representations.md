@@ -47,6 +47,8 @@ Follow the [route-specific plan](../sampler/plans/incremental_input.md#routes). 
 
 Start with the [repeated tool output](../debug/storage/2026_11_13_growth.md#measured-targets). Trace each copy from native or provider observation through semantic completion, [projection](../history_service/internal/projection/payloads.go) and continuation. Compare sharing whole provider items, content blocks, message text or tool-output bodies. Keep signatures and arguments with their owning item. Distinct calls must retain separate identity even with identical content.
 
+For [oversized spans](../debug/storage/2026_11_12_history.md#oversized-spans), compare incremental settlement proof with keeping the individual deltas. Preserve identity, exact native templates, anomaly checks and external source references. Review any change to delta identity with [evidence ownership](task_dag.md#agent_authored_conversations_design--conversations-agents-act-on-through-tools).
+
 Start within one owner. Before any cross-service reference, decide ownership, authorization scope, lifetime and collection. A digest conveys no authority. Publish references atomically with content and protect shared values across Session deletion. Reuse native types and serializers.
 
 ## Reduce metadata and webhook repetition

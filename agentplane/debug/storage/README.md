@@ -1,6 +1,7 @@
 # Agentplane staging storage
 
-- [Exhaustion and snapshot growth](2026_11_11_exhaustion.md) · [Growth after the first packing pass](2026_11_13_growth.md) · [November capacity and encoding estimates](2026_11_25_census.md) · [PostgreSQL compression trials](2026_11_25_event_compaction.md)
+- [November 11 exhaustion](2026_11_11_exhaustion.md) · [Repeated bodies and settlement](2026_11_12_history.md) · [First packing and vacuum](2026_11_13_packing.md) · [Subsequent growth](2026_11_13_growth.md)
+- [November capacity and encoding estimates](2026_11_25_census.md) · [PostgreSQL compression trials](2026_11_25_event_compaction.md)
 - [Append sizes, WAL and checkpoints](2026_12_14_wal.md) · [Archive pressure](2026_12_15_archive.md)
 - [HTTP cleanup and response exclusions](2026_12_19_cleanup.md) · [Sampler migration, WAL and recovery](2026_12_18_sampler.md) · [Repeat the census](#repeating-the-census)
 
