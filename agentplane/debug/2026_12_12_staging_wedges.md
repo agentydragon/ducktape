@@ -1,7 +1,7 @@
 # Staging Session and Sandbox wedges
 
 [Lifecycle review](../plans/service_and_storage_boundaries.md#stuck-sessions-and-sandboxes) ·
-[Session states](../plans/session_lifecycle.md#reachable-states) · [Quiescence design](../plans/task_dag.md#sandbox_quiescence_design--redesign-sandbox-stopping-and-session-settlement)
+[Session states](../controlplane/session_dispatcher/dispatcher/SPEC.md#reachable-states) · [Quiescence design](../plans/task_dag.md#sandbox_quiescence_design--redesign-sandbox-stopping-and-session-settlement)
 
 A stuck turn, an unreachable executor and a deletion waiting for History can look alike in the
 app. Identify the operation that stopped advancing and the owner that can finish it. Match

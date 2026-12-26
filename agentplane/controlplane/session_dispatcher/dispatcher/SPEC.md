@@ -68,6 +68,32 @@ retains the last exact Environment and generation for provenance. While detached
 no live harness, delivery blocker or wake assessment from that host is authoritative.
 Detachment alone does not prove that execution has stopped or storage can be resumed.
 
+### Reachable states
+
+Admission and loss of the required Environment are independent. Check
+`Session.status` before using a retained placement. Materialization and
+observed activity answer separate questions.
+
+| Admission | Required Environment | Work and recovery                                                                   | Identity claim when enabled             |
+| --------- | -------------------- | ----------------------------------------------------------------------------------- | --------------------------------------- |
+| Open      | Present              | Delivery can proceed subject to readiness and wake policy.                          | Held                                    |
+| Closed    | Present              | Queue held. Unarchive if necessary, then explicitly reopen.                         | Held                                    |
+| Open      | Deleted              | No delivery. `accepts_detached_input` permits queueing, without promising recovery. | Held only with retained input admission |
+| Closed    | Deleted              | No reopen or native restore. Authorized reads remain available.                     | Released on cleanup or sync             |
+
+Owners of open, accepted native Sessions with retained input admission can
+queue and cancel input while detached. Only
+[explicit reattachment](../README.md#reattaching-a-native-session)
+can resume delivery. A pending transfer reservation blocks close and
+archive. **Closing a detached Session is irreversible.** Central sampler
+V1 has a fixed executor and no native handoff.
+
+While open, mailbox collection can continue after deletion.
+[Notice selection](../internal/sqlcdb/mailbox_notice.sql) skips deleted
+placements even when `WatchMailboxStatus` reports a notice due.
+[Command outcomes](#possible-command-forwarding-and-deletion-outcomes) ·
+[Claim selection](../internal/sqlcdb/session.sql) (`ListOpenSessionClaims`).
+
 ### Historical Threads
 
 The App can record an archive decision for a canonical UUID with no Dispatcher Session.
@@ -150,12 +176,11 @@ the same cursor sequence.
 Closing a Session freezes the mailbox: appends and acknowledgements are refused until reopening, and
 providers retry their appends. Reads stay available.
 
-- Dispatcher retains `SessionSpec.placement` as the initial target and backend for idempotent
-  creation. The `session_placement` row records the current Environment name, UID and generation.
-  Existing and new Sessions start at generation one, including retained deleted hosts. Until
-  reassignment is supported, readers require the placement to match the exact creation target.
-  `Session.placement` and `Session.placement_generation` expose this snapshot without instructions.
-  Older servers omit the generation. Runtime restarts do not change the placement generation.
+- Dispatcher preserves the original creation request for retries. The
+  `session_placement` row records the current Environment name, UID and generation.
+  `Session.placement` and `Session.placement_generation` expose this snapshot
+  without instructions. Generation starts at one, advances on native handoff
+  and survives Runtime restart. Older servers omit it.
 - Central sampler V1 keeps today's Sandbox-backed identity, admission, notification and wake
   semantics. Its executor environment is required and fixed for the Session. This is not an optional
   attachment API, and it does not permit a central Session to open without an environment.
@@ -209,16 +234,18 @@ providers retry their appends. Reads stay available.
 
 ## Identity claims
 
-With `identity_claims: enabled`, the Dispatcher claims the exact Identity incarnation every open Session executes as at
-PolicyService, keyed by Session ID, so PolicyService refuses to delete that Identity while the Session is open
-([PolicyService identity claims](../../../policy/SPEC.md#identity-claims)). With `disabled` it makes no claim call. The setting is
-required, with `identity_claim_sync_interval` and `identity_claim_timeout` required exactly when enabled.
-PolicyService derives the claim kind from the Sessions SVID (`claim_owner_kinds` maps `spiffe://agentplane/sessions` to `CLAIM_OWNER_KIND_SESSION`).
+With `identity_claims: enabled`, PolicyService blocks deletion of the exact
+Identity incarnation while a [Session claim](../../../policy/SPEC.md#identity-claims)
+exists. See [reachable states](#reachable-states) for which Sessions hold
+claims. Each claim uses the Session ID. PolicyService derives
+`CLAIM_OWNER_KIND_SESSION` from the Sessions SVID (`spiffe://agentplane/sessions`)
+via `claim_owner_kinds`. Set `identity_claims` explicitly. Set `identity_claim_sync_interval`
+and `identity_claim_timeout` only with `enabled`, which requires both.
+`disabled` makes no claim call.
 
-- **Open.** Live placements hold claims. A detached Session that retains input keeps its claim
-  until closed or archived. Closing a detached Session is irreversible. Older deletions do not
-  regain claims. Roll out this claim reader to all replicas before enabling retained input;
-  an older sync would release a detached Session's claim.
+- **Detached input.** Older deletions never regain claims. Roll out the new
+  [claim readers](../README.md#rollout) everywhere before enabling retention.
+  An older sync could release a detached Session's claim.
 - **Create.** `CreateSession` registers the claim on the Identity the Sandbox runs as (the one the request names, verified
   equal) before the Session commits, under the same `session_id` key. A failed commit releases the claim unless the Session
   exists. A dead incarnation fails `FAILED_PRECONDITION`; an unavailable PolicyService fails `UNAVAILABLE`; no Session is
@@ -226,7 +253,7 @@ PolicyService derives the claim kind from the Sessions SVID (`claim_owner_kinds`
   registers the same claim again, which is idempotent.
 - **Release.** After `EndSandbox` commits, release only the claims no longer needed. A failed release is logged and
   left to the sync.
-- **Sync.** At startup and every interval, a sync replaces the Dispatcher's claims with the open Sessions in the database,
+- **Sync.** At startup and every interval, a sync replaces the Dispatcher's claims from `ListOpenSessionClaims`,
   repairing a crash between register and commit and a missed release. Within one process, syncs and binds are serialized
   (a bind holds a shared gate from register to commit, a sync the exclusive one), so a sync never sweeps a claim whose
   Session has not committed yet. Another replica's uncommitted claim can be swept and is restored by the next sync.
@@ -321,11 +348,14 @@ selects the service actor as requester. See the [lifecycle contract](../../envir
 
 ## Deletion admission fence
 
-Once Dispatcher cleanup for an exact Sandbox UID commits, later `CreateSession` and queued-command
-admissions for that UID fail with `FAILED_PRECONDITION`, including privileged callers using an
-inventory snapshot read before cleanup. The durable UID fence survives process restart. A same-name environment with a different UID has independent admission.
+Once Dispatcher cleanup for an exact Sandbox UID commits, new Sessions and
+commands targeting that UID fail with `FAILED_PRECONDITION`, including
+privileged callers with stale inventory. The fence survives process restart.
+[Detached input](#reachable-states) belongs to the Session and cannot run
+through the deleted UID. A same-name Environment with a different UID has
+independent admission.
 
-Cleanup retains Sessions with their immutable placement and execution principal. It records that
+Cleanup retains Sessions with their last placement and execution principal. It records that
 the required Environment is deleted separately from owner materialization: a not-yet-sent opening
 becomes `FAILED`, an opening in progress becomes `UNKNOWN`, and accepted or already-terminal
 materialization keeps its evidence. `GetSession`, `ListSessions` and exact `CreateSession` retries
@@ -343,7 +373,7 @@ confirms absence with a complete uncached EnvironmentService list, after fixing 
 new live environment omitted by the earlier snapshot cannot be permanently fenced. Failure to
 confirm absence aborts cleanup. This is not an atomic commit with Kubernetes deletion: if a removed environment has no stored work, a first admission
 using stale inventory can still commit before cleanup observes its row. The next reconciliation
-removes it and closes admission permanently. During a rolling upgrade, the fence applies only after
+fences the deleted UID and retains the Session. During a rolling upgrade, the fence applies only after
 all admitting/cleanup Sessions replicas use this protocol; the additive migration alone does not
 fence old writers.
 

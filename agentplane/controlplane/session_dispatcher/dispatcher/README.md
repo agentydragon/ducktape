@@ -119,11 +119,11 @@ The queue, replica and wake probes run in the `test_dispatcher` system test, des
   confirmation is not tracked.
   `WatchMailboxStatus` streams the mailbox counters and the latest notice with its delivery state and why the next
   one waits (debounce, previous notice in flight, or due); entries come from `FollowMailbox`.
-- **Sandbox deleted** (seen on the Sandbox watch): commands proven unsent end `FAILED` (`sandbox_deleted`).
-  Possibly forwarded commands and admitted inputs end `UNKNOWN`; admission evidence and other terminal
-  outcomes are preserved. `GetDispatch`, `ListDispatches` and `WatchDispatches` continue to serve the
-  retained Session's receipts under the same read authority. Admission stays open: mailbox appends are
-  accepted, but no inbox notice is sent for them.
+- **Sandbox deletion** leaves Session admission unchanged. Check
+  [reachable states](SPEC.md#reachable-states) before closing a detached
+  Session. Eligible native Sessions keep unattempted input in order.
+  [Settlement](SPEC.md#possible-command-forwarding-and-deletion-outcomes)
+  preserves receipts and distinguishes known failure from possible forwarding.
 - **Deletion admission fence**: cleanup retains an exact-UID tombstone in Dispatcher PostgreSQL.
   Later Session creation requests and queued commands cannot recreate deleted state, even from
   another replica's stale inventory. Admissions that commit before cleanup are included in cleanup.

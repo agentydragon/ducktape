@@ -891,11 +891,11 @@ is hosted there or attached to it. Ask the user to close hosted Sessions and eit
 or detach attached central sampler Sessions. Central V1 has a fixed executor, so detaching
 requires the planned attachment model. Whether the backend also enforces this check remains open.
 
-After deletion, keep the closed hosted Sessions and their History readable. Explain why they
-cannot reopen: deleting the Environment removed the volume containing their Codex or
-Claude Code harness state. Under the [planned storage model](service_and_storage_boundaries.md#what-is-an-environment-across-backends),
-releasing compute preserves that volume. Check [whether the harness store survives](session_lifecycle.md#one-stored-state-restartability-derived)
-when assessing restartability. A missing compute instance alone does not mean the Session is lost.
+Keep closed hosted Sessions and their History readable. Explain the
+[restriction on reopening after deletion](../controlplane/session_dispatcher/dispatcher/SPEC.md#reachable-states).
+For an open native Session, check the [HarnessStore and seal](#moving-a-shared-harnessstore)
+before promising recovery. Releasing compute alone need not remove the
+store. See [restartability](session_lifecycle.md#when-can-a-session-continue).
 
 The [explicit Session deletion policy](service_and_storage_boundaries.md#delete-one-session-by-id)
 is not implemented. The selected identity policy is that callers use
@@ -1052,7 +1052,7 @@ Only after the contracts work, assess whether to regroup services, expose a sepa
 
 **Agreed · Attachment transitions in History.** Recording every attachment transition is a correctness requirement, but not high priority. Today History retains one Sandbox association, insufficient for a central Session with zero or many environments. Design durable, time-qualified provenance and historical read authority. If the History view is deferred, identify the temporary coverage gap and avoid claiming complete provenance; consider capturing transition evidence at mutation time because missed changes may not be reconstructible later.
 
-**Agreed · Central Sessions persist.** There is no automatic Session end or garbage collection. Dispatcher owns archive state; archiving closes admission and changes Thread visibility without deleting the Session or History. The [subscription decision](session_lifecycle.md#2-what-does-stop-do-to-subscriptions) covers cancellation on close and the message on reopen. Deleting an attached environment does not delete the central Session. **Low-priority TODO:** consider a future explicit delete operation and its treatment of in-flight work, notices, continuation, History and identity reuse.
+**Agreed · Central Sessions persist.** There is no automatic Session end or garbage collection. Dispatcher owns archive state; archiving closes admission and changes Thread visibility without deleting the Session or History. The [admission contract](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-admission-state) covers cancellation on close and the message on reopen. Deleting an attached environment does not delete the central Session. **Low-priority TODO:** consider a future explicit delete operation and its treatment of in-flight work, notices, continuation, History and identity reuse.
 
 **Priority E · Which events can wake?** Unattended inbox notices must be capable of authorized wake; the Dispatcher's notice path already supports it. Decide whether human sends and central attachment tool calls may also cause wake, and how requested stops, policy and no-replay behavior apply.
 

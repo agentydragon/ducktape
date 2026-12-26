@@ -330,7 +330,7 @@ cannot reconstruct every edit or a comment deleted between scans. Describe the s
 being watched and the changes observed. Expose health and the last successful
 reconciliation time on the subscription; no separate outage notice is needed.
 
-[Closing a Session](session_lifecycle.md#2-what-does-stop-do-to-subscriptions) should work
+[Closing a Session](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-admission-state) should work
 while the provider is down. The interface could be local or remote. The choice of storage
 for provider progress and the scope of any shared GitHub mirror remain open.
 
@@ -413,11 +413,9 @@ what would we lose by erasing it? Use these cases to decide which operations to 
   distinguish a recorded withdrawal request from confirmed removal of the grant's effects.
 - **Retire a Sandbox.** Prevent wake and reprovisioning, stop compute and preserve undelivered
   journals. Decide separately whether to keep the workspace for recovery or reclaim its storage.
-- **Close a Session.** The [decided policy](session_lifecycle.md#2-what-does-stop-do-to-subscriptions)
-  ends active subscriptions on close while preserving the Session, unread mail and underlying
-  Actions. On reopen, the agent gets one summary of any cancellations and chooses what to
-  follow again. Cancellation is implemented in the Dispatcher;
-  [concurrency coverage remains](task_dag.md#session_close_subscriptions--cancel-subscriptions-on-close).
+- **Close a Session.** Preserve unread mail, underlying Actions and
+  [subscription cancellation](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-admission-state).
+  [Concurrency coverage remains](task_dag.md#session_close_subscriptions--cancel-subscriptions-on-close).
 - **Purge Session data.** If the goal is to erase sensitive content or reclaim space, specify
   which [stored copies](#which-records-can-stay-as-stubs-and-which-data-needs-a-real-delete)
   must go, when, and what evidence of the Session can remain.
@@ -512,30 +510,29 @@ on a deleted Sandbox and no pending Sandbox deletion. For each example, compare 
 offers with the state each service reports. Identify the requested transition, what prevents
 progress, who can retry it and what the operator can safely do if that owner never returns.
 
-Use the [reachable Session states](session_lifecycle.md#reachable-states) to review which
-combinations should be allowed, which can be temporary and which must have a recovery path.
-For example, today a Session can be open after its required Environment has been deleted.
-[Whether to refuse deletion or stop dependent Sessions explicitly or by default](session_lifecycle.md#5-deleting-a-sandbox-with-open-sessions)
-is still open. Separately, decide [which cleanup belongs to each owner](#what-must-stop-before-an-environment-can-go-away).
+Review [reachable Session states](../controlplane/session_dispatcher/dispatcher/SPEC.md#reachable-states)
+against [Sandbox deletion policy](session_lifecycle.md#deleting-a-sandbox-with-open-sessions)
+and [cleanup ownership](#what-must-stop-before-an-environment-can-go-away).
+Which combinations are temporary, and which need a recovery path?
 
 ### What each delete does today
 
-| Deleting                    | Linked record                                                                 | Today                                                                                                                                                                                                                                                                                             |
-| --------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Identity                    | PolicyBindings it owns                                                        | Removed in the delete transaction.                                                                                                                                                                                                                                                                |
-| Identity                    | An unowned PolicyBinding naming it, a live WorkloadCredential                 | Delete refused.                                                                                                                                                                                                                                                                                   |
-| Identity                    | A Sandbox, an open Session or a bound Connection                              | Delete refused through [claims](#when-is-a-distributed-identity-claim-worth-keeping). A closed Session still holds its claim.                                                                                                                                                                     |
-| Identity                    | History, Action requests, mailbox senders, Sessions whose Sandbox was deleted | Keep the UID; reads still work.                                                                                                                                                                                                                                                                   |
-| Identity                    | Its Crossplane declaration                                                    | The declaration's finalizer waits while the delete is refused.                                                                                                                                                                                                                                    |
-| Sandbox                     | Pod or VM, state PVC, WorkloadCredential and certificates                     | The controller waits for workload removal, deletes storage, revokes the credential and removes the Sandbox row.                                                                                                                                                                                   |
-| Sandbox                     | PolicySets and PolicyBindings it owns (launcher grants)                       | Removed by the Policy Controller's next owner sweep, after the Sandbox is gone.                                                                                                                                                                                                                   |
-| Sandbox                     | Its running workload                                                          | Delete refused until the Sandbox is suspended.                                                                                                                                                                                                                                                    |
-| Sandbox                     | Sessions hosted on it                                                         | Allowed. Queued commands fail and claims are released, but admission stays open and entries wait unannounced ([`MAILBOX_NOTICE_DELETED_ENVIRONMENT`](task_dag.md#mailbox_notice_deleted_environment--remove-the-notice-scan-band-aid-at-the-root-fix)).                                           |
-| Sandbox                     | Its Identity                                                                  | Kept. Settled: deleting an environment never deletes its Identity.                                                                                                                                                                                                                                |
-| Environment template        | Sandboxes with its UID                                                        | Allowed. A stopped Sandbox fails its next start with `TemplateNotFound` until explicitly repointed to a current template UID.                                                                                                                                                                     |
-| PolicySet, EgressCredential | Bindings, rules and grants referencing it                                     | Allowed today. UID-pinned references leave dangling links; same-name records do not satisfy them. The 2026-12-12 postflight found no legacy set-name lists/maps or incompatible rows after migration 23; retain the direct-reference rollback boundary until its supported readers are confirmed. |
-| Connection                  |                                                                               | No delete. Unbind revokes its grants; Action requests it already made are still decided and dispatched.                                                                                                                                                                                           |
-| Session                     |                                                                               | No delete. Close holds the queue and keeps the claim, mailbox and subscriptions.                                                                                                                                                                                                                  |
+| Deleting                    | Linked record                                                      | Today                                                                                                                                                                                                                                                                                                |
+| --------------------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identity                    | PolicyBindings it owns                                             | Removed in the delete transaction.                                                                                                                                                                                                                                                                   |
+| Identity                    | An unowned PolicyBinding naming it, a live WorkloadCredential      | Delete refused.                                                                                                                                                                                                                                                                                      |
+| Identity                    | A Sandbox, Session or bound Connection with a claim                | [Claims](#when-is-a-distributed-identity-claim-worth-keeping) block deletion. Closed Sessions on live placements and open Sessions retaining detached input still hold claims.                                                                                                                       |
+| Identity                    | Historical attribution, including retained Sessions without claims | Keep the UID for authorized reads.                                                                                                                                                                                                                                                                   |
+| Identity                    | Its Crossplane declaration                                         | The declaration's finalizer waits while the delete is refused.                                                                                                                                                                                                                                       |
+| Sandbox                     | Pod or VM, state PVC, WorkloadCredential and certificates          | The controller waits for workload removal, deletes storage, revokes the credential and removes the Sandbox row.                                                                                                                                                                                      |
+| Sandbox                     | PolicySets and PolicyBindings it owns (launcher grants)            | Removed by the Policy Controller's next owner sweep, after the Sandbox is gone.                                                                                                                                                                                                                      |
+| Sandbox                     | Its running workload                                               | Delete refused until the Sandbox is suspended.                                                                                                                                                                                                                                                       |
+| Sandbox                     | Sessions hosted on it                                              | App blocks deletion with open Sessions. [Dispatcher](../controlplane/session_dispatcher/dispatcher/SPEC.md#reachable-states) preserves admission. Eligible native input waits for handoff. [Notices wait](task_dag.md#mailbox_notice_deleted_environment--resolve-notices-without-a-live-placement). |
+| Sandbox                     | Its Identity                                                       | Kept. Settled: deleting an environment never deletes its Identity.                                                                                                                                                                                                                                   |
+| Environment template        | Sandboxes with its UID                                             | Allowed. A stopped Sandbox fails its next start with `TemplateNotFound` until explicitly repointed to a current template UID.                                                                                                                                                                        |
+| PolicySet, EgressCredential | Bindings, rules and grants referencing it                          | Allowed today. UID-pinned references leave dangling links; same-name records do not satisfy them. The 2026-12-12 postflight found no legacy set-name lists/maps or incompatible rows after migration 23; retain the direct-reference rollback boundary until its supported readers are confirmed.    |
+| Connection                  |                                                                    | No delete. Unbind revokes its grants; Action requests it already made are still decided and dispatched.                                                                                                                                                                                              |
+| Session                     |                                                                    | No delete. [Close](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-admission-state) holds the queue, preserves the mailbox and cancels subscriptions.                                                                                                                                  |
 
 [`DeleteIdentity`](../policy/internal/rpc/identities.go) · [Owner sweep](../policy/internal/controller/database.go) · [Sandbox deletion](../controlplane/environments/SPEC.md#deletion) · [`EndSandbox`](../controlplane/session_dispatcher/internal/store/terminal.go) · [`UnbindConnection`](../mcp_edge/api/connection/connection_service.proto)
 
@@ -544,10 +541,9 @@ is still open. Separately, decide [which cleanup belongs to each owner](#what-mu
 1. **Ownership.** The linked record exists only for the deleted one: a Sandbox's Pod and PVC, a
    launcher grant, an Identity's own bindings. Every delete already cascades these. They differ only
    in timing: one transaction where both share a database, a finalizer or a later sweep otherwise.
-2. **Live use.** Something running or open acts as the deleted record or through it: a running
-   workload, an open Session, a bound Connection, a live registration. Identity deletion refuses all
-   of them. Sandbox deletion refuses its own running workload but leaves its open Sessions
-   half-ended.
+2. **Live use.** A workload, Session, bound Connection or registration
+   can hold an Identity claim. Sandbox deletion requires suspension.
+   An open Session may outlive its placement.
 3. **Configuration reference.** A record refers to a target whose availability affects its next
    action: a binding's PolicySets, a rule's EgressCredential, a
    Sandbox's template, an unowned binding's Identity. UID-aware references stay pinned and do not
@@ -590,8 +586,8 @@ work they execute outside Agentplane.
   UID. A service could refuse by default but allow an explicit cascade that stops users first. Identity
   deletion's choice is "Decide later"
   ([`RECORD_COLOCATION_DESIGN`](task_dag.md#record_colocation_design--which-records-share-a-database-or-service)).
-  Why one rule: today a Sandbox delete leaves its Sessions open with nowhere to run, which neither
-  rule allows. Refuse keeps the Sandbox; revoke stops the Sessions.
+  Compare both with detachment. Refusal keeps the Sandbox. Stopping a
+  detached Session rules out native recovery.
 - **Configuration reference: refuse while referenced.** Why: once references hold
   [UIDs](#what-the-direction-changes), a dangling reference never recovers, so allowing the delete
   only moves the failure to the referrer. Policy referrers and targets share PolicyService's
@@ -1460,19 +1456,17 @@ compatibility.
 
 ### When is a distributed Identity claim worth keeping?
 
-**Current mechanism.** [Staging](../../cluster/cdk8s/agentplane/service_database.py) puts
-Identities, Sandbox records and Sessions in three databases: `policy`, `environments` and
+[Staging](../../cluster/cdk8s/agentplane/service_database.py) keeps Identities in
+`policy`. Sandbox records and Sessions [share](../controlplane/session_dispatcher/README.md#schema-changes)
 `session_dispatcher`. A [claim](../policy/SPEC.md#identity-claims) reserves an
-exact Identity UID against deletion. It neither grants privileges nor makes the claimant
-an owner of the Identity. Multiple claimants can use the same Identity.
+exact Identity UID against deletion. Multiple claimants may share it.
+Claims grant neither privileges nor ownership.
 
 - [Environments](../controlplane/environments/internal/service/management/access.go) creates the Sandbox
   first to obtain its UID, then registers the claim. The [controller](../controlplane/environments/internal/controller/identity_claim.go)
   gates workload start on the claim. If registration fails, creation attempts to delete the Sandbox.
-- [Dispatcher](../controlplane/session_dispatcher/dispatcher/session_claims.go) registers before committing
-  a Session and releases on a failed commit. Its [claim query](../controlplane/session_dispatcher/internal/store/claims.go)
-  tests `environment_deleted_at IS NULL`, not `closed_at`. Closing a Session alone therefore
-  leaves its claim blocking Identity deletion. Both services periodically reconcile claims.
+- [Dispatcher](../controlplane/session_dispatcher/dispatcher/SPEC.md#identity-claims) registers before
+  committing a Session. Both services periodically reconcile claims.
 
 **Open case: only closed Sessions remain.** Suppose the Sandbox has switched Identities
 and nothing else needs the old UID. Compare keeping a blocking claim until the last Session
