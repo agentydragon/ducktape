@@ -66,6 +66,13 @@ the pod. Keep the pod restrictions in place.
 
 ### What each boundary protects
 
+TODO: Compare running each profile’s Chrome and Xvfb in a separate container
+in Attendant’s pod with giving each profile its own pod. Include how Python
+would start and stop browsers and reach each desktop. A shared directory
+per profile could carry the [native messaging socket](webauthn/native.sh)
+between containers. Check which process namespaces, mounts and credentials
+each browser can access, and account for the shared pod network.
+
 - **Chrome sandbox.** Constrains a compromised renderer within a browser.
   Restoring it would benefit every profile, including a single-profile pod.
   Retest with a fresh profile if the node runtime or Chrome changes.
