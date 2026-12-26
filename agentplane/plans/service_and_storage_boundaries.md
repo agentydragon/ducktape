@@ -1117,12 +1117,51 @@ receive input independently. Harness placement and process diagnostics remain op
 
 #### Could an Action box be an execution-only Environment?
 
+**Operator direction, 2026-12-26.** Unify Action boxes with the machinery that makes
+Environments, "or at least from similar legos", so that Environments and Action-Service-launched
+boxes "have a single interface for both of them eventually". A box-style Environment can still
+run a Runtime: "we would just do execution via its exec server, the one sampler uses to run work
+in the same place." A box command then runs through the Environment's
+[Executor](../env/runtime/execution/executor.proto), as a central Session's commands do, rather
+than through Kubernetes `pods/exec`. Quiesce would not make sense for a box-style Environment.
+Running one without a harness data volume would.
+
+The operator also raised a possible split, not decided: "unless there ends up being some file that
+we do want the runtime to keep, maybe cosi state or something. that might imply we might want to
+split, say, volume belonging to the env runtime from volumes belonging to harness states".
+
+Today one state volume holds both kinds of data:
+
+- **Runtime:** `runtime-resources.db`, the COSI store for bootstrap selection and events, Session
+  admission records, History ingress acknowledgements and the Environment seal
+  ([`cosistate`](../env/runtime/internal/cosistate/state.go)); `execution/` and `commands/` for
+  Execution Service and command supervision.
+- **Harness:** `sessions/<session>/journal.sqlite` and `sessions/<session>/claude/`
+  (`CLAUDE_CONFIG_DIR`); `codex/` (`CODEX_HOME`); in a VM, the harness `HOME` at `/state/home`.
+
+A HarnessStore Volume fills the same template slot, so it carries both. With scoped Runtime state,
+the Runtime's COSI store moves to `environments/<environment>/` on that Volume, which separates
+it by directory, not by volume. The workspace volume is separate; the executor mounts it and not
+the state volume ([Pod template](../../cluster/cdk8s/agentplane/environment_sandbox.py)).
+
 **Operator direction, clarified 2026-12-14.** Action boxes and Session hosts should use
 the same type of compute resource and the same mechanism for binding that resource to
 an acting Identity. A disposable Action box needs neither persistent store. It can run a
 command and be disposed of without acquiring a harness, a Session journal or a dependency
 on History. Keep approval and the Action outcome with Actions. The API, storage layout and
 migration are still open.
+
+**Open questions (not decided):**
+
+- **Executor access outside a Session.** The Executor proxy admits configured service peers,
+  such as the central sampler. How does a caller run a box command on an Environment's
+  Executor without a Session, under the
+  [acting Identity rule](#who-can-run-commands-in-an-environment)?
+- **Runtime state without a harness volume.** Every Environment template requires a state
+  volume today ([template schema](../controlplane/environments/templatespec/types.go)), and the
+  Runtime opens its COSI store there before it starts supervision. Does a box's Runtime need any
+  of that state to survive a restart? If so, is that the separate Runtime volume raised above?
+- **Suspend and resume.** Do they apply to a box?
 
 **Working preference.** When the last compute and storage resources are gone, avoid
 keeping an empty Environment just to hold a name and configuration. Revisit this if
@@ -1139,11 +1178,10 @@ Consider an MCP agent asking for a disposable build Environment. The user approv
 Action showing the template, resources, acting Identity and any grants being requested. Actions
 owns the decision and outcome. Environments could fulfill the approved request once, return the
 Environment UID, and report when it can execute. The agent could then run a bounded build there
-without creating a hosted Session, a harness state volume or a second compute inventory. The
-existing `orchestration_v1/launch_sandbox` already calls EnvironmentService after a launch
-decision. An incremental option is to offer the existing Pod exec backend behind a common
-Environment interface. It could keep boxes lightweight while preserving bounded command results,
-output limits, disposal and uncertain outcomes.
+through the Environment's Executor, without creating a hosted Session or a second compute
+inventory. The existing `orchestration_v1/launch_sandbox` already calls EnvironmentService after
+a launch decision. Box commands keep their bounded results, output limits, disposal and uncertain
+outcomes.
 [Launch Action](../action_service/orchestration_v1/README.md#the-contract) · [Box tool surface](../action_service/sandbox/README.md#tool-surface)
 
 #### Who can run commands in an Environment?
