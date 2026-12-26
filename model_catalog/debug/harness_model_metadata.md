@@ -3,19 +3,14 @@
 Historical captures retain the `chatgpt/` prefix used when recorded. Current
 subscription routes use `chatgpt-sub/`.
 
-> Historical, version-scoped audit. Paths and pins below describe that investigation,
-> not necessarily the current deployment. See the
-> [model-roster and consumer-configuration design](../design.md) for
-> the cross-layer ownership proposal and current open questions.
+Paths and pins describe the investigation. Agentplane now supplies a
+[per-route Codex catalog](../../agentplane/llm_ingress/README.md#codex-model-catalog).
 
 Scope: Claude Code 2.1.252 and Codex 0.152.0 (the `MODULE.bazel` `claude_code_cli_linux_x64` and `agentplane_codex_cli_linux_x64` archives) launched by Agentplane against LiteLLM (`litellm/litellm:1.100.0`, the `tana-litellm-proxy` image, `tana/litellm_proxy/BUILD.bazel`; the LiteLLM source citations in § 1 are from the 1.90.2 package) with the cheap-experiments key. Binary evidence comes from `strings` of the pinned tarballs and from the `openai/codex` source at tag `rust-v0.152.0` (file paths below are in that tree). Live evidence comes from the `hooks` capture scenario of [Agentplane capture probe](../../agentplane/native/capture/) run against LiteLLM for both harnesses on 2026-09-03; the captures stay outside Git, as every probe run does.
 
-## Headline
-
-- **Claude Code already recognises the route.** It normalises by substring (`includes("claude-haiku-4-5")`), so `anthropic-api/ant-messages/claude-haiku-4-5-20251001` resolves to canonical `claude-haiku-4-5` with the right window, pricing, thinking and effort gating. The capture proves it end to end. Nothing needs changing for Haiku; the only degraded case is the codex-lane `chatgpt/ant-messages/gpt-5.6-*` names, which contain no Claude family token (already handled by `CLAUDE_CODE_MAX_CONTEXT_TOKENS` in `nix/home/claude_code/gateway.nix:26-31,52-54`).
-- **Codex does not recognise the route**, and says so on the wire: the capture contains `warning: Model metadata for `chatgpt/oai-responses/gpt-5.6-luna` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.` Cause: Codex matches slugs by longest prefix, then retries after stripping exactly **one** `namespace/` segment; a two-segment prefix is rejected by design. A single-segment name (`anything/gpt-5.6-luna`) would be recognised.
-- **Recognition is not free for Codex.** The real `gpt-5.6-luna` entry turns on code mode (`tool_mode: code_mode_only`), websockets preference, responses-lite, verbosity, freeform `apply_patch`, and `default_reasoning_summary: none`. Several of those are unlikely to survive LiteLLM, and code mode changes the item stream the Agentplane Codex adapter translates. "Make Codex understand it is GPT-5.6" therefore needs a decision about which of those features to want, not only a naming fix.
-- **LiteLLM can alias without touching key allowlists**: `router_settings.model_group_alias` is consulted during the key's model-access check, and supports `hidden: true`. Per-key `aliases` (which the ncecere provider does expose) are applied only _after_ the access check, so the alias name would also have to be allowlisted. Team `model_aliases` are checked during auth but are marked deprecated upstream.
+Claude recognized Haiku by substring. Codex fell back on the two-segment
+Luna route. [Rewriting the request](#4-live-check-codex-recognising-the-model-through-litellm)
+let Codex recognize Luna and enabled code mode. Its reported window stayed 258400.
 
 ## 1. LiteLLM route names and aliasing
 
@@ -114,20 +109,16 @@ everything else untouched to LiteLLM under the cheap-experiments key.
 - **The context window did not change:** `thread/tokenUsage/updated` still reports 258 400, because
   the real entry's `context_window` is the same 272 000 as the fallback's; only its
   `max_context_window` (872 000) differs, which is what a `model_context_window` override may now
-  reach. The route's measured 372 000 needs that override either way.
+  reach. LiteLLM's advertised 372000 was above the default window.
 
-## 5. Options, ranked
+## Alternatives considered in 2026
 
-Ranking assumes the goal is "harness applies its real per-model behaviour" with the least blast radius. Verified = observed in binary/source/capture; inferred = follows from that but not executed.
-
-**1. LiteLLM router alias, hidden, targeted per wire (option a).** The mechanism is in place for one slug: `cluster/cdk8s/litellm/config.py`'s `router_settings.model_group_alias` maps `gpt-6-astra → chatgpt/oai-responses/gpt-6-astra` hidden, `codex-config.toml` consumes it, and `test_hidden_model_aliases_target_served_models` asserts every alias target is served. For Agentplane, add `gpt-5.6-luna: {model: chatgpt/oai-responses/gpt-5.6-luna, hidden: true}` (and, if wanted for symmetry, `claude-haiku-4-5-20251001 → anthropic-api/ant-messages/claude-haiku-4-5-20251001`), then launch Codex with `model = gpt-5.6-luna`. Verified: `_can_object_call_model` accepts the alias when the target is in the key's `models`, so `tf/gitops/litellm-keys/main.tf` allowlists and the roster tests stay untouched; `hidden` keeps `/v1/models` clean; Codex then longest-prefix-matches the bundled Luna entry. Risks: (i) an alias name is proxy-global — `gpt-5.6-luna` can point at only one of the two wires, so it must be the Responses entry and Claude Code on the codex lane keeps its full `chatgpt/ant-messages/*` route (already fine for it via `CLAUDE_CODE_MAX_CONTEXT_TOKENS`); (ii) the Codex feature set below turns on; (iii) `cheap_experiments_models` in `main.tf` is intentionally exact — the alias does not widen it; (iv) Haiku needs nothing, so aliasing it is cosmetic (Claude Code would still key `modelUsage` by whatever it is given).
-
-**2. Single-segment route spelling for Codex consumers (option d, narrow).** Codex's namespaced retry accepts `namespace/gpt-5.6-luna` if `namespace` is `[A-Za-z0-9_-]+`. Exposing the Responses entries additionally (or instead) as e.g. `chatgpt-oai-responses/gpt-5.6-luna` would make them recognised with no LiteLLM alias machinery. Verified matching rule (`manager.rs:634-652`, tests 776-820). Costs: a second scheme beside the #4823 one (`model_rosters.py:47-53` chose `/` between all three segments deliberately), roster/tf/test churn across `model_rosters.py`, `proxy-config.yaml`, `main.tf`, `cluster/cdk8s/litellm/test_config.py`, `codex-config.toml`, `haku/console` config. A full rename of every route to two segments is the same idea with far more churn and would also need every key allowlist and wildcard (`anthropic-api/ant-messages/*`) re-spelled — not worth it for a Codex-only quirk.
-
-**3. Codex config overrides on fallback metadata (option c).** Keep the route, add `-c model_reasoning_summary=…`, `model_verbosity`, `model_context_window` in `agentplane/native/codex/scenarios.py:config()`. Verified the keys exist in 0.152.0; verified the window override is clamped to 272k on fallback metadata, so it cannot express the measured 372k. It cannot enable code mode, freeform apply_patch, reasoning-level validation, or clear the "fallback metadata" warning/model-switch refusal. `model_catalog_json` could (a catalog whose one entry has `slug = <route>` and a curated feature set), and is arguably the most controllable form of "Codex understands the model" because it lets us keep `tool_mode`, websockets and responses-lite off while gaining the rest — but it is undocumented, unexercised here, and a custom catalog disables some features in newer Codex. Treat as a follow-up experiment, not the first move.
-
-**4. `ANTHROPIC_DEFAULT_HAIKU_MODEL` + `--model haiku` (option b).** Verified from the bundle that this only substitutes the env value into the request and normalises it the same way; Claude Code already recognises the route, so there is no metadata to gain. Worth doing only for consistency with `gateway.nix`, or when a route name lacks a Claude family token (codex-lane GPT models), where the real fix remains `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (honoured only for unrecognised names, `Zw`/`Qw`).
-
-### Decision needed before option 1 or 2 lands for Codex
-
-Recognition flips Codex into the GPT-5.6 feature set: code mode (single JS `exec` tool instead of `exec_command`/`write_stdin`), `prefer_websockets`, `use_responses_lite`, `text.verbosity`, freeform `apply_patch`, `default_reasoning_summary: none` (the Agentplane adapter's `ReasoningSummaryTextDelta` stream would go quiet unless `model_reasoning_summary` is set). Whether LiteLLM's Responses passthrough to CLIProxyAPI tolerates websockets/responses-lite is unverified; `features.code_mode*` can be disabled explicitly (`scenarios.py` `config()` already sets `features`), and `model_reasoning_summary` restores summaries. A capture against the aliased name is the cheapest way to see which of these bite.
+- A hidden LiteLLM router alias could use the target's key allowlist.
+  Each proxy-global bare name could select only one wire.
+- A single namespace segment would also match the bundled Codex entry,
+  at the cost of a parallel naming convention.
+- Codex fallback overrides could adjust verbosity or summaries. The 272000
+  clamp remained and overrides alone could not enable native tools.
+- `ANTHROPIC_DEFAULT_HAIKU_MODEL` plus `--model haiku` led to the same Claude
+  normalization. Routes without a Claude family token still needed an explicit
+  client window.
