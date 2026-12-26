@@ -1,12 +1,19 @@
 # Debundle CLI profiling
 
-Tools behind the 2026-11-30 profile of `//devinfra/js/debundle` on a private production app (6.6 MB entry chunk, 9.7 MB vendor chunk). The measured breakdown and what remains are in [PLAN § Scale](../../cli/PLAN.md). Fixes: #21124–#21127, #21136, #21137, #21141.
+[Experiment plan](../../cli/plans/performance.md) · [December pipeline measurements](2026_12_06_pipeline.md)
+· [November production app](../../cli/debug/production_app_inventory/README.md#timing-and-memory)
 
-- [`pmp.py`](pmp.py) is a GDB stack sampler that works with the default build. Usage is in its docstring.
-- [`phase.py`](phase.py) `SAMPLES` buckets samples by CLI phase: frontend wait, JSON reads, input decode, move check, output decode.
-- [`sub.py`](sub.py) `SAMPLES KEY [DEPTH]` gives the innermost-frame distribution of the samples whose stack contains `KEY`.
+For timings, use the default build and a fixed workload. Copy `debundle_core`
+out of the output base before a concurrent rebuild can replace it.
+Match the [launcher](../../launcher.sh) with `MIMALLOC_ALLOW_THP=0`.
 
-Use `perf record` without `-g` for flat per-symbol shares. Build the binary in its own output base and copy it out before timing. Other worktrees share the session output base and can overwrite `debundle_core` mid-run.
+- Flat symbol shares — `perf record` without `-g`.
+- Stacks without frame pointers — [GDB sampler](pmp.py). It launches the
+  inferior itself and captures all threads. Pauses distort wall time.
+- [`phase.py SAMPLES`](phase.py) assigns each snapshot to the first
+  matching phase in a historical symbol list. Check the names against
+  the build. [`sub.py SAMPLES KEY [DEPTH]`](sub.py) groups inner Lean
+  frames for snapshots containing `KEY`. Both consume GDB output.
 
 ## Lean caller stacks with perf on Linux
 
@@ -44,7 +51,7 @@ bazelisk build --remote_download_outputs=all \
   //devinfra/js/debundle:debundle_core
 cp -L bazel-bin/devinfra/js/debundle/debundle_core "$profile_root/debundle_core"
 
-# Replace the arguments after debundle_core with those of the workload.
+# Supply the same complete workload and CLI flags as in the timed run.
 MIMALLOC_ALLOW_THP=0 perf record -e cpu-clock:u -F 97 --call-graph fp \
   -o "$profile_root/perf.data" -- "$profile_root/debundle_core" SOURCE.js OPS.json OUT
 perf report --stdio -i "$profile_root/perf.data"
