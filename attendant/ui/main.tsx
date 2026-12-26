@@ -76,22 +76,65 @@ function Desktop({ viewer, close, providers, act, controllerConnected }: Desktop
   const selected = providers.find(([id]) => id === selection) ?? providers[0];
   const screen = useRef<HTMLDivElement>(null);
   const [connected, setConnected] = useState<WebSocket>();
+  const [deadline, setDeadline] = useState<number>();
+  const lastActivity = useRef(-Infinity);
+
+  function activity() {
+    if (deadline !== undefined || connected?.readyState !== WebSocket.OPEN) return;
+    const now = performance.now();
+    if (now - lastActivity.current >= 1000) {
+      connected.send("activity");
+      lastActivity.current = now;
+    }
+  }
+
   useEffect(() => {
     if (!screen.current) return;
     const url = new URL(`${viewer.prefix}/profiles/${viewer.profile}/desktop`, location.href);
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     const socket = new WebSocket(url, [viewer.ticket]);
+    // Handle the idle prompt before the security key and noVNC listeners,
+    // including when local key forwarding is disabled.
+    function receive(event: MessageEvent) {
+      if (typeof event.data !== "string") return;
+      const message = JSON.parse(event.data);
+      if (message.type !== "idle") return;
+      event.stopImmediatePropagation();
+      setDeadline(Date.now() + message.seconds * 1000);
+    }
+    socket.addEventListener("message", receive, true);
     const rfb = new RFB(screen.current, socket);
     rfb.scaleViewport = true;
     rfb.addEventListener("connect", () => setConnected(socket));
     rfb.addEventListener("disconnect", close);
     return () => {
+      socket.removeEventListener("message", receive, true);
       rfb.removeEventListener("disconnect", close);
       rfb.disconnect();
     };
   }, [viewer, close]);
   return (
-    <Stack gap="xs" role="region" aria-label={`${viewer.profile} desktop`}>
+    <Stack
+      gap="xs"
+      role="region"
+      aria-label={`${viewer.profile} desktop`}
+      onPointerDownCapture={activity}
+      onPointerMoveCapture={activity}
+      onKeyDownCapture={activity}
+      onWheelCapture={activity}
+      onPasteCapture={activity}
+    >
+      {deadline !== undefined && (
+        <IdlePrompt
+          deadline={deadline}
+          close={close}
+          stay={() => {
+            if (connected?.readyState !== WebSocket.OPEN || Date.now() >= deadline) return close();
+            connected.send("stay");
+            setDeadline(undefined);
+          }}
+        />
+      )}
       <Group justify="space-between" gap="xs">
         <Text fw={600}>
           {viewer.profile} · {connected ? "Desktop connected" : "Connecting…"}
@@ -144,6 +187,42 @@ function Desktop({ viewer, close, providers, act, controllerConnected }: Desktop
       )}
       <div ref={screen} style={{ width: "100%", height: "min(70vh, 800px)", background: "#151619" }} />
     </Stack>
+  );
+}
+
+function IdlePrompt({ deadline, close, stay }: { deadline: number; close: () => void; stay: () => void }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  // The server enforces the deadline even if this tab is suspended.
+  const seconds = Math.max(0, Math.ceil((deadline - now) / 1000));
+  return (
+    <Modal
+      opened
+      centered
+      title="Are you still there?"
+      withCloseButton={false}
+      closeOnClickOutside={false}
+      closeOnEscape={false}
+      onClose={close}
+    >
+      <Stack>
+        <Text>
+          The desktop will disconnect in {seconds} {seconds === 1 ? "second" : "seconds"}. Chrome will keep running and
+          you’ll stay signed in to Attendant.
+        </Text>
+        <Group justify="end">
+          <Button variant="default" onClick={close}>
+            Exit desktop
+          </Button>
+          <Button data-autofocus onClick={stay}>
+            Stay connected
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
   );
 }
 
@@ -401,7 +480,7 @@ function App({ initial }: { initial: Dashboard | null }) {
                       Profile data could not be fully erased. Choose Delete profile data to retry.
                     </Alert>
                   )}
-                  <Group>
+                  <Group role="group" aria-label={`${name} desktop controls`}>
                     {!desktopOpen && (
                       <Button
                         leftSection={<IconDeviceDesktop size={16} aria-hidden="true" />}

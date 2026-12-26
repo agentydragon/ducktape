@@ -168,7 +168,7 @@ def create_app(
         display = profile.display
         try:
             await client.accept(subprotocol=ticket)
-            await serve_desktop(client, display, profile.keys)
+            await serve_desktop(client, display, profile.keys, config.profiles[profile.name].desktop_timeout)
         finally:
             profile.keys.disconnect()
             profile.viewing = False

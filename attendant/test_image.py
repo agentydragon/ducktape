@@ -62,7 +62,7 @@ export default async () => ({
     (directory / "attendant.yaml").write_text(f"""\
 profiles:
   primary: {{}}
-  alternate: {{}}
+  alternate: {{desktop_timeout: {{idle_seconds: 3, confirmation_seconds: 5}}}}
 providers:
   site:
     url: {origin}/app
@@ -133,6 +133,31 @@ def _sign_in(client: httpx.Client, desktop: Page) -> None:
     desktop.close()
     _ready(client)
     assert _value(client, "browser_restarts_total") == 0
+
+
+def _idle_desktop(client: httpx.Client, page: Page) -> None:
+    _connect(client, page)
+    controls = page.get_by_role("group", name="alternate desktop controls")
+    with page.expect_websocket() as socket:
+        controls.get_by_role("button", name="Open desktop").click()
+    viewer = page.get_by_role("region", name="alternate desktop")
+    viewer.get_by_text("alternate · Desktop connected").wait_for()
+    dialog = page.get_by_role("dialog", name="Are you still there?")
+    dialog.wait_for()
+    dialog.get_by_role("button", name="Stay connected").click()
+    dialog.wait_for(state="hidden")
+    assert client.get("/profiles", headers=_HEADERS).json()["alternate"]["viewing"]
+    with socket.value.expect_event("framesent", predicate=lambda frame: frame == "activity", timeout=5000):
+        viewer.locator("canvas").hover()
+    dialog.wait_for()
+    # Pointer movement over the prompt cannot confirm it.
+    dialog.hover()
+    dialog.wait_for(state="hidden", timeout=10000)
+    viewer.wait_for(state="hidden")
+    _ready(client)
+    assert page.get_by_role("button", name="Disconnect", exact=True).is_visible()
+    assert client.get("/proxy/example/me", headers=_FETCH).json() == {"id": "alice"}
+    page.close()
 
 
 def _reset(client: httpx.Client, dashboard: Page) -> None:
@@ -339,6 +364,7 @@ def test_persistent_profiles(tmp_path: Path) -> None:
                 client.get("/proxy/unbound/public?cursor=a%2Fb%3D&tag=a+b&tag=c", headers=_FETCH).content == b"public"
             )
             _sign_in(client, viewer.new_page())
+            _idle_desktop(client, viewer.new_page())
             _exercise_provider(client)
             _sampled(client)
             assert client.post("/profiles/alternate/stop", headers=_HEADERS).is_success

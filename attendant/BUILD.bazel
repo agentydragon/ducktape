@@ -259,6 +259,7 @@ py_library(
     name = "desktop",
     srcs = ["desktop.py"],
     deps = [
+        ":config",
         "//attendant/webauthn:relay",
         "@pypi//starlette",
     ],
