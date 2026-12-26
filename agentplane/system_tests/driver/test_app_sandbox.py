@@ -221,12 +221,15 @@ async def test_cleanup_waits_for_effective_suspension_and_actual_deletion(
     async def snapshots() -> AsyncIterator[list[environment_service_pb2.EnvironmentDescriptor]]:
         nonlocal closed, deletion_observed
         try:
-            for name, mode in [
-                ("owned-test-sandbox", "OPERATING_MODE_RUNNING"),
-                ("owned-test-sandbox", "OPERATING_MODE_SUSPENDED"),
+            for mode, stage in [
+                ("OPERATING_MODE_RUNNING", ""),
+                ("OPERATING_MODE_SUSPENDED", "Quiescing"),
+                ("OPERATING_MODE_SUSPENDED", "Stopped"),
             ]:
                 client.delete_sandbox.assert_not_awaited()
-                yield [_environment(name, uid, ready=False, operating_mode=mode)]
+                view = _environment("owned-test-sandbox", uid, ready=False, operating_mode=mode)
+                view.observed_state.stop_stage = stage
+                yield [view]
             client.delete_sandbox.assert_awaited_once_with(
                 identity_pb2.EnvironmentTarget(name="owned-test-sandbox", uid=uid)
             )
