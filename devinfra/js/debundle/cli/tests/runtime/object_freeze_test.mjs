@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import { standardBuiltins } from "../../check_move.mjs";
+import { runDebundle, standardBuiltins } from "../../check_move.mjs";
 
 const prologue = 'console.log("before");';
 const initializer = 'const options = Object.freeze({ enabled: true, mode: "basic" });';
@@ -21,8 +20,7 @@ function split(source, units, flags, status) {
       { source: "entry.mjs", target: "options.mjs", units, importOrder: [], imports: { "entry.mjs": ["options.mjs"] } },
     ])
   );
-  const run = spawnSync(process.env.DEBUNDLE, ["--placement-only", ...flags, entry, ops, out], { encoding: "utf8" });
-  assert.ifError(run.error);
+  const run = runDebundle(["--placement-only", ...flags, entry, ops, out]);
   assert.equal(run.status, status, run.stderr + run.stdout);
   const verdict = JSON.parse(run.stdout);
   if (status === 1) {

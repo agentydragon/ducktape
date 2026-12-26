@@ -4,6 +4,7 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { debundle, runDebundle } from "../../check_move.mjs";
 
 const source = path.join(import.meta.dirname, "../../fixtures/resolved/source/main.js");
 const config = path.join(import.meta.dirname, "../../fixtures/resolved/config.yaml");
@@ -19,24 +20,18 @@ function run(name, { entry = source, spec = config, owners = modules, host, flag
     hosted = out + "-config.yaml";
     writeFileSync(hosted, readFileSync(spec, "utf8") + `\nhost: ${JSON.stringify(host)}\n`);
   }
-  const result = spawnSync(
-    process.env.DEBUNDLE,
-    [
-      ...flags,
-      "--spec-config",
-      hosted,
-      "--modules-root",
-      owners,
-      "--chunk",
-      "main=main.js",
-      ...selectorFlags,
-      entry,
-      out,
-    ],
-    { encoding: "utf8" }
-  );
-  assert.ifError(result.error);
-  assert.equal(result.signal, null, result.stderr);
+  const result = runDebundle([
+    ...flags,
+    "--spec-config",
+    hosted,
+    "--modules-root",
+    owners,
+    "--chunk",
+    "main=main.js",
+    ...selectorFlags,
+    entry,
+    out,
+  ]);
   return { out, status: result.status, verdict: JSON.parse(result.stdout), stderr: result.stderr };
 }
 
@@ -445,8 +440,7 @@ chunks:
       entry,
       out,
     ];
-    const result = spawnSync(process.env.DEBUNDLE, args, { encoding: "utf8" });
-    assert.ifError(result.error);
+    const result = runDebundle(args);
     const verdict = JSON.parse(result.stdout);
     if (name !== "right.yaml") {
       assert.equal(result.status, 1, result.stdout);
@@ -505,10 +499,7 @@ chunks:
     ["authored", ["--spec-config", spec, "--modules-root", owners, "--chunk", "main=main.js", entry], "main/right.mjs"],
   ]) {
     const out = path.join(root, name);
-    const result = spawnSync(process.env.DEBUNDLE, [...args, out], { encoding: "utf8" });
-    assert.ifError(result.error);
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-    const verdict = JSON.parse(result.stdout);
+    const verdict = debundle([...args, out]);
     assert.equal(verdict.mode, "certified-startup");
     assert.equal(verdict.guarantee, "all-outcomes");
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
@@ -753,30 +744,24 @@ chunks:
 `
     );
     const out = path.join(dir, name);
-    const result = spawnSync(
-      process.env.DEBUNDLE,
-      [
-        "--lower-all",
-        ...flags,
-        "--spec-config",
-        spec,
-        "--modules-root",
-        specModules,
-        "--chunk",
-        "main=main.js",
-        "--chunk",
-        "before=before.js",
-        "--chunk",
-        "events=events.js",
-        "--chunk",
-        "provider=lib/input.js",
-        entry,
-        out,
-      ],
-      { encoding: "utf8" }
-    );
-    assert.ifError(result.error);
-    assert.equal(result.signal, null, result.stderr);
+    const result = runDebundle([
+      "--lower-all",
+      ...flags,
+      "--spec-config",
+      spec,
+      "--modules-root",
+      specModules,
+      "--chunk",
+      "main=main.js",
+      "--chunk",
+      "before=before.js",
+      "--chunk",
+      "events=events.js",
+      "--chunk",
+      "provider=lib/input.js",
+      entry,
+      out,
+    ]);
     return { out, status: result.status, verdict: JSON.parse(result.stdout) };
   }
 
@@ -952,12 +937,17 @@ chunks:
       path.join(dir, "input", name),
       "imports: []\nsource_matches:\n  - match: 'const first = 5;'\n    bindings: [first]\n"
     );
-    const result = spawnSync(
-      process.env.DEBUNDLE,
-      ["--renames=on", "--spec-config", spec, "--modules-root", dir, "--chunk", "main=entry.mjs", entry, out],
-      { encoding: "utf8" }
-    );
-    assert.ifError(result.error);
+    const result = runDebundle([
+      "--renames=on",
+      "--spec-config",
+      spec,
+      "--modules-root",
+      dir,
+      "--chunk",
+      "main=entry.mjs",
+      entry,
+      out,
+    ]);
     const verdict = JSON.parse(result.stdout);
     if (name !== "part.yaml") {
       assert.equal(result.status, 1, result.stdout);
@@ -998,12 +988,16 @@ chunks:
   const out = path.join(dir, "out");
   const split = (request) => {
     writeFileSync(entry, `const value = 6; export { value }; export function load() { return import("${request}"); }`);
-    const result = spawnSync(
-      process.env.DEBUNDLE,
-      ["--spec-config", spec, "--modules-root", root, "--chunk", "main=entry.mjs", entry, out],
-      { encoding: "utf8" }
-    );
-    assert.ifError(result.error);
+    const result = runDebundle([
+      "--spec-config",
+      spec,
+      "--modules-root",
+      root,
+      "--chunk",
+      "main=entry.mjs",
+      entry,
+      out,
+    ]);
     return result;
   };
   const bad = split("./main/%70iece.mjs#v");
@@ -1079,8 +1073,7 @@ ${imports}`
       entry,
       out,
     ];
-    const result = spawnSync(process.env.DEBUNDLE, args, { encoding: "utf8" });
-    assert.ifError(result.error);
+    const result = runDebundle(args);
     return { out, status: result.status, verdict: JSON.parse(result.stdout) };
   }
   writeFileSync(spec, config);
@@ -1154,8 +1147,7 @@ ${Object.entries(others)
     );
     const out = path.join(root, name);
     const args = ["--lower-all", "--renames=on", "--spec-config", spec, "--modules-root", owners, ...flags, entry, out];
-    const result = spawnSync(process.env.DEBUNDLE, args, { encoding: "utf8" });
-    assert.ifError(result.error);
+    const result = runDebundle(args);
     return { out, status: result.status, verdict: JSON.parse(result.stdout) };
   }
   const files = { main: "main-3f9c.js", greeting: "chunk-71ad.js" };
@@ -1472,13 +1464,7 @@ test("refuse a static field that would negate an uninitialized class binding", (
 });
 
 function trial(args) {
-  const result = spawnSync(process.env.DEBUNDLE, ["--equivalence-only", ...args], {
-    encoding: "utf8",
-    env: { ...process.env, DEBUNDLE_PROFILE: "1" },
-  });
-  assert.ifError(result.error);
-  assert.equal(result.signal, null, result.stderr);
-  return result;
+  return runDebundle(["--equivalence-only", ...args], { DEBUNDLE_PROFILE: "1" });
 }
 
 test("authored trials reuse discovery but isolate verdicts and never publish", () => {

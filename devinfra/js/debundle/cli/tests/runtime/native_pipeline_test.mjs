@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { debundle } from "../../check_move.mjs";
 
 for (const [fixture, flags, mode, output] of [
   ["full_dependency", [], "certified-startup", ""],
@@ -14,10 +14,7 @@ for (const [fixture, flags, mode, output] of [
     const entry = path.join(input, "entry.mjs");
     const out = path.join(process.env.TEST_TMPDIR, fixture);
     const args = [...flags, entry, path.join(input, "operations.json"), out];
-    const result = spawnSync(process.env.DEBUNDLE, args, { encoding: "utf8" });
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-    const verdict = JSON.parse(result.stdout);
-    assert.equal(verdict.status, "accepted");
+    const verdict = debundle(args);
     assert.equal(verdict.mode, mode);
     assert.deepEqual(verdict.modules.toSorted(), ["dependency.mjs", "entry.mjs", "scale.mjs"]);
     assert.deepEqual(readFileSync(path.join(out, "dependency.mjs")), readFileSync(path.join(input, "dependency.mjs")));

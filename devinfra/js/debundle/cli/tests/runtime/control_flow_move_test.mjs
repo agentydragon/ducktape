@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { runDebundle } from "../../check_move.mjs";
 
 const workerLeaf = { target: "worker.mjs", importOrder: [], imports: { "entry.mjs": ["worker.mjs"] } };
 
@@ -15,8 +15,7 @@ function split(source, units, layout, flags = []) {
   const out = path.join(tmp, "split");
   writeFileSync(entry, source);
   writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", units, ...layout }]));
-  const run = spawnSync(process.env.DEBUNDLE, [...flags, entry, ops, out], { encoding: "utf8" });
-  assert.ifError(run.error);
+  const run = runDebundle([...flags, entry, ops, out]);
   return { entry, out, run };
 }
 

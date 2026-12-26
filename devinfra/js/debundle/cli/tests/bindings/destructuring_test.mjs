@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import { standardBuiltins } from "../../check_move.mjs";
+import { runDebundle, standardBuiltins } from "../../check_move.mjs";
 
 function run(entry, ops, flags = []) {
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "destructuring-")), "split");
-  const result = spawnSync(process.env.DEBUNDLE, [...flags, entry, ops, out], { encoding: "utf8" });
-  assert.ifError(result.error);
+  const result = runDebundle([...flags, entry, ops, out]);
   return { out, result };
 }
 

@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import { standardBuiltins } from "../../check_move.mjs";
+import { runDebundle, standardBuiltins } from "../../check_move.mjs";
 
 // Move the actual RegExp object. The consumer checks every observation during
 // startup, then Node reads the public values from each graph in a fresh process.
@@ -30,10 +29,7 @@ function check(pattern, body, expected, { refusal, error, cause } = {}) {
   );
   const original = observeModule(input);
   assert.deepEqual(original, error ? { error, output: "" } : { exports: expected, output: "" });
-  const run = spawnSync(process.env.DEBUNDLE, [...standardBuiltins, input, moves, out], {
-    encoding: "utf8",
-  });
-  assert.ifError(run.error);
+  const run = runDebundle([...standardBuiltins, input, moves, out]);
   assert.equal(run.status, refusal || error ? 1 : 0, run.stdout + run.stderr);
   const verdict = JSON.parse(run.stdout);
   if (refusal || error) {

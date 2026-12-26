@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { runDebundle } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures/dynamic_import");
 const tmp = process.env.TEST_TMPDIR;
@@ -39,9 +40,7 @@ function observe(tree) {
 }
 
 function split(operations, out) {
-  return spawnSync(process.env.DEBUNDLE, ["--placement-only", path.join(fixture, "entry.mjs"), operations, out], {
-    encoding: "utf8",
-  });
+  return runDebundle(["--placement-only", path.join(fixture, "entry.mjs"), operations, out]);
 }
 
 test("move units around pinned import() and import.meta units; the lazy module sees the same live bindings", () => {

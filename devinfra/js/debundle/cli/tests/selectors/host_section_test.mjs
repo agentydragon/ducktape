@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -9,6 +8,7 @@ import {
   hostFlags,
   movedLeaf,
   placement,
+  runDebundle,
   stageMove,
   strictRefusal,
 } from "../../check_move.mjs";
@@ -92,9 +92,7 @@ test("trials on one graph need the same section", () => {
   const batch = path.join(root, "batch.json");
   const rows = [spec("a.yaml", section), spec("b.yaml", { modules: ["node:path"] }), spec("c.yaml", section)];
   writeFileSync(batch, JSON.stringify(rows));
-  const run = spawnSync(process.env.DEBUNDLE, ["--equivalence-only", "--trial-batch", batch, source], {
-    encoding: "utf8",
-  });
+  const run = runDebundle(["--equivalence-only", "--trial-batch", batch, source]);
   assert.equal(run.status, 1, run.stderr);
   const verdicts = run.stdout
     .trim()

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { runDebundle } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures/d1_denial");
 const entry = "entry.mjs";
@@ -30,9 +30,7 @@ function split(source, preview) {
     path.join(root, entry),
     out,
   ];
-  const run = spawnSync(process.env.DEBUNDLE, args, { encoding: "utf8" });
-  assert.ifError(run.error);
-  assert.equal(run.signal, null, run.stderr);
+  const run = runDebundle(args);
   const verdict = JSON.parse(run.stdout);
   assert.equal(verdict.guarantee, "all-outcomes");
   const [batch, rename] = verdict.checks.map(({ request }) => request);

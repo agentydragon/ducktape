@@ -1,9 +1,8 @@
 // The checker drops every host promise at the first statement it cannot
 // follow. It must say so, and name the statement.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { test } from "node:test";
-import { movedLeaf, stageMove, standardBuiltins } from "../../check_move.mjs";
+import { movedLeaf, runDebundle, stageMove, standardBuiltins } from "../../check_move.mjs";
 
 const patch = "Array.prototype.toString = function () { return ''; };";
 
@@ -11,9 +10,7 @@ const patch = "Array.prototype.toString = function () { return ''; };";
 function check(rows, { promise = standardBuiltins, units = [0], status = 0 } = {}) {
   const source = rows.join("\n");
   const { entry, operation, out } = stageMove(source, units, movedLeaf);
-  const run = spawnSync(process.env.DEBUNDLE, ["--equivalence-only", ...promise, entry, operation, out], {
-    encoding: "utf8",
-  });
+  const run = runDebundle(["--equivalence-only", ...promise, entry, operation, out]);
   assert.equal(run.status, status, run.stdout + run.stderr);
   const { warnings } = JSON.parse(run.stdout);
   const streamed = run.stderr

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { debundle } from "../../check_move.mjs";
 
 const callbackAfterHost = {
   target: "callback.mjs",
@@ -59,11 +59,7 @@ function split(allow, denial = 'throw "denied";') {
   const log = path.join(root, "ops.json");
   const out = path.join(root, "out");
   writeFileSync(log, JSON.stringify([move, rename]));
-  const run = spawnSync(process.env.DEBUNDLE, ["--lower-all", entry, log, out], { encoding: "utf8" });
-  assert.ifError(run.error);
-  assert.equal(run.status, allow ? 0 : 1, run.stdout + run.stderr);
-  const verdict = JSON.parse(run.stdout);
-  assert.equal(existsSync(out), allow);
+  const verdict = debundle(["--lower-all", entry, log, out], allow ? 0 : 1);
   if (allow) {
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     assert.equal(verdict.guarantee, "all-outcomes");
@@ -163,10 +159,8 @@ test("one choice, three outcomes: first throw, guard write, or retained registra
   };
   const rename = { op: "rename", module: "callback.mjs", binding: "receive", to: "deliver" };
   writeFileSync(log, JSON.stringify([move, rename]));
-  const run = spawnSync(process.env.DEBUNDLE, ["--lower-all", entry, log, out], { encoding: "utf8" });
-  assert.ifError(run.error);
-  assert.equal(run.status, 0, run.stdout + run.stderr);
-  assert.equal(JSON.parse(run.stdout).certificateStartup.candidateCertifiedNormal, true);
+  const verdict = debundle(["--lower-all", entry, log, out]);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 
   async function play(tree, answer, { mutate = false, record = true } = {}) {
     const dir = temp();
@@ -229,10 +223,7 @@ function splitConfirmation(entry, layout, units = [2, 3]) {
   };
   const rename = { op: "rename", module: "callback.mjs", binding: "receive", to: "deliver" };
   writeFileSync(log, JSON.stringify([move, rename]));
-  const run = spawnSync(process.env.DEBUNDLE, ["--lower-all", entry, log, out], { encoding: "utf8" });
-  assert.ifError(run.error);
-  assert.equal(run.status, 0, run.stdout + run.stderr);
-  const verdict = JSON.parse(run.stdout);
+  const verdict = debundle(["--lower-all", entry, log, out]);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.match(readFileSync(path.join(out, "callback.mjs"), "utf8"), /function deliver\(/);
   return out;

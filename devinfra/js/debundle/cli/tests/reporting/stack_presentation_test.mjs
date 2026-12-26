@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { debundle } from "../../check_move.mjs";
 
 const entry = path.resolve(import.meta.dirname, "../../fixtures/stack_presentation/entry.mjs");
 const work = mkdtempSync(path.join(process.env.TEST_TMPDIR, "stack-presentation-"));
@@ -50,7 +51,7 @@ function split(units) {
       { source: "entry.mjs", target: "worker.mjs", units, importOrder: [], imports: { "entry.mjs": ["worker.mjs"] } },
     ])
   );
-  const verdict = JSON.parse(execFileSync(process.env.DEBUNDLE, [base, ops, out], { encoding: "utf8" }));
+  const verdict = debundle([base, ops, out]);
   assert.equal(verdict.status, "accepted");
   // Install exactly the published modules at their original deployment root.
   for (const name of verdict.modules) writeFileSync(path.join(work, name), readFileSync(path.join(out, name)));

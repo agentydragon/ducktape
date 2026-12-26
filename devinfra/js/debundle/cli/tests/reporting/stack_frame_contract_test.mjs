@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { reporterParser } from "../../reporter_parser.mjs";
+import { debundle } from "../../check_move.mjs";
 
 const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "stack-contract-"));
 const source = path.join(root, "source");
@@ -21,7 +21,7 @@ writeFileSync(
     { source: entry, target: "capture.mjs", units: [0, 2], importOrder: [], imports: { [entry]: ["capture.mjs"] } },
   ])
 );
-const verdict = JSON.parse(execFileSync(process.env.DEBUNDLE, ["--frame-map", input, ops, out], { encoding: "utf8" }));
+const verdict = debundle(["--frame-map", input, ops, out]);
 assert.equal(verdict.status, "accepted");
 const artifact = (dir, name) => ({
   url: pathToFileURL(path.join(dir, name)).href,

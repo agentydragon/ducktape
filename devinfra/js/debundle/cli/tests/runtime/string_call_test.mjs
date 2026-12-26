@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { standardBuiltins } from "../../check_move.mjs";
+import { debundle, standardBuiltins } from "../../check_move.mjs";
 
 const nodeErrors = ["--reference-error-realm", "node"];
 
@@ -26,14 +26,8 @@ function run(text, status, extraFlags = nodeErrors) {
       },
     ])
   );
-  const child = spawnSync(process.env.DEBUNDLE, [...standardBuiltins, ...extraFlags, entry, log, out], {
-    encoding: "utf8",
-  });
-  assert.ifError(child.error);
-  assert.equal(child.status, status, child.stdout + child.stderr);
-  const verdict = JSON.parse(child.stdout);
+  const verdict = debundle([...standardBuiltins, ...extraFlags, entry, log, out], status);
   assert.equal(verdict.mode, "certified-startup");
-  assert.equal(existsSync(out), status === 0);
   if (status !== 0) assert.equal(verdict.certificateStartup, undefined);
   return { verdict, entry: pathToFileURL(entry), emitted: pathToFileURL(path.join(out, "entry.mjs")) };
 }

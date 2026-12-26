@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { standardBuiltins } from "../../check_move.mjs";
+import { runDebundle, standardBuiltins } from "../../check_move.mjs";
 
 // A fresh process for each import: each fixture mutates its realm's Object.
 function observe(entry) {
@@ -23,11 +23,7 @@ for (const name of process.env.FIXTURES.split(",")) {
   const expected = observe(entry);
   assert.equal(expected, 7);
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "writable-intrinsic-")), "split");
-  const cli = spawnSync(
-    process.env.DEBUNDLE,
-    [...standardBuiltins, entry, path.join(fixture, "operations.json"), out],
-    { encoding: "utf8" }
-  );
+  const cli = runDebundle([...standardBuiltins, entry, path.join(fixture, "operations.json"), out]);
   const verdict = JSON.parse(cli.stdout);
   if (verdict.status === "rejected") {
     assert.equal(cli.status, 1, cli.stderr);

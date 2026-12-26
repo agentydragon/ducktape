@@ -1,10 +1,11 @@
 // Lazy import cycles between moved modules, ordered by declared import lists
 // (README § Import order). The linked schedule check decides every layout.
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { runDebundle } from "../../check_move.mjs";
 
 const fixtures = path.join(import.meta.dirname, "../../fixtures", "lazy_cycles");
 const tmp = process.env.TEST_TMPDIR;
@@ -18,11 +19,7 @@ function split(name, run, operations, flags = []) {
     JSON.stringify(operations ?? JSON.parse(readFileSync(path.join(fixtures, name, "operations.json"), "utf8")))
   );
   const out = path.join(tmp, run);
-  const result = spawnSync(process.env.DEBUNDLE, [...flags, entry, file, out], {
-    encoding: "utf8",
-  });
-  assert.ifError(result.error);
-  assert.equal(result.signal, null, result.stderr);
+  const result = runDebundle([...flags, entry, file, out]);
   return { entry, out, status: result.status, verdict: JSON.parse(result.stdout) };
 }
 

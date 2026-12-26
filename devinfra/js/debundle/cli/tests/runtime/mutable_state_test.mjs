@@ -1,18 +1,18 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
 import { parseModule } from "../../../native_js/parse_module.mjs";
+import { debundle } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "mutable_state");
 const entry = path.join(fixture, "entry.mjs");
 
 test("the public live binding and the retained reader follow both moved writers", () => {
   const out = path.join(process.env.TEST_TMPDIR, "counter");
-  const result = execFileSync(process.env.DEBUNDLE, [entry, path.join(fixture, "operations.json"), out]);
-  assert.deepEqual(JSON.parse(result).modules.toSorted(), ["counter.mjs", "entry.mjs"]);
+  const verdict = debundle([entry, path.join(fixture, "operations.json"), out]);
+  assert.deepEqual(verdict.modules.toSorted(), ["counter.mjs", "entry.mjs"]);
   const body = parseModule(path.join(out, "entry.mjs")).body;
   const imports = body
     .filter((node) => node.type === "ImportDeclaration")
@@ -60,10 +60,7 @@ test("refuse a move that separates either writer from its binding, including on 
     const operations = path.join(tmp, "move.json");
     writeFileSync(operations, JSON.stringify(request));
     const out = path.join(tmp, "out");
-    const run = spawnSync(process.env.DEBUNDLE, [entry, operations, out], { encoding: "utf8" });
-    assert.ifError(run.error);
-    assert.equal(run.status, 1, run.stderr);
-    assert.match(JSON.parse(run.stdout).reason, /assignment to imported binding count/);
-    assert.equal(existsSync(out), false);
+    const verdict = debundle([entry, operations, out], 1);
+    assert.match(verdict.reason, /assignment to imported binding count/);
   }
 });

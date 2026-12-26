@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { standardBuiltins } from "../../check_move.mjs";
+import { debundle, standardBuiltins } from "../../check_move.mjs";
 
 const pristine = 'const seed = 7; function read() { return seed + "seed"; } export { read as value };';
 const reference =
@@ -27,10 +26,7 @@ function split(suffix = "") {
     ])
   );
   const flags = standardBuiltins;
-  const run = spawnSync(process.env.DEBUNDLE, [...flags, entry, ops, out], { encoding: "utf8" });
-  assert.ifError(run.error);
-  assert.equal(run.status, suffix ? 1 : 0, run.stdout + run.stderr);
-  const verdict = JSON.parse(run.stdout);
+  const verdict = debundle([...flags, entry, ops, out], suffix ? 1 : 0);
   assert.equal(verdict.mode, "certified-startup");
   return { entry, respelled, out, verdict };
 }

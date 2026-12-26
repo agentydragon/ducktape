@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { standardBuiltins } from "./check_move.mjs";
+import { debundle, standardBuiltins } from "./check_move.mjs";
 
 export const providerResultMove = {
   source: "provider.mjs",
@@ -23,12 +22,7 @@ export async function checkMovedResult({ provider, entry, move, observe, failure
   writeFileSync(path.join(root, "provider.mjs"), provider);
   writeFileSync(input, entry);
   writeFileSync(log, JSON.stringify([move]));
-  const run = spawnSync(process.env.DEBUNDLE, [...standardBuiltins, input, log, out], {
-    encoding: "utf8",
-  });
-  assert.ifError(run.error);
-  assert.equal(run.status, failure ? 1 : 0, run.stdout + run.stderr);
-  const verdict = JSON.parse(run.stdout);
+  const verdict = debundle([...standardBuiltins, input, log, out], failure ? 1 : 0);
   assert.equal(verdict.mode, "certified-startup");
   assert.equal(verdict.guarantee, "all-outcomes", verdict.reason);
   await observe(pathToFileURL(input));

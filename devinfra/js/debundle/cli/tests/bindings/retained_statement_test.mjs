@@ -1,18 +1,18 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
 import {
+  certify,
+  debundle,
   movedLeaf,
   movedReadingEntry,
-  certify,
   refuseSchedule,
   refuseStagedSchedule,
   stageMove,
-  strictRefusal,
   standardBuiltins,
+  strictRefusal,
 } from "../../check_move.mjs";
 
 // Top-level statements that are neither declarations nor expression statements
@@ -162,7 +162,7 @@ test("retained throw: strict startup refuses the throw, both Node modules throw 
   assert.equal(strict.reason, "reference startup threw at schedule position 1");
 
   // Only the existing placement preview emits a module for comparison in Node.
-  const preview = JSON.parse(execFileSync(process.env.DEBUNDLE, ["--placement-only", ...args, out]));
+  const preview = debundle(["--placement-only", ...args, out]);
   assert.equal(preview.status, "accepted");
   assert.equal(preview.mode, "placement-only");
   assert.equal(preview.certificateStartup, undefined);

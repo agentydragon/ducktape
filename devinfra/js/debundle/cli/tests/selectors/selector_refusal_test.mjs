@@ -1,19 +1,22 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
 import { test } from "node:test";
+import { runDebundle } from "../../check_move.mjs";
 
 function refuse(source, name) {
   const modules = path.join(path.dirname(source), "modules");
   const output = path.join(process.env.TEST_TMPDIR, name);
-  const result = spawnSync(
-    process.env.DEBUNDLE,
-    ["--spec-config", process.env.CONFIG, "--modules-root", modules, "--chunk", "main=main.js", source, output],
-    { encoding: "utf8" }
-  );
-  assert.ifError(result.error);
-  assert.equal(result.signal, null, result.stderr);
+  const result = runDebundle([
+    "--spec-config",
+    process.env.CONFIG,
+    "--modules-root",
+    modules,
+    "--chunk",
+    "main=main.js",
+    source,
+    output,
+  ]);
   assert.equal(result.status, 1, result.stdout);
   const verdict = JSON.parse(result.stdout);
   assert.equal(verdict.status, "rejected");

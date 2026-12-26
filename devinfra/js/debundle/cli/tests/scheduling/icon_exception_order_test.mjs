@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { debundle } from "../../check_move.mjs";
 
 const tmp = process.env.TEST_TMPDIR;
 function write(name, source) {
@@ -24,11 +24,7 @@ function split(name, units, status) {
     ])
   );
   const out = path.join(tmp, name);
-  const result = spawnSync(process.env.DEBUNDLE, ["--placement-only", entry, move, out], { encoding: "utf8" });
-  assert.ifError(result.error);
-  assert.equal(result.status, status, result.stdout + result.stderr);
-  assert.equal(existsSync(out), status === 0);
-  return JSON.parse(result.stdout);
+  return debundle(["--placement-only", entry, move, out], status);
 }
 
 const ordered = split("ordered", [0, 1, 2], 0);

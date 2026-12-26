@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { debundle } from "../../check_move.mjs";
 
 const root = process.env.TEST_TMPDIR;
 function write(name, text) {
@@ -69,10 +69,7 @@ function run(label, expected) {
     entry,
     out,
   ];
-  const result = spawnSync(process.env.DEBUNDLE, args, { encoding: "utf8" });
-  assert.ifError(result.error);
-  assert.equal(result.status, expected, result.stdout + result.stderr);
-  const verdict = JSON.parse(result.stdout);
+  const verdict = debundle(args, expected);
   if (expected === 1) {
     assert.equal(verdict.status, "rejected");
     assert.equal(existsSync(out), false);

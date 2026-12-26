@@ -1,7 +1,8 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
+load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@rules_lean//lean:defs.bzl", "lean_library")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+load(":cli_test.bzl", "cli_test")
 load(":materialize.bzl", "lean_debundle")
 
 package(
@@ -93,1618 +94,193 @@ lean_debundle(
     spec_config = "fixtures/spec_comments/config.yaml",
 )
 
-js_test(
-    name = "spec_comments_test",
-    data = [
-        "fixtures/spec_comments/entry.mjs",
-        ":spec_comments_split",
-        ":spec_comments_split.json",
-    ],
-    entry_point = "tests/selectors/spec_comments_test.mjs",
-)
-
-js_test(
-    name = "materialize_action_test",
-    data = [
-        "fixtures/strict_action/deployment.json",
-        "fixtures/strict_action/entry.mjs",
-        ":equivalent_split",
-        ":equivalent_split.json",
-        ":strict_split",
-        ":strict_split.json",
-    ],
-    entry_point = "tests/publication/materialize_action_test.mjs",
-)
-
-js_test(
-    name = "all_outcomes_crossing_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/scheduling/all_outcomes_crossing_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "early_initializer_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/scheduling/early_initializer_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "adjacent_exchange_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/scheduling/adjacent_exchange_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "initializer_effects_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/array_spread/entry.mjs",
-        "fixtures/array_spread/operations.json",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/scheduling/initializer_effects_test.mjs",
-    env = {
-        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
-    },
-)
-
-js_test(
-    name = "icon_jsx_footprint_test",
-    data = [
-        "check_move.mjs",
-        "tests/scheduling/icon_jsx_fixture.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/scheduling/icon_jsx_footprint_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "icon_exception_order_test",
-    data = [
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/scheduling/icon_exception_order_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "icon_same_site_initializer_test",
-    data = [
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/scheduling/icon_same_site_initializer_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-_PARSE_DATA = [
-    "//devinfra/js/debundle/native_js:native_js",
-    "//devinfra/js/debundle/native_js:parse_module",
-]
-
-_PARSE_ENV = {
-    "NATIVE_JS": "$(rootpath //devinfra/js/debundle/native_js:native_js)",
-    "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
-}
-
-js_test(
-    name = "callback_registration_test",
-    data = [
-        "fixtures/callback_registration/counter.mjs",
-        "fixtures/callback_registration/entry.mjs",
-        "fixtures/callback_registration/host.mjs",
-        "fixtures/callback_registration/interleaved.mjs",
-        "fixtures/callback_registration/pair.mjs",
-        "fixtures/callback_registration/tdz.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/scheduling/callback_registration_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "prefix_outcomes_node_test",
-    data = ["//devinfra/js/debundle"],
-    entry_point = "tests/scheduling/prefix_outcomes_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "retained_alias_test",
-    data = [
-        "fixtures/retained_alias/entry.mjs",
-        "fixtures/retained_alias/host.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/bindings/retained_alias_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "staged_registration_test",
-    data = [
-        "fixtures/staged_registration/entry.mjs",
-        "fixtures/staged_registration/host.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/scheduling/staged_registration_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "closure_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/arrow_closure/entry.mjs",
-        "fixtures/arrow_closure/operations.json",
-        "fixtures/crossed_capture/entry.mjs",
-        "fixtures/deferred_capture/consumer.mjs",
-        "fixtures/deferred_capture/entry.mjs",
-        "fixtures/deferred_capture/operations.json",
-        "fixtures/hoisted_function/entry.mjs",
-        "fixtures/hoisted_function/operations.json",
-        "fixtures/reentrant_loader/entry.mjs",
-        "fixtures/reentrant_loader/operations.json",
-        "fixtures/retained_function/consumer.mjs",
-        "fixtures/retained_function/entry.mjs",
-        "fixtures/retained_function/operations.json",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ] + _PARSE_DATA,
-    entry_point = "tests/bindings/closure_test.mjs",
-    env = _PARSE_ENV,
-)
-
-js_test(
-    name = "move_bundle_test",
-    data = [
-        "fixtures/ordered_calls/entry.mjs",
-        "fixtures/ordered_calls/operations.json",
-        "fixtures/simple_move/entry.mjs",
-        "fixtures/simple_move/operation.json",
-        "fixtures/two_moves/entry.mjs",
-        "fixtures/two_moves/operations.json",
-        "//devinfra/js/debundle",
-    ] + _PARSE_DATA,
-    entry_point = "tests/publication/move_bundle_test.mjs",
-    env = _PARSE_ENV,
-)
-
-js_test(
-    name = "writable_intrinsic_direct_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/writable_intrinsic/direct/entry.mjs",
-        "fixtures/writable_intrinsic/direct/operations.json",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/runtime/writable_intrinsic_test.mjs",
-    env = {
-        "FIXTURES": "direct",
-        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
-    },
-)
-
-js_test(
-    name = "writable_intrinsic_snapshot_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/writable_intrinsic/alias/entry.mjs",
-        "fixtures/writable_intrinsic/alias/operations.json",
-        "fixtures/writable_intrinsic/opaque/entry.mjs",
-        "fixtures/writable_intrinsic/opaque/operations.json",
-        "fixtures/writable_intrinsic/snapshot/entry.mjs",
-        "fixtures/writable_intrinsic/snapshot/operations.json",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/runtime/writable_intrinsic_test.mjs",
-    env = {
-        "FIXTURES": "snapshot,alias,opaque",
-        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
-    },
-)
-
-js_test(
-    name = "statement_forms_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/runtime/statement_forms_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "regexp_literal_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/runtime/regexp_literal_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "regexp_exec_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/runtime/regexp_exec_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "ordinary_matrix_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:seeded_random",
-    ],
-    entry_point = "tests/runtime/ordinary_matrix_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "certified_startup_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/runtime/certified_startup_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "deployment_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/publication/deployment_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "factory_order_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/runtime/factory_order_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "getter_order_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/getter_order/entry.mjs",
-        "fixtures/getter_order/provider.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/runtime/getter_order_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "primitive_conversion_test",
-    data = [
-        "check_move.mjs",
-        "moved_result.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/runtime/primitive_conversion_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "known_throws_test",
-    data = [
-        "check_move.mjs",
-        "moved_result.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/scheduling/known_throws_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "promise_warning_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/scheduling/promise_warning_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "standard_builtins_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/scheduling/standard_builtins_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "reference_stop_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/runtime/reference_stop_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "string_call_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/runtime/string_call_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "resource_limits_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/reporting/resource_limits_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "promise_resolve_test",
-    data = [
-        "check_move.mjs",
-        "moved_result.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/runtime/promise_resolve_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "operation_receipt_test",
-    data = ["//devinfra/js/debundle"],
-    entry_point = "tests/reporting/operation_receipt_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "batch_move_test",
-    data = [
-        "fixtures/batch_moves/entry.mjs",
-        "fixtures/batch_moves/operations.json",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/scheduling/batch_move_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "module_url_test",
-    data = [
-        "fixtures/module_url/entry.mjs",
-        "fixtures/module_url/operations.json",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/publication/module_url_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "initializer_phases_test",
-    data = [
-        "fixtures/initializer_phases/continuation.mjs",
-        "fixtures/initializer_phases/entry.mjs",
-        "fixtures/initializer_phases/runtime.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/scheduling/initializer_phases_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "dynamic_import_test",
-    data = [
-        "fixtures/dynamic_import/entry.mjs",
-        "fixtures/dynamic_import/lazy.mjs",
-        "fixtures/dynamic_import/operations.json",
-        "fixtures/dynamic_import/shared.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/publication/dynamic_import_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "unresolved_dynamic_import_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/publication/unresolved_dynamic_import_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "dynamic_import_request_test",
-    data = [
-        "fixtures/dynamic_import_request/entry.mjs",
-        "fixtures/dynamic_import_request/sibling.mjs",
-        "fixtures/dynamic_import_request/vendor.mjs",
-        "fixtures/dynamic_import_request/vendor_operations.json",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/publication/dynamic_import_request_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "graph_exchange_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/graph_exchange/consumer.mjs",
-        "fixtures/graph_exchange/operations.json",
-        "fixtures/graph_exchange/startup.mjs",
-        "fixtures/graph_exchange/trace.mjs",
-        "fixtures/graph_exchange/values.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/scheduling/graph_exchange_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "exchanged_export_read_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/certified_exchanged_export_read/changed_order/entry.mjs",
-        "fixtures/certified_exchanged_export_read/changed_order/operations.json",
-        "fixtures/certified_exchanged_export_read/entry.mjs",
-        "fixtures/certified_exchanged_export_read/operations.json",
-        "fixtures/exchanged_export_read/entry.mjs",
-        "fixtures/exchanged_export_read/operations.json",
-        "fixtures/exchanged_export_read/prefix.mjs",
-        "tests/scheduling/exchanged_export_read_test.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/scheduling/exchanged_export_read_test.mjs",
-    env = {
-        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
-    },
-)
-
-js_test(
-    name = "import_cycles_test",
-    data = [
-        "fixtures/import_cycles/constructor/entry.mjs",
-        "fixtures/import_cycles/constructor/operations.json",
-        "fixtures/import_cycles/cycle_root/entry.mjs",
-        "fixtures/import_cycles/cycle_root/operations.json",
-        "fixtures/import_cycles/cycle_root/state.mjs",
-        "fixtures/import_cycles/early_read/entry.mjs",
-        "fixtures/import_cycles/early_read/operations.json",
-        "fixtures/import_cycles/facade/entry.mjs",
-        "fixtures/import_cycles/facade/operations.json",
-        "fixtures/import_cycles/hoisted/entry.mjs",
-        "fixtures/import_cycles/hoisted/odd.mjs",
-        "fixtures/import_cycles/hoisted/operations.json",
-        "fixtures/import_cycles/lazy_const/entry.mjs",
-        "fixtures/import_cycles/lazy_const/operations.json",
-        "fixtures/import_cycles/log.mjs",
-        "fixtures/import_cycles/partial_facade/consumer.mjs",
-        "fixtures/import_cycles/partial_facade/entry.mjs",
-        "fixtures/import_cycles/partial_facade/operations.json",
-        "fixtures/import_cycles/snapshot/entry.mjs",
-        "fixtures/import_cycles/snapshot/operations.json",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/publication/import_cycles_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "lazy_cycles_test",
-    data = [
-        "fixtures/lazy_cycles/eager/entry.mjs",
-        "fixtures/lazy_cycles/init_call/entry.mjs",
-        "fixtures/lazy_cycles/init_call/operations.json",
-        "fixtures/lazy_cycles/two_module/entry.mjs",
-        "fixtures/lazy_cycles/two_module/operations.json",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/scheduling/lazy_cycles_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "static_graph_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/js_graph/entry.js",
-        "fixtures/js_graph/operations.json",
-        "fixtures/js_graph/provider.js",
-        "fixtures/stand_in/dependency.mjs",
-        "fixtures/stand_in/entry.mjs",
-        "fixtures/stand_in/operations.json",
-        "fixtures/static_graph/before.mjs",
-        "fixtures/static_graph/consumer.mjs",
-        "fixtures/static_graph/lib/api.mjs",
-        "fixtures/static_graph/lib/provider.mjs",
-        "fixtures/static_graph/operations.json",
-        "fixtures/static_graph/state.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/publication/static_graph_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "native_pipeline_test",
-    data = [
-        "fixtures/full_dependency/dependency.mjs",
-        "fixtures/full_dependency/entry.mjs",
-        "fixtures/full_dependency/operations.json",
-        "fixtures/stand_in/dependency.mjs",
-        "fixtures/stand_in/entry.mjs",
-        "fixtures/stand_in/operations.json",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/runtime/native_pipeline_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "retained_entry_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/ambient_call/argument.mjs",
-        "fixtures/ambient_call/entry.mjs",
-        "fixtures/ambient_call/operation.json",
-        "fixtures/ambient_call/receiver.mjs",
-        "fixtures/computed_call/entry.mjs",
-        "fixtures/computed_call/host.mjs",
-        "fixtures/computed_call/operation.json",
-        "fixtures/computed_call/throwing_key.mjs",
-        "fixtures/computed_call/write.mjs",
-        "fixtures/hoisted_throw/entry.mjs",
-        "fixtures/hoisted_throw/operation.json",
-        "fixtures/retained_control/entry.mjs",
-        "fixtures/retained_control/host.mjs",
-        "fixtures/retained_control/operation.json",
-        "fixtures/retained_control/write.mjs",
-        "fixtures/retained_entry_import/entry.mjs",
-        "fixtures/retained_entry_import/operation.json",
-        "fixtures/retained_log/entry.mjs",
-        "fixtures/retained_log/operation.json",
-        "fixtures/retained_log/throwing_console.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ] + _PARSE_DATA,
-    entry_point = "tests/bindings/retained_entry_test.mjs",
-    env = _PARSE_ENV,
-)
-
-js_test(
-    name = "computed_initializer_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/computed_initializer/entry.mjs",
-        "fixtures/computed_initializer/host.mjs",
-        "fixtures/computed_initializer/operation.json",
-        "fixtures/initializer_exchange/calls.json",
-        "fixtures/initializer_exchange/calls.mjs",
-        "fixtures/initializer_exchange/capture.json",
-        "fixtures/initializer_exchange/capture.mjs",
-        "fixtures/initializer_exchange/closure.json",
-        "fixtures/initializer_exchange/closure.mjs",
-        "fixtures/initializer_exchange/consumer.mjs",
-        "fixtures/initializer_exchange/eager.json",
-        "fixtures/initializer_exchange/eager.mjs",
-        "fixtures/initializer_exchange/entry.mjs",
-        "fixtures/initializer_exchange/functions.json",
-        "fixtures/initializer_exchange/functions.mjs",
-        "fixtures/initializer_exchange/operations.json",
-        "fixtures/initializer_exchange/successive.json",
-        "fixtures/initializer_exchange/tdz.json",
-        "fixtures/initializer_exchange/tdz.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ] + _PARSE_DATA,
-    entry_point = "tests/scheduling/computed_initializer_test.mjs",
-    env = _PARSE_ENV,
-)
-
-js_test(
-    name = "computed_keys_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/computed_initializer/host.mjs",
-        "fixtures/computed_keys/consumer.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/runtime/computed_keys_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "stable_member_read_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/computed_initializer/host.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/runtime/stable_member_read_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "nested_member_read_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/computed_initializer/host.mjs",
-        "fixtures/deep_member_read/entry.mjs",
-        "fixtures/deep_member_read/operations.json",
-        "fixtures/two_hop_member_read/entry.mjs",
-        "fixtures/two_hop_member_read/mutating_host.mjs",
-        "fixtures/two_hop_member_read/mutation.json",
-        "fixtures/two_hop_member_read/mutation.mjs",
-        "fixtures/two_hop_member_read/operations.json",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/runtime/nested_member_read_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "opaque_initializer_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/opaque_initializer/entry.mjs",
-        "fixtures/opaque_initializer/host.mjs",
-        "fixtures/opaque_initializer/operation.json",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ] + _PARSE_DATA,
-    entry_point = "tests/scheduling/opaque_initializer_test.mjs",
-    env = _PARSE_ENV,
-)
-
-js_test(
-    name = "exported_values_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-    ] + glob(["fixtures/exported_values/*/*"]),
-    entry_point = "tests/runtime/exported_values_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "named_exports_test",
-    data = [
-        "fixtures/default_expression/entry.mjs",
-        "fixtures/default_expression/operations.json",
-        "fixtures/named_exports/consumer.mjs",
-        "fixtures/named_exports/entry.mjs",
-        "fixtures/named_exports/operations.json",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ] + _PARSE_DATA,
-    entry_point = "tests/runtime/named_exports_test.mjs",
-    env = _PARSE_ENV,
-)
-
-js_test(
-    name = "mutable_state_test",
-    data = [
-        "fixtures/mutable_state/consumer.mjs",
-        "fixtures/mutable_state/entry.mjs",
-        "fixtures/mutable_state/operations.json",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ] + _PARSE_DATA,
-    entry_point = "tests/runtime/mutable_state_test.mjs",
-    env = _PARSE_ENV,
-)
-
-js_test(
-    name = "expression_statement_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/expression_statements/consumer.mjs",
-        "fixtures/expression_statements/entry.mjs",
-        "fixtures/expression_statements/host.mjs",
-        "fixtures/expression_statements/operations.json",
-        "fixtures/factory_registration/accessor_order/consumer.mjs",
-        "fixtures/factory_registration/accessor_order/entry.mjs",
-        "fixtures/factory_registration/accessor_order/operations.json",
-        "fixtures/factory_registration/consumer.mjs",
-        "fixtures/factory_registration/entry.mjs",
-        "fixtures/factory_registration/operations.json",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ] + _PARSE_DATA,
-    entry_point = "tests/runtime/expression_statement_test.mjs",
-    env = _PARSE_ENV,
-)
-
-js_test(
-    name = "lazy_factory_test",
-    data = [
-        "fixtures/lazy_factory/entry.mjs",
-        "fixtures/lazy_factory/operations.json",
-        "//devinfra/js/debundle",
-    ] + _PARSE_DATA,
-    entry_point = "tests/scheduling/lazy_factory_test.mjs",
-    env = _PARSE_ENV,
-)
-
-js_test(
-    name = "data_tables_test",
-    data = [
-        "fixtures/data_tables/consumer.mjs",
-        "fixtures/data_tables/entry.mjs",
-        "fixtures/data_tables/operations.json",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/runtime/data_tables_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "capture_group_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/prefix_and_crossed_capture/consumer.mjs",
-        "fixtures/prefix_and_crossed_capture/entry.mjs",
-        "fixtures/prefix_and_crossed_capture/operations.json",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/bindings/capture_group_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "effect_exchange_test",
-    data = [
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/scheduling/effect_exchange_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "constructor_identity_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/constructor_identity/entry.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/runtime/constructor_identity_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "collection_heritage_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/runtime/collection_heritage_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "class_parent_replacement_test",
-    size = "medium",
-    data = [
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/bindings/class_parent_replacement_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "classes_test",
-    data = [
-        "fixtures/classes/consumer.mjs",
-        "fixtures/classes/entry.mjs",
-        "fixtures/classes/operations.json",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/bindings/classes_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "private_names_test",
-    data = [
-        "fixtures/private_names/consumer.mjs",
-        "fixtures/private_names/entry.mjs",
-        "fixtures/private_names/operations.json",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/bindings/private_names_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "private_super_test",
-    data = [
-        "fixtures/private_super/consumer.mjs",
-        "fixtures/private_super/entry.mjs",
-        "fixtures/private_super/operations.json",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/bindings/private_super_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "symbol_keys_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/symbol_keys/consumer.mjs",
-        "fixtures/symbol_keys/entry.mjs",
-        "fixtures/symbol_keys/operations.json",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/runtime/symbol_keys_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "opaque_function_test",
-    data = [
-        "fixtures/opaque_function/consumer.mjs",
-        "fixtures/opaque_function/entry.mjs",
-        "fixtures/opaque_function/operations.json",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/runtime/opaque_function_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "lone_surrogate_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/lone_surrogate/consumer.mjs",
-        "fixtures/lone_surrogate/entry.mjs",
-        "fixtures/lone_surrogate/operations.json",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/runtime/lone_surrogate_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "new_target_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/new_target/consumer.mjs",
-        "fixtures/new_target/entry.mjs",
-        "fixtures/new_target/operations.json",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/bindings/new_target_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "tagged_templates_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/tagged_templates/consumer.mjs",
-        "fixtures/tagged_templates/entry.mjs",
-        "fixtures/tagged_templates/observe.mjs",
-        "fixtures/tagged_templates/operations.json",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/runtime/tagged_templates_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "template_provider_first_test",
-    data = [
-        "fixtures/template_provider_first/entry.mjs",
-        "fixtures/template_provider_first/operations.json",
-        "fixtures/template_provider_first/vendor.js",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/runtime/template_provider_first_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "object_super_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/object_super/consumer.mjs",
-        "fixtures/object_super/entry.mjs",
-        "fixtures/object_super/operations.json",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/bindings/object_super_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "super_members_test",
-    data = [
-        "fixtures/rest_constructor/consumer.mjs",
-        "fixtures/rest_constructor/entry.mjs",
-        "fixtures/super_members/consumer.mjs",
-        "fixtures/super_members/entry.mjs",
-        "fixtures/super_members/operations.json",
-        "fixtures/super_prefix/consumer.mjs",
-        "fixtures/super_prefix/entry.mjs",
-        "fixtures/wrapped_classes/consumer.mjs",
-        "fixtures/wrapped_classes/entry.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/bindings/super_members_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "source_presentation_node_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/reporting/source_presentation_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "rename_binding_test",
-    data = [
-        "fixtures/rename_binding/consumer.mjs",
-        "fixtures/rename_binding/entry.mjs",
-        "fixtures/rename_binding/operations.json",
-        "fixtures/rename_named/consumer.mjs",
-        "fixtures/rename_named/entry.mjs",
-        "fixtures/rename_named/operations.json",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/bindings/rename_binding_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "binding_rename_witnesses_test",
-    data = [
-        "fixtures/binding_rename_witnesses/eval_after.mjs.txt",
-        "fixtures/binding_rename_witnesses/eval_before.mjs.txt",
-        "fixtures/binding_rename_witnesses/reflection_after.mjs.txt",
-        "fixtures/binding_rename_witnesses/reflection_before.mjs.txt",
-    ],
-    entry_point = "tests/bindings/binding_rename_witnesses_test.mjs",
-)
-
-js_test(
-    name = "keep_going_test",
-    data = [
-        "fixtures/keep_going/consumer.mjs",
-        "fixtures/keep_going/entry.mjs",
-        "fixtures/keep_going/operations.json",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/reporting/keep_going_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "reference_object_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/runtime/reference_object_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "allocation_exchange_test",
-    data = [
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/scheduling/allocation_exchange_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "math_member_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/math_member/consumer.mjs",
-        "fixtures/math_member/entry.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/runtime/math_member_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "const_initializer_test",
-    data = [
-        "fixtures/const_initializer/consumer.mjs",
-        "fixtures/const_initializer/entry.mjs",
-        "fixtures/const_member_read/consumer.mjs",
-        "fixtures/const_member_read/entry.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/scheduling/const_initializer_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "fresh_global_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/bindings/fresh_global_test.mjs",
-    env = {
-        "NODE_OPTIONS": "--experimental-vm-modules",
-        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
-    },
-)
-
-js_test(
-    name = "host_profile_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/host_profile/consumer.mjs",
-        "fixtures/host_profile/entry.mjs",
-        "host_promise_expectations.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/runtime/host_profile_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "strict_arguments_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/bindings/strict_arguments_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "object_freeze_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/runtime/object_freeze_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "dynamic_function_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/runtime/dynamic_function_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "object_has_own_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/runtime/object_has_own_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "data_view_identity_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/runtime/data_view_identity_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "object_identity_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/runtime/object_identity_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "fresh_symbol_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/fresh_symbol/consumer.mjs",
-        "fixtures/fresh_symbol/entry.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/bindings/fresh_symbol_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "import_meta_env_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/import_meta_env/consumer.mjs",
-        "fixtures/import_meta_env/entry.mjs",
-        "host_promise_expectations.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/publication/import_meta_env_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "import_meta_require_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/import_meta_require/entry.mjs",
-        "fixtures/import_meta_require/run.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/publication/import_meta_require_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "var_binding_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/var_binding/consumer.mjs",
-        "fixtures/var_binding/entry.mjs",
-        "fixtures/var_binding/operations.json",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/bindings/var_binding_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "var_exchange_test",
-    data = [
-        "fixtures/var_exchange/consumer.mjs",
-        "fixtures/var_exchange/dependent.mjs",
-        "fixtures/var_exchange/dependent_operations.json",
-        "fixtures/var_exchange/dependent_swapped.mjs",
-        "fixtures/var_exchange/operations.json",
-        "fixtures/var_exchange/startup.mjs",
-        "fixtures/var_exchange/values.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/bindings/var_exchange_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "opaque_var_blocks_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/opaque_var_blocks/consumer.mjs",
-        "fixtures/opaque_var_blocks/entry.mjs",
-        "fixtures/opaque_var_blocks/operations.json",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/bindings/opaque_var_blocks_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "class_definitions_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/bindings/class_definitions_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "destructuring_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/destructuring/consumer.mjs",
-        "fixtures/destructuring/operations.json",
-        "fixtures/destructuring/provider.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/bindings/destructuring_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "retained_requests_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/retained_requests/entry.mjs",
-        "fixtures/retained_requests/operations.json",
-        "fixtures/retained_requests/shared.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/bindings/retained_requests_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "base_url_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/publication/base_url_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "graph_root_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/publication/graph_root_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "host_section_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/selectors/host_section_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "host_modules_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/publication/host_modules_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "retained_declaration_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/bindings/retained_declaration_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "control_flow_move_test",
-    data = [
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/runtime/control_flow_move_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "lexical_block_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/bindings/lexical_block_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "module_control_flow_lowering_test",
-    data = [
-        "fixtures/module_control_flow/consumer.mjs",
-        "fixtures/module_control_flow/entry.mjs",
-        "fixtures/module_control_flow/operations.json",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/publication/module_control_flow_lowering_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "retained_statement_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/bindings/retained_statement_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "retained_var_loop_test",
-    data = [
-        "check_move.mjs",
-        "fixtures/retained_var_loop/consumer.mjs",
-        "fixtures/retained_var_loop/entry.mjs",
-        "fixtures/retained_var_loop/move_loop.json",
-        "fixtures/retained_var_loop/operations.json",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle:observe_module",
-    ],
-    entry_point = "tests/bindings/retained_var_loop_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "var_call_sequence_test",
-    data = ["//devinfra/js/debundle"],
-    entry_point = "tests/bindings/var_call_sequence_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-filegroup(
-    name = "resolved_spec",
-    srcs = glob(["fixtures/resolved/**/*.yaml"]),
-)
-
-js_test(
-    name = "d1_denial_test",
-    data = [
-        "fixtures/d1_denial/config.yaml",
-        "fixtures/d1_denial/entry.mjs",
-        "fixtures/d1_denial/js-files.txt",
-        "fixtures/d1_denial/modules/input/cell.yaml",
-        "fixtures/d1_denial/modules/input/values.yaml",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/scheduling/d1_denial_test.mjs",
-    env = {
-        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
-    },
-)
-
-js_test(
-    name = "selector_registration_test",
-    data = ["//devinfra/js/debundle"],
-    entry_point = "tests/selectors/selector_registration_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-_CLI_FIXTURE_DATA = _PARSE_DATA + [
-    "check_move.mjs",
-    "cli_fixture.mjs",
-    "fixtures/cli/deployment.json",
-    "//devinfra/js/debundle:debundle",
-]
-
-js_test(
-    name = "static_import_meta_resolve_test",
-    data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/static_import_meta_resolve/**"]),
-    entry_point = "tests/corpus/corpus_static_import_meta_resolve_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "cyclic_entry_rows_test",
-    data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/realizability_init/**"]),
-    entry_point = "tests/publication/cyclic_entry_rows_test.mjs",
-    env = _PARSE_ENV,
-)
-
-js_test(
-    name = "record_read_window_test",
-    data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/record_read_window/**"]),
-    entry_point = "tests/runtime/record_read_window_test.mjs",
-    env = _PARSE_ENV,
-)
-
-js_test(
-    name = "alias_local_test",
-    data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/alias_local/**"]),
-    entry_point = "tests/publication/alias_local_test.mjs",
-    env = _PARSE_ENV,
-)
-
 filegroup(
     name = "cli_sources",
     srcs = glob(["fixtures/cli/**/*.mjs"]),
 )
 
+js_library(
+    name = "test_support",
+    srcs = [
+        "cli_fixture.mjs",
+        "host_promise_expectations.mjs",
+        "moved_result.mjs",
+    ],
+    data = ["fixtures/cli/deployment.json"],
+    deps = [
+        ":check_move",
+        ":reporter_parser",
+        "//devinfra/js/debundle:observe_module",
+        "//devinfra/js/debundle:seeded_random",
+        "//devinfra/js/debundle/native_js:parse_module",
+    ],
+)
+
+# Fixtures that a test reads beside those that share its name.
+_FIXTURES = {
+    "batch_move_test": ["batch_moves"],
+    "capture_group_test": ["prefix_and_crossed_capture"],
+    "closure_test": [
+        "arrow_closure",
+        "crossed_capture",
+        "deferred_capture",
+        "hoisted_function",
+        "reentrant_loader",
+        "retained_function",
+    ],
+    "computed_initializer_test": ["initializer_exchange"],
+    "computed_keys_test": ["computed_initializer"],
+    "const_initializer_test": ["const_member_read"],
+    "cyclic_entry_rows_test": ["cli/realizability_init"],
+    "expression_statement_test": [
+        "expression_statements",
+        "factory_registration",
+    ],
+    "initializer_effects_test": ["array_spread"],
+    "module_control_flow_lowering_test": ["module_control_flow"],
+    "move_bundle_test": [
+        "ordered_calls",
+        "simple_move",
+        "two_moves",
+    ],
+    "named_exports_test": ["default_expression"],
+    "native_pipeline_test": [
+        "full_dependency",
+        "stand_in",
+    ],
+    "nested_member_read_test": [
+        "computed_initializer",
+        "deep_member_read",
+        "two_hop_member_read",
+    ],
+    "rename_binding_test": ["rename_named"],
+    "repl_test": [
+        "cli/bindings_class_relay",
+        "cli/captures_after_host",
+    ],
+    "retained_entry_test": [
+        "ambient_call",
+        "computed_call",
+        "hoisted_throw",
+        "retained_control",
+        "retained_entry_import",
+        "retained_log",
+    ],
+    "stable_member_read_test": ["computed_initializer"],
+    "stack_frame_contract_test": ["stack_presentation"],
+    "static_graph_test": [
+        "js_graph",
+        "stand_in",
+    ],
+    "super_members_test": [
+        "rest_constructor",
+        "super_prefix",
+        "wrapped_classes",
+    ],
+}
+
 [
-    js_test(
-        name = "corpus_" + group + "_test",
-        data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/" + group + "_*/**"]) + {
-            "captures": ["//devinfra/js/debundle:observe_module"],
-        }.get(group, []),
-        entry_point = "tests/corpus/corpus_" + group + "_test.mjs",
-        env = _PARSE_ENV,
+    cli_test(
+        src,
+        fixtures = _FIXTURES.get(
+            src.split("/")[-1].removesuffix(".mjs"),
+            [],
+        ),
     )
-    for group in [
-        "admission",
-        "bindings",
-        "emission",
-        "exports",
-        "initialization",
-        "loaders",
-        "member",
-        "proxy",
-        "realizability",
-        "scopes",
-        "syntax",
-        # Ordinary module splits in FEATURE_LADDER.md order.
-        "literals",
-        "declarations",
-        "arithmetic",
-        "functions",
-        "captures",
-        "aggregates",
-        "abrupt",
-        "combinations",
+    for src in glob(
+        ["tests/**/*_test.mjs"],
+        exclude = [
+            # Registered below.
+            "tests/*/authored_spec_test.mjs",
+            "tests/*/class_parent_replacement_test.mjs",
+            "tests/*/d1_native_reentry_test.mjs",
+            "tests/*/exchanged_export_read_test.mjs",
+            "tests/*/fresh_global_test.mjs",
+            "tests/*/icon_jsx_footprint_test.mjs",
+            "tests/*/materialize_action_test.mjs",
+            "tests/*/selector_refusal_test.mjs",
+            "tests/*/spec_comments_test.mjs",
+            "tests/*/writable_intrinsic_test.mjs",
+        ],
+    )
+]
+
+cli_test(
+    "tests/selectors/authored_spec_test.mjs",
+    data = ["//devinfra/js/debundle/checker:checker_resolved_test"],
+    fixtures = [
+        "cli/bindings_class_relay",
+        "cli/bindings_private",
+        "resolved",
+    ],
+)
+
+cli_test(
+    "tests/bindings/class_parent_replacement_test.mjs",
+    size = "medium",
+)
+
+[
+    cli_test(
+        src,
+        env = {"NODE_OPTIONS": "--experimental-vm-modules"},
+    )
+    for src in [
+        "tests/bindings/fresh_global_test.mjs",
+        "tests/scheduling/d1_native_reentry_test.mjs",
     ]
 ]
 
-js_test(
-    name = "bit_masks_test",
-    data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/bit_masks/**"]),
-    entry_point = "tests/runtime/bit_masks_test.mjs",
-    env = _PARSE_ENV,
+cli_test(
+    "tests/scheduling/exchanged_export_read_test.mjs",
+    data = ["tests/scheduling/exchanged_export_read_test.mjs"],
+    fixtures = ["certified_exchanged_export_read"],
 )
 
-js_test(
-    name = "division_pair_test",
-    data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/division_pair/**"]),
-    entry_point = "tests/runtime/division_pair_test.mjs",
-    env = _PARSE_ENV,
+cli_test(
+    "tests/scheduling/icon_jsx_footprint_test.mjs",
+    data = ["tests/scheduling/icon_jsx_fixture.mjs"],
 )
 
-js_test(
-    name = "selector_gate_test",
-    data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/selector_gate/**"]),
-    entry_point = "tests/selectors/selector_gate_test.mjs",
-    env = _PARSE_ENV,
-)
-
-js_test(
-    name = "authored_spec_test",
+cli_test(
+    "tests/publication/materialize_action_test.mjs",
     data = [
-        "fixtures/resolved/source/main.js",
-        ":resolved_spec",
-        "//devinfra/js/debundle",
-        "//devinfra/js/debundle/checker:checker_resolved_test",
-    ] + glob([
-        "fixtures/cli/bindings_class_relay/**",
-        "fixtures/cli/bindings_private/**",
-    ]),
-    entry_point = "tests/selectors/authored_spec_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "repl_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-    ] + glob([
-        "fixtures/cli/bindings_class_relay/**",
-        "fixtures/cli/captures_after_host/**",
-    ]),
-    entry_point = "tests/selectors/repl_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "selector_resolution_test",
-    data = ["//devinfra/js/debundle"],
-    entry_point = "tests/selectors/selector_resolution_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "selector_refusal_test",
-    data = [
-        "fixtures/selector_refusal/ambiguous/main.js",
-        "fixtures/selector_refusal/ambiguous/modules/logic/logic.yaml",
-        "fixtures/selector_refusal/config.yaml",
-        "fixtures/selector_refusal/no_match/main.js",
-        "fixtures/selector_refusal/no_match/modules/logic/logic.yaml",
-        "//devinfra/js/debundle",
+        ":equivalent_split",
+        ":equivalent_split.json",
+        ":strict_split",
+        ":strict_split.json",
     ],
-    entry_point = "tests/selectors/selector_refusal_test.mjs",
+    fixtures = ["strict_action"],
+)
+
+cli_test(
+    "tests/selectors/selector_refusal_test.mjs",
     env = {
         "AMBIGUOUS_SOURCE": "$(rootpath fixtures/selector_refusal/ambiguous/main.js)",
         "CONFIG": "$(rootpath fixtures/selector_refusal/config.yaml)",
         "NO_MATCH_SOURCE": "$(rootpath fixtures/selector_refusal/no_match/main.js)",
-        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
     },
 )
+
+cli_test(
+    "tests/selectors/spec_comments_test.mjs",
+    data = [
+        ":spec_comments_split",
+        ":spec_comments_split.json",
+    ],
+)
+
+[
+    cli_test(
+        "tests/runtime/writable_intrinsic_test.mjs",
+        name = "writable_intrinsic_{}_test".format(name),
+        env = {"FIXTURES": cases},
+    )
+    for name, cases in {
+        "direct": "direct",
+        "snapshot": "snapshot,alias,opaque",
+    }.items()
+]
 
 js_library(
     name = "check_move",
@@ -1744,6 +320,32 @@ filegroup(
         "fixtures/**/*.mjs",
     ]),
 )
+
+js_library(
+    name = "reporter_parser",
+    testonly = False,
+    srcs = ["reporter_parser.mjs"],
+    visibility = ["//visibility:public"],
+)
+
+# Run before and after a change to how the checker finds statement budgets, and
+# compare the two sizes. `perf stat` on the same input gives steadier numbers.
+[
+    cli_test(
+        "tests/bench/statement_budgets_bench.mjs",
+        name = "statement_budgets_%d_bench" % (6 * groups),
+        size = "medium",
+        args = [str(groups)],
+        tags = [
+            "bench",
+            "manual",
+        ],
+    )
+    for groups in (
+        160,
+        640,
+    )
+]
 
 lean_library(
     name = "cli_args",
@@ -1884,42 +486,6 @@ lean_library(
     ],
 )
 
-js_test(
-    name = "alias_pair_test",
-    data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/alias_pair/**"]),
-    entry_point = "tests/publication/alias_pair_test.mjs",
-    env = _PARSE_ENV,
-)
-
-js_test(
-    name = "d1_native_reentry_test",
-    data = [
-        "fixtures/d1_native_reentry/config.yaml",
-        "fixtures/d1_native_reentry/entry.mjs",
-        "fixtures/d1_native_reentry/js-files.txt",
-        "fixtures/d1_native_reentry/modules/input/slot.yaml",
-        "fixtures/d1_native_reentry/modules/input/tokens.yaml",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/scheduling/d1_native_reentry_test.mjs",
-    env = {
-        "NODE_OPTIONS": "--experimental-vm-modules",
-        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
-    },
-)
-
-js_test(
-    name = "machine_exchange_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/scheduling/machine_exchange_test.mjs",
-    env = {
-        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
-    },
-)
-
 lean_library(
     name = "cli_runtime_guard",
     testonly = True,
@@ -1947,93 +513,3 @@ lean_library(
         "//devinfra/js/debundle/request:request_fields",
     ],
 )
-
-js_test(
-    name = "standalone_builtins_test",
-    data = [
-        "check_move.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/runtime/standalone_builtins_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "stack_presentation_test",
-    data = [
-        "fixtures/stack_presentation/entry.mjs",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/reporting/stack_presentation_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_library(
-    name = "reporter_parser",
-    testonly = False,
-    srcs = ["reporter_parser.mjs"],
-    visibility = ["//visibility:public"],
-)
-
-js_test(
-    name = "stack_frame_contract_test",
-    data = [
-        "fixtures/stack_presentation/entry.mjs",
-        ":reporter_parser",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/reporting/stack_frame_contract_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "reporter_parser_test",
-    data = [
-        ":reporter_parser",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/reporting/reporter_parser_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-js_test(
-    name = "intrinsic_move_test",
-    data = [
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "tests/runtime/intrinsic_move_test.mjs",
-    env = {
-        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
-    },
-)
-
-js_test(
-    name = "lexical_production_test",
-    data = ["//devinfra/js/debundle"],
-    entry_point = "tests/bindings/lexical_production_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-)
-
-# Run before and after a change to how the checker finds statement budgets, and
-# compare the two sizes. `perf stat` on the same input gives steadier numbers.
-[
-    js_test(
-        name = "statement_budgets_%d_bench" % (6 * groups),
-        size = "medium",
-        args = [str(groups)],
-        data = [
-            "check_move.mjs",
-            "//devinfra/js/debundle",
-        ],
-        entry_point = "tests/bench/statement_budgets_bench.mjs",
-        env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
-        tags = [
-            "bench",
-            "manual",
-        ],
-    )
-    for groups in (
-        160,
-        640,
-    )
-]

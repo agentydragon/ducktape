@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { debundle } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures/d1_native_reentry");
 const entry = "entry.mjs";
@@ -15,8 +15,7 @@ function split(text, mode) {
   const root = workspace();
   const out = path.join(root, "out");
   writeFileSync(path.join(root, entry), text);
-  const run = spawnSync(
-    process.env.DEBUNDLE,
+  const verdict = debundle(
     [
       ...(mode === "placement-only" ? ["--placement-only"] : []),
       "--lower-all",
@@ -30,11 +29,8 @@ function split(text, mode) {
       path.join(root, entry),
       out,
     ],
-    { encoding: "utf8" }
+    mode === "rejected" ? 1 : 0
   );
-  assert.ifError(run.error);
-  assert.equal(run.status, mode === "rejected" ? 1 : 0, run.stdout + run.stderr);
-  const verdict = JSON.parse(run.stdout);
   const [batch, rename] = verdict.checks.map((c) => c.request);
   assert.equal(batch.op, "batch");
   assert.deepEqual(
@@ -46,7 +42,6 @@ function split(text, mode) {
   );
   assert.deepEqual(rename, { op: "rename", module: "main/slot.mjs", binding: "write", to: "publish" });
   assert.equal(verdict.guarantee, "all-outcomes");
-  assert.equal(existsSync(out), mode !== "rejected");
   if (mode === "rejected") {
     assert.deepEqual(verdict.reference.unansweredHostRef, { kind: "binding", name: "register" });
   } else {

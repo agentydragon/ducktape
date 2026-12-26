@@ -5,12 +5,12 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { debundle, runDebundle } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "rename_binding");
 
 function operations(entry, ops, out, flags = []) {
-  const run = spawnSync(process.env.DEBUNDLE, [...flags, entry, ops, out], { encoding: "utf8" });
-  assert.ifError(run.error);
+  const run = runDebundle([...flags, entry, ops, out]);
   return run;
 }
 
@@ -653,10 +653,7 @@ test("a stale rename cannot retarget the next accepted request", async () => {
   const first = rename("count", "temp");
   const last = rename("temp", "total");
   writeFileSync(ops, JSON.stringify([first, rename("count", "lost"), last]));
-  const run = spawnSync(process.env.DEBUNDLE, ["--keep-going", entry, ops, kept], { encoding: "utf8" });
-  assert.ifError(run.error);
-  assert.equal(run.status, 2, run.stdout + run.stderr);
-  const verdict = JSON.parse(run.stdout);
+  const verdict = debundle(["--keep-going", entry, ops, kept], 2);
   assert.deepEqual(verdict.accepted, [1, 3]);
   assert.match(verdict.refused[0].reason, /count.*names no binding/);
   writeFileSync(ops, JSON.stringify([first, last]));
@@ -837,16 +834,15 @@ for (const route of ["rename", "batch", "selector", "window"]) {
         writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup: {} }));
         args.unshift("--deployment", deployment);
       }
-      const run = spawnSync(process.env.DEBUNDLE, args, { encoding: "utf8" });
+      const run = runDebundle(args);
       const verdict = JSON.parse(run.stdout);
       assert.equal(run.status, expected === "threw" ? 1 : 0, run.stdout);
       if (expected === "threw") {
         assert.equal(verdict.reference.end, "threw");
         assert.equal(verdict.certificateStartup, undefined);
         assert.equal(existsSync(out), false);
-        const preview = spawnSync(process.env.DEBUNDLE, previewArgs, { encoding: "utf8" });
-        assert.equal(preview.status, 0, preview.stdout);
-        assert.equal(JSON.parse(preview.stdout).certificateStartup, undefined);
+        const preview = debundle(previewArgs);
+        assert.equal(preview.certificateStartup, undefined);
       } else {
         assert.equal(verdict.reference.end, "normal");
         assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
@@ -872,9 +868,7 @@ test("a refused display never reaches a dependency's startup check", async () =>
     log,
     JSON.stringify([rename("original", "middle"), rename("original", "dropped"), rename("middle", "printed")])
   );
-  const run = spawnSync(process.env.DEBUNDLE, ["--keep-going", entry, log, out], { encoding: "utf8" });
-  assert.equal(run.status, 2, run.stdout + run.stderr);
-  const verdict = JSON.parse(run.stdout);
+  const verdict = debundle(["--keep-going", entry, log, out], 2);
   assert.deepEqual(verdict.accepted, [1, 3]);
   assert.equal(verdict.refused[0].operation, 2);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);

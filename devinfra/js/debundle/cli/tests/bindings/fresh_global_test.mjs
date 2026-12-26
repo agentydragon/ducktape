@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { createContext, runInNewContext, SourceTextModule } from "node:vm";
-import { hostFlags, standardBuiltins } from "../../check_move.mjs";
+import { debundle, hostFlags, standardBuiltins } from "../../check_move.mjs";
 
 const fresh = ["--reference-fresh-global", "__cache"];
 
@@ -20,24 +19,21 @@ function check(body, flags, reason) {
       { source: "main.mjs", target: "seed.mjs", units: [0], importOrder: [], imports: { "main.mjs": ["seed.mjs"] } },
     ])
   );
-  const run = spawnSync(process.env.DEBUNDLE, [...flags, input, moves, out], { encoding: "utf8" });
-  assert.ifError(run.error);
-  assert.equal(run.status, reason ? 1 : 0, run.stdout + run.stderr);
-  const result = JSON.parse(run.stdout);
+  const verdict = debundle([...flags, input, moves, out], reason ? 1 : 0);
   if (reason) {
-    assert.equal(result.status, "rejected");
-    assert.match(result.reason, reason);
-    assert.equal(result.certificateStartup, undefined);
+    assert.equal(verdict.status, "rejected");
+    assert.match(verdict.reason, reason);
+    assert.equal(verdict.certificateStartup, undefined);
     assert.equal(existsSync(out), false);
   } else {
     const keys = flags.filter((_, i) => flags[i - 1] === "--reference-fresh-global");
-    assert.deepEqual(result.referenceFreshGlobals, keys.length ? keys : undefined);
+    assert.deepEqual(verdict.referenceFreshGlobals, keys.length ? keys : undefined);
     const absent = flags.filter((_, i) => flags[i - 1] === "--reference-absent-global");
-    assert.deepEqual(result.referenceAbsentGlobals, absent.length ? absent : undefined);
-    assert.equal(result.reference.end, "normal");
-    assert.equal(result.certificateStartup.candidateCertifiedNormal, true);
+    assert.deepEqual(verdict.referenceAbsentGlobals, absent.length ? absent : undefined);
+    assert.equal(verdict.reference.end, "normal");
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     const permitted = flags.includes("--reference-string-compilation");
-    assert.equal(result.referenceStringCompilation, permitted ? true : undefined);
+    assert.equal(verdict.referenceStringCompilation, permitted ? true : undefined);
     return out;
   }
 }

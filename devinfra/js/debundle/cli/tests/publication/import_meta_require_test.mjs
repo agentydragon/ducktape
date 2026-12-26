@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { hostFlags } from "../../check_move.mjs";
+import { debundle, hostFlags } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures/import_meta_require");
 const source = readFileSync(path.join(fixture, "entry.mjs"), "utf8");
@@ -19,13 +19,8 @@ function move(entry, units, { flags = promise, target = "lib/loads.mjs", expecte
     JSON.stringify([{ source: "entry.mjs", target, units, importOrder: [], imports: { "entry.mjs": [target] } }])
   );
   const out = path.join(dir, "out");
-  const result = spawnSync(process.env.DEBUNDLE, ["--equivalence-only", ...flags, input, operations, out], {
-    encoding: "utf8",
-  });
-  assert.ifError(result.error);
-  assert.equal(result.status, expected, result.stdout + result.stderr);
-  assert.equal(existsSync(out), expected === 0);
-  return { input, out, verdict: JSON.parse(result.stdout) };
+  const verdict = debundle(["--equivalence-only", ...flags, input, operations, out], expected);
+  return { input, out, verdict };
 }
 
 function observe(entry) {

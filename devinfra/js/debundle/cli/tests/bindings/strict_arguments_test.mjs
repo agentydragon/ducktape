@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import { standardBuiltins } from "../../check_move.mjs";
+import { debundle, standardBuiltins } from "../../check_move.mjs";
 
 function capture() {
   return arguments;
@@ -81,10 +80,7 @@ test("strict arguments retain ordinary properties but do not map to parameters",
   );
   const expected = { exports: { result: 9 }, output: "" };
   assert.deepEqual(observeModule(entry), expected);
-  const run = spawnSync(process.env.DEBUNDLE, [...standardBuiltins, entry, moves, out], { encoding: "utf8" });
-  assert.ifError(run.error);
-  assert.equal(run.status, 0, run.stdout + run.stderr);
-  const verdict = JSON.parse(run.stdout);
+  const verdict = debundle([...standardBuiltins, entry, moves, out]);
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), expected);

@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createContext, runInContext } from "node:vm";
-import { standardBuiltins } from "../../check_move.mjs";
+import { runDebundle, standardBuiltins } from "../../check_move.mjs";
 
 const stable = standardBuiltins;
 
@@ -34,8 +33,7 @@ async function check(body, expected, stop, { measured = true, flags = stable } =
   );
   writeFileSync(profile, JSON.stringify(deployment));
   const args = [...(measured ? ["--deployment", profile] : []), ...flags, input, moves, out];
-  const run = spawnSync(process.env.DEBUNDLE, args, { encoding: "utf8" });
-  assert.ifError(run.error);
+  const run = runDebundle(args);
   const verdict = JSON.parse(run.stdout);
   assert.deepEqual(verdict.deployment, measured ? deployment : undefined);
   const world = measured ? "deployment" : "reference";

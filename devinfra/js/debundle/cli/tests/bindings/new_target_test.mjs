@@ -1,20 +1,14 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import { standardBuiltins } from "../../check_move.mjs";
+import { debundle, standardBuiltins } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "new_target");
 
 function move(source, operations, out, expectedExit) {
-  const run = spawnSync(process.env.DEBUNDLE, [...standardBuiltins, source, operations, out], {
-    encoding: "utf8",
-  });
-  assert.ifError(run.error);
-  assert.equal(run.status, expectedExit, run.stdout + run.stderr);
-  return JSON.parse(run.stdout);
+  return debundle([...standardBuiltins, source, operations, out], expectedExit);
 }
 
 function splitAndObserve(operations) {

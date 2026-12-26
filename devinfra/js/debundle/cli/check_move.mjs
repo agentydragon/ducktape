@@ -43,9 +43,18 @@ export const standardBuiltins = hostFlags({ builtins: ["ecmascript"] });
 // The same in a page.
 export const pageBuiltins = hostFlags({ builtins: ["ecmascript", "window"] });
 
-function invoke(args, status) {
-  const result = spawnSync(process.env.DEBUNDLE, args, { encoding: "utf8" });
+// Prefer `debundle`. This one is for runs that have no output directory or whose
+// exit status is itself under test.
+export function runDebundle(args, env = {}) {
+  const result = spawnSync(process.env.DEBUNDLE, args, { encoding: "utf8", env: { ...process.env, ...env } });
   assert.ifError(result.error);
+  assert.equal(result.signal, null, result.stderr);
+  return result;
+}
+
+// The last argument is the output directory: only a refusal leaves it absent.
+export function debundle(args, status = 0) {
+  const result = runDebundle(args);
   assert.equal(result.status, status, result.stdout + result.stderr);
   const verdict = JSON.parse(result.stdout);
   assert.equal(verdict.status, ["accepted", "rejected", "partial"][status]);
@@ -54,7 +63,7 @@ function invoke(args, status) {
 }
 
 export function certifyStartup(args, status = 0) {
-  const verdict = invoke(args, status);
+  const verdict = debundle(args, status);
   assert.equal(verdict.mode, "certified-startup");
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.equal(verdict.reference.end, "normal");
@@ -81,7 +90,7 @@ export function certifyMove(entry, operation, out, flags = []) {
 }
 
 export function strictRefusal(args) {
-  const verdict = invoke(args, 1);
+  const verdict = debundle(args, 1);
   assert.equal(verdict.mode, "certified-startup");
   assert.equal(verdict.certificateStartup, undefined);
   return verdict;
@@ -89,7 +98,7 @@ export function strictRefusal(args) {
 
 // No startup witness: the guarantee covers every host and every budget.
 export function certifyEquivalence(args, status = 0) {
-  const verdict = invoke(["--equivalence-only", ...args], status);
+  const verdict = debundle(["--equivalence-only", ...args], status);
   assert.equal(verdict.mode, "equivalence-only");
   if (status === 0) {
     assert.equal(verdict.guarantee, "all-outcomes");
@@ -136,7 +145,7 @@ function assertRefusedAdvance(verdict, unit) {
 }
 
 export function placement(args, status = 0) {
-  const verdict = invoke(["--placement-only", ...args], status);
+  const verdict = debundle(["--placement-only", ...args], status);
   assert.equal(verdict.mode, "placement-only");
   assert.equal(verdict.certificateStartup, undefined);
   return verdict;

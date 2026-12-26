@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { copyFileSync, cpSync, existsSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
-import { standardBuiltins } from "../../check_move.mjs";
+import { runDebundle, standardBuiltins } from "../../check_move.mjs";
 
 const root = path.join(process.env.TEST_TMPDIR, "relay");
 const entry = path.join(root, "entry.mjs");
@@ -26,8 +26,7 @@ function coldTrial({ manifest, chunks }, status, flags = []) {
     ...chunks.flatMap((chunk) => ["--chunk", chunk]),
     entry,
   ];
-  const result = spawnSync(process.env.DEBUNDLE, args, { encoding: "utf8" });
-  assert.ifError(result.error);
+  const result = runDebundle(args);
   assert.equal(result.status, status === "provisional" ? 0 : 1, result.stdout + result.stderr);
   const verdict = JSON.parse(result.stdout);
   assert.equal(verdict.status, status);
@@ -135,8 +134,7 @@ test(
 );
 
 test("a missing entry fails before the REPL advertises a snapshot", () => {
-  const result = spawnSync(process.env.DEBUNDLE, ["--repl", path.join(root, "missing.mjs")], { encoding: "utf8" });
-  assert.ifError(result.error);
+  const result = runDebundle(["--repl", path.join(root, "missing.mjs")]);
   assert.equal(result.status, 1, result.stderr);
   assert.equal(result.stdout, "");
   assert.match(result.stderr, /missing\.mjs/);

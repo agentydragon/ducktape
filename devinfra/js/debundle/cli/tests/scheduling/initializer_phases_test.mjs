@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { runDebundle } from "../../check_move.mjs";
 
 const entry = path.join(import.meta.dirname, "../../fixtures/initializer_phases/entry.mjs");
 const prepare = { source: "entry.mjs", target: "prepare.mjs", units: [1], importOrder: ["runtime.mjs"] };
@@ -19,8 +20,7 @@ function split(name, moves, { source = entry, imports } = {}) {
   const log = path.join(root, `${name}.json`);
   const out = path.join(root, name);
   writeFileSync(log, JSON.stringify([{ op: "batch", moves, imports }]));
-  const result = spawnSync(process.env.DEBUNDLE, [source, log, out], { encoding: "utf8" });
-  assert.ifError(result.error);
+  const result = runDebundle([source, log, out]);
   return { out, status: result.status, stderr: result.stderr, verdict: JSON.parse(result.stdout) };
 }
 

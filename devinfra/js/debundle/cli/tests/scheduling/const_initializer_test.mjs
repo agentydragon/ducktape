@@ -1,11 +1,11 @@
 // `const x = <call | member | chain>` lowers concretely, like a `var`, and keeps
 // `const` semantics: a read in its TDZ throws and an assignment to it throws.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { debundle } from "../../check_move.mjs";
 
 const fixedLeaf = { target: "fixed.mjs", importOrder: [], imports: { "entry.mjs": ["fixed.mjs"] } };
 const fontLeaf = { target: "font.mjs", importOrder: [], imports: { "entry.mjs": ["font.mjs"] } };
@@ -21,10 +21,8 @@ function move(units, layout, expectedExit, input = entry) {
   const operations = path.join(dir, "operations.json");
   writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", units, ...layout }]));
   const out = path.join(dir, "out");
-  const result = spawnSync(process.env.DEBUNDLE, ["--placement-only", input, operations, out], { encoding: "utf8" });
-  assert.ifError(result.error);
-  assert.equal(result.status, expectedExit, result.stdout + result.stderr);
-  return { verdict: JSON.parse(result.stdout), out };
+  const verdict = debundle(["--placement-only", input, operations, out], expectedExit);
+  return { verdict, out };
 }
 
 test("the fixture reads `late` in its TDZ", () => {

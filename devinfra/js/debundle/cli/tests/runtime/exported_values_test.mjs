@@ -3,18 +3,14 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { standardBuiltins } from "../../check_move.mjs";
+import { debundle, standardBuiltins } from "../../check_move.mjs";
 
 async function split(name, flags = []) {
   const input = path.join(import.meta.dirname, "../../fixtures", "exported_values", name);
   const out = path.join(process.env.TEST_TMPDIR, name);
   const entry = path.join(input, "entry.mjs");
-  const run = spawnSync(process.env.DEBUNDLE, [...flags, entry, path.join(input, "operations.json"), out], {
-    encoding: "utf8",
-  });
-  assert.ifError(run.error);
-  assert.equal(run.status, 0, run.stdout + run.stderr);
-  assert.ok(JSON.parse(run.stdout).modules.includes("helper.mjs"));
+  const verdict = debundle([...flags, entry, path.join(input, "operations.json"), out]);
+  assert.ok(verdict.modules.includes("helper.mjs"));
   await assert.rejects(import(path.join(input, "helper.mjs")), { code: "ERR_MODULE_NOT_FOUND" });
   const emitted = path.join(out, "entry.mjs");
   const entries = [await import(entry), await import(emitted)];

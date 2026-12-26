@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
 import { ecmascriptPromises, reportedHostPromises } from "../../host_promise_expectations.mjs";
-import { hostFlags, pageBuiltins, standardBuiltins } from "../../check_move.mjs";
+import { debundle, hostFlags, pageBuiltins, standardBuiltins } from "../../check_move.mjs";
 
 const eLeaf = { target: "e.mjs", importOrder: [], imports: { "entry.mjs": ["e.mjs"] } };
 const freshLeaf = { target: "fresh.mjs", importOrder: [], imports: { "entry.mjs": ["fresh.mjs"] } };
@@ -22,10 +21,8 @@ const original = observeModule(path.join(fixture, "consumer.mjs"));
 
 function run(flags, operations, expectedExit, source = entry) {
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "host-profile-")), "out");
-  const result = spawnSync(process.env.DEBUNDLE, [...flags, source, operations, out], { encoding: "utf8" });
-  assert.ifError(result.error);
-  assert.equal(result.status, expectedExit, result.stdout + result.stderr);
-  return { verdict: JSON.parse(result.stdout), out };
+  const verdict = debundle([...flags, source, operations, out], expectedExit);
+  return { verdict, out };
 }
 
 function operationsFile(unit, layout) {

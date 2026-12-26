@@ -1,17 +1,16 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { runDebundle } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures/module_url");
 const tmp = process.env.TEST_TMPDIR;
 
 function split(operations, out) {
-  return spawnSync(process.env.DEBUNDLE, ["--placement-only", path.join(fixture, "entry.mjs"), operations, out], {
-    encoding: "utf8",
-  });
+  return runDebundle(["--placement-only", path.join(fixture, "entry.mjs"), operations, out]);
 }
 
 function observe(tree) {

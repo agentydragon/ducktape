@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
+import { runDebundle } from "../../check_move.mjs";
 
 function source({ throwMiddle = false, callbackReadsMoved = false } = {}) {
   return [
@@ -45,8 +46,7 @@ function run(sourceText) {
       },
     ])
   );
-  const result = spawnSync(process.env.DEBUNDLE, [entry, operations, out], { encoding: "utf8" });
-  assert.ifError(result.error);
+  const result = runDebundle([entry, operations, out]);
   const verdict = JSON.parse(result.stdout);
   assert.equal(verdict.mode, "certified-startup");
   if (result.status === 1) {

@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import { standardBuiltins } from "../../check_move.mjs";
+import { debundle, standardBuiltins } from "../../check_move.mjs";
 
 const angleLeaf = { target: "angle.mjs", importOrder: [], imports: { "entry.mjs": ["angle.mjs"] } };
 const cosineLeaf = { target: "cosine.mjs", importOrder: [], imports: { "entry.mjs": ["cosine.mjs"] } };
@@ -27,12 +26,8 @@ function runOperations(flags, unit, layout, expectedExit, source) {
   const operations = path.join(dir, "operations.json");
   writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", units: [unit], ...layout }]));
   const out = path.join(dir, "out");
-  const result = spawnSync(process.env.DEBUNDLE, [...flags, source, operations, out], {
-    encoding: "utf8",
-  });
-  assert.ifError(result.error);
-  assert.equal(result.status, expectedExit, result.stdout + result.stderr);
-  return { verdict: JSON.parse(result.stdout), out };
+  const verdict = debundle([...flags, source, operations, out], expectedExit);
+  return { verdict, out };
 }
 
 const standard = standardBuiltins;

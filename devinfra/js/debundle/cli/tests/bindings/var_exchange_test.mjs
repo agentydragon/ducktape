@@ -1,19 +1,14 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { debundle } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "var_exchange");
 
 function checkMove(entry, operations, out, expectedStatus) {
-  const run = spawnSync(process.env.DEBUNDLE, [path.join(fixture, entry), path.join(fixture, operations), out], {
-    encoding: "utf8",
-  });
-  assert.ifError(run.error);
-  assert.equal(run.status, expectedStatus, run.stdout + run.stderr);
-  return JSON.parse(run.stdout);
+  return debundle([path.join(fixture, entry), path.join(fixture, operations), out], expectedStatus);
 }
 
 test("exchange a closed var initializer with var, let and const initializers", () => {

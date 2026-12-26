@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { debundle } from "../../check_move.mjs";
 
 // The callback returns through the same call site in both programs. Neither
 // the saved handles nor the fresh reads may be reconstructed from the final heap.
@@ -60,11 +61,7 @@ function split(text, units, status) {
       { op: "rename", module: "handles.mjs", binding: "saved", to: "byteConstructor" },
     ])
   );
-  const run = spawnSync(process.env.DEBUNDLE, ["--deployment", config, file, log, out], { encoding: "utf8" });
-  assert.ifError(run.error);
-  assert.equal(run.status, status, run.stdout + run.stderr);
-  const verdict = JSON.parse(run.stdout);
-  assert.equal(existsSync(out), status === 0);
+  const verdict = debundle(["--deployment", config, file, log, out], status);
   if (status) {
     assert.equal(verdict.status, "rejected");
     assert.equal(verdict.certificateStartup, undefined);

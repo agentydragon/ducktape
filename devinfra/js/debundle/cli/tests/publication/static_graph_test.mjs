@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { certify } from "../../check_move.mjs";
+import { certify, runDebundle } from "../../check_move.mjs";
 
 const fixtures = path.join(import.meta.dirname, "../../fixtures");
 const tmp = process.env.TEST_TMPDIR;
@@ -16,13 +16,7 @@ function copyInput(name, fixture = "static_graph") {
 }
 
 function split(input, out, entry = "consumer.mjs", flags = []) {
-  return spawnSync(
-    process.env.DEBUNDLE,
-    [...flags, path.join(input, entry), path.join(input, "operations.json"), out],
-    {
-      encoding: "utf8",
-    }
-  );
+  return runDebundle([...flags, path.join(input, entry), path.join(input, "operations.json"), out]);
 }
 
 test("an all-outcomes placement with a stand-in cannot certify startup", () => {

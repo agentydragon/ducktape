@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { debundle } from "../../check_move.mjs";
 
 function fixture(source) {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "receipt-"));
@@ -16,10 +16,7 @@ function fixture(source) {
     const out = path.join(dir, log ? "raw" : "authored");
     const args = [...flags, entry];
     if (log) args.push(write("log.json", JSON.stringify(log)));
-    const result = spawnSync(process.env.DEBUNDLE, [...args, out], { encoding: "utf8" });
-    assert.ifError(result.error);
-    assert.equal(result.status, status, result.stdout + result.stderr);
-    const verdict = JSON.parse(result.stdout);
+    const verdict = debundle([...args, out], status);
     if (status === 1) {
       assert.equal(verdict.status, "rejected");
       assert.equal(existsSync(out), false);

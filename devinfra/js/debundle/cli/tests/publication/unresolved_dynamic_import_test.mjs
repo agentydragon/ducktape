@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { hostFlags } from "../../check_move.mjs";
+import { hostFlags, runDebundle } from "../../check_move.mjs";
 
 const tmp = process.env.TEST_TMPDIR;
 
@@ -16,8 +16,7 @@ function run(name, source, operations, { flags = [], provider } = {}) {
   writeFileSync(entry, source);
   writeFileSync(log, JSON.stringify(operations));
   if (provider) writeFileSync(path.join(root, "provider.mjs"), provider);
-  const result = spawnSync(process.env.DEBUNDLE, [...flags, entry, log, out], { encoding: "utf8" });
-  assert.ifError(result.error);
+  const result = runDebundle([...flags, entry, log, out]);
   return { entry, out, result };
 }
 

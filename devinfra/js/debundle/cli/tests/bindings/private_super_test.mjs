@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { runDebundle } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "private_super");
 const operations = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));
@@ -13,10 +13,7 @@ function move(operationList) {
   const log = path.join(root, "operations.json");
   writeFileSync(log, JSON.stringify(operationList));
   const out = path.join(root, "out");
-  const run = spawnSync(process.env.DEBUNDLE, [path.join(fixture, "entry.mjs"), log, out], {
-    encoding: "utf8",
-  });
-  assert.ifError(run.error);
+  const run = runDebundle([path.join(fixture, "entry.mjs"), log, out]);
   return { out, status: run.status, verdict: JSON.parse(run.stdout), log: run.stdout + run.stderr };
 }
 

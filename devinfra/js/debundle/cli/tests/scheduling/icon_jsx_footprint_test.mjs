@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import { standardBuiltins } from "../../check_move.mjs";
+import { debundle, standardBuiltins } from "../../check_move.mjs";
 
 const tmp = process.env.TEST_TMPDIR;
 copyFileSync(new URL("./icon_jsx_fixture.mjs", import.meta.url), path.join(tmp, "runtime.mjs"));
@@ -48,7 +47,7 @@ writeFileSync(
     },
   ])
 );
-execFileSync(process.env.DEBUNDLE, ["--placement-only", ...standardBuiltins, entry, spec, out]);
+debundle(["--placement-only", ...standardBuiltins, entry, spec, out]);
 const emitted = path.join(out, "icons.mjs");
 assert.match(readFileSync(path.join(out, "setup.mjs"), "utf8"), /globalThis\.onSetup\(/);
 const moved = readFileSync(path.join(out, "elements.mjs"), "utf8");

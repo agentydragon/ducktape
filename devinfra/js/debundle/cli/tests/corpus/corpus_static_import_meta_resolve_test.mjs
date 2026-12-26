@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { runDebundle } from "../../check_move.mjs";
 
 const fixture = path.resolve(import.meta.dirname, "../../fixtures/cli/static_import_meta_resolve");
 
@@ -15,25 +16,20 @@ function run(entry, flags, expectedStatus, { config = "config.yaml", chunks = []
     copyFileSync(path.join(fixture, entry + ".txt"), source);
   }
   const out = path.join(root, "out");
-  const result = spawnSync(
-    process.env.DEBUNDLE,
-    [
-      "--equivalence-only",
-      "--lower-all",
-      ...flags,
-      "--spec-config",
-      path.join(fixture, config),
-      "--modules-root",
-      path.join(fixture, "modules"),
-      "--chunk",
-      `main=${entry}`,
-      ...chunks.flatMap((chunk) => ["--chunk", chunk]),
-      source,
-      out,
-    ],
-    { encoding: "utf8" }
-  );
-  assert.ifError(result.error);
+  const result = runDebundle([
+    "--equivalence-only",
+    "--lower-all",
+    ...flags,
+    "--spec-config",
+    path.join(fixture, config),
+    "--modules-root",
+    path.join(fixture, "modules"),
+    "--chunk",
+    `main=${entry}`,
+    ...chunks.flatMap((chunk) => ["--chunk", chunk]),
+    source,
+    out,
+  ]);
   const verdict = JSON.parse(result.stdout);
   assert.equal(
     result.status,

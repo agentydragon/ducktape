@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { hostFlags } from "../../check_move.mjs";
+import { hostFlags, runDebundle } from "../../check_move.mjs";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
 
 // Certified startup by default. `typeof Inner` is the only ambient read, so
@@ -21,8 +20,7 @@ function split(source, units, flags = []) {
     ])
   );
   const args = [...flags, ...hostFlags({ globals: { Inner: "absent" } }), entry, ops, out];
-  const run = spawnSync(process.env.DEBUNDLE, args, { encoding: "utf8" });
-  assert.ifError(run.error);
+  const run = runDebundle(args);
   return { entry, out, run };
 }
 

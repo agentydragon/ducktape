@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { standardBuiltins } from "../../check_move.mjs";
+import { debundle, standardBuiltins } from "../../check_move.mjs";
 
 // The importer checks the moved initializer's result inside certified startup.
 // Node separately executes the original and any published graph.
@@ -32,12 +31,7 @@ async function checkMove(body, expected, stop) {
       },
     ])
   );
-  const run = spawnSync(process.env.DEBUNDLE, [...standardBuiltins, entry, log, out], {
-    encoding: "utf8",
-  });
-  assert.ifError(run.error);
-  assert.equal(run.status, stop ? 1 : 0, run.stdout + run.stderr);
-  const verdict = JSON.parse(run.stdout);
+  const verdict = debundle([...standardBuiltins, entry, log, out], stop ? 1 : 0);
   assert.equal(verdict.mode, "certified-startup");
   assert.equal(verdict.guarantee, "all-outcomes", verdict.reason);
   assert.equal((await import(pathToFileURL(entry))).result, expected);
