@@ -8682,13 +8682,11 @@ data:
     shortest useful duration. Ask in plain terms, then submit the grant once the operator agrees or
     the task plainly requires it. Do not retry a denied grant under another key or name.
 
-    A PolicySet can contain Kubernetes, Action, or egress rules. A `PolicyBinding` attaches existing
-    sets to one subject, and for egress and Action auto-approval that subject is your Identity: read its
-    name and namespace from the `identity` line of `agentplane egress rules`. That namespace is the
-    policy namespace, which holds both the sets and the binding. `kubectl auth whoami` names the
-    Kubernetes account your credential acts as, which is not your Identity, so do not name a subject
-    from it. Discover set names with `kubectl get policysets -n <policy-namespace>` if allowed;
-    otherwise ask the operator instead of guessing or creating a set.
+    Use the Identity and policy namespace from `agentplane egress rules`.
+    `kubectl auth whoami` identifies the impersonated account. PolicyService
+    [requires an Identity subject](https://github.com/agentydragon/ducktape/blob/devel/agentplane/policy/SPEC.md#grants)
+    even for a PolicySet granting use of that account. Discover existing sets with
+    `kubectl get policysets -n <policy-namespace>` if allowed, otherwise ask the operator.
 
     Apply the binding with `kubernetes_admin` `resources_create_or_update`, using its discovered
     argument schema. Identity, `PolicySet` and `PolicyBinding` are PolicyService records that Kubernetes
@@ -8710,28 +8708,18 @@ data:
         expiresAt: "<UTC-RFC3339-instant>"
     ```
 
-    `spec.forProvider.subject` names a ServiceAccount as `{namespace, name}` instead, and only when the
-    sets hold Kubernetes rules: Kubernetes rules selected for an Identity subject report
-    `SubjectNotServiceAccount` ([Policy Controller](https://github.com/agentydragon/ducktape/blob/devel/agentplane/policy/SPEC.md)).
-
-    Your kubectl access is an egress grant: a PolicySet whose egress rule names a credential that acts as
-    a Kubernetes account. Other accounts with other roles may each have such a set. Find them among the
-    policy namespace's PolicySets, by an egress rule whose credential's description names a Kubernetes
-    account and its purpose; set names are deployment-specific, so do not guess them. To act as another
-    account, request an expiring binding of its set to your Identity. `agentplane egress rules` then
-    lists that credential with its own placeholder; pass it as `--token` on the commands that need the
-    account, and keep your preset account for the rest. Choose the account whose roles cover the missing
-    verb most narrowly. Only GitOps changes an account's roles. If no account fits, use a
-    `kubernetes_admin` Action for a one-off operation, or tell the operator which recurring verb is missing.
+    An account-use set grants the account's entire profile. Choose the narrowest
+    one covering the missing verb. Only GitOps changes native roles. If no account
+    fits, use a one-off `kubernetes_admin` Action or report the recurring gap.
+    Use the new placeholder only for commands needing that account. Keep the preset
+    account for other work.
 
     Use a binding name distinct from your standing binding: replacing that binding would replace its
     existing grants. State the requested set and duration in the Action title; durations are usually
     under a few hours.
 
-    Two requests look like they worked and grant nothing. A manifest with `subject`, `policySets` and
-    `expiresAt` written flat under `spec` is refused, because the served schema declares only
-    `spec.forProvider` and prunes the rest. A binding naming a ServiceAccount subject can be created and
-    reconciled, and decides nothing about your egress or Action calls: both are decided by Identity.
+    Keep `subject`, `policySets` and `expiresAt` under `spec.forProvider`.
+    Flat fields under `spec` cannot grant access.
 
     Approval is not a live grant. After execution succeeds, confirm effective access with
     `agentplane actions policy`, `agentplane egress rules`, or the exact `kubectl auth can-i` check.
