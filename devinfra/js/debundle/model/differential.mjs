@@ -21,7 +21,7 @@
 //   - the members of the host's prototypes: the model's lists must be Node's.
 //
 // The world. The model asks a world about the host functions that work on primitives (`worldFunction` of
-// `Runtime/Host/Interaction.lean`, listed by `corejs --host-names`). Node supplies the recorded world. Each
+// `Runtime/HostCall/Interaction.lean`, listed by `corejs --host-names`). Node supplies the recorded world. Each
 // program runs in Node first, with those functions wrapped. We record each call from a program file with a primitive
 // receiver and primitive arguments, except signatures CoreJS evaluates locally. Node still runs those calls and we
 // compare the program's output and completion. The model then runs in the world that answers exactly the recorded calls

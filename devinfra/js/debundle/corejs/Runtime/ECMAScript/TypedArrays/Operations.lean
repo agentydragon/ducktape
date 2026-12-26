@@ -3,7 +3,7 @@ module
 public import CoreJS.Runtime.ECMAScript.Error.Calls
 public import CoreJS.Runtime.ECMAScript.TypedArrays.Prototypes
 public import CoreJS.Runtime.Operators
-public import CoreJS.Runtime.Host.Interaction
+public import CoreJS.Runtime.HostCall.Interaction
 
 @[expose] public section
 

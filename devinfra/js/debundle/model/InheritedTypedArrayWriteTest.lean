@@ -1,7 +1,7 @@
 module
 
-import CoreJS.Machine.Machine
-import CoreJS.Runtime.ECMAScript.Startup
+import CoreJS.Machine.Basic
+import CoreJS.Runtime.ECMAScript.Startup.Basic
 
 public section
 

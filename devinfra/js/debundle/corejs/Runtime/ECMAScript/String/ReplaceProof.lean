@@ -1,6 +1,6 @@
 module
 
-public import CoreJS.Machine.Machine
+public import CoreJS.Machine.Basic
 
 public section
 

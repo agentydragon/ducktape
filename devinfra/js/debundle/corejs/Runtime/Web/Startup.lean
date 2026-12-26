@@ -1,7 +1,7 @@
 module
 
 public import CoreJS.Runtime.Web.Names
-public import CoreJS.Runtime.ECMAScript.Startup
+public import CoreJS.Runtime.ECMAScript.Startup.Basic
 public import CoreJS.Runtime.Web.DOM
 public import CoreJS.Runtime.Web.EventTarget
 public import CoreJS.Runtime.Web.MessageChannels

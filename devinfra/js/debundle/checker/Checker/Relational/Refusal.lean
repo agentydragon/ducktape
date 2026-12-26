@@ -2,7 +2,7 @@ module
 
 public import Checker.Machine.Footprint.Edit
 public import CoreJS.Modules.ProgramLink
-import CoreJS.Machine.Machine
+import CoreJS.Machine.Basic
 
 public section
 

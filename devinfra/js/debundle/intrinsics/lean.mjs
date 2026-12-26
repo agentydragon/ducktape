@@ -51,7 +51,7 @@ const list = (items, indent) => (items.length === 0 ? "[]" : `[\n${items.map((i)
 /** Keep in sync with `@ecma262_spec`. */
 const SOURCE = "the ECMAScript 2025 `spec.html` (tc39/ecma262 commit 84b38ad, tag es2025, `@ecma262_spec`)";
 
-/** The rows of `CoreJS.SpecRealm` (SpecRealm.lean holds the types): data only, no definitions with logic. */
+/** The rows of `CoreJS.SpecRealm` (SpecRealm/Basic.lean holds the types): data only, no definitions with logic. */
 export function leanModule(realm) {
   const objects = realm.objects.map(
     (o) =>
@@ -60,7 +60,7 @@ export function leanModule(realm) {
   );
   return `module
 
-public import CoreJS.Runtime.ECMAScript.SpecRealm
+public import CoreJS.Runtime.ECMAScript.SpecRealm.Basic
 
 @[expose] public section
 

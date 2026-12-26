@@ -1,7 +1,7 @@
 module
 
 public import Checker.SpecYaml
-public import CoreJS.Host.HostPromise
+public import CoreJS.HostContract.Promise
 public import CoreJS.Modules.ModuleInput
 
 public section

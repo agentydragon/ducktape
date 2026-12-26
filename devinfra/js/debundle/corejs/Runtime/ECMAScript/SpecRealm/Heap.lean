@@ -1,7 +1,7 @@
 module
 
 public import Std.Data.HashMap
-public import CoreJS.RealmLayout
+public import CoreJS.State.RealmLayout
 public import CoreJS.Runtime.ECMAScript.SpecRealm.Table
 
 @[expose] public section

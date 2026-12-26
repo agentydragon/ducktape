@@ -2,7 +2,7 @@ module
 
 import Checker.Deployment.Startup
 import Checker.Graph
-import CoreJS.Machine.Machine
+import CoreJS.Machine.Basic
 import NativeJs.Input
 
 public section

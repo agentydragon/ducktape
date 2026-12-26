@@ -1,7 +1,7 @@
 module
 
-public import CoreJS.Host.NodeGlobals
-public import CoreJS.Machine.Machine
+public import CoreJS.HostContract.NodeGlobals
+public import CoreJS.Machine.Basic
 public import CoreJS.Modules.LinkedInput
 public import CoreJS.Runtime.ECMAScript.Object.OwnEnumeration
 public import ESTree.Decode

@@ -2,9 +2,9 @@ module
 
 public import Checker.Machine.ClassWorld
 public import Checker.Machine.Declaration
-import CoreJS.Machine.MachineCall
-import CoreJS.OwnDataRead
-import CoreJS.SuspendingFuel
+import CoreJS.Machine.Call
+import CoreJS.Runtime.OwnDataRead
+import CoreJS.Fuel.Suspending
 
 public section
 

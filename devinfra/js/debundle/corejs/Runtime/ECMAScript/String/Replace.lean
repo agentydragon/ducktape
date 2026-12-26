@@ -2,7 +2,7 @@ module
 
 public import CoreJS.Runtime.ECMAScript.SpecRealm.Heap
 public import CoreJS.Runtime.ECMAScript.String.CodeUnits
-public import CoreJS.State
+public import CoreJS.State.Basic
 
 @[expose] public section
 

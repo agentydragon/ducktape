@@ -3,7 +3,7 @@ module
 public import Checker.Machine.Initializer
 public import Checker.Machine.Projection
 import Checker.Ordered.Execution
-public import CoreJS.CellAssignment
+public import CoreJS.State.CellAssignment
 public import CoreJS.Modules.LinkWorld
 
 public section

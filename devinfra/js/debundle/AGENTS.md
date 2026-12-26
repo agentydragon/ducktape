@@ -180,7 +180,8 @@ Name a target after its path in the package, in snake case: `corejs/Runtime/ECMA
 package, so that file is module `CoreJS.Runtime.ECMAScript.Array.Slice` and moving a file renames its module. Give every
 Lean target in a package the same prefix.
 
-Put a module's tests in `FooTest.lean` beside `Foo.lean`.
+Put a module's tests in `FooTest.lean` beside `Foo.lean`. Don't put `Foo.lean` beside a directory `Foo/`: name it
+`Foo/Basic.lean`, whose target is still `foo`.
 
 **Module system.** Use the Lean module system for every module, with `module` in the source and
 `module_system = True` on its `lean_library`. Ordinary imports use dependencies' public `.olean`, so a proof edit

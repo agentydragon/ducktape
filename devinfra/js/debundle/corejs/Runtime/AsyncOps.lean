@@ -1,6 +1,6 @@
 module
 
-public import CoreJS.AsyncPrefix
+public import CoreJS.Machine.AsyncPrefix
 public import CoreJS.Runtime.FunctionOps
 
 @[expose] public section

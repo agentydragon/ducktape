@@ -1,7 +1,7 @@
 module
 
 public import Checker.Machine.Footprint.Run
-import CoreJS.OwnDataRead
+import CoreJS.Runtime.OwnDataRead
 
 public section
 

@@ -71,7 +71,7 @@ module_excludes_inputs_test(
         "LinkedBehavior.olean",
         "ThrowEquivalent.olean",
     ],
-    target_under_test = "//devinfra/js/debundle/corejs:host_host_promise",
+    target_under_test = "//devinfra/js/debundle/corejs:host_contract_promise",
 )
 
 lean_library(
@@ -79,7 +79,7 @@ lean_library(
     testonly = True,
     srcs = ["HostEngineError.lean"],
     module_system = True,
-    deps = ["//devinfra/js/debundle/corejs:object_model"],
+    deps = ["//devinfra/js/debundle/corejs:value_object_model"],
 )
 
 module_excludes_inputs_test(

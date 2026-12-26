@@ -2,7 +2,7 @@ module
 
 public import CoreJS.Runtime.ECMAScript.Error.Calls
 public import CoreJS.Runtime.ECMAScript.Object.Prototype
-public import CoreJS.State
+public import CoreJS.State.Basic
 
 @[expose] public section
 

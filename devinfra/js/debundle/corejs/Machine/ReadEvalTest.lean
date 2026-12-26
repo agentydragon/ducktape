@@ -1,6 +1,6 @@
 module
 
-public import CoreJS.CellAssignment
+public import CoreJS.State.CellAssignment
 public import CoreJS.Machine.ReadEval
 public import CoreJS.Modules.LinkWorld
 

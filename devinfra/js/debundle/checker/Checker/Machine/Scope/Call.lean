@@ -1,6 +1,6 @@
 module
 
-import CoreJS.Machine.Frame.MachineArgumentFrame
+import CoreJS.Frame.Machine.Argument
 public import Checker.Machine.Arguments
 
 @[expose] public section

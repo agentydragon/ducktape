@@ -1,7 +1,7 @@
 module
 
-public import CoreJS.JSString
-import CoreJS.Number
+public import CoreJS.Value.JSString
+import CoreJS.Value.Number
 
 /-! A fragment of flagless, anchored RegExp. Compile to ordered alternatives
 over UTF-16 suffixes. Capture slots are local to each subexpression: branches

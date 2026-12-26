@@ -1,14 +1,14 @@
 module
 
 public import Checker.Machine.Initializer
-public import CoreJS.Footprint.CellsAgree
-public import CoreJS.Footprint.PropertyReadFootprint
-public import CoreJS.Host.HostPromise
-public import CoreJS.Machine.MachineStableIntrinsic
-public import CoreJS.OwnDataRead
-public import CoreJS.PrimitiveLiteral
-import CoreJS.Host.HostAdmission
-import CoreJS.SuspendingFuel
+public import CoreJS.Frame.Heap.CellsAgree
+public import CoreJS.Frame.Heap.PropertyRead
+public import CoreJS.HostContract.Promise
+public import CoreJS.Machine.StableIntrinsic
+public import CoreJS.Runtime.OwnDataRead
+public import CoreJS.Value.PrimitiveLiteral
+import CoreJS.HostContract.Admission
+import CoreJS.Fuel.Suspending
 
 public section
 

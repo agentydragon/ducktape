@@ -3,7 +3,7 @@ module
 public import Checker.Graph.Identity
 public import Checker.Graph.Module
 public import CoreJS.Modules.LinkedInput
-public import CoreJS.StandIn
+public import CoreJS.Opaque.StandIn
 public import ESTree.StandInSummary
 public import NativeJs.Input
 

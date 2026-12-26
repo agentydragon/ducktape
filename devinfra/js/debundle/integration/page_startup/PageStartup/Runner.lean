@@ -2,7 +2,7 @@ module
 
 public import PageStartup.RegistrationProbe
 public import PageStartup.Page
-public import CoreJS.Run
+public import CoreJS.Exe.Run
 public import Checker.Deployment.Basic
 public import Checker.Discover
 import Checker.Graph

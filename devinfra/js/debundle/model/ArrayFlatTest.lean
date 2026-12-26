@@ -1,7 +1,7 @@
 module
 
 import CoreJS.Runtime.ECMAScript.Array.Flat
-import CoreJS.Machine.Machine
+import CoreJS.Machine.Basic
 import ModelMachineExpr
 
 public section

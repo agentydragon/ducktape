@@ -1,6 +1,6 @@
 module
 
-public import CoreJS.Syntax
+public import CoreJS.Syntax.Basic
 public import CoreJS.Runtime.ECMAScript.RegExp.Substitution
 public import CoreJS.Runtime.ECMAScript.RegExp.Capture
 public import CoreJS.Runtime.ECMAScript.RegExp.Literal

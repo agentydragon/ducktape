@@ -2,7 +2,7 @@ module
 
 public import Checker.Machine.Footprint.Probe
 public import Checker.Machine.HostFree
-import CoreJS.GuardedPropertyWrite
+import CoreJS.Runtime.GuardedPropertyWrite
 
 public section
 

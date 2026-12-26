@@ -1,6 +1,6 @@
 module
 
-import CoreJS.Runtime.Object.Access
+import CoreJS.Runtime.Property.Access
 import CoreJS.Modules.ProgramLink
 
 public section

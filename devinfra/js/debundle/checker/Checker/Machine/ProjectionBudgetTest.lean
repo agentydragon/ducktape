@@ -1,7 +1,7 @@
 module
 
 import CoreJS.Modules.LinkWorld
-import CoreJS.Machine.Machine
+import CoreJS.Machine.Basic
 import CoreJS.Equivalence.UnitMatch
 import Checker.Machine.Projection
 

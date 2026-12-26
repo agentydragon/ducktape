@@ -1,6 +1,6 @@
 module
 
-public import CoreJS.Fragment
+public import CoreJS.Syntax.Fragment
 public import CoreJS.Modules.LinkWorld
 public import CoreJS.Equivalence.UnitAgreement
 

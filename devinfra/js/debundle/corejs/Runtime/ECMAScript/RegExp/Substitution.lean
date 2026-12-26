@@ -1,6 +1,6 @@
 module
 
-public import CoreJS.JSString
+public import CoreJS.Value.JSString
 
 @[expose] public section
 

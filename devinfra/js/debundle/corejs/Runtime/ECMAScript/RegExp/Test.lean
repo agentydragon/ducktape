@@ -1,6 +1,6 @@
 module
 
-public import CoreJS.Runtime
+public import CoreJS.Runtime.Dispatch
 import CoreJS.Runtime.ECMAScript.RegExp.Anchored
 import CoreJS.Runtime.ECMAScript.RegExp.Capture
 import CoreJS.Runtime.ECMAScript.RegExpMatch

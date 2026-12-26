@@ -1,6 +1,6 @@
 module
 
-public import CoreJS.LinkedScheduleDifference
+public import CoreJS.Equivalence.LinkedScheduleDifference
 public import CoreJS.Equivalence.SyntaxMatch
 public import CoreJS.Equivalence.UnitAgreement
 public import Std.Data.HashSet

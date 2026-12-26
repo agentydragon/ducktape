@@ -1,7 +1,7 @@
 module
 
 public import CoreJS.Modules.ModuleInput
-public import CoreJS.Syntax
+public import CoreJS.Syntax.Basic
 public import ESTree.ClassSelf
 public import ESTree.Map
 public import ESTree.Scan

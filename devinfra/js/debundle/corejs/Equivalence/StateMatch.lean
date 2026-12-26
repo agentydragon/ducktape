@@ -1,7 +1,7 @@
 module
 
 public import CoreJS.Equivalence.SyntaxMatch
-public import CoreJS.Runtime
+public import CoreJS.Runtime.Dispatch
 
 @[expose] public section
 

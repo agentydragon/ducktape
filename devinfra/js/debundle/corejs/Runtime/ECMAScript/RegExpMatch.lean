@@ -1,10 +1,10 @@
 module
 
-public import CoreJS.Number
+public import CoreJS.Value.Number
 public import CoreJS.Runtime.Coercion
 import CoreJS.Runtime.ECMAScript.RegExp.Anchored
 public import CoreJS.Runtime.ECMAScript.RegExp.Exec
-public import CoreJS.World
+public import CoreJS.State.World
 
 public section
 

@@ -1,10 +1,10 @@
 module
 
-public import CoreJS.Host.HostPremises
+public import CoreJS.HostContract.Premises
 public import CoreJS.Runtime.ECMAScript.Collections.Intrinsics
 public import CoreJS.Runtime.ECMAScript.Object.Prototype
 public import CoreJS.Runtime.ECMAScript.Premises
-public import CoreJS.Runtime.Host.Interaction
+public import CoreJS.Runtime.HostCall.Interaction
 
 @[expose] public section
 

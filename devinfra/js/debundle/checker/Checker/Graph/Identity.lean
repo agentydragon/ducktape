@@ -1,6 +1,6 @@
 module
 
-public import CoreJS.Syntax
+public import CoreJS.Syntax.Basic
 
 public section
 

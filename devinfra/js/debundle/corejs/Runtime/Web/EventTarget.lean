@@ -1,6 +1,6 @@
 module
 
-public import CoreJS.Runtime
+public import CoreJS.Runtime.Dispatch
 public import Lean.Data.Json
 
 @[expose] public section

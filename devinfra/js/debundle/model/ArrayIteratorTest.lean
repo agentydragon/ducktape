@@ -1,6 +1,6 @@
 module
 
-import CoreJS.Runtime.ECMAScript.Startup
+import CoreJS.Runtime.ECMAScript.Startup.Basic
 import CoreJS.Runtime.ECMAScript.Array.Prototype
 import ModelMachineExpr
 

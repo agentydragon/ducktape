@@ -404,7 +404,7 @@ test_runner(
     src = "RetrierPendingTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:machine",
         "//devinfra/js/debundle/corejs:modules_checked_link",
         "//devinfra/js/debundle/corejs:modules_linked_input",
         "//devinfra/js/debundle/estree:units",

@@ -1,7 +1,7 @@
 module
 
 public import CoreJS.Runtime.Web.Names
-public import CoreJS.Runtime
+public import CoreJS.Runtime.Dispatch
 
 @[expose] public section
 

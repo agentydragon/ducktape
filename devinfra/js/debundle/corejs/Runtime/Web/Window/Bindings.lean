@@ -1,6 +1,6 @@
 module
 
-public import CoreJS.GlobalResolution
+public import CoreJS.Runtime.GlobalResolution
 
 @[expose] public section
 

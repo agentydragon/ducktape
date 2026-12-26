@@ -2,7 +2,7 @@ module
 
 import ModelMachineExpr
 import CoreJS.Runtime.ECMAScript.Premises
-import CoreJS.Runtime.ECMAScript.Startup
+import CoreJS.Runtime.ECMAScript.Startup.Basic
 
 public section
 

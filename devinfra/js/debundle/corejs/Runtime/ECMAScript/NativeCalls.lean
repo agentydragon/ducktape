@@ -1,7 +1,7 @@
 module
 
 public import CoreJS.Runtime.ECMAScript.Object.Prototype
-public import CoreJS.World
+public import CoreJS.State.World
 
 public section
 

@@ -1,7 +1,7 @@
 module
 
 public import PageStartup.Page
-public import CoreJS.Run
+public import CoreJS.Exe.Run
 
 public section
 

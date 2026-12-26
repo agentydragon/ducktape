@@ -1,6 +1,6 @@
 module
 
-public import CoreJS.ObjectModel
+public import CoreJS.Value.ObjectModel
 
 @[expose] public section
 

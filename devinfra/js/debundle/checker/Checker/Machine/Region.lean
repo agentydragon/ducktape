@@ -1,12 +1,12 @@
 module
 
 public import Checker.Machine.Advance
-public import CoreJS.Fragment
-public import CoreJS.Machine.MachineExpression
+public import CoreJS.Syntax.Fragment
+public import CoreJS.Machine.Expression
 public import CoreJS.Modules.ProgramLink
-public import CoreJS.PrimitiveLiteral
-public import CoreJS.RegionLocal
-import CoreJS.SuspendingFuel
+public import CoreJS.Value.PrimitiveLiteral
+public import CoreJS.Frame.Heap.RegionLocal
+import CoreJS.Fuel.Suspending
 
 @[expose] public section
 

@@ -1,6 +1,6 @@
 module
 
-public import CoreJS.RealmLayout
+public import CoreJS.State.RealmLayout
 public import CoreJS.Runtime.Web.DOMException
 public import CoreJS.Runtime.Web.Error
 

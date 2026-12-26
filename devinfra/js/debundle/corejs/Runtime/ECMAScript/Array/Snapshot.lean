@@ -1,6 +1,6 @@
 module
 
-public import CoreJS.Runtime.Object.Properties
+public import CoreJS.Runtime.Property.Basic
 public import CoreJS.Runtime.ECMAScript.Array.Prototype
 
 @[expose] public section

@@ -1,11 +1,11 @@
 module
 
-public import CoreJS.Machine.Machine
-public import CoreJS.CellAssignment
-public import CoreJS.PrimitiveLiteral
-public import CoreJS.Machine.MachineExpression
-import CoreJS.SuspendingFuel
-import CoreJS.Machine.MachineCall
+public import CoreJS.Machine.Basic
+public import CoreJS.State.CellAssignment
+public import CoreJS.Value.PrimitiveLiteral
+public import CoreJS.Machine.Expression
+import CoreJS.Fuel.Suspending
+import CoreJS.Machine.Call
 
 public section
 

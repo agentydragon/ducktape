@@ -3,13 +3,13 @@ module
 public import CoreJS.Modules.DeploymentPlacement
 public import CoreJS.Modules.EntryExports
 public import CoreJS.Lowering.FromESTree
-import CoreJS.OpaqueContext
+import CoreJS.Opaque.Context
 public import CoreJS.Modules.LinkedDeployment
 public import CoreJS.Modules.ModuleInput
 import CoreJS.Modules.ModuleLocation
-public import CoreJS.OpaqueInput
+public import CoreJS.Opaque.Input
 import CoreJS.Modules.ProgramLink
-import CoreJS.StructuralRefusal
+import CoreJS.Opaque.StructuralRefusal
 public import ESTree.Map
 public import ESTree.Units
 public import ESTree.Scan

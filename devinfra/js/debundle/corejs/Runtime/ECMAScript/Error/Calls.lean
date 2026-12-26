@@ -1,6 +1,6 @@
 module
 
-public import CoreJS.State
+public import CoreJS.State.Basic
 
 @[expose] public section
 
