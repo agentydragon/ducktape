@@ -31,7 +31,7 @@ BILLING = ServiceRef(name="billing", pods=SERVICE.pods, port=Port(name="billing"
 _NGINX = "mirror.gcr.io/nginxinc/nginx-unprivileged:1.31-alpine@sha256:c3bcf3d1a53a027bfa515b9fe4fbbe7bf6b791476a5af853de439ad494b145bd"
 _CONFIG = Config(
     # TODO: Rename alternate to openai-alt and, if primary stays Anthropic-only, primary to anthropic.
-    # Move the corresponding profile directories with Chrome stopped to preserve logins and preferences.
+    # Migrate the extension's stored name along with the directory. Moving just the files breaks enrollment.
     profiles={
         "primary": ProfileConfig(),
         "openai-main": ProfileConfig(),

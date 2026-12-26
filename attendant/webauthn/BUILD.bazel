@@ -92,6 +92,7 @@ py_test(
     deps = [
         ":relay",
         "//:conftest",
+        "@pypi//pytest",
         "@pypi//pytest_asyncio",  # keep: pytest async plugin
         "@pypi//pytest_bazel",
         "@pypi//starlette",

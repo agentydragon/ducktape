@@ -86,17 +86,21 @@ on both shared starts. Provider scripts ran without another approval.
 Reopening the original directories also worked.
 
 Run `bbr test //attendant:test_profile_trial --nocache_test_results` and inspect
-`trial.txt` in the test outputs. The [driver](profile_trial.py) opens windows
-sequentially, reversing their order on restart. It checks the browser count,
-tab counts and authenticated reads before recording memory.
+`trial.txt` in the test outputs. The [driver](profile_trial.py) starts one window,
+then launches the remaining three concurrently. On restart it starts with
+the last profile. It checks the browser count, tab counts and authenticated
+reads before recording memory.
 
-**Before migration**, give each extension a durable profile binding and test
-concurrent startup and reconnects. The trial selects a native messaging
-socket by launch order. That would risk routing requests to the wrong
-account after a reconnect. A shared display also exposes all windows to the
-viewer, and restarting Chrome interrupts every profile. Real services may
-invalidate a copied session. Keep the original directories offline and
-verify each account before resuming traffic.
+The original measurements used launch order to select the native messaging
+socket. The trial now uses [persistent profile names](webauthn/README.md#how-it-works)
+and one socket for the shared browser. After sampling, it disconnects all four
+extensions simultaneously and checks each identity and authenticated read again.
+
+**Before migration**, test key forwarding and desktop handback with all
+profiles on one display. A shared display exposes all windows to the viewer, and
+restarting Chrome interrupts every profile. Real services may invalidate a
+copied session. Keep the original directories offline and verify each account
+before resuming traffic.
 
 ## Future work
 
