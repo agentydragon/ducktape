@@ -78,20 +78,28 @@ def loadModule (path : System.FilePath) (collectConstructorOffsets := false)
     constructorOffsets
     resolvedWithSpans := if identifierSpans then some resolved else none }
 
+/-- Read the files side by side. The first failure in request order is the one reported. -/
 private def readProviders (root : System.FilePath) (requests : Array String)
     (read : String → System.FilePath → IO α) : IO (Std.TreeMap String α) := do
   IO.ofExcept (EsmSplit.validateModulePaths requests.toList)
   let root ← IO.FS.realPath root
-  let mut files : Std.TreeMap String α := {}
-  for name in requests do
-    if ← IO.checkCanceled then throw (IO.userError "module read canceled")
+  let reading ← requests.mapM fun (name : String) => return (name, ← IO.asTask do
     let path := root / name
     unless (← IO.FS.realPath path) == path do
       throw (IO.userError s!"unsupported module alias: {name}")
     unless (← path.metadata).type == .file do
       throw (IO.userError s!"expected a regular module file: {name}")
-    files := files.insert name (← read name path)
-  return files
+    if ← IO.checkCanceled then throw (IO.userError "module read canceled")
+    read name path)
+  try
+    let mut files : Std.TreeMap String α := {}
+    for (name, file) in reading do
+      if ← IO.checkCanceled then throw (IO.userError "module read canceled")
+      files := files.insert name (← IO.ofExcept file.get)
+    return files
+  catch error =>
+    for (_, file) in reading do IO.cancel file
+    throw error
 
 /-- The entry file of a graph: its path, its module name and the directory that module names are relative to. -/
 structure EntryFile where
@@ -217,10 +225,10 @@ def compareDirectory
     let details := (if missing.isEmpty then [] else ["missing: " ++ ", ".intercalate missing]) ++
       (if unexpected.isEmpty then [] else ["unexpected: " ++ ", ".intercalate unexpected])
     throw (IO.userError ("output module set differs; " ++ "; ".intercalate details))
-  let mut readback : Readback := { directory := dir, files := {}, writtenImports := {} }
-  for (part, original) in parts do
-    let original ← if part.verbatim then pure none else some <$> IO.ofExcept original.get
-    for (name, planned) in part.programs.toList do
+  -- Every file is read and compared by itself. The first failure in module order is the one reported.
+  let reading ← parts.flatMapM fun (part, original) => part.programs.toList.mapM fun (name, planned) =>
+    return (name, ← IO.asTask do
+      let original ← if part.verbatim then pure none else some <$> IO.ofExcept original.get
       let path := dir / name
       if part.verbatim && !part.host then
         unless (← IO.FS.readBinFile path) == part.source.toUTF8 do
@@ -238,13 +246,17 @@ def compareDirectory
           IO.ofExcept <| (ESTree.OutputCheck.compare original planned parsed.program).mapError fun why =>
             s!"output module {name} differs from its generated ESTree: {why}"
         | none => IO.ofExcept (unitProgram parsed.program)
-      let constructorOffsets := match siteOffsets with
-        | some offsets => readback.constructorOffsets.insert name offsets
-        | none => readback.constructorOffsets
-      readback := { readback with
-                    files := readback.files.insert name program
-                    constructorOffsets
-                    writtenImports := readback.writtenImports.insert name parsed.writtenImports.toList }
+      return (program, siteOffsets, parsed.writtenImports.toList))
+  let mut readback : Readback := { directory := dir, files := {}, writtenImports := {} }
+  for (name, file) in reading do
+    let (program, siteOffsets, writtenImports) ← IO.ofExcept file.get
+    let constructorOffsets := match siteOffsets with
+      | some offsets => readback.constructorOffsets.insert name offsets
+      | none => readback.constructorOffsets
+    readback := { readback with
+                  files := readback.files.insert name program
+                  constructorOffsets
+                  writtenImports := readback.writtenImports.insert name writtenImports }
   return readback
 
 private def stageModule (stage : System.FilePath) (name text : String) : IO Unit := do
@@ -297,8 +309,8 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
   let promoted ← IO.mkRef false
   try
     profilePublicationStage "write" do
-      for (part, original) in originals do
-        if part.host then continue
+      let writing ← originals.mapM fun (part, original) => IO.asTask do
+        if part.host then return
         if part.verbatim then
           let [name] := part.programs.keys |
             throw (IO.userError "expected one module for a verbatim source")
@@ -309,6 +321,9 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
             let text ← IO.ofExcept ((ESTree.Print.program original program (part.leading.getD name #[])).mapError fun why =>
               s!"printing {name}: {why}")
             stageModule stage name text
+      -- Wait for all of them, so that none writes to a stage that a failure removed.
+      let written := writing.map Task.get
+      for done in written do IO.ofExcept done
     let readback ← profilePublicationStage "readback" <| compareDirectory originals stage collectConstructorOffsets
     let result ← profilePublicationStage "verify" <| check readback
     if result.isOk then

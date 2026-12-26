@@ -587,7 +587,7 @@ theorem GraphInput.push_sources {input next : GraphInput} {file}
     (pushed : input.push file = .ok next) :
     next.standIns = input.standIns ∧ ∃ original sites,
       next.files = input.files.push (file, original, sites) := by
-  simp only [GraphInput.push, bind, Except.bind, pure, Except.pure] at pushed
+  simp only [GraphInput.push, GraphInput.add, bind, Except.bind, pure, Except.pure] at pushed
   repeat' first | contradiction | split at pushed
   all_goals cases pushed
   all_goals exact ⟨rfl, _, _, rfl⟩

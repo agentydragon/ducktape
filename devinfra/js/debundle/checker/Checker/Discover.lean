@@ -50,8 +50,7 @@ def discover (entry : GraphModule) (deps : List String) (root : System.FilePath)
       if let some read := reading then IO.cancel read
       if let some read := summarizing then IO.cancel read
     try
-      for file in layer do
-        result ← IO.ofExcept (result.push file)
+      result ← IO.ofExcept (result.pushAll layer)
     catch error =>
       cancel
       throw error
