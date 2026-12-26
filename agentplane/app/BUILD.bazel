@@ -84,6 +84,10 @@ ts_proto_library(
     node_modules = "//:node_modules",
     proto = ":public_config_proto",
     protoc_gen_options = {"rewrite_imports": "./buf/validate/validate_pb.js:./third_party/protovalidate"},
+    visibility = [
+        "//agentplane/app:__subpackages__",
+        "//agentplane/frontend:__subpackages__",
+    ],
     deps = [
         "//agentplane/proto:session_pb",
         "//third_party/protovalidate:validate_pb",
