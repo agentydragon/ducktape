@@ -117,7 +117,7 @@ func fixture(t *testing.T) (*observer, func(string, string, float64)) {
 				if labels["pool"] != pool {
 					t.Fatalf("missing pool: %v", m)
 				}
-				if strings.Join([]string{labels["suite"], labels["outcome"]}, "/") != selector {
+				if strings.Join([]string{labels["suite"], labels["outcome"] + labels["timing"]}, "/") != selector {
 					continue
 				}
 				got := m.GetGauge().GetValue() + m.GetCounter().GetValue()
@@ -191,6 +191,28 @@ func (f *fakeBB) SearchExecution(_ context.Context, req *espb.SearchExecutionReq
 	return out, nil
 }
 
+func TestFirstPendingTiming(t *testing.T) {
+	o, check := fixture(t)
+	rows := map[string]observation{}
+	for _, id := range []string{"early", "atQueue", "atStart", "late"} {
+		rows[id] = observation{"kubevirt", pending}
+	}
+	o.commit(time.Unix(1015, 0), 1, rows, nil)
+	o.commit(time.Unix(1030, 0), 1, rows, nil)
+	completed := []*espb.Execution{
+		finished("early", 1016, 1018), finished("atQueue", 1015, 1018),
+		finished("atStart", 1005, 1015), finished("late", 1005, 1010), finished("unseen", 1005, 1007),
+	}
+	for range 2 {
+		o.audit(time.Unix(1100, 0), completed)
+	}
+	check("first_pending_total", "kubevirt/before_queue", 1)
+	check("first_pending_total", "kubevirt/in_wait", 1)
+	check("first_pending_total", "kubevirt/after_start", 2)
+	check("first_pending_total", "firecracker/after_start", 0)
+	check("executions_total", "kubevirt/missed_pending", 0)
+}
+
 func TestIndependentAudit(t *testing.T) {
 	o, check := fixture(t)
 	s := source{client: &fakeBB{}}
@@ -211,5 +233,6 @@ func TestIndependentAudit(t *testing.T) {
 	for _, outcome := range []string{"seen_pending", "missed_pending", "unknown"} {
 		check("executions_total", "kubevirt/"+outcome, 1)
 	}
+	check("first_pending_total", "kubevirt/in_wait", 1)
 	check("last_history_success_timestamp_seconds", "/", 1200)
 }

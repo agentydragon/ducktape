@@ -34,7 +34,16 @@ Every two minutes a separate SearchExecution query scans the last two hours by e
 This includes executions missed by live discovery. Indexing delay, missing clocks, actions
 without a worker start and actions outside that window limit the comparison. The process
 counts a completed execution once if the worker started since process startup and timestamps
-are ordered. Queue duration spans enqueue to worker start. For waits of at least 60 seconds,
+are ordered. Queue duration spans enqueue to worker start.
+
+For every eligible execution observed pending, `buildbuddy_observer_first_pending_total`
+classifies its first pending sample relative to the recorded interval, even for short waits.
+`in_wait` spans enqueue (inclusive) to worker start (exclusive). `after_start` includes
+observations at worker start and can reveal delayed stage updates. `before_queue` flags
+inconsistent clocks or attempt histories. This counts one sample per execution. It excludes
+executions never observed pending and cannot measure the accuracy of every subsequent poll.
+
+For waits of at least 60 seconds,
 `buildbuddy_observer_executions_total` distinguishes three outcomes.
 
 - `seen_pending` means the first pending observation fell inside that wait.
