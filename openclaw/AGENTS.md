@@ -6,10 +6,8 @@ Read upstream release notes for **state migrations and retired config keys**; ex
 maintenance window for any instance whose state predates the release. 2026.8.1 took
 public-coder down ~5h; diagnosis and recovery runbook: <debug/2026_8_1_recovery/README.md>.
 
-- **An instance cannot repair itself.** Startup hard-fails on a pending state migration; only
-  `doctor --fix` runs it, and `assertConfigWriteAllowedInCurrentMode` aborts it under
-  `OPENCLAW_NIX_MODE=1`, which the wrapper sets. Recover with a one-off Job setting
-  `OPENCLAW_NIX_MODE=0` (`""` does not work: `--set-default` expands `${OPENCLAW_NIX_MODE:-1}`).
+- **Pre-2026.8.1 state:** use the [migration runbook](debug/2026_8_1_recovery/README.md#runbook-for-another-instance).
+  Stop all writers first. Nix mode blocks `doctor --fix`.
 - **Retired config keys are ignored silently** and the behaviour they suppressed returns (how
   the Control UI started demanding device pairing). Run `openclaw doctor` after a bump and act
   on "Legacy config keys detected".
@@ -28,14 +26,8 @@ public-coder down ~5h; diagnosis and recovery runbook: <debug/2026_8_1_recovery/
 
 ## Verifying a rollout
 
-The Deployments have no probes, so `1/1 Running` proves nothing. Check for a listener on the
-gateway port (18789 = `0x4965`):
-
-```bash
-kubectl -n <ns> exec <pod> -c openclaw -- sh -c 'cat /proc/net/tcp /proc/net/tcp6 | grep -c 4965'
-```
-
-HTTP 403 from inside the pod is the gateway's auth (serving); `000` means nothing listens.
-
-Suspending these Flux Kustomizations by hand does not hold: `flux-system` reconciles them,
-clearing `spec.suspend` and restoring `replicas: 1`. Scale down and work promptly.
+Check the target Deployment’s probes. The [parked Public Coder template](../cluster/cdk8s/public_coder/app.py)
+expects HTTP 200 on `:18789/healthz` without authentication. A 403 on `/` or
+`/readyz` confirms a listener only. Check both gateway and relay readiness.
+Keep long state reads in mind before adding restarting probes. On HDD,
+startup progressed at ~940 KB/s for minutes.
