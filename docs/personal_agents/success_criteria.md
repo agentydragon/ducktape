@@ -60,7 +60,7 @@ loses its history in a way a clone in a subdirectory does not.
 **Options if it fails, in increasing order of departure from today's setup**:
 `mode: remote` (no per-turn sync, workspace stays put); OpenClaw's cloud-worker
 path, whose git-based sync already solves this properly and makes PR authorship
-first-class ([verdicts.md](verdicts.md) § Still open); or a different harness entirely.
+first-class ([worker review](verdicts.md#workerprovider)); or a different harness entirely.
 
 ## S3 — A permanent instruction survives into a later session (hard requirement)
 

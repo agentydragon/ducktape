@@ -95,12 +95,9 @@
   means for a personal-data agent: with `sandbox.mode: "off"` there is no
   isolation _within_ the boundary, which is the acknowledged cost of this shape.
 - Whether the split topology (W2) can be had without the OpenShell relay —
-  cloud workers being the candidate (<../verdicts.md> § Still open).
+  [cloud workers](../verdicts.md#workerprovider) being the candidate.
 - Whether OpenClaw-inside-OpenShell (whole harness, NemoClaw-style) is
   declarable here: the `agents.x-k8s.io` `Sandbox` CRD has no network-policy
   field (`operatingMode`, `podTemplate`, `service`, `shutdownPolicy`,
   `shutdownTime`, `volumeClaimTemplates`), so that shape would still need its
   egress boundary from elsewhere.
-- Cloud workers as a topology — OpenClaw's mature git-based split
-  (<../verdicts.md> § Still open) — untested, and its bundled provider leases
-  cloud VMs.
