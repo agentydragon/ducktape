@@ -137,7 +137,7 @@ When the algorithm, a refusal or an assumption changes, update
 [cli/ALGORITHM.md](cli/ALGORITHM.md) in the same PR. When a step of the plan lands,
 remove it from [cli/PLAN.md](cli/PLAN.md).
 
-For a JavaScript regression, identify the underlying [ECMAScript operation](README.md#modeling-an-ecmascript-algorithm)
+For a JavaScript regression, identify the underlying [ECMAScript operation](docs/modeling.md#modeling-an-ecmascript-algorithm)
 and the other callers that share its law. Use the spec's vocabulary. Keep
 realm setup separate from evaluation. Justify any object-specific rule by
 its spec or host contract and test the boundary where it stops applying.

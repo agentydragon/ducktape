@@ -48,7 +48,7 @@ stable. Remove resolved items. Priorities live in the [work queue](../TODO.md#re
 - [ ] **B5. Primitives.** Separate language operations, built-in calls, ambient access and replay helpers in [`Prim`](../EsmSplit/CoreJS/Syntax.lean). Start with one overlapping dispatch path (C5).
 - [ ] **B6. Logging.** Represent `console.log` as an interaction. Test argument order and a throwing replacement before retiring `State.out` users.
 - [ ] **B7. Jobs.** Specify where promise reactions and [Window microtasks](../EsmSplit/CoreJS/Runtime/Web/Startup.lean) share a queue. Compare interleaving and reentry with a browser.
-- [ ] **B9. Spec names.** Apply the [modeling rule](../README.md#modeling-an-ecmascript-algorithm)
+- [ ] **B9. Spec names.** Apply the [modeling rule](../docs/modeling.md#modeling-an-ecmascript-algorithm)
       to [host property access](../EsmSplit/CoreJS/Runtime/Host/Properties.lean).
       Follow [`baseConstructorResult`](../EsmSplit/CoreJS/Runtime/ClassOps.lean)
       for the spec operation and each shortcut's guard.
@@ -66,7 +66,7 @@ stable. Remove resolved items. Priorities live in the [work queue](../TODO.md#re
       absent keys, error realm) from implementations. Test a property
       replacement against a stable read. Compare [global binding replacement](../model/writable_global_test.mjs).
       Reject contradicted premises. Specify [which promises survive unknown calls](../cli/PLAN.md#step-1-contracts-for-outside-calls).
-- [ ] **C4. Values.** Consolidate [boundary conversions](../README.md#builtins-and-web-apis)
+- [ ] **C4. Values.** Consolidate [boundary conversions](../docs/modeling.md#builtins-and-web-apis)
       while preserving object identity and limiting access to handed handles.
 - [ ] **C5. Built-ins.** Trace one built-in through CoreJS and [startup continuations](../EsmSplit/CoreJS/Runtime/ECMAScript/Startup.lean). Pick one implementation after checking callbacks, exceptions and observable property reads.
 - [ ] **C6. Web APIs.** Try Web IDL descriptors for one interface. Compare getter order, receiver checks and throws before expanding coverage.
@@ -81,4 +81,3 @@ stable. Remove resolved items. Priorities live in the [work queue](../TODO.md#re
 - [ ] **E3. Old paths.** Audit [stand-ins](../cli/README.md#untouched-modules-as-opaque-stand-ins) separately: account for opaque callbacks or require full lowering for D1.
 - [ ] **E5. Reachability.** Check initializer proofs and [experimental tools](code_structure.md)
       against binaries, tests and downstream users before retiring them.
-- [ ] **E6. Documentation.** Check historical proof and replay notes against the live CLI. Move obsolete examples out of the [Debundle manual](../cli/README.md) and test the remaining commands.

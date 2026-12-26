@@ -1,51 +1,20 @@
 # Debundle: specification
 
-What `debundle` guarantees to spec authors: spec scope, selector resolution and
-assignment, as implemented by the Lean Debundle
-checker. Debundle' acceptance contract: <cli/SPEC.md>. How to write
-selectors: <docs/selectors.md>. Selector-resolution implementation:
-<docs/selector_resolution.md>.
+What `debundle` guarantees to spec authors: how a spec is read, how selectors resolve, and who owns
+what. When a split is accepted: <cli/SPEC.md>. How to write selectors: <docs/selectors.md>.
 
 ## Input and spec scope
 
-One run or validation resolves one exact spec against one configured input
-program. The program may contain multiple chunks; each entity is resolved only
-against the chunk named by its spec tree. The matcher does not consult another
-spec or another source snapshot. Structural matching follows the rules below:
-tree equality with the documented holes and consistent lexical alpha-renaming.
+One run resolves one spec against one input program. The program may have several chunks. Each
+entity is resolved only against the chunk that its spec tree names. The matcher consults no other
+spec and no other build. A new build needs its own reviewed spec and its own check.
 
-Authoring tools may inspect that same spec and source, then report selector
-diagnostics or propose structural candidates. Those reports do not establish
-semantic intent and do not change the spec unless an author explicitly applies
-an edit. A new upstream snapshot needs its own reviewed spec and exact validation
-against that snapshot.
+Tools may report diagnostics or propose selectors. They do not establish what an author meant, and
+the spec changes only when an author edits it.
 
-### Goal: verified debundling of real bundles
-
-Given a production JavaScript bundle and an explicit spec, recover readable
-modules and names. Prove that the files actually emitted realize the
-requested split and preserve observable behavior under the stated contract.
-Verbose YAML is an acceptable cost.
-
-The required [execution contract](cli/SPEC.md#acceptance) uses one
-suspending machine. Compare the original and reinstalled split before
-jobs and through the FIFO drain at every original budget, including zero
-and one, in each admitted world and common display. Preserve public live
-cells and [certify normal startup](cli/SPEC.md#what-success-must-mean).
-Equivalence under arbitrary subsequent client interactions is a
-[research objective](cli/PLAN.md#later-calls).
-Test real consumers now, and extend the guarantee one observation at a time.
-
-A sequence of individually proved operations is one implementation choice.
-The checker can also compare the original and final linked programs
-directly or prove a group of changes together. Neither the CLI nor the
-proof needs to express a split as a sequence of intermediate layouts.
-
-Soundness is required. A safe reshuffling that the checker cannot prove
-is a coverage gap. An accepted reshuffling that breaks a promised
-observation is a correctness defect: block that case until the rule is
-fixed. A heuristic, a high success rate or a passing example cannot
-discharge a proof obligation.
+Soundness is required. If the checker cannot prove a safe split, that is a gap. If it accepts a split
+that breaks a promised observation, that is a defect: block the case until the rule is fixed. A
+heuristic, a success rate or a passing example is no proof.
 
 ### Placement planning is out of scope
 
@@ -109,26 +78,15 @@ input; it does not authorize publication.
 
 ## Unassigned source
 
-The destination policy must resolve to authored owners and explicit
-request lists. In particular, replace `split_intervals` expansion with
-named owners for the separate runs and rows for every affected importer.
-Do not invent a sibling module, residual path or edge to satisfy a
-schedule. The policies below describe existing resolver behavior.
-Generated placements need explicit authoring before certification.
+Every chunk selects what happens to the source that no module claims:
 
-Every configured chunk selects one `unassigned_mode` destination policy:
+| `kind`            | Destination of unclaimed source                              |
+| ----------------- | ------------------------------------------------------------ |
+| `inline_in_entry` | Stays in the chunk entry.                                    |
+| `catchall_file`   | Goes to the module `target`, by default `residual/unhandled` |
 
-| `kind`                 | Destination of unclaimed source                                                                                                                                                                                                                                                                                                                                              |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `inline_in_entry`      | Keep it in the chunk entry.                                                                                                                                                                                                                                                                                                                                                  |
-| `catchall_file`        | Collect it in `target`, defaulting to `residual/unhandled`.                                                                                                                                                                                                                                                                                                                  |
-| `per_atomic_group`     | Emit one module at `__auto/atomic_groups/NNNN` per wholly unclaimed atomic group.                                                                                                                                                                                                                                                                                            |
-| `coarse_atomic_groups` | Optionally complete atoms for listed sole authored owners, then group remaining wholly unclaimed atoms by strict fixed-owner reachability and fine evaluation interval when their public export names have compatible origins; then co-locate complete actual mutual SCCs made only of generated residual modules when their combined public export names remain compatible. |
-
-Debundle refuses `per_atomic_group` and `coarse_atomic_groups` while any
-executable unit of the chunk stays unclaimed; claim all units or use
-`inline_in_entry` or `catchall_file`. `coarse_atomic_groups` may list
-`complete_partial_atomic_groups_for`: chunk-local authored module paths.
+A catchall module needs an import list like any other. Debundle never invents a module, a path or an
+import to satisfy an order.
 
 ## Repeated `var` declarations
 
@@ -247,8 +205,7 @@ Unexpected operational failures propagate as command errors.
 Each `nearest_unclaimed[].reason` is a tagged object with a `code` and the
 corresponding syntax evidence (declarator index and shapes, class member key,
 item category/kind, or uncovered declarator gap). Scores rank diagnostic
-similarity only. Human output renders the same evidence at presentation time;
-serde does not render reason text.
+similarity only. Human output renders the same evidence.
 
 Entities that resolve to one place each report `unsatisfiable`, with `group`
 naming the first of them as a chunk-local identifier. The `witness` names them
@@ -287,11 +244,3 @@ printed module therefore also checks the text between its top-level items: exact
 comment lines before each item, and whitespace elsewhere. An injected, altered or dropped
 comment refuses publication like any other mismatch. The text sits outside every callable's
 source range, so `Function.prototype.toString` and the callable-text check are unaffected.
-
-## Retired keys
-
-The config blocks `host_behavior`, `program_premises`, `chunk_analysis_options`,
-`chunk_export_purity`, `browser_harness` and `write_js_tree`, the analysis keys
-of `annotations:` entries, and `claim_statement`'s `no_reentry_call` configured
-the retired Rust analysis and are rejected. Former semantics:
-[Rust pipeline SPEC at `c9c6b1c577`](https://github.com/agentydragon/ducktape/blob/c9c6b1c577f658b63314dbe25b40a87259d18fe2/devinfra/js/debundle/rust_pipeline/SPEC.md).
