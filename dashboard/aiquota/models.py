@@ -22,7 +22,7 @@ class PaceResult(BaseModel):
     deviation: float
     projected_at_reset: float | None
     seconds_to_exhaust: float | None
-    stable: bool
+    forecast_stable: bool
 
 
 class ExtraSpend(BaseModel):

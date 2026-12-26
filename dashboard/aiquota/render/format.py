@@ -198,16 +198,16 @@ def format_paid_credit_balance(raw: str | None, unlimited: bool = False) -> str:
 
 
 def format_pace(pace: PaceResult | None) -> str | None:
-    if pace is None or not pace.stable:
+    if pace is None:
         return None
-    sign = "+" if pace.deviation >= 0 else "-"
-    return f"{sign}{abs(round(pace.deviation))} pp"
+    delta = round(pace.deviation)
+    return f"{delta:+d} pp" if delta else "0 pp"
 
 
 def format_exhaustion_duration(pace: PaceResult | None) -> str | None:
     if (
         pace is not None
-        and pace.stable
+        and pace.forecast_stable
         and pace.projected_at_reset is not None
         and pace.projected_at_reset > 100.5
         and pace.seconds_to_exhaust is not None
@@ -217,7 +217,7 @@ def format_exhaustion_duration(pace: PaceResult | None) -> str | None:
 
 
 def format_pace_forecast(pace: PaceResult | None) -> str | None:
-    if pace is None or not pace.stable or pace.projected_at_reset is None:
+    if pace is None or not pace.forecast_stable or pace.projected_at_reset is None:
         return None
     projected = pace.projected_at_reset
     exhaustion_duration = format_exhaustion_duration(pace)

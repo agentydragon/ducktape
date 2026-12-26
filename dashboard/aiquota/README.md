@@ -146,8 +146,13 @@ Details show the full local timestamp and zone. USD summaries show cents for amo
 10 major units when needed, a signed less-than-one-cent threshold for smaller nonzero amounts,
 and whole units above 10. Other currencies retain their provider-reported minor-unit precision
 below 10. Exact details appear when rounding hides a difference at the currency's precision;
-provider precision remains in the underlying response. Forecasts extrapolate average usage
-since the window started.
+provider precision remains in the underlying response.
+
+Pace is the percentage of quota used minus the percentage of the window elapsed.
+It is available throughout a fresh, unexhausted window, including immediately after a
+new reading confirms a reset. A rounded delta of zero displays as `0 pp`.
+Forecasts extrapolate average usage since the window started and are suppressed
+during the first and last 5% of the window.
 The meter fill shows quota used and its tick shows elapsed window time.
 
 Provider observations become stale after ten minutes or two configured quota poll
