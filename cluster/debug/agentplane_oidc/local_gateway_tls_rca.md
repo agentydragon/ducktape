@@ -1,14 +1,14 @@
 # Local Gateway TLS reset: root cause
 
-Read-only probes 2026-09-11 05:53–06:15 UTC on Cilium 1.19.6. App pod
-`agentplane-app-575bc59dcc-74bb2` (`10.244.2.184`, endpoint 1939, identity 60520) on `ovh-ns103711` (`147.135.39.176`). No cluster configuration changed;
-the only writes were trace files under `/tmp` in the cilium-agent container,
-deleted afterwards.
+2026-09-11, Cilium 1.19.6. Disabling source preservation on the policy
+proxy [stopped the resets](#canary-result-2026-09-11) without relaxing SNI
+policy. For HTTP 403 after a successful handshake see the
+[separate backend grant](../../docs/cilium_network_policy.md#egress-through-a-local-gateway).
 
 ## Root cause
 
-The app's egress rule to `host`/`remote-node`:443 carries `serverNames`
-(<../../k8s/agentplane-staging/agentplane-staging.k8s.yaml>). SNI is an L7 rule, so
+The app's egress rule to `host`/`remote-node`:443 carried `serverNames`.
+SNI is an L7 rule, so
 Cilium redirects the connection to the node's Envoy policy proxy (listener
 `cilium-proxylib-egress:19983`), which opens its own upstream TCP connection to
 the original destination. With `proxy-use-original-source-address: true` (chart
@@ -63,43 +63,12 @@ Verified-TLS handshakes (`ssl.create_default_context` + certifi, SNI
 | egress proxy `10.244.1.185` on ovh-ns103656 (host/remote-node:443, no L7 rule) | own node `147.135.39.162:443` | TLS 1.3 3/3            |
 | same                                                                           | remote `147.135.37.175:443`   | TLS 1.3 3/3            |
 
-The fourth row is the discriminating control: same node class, same
-destination class, no L7 rule, no failure.
-
-Node state on `ovh-ns103711`, from the cilium-agent pod:
-
-- `cilium-dbg status`: `Routing: Network: Tunnel [vxlan] Host: Legacy`,
-  `Masquerading: IPTables [IPv4: Enabled]`, `Host firewall: Disabled`,
-  `Proxy Status: OK, ip 10.244.2.240, 17 redirects active`.
-- `ip rule`: `9: fwmark 0x200/0xf00 lookup 2004`, `100: lookup local`, main.
-  Table 2004 is `local default dev lo`; table 2005 is empty (the from-proxy
-  rules are skipped in tunnel mode,
-  [`requireFromProxyRoutes`](https://github.com/cilium/cilium/blob/9a8982433e18019e290b8199c0c4ad24f66befe8/pkg/proxy/routes.go)).
-- `ss -lntpe`: all Gateway `0.0.0.0:443`/`:80` listeners and the policy proxy
-  `127.0.0.1:19983` carry `fwmark:0xb00`.
-- `iptables-save -t nat`, `CILIUM_POST_nat` in order: `MASQUERADE` for
-  `-s 10.244.2.0/24 ! -d 10.244.2.0/24 ! -o cilium_+`, then `ACCEPT` for
-  `--mark 0xa00/0xe00` (`exclude proxy return traffic from masquerade`), then
-  the host→cluster SNATs. Raw-table NOTRACK rules cover only `-o cilium_host`
-  and `--mark 0x200/0xf00`, not this upstream.
-- `cilium-dbg monitor -v --related-to 1939` during a local probe (port 41166)
-  and a remote probe (50378):
-
-  ```text
-  Policy verdict log: ... egress, action redirect, match L3-L4, 10.244.2.184:41166 -> 147.135.39.176:443 tcp SYN
-  -> proxy port 19983 ... identity 60520->unknown state new ... 10.244.2.184:41166 -> 147.135.39.176:443 tcp SYN
-  -> endpoint 1939 ... identity unknown->60520 state reply ... orig-ip 147.135.39.176: 147.135.39.176:443 -> 10.244.2.184:41166 tcp SYN, ACK
-  -> endpoint 1939 ... identity unknown->60520 state reply ... 147.135.39.176:443 -> 10.244.2.184:41166 tcp ACK, RST
-  Policy verdict log: ... action redirect ... 10.244.2.184:50378 -> 147.135.37.175:443 tcp SYN
-  -> proxy port 19983 ... 10.244.2.184:50378 -> 147.135.37.175:443 tcp SYN
-  -> endpoint 1939 ... identity remote-node->60520 state reply ... 147.135.37.175:443 -> 10.244.2.184:50378 tcp SYN, ACK
-  -> proxy port 19983 ... 10.244.2.184:50378 -> 147.135.37.175:443 tcp ACK, FIN
-  ```
-
-  Both paths are redirected to the same proxy; `identity unknown` on the local
-  path is `resolve_srcid_ipv4` discarding an ipcache answer of `HOST_ID` for a
-  proxy-marked packet. Monitor aggregation hides repeated flags, so the absence
-  of further SYN-ACK lines is not evidence.
+On `ovh-ns103711` (VXLAN, legacy host routing, iptables masquerade, host
+firewall off), both Gateway and policy listeners carried mark `0xb00`.
+`cilium-dbg monitor -v --related-to 1939` showed local and remote SYNs
+redirected to port 19983. Only the local probe returned a SYN-ACK with
+unknown identity followed by RST. Monitor aggregation hides repeated flags.
+The Envoy log was silent.
 
 - Host-namespace sockets sampled every 200 ms during the failing probe on port
   60952 (`ss -tanoe`, `/proc/net/nf_conntrack`):
@@ -152,105 +121,27 @@ Node state on `ovh-ns103711`, from the cilium-agent pod:
   socket and draw a challenge ACK instead: the collision, not the NAT, is the
   defect.
 
-## Upstream Cilium
-
-No issue matches this exact shape (pod egress SNI policy → hostNetwork Gateway
-on the same node). Same family:
-
-- [#47769](https://github.com/cilium/cilium/issues/47769): ingress proxy upstream
-  leg "5-tuple-shaped like the downstream connection", reply re-classified as
-  proxy traffic (1.20, VXLAN, open).
-- [#48045](https://github.com/cilium/cilium/issues/48045): Gateway same-node
-  backends fail in tunnel mode; `proxy-use-original-source-address: "false"`
-  resolves it (open).
-- [L7 traffic management docs](https://docs.cilium.io/en/stable/network/servicemesh/l7-traffic-management/):
-  E/W CECs must set `cec.cilium.io/use-original-source-address: "false"`, as
-  binding upstream sockets to the original source address/port "may cause
-  5-tuple collisions".
-- [`--proxy-use-original-source-address`](https://docs.cilium.io/en/v1.19/cmdref/cilium-agent/)
-  "doesn't affect Ingress/Gateway API": the Gateway's own upstreams already run
-  without source preservation; only policy proxies keep it.
-
 ## DNS and availability
 
-- `*.allegedly.works` is five node A records, TTL 300
-  (<../../../tf/gitops/route53-domain-delegation/main.tf>); CoreDNS runs `loadbalance` and
-  `cache 30`, Talos's stock Corefile
-  ([`CoreDNSConfigMap`](https://github.com/siderolabs/talos/blob/main/internal/app/machined/pkg/controllers/k8s/internal/k8stemplates/coredns.go)).
-- JWKS: `httpx.get(..., timeout=10)` in <../../../finance/plaid/spend/oidc_principal.py>,
-  no retries; `socket.create_connection` stops at the first address whose TCP
-  connect succeeds, which the policy proxy always is. The TLS reset is
-  terminal, so P(fail) ≈ 1/5 per fetch from a Gateway-node pod; observed 4/12
-  from the app pod with normal DNS on 2026-09-11. Token exchange uses Authlib
-  `AsyncOAuth2Client`; anyio's `connect_tcp` staggers addresses by 250 ms but
-  likewise accepts the first TCP success.
-- Node down: the same clients move past a dead address only after a connect
-  timeout (sync httpx: up to 10 s per dead address ahead of a live one; anyio:
-  250 ms; browsers: their own per-address timeout), and a pulled A record needs
-  up to 300 s plus resolver caches to disappear. The operator's read is right:
-  node-IP DNS gives retry-shaped, not failover-shaped, availability. That is a
-  separate decision from this defect, which an LB avoids only incidentally
-  (the upstream would target a non-local `world` address).
-
-## Options
-
-| Option                                                    | Fixes this | Blast radius                                                                                                                                                                                                                                     | Verdict                                     |
-| --------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- |
-| a. `envoy.useOriginalSourceAddress: false` (#5990's knob) | yes        | Only L7-proxied egress: the four `serverNames` policies under `agentplane-{staging,testing}`; nothing else in `cluster/k8s` uses HTTP/SNI rules. Gateway/DNS proxy unaffected. Backends see the node address, which they already see cross-node. | Real fix: removes the collision class       |
-| b. drop `serverNames` (plain L4 rule)                     | yes        | Loses SNI scoping: the pod could reach any Gateway vhost on node:443.                                                                                                                                                                            | Policy downgrade                            |
-| c. workload-scoped route to the Gateway Service           | yes        | Couples clients to the operator-generated ClusterIP; the Service now has a local L7LB backend on every node (verified on wyrm2).                                                                                                                 | Sound for other reasons, not a datapath fix |
-| d. OVH load balancer                                      | incidental | Cost; answers node-down failover, not this defect.                                                                                                                                                                                               | Separate decision                           |
-| e. `bpf.masquerade: true`                                 | no         | Collision remains (challenge-ACK form).                                                                                                                                                                                                          | —                                           |
-| f. Cilium upgrade                                         | no         | No upstream fix found.                                                                                                                                                                                                                           | —                                           |
-
-Recommendation: (a). It is the documented Cilium setting for exactly this
-collision class, it aligns policy proxies with what the Gateway's own upstreams
-already do, and its only effect here is a source address the backends already
-see today for the cross-node majority of requests. Roll it out through the
-`//cluster:bootstrap` Cilium values path (<../../docs/network.md> § Changing
-MTUs safely describes the Helm recreate mechanics), then rerun the table
-above from app and Actions pods plus a twelve-sample JWKS fetch with normal
-DNS before calling it fixed. Whether in-cluster clients should stop using the
-public IPs at all (c) and whether the public edge needs an LB (d) stay
-separate decisions.
+Four of twelve normal-DNS JWKS probes failed. At the time, one of five
+public A records named the caller's node. The policy proxy accepted TCP
+before TLS failed, so address fallback at connect time could not help.
+Dead-node failover is a separate issue. The records had a 300 s TTL plus
+resolver caching.
 
 ## Rollout
 
-Canary first, on the two `hil-ovh` nodes hosting the app and Actions Pods
-(`ovh-ns103711`, `ovh-ns102453`), through a Flux-managed `CiliumNodeConfig`
-(no longer in the tree; the live setting is `useOriginalSourceAddress: false` in
-<../../terraform/main/cilium-values.yaml>). The
-agent reads it in its `build-config` init container, so after Flux applies it,
-delete the `cilium-agent` Pod on each canary node and wait for the replacement to
-be Ready. No Helm or `//cluster:bootstrap` run is involved until the global flip.
+Dropping `serverNames` would have admitted any Gateway vhost. A Service
+route avoided the collision for individual clients. Instead the canary
+disabled source preservation for L7 egress. The Gateway's own upstreams
+already used fresh sockets. See [Cilium's L7 guidance](https://docs.cilium.io/en/stable/network/servicemesh/l7-traffic-management/)
+and related incidents [#47769](https://github.com/cilium/cilium/issues/47769)
+and [#48045](https://github.com/cilium/cilium/issues/48045).
 
-Acceptance, each against a non-canary `hil-ovh` node as control:
-
-1. Setting present: `cilium-dbg config` in the canary agent shows
-   `ProxyUseOriginalSourceAddress: false`; the Envoy config dump shows
-   `use_original_source_address: false` on the policy listener.
-2. Defect gone: rerun the table in § Observed from a pod on the canary node; the
-   own-node row succeeds every time, remote rows still succeed; twelve JWKS
-   fetches with normal DNS produce no `ConnectError`; a real operator login,
-   federation exchange, and one Action approval from the app succeed.
-3. Policy unchanged: wrong SNI to the Gateway is still refused; a host outside
-   the policy is still denied.
-4. Attribution: before deleting the agent, list every endpoint on the canary
-   with a non-DNS proxy redirect (`cilium-dbg endpoint list`, policy status);
-   only the four `serverNames` policies should appear. After the flip the
-   Gateway access log shows the node address as source for those flows, as it
-   already does for cross-node requests.
-5. Counters: the policy proxy's upstream connect-timeout and connect-failure
-   totals for the TLS egress cluster stop increasing on the canary and keep
-   increasing on the control.
-
-Rollback is deleting the object and recreating the same agent Pods. The global
-setting is `envoy.useOriginalSourceAddress: false` in
-<../../terraform/main/cilium-values.yaml>; the canary object left with that
-change. It reaches a node only when its cilium-agent Pod restarts on the new
-`cilium-config`: with the DaemonSet's unavailability budget held by offline
-roaming nodes (<README.md> open items), recreate the remaining OVH agents by hand
-and verify each with the agent's `build-config` output.
+The temporary `CiliumNodeConfig` on `ovh-ns103711` and `ovh-ns102453`
+gave way to [global Helm values](../../terraform/main/cilium-values.yaml)
+in release 12 at 07:50 UTC. All `hil-ovh` agents picked up the setting.
+[Rollout limits](README.md#coverage-limits) · [Current restart procedure](../../docs/network.md#apply-and-roll-agents)
 
 ### Canary result, 2026-09-11
 
