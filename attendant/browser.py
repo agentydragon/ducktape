@@ -5,6 +5,8 @@ import logging
 import os
 import shutil
 import signal
+import socket
+import struct
 import time
 from collections.abc import AsyncIterator, Iterator
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager, contextmanager, suppress
@@ -109,6 +111,29 @@ def _recover_lock(directory: Path) -> None:
             socket.stat()
         except FileNotFoundError:
             lock.unlink(missing_ok=True)
+
+
+def _owns_singleton(directory: Path, pid: int) -> bool:
+    # Chrome can leave both singleton symlinks and a dead socket behind.
+    # Linux reports the actual listener's PID even if the path was reused.
+    credentials = struct.Struct("iII")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+        probe.setblocking(False)
+        try:
+            probe.connect(str(directory / "SingletonSocket"))
+        except FileNotFoundError, ConnectionRefusedError, BlockingIOError:
+            return False
+        peer: int = credentials.unpack(probe.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, credentials.size))[0]
+        return peer == pid
+
+
+async def _wait_for_singleton(directory: Path, chrome: asyncio.subprocess.Process) -> None:
+    async with asyncio.timeout(30):
+        while chrome.returncode is None:
+            if _owns_singleton(directory, chrome.pid):
+                return
+            await asyncio.sleep(0.05)
+    raise RuntimeError("Chrome exited before opening its profile socket")
 
 
 # Apply to enrollment too. Chrome can start downloading models before
@@ -319,13 +344,19 @@ class Browser:
             chrome = await stack.enter_async_context(
                 _chrome(self.directory, first.slot.name, display, socket, sandbox=sandbox)
             )
-            # Let the first process acquire Chrome's singleton lock before the
-            # remaining launches forward their window requests to that process.
-            await asyncio.wait_for(first.keys.connected.wait(), 30)
+            # Launch peers as soon as Chrome can receive window requests. A
+            # disconnected extension should only affect its own profile.
+            await _wait_for_singleton(self.directory, chrome)
             for profile in others:
+                if self.changed.is_set():
+                    return
+                if chrome.returncode is not None:
+                    raise RuntimeError("Shared Chrome exited before opening profiles")
                 async with _chrome(self.directory, profile.slot.name, display, socket, sandbox=sandbox) as launch:
                     if await asyncio.wait_for(launch.wait(), 10):
                         raise RuntimeError(f"Chrome refused to open {profile.name}")
+                if chrome.returncode is not None:
+                    raise RuntimeError("Shared Chrome exited while opening profiles")
             usage = Usage(chrome.pid)
             self.metrics.startup.observe(time.monotonic() - started)
             self.metrics.up.set(1)

@@ -82,6 +82,10 @@ persistent state directory writable by UID 1000 and give each installation its
 own directory. Only Attendant may launch Chrome with these profiles.
 At startup, Attendant takes the directory lock and removes a leftover Chrome
 lock symlink if the linked socket disappeared with the previous pod.
+For enrolled profiles, Attendant waits for Chrome to accept window requests
+on its own socket. If one extension stays disconnected, the other profiles
+can still serve requests. Enrolling a new profile still requires its extension
+to connect before shared Chrome starts.
 
 The [Chrome launch settings](browser.py) disable [GPU acceleration](PLAN.md#graphics),
 page speech synthesis and recognition, automatic speech model downloads
