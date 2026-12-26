@@ -9,6 +9,21 @@ function decodeBytes(bytes) {
 }
 
 export function exportQuotaShellTest(indicator, { setNow, tintClasses, quotaRowText }) {
+  function detailRow(provider, row) {
+    const p = indicator._providers.find(({ id }) => id === provider);
+    if (!p) return null;
+    return {
+      header: p.header,
+      meters: p.meterRow,
+      status: p.statusRow,
+      resets: p.resetRow,
+      spend: p.spendRow,
+      burn: p.burnRow,
+      balance: p.readingSections[0].balanceRow,
+      grants: p.readingSections[0].grantRow,
+    }[row];
+  }
+
   return exportShellTest("quota-shell-test.xml", indicator.menu, {
     GetIndicatorVisible: () => indicator.mapped,
     ActivateSignIn: () => {
@@ -37,16 +52,15 @@ export function exportQuotaShellTest(indicator, { setNow, tintClasses, quotaRowT
           .find(({ id }) => id === provider)
           ?.readingSections.map((section) => ({
             header: section.header?.label.get_text() ?? "",
-            balance: section.balanceRow.visible ? section.balanceRow._summaryLabel.get_text() : "",
+            balance: section.balanceRow.visible ? section.balanceRow.label.get_text() : "",
             grants: section.grantRow.visible ? section.grantRow._lines.join("\n") : "",
           })) ?? []
       ),
     GetStatusText: (provider) =>
-      indicator._providers.find(({ id }) => id === provider)?.statusRow?._summaryLabel.get_text() ?? "",
-    GetBurnText: (provider) =>
-      indicator._providers.find(({ id }) => id === provider)?.burnRow?._summaryLabel.get_text() ?? "",
+      indicator._providers.find(({ id }) => id === provider)?.statusRow?.label.get_text() ?? "",
+    GetBurnText: (provider) => indicator._providers.find(({ id }) => id === provider)?.burnRow?.label.get_text() ?? "",
     GetSpendText: (provider) =>
-      indicator._providers.find(({ id }) => id === provider)?.spendRow?._summaryLabel.get_text() ?? "",
+      indicator._providers.find(({ id }) => id === provider)?.spendRow?.label.get_text() ?? "",
     GetRowPositions: (provider) => {
       const p = indicator._providers.find(({ id }) => id === provider);
       if (!p) return "{}";
@@ -54,27 +68,10 @@ export function exportQuotaShellTest(indicator, { setNow, tintClasses, quotaRowT
         status: p.statusRow.get_transformed_position()[1],
         balance: p.readingSections[0].balanceRow.get_transformed_position()[1],
         spend: p.spendRow.get_transformed_position()[1],
-        window: p.windowRows[0].get_transformed_position()[1],
+        window: p.meterRow.get_transformed_position()[1],
       });
     },
-    GetResetText: (provider) => {
-      const p = indicator._providers.find(({ id }) => id === provider);
-      return p?.resetDetailsItem.visible
-        ? p.resetDetailsItem.label.get_text()
-        : (p?.resetRow._summaryLabel.get_text() ?? "");
-    },
-    SetResetDetailsOpen: (provider, open) => {
-      const item = indicator._providers.find(({ id }) => id === provider)?.resetDetailsItem;
-      if (!item?.visible) return false;
-      if (open) item.menu.open(false);
-      else item.menu.close(false);
-      return item.menu.isOpen;
-    },
-    GetResetDetailsText: (provider) =>
-      indicator._providers
-        .find(({ id }) => id === provider)
-        ?.resetDetailsItem?._detailRows.map((row) => row.label.get_text())
-        .join("\n") ?? "",
+    GetResetText: (provider) => detailRow(provider, "resets")?.label.get_text() ?? "",
     GetPanelText: (provider) => indicator._providers.find(({ id }) => id === provider)?.paceLabel?.get_text() ?? "",
     GetPanelTint: (provider) => {
       const paceLabel = indicator._providers.find(({ id }) => id === provider)?.paceLabel;
@@ -89,10 +86,12 @@ export function exportQuotaShellTest(indicator, { setNow, tintClasses, quotaRowT
     },
     GetPanelProviders: () =>
       JSON.stringify(indicator._providers.filter((provider) => provider.icon).map(({ id }) => id)),
-    SetDetailsOpen: (provider, open) => {
-      const menu = indicator._providers.find(({ id }) => id === provider)?.detailsItem.menu;
-      if (open) menu.open(false);
-      else menu.close(false);
+    SetDetailsOpen: (provider, row, open) => {
+      const item = detailRow(provider, row);
+      if (!item?.visible || !item.reactive) return false;
+      if (open) item.menu.open(false);
+      else item.menu.close(false);
+      return item.menu.isOpen;
     },
     ActivateMeter: (provider, index) => {
       const p = indicator._providers.find(({ id }) => id === provider);
@@ -101,16 +100,14 @@ export function exportQuotaShellTest(indicator, { setNow, tintClasses, quotaRowT
       const [x, y] = track.get_transformed_position();
       const [width, height] = track.get_transformed_size();
       const hit = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x + width / 2, y + height / 2);
-      if (hit !== p.detailsItem) return false;
-      p.detailsItem.activate(null);
+      if (hit !== p.meterRow) return false;
+      p.meterRow.activate(null);
       return true;
     },
-    GetDetailsOpen: (provider) =>
-      indicator._providers.find(({ id }) => id === provider)?.detailsItem.menu.isOpen ?? false,
-    GetDetailsText: (provider) =>
-      indicator._providers
-        .find(({ id }) => id === provider)
-        ?.detailsItem?._detailRows.map((row) => row.label.get_text())
+    GetDetailsOpen: (provider, row) => detailRow(provider, row)?.menu.isOpen ?? false,
+    GetDetailsText: (provider, row) =>
+      detailRow(provider, row)
+        ?._detailRows.map((detail) => detail.label.get_text())
         .join("\n") ?? "",
     GetConnectionDetails: () =>
       indicator._connectionErrorRow.visible ? indicator._connectionErrorRow._summaryLabel.get_text() : "",

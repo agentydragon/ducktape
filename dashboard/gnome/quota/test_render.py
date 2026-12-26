@@ -125,9 +125,8 @@ class _ProviderPopup:
     def groups(self) -> list[dict[str, str]]:
         return cast(list[dict[str, str]], json.loads(self.text("GetReadingGroups")))
 
-    @property
-    def details(self) -> str:
-        return self.text("GetDetailsText")
+    def details(self, row: str) -> str:
+        return string_reply(self.session.call("GetDetailsText", self.provider, row))
 
 
 @pytest.fixture(scope="module")
@@ -220,11 +219,11 @@ def test_banked_reset_visibility(
     _reload_fixture(session, f"banked_resets_{scenario}")
     popup = _ProviderPopup(session, "codex")
     assert (popup.reset == "Banked resets: 0") == default_visible
-    assert ("Banked resets: 0" in popup.details) == (known and not default_visible)
+    assert ("Banked resets: 0" in popup.details("meters")) == (known and not default_visible)
     if known:
         session.open_menu()
         try:
-            session.call("SetDetailsOpen", "codex", "true")
+            session.call("SetDetailsOpen", "codex", "meters", "true")
             session.wait_for_paint()
             capture_menu.capture(
                 session.open_menu(), label=f"{scenario} zero reset details", checkpoint="reset-details"
@@ -237,13 +236,13 @@ def test_banked_expiries_expand_at_reset_row(session: GnomeSession, capture_menu
     _reload_fixture(session, "multi_account_live_shape")
     popup = _ProviderPopup(session, "codex:example-max")
     assert "Banked resets: 2" in popup.reset
-    assert "Banked resets" not in popup.details
-    assert "Known expiries:" in popup.text("GetResetDetailsText")
-    assert "2026-02-02 12:00 UTC" in popup.text("GetResetDetailsText")
-    assert "2026-02-03 12:00 UTC" in popup.text("GetResetDetailsText")
+    assert "Banked resets" not in popup.details("meters")
+    assert "Known expiries:" in popup.details("resets")
+    assert "2026-02-02 12:00 UTC" in popup.details("resets")
+    assert "2026-02-03 12:00 UTC" in popup.details("resets")
     session.open_menu()
     try:
-        assert session.call("SetResetDetailsOpen", "codex:example-max", "true") == b"(true,)\n"
+        assert session.call("SetDetailsOpen", "codex:example-max", "resets", "true") == b"(true,)\n"
         capture_menu.capture(session.open_menu(), label="Banked reset expiries", checkpoint="reset-expiries")
     finally:
         session.close_menu()
@@ -255,9 +254,9 @@ def test_quota_bars_toggle_provider_details(session: GnomeSession, capture_menu:
     try:
         assert len(_ProviderPopup(session, "codex").windows) == 2
         for index in (0, 1):
-            assert session.call("GetDetailsOpen", "codex") == b"(false,)\n"
+            assert session.call("GetDetailsOpen", "codex", "meters") == b"(false,)\n"
             assert session.call("ActivateMeter", "codex", str(index)) == b"(true,)\n"
-            assert session.call("GetDetailsOpen", "codex") == b"(true,)\n"
+            assert session.call("GetDetailsOpen", "codex", "meters") == b"(true,)\n"
             if index == 0:
                 capture_menu.capture(session.open_menu(), label="Expanded quota bars", checkpoint="bar-details")
             assert session.call("ActivateMeter", "codex", str(index)) == b"(true,)\n"
@@ -283,12 +282,12 @@ def test_live_shaped_multiple_accounts(session: GnomeSession, capture_menu: Gnom
     session.open_menu()
     try:
         assert session.call("ActivateMeter", "codex:example-pro", "0") == b"(true,)\n"
-        assert session.call("GetDetailsOpen", "codex:example-pro") == b"(true,)\n"
-        assert session.call("GetDetailsOpen", "codex:example-max") == b"(false,)\n"
+        assert session.call("GetDetailsOpen", "codex:example-pro", "meters") == b"(true,)\n"
+        assert session.call("GetDetailsOpen", "codex:example-max", "meters") == b"(false,)\n"
         capture_menu.capture(session.open_menu(), label="Multiple accounts first expanded", checkpoint="first-expanded")
         assert session.call("ActivateMeter", "codex:example-max", "0") == b"(true,)\n"
-        assert session.call("GetDetailsOpen", "codex:example-pro") == b"(false,)\n"
-        assert session.call("GetDetailsOpen", "codex:example-max") == b"(true,)\n"
+        assert session.call("GetDetailsOpen", "codex:example-pro", "meters") == b"(false,)\n"
+        assert session.call("GetDetailsOpen", "codex:example-max", "meters") == b"(true,)\n"
         capture_menu.capture(
             session.open_menu(), label="Multiple accounts second expanded", checkpoint="second-expanded"
         )
@@ -335,15 +334,42 @@ def test_panel_tints_follow_account_freshness_during_another_provider_failure(
     assert _ProviderPopup(session, "codex:example-max").panel_tint == "quota-stale"
 
 
-def test_balance_only_provider_keeps_details_toggle(session: GnomeSession) -> None:
+def test_balance_disclosure_tracks_precision(session: GnomeSession, fixture_json_dir: Path) -> None:
     _reload_fixture(session, "openai_platform_credits")
+    data = json.loads((fixture_json_dir / "openai_platform_credits.json").read_text())
+    (provider,) = data["providers"]
+    provider["grants"] = []
+    session.call("SetViewForTest", json.dumps(data))
+    popup = _ProviderPopup(session, "openai_platform")
     session.open_menu()
     try:
-        popup = _ProviderPopup(session, "openai_platform")
         assert not popup.windows
-        assert popup.details
-        session.call("SetDetailsOpen", "openai_platform", "true")
-        assert session.call("GetDetailsOpen", "openai_platform") == b"(true,)\n"
+        assert "Details" not in string_reply(session.call("GetMenuText"))
+        assert "exact $125.75" in popup.details("header")
+        assert session.call("SetDetailsOpen", popup.provider, "header", "true") == b"(true,)\n"
+        provider["balances"][0]["exact_value"] = None
+        session.call("SetViewForTest", json.dumps(data))
+        session.wait_for_paint()
+        assert popup.header == "OpenAI API · Balance: $126"
+        assert not popup.details("header")
+        assert session.call("GetDetailsOpen", popup.provider, "header") == b"(false,)\n"
+        assert session.call("SetDetailsOpen", popup.provider, "header", "true") == b"(false,)\n"
+        assert "Details" not in string_reply(session.call("GetMenuText"))
+        assert not any(arrow.visible for arrow in session.actor_tree().with_style_class("popup-menu-arrow"))
+    finally:
+        session.close_menu()
+
+
+def test_disclosures_align_at_right_edge(session: GnomeSession) -> None:
+    _reload_fixture(session, "platform_credits_with_subscription_resets")
+    session.open_menu()
+    try:
+        tree = session.actor_tree()
+        arrows = [arrow for arrow in tree.with_style_class("popup-menu-arrow") if arrow.visible and arrow.width]
+        # Two meter stacks, Claude's inline balance, banked resets and two grant stacks.
+        assert len(arrows) >= 6
+        assert max(a.x for a in arrows) - min(a.x for a in arrows) <= 1
+        assert all(a.x > tree.x + tree.width * 0.85 for a in arrows)
     finally:
         session.close_menu()
 
@@ -354,17 +380,17 @@ def test_zero_resets_move_into_details_when_a_different_window_passes_reset(sess
     assert popup.reset == "Banked resets: 0"
     session.call("SetPresentationTime", str(datetime.fromisoformat("2026-01-15T12:01:00Z").timestamp() * 1000))
     assert not popup.reset
-    assert "Banked resets: 0" in popup.details
+    assert "Banked resets: 0" in popup.details("meters")
     session.call("SetPresentationTime", str(datetime.fromisoformat("2026-01-15T12:11:00Z").timestamp() * 1000))
     assert "Stale" in popup.status
-    assert "Banked resets: 0" in popup.details
+    assert "Banked resets: 0" in popup.details("meters")
 
 
 def test_claude_prepaid_balance(session: GnomeSession) -> None:
     _reload_fixture(session, "claude_prepaid_balance")
     popup = _ProviderPopup(session, "claude")
     assert popup.header == "Claude · Balance: $123"
-    assert "Claude prepaid credits" in popup.details
+    assert "Claude prepaid credits" in popup.details("header")
     assert not popup.balance
 
 
@@ -427,7 +453,7 @@ def test_stale_fallback(session: GnomeSession) -> None:
     status = popup.status
     assert "Refresh failed" in status
     assert "Stale · observation" in status
-    assert "HTTP 503 Service Unavailable" in popup.details
+    assert "HTTP 503 Service Unavailable" in popup.details("status")
 
 
 def test_warnings_precede_windows_and_spend_follows_them(session: GnomeSession) -> None:
@@ -443,6 +469,7 @@ def test_warnings_precede_windows_and_spend_follows_them(session: GnomeSession) 
     popup = _ProviderPopup(session, "claude")
     assert "Extra usage enabled" not in popup.status
     assert "Extra spend this month: $3,142 of $5,000 limit · extra usage enabled" in popup.text("GetSpendText")
+    assert "$3,141.59" in popup.details("spend")
     assert any("100%" in window for window in popup.windows)
     assert "⚡" in popup.panel
 
@@ -539,8 +566,8 @@ def test_openai_platform_credits(session: GnomeSession) -> None:
     assert "Grant: $100 left" in grants
     assert "Grant: $26 left" in grants
     assert "expires" in grants
-    assert "original $100.00" not in popup.details
-    assert "original $30.00" in popup.details
+    assert "original $100.00" not in popup.details("grants")
+    assert "original $30.00" in popup.details("grants")
     assert string_reply(session.call("GetEmptyLabelText")) == "AI quota"
 
 
@@ -554,7 +581,7 @@ def test_platform_credits_with_subscription_resets(session: GnomeSession) -> Non
     resets = codex.reset
     assert "Banked resets: 3 · expiry: next known" in resets
     assert "1 unknown" in resets
-    assert "Banked resets" not in codex.details
+    assert "Banked resets" not in codex.details("meters")
     assert "Known expiries:" in codex.text("GetResetDetailsText")
     assert len(codex.windows) == 2
 
@@ -574,7 +601,7 @@ def test_wire_fields(session: GnomeSession) -> None:
     assert windows[0].startswith("visible (5h):")
     assert "45m" in windows[0]
     assert "pp" not in windows[0]
-    assert "-55 pp" in codex.details
+    assert "-55 pp" in codex.details("meters")
     assert "internal-only" not in "\n".join(windows)
 
 
@@ -596,7 +623,7 @@ def test_panel_pace_unit_setting(session: GnomeSession, settings_override: Calla
     wait_until(
         lambda: claude.panel == "+10 pp" and codex.panel == "+18 pp" and zai.panel == "-15 pp", "panel did not update"
     )
-    assert "+10 pp" in claude.details
+    assert "+10 pp" in claude.details("meters")
 
 
 def test_popup_label_settings_update_live(session: GnomeSession, settings_override: Callable[[str, str], None]) -> None:
@@ -645,7 +672,9 @@ def test_binding_summary(session: GnomeSession) -> None:
     assert _ProviderPopup(session, "codex").panel == "+18"
     assert _ProviderPopup(session, "zai").panel == "-15"
     assert "1x burn · next 3x" in _ProviderPopup(session, "zai").burn
-    assert "Forecasts use average usage since the window started." in _ProviderPopup(session, "claude").details
+    assert "Forecasts use average usage since the window started." in _ProviderPopup(session, "claude").details(
+        "meters"
+    )
 
 
 def test_window_columns_align_across_providers(session: GnomeSession) -> None:
@@ -685,7 +714,7 @@ def test_peak_burn_identifies_affected_models_in_compact_menu(session: GnomeSess
     assert "3x burn until" in burn
     assert "GLM-5.3, GLM-5-Turbo" in burn
     assert "Thu 06:00-10:00" not in burn
-    assert "Thu 06:00-10:00" in popup.details
+    assert "Thu 06:00-10:00" in popup.details("burn")
     geometry = session.open_menu()
     try:
         assert geometry[2] <= 480, f"peak scope widens popup: {geometry}"
@@ -780,19 +809,19 @@ def test_observed_account_2026_11_04(session: GnomeSession, capture_menu: GnomeM
     assert re.findall(r"expires ([^·\n]+)", grants) == ["Jul 1, 2027", "Nov 25"]
     assert re.findall(r"expires ([^·\n]+)", openai_grants) == ["Dec 1", "Jan 1, 2027", "Feb 1, 2027"]
     assert "scope:" not in grants
-    assert "managed-agents-onprem" in anthropic.details
-    assert "Promo grant: $198 left" not in anthropic.details
-    assert "Promo grant: original" in anthropic.details
-    assert "exact remaining $197.93" in anthropic.details
+    assert "managed-agents-onprem" in anthropic.details("grants")
+    assert "Promo grant: $198 left" not in anthropic.details("grants")
+    assert "Promo grant: original" in anthropic.details("grants")
+    assert "exact remaining $197.93" in anthropic.details("grants")
 
     geometry = session.open_menu()
     try:
         assert geometry[2] <= 480, f"account popup exceeds compact width: {geometry}"
-        session.call("SetDetailsOpen", "anthropic_platform", "true")
+        session.call("SetDetailsOpen", "anthropic_platform", "grants", "true")
         expanded = session.open_menu()
         assert expanded[2] <= 480, f"expanded scope widens account popup: {expanded}"
         capture_menu.capture(expanded, label="Observed account promo details", checkpoint="promo-details")
-        session.call("SetDetailsOpen", "anthropic_platform", "false")
+        session.call("SetDetailsOpen", "anthropic_platform", "grants", "false")
     finally:
         session.close_menu()
 
@@ -808,7 +837,7 @@ def test_anthropic_organization_headers_and_group_transitions(session: GnomeSess
     assert "Promo grant: $25" in single["grants"]
     assert "scope: Claude API (Sonnet)" in single["grants"]
     assert "Shared org" not in single["grants"]
-    assert "Shared org" not in popup.details
+    assert "Shared org" not in popup.details("grants")
 
     _reload_fixture(session, "anthropic_platform_credits")
     assert popup.header == "Anthropic API"
@@ -841,7 +870,7 @@ def test_anthropic_balance_error_remains_visible_under_its_header(
     popup = _ProviderPopup(session, "anthropic_platform")
     assert popup.header == "Anthropic API · Shared org"
     assert popup.groups[0]["balance"] == "Balance: lookup failed"
-    details = popup.details
+    details = popup.details("balance")
     assert "Balance: example lookup failure" in details
     assert "Shared org" not in details
 
@@ -863,9 +892,13 @@ def test_disconnected_fallback_uses_provider_and_balance_age_deadlines(
     assert "Stale" not in popup.status
     assert "Refresh failed" in popup.status
     assert "stale" not in popup.balance
+    assert "Claude prepaid credits" in popup.details("header")
+    assert not popup.details("balance")
     session.call("SetPresentationTime", str(datetime.fromisoformat("2026-01-15T12:05:00Z").timestamp() * 1000))
     assert "Stale" not in popup.status
     assert "stale 10m ago" in popup.balance
+    assert not popup.details("header")
+    assert "Claude prepaid credits" in popup.details("balance")
     session.call("SetPresentationTime", str(datetime.fromisoformat("2026-01-15T12:10:00Z").timestamp() * 1000))
     assert "Stale" in popup.status
 
@@ -1109,7 +1142,7 @@ def test_client_freshness_deadline_suppresses_cached_projections(session: GnomeS
     assert "0% left in" not in rows
     assert "📉" not in rows
     assert "on pace" not in rows
-    assert " pace:" not in codex.details
+    assert " pace:" not in codex.details("meters")
 
 
 if __name__ == "__main__":
