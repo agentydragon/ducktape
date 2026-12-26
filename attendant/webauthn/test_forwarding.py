@@ -163,7 +163,7 @@ def _exercise(local: BrowserContext, origin: str) -> None:
     viewer.locator('input[name="token"]').fill(_TOKEN)
     viewer.get_by_role("button", name="Connect", exact=True).click()
     viewer.get_by_role("button", name="Sign in", exact=True).click()
-    viewer.get_by_text("primary · Desktop connected").wait_for()
+    viewer.get_by_text("Shared desktop · Desktop connected").wait_for()
     viewer.get_by_role("button", name="Disable local key").wait_for(timeout=10000)
     # The first click follows the landing link. Stop as soon as the shop
     # receives a click, even if the desktop still shows the previous page.
@@ -183,6 +183,7 @@ def _exercise(local: BrowserContext, origin: str) -> None:
         Shop.challenges.put({"action": action, "challenge": challenge, "id": registration["id"]})
         canvas.click()
         dialog.get_by_text(origin, exact=True).wait_for(timeout=5000)
+        dialog.get_by_text("primary", exact=True).wait_for(timeout=5000)
         return challenge
 
     start()
@@ -248,7 +249,7 @@ def test_forwarding(tmp_path: Path) -> None:
     origin = f"http://localhost:{server.server_port}"
     (tmp_path / "shop.js").write_text("module.exports.default = async () => ({})")
     (tmp_path / "attendant.yaml").write_text(f"""\
-profiles: {{primary: {{}}}}
+profiles: {{other: {{}}, primary: {{}}}}
 providers:
   shop: {{url: {origin}, api_base: {origin}, module: shop.js}}
 connections:

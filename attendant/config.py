@@ -20,10 +20,7 @@ class DesktopTimeout(_Settings):
 
 
 class ProfileConfig(_Settings):
-    """Each profile owns one persistent Chrome directory."""
-
-    # Older images reject unknown fields during a rolling upgrade.
-    desktop_timeout: DesktopTimeout = Field(default=DesktopTimeout(), exclude_if=lambda t: t == DesktopTimeout())
+    """One persistent storage partition in the shared Chrome browser."""
 
 
 class ProviderConfig(_Settings):
@@ -43,6 +40,7 @@ class ConnectionConfig(_Settings):
 
 
 class Config(_Settings):
+    desktop_timeout: DesktopTimeout = Field(default=DesktopTimeout(), exclude_if=lambda t: t == DesktopTimeout())
     profiles: dict[Name, ProfileConfig] = Field(min_length=1)
     providers: dict[Name, ProviderConfig]
     connections: dict[Name, ConnectionConfig]
@@ -77,7 +75,6 @@ class Observation(BaseModel):
 
 
 class Preferences(BaseModel):
-    running: bool = True
     reset_pending: bool = False
     paused: bool = False
     enabled: dict[str, bool] = Field(default_factory=dict)

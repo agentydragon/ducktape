@@ -38,16 +38,18 @@ import { SecurityKey } from "./security_key";
 import { CodeBlock } from "../../util/frontend/code_block";
 import { RFB } from "../../util/frontend/rfb";
 
-interface Profile {
+interface Browser {
   ready: boolean;
+  running: boolean;
+  viewing: boolean;
+}
+interface Profile {
   controllerConnected: boolean;
   userScriptsAllowed: boolean | null;
-  running: boolean;
   resetting: boolean;
   resetFailed: boolean;
   busy: boolean;
   paused: boolean;
-  viewing: boolean;
 }
 interface Connection {
   profile: string;
@@ -65,14 +67,18 @@ interface Viewer {
 }
 
 interface DesktopProps {
-  controllerConnected: boolean;
+  profiles: Record<string, Profile>;
   viewer: Viewer;
   close: () => void;
   providers: [string, Connection][];
   act: (path: string) => Promise<void>;
 }
 
-function Desktop({ viewer, close, providers, act, controllerConnected }: DesktopProps) {
+function Desktop({ viewer, close, providers: all, act, profiles }: DesktopProps) {
+  const [profile, setProfile] = useState(viewer.profile);
+  const providers = all.filter(([, c]) => c.profile === profile);
+  const controllerConnected = profiles[profile]?.controllerConnected;
+  const available = Object.values(profiles).every((p) => p.controllerConnected);
   const [selection, setSelection] = useState(viewer.provider ?? "");
   const selected = providers.find(([id]) => id === selection) ?? providers[0];
   const screen = useRef<HTMLDivElement>(null);
@@ -96,7 +102,8 @@ function Desktop({ viewer, close, providers, act, controllerConnected }: Desktop
 
   useEffect(() => {
     if (!screen.current) return;
-    const url = new URL(`${viewer.prefix}/profiles/${viewer.profile}/desktop`, location.href);
+    screen.current.scrollIntoView({ block: "center" });
+    const url = new URL(`${viewer.prefix}/browser/desktop`, location.href);
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     const socket = new WebSocket(url, [viewer.ticket]);
     // Handle the idle prompt before the security key and noVNC listeners,
@@ -123,7 +130,7 @@ function Desktop({ viewer, close, providers, act, controllerConnected }: Desktop
     <Stack
       gap="xs"
       role="region"
-      aria-label={`${viewer.profile} desktop`}
+      aria-label="Shared desktop"
       onPointerDownCapture={activity}
       onPointerMoveCapture={activity}
       onKeyDownCapture={activity}
@@ -142,10 +149,8 @@ function Desktop({ viewer, close, providers, act, controllerConnected }: Desktop
         />
       )}
       <Group justify="space-between" gap="xs">
-        <Text fw={600}>
-          {viewer.profile} · {connected ? "Desktop connected" : "Connecting…"}
-        </Text>
-        <Text size="sm">Exiting closes all tabs except managed provider tabs. Save your work first.</Text>
+        <Text fw={600}>Shared desktop · {connected ? "Desktop connected" : "Connecting…"}</Text>
+        <Text size="sm">Exiting closes personal tabs across all profiles. Save your work first.</Text>
         <Button
           leftSection={<IconDoorExit size={16} aria-hidden="true" />}
           size="xs"
@@ -157,7 +162,17 @@ function Desktop({ viewer, close, providers, act, controllerConnected }: Desktop
       </Group>
       {connected && (
         <Group gap="xs" role="group" aria-label="Browser controls">
-          <SecurityKey socket={connected} controllerConnected={controllerConnected} />
+          <SecurityKey socket={connected} profileCount={available ? Object.keys(profiles).length : 0} />
+          <NativeSelect
+            aria-label="Profile"
+            size="xs"
+            data={Object.keys(profiles)}
+            value={profile}
+            onChange={(event) => {
+              setProfile(event.currentTarget.value);
+              setSelection("");
+            }}
+          />
           {selected && (
             <>
               <NativeSelect
@@ -191,7 +206,7 @@ function Desktop({ viewer, close, providers, act, controllerConnected }: Desktop
             size="xs"
             variant="default"
             disabled={!controllerConnected}
-            onClick={() => void act(`/profiles/${viewer.profile}/window`)}
+            onClick={() => void act(`/profiles/${profile}/window`)}
           >
             New window
           </Button>
@@ -238,54 +253,36 @@ function IdlePrompt({ deadline, close, stay }: { deadline: number; close: () => 
   );
 }
 
-type ProfileAction = "start" | "stop" | "reset";
-
 interface ProfileControlsProps {
   name: string;
   profile: Profile;
   connections: string[];
-  desktopOpen: boolean;
+  browser: Browser;
+  locked: boolean;
   act: (path: string) => Promise<void>;
 }
 
-function ProfileControls({ name, profile, connections, desktopOpen, act }: ProfileControlsProps) {
+function ProfileControls({ name, profile, connections, browser, locked, act }: ProfileControlsProps) {
   const [confirming, setConfirming] = useState(false);
-  const [pending, setPending] = useState<ProfileAction>();
-  const blocked = !!pending || profile.busy || profile.viewing || desktopOpen || profile.resetting;
-  const toggle = profile.running ? "stop" : "start";
-  async function change(action: ProfileAction) {
+  const [pending, setPending] = useState(false);
+  const blocked = pending || locked || profile.resetting;
+  async function reset() {
     setConfirming(false);
-    setPending(action);
+    setPending(true);
     try {
-      await act(`/profiles/${name}/${action}`);
+      await act(`/profiles/${name}/reset`);
     } finally {
-      setPending(undefined);
+      setPending(false);
     }
   }
   return (
     <Group gap="xs" role="group" aria-label={`${name} profile controls`}>
       <Button
         size="xs"
-        variant="default"
-        leftSection={
-          profile.running ? (
-            <IconPlayerStop size={16} aria-hidden="true" />
-          ) : (
-            <IconPlayerPlay size={16} aria-hidden="true" />
-          )
-        }
-        loading={pending === toggle}
-        disabled={blocked || profile.resetFailed}
-        onClick={() => void change(toggle)}
-      >
-        {profile.running ? "Stop" : "Start"}
-      </Button>
-      <Button
-        size="xs"
         variant="subtle"
         color="red"
         leftSection={<IconTrash size={16} aria-hidden="true" />}
-        loading={pending === "reset" || profile.resetting}
+        loading={pending || profile.resetting}
         disabled={blocked}
         onClick={() => setConfirming(true)}
       >
@@ -307,13 +304,17 @@ function ProfileControls({ name, profile, connections, desktopOpen, act }: Profi
               Attendant will disable <b>{connections.join(", ")}</b>. Sign in again before enabling these providers.
             </Text>
           )}
-          <Text>{profile.running ? "Chrome will restart with an empty profile." : "Chrome will stay stopped."}</Text>
+          <Text>
+            {browser.running
+              ? "Chrome will restart for all profiles. Only this profile will be erased."
+              : "Chrome will stay stopped."}
+          </Text>
           {blocked && <Text c="orange">Close the desktop and wait for active requests to finish.</Text>}
           <Group justify="end">
             <Button variant="default" data-autofocus onClick={() => setConfirming(false)}>
               Cancel
             </Button>
-            <Button color="red" disabled={blocked} onClick={() => void change("reset")}>
+            <Button color="red" disabled={blocked} onClick={() => void reset()}>
               Delete data
             </Button>
           </Group>
@@ -323,14 +324,8 @@ function ProfileControls({ name, profile, connections, desktopOpen, act }: Profi
   );
 }
 
-function chromeStatus(profile: Profile) {
-  if (profile.resetting) return "Deleting profile data";
-  if (profile.resetFailed) return "Delete failed";
-  if (!profile.running) return profile.ready ? "Stopping Chrome" : "Chrome stopped";
-  return profile.ready ? "Chrome online" : "Starting Chrome";
-}
-
 interface Dashboard {
+  browser: Browser;
   profiles: Record<string, Profile>;
   connections: Record<string, Connection>;
 }
@@ -340,6 +335,7 @@ function App({ initial }: { initial: Dashboard | null }) {
   const oidc = initial !== null;
   const prefix = oidc ? "/owner" : "";
   const connected = oidc || Boolean(token);
+  const [browser, setBrowser] = useState(initial?.browser);
   const [profiles, setProfiles] = useState(initial?.profiles ?? {});
   const [connections, setConnections] = useState(initial?.connections ?? {});
   const [error, setError] = useState("");
@@ -363,7 +359,8 @@ function App({ initial }: { initial: Dashboard | null }) {
     [token, oidc, prefix, close]
   );
   const refresh = useCallback(async () => {
-    const [p, c] = await Promise.all([api("/profiles"), api("/connections")]);
+    const [p, c, b] = await Promise.all([api("/profiles"), api("/connections"), api("/browser")]);
+    setBrowser(await b.json());
     setProfiles(await p.json());
     setConnections(await c.json());
   }, [api]);
@@ -391,8 +388,8 @@ function App({ initial }: { initial: Dashboard | null }) {
     async (path: string, desktop?: string, provider?: string) => {
       try {
         setError("");
-        if (desktop && viewer?.profile !== desktop) {
-          const { ticket } = (await (await api(`/profiles/${desktop}/desktop`, "POST")).json()) as Viewer;
+        if (desktop && !viewer) {
+          const { ticket } = (await (await api("/browser/desktop", "POST")).json()) as Viewer;
           setViewer({ prefix, profile: desktop, ticket, provider });
         }
         if (path) await api(path, "POST");
@@ -401,8 +398,10 @@ function App({ initial }: { initial: Dashboard | null }) {
         setError(String(e));
       }
     },
-    [api, refresh, viewer?.profile, prefix]
+    [api, refresh, viewer, prefix]
   );
+  const locked = !!viewer || !!browser?.viewing || Object.values(profiles).some((p) => p.busy || p.resetting);
+  const failed = Object.values(profiles).some((p) => p.resetFailed);
   return (
     <Container size="xl" py="lg">
       <Stack>
@@ -425,6 +424,7 @@ function App({ initial }: { initial: Dashboard | null }) {
                 close();
                 setToken("");
                 setProfiles({});
+                setBrowser(undefined);
                 setConnections({});
                 setError("");
               }}
@@ -455,12 +455,70 @@ function App({ initial }: { initial: Dashboard | null }) {
             </Group>
           </form>
         )}
+        {connected && browser && Object.keys(profiles).length > 0 && (
+          <Paper withBorder p="md">
+            <Stack gap="sm">
+              <Group role="group" aria-label="Shared browser">
+                <Badge color={browser.ready ? "teal" : "gray"}>
+                  {!browser.running
+                    ? "Chrome stopped"
+                    : failed
+                      ? "Reset failed"
+                      : browser.ready
+                        ? "Chrome online"
+                        : "Starting Chrome"}
+                </Badge>
+                <Button
+                  size="xs"
+                  variant="default"
+                  leftSection={
+                    browser.running ? (
+                      <IconPlayerStop size={16} aria-hidden="true" />
+                    ) : (
+                      <IconPlayerPlay size={16} aria-hidden="true" />
+                    )
+                  }
+                  disabled={locked || failed}
+                  onClick={() => void act(browser.running ? "/browser/stop" : "/browser/start")}
+                >
+                  {browser.running ? "Stop Chrome" : "Start Chrome"}
+                </Button>
+                {!viewer && (
+                  <Button
+                    leftSection={<IconDeviceDesktop size={16} aria-hidden="true" />}
+                    size="xs"
+                    variant="light"
+                    disabled={!browser.ready || browser.viewing}
+                    onClick={() => void act("", Object.keys(profiles)[0])}
+                  >
+                    Open desktop
+                  </Button>
+                )}
+                {browser.viewing && !viewer && <Text size="sm">Desktop in use</Text>}
+                <Text size="sm" c="dimmed">
+                  All profiles share this browser and desktop.
+                </Text>
+              </Group>
+              {viewer && (
+                <Desktop
+                  profiles={profiles}
+                  key={viewer.ticket}
+                  viewer={viewer}
+                  close={close}
+                  providers={Object.entries(connections)}
+                  act={act}
+                />
+              )}
+            </Stack>
+          </Paper>
+        )}
         {connected &&
+          browser &&
           Object.entries(profiles).map(([name, p]) => {
             const providers = Object.entries(connections).filter(([, c]) => c.profile === name);
-            const desktopOpen = viewer?.profile === name;
+            const desktopOpen = !!viewer;
             const resetBlocked = p.resetting || p.resetFailed;
-            const online = p.running && p.ready && !resetBlocked;
+            const online = browser.running && browser.ready && !resetBlocked;
             const controlled = online && p.controllerConnected;
             return (
               <Paper key={name} withBorder p="md">
@@ -470,20 +528,19 @@ function App({ initial }: { initial: Dashboard | null }) {
                       <Title order={2} size="h4">
                         {name}
                       </Title>
-                      <Badge color={online ? "teal" : "gray"}>{chromeStatus(p)}</Badge>
                       {online && (
                         <Badge variant="light" color={controlled ? "blue" : "gray"}>
                           {controlled ? "Attendant connected" : "Attendant disconnected"}
                         </Badge>
                       )}
                       {p.busy && <Text size="sm">Request in flight</Text>}
-                      {p.viewing && !desktopOpen && <Text size="sm">Desktop in use</Text>}
                     </Group>
                     <ProfileControls
                       name={name}
                       profile={p}
                       connections={providers.map(([id]) => id)}
-                      desktopOpen={desktopOpen}
+                      browser={browser}
+                      locked={locked || (failed && !p.resetFailed)}
                       act={act}
                     />
                   </Group>
@@ -503,7 +560,7 @@ function App({ initial }: { initial: Dashboard | null }) {
                           size="xs"
                           variant="light"
                           leftSection={<IconWindow size={16} aria-hidden="true" />}
-                          disabled={p.viewing && !desktopOpen}
+                          disabled={browser.viewing && !desktopOpen}
                           onClick={() => void act(`/profiles/${name}/settings`, name)}
                         >
                           Open extension settings
@@ -511,36 +568,23 @@ function App({ initial }: { initial: Dashboard | null }) {
                       </Group>
                     </Alert>
                   )}
-                  <Group role="group" aria-label={`${name} desktop controls`}>
-                    {!desktopOpen && (
-                      <Button
-                        leftSection={<IconDeviceDesktop size={16} aria-hidden="true" />}
-                        size="xs"
-                        variant="light"
-                        disabled={!online || p.viewing}
-                        onClick={() => void act("", name)}
-                      >
-                        Open desktop
-                      </Button>
-                    )}
-                    <Group gap="xs" wrap="nowrap" role="group" aria-label={`${name} requests`}>
-                      <Text size="sm">{p.paused ? "Requests paused" : "Requests enabled"}</Text>
-                      <Button
-                        leftSection={
-                          p.paused ? (
-                            <IconPlayerPlay size={16} aria-hidden="true" />
-                          ) : (
-                            <IconPlayerPause size={16} aria-hidden="true" />
-                          )
-                        }
-                        size="xs"
-                        variant="default"
-                        disabled={resetBlocked}
-                        onClick={() => void act(`/profiles/${name}/${p.paused ? "resume" : "pause"}`)}
-                      >
-                        {p.paused ? "Resume" : "Pause"} requests
-                      </Button>
-                    </Group>
+                  <Group gap="xs" wrap="nowrap" role="group" aria-label={`${name} requests`}>
+                    <Text size="sm">{p.paused ? "Requests paused" : "Requests enabled"}</Text>
+                    <Button
+                      leftSection={
+                        p.paused ? (
+                          <IconPlayerPlay size={16} aria-hidden="true" />
+                        ) : (
+                          <IconPlayerPause size={16} aria-hidden="true" />
+                        )
+                      }
+                      size="xs"
+                      variant="default"
+                      disabled={resetBlocked}
+                      onClick={() => void act(`/profiles/${name}/${p.paused ? "resume" : "pause"}`)}
+                    >
+                      {p.paused ? "Resume" : "Pause"} requests
+                    </Button>
                   </Group>
                   <Table className="providers" aria-label={`${name} providers`} verticalSpacing="sm">
                     <Table.Thead>
@@ -588,7 +632,7 @@ function App({ initial }: { initial: Dashboard | null }) {
                                     leftSection={<IconUserCircle size={16} aria-hidden="true" />}
                                     size="xs"
                                     variant="light"
-                                    disabled={!controlled || p.viewing}
+                                    disabled={!controlled || browser.viewing}
                                     onClick={() => void act(path + "login", name, id)}
                                   >
                                     Sign in
@@ -620,16 +664,6 @@ function App({ initial }: { initial: Dashboard | null }) {
                       })}
                     </Table.Tbody>
                   </Table>
-                  {desktopOpen && (
-                    <Desktop
-                      controllerConnected={controlled}
-                      key={viewer.ticket}
-                      viewer={viewer}
-                      close={close}
-                      providers={providers}
-                      act={act}
-                    />
-                  )}
                 </Stack>
               </Paper>
             );

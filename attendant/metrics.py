@@ -15,29 +15,22 @@ class Metrics:
         self.calls = Counter(
             "attendant_reads", "Proxy reads", ["profile", "connection", "outcome"], registry=self.registry
         )
-        self.up = Gauge("attendant_browser_up", "Browser and display running", ["profile"], registry=self.registry)
-        self.uptime = Gauge("attendant_browser_uptime_seconds", "Time since ready", ["profile"], registry=self.registry)
+        self.up = Gauge("attendant_browser_up", "Browser and display running", registry=self.registry)
+        self.uptime = Gauge("attendant_browser_uptime_seconds", "Time since ready", registry=self.registry)
         self.tabs = Gauge("attendant_tabs", "Open pages in the persistent context", ["profile"], registry=self.registry)
-        self.restarts = Counter("attendant_browser_restarts", "Relaunch attempts", ["profile"], registry=self.registry)
+        self.restarts = Counter("attendant_browser_restarts", "Relaunch attempts", registry=self.registry)
         self.startup = Histogram(
-            "attendant_browser_startup_seconds",
-            "Time until browser and display are available",
-            ["profile"],
-            registry=self.registry,
+            "attendant_browser_startup_seconds", "Time until browser and display are available", registry=self.registry
         )
         self.memory = Gauge(
             "attendant_browser_rss_bytes",
             "Sum of live Chromium process RSS, including shared memory in each process",
-            ["profile"],
             registry=self.registry,
         )
         self.cpu = Counter(
-            "attendant_browser_cpu_seconds",
-            "Sampled Chromium process tree CPU time",
-            ["profile"],
-            registry=self.registry,
+            "attendant_browser_cpu_seconds", "Sampled Chromium process tree CPU time", registry=self.registry
         )
-        self.running = Gauge("attendant_browser_enabled", "Desired browser state", ["profile"], registry=self.registry)
+        self.running = Gauge("attendant_browser_enabled", "Desired browser state", registry=self.registry)
         self.controller = Gauge(
             "attendant_extension_connected", "Native port connected", ["profile"], registry=self.registry
         )

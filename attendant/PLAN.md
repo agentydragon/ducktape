@@ -10,7 +10,7 @@ Record failures that require more than one managed document.
 1. Exercise redirects, popups, viewer reconnects and concurrent reads. Replace a
    [managed document](README.md#managed-documents) during a read and verify stale
    observations and results cannot reach callers.
-2. Restart with one profile stopped and another paused. Verify saved preferences,
+2. Stop Chrome, pause one profile, restart the service, then start Chrome. Verify saved preferences,
    account checks and isolation. **Synthetic profiles only** for destructive reset,
    failed deletion, retry and restart during deletion.
 3. Beyond the [image](test_image.py) and [forwarding](webauthn/test_forwarding.py)
@@ -23,9 +23,36 @@ Record failures that require more than one managed document.
 6. Repeat reads after viewer disconnect, Pod restart and real credential renewal
    with tabs in the background. Check session loss and recovery after sign-in.
 
+## Offline cutover
+
+1. Hold the runtime image rollout before merging. Drain proxy callers, exit
+   the desktop and stop the old workload. Keep a consistent offline snapshot
+   of the entire volume and record the previous image digest. Check free space
+   before staging copies. The deployed claim is only 4 GiB.
+2. Work on a copy under `/data/profiles` with no Chrome process using it.
+   Preserve `.extension/` (especially its signing key) and each
+   `<name>/.attendant.json`. Move each old user data directory, including
+   `Default` and `Local State`, to `.enroll/<name>/`, leaving the preferences
+   at the original path. Keep names unchanged. Start each profile paused
+   (`paused: true` in its JSON preferences). Review previously stopped
+   profiles and disable any providers that should stay off. A root
+   `.stopped` file keeps the entire browser stopped.
+3. Start the new image. With Chrome stopped, the supervisor enrolls each
+   staged profile in an isolated browser before moving its closed `Default`
+   directory to `.chrome/Profile <name>`. It takes the first browser's
+   `Local State` when initializing the shared directory. Staging directories
+   are disposable. The service refuses an unstaged old layout.
+4. Check all expected connections and identities on the desktop, including
+   both accounts on the same site. With callers still drained, resume each
+   previously active profile and verify authenticated reads. Recheck after
+   restarting Chrome before restoring traffic.
+5. To roll back, stop the workload and restore the entire original snapshot
+   and image together. Never run both copies against live sites at once.
+   A provider may invalidate a session server-side even after restoring files.
+
 ## Memory baseline
 
-At 03:01 UTC on 2026-12-26, about 57 minutes after startup, all five connections
+Before sharing Chrome, at 03:01 UTC on 2026-12-26, about 57 minutes after startup, all five connections
 were ready. The measured processes used **1.91 GiB** in total with runtime
 `c133a13` and providers `84f20a7`. Peak usage remains unmeasured.
 
@@ -78,7 +105,8 @@ the two starts for each layout and rounded after computing the difference.
 
 The [manual test](test_profile_trial.py) creates four different logins on
 one origin and a fifth tab on another origin. It grants **Allow User Scripts**
-through each desktop, stops Chrome, then disables sign-in. It copies the first
+on the shared desktop, stops Chrome, then disables sign-in. It prepares four
+independent roots from the closed profiles and copies the first
 browser's `Local State` and each `Default` directory into a distinct slot under
 one new user data directory. No cookie database is edited. All five tabs
 retained their expected HttpOnly cookie, local storage and IndexedDB markers
@@ -95,10 +123,11 @@ The original measurements used launch order to select the native messaging
 socket. The trial now uses [persistent profile names](webauthn/README.md#how-it-works)
 and one socket for the shared browser. After sampling, it disconnects all four
 extensions simultaneously and checks each identity and authenticated read again.
+Finally it moves the original shared directory aside, restarts the service
+with four staged roots and checks all five reads and storage markers again.
 
-**Before migration**, test key forwarding and desktop handback with all
-profiles on one display. A shared display exposes all windows to the viewer, and
-restarting Chrome interrupts every profile. Real services may invalidate a
+Check key forwarding and desktop handback during the [cutover](#offline-cutover).
+A shared display exposes all windows to the viewer, and restarting Chrome interrupts every profile. Real services may invalidate a
 copied session. Keep the original directories offline and verify each account
 before resuming traffic.
 

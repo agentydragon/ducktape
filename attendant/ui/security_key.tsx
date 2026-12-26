@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 
 interface KeyRequest {
   type: "get";
+  session: string;
+  profile: string;
   requestId: number;
   options: PublicKeyCredentialRequestOptionsJSON & {
     rpId: string;
@@ -11,7 +13,11 @@ interface KeyRequest {
   };
 }
 
-type Message = KeyRequest | { type: "canceled"; requestId: number } | { type: "ready" | "unavailable" };
+type Message =
+  | KeyRequest
+  | { type: "canceled"; session: string; requestId: number }
+  | { type: "ready"; profile: string }
+  | { type: "unavailable" };
 
 function validCaller({ options }: KeyRequest): boolean {
   const caller = options.extensions?.remoteDesktopClientOverride;
@@ -26,18 +32,20 @@ function validCaller({ options }: KeyRequest): boolean {
 
 interface SecurityKeyProps {
   socket: WebSocket;
-  controllerConnected: boolean;
+  profileCount: number;
 }
 
-export function SecurityKey({ socket, controllerConnected }: SecurityKeyProps): React.JSX.Element {
+export function SecurityKey({ socket, profileCount }: SecurityKeyProps): React.JSX.Element {
   const [state, setState] = useState<"off" | "connecting" | "ready">("connecting");
   const enabled = state !== "off";
+  const active = useRef<KeyRequest | null>(null);
   const [request, setRequest] = useState<KeyRequest>();
   const [error, setError] = useState("");
   const signing = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
 
   function cancel() {
+    active.current = null;
     signing.current?.abort();
     signing.current = null;
     setRequest(undefined);
@@ -45,6 +53,7 @@ export function SecurityKey({ socket, controllerConnected }: SecurityKeyProps): 
   }
 
   useEffect(() => {
+    const ready = new Set<string>();
     function receive(event: MessageEvent) {
       if (typeof event.data !== "string") return;
       // noVNC consumes only binary RFB frames on this desktop connection.
@@ -53,7 +62,8 @@ export function SecurityKey({ socket, controllerConnected }: SecurityKeyProps): 
       const message = JSON.parse(event.data) as Message;
       switch (message.type) {
         case "ready":
-          setState("ready");
+          ready.add(message.profile);
+          if (ready.size === profileCount) setState("ready");
           break;
         case "unavailable":
           cancel();
@@ -61,34 +71,44 @@ export function SecurityKey({ socket, controllerConnected }: SecurityKeyProps): 
           setError("The remote key extension is unavailable. Try again once Chrome has started.");
           break;
         case "canceled":
-          cancel();
+          if (active.current?.session === message.session && active.current.requestId === message.requestId) cancel();
           break;
         case "get":
-          if (!validCaller(message)) {
-            socket.send(JSON.stringify({ type: "reply", requestId: message.requestId, responseJson: null }));
-            setError("Blocked a key request with an unexpected site or frame.");
+          if (active.current || !validCaller(message)) {
+            socket.send(
+              JSON.stringify({
+                type: "reply",
+                session: message.session,
+                requestId: message.requestId,
+                responseJson: null,
+              })
+            );
+            if (!active.current) setError("Blocked a key request with an unexpected site or frame.");
             break;
           }
           setError("");
+          active.current = message;
           setRequest(message);
       }
     }
     socket.addEventListener("message", receive, true);
     socket.addEventListener("close", cancel);
     // The desktop can connect before Chrome starts the extension.
-    const attach = enabled && controllerConnected && socket.readyState === WebSocket.OPEN;
+    const attach = enabled && profileCount > 0 && socket.readyState === WebSocket.OPEN;
     if (attach) socket.send(JSON.stringify({ type: "enable" }));
     return () => {
       if (attach && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "disable" }));
       socket.removeEventListener("message", receive, true);
       socket.removeEventListener("close", cancel);
-      signing.current?.abort();
+      cancel();
     };
-  }, [socket, enabled, controllerConnected]);
+  }, [socket, enabled, profileCount]);
 
   function reply(responseJson: string | null) {
     if (request && socket.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify({ type: "reply", requestId: request.requestId, responseJson }));
+      socket.send(
+        JSON.stringify({ type: "reply", session: request.session, requestId: request.requestId, responseJson })
+      );
     }
     cancel();
   }
@@ -135,8 +155,9 @@ export function SecurityKey({ socket, controllerConnected }: SecurityKeyProps): 
         <Modal opened onClose={() => reply(null)} title="Use your local security key?" centered>
           <Stack>
             <Text style={{ overflowWrap: "anywhere" }}>
-              Remote site <bdi>{request.options.extensions.remoteDesktopClientOverride.origin}</bdi> requests sign-in
-              for <bdi>{request.options.rpId}</bdi>.
+              Profile <bdi>{request.profile}</bdi> · Remote site{" "}
+              <bdi>{request.options.extensions.remoteDesktopClientOverride.origin}</bdi> requests sign-in for{" "}
+              <bdi>{request.options.rpId}</bdi>.
             </Text>
             <Text size="sm">Continue only if you started this sign-in on the remote desktop.</Text>
             <Group justify="end">
