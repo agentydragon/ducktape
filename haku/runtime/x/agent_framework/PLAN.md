@@ -1,118 +1,61 @@
-# haku/runtime/x/agent_framework — experimental deployment plan
+# Agent Framework deployment decisions
 
-Status: **experimental Runtime C, not the primary live Haku runtime.** Haku
-currently runs through the manually configured Claude Code web home in
-<../../claude_web_env/>. The Runtime C implementation pieces here are
-implemented in source: agent (`:scan`), supervisor (`:serve`, warm
-session, `/wake`, scheduler), unit tests, optional Valkey history
-(`RedisHistoryProvider`), `SummarizationStrategy` compaction, and startup
-cloning of ducktape and haku-state (`bootstrap.py`). What remains is
-**deployment**: the loop/tools split below, the two images, and the
-operator-owned k8s perimeter. The Console `/mcp` endpoint this prototype can be
-configured to call is retired; choose and test replacement sources before deployment.
-The source alone does not establish current test or runtime health.
+[Prototype](README.md) · [Runtime comparison](../../../plans/runtime_options.md) ·
+[Security invariants](../../../docs/security.md#invariants--preserve-these-when-changing-anything)
 
-## Execution model: loop and tools containers (`pods/exec`)
+## Resolve authority before wiring a Pod
 
-One Pod in `haku-sandbox`, two containers sharing an `emptyDir` at `/workspace`:
+- Replace the retired Console MCP catalog. Select sources, grant only the
+  required operations and test allowed and denied calls under the actual
+  [egress policies](../../../TODO.md#permissions). Check both containers.
+  Keep credentials outside images and out of shared checkouts.
+- Choose an identity for `pods/exec` in `haku-sandbox`. Compare the
+  `haku-k8s` JWT via `kubeapi` with an in-cluster ServiceAccount.
+  [`haku-sandbox-admin`](../../../../cluster/cdk8s/haku/rbac.py) allows
+  namespace-wide exec and Secret access. Check [bindings](../../../../cluster/generated/haku/rbac/rbac.k8s.yaml)
+  and effective access for the selected principal. Targeting the local Pod
+  in code alone cannot limit a broader grant.
+- Review GitLab access to `haku-state`. Separate private writes from
+  Ducktape reads. Check which credentials the shell can read, where
+  `pygit2` sends them and how shell Git authenticates from its own home.
+  Keep the [web login](../../claude_web_env/README.md) and worker grants distinct.
+- Choose `HAKU_MODEL`, summary model, virtual-key budget and trace destination.
+  Check access to inputs, logs and retained history for both models.
 
-- **loop** — the `:serve` image: MAF agent and supervisor (`/wake`, scheduler). Lean,
-  like `haku/console` (debian-slim, Python, pygit2, **no apt**). Clones ducktape and
-  haku-state (pygit2, `bootstrap.py`) onto `/workspace`. `run_command` execs into the
-  tools container. Build a `rules_py` `oci_image` like the console's.
-- **tools** — sidecar: the `trixie_haku_agent` apt image (git, curl, ca-certificates,
-  postgresql-client), a kubectl static binary, and the `fastmcp` CLI, kept alive with
-  `sleep infinity`. Mounts the same `/workspace`; its shell `git` / `kubectl` / `psql` /
-  `fastmcp` operate on the checkout. Build and validate the image with the current toolchain.
+## Build and test the proposed split
 
-`run_command(cmd)` execs `sh -lc <cmd>` (cwd = the haku-state checkout) in the tools
-container of its own Pod via the k8s `pods/exec` API: the sync `kubernetes` client's
-`stream(connect_get_namespaced_pod_exec, …, STDOUT_CHANNEL / STDERR_CHANNEL)` wrapped in
-`asyncio.to_thread` (the `cluster/network_readiness.py` pattern), capturing
-stdout+stderr, tail-capped. Own Pod name via the downward API (`HAKU_POD_NAME`),
-container `tools`.
+One non-root Pod in `haku-sandbox`, shared `/workspace` on `emptyDir`.
+Keep the deployment and perimeter operator-owned.
 
-### Auth / RBAC — mostly already exists
+1. Package `:serve` with the [Python OCI rules](../../../../devinfra/oci/py_image.bzl).
+   Include `pygit2` for startup clones. Keep the toolchain in a separate
+   `tools` container.
+2. Use the shared [apt extension](../../../../devinfra/bazel/oci.MODULE.bazel)
+   (`apt.install` with `dependency_set`, `use_repo`, [`:flat` layer](../../../../devinfra/x/firecracker/vm_pod/BUILD.bazel)).
+   [Package proposal](https://github.com/agentydragon/ducktape/blob/c1b8ec009b8b7612b0adbdf6ef4cb71c8faf6f2b/haku/runtime/x/agent_framework/trixie_haku_agent.yaml)
+   for `amd64`, `trixie` and `trixie-security` — `ca-certificates`, `curl`,
+   `git`, `postgresql-client`. Supply `kubectl`, `fastmcp` and the
+   [Haku CLI](../../../plans/haku_tooling_delivery.md) separately.
+   Confirm any remaining need for a forge CLI.
+3. Replace the local [shell](agent.py) with `sh -lc` via `pods/exec` into
+   `tools`. Resolve Pod name via downward API. Set namespace, container,
+   kubeconfig and working directory explicitly. Run blocking Kubernetes
+   streams off the event loop. Preserve combined output and tail limit.
+4. Smoke-test both images and runfiles in CI. Verify non-root checkout
+   access and Git push scope before wiring publication and Flux.
 
-Haku already has a k8s identity: the `haku-k8s` machine principal maps to group `haku`,
-which holds a **full-CRUD `haku-sandbox` Role** plus cluster-diagnostics read (see
-<../../../../cluster/docs/agent_rbac.md>). The sandbox Role pattern includes `pods/exec` and
-`pods/attach` (verify the `haku-sandbox` Role lists it), so exec into the sidecar (same
-namespace) may be within Haku's existing perimeter. Verify the selected principal's actual
-`pods/exec` permissions and the credential path before assuming no RBAC change is needed.
-The `haku-k8s` JWT and kubeconfig path are one candidate, alongside an in-cluster
-ServiceAccount.
+## Prove recovery and wake handling
 
-### Shared state and creds
-
-`/workspace` (`emptyDir`) holds the ducktape and haku-state checkouts, mounted in both
-containers. `bootstrap.py` (loop) clones onto it via pygit2. The `~/.netrc` it writes
-must land where the tools container's shell `git` reads it, so write `/workspace/.netrc`
-and set `HOME=/workspace` (or `GIT_CONFIG`) on the tools container — a small
-`bootstrap.py` tweak from the current `~/.netrc`.
-
-## Images
-
-- **loop** (proposed `//haku/runtime/x/agent_framework:image`; not yet defined): a `rules_py` `oci_image` on
-  `@debian_*_slim`, like `haku/console` — the `:serve` `py_image_layer`, no apt, no baked
-  manual (cloned at startup); entrypoint runs `:serve`.
-- **tools**: the apt manifest is written (<trixie_haku_agent.yaml>); its lock
-  and image build where apt resolves. An `apt.install` whose `.lock.json` is missing
-  breaks MODULE.bazel eval, so this is not committed yet.
-
-Turnkey tools-image wiring where apt resolves — add to MODULE.bazel's `apt` extension
-(and the name to `use_repo(apt, …)`):
-
-```starlark
-apt.install(
-    name = "trixie_haku_agent",
-    lock = "//haku/runtime/x/agent_framework:trixie_haku_agent.lock.json",
-    manifest = "//haku/runtime/x/agent_framework:trixie_haku_agent.yaml",
-)
-```
-
-Then `bb run @trixie_haku_agent//:lock`, add an `oci_image` modeled on
-`finance/beancount_export` (base `@debian_trixie_slim_linux_amd64`, the
-`"@trixie_haku_agent//:flat"` apt layer, a kubectl static binary, fastmcp; command `sleep
-infinity`), and `bbr build` then GHCR push plus Flux.
-
-## k8s wiring (`cluster/k8s/haku/runtime/x/agent_framework/`) — operator-owned
-
-- **Deployment** `haku-agent` in `haku-sandbox`: two containers (loop, tools) sharing an
-  `emptyDir` at `/workspace`, non-root, subject to the `haku-sandbox` egress fence.
-- **haku-k8s kubeconfig** mounted in the loop (the existing JWT secret) so `run_command`
-  can exec — reuses the existing `haku` RBAC.
-- **Valkey** with **AOF (`appendonly yes`, `everysec`) on a PVC** for durable history;
-  `HAKU_REDIS_URL` points at its Service. (Or reuse an existing durable Valkey.)
-- **Secrets**: `HAKU_REDIS_URL`, the LiteLLM virtual key, `haku-forgejo-git`, the
-  `haku-k8s` JWT, each source's MCP token.
-- **Trigger**: Forgejo webhook on `haku-state` to `POST /wake` (plus optional
-  `HAKU_WAKE_INTERVAL_SECONDS` tick).
-
-### Open decisions (yours)
-
-1. **Exec auth path**: the `haku-k8s` JWT via the `kubeapi` proxy (reuses existing wiring)
-   vs. an in-cluster ServiceAccount bound to the `haku` perimeter (no public hop, new RBAC
-   subjecting).
-2. **Egress**: configure the loop and tools for the current Agentplane egress fence
-   (<../../../docs/security.md>); decide which account and policies each needs and verify
-   their access before deployment.
-3. **Model**: `HAKU_MODEL` and the virtual-key budget (summarization can use a cheaper
-   `HAKU_SUMMARIZE_MODEL`).
-4. **Valkey**: dedicated vs. reuse; AOF; PVC size.
-
-## Code changes for the split (from today's in-process `run_command`)
-
-- `agent.py`: `run_command` becomes a k8s `pods/exec` into the tools container (sync exec
-  in `asyncio.to_thread`, output cap as today).
-- `config.py`: `HAKU_POD_NAME`, tools container name, namespace, kubeconfig path, netrc
-  path.
-- `bootstrap.py`: write `~/.netrc` onto the shared `/workspace`.
-- `BUILD.bazel`: define the loop and tools images and validate their runfiles and entrypoints.
-
-## Before deployment
-
-- Build and test the images using the current repo toolchain and CI; the apt and Go-SDK
-  403s observed in the original Claude-web session are not evidence of a current blocker.
-- Replace the retired Console MCP dependency and validate source credentials, egress, webhook
-  authentication, history persistence and recovery under the selected runtime configuration.
+- Authenticate `POST /wake` before exposing it. Decide between a GitLab
+  webhook, timer or both. Test concurrent and duplicate wakes, queued work,
+  interruptions and uncertain external effects across restarts. Check who
+  can read the reply and the logged excerpt.
+- Refresh both checkouts between wakes without losing local edits or
+  unpushed commits. [Startup refresh](bootstrap.py) hard-resets existing
+  clones. Test recovery from `haku-state` after losing `emptyDir`.
+  Check Ducktape history reads across the longest wake gap. Compare the
+  [default depth](config.py) of 1 with [Runtime B’s 500](../managed_agent/self_hosted/entrypoint.sh).
+- Choose in-memory history or Valkey. For Valkey decide reuse, PVC size
+  and AOF policy (`everysec` candidate). Check retention, compaction,
+  reconnect and resume by session ID. Reconcile pending work even after
+  complete cache loss.
