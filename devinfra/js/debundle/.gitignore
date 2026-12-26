@@ -1,11 +1,8 @@
 # Local build and experiment artifacts.
 /example/output/
-/lowering/bundles/
-/lowering/example.json
-/lowering/torture.json
 # Standalone npm manifests copied from package.json.in.
 /integration/library_splits/package.json
-/translation/package.json
+/frontend/package.json
 /model/package.json
 # Scratch directories used by the scripts.
 /.tmp*/

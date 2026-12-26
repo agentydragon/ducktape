@@ -4,7 +4,6 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const file = join(process.env.TEST_TMPDIR, "input.mjs");
-const json = join(process.env.TEST_TMPDIR, "program.json");
 
 function run(command, args, status) {
   const result = spawnSync(command, args, { encoding: "utf8" });
@@ -20,13 +19,6 @@ function valid(source, output) {
   const native = run(process.env.NATIVE_JS, ["parse", file], 0);
   const program = JSON.parse(native.stdout);
   assert.equal(program.sourceText, source);
-  writeFileSync(json, native.stdout);
-  const footprints = run(process.env.LOWER, [json], 0)
-    .stdout.trim()
-    .split("\n")
-    .map((line) => JSON.parse(line));
-  assert.equal(footprints.length, program.body.length);
-  assert(footprints.at(-1).rawEager.includes("console"));
   return program;
 }
 

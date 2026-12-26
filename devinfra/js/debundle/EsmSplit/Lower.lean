@@ -10,8 +10,7 @@ public import Lean.Data.Json
 
 The scan reads the typed ESTree (`ESTree.Syntax`) and finds,
 for a top-level statement, the module-scope names it declares, reads when it runs (`rawEager`), reads only inside
-function bodies it creates (`rawLazy`) and assigns. It decides nothing about effects: `Effects.lean` does, by running
-the statement abstractly. Several traversals are partial Lean definitions; their termination and correspondence to
+function bodies it creates (`rawLazy`) and assigns. It decides nothing about effects. Several traversals are partial Lean definitions; their termination and correspondence to
 JavaScript are not kernel-proved.
 
 Soundness is by construction and monotone:
@@ -22,7 +21,6 @@ Soundness is by construction and monotone:
   reference. That can add dependencies, never remove one. `Expr.unknown` keeps those identifiers.
 
 So adding precision (recognizing a binder) is the only way to get anything wrong.
-`lowering/compare.mjs` checks it against `eslint-scope`.
 -/
 
 open Lean

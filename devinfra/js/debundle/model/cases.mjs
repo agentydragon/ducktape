@@ -2078,7 +2078,7 @@ export const splitCases = [
     refused: true,
   },
   {
-    // Premise P4 of `../effects/README.md`: the tool's verdict is for a bundle whose evaluation completes. An
+    // This order is right only for a bundle whose evaluation completes. An
     // exception that the language raises itself in pure code is not an effect to the analysis, so the read of a
     // property of `undefined` may move into a module that runs before the `console.log`. The split is accepted and
     // prints nothing. `differs`: the test expects exactly that, and that the model agrees with Node on both programs.

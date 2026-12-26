@@ -13,7 +13,10 @@ js_library(
 
 eslint_test(
     name = "eslint_test",
-    srcs = [":lint_sources"],
+    srcs = [
+        ":lint_sources",
+        "//devinfra/js/debundle/model/gen:program_generator",
+    ],
 )
 
 _DIFFERENTIAL_DATA = [
@@ -25,7 +28,7 @@ _DIFFERENTIAL_DATA = [
     "opaque_cases.mjs",
     "//devinfra/js/debundle:seeded_random",
     "//devinfra/js/debundle/frontend:parser",
-    "//devinfra/js/debundle/translation/testing/gen:program_generator",
+    "//devinfra/js/debundle/model/gen:program_generator",
     "//devinfra/js/debundle:corejs",
     "//devinfra/js/debundle/x/es_order:evalorder",
 ]
@@ -1099,4 +1102,32 @@ executable_test(
         "//devinfra/js/debundle:corejs_machine",
         "//devinfra/js/debundle:corejs_runtime_ecmascript_premises",
     ],
+)
+
+# The generator in `gen/`: every program parses, runs to the end, prints the same twice, and keeps its names consistent.
+js_test(
+    name = "gen_validity_test",
+    size = "medium",
+    data = [
+        "//devinfra/js/debundle/frontend:syntax_inventory",
+        "//devinfra/js/debundle/model/gen:program_generator",
+    ],
+    entry_point = "gen_validity_test.mjs",
+)
+
+js_test(
+    name = "corejs_ast_lowering_test",
+    timeout = "long",
+    data = [
+        "//devinfra/js/debundle:corejs",
+        "//devinfra/js/debundle/frontend:annotated_estree",
+        "//devinfra/js/debundle/frontend:dump_ast",
+        "//devinfra/js/debundle/frontend:parser",
+        "//devinfra/js/debundle/frontend:scope_metadata",
+    ],
+    entry_point = "corejs_ast_lowering_test.mjs",
+    env = {
+        "COREJS": "$(rootpath //devinfra/js/debundle:corejs)",
+        "DUMP_AST": "$(rootpath //devinfra/js/debundle/frontend:dump_ast)",
+    },
 )
