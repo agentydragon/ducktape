@@ -206,10 +206,6 @@ def test_no_workload_route_to_github_observer(staging_manifests: list[dict[str, 
         github_observer.service(staging.ENV.namespace).fqdn not in rule.get("hosts", [])
         for rule in policy["spec"]["forProvider"]["rules"]
     )
-    assert not any(
-        item["kind"] == "EgressCredential" and item["metadata"]["name"] == "agentplane-notifications-workload"
-        for item in staging_manifests
-    )
     proxy_settings = mounted_settings.egress(staging_manifests)
     endpoint = github_observer.service(staging.ENV.namespace)
     assert endpoint.authority not in proxy_settings["tls_passthrough_targets"]

@@ -342,7 +342,7 @@ _DASHBOARD_DEFINITIONS: tuple[Dashboard, ...] = (
     LocalDashboard("agentplane-runtime-gateway", "Agentplane", (("DS_MIMIR", "mimir"),)),
     LocalDashboard("agentplane-go-runtime", "Agentplane", (("DS_MIMIR", "mimir"),)),
     LocalDashboard("agentplane-history", "Agentplane", (("DS_MIMIR", "mimir"),)),
-    LocalDashboard("agentplane-notifications", "Agentplane", (("DS_MIMIR", "mimir"),)),
+    LocalDashboard("agentplane-github-observer", "Agentplane", (("DS_MIMIR", "mimir"),)),
     LocalDashboard("agentplane-postgres", "Agentplane", (("DS_MIMIR", "mimir"),)),
     LocalDashboard("agentplane-services", "Agentplane", (("DS_MIMIR", "mimir"),)),
     LocalDashboard("authentik", "Cluster & Platform", (("DS_MIMIR", "mimir"),)),

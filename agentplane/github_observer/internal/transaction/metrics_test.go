@@ -21,12 +21,12 @@ func TestGitHubMetricsUseBoundedLabels(t *testing.T) {
 
 	collected := metrics.Collect(t, reader)
 	for _, name := range []string{
-		"agentplane_notifications_github_phase_seconds",
-		"agentplane_notifications_github_matches_total",
-		"agentplane_notifications_github_receipt_storage_total",
-		"agentplane_notifications_mailbox_append_rpc_total",
-		"agentplane_notifications_github_match_deliveries",
-		"agentplane_notifications_worker_oldest_overdue_seconds",
+		"agentplane_github_observer_phase_seconds",
+		"agentplane_github_observer_matches_total",
+		"agentplane_github_observer_receipt_storage_total",
+		"agentplane_github_observer_mailbox_append_rpc_total",
+		"agentplane_github_observer_match_deliveries",
+		"agentplane_github_observer_worker_oldest_overdue_seconds",
 	} {
 		item, ok := collected[name]
 		if !ok {
@@ -41,7 +41,7 @@ func TestGitHubMetricsUseBoundedLabels(t *testing.T) {
 				}
 			}
 		case metricdata.Sum[int64]:
-			if item.Name == "agentplane_notifications_github_receipt_storage_total" {
+			if item.Name == "agentplane_github_observer_receipt_storage_total" {
 				seen := make(map[string]bool)
 				for _, point := range data.DataPoints {
 					for _, attribute := range point.Attributes.ToSlice() {

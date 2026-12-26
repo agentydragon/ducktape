@@ -46,9 +46,9 @@ func TestRepairReadsCountWhetherAWebhookHadRecordedWhatTheyFound(t *testing.T) {
 
 	export := metrics.Collect(t, reader)
 	counts := map[[3]string]int64{}
-	sum, ok := export["agentplane_notifications_github_repair_observations_total"].Data.(metricdata.Sum[int64])
+	sum, ok := export["agentplane_github_observer_repair_observations_total"].Data.(metricdata.Sum[int64])
 	if !ok {
-		t.Fatalf("repair observations = %#v", export["agentplane_notifications_github_repair_observations_total"].Data)
+		t.Fatalf("repair observations = %#v", export["agentplane_github_observer_repair_observations_total"].Data)
 	}
 	for _, point := range sum.DataPoints {
 		label := func(key string) string {
@@ -77,9 +77,9 @@ func TestRepairReadsCountWhetherAWebhookHadRecordedWhatTheyFound(t *testing.T) {
 		t.Errorf("outcomes = %v, want exactly %v", counts, want)
 	}
 
-	ages, ok := export["agentplane_notifications_github_repair_change_age_seconds"].Data.(metricdata.Histogram[float64])
+	ages, ok := export["agentplane_github_observer_repair_change_age_seconds"].Data.(metricdata.Histogram[float64])
 	if !ok || len(ages.DataPoints) != 1 || ages.DataPoints[0].Count != 1 {
-		t.Fatalf("change ages = %#v, want only e2e's", export["agentplane_notifications_github_repair_change_age_seconds"].Data)
+		t.Fatalf("change ages = %#v, want only e2e's", export["agentplane_github_observer_repair_change_age_seconds"].Data)
 	}
 	if age := ages.DataPoints[0].Sum; age < 89 || age > 600 {
 		t.Errorf("e2e age = %vs, want about 90s", age)

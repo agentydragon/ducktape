@@ -79,8 +79,8 @@ func (a Adapter) Publish(ctx context.Context, tx transaction.Tx, appID int64, ch
 }
 
 var (
-	shadowPages      = shadowCounter("agentplane_notifications_github_shadow_pages_total")
-	eventShadowPages = shadowCounter("agentplane_notifications_github_event_shadow_pages_total")
+	shadowPages      = shadowCounter("agentplane_github_observer_shadow_pages_total")
+	eventShadowPages = shadowCounter("agentplane_github_observer_event_shadow_pages_total")
 )
 
 func shadowCounter(name string) func() metric.Int64Counter {

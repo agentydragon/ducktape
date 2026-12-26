@@ -47,7 +47,7 @@ func recordLockWait(ctx context.Context, operation transaction.Operation, elapse
 
 func newLockWaitHistogram(meter metric.Meter) (metric.Float64Histogram, error) {
 	return meter.Float64Histogram(
-		"agentplane_notifications_github_lock_wait_seconds",
+		"agentplane_github_observer_lock_wait_seconds",
 		metric.WithDescription("Time spent acquiring the shared GitHub state advisory lock by transaction operation"),
 		metric.WithUnit("s"),
 		metric.WithExplicitBucketBoundaries(0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20),

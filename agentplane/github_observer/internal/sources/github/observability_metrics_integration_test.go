@@ -29,9 +29,9 @@ func TestPassesAndDeliveryLatencyNameWhyEachReadWasDue(t *testing.T) {
 
 	collected := metrics.Collect(t, reader)
 	passes := map[string]int64{}
-	sum, ok := collected["agentplane_notifications_github_passes_total"].Data.(metricdata.Sum[int64])
+	sum, ok := collected["agentplane_github_observer_passes_total"].Data.(metricdata.Sum[int64])
 	if !ok {
-		t.Fatalf("passes = %#v", collected["agentplane_notifications_github_passes_total"].Data)
+		t.Fatalf("passes = %#v", collected["agentplane_github_observer_passes_total"].Data)
 	}
 	for _, point := range sum.DataPoints {
 		reason, _ := point.Attributes.Value("reason")
@@ -51,9 +51,9 @@ func TestPassesAndDeliveryLatencyNameWhyEachReadWasDue(t *testing.T) {
 		t.Fatalf("passes = %v, want one first read of the new subscription", passes)
 	}
 
-	latency, ok := collected["agentplane_notifications_github_delivery_latency_seconds"].Data.(metricdata.Histogram[float64])
+	latency, ok := collected["agentplane_github_observer_delivery_latency_seconds"].Data.(metricdata.Histogram[float64])
 	if !ok {
-		t.Fatalf("latency = %#v", collected["agentplane_notifications_github_delivery_latency_seconds"].Data)
+		t.Fatalf("latency = %#v", collected["agentplane_github_observer_delivery_latency_seconds"].Data)
 	}
 	clocks := map[string]metricdata.HistogramDataPoint[float64]{}
 	for _, point := range latency.DataPoints {
@@ -96,11 +96,11 @@ func TestSubscriptionAndBudgetGaugesSampleStoredState(t *testing.T) {
 	collected := metrics.Collect(t, reader)
 
 	live := map[string]int64{}
-	for _, point := range collected["agentplane_notifications_subscriptions"].Data.(metricdata.Gauge[int64]).DataPoints {
+	for _, point := range collected["agentplane_github_observer_subscriptions"].Data.(metricdata.Gauge[int64]).DataPoints {
 		live[attributeText(point.Attributes, "provider")+"/"+attributeText(point.Attributes, "subject_kind")+"/"+attributeText(point.Attributes, "pr_state")] = point.Value
 	}
 	requireEqual(t, live, map[string]int64{"github/pull_request/merged": 1, "github/pull_request/unknown": 1})
-	stored := collected["agentplane_notifications_expired_subscriptions"].Data.(metricdata.Gauge[int64]).DataPoints
+	stored := collected["agentplane_github_observer_expired_subscriptions"].Data.(metricdata.Gauge[int64]).DataPoints
 	if len(stored) != 1 || stored[0].Value != 1 || attributeText(stored[0].Attributes, "provider") != "github" {
 		t.Fatalf("expired subscriptions = %v, want one GitHub row", stored)
 	}

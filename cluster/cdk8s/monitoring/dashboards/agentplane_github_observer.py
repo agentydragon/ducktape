@@ -5,11 +5,11 @@ from grafana_foundation_sdk.models import dashboard
 from cluster.cdk8s.monitoring.dashboards.agentplane_panels import AgentplaneDashboard
 
 _JOB = 'job="agentplane/github-observer"'
-_GITHUB = "agentplane_notifications_github"
+_GITHUB = "agentplane_github_observer"
 _WEBHOOK = f"{_GITHUB}_webhook"
 _QUEUE = f"{_GITHUB}_receipt_queue"
 _PUBLICATION = f"{_QUEUE}_publication_seconds"
-_RECONCILIATION = "notification_github_subscription_reconciliation"
+_RECONCILIATION = "agentplane_github_observer_subscription_reconciliation"
 _PR_API = f"{_GITHUB}_pr_"
 _PR_API_REQUESTS = f"{_PR_API}api_requests_total"
 _PR_API_RATE_LIMITS = f"{_PR_API}api_rate_limits_total"
@@ -42,8 +42,8 @@ def _pages(*, candidate: bool, matched: bool) -> str:
 
 def build_dashboard() -> dashboard.Dashboard:
     result = AgentplaneDashboard(
-        "Notifications",
-        "agentplane-notifications",
+        "GitHub Observer",
+        "agentplane-github-observer",
         "Follow provider watches, Action delivery, GitHub API budget decisions, refresh age, webhook admission, PostgreSQL, subscription wakeups and mailbox writes in staging.",
         "github",
         crosshair=True,
@@ -111,7 +111,7 @@ def build_dashboard() -> dashboard.Dashboard:
         "short",
         "Highest sampled count for each gauge across replicas. Workers, webhook handlers and gRPC share the pool on each replica.",
         *[
-            (f"max(agentplane_notifications_database_connections_{gauge}{{{_JOB}}})", label)
+            (f"max(agentplane_github_observer_database_connections_{gauge}{{{_JOB}}})", label)
             for gauge, label in [("in_use", "In use"), ("open", "Open"), ("limit", "Limit")]
         ],
     )
@@ -189,14 +189,14 @@ def build_dashboard() -> dashboard.Dashboard:
         "Oldest overdue measures the oldest claimable subscription across sources at claim time.",
         (_quantile(f"{_RECONCILIATION}_start_delay"), "Start delay"),
         (_quantile(f"{_RECONCILIATION}_duration"), "Processing"),
-        (_quantile("agentplane_notifications_worker_oldest_overdue_seconds"), "Oldest overdue"),
+        (_quantile("agentplane_github_observer_worker_oldest_overdue_seconds"), "Oldest overdue"),
     )
     result.chart(
         14,
         "Mailbox append results · 5 min",
         "short",
         "Estimated number of append calls by gRPC status across sources. A call can contain multiple entries.",
-        (f"sum by (code) (increase(agentplane_notifications_mailbox_append_rpc_total{{{_JOB}}}[5m]))", "{{code}}"),
+        (f"sum by (code) (increase(agentplane_github_observer_mailbox_append_rpc_total{{{_JOB}}}[5m]))", "{{code}}"),
         stacked=True,
     )
     result.chart(
@@ -204,7 +204,7 @@ def build_dashboard() -> dashboard.Dashboard:
         "Database pool waits · 5 min",
         "short",
         "Estimated requests that waited for a free database connection. Compare with advisory lock waits and pool usage.",
-        (f"sum(increase(agentplane_notifications_database_pool_waits_total{{{_JOB}}}[5m]))", "Connection waits"),
+        (f"sum(increase(agentplane_github_observer_database_pool_waits_total{{{_JOB}}}[5m]))", "Connection waits"),
     )
     result.chart(
         16,
@@ -214,7 +214,7 @@ def build_dashboard() -> dashboard.Dashboard:
         "Repeats count again. Other includes refusals from older Dispatchers without a specific reason. "
         "Transport failures are excluded. Counters start at the first retry.",
         (
-            f"sum by (provider, reason) (increase(agentplane_notifications_mailbox_retries_total{{{_JOB}}}[5m]))",
+            f"sum by (provider, reason) (increase(agentplane_github_observer_mailbox_retries_total{{{_JOB}}}[5m]))",
             "{{provider}} · {{reason}}",
         ),
         stacked=True,
@@ -226,7 +226,7 @@ def build_dashboard() -> dashboard.Dashboard:
         "Active subscriptions by last refusal. "
         "Counts include backoff and use the maximum across replicas reading the same database. "
         "Session closed describes the last append, so a reopened session can remain until the next attempt.",
-        (f"max by (reason) (agentplane_notifications_mailbox_retry_subscriptions{{{_JOB}}})", "{{reason}}"),
+        (f"max by (reason) (agentplane_github_observer_mailbox_retry_subscriptions{{{_JOB}}})", "{{reason}}"),
     )
     result.chart(
         18,
@@ -457,7 +457,7 @@ def build_dashboard() -> dashboard.Dashboard:
         "Live watches",
         "short",
         "Unexpired subscriptions by PR state, and expired rows still stored. Replicas sample the same table, so this takes the maximum.",
-        (f'max by (pr_state) (agentplane_notifications_subscriptions{{{_JOB},provider="github"}})', "{{pr_state}}"),
-        (f"max(agentplane_notifications_expired_subscriptions{{{_JOB}}})", "Expired, still stored"),
+        (f'max by (pr_state) (agentplane_github_observer_subscriptions{{{_JOB},provider="github"}})', "{{pr_state}}"),
+        (f"max(agentplane_github_observer_expired_subscriptions{{{_JOB}}})", "Expired, still stored"),
     )
     return result.build()

@@ -10,7 +10,7 @@ import (
 )
 
 func TestDatabasePoolMetrics(t *testing.T) {
-	for _, prefix := range []string{"sampler", "agentplane_notifications"} {
+	for _, prefix := range []string{"sampler", "agentplane_github_observer"} {
 		t.Run(prefix, func(t *testing.T) {
 			provider, reader := metrics.New(t)
 			stats := sql.DBStats{MaxOpenConnections: 16, OpenConnections: 12, InUse: 8, WaitCount: 4, WaitDuration: 3500 * time.Millisecond}

@@ -13,10 +13,10 @@ import (
 )
 
 const (
-	prRefreshOutstandingMetric    = "agentplane_notifications_github_pr_refresh_outstanding"
-	prRefreshOldestSuccessMetric  = "agentplane_notifications_github_pr_refresh_oldest_success_seconds"
-	prRefreshWithoutSuccessMetric = "agentplane_notifications_github_pr_refresh_without_success"
-	prAPIBudgetLagMetric          = "agentplane_notifications_github_pr_api_budget_lag_seconds"
+	prRefreshOutstandingMetric    = "agentplane_github_observer_pr_refresh_outstanding"
+	prRefreshOldestSuccessMetric  = "agentplane_github_observer_pr_refresh_oldest_success_seconds"
+	prRefreshWithoutSuccessMetric = "agentplane_github_observer_pr_refresh_without_success"
+	prAPIBudgetLagMetric          = "agentplane_github_observer_pr_api_budget_lag_seconds"
 )
 
 // RegisterPRRefreshMetrics samples the same shared rows on every replica.

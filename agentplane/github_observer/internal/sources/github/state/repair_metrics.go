@@ -17,8 +17,8 @@ import (
 )
 
 const (
-	repairObservationsMetric = "agentplane_notifications_github_repair_observations_total"
-	repairChangeAgeMetric    = "agentplane_notifications_github_repair_change_age_seconds"
+	repairObservationsMetric = "agentplane_github_observer_repair_observations_total"
+	repairChangeAgeMetric    = "agentplane_github_observer_repair_change_age_seconds"
 )
 
 // Repair outcomes. A change is a stored state the read found but no applied receipt had recorded.

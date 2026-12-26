@@ -69,7 +69,7 @@ func TestFailedGitHubReadReportsOneRetry(t *testing.T) {
 		t.Fatal("the subscription has no saved retry")
 	}
 	retry := warnings[0]
-	requireEqual(t, retry["msg"], "notification source retry")
+	requireEqual(t, retry["msg"], "subscription source retry")
 	requireEqual(t, retry["provider"], saved.SourceProvider)
 	requireEqual(t, retry["subscription"], sub.ID.String())
 	requireEqual(t, retry["kind"], string(saved.Failure.Kind))

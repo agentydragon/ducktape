@@ -13,7 +13,7 @@ export backlog, [Go runtime](https://grafana.allegedly.works/d/agentplane-go-run
 for memory, goroutines and garbage collection of every Agentplane service,
 [PostgreSQL](https://grafana.allegedly.works/d/agentplane-postgres)
 for cluster-wide WAL and archiving, or
-[GitHub notifications](https://grafana.allegedly.works/d/agentplane-notifications)
+[GitHub Observer](https://grafana.allegedly.works/d/agentplane-github-observer)
 for delivery and API budgets. The links preserve the time range.
 
 ## Provider streams

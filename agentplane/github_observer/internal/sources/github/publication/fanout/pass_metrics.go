@@ -42,12 +42,12 @@ type passMetrics struct {
 
 // RegisterPassMetrics runs before workers start. Its instruments are local to this replica.
 func (c *Coordinator) RegisterPassMetrics(meter metric.Meter) error {
-	passes, err := meter.Int64Counter("agentplane_notifications_github_passes_total",
+	passes, err := meter.Int64Counter("agentplane_github_observer_passes_total",
 		metric.WithDescription("Worker reads of due GitHub subscriptions by why the subscription was due and how the read ended"))
 	if err != nil {
 		return err
 	}
-	latencies, err := meter.Float64Histogram("agentplane_notifications_github_delivery_latency_seconds",
+	latencies, err := meter.Float64Histogram("agentplane_github_observer_delivery_latency_seconds",
 		metric.WithUnit("s"),
 		metric.WithDescription("Time from a webhook delivery's clock until its Session mailbox append, for checkpointed pages"),
 		metric.WithExplicitBucketBoundaries(.1, .25, .5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300, 600, 1800, 3600, 7200))

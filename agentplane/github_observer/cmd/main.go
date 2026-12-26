@@ -88,7 +88,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return fmt.Errorf("GitHub Observer PostgreSQL unavailable: %w", err)
 	}
 	defer db.Close()
-	poolMetrics, err := observability.RegisterDatabasePoolMetrics(otel.Meter("agentplane/github_observer/database"), "agentplane_notifications", db.Stats)
+	poolMetrics, err := observability.RegisterDatabasePoolMetrics(otel.Meter("agentplane/github_observer/database"), "agentplane_github_observer", db.Stats)
 	if err != nil {
 		return fmt.Errorf("initialize database pool metrics: %w", err)
 	}

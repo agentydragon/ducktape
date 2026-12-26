@@ -45,7 +45,7 @@ func (w *Worker) Run(ctx context.Context, changes <-chan struct{}) error {
 		case errors.As(err, &unclassified):
 			return err
 		case err != nil:
-			slog.WarnContext(ctx, "notification source storage unavailable; retrying", "error", err)
+			slog.WarnContext(ctx, "subscription source storage unavailable; retrying", "error", err)
 		case worked:
 			continue
 		}
@@ -57,7 +57,7 @@ func (w *Worker) Run(ctx context.Context, changes <-chan struct{}) error {
 				return nil
 			}
 			if err != nil {
-				slog.WarnContext(ctx, "notification source storage unavailable; retrying", "error", err)
+				slog.WarnContext(ctx, "subscription source storage unavailable; retrying", "error", err)
 				idle = storageRetry
 			}
 		}
@@ -103,7 +103,7 @@ func (w *Worker) ProcessOne(ctx context.Context) (worked bool, err error) {
 			releaseErr = nil
 		}
 		if ctx.Err() != nil && releaseErr != nil {
-			slog.WarnContext(ctx, "notification source claim not released on stop", "subscription", claim.SubscriptionID,
+			slog.WarnContext(ctx, "subscription source claim not released on stop", "subscription", claim.SubscriptionID,
 				"error_type", fmt.Sprintf("%T", releaseErr))
 		}
 		err = errors.Join(err, releaseErr)

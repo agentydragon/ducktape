@@ -35,12 +35,12 @@ func (s *Store) recordMailboxRetry(ctx context.Context, provider, message string
 // RegisterMailboxRetryMetrics runs before workers start. The counter is local to this replica.
 // The gauge samples the same durable state on each replica, so aggregate it with max.
 func (s *Store) RegisterMailboxRetryMetrics(meter metric.Meter) (metric.Registration, error) {
-	retries, err := meter.Int64Counter("agentplane_notifications_mailbox_retries_total",
+	retries, err := meter.Int64Counter("agentplane_github_observer_mailbox_retries_total",
 		metric.WithDescription("Committed subscription retries after a mailbox refusal by provider and reason"))
 	if err != nil {
 		return nil, err
 	}
-	subscriptions, err := meter.Int64ObservableGauge("agentplane_notifications_mailbox_retry_subscriptions",
+	subscriptions, err := meter.Int64ObservableGauge("agentplane_github_observer_mailbox_retry_subscriptions",
 		metric.WithDescription("Active subscriptions scheduled to retry after a mailbox refusal by last reason"))
 	if err != nil {
 		return nil, err

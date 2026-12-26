@@ -13,12 +13,12 @@ import (
 
 // RegisterWatchMetrics runs before workers start. Every replica samples the same rows, so aggregate with max.
 func (s *Store) RegisterWatchMetrics(meter metric.Meter) (metric.Registration, error) {
-	live, err := meter.Int64ObservableGauge("agentplane_notifications_subscriptions",
+	live, err := meter.Int64ObservableGauge("agentplane_github_observer_subscriptions",
 		metric.WithDescription("Unexpired subscriptions by source provider, GitHub subject kind and last seen PR state"))
 	if err != nil {
 		return nil, err
 	}
-	expired, err := meter.Int64ObservableGauge("agentplane_notifications_expired_subscriptions",
+	expired, err := meter.Int64ObservableGauge("agentplane_github_observer_expired_subscriptions",
 		metric.WithDescription("Expired subscription rows still stored, by source provider"))
 	if err != nil {
 		return nil, err
