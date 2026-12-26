@@ -73,7 +73,7 @@ func TestSessionRecordsUseCOSIState(t *testing.T) {
 
 func TestNativeIdentityUpdatePreservesReservationThroughRestart(t *testing.T) {
 	root := t.TempDir()
-	resources, backing, err := cosistate.Open(root, lifecycle.Namespace, SessionRecordRegistration())
+	resources, backing, err := cosistate.Open(lifecycle.Namespace, testStore(root, SessionRecordRegistration()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestNativeIdentityUpdatePreservesReservationThroughRestart(t *testing.T) {
 	if err := backing.Close(); err != nil {
 		t.Fatal(err)
 	}
-	reopened, reopenedBacking, err := cosistate.Open(root, lifecycle.Namespace, SessionRecordRegistration())
+	reopened, reopenedBacking, err := cosistate.Open(lifecycle.Namespace, testStore(root, SessionRecordRegistration()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestIngressAcknowledgementsUsePersistentCOSIAndIgnoreLegacyJSON(t *testing.
 		t.Fatal(err)
 	}
 
-	resources, backing, err := cosistate.Open(stateDir, lifecycle.Namespace, SessionRecordRegistration(), IngressAckRegistration())
+	resources, backing, err := cosistate.Open(lifecycle.Namespace, testStore(stateDir, SessionRecordRegistration(), IngressAckRegistration()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestIngressAcknowledgementsUsePersistentCOSIAndIgnoreLegacyJSON(t *testing.
 		t.Fatal(err)
 	}
 
-	reopened, reopenedBacking, err := cosistate.Open(stateDir, lifecycle.Namespace, SessionRecordRegistration(), IngressAckRegistration())
+	reopened, reopenedBacking, err := cosistate.Open(lifecycle.Namespace, testStore(stateDir, SessionRecordRegistration(), IngressAckRegistration()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestIngressAcknowledgementsUsePersistentCOSIAndIgnoreLegacyJSON(t *testing.
 		t.Fatal(err)
 	}
 
-	reopenedAgain, reopenedAgainBacking, err := cosistate.Open(stateDir, lifecycle.Namespace, SessionRecordRegistration(), IngressAckRegistration())
+	reopenedAgain, reopenedAgainBacking, err := cosistate.Open(lifecycle.Namespace, testStore(stateDir, SessionRecordRegistration(), IngressAckRegistration()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,4 +218,8 @@ func TestIngressAcknowledgementsUsePersistentCOSIAndIgnoreLegacyJSON(t *testing.
 	if got, err := os.ReadFile(legacyPath); err != nil || !bytes.Equal(got, legacyJSON) {
 		t.Fatalf("legacy file changed: %q, err=%v", got, err)
 	}
+}
+
+func testStore(dir string, registrations ...cosistate.Registration) cosistate.Store {
+	return cosistate.Store{Path: filepath.Join(dir, cosistate.SessionStoreFile), Registrations: registrations}
 }

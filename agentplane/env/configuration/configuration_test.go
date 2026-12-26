@@ -42,7 +42,7 @@ func configurationFixture(t *testing.T) (map[string]any, string, string) {
 	})
 	value := map[string]any{
 		"environment": map[string]any{"supervision": "pid1"},
-		"version":     3, "state_dir": filepath.Join(directory, "state"), "initialization_cwd": directory,
+		"version":     3, "state_dir": filepath.Join(directory, "state"), "runtime_dir": filepath.Join(directory, "runtime"), "initialization_cwd": directory,
 		"control": map[string]any{"listen_address": "127.0.0.1:8090", "security": map[string]any{"mtls": map[string]string{
 			"cert_file": "/run/test/tls.crt", "key_file": "/run/test/tls.key", "ca_file": "/run/test/ca.crt",
 		}}},
@@ -426,8 +426,10 @@ func TestConfigurationComposesBothIsolationModesWithoutSessionState(t *testing.T
 			if config.SessionReconcileConcurrency != DefaultSessionReconcileConcurrency {
 				t.Fatalf("session reconcile concurrency = %d, want default %d", config.SessionReconcileConcurrency, DefaultSessionReconcileConcurrency)
 			}
-			if _, err := os.Stat(config.StateDir); !os.IsNotExist(err) {
-				t.Fatalf("configuration opened state: %v", err)
+			for _, dir := range []string{config.StateDir, config.RuntimeDir} {
+				if _, err := os.Stat(dir); !os.IsNotExist(err) {
+					t.Fatalf("configuration opened %s: %v", dir, err)
+				}
 			}
 			if (config.ExecutionBackend == nil) != (kind == "pod-local" || kind == "vm-local") || (config.SystemdLauncher != nil) != (kind == "vm-local" || kind == "vm-executor") {
 				t.Fatalf("incorrect isolation for %s", kind)
@@ -446,6 +448,8 @@ func TestConfigurationRejectsInvalidPolicyBeforeEnvironmentChanges(t *testing.T)
 		{"negative session reconcile concurrency", func(v map[string]any) { v["session_reconcile_concurrency"] = -1 }},
 		{"old version", func(v map[string]any) { v["version"] = 2 }},
 		{"relative state", func(v map[string]any) { v["state_dir"] = "relative" }},
+		{"missing Runtime directory", func(v map[string]any) { delete(v, "runtime_dir") }},
+		{"Runtime directory on the state volume", func(v map[string]any) { v["runtime_dir"] = v["state_dir"] }},
 		{"missing initialization cwd", func(v map[string]any) { delete(v, "initialization_cwd") }},
 		{"empty workspace root", func(v map[string]any) { v["workspace_root"] = "" }},
 		{"missing listen address", func(v map[string]any) { delete(v["control"].(map[string]any), "listen_address") }},

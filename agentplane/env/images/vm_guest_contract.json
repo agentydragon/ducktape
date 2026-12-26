@@ -37,6 +37,11 @@
     "mount": "/state",
     "filesystem": "virtiofs"
   },
+  "runtime_volume": {
+    "volume_name": "runtime",
+    "mount": "/runtime",
+    "filesystem": "virtiofs"
+  },
   "files": {
     "runtime_config": "environment-runtime.json",
     "runtime_environment": "environment-runtime.env",

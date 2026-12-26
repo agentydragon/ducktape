@@ -301,6 +301,7 @@ func (s *Supervisor) configure(ctx context.Context, api *API) error {
 		{"config", true},
 		{"launch", true},
 		{"trust", true},
+		{"runtime_volume", false},
 	} {
 		if err := api.Request(ctx, "PUT", "/drives/"+drive.name, struct {
 			ID       string `json:"drive_id"`

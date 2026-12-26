@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/bootstrap"
 	"github.com/google/uuid"
 
 	runtimecontrol "github.com/agentydragon/ducktape/agentplane/env/runtime/control"
@@ -201,8 +200,8 @@ func (r *Runtime) fenceSession(ctx context.Context, request *harnesshostpb.Fence
 	return nil
 }
 
-// InspectHandoff reads the retired Environment's scoped state on the
-// destination volume. The source database lock excludes a still-running
+// InspectHandoff reads the retired Environment's scoped Session records on the
+// destination's state volume. The source database lock excludes a still-running
 // Runtime; the durable seals exclude an unclean exit.
 func (h *harnessHost) InspectHandoff(ctx context.Context, req *harnesshostpb.InspectHandoffRequest) (*harnesshostpb.InspectHandoffResponse, error) {
 	r := h.runtime
@@ -308,11 +307,11 @@ func (r *Runtime) inspectHandoff(ctx context.Context, req *harnesshostpb.Inspect
 	if err != nil || uid == uuid.Nil || uid.String() != req.GetPrevious().GetEnvironmentUid() || uid.String() == launch.GetSandbox().GetUid() {
 		return nil, nil, nil, status.Error(codes.InvalidArgument, "expected an exact previous Environment UID")
 	}
-	dir := filepath.Join(r.config.StateDir, "environments", uid.String())
-	if _, err := os.Stat(filepath.Join(dir, "runtime-resources.db")); err != nil {
+	previous := sessionStore(filepath.Join(r.config.StateDir, "environments", uid.String()))
+	if _, err := os.Stat(previous.Path); err != nil {
 		return nil, nil, nil, status.Errorf(codes.FailedPrecondition, "previous Runtime state unavailable: %v", err)
 	}
-	source, backing, err := cosistate.Open(dir, lifecycle.Namespace, bootstrap.SelectionRegistration(), bootstrap.EventRegistration(), retained.SessionRecordRegistration(), retained.IngressAckRegistration(), cosistate.EnvironmentSealRegistration())
+	source, backing, err := cosistate.Open(lifecycle.Namespace, previous)
 	if err != nil {
 		return nil, nil, nil, status.Errorf(codes.FailedPrecondition, "previous Runtime state unavailable or still in use: %v", err)
 	}

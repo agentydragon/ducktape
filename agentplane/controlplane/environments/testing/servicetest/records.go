@@ -46,7 +46,8 @@ func (r Records) SeedTemplate(t *testing.T, name string) {
 		Pod: &corev1.PodTemplateSpec{Spec: corev1.PodSpec{
 			Containers: []corev1.Container{{Name: "test", Image: "test.invalid/runner"}},
 		}},
-		StateVolume: templatespec.StateVolume{Name: "state", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}},
+		StateVolume:   templatespec.StateVolume{Name: "state", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}},
+		RuntimeVolume: templatespec.StateVolume{Name: "runtime", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}},
 	}
 	if _, err := r.store.CreateTemplate(t.Context(), name, spec, nil); err != nil {
 		t.Fatal(err)

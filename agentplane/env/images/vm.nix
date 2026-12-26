@@ -18,9 +18,10 @@ let
     else
       kubeVirtContract;
   inherit (guestContract) disks;
-  # KubeVirt passes state as a virtiofs tag. Firecracker attaches a block device.
+  # KubeVirt passes the state and Runtime volumes as virtiofs tags. Firecracker attaches block devices.
   stateDisk = if firecrackerGuest then disks.state else guestContract.state;
   stateDir = stateDisk.mount;
+  runtimeVolumeDisk = if firecrackerGuest then disks.runtime_volume else guestContract.runtime_volume;
   workspaceDir = disks.workspace.mount;
   runtimeDir = "/run/agentplane";
   environmentDir = disks.runtime.mount;
@@ -38,6 +39,8 @@ let
   diskDevice =
     disk: if firecrackerGuest then disk.device else "/dev/disk/by-id/virtio-${disk.serial}";
   stateDevice = if firecrackerGuest then stateDisk.device else stateDisk.volume_name;
+  runtimeVolumeDevice =
+    if firecrackerGuest then runtimeVolumeDisk.device else runtimeVolumeDisk.volume_name;
   writableOptions = [
     "noatime"
     "nodev"
@@ -75,6 +78,7 @@ let
     && config.fileSystems.${path}.fsType == fsType;
   kubeVirtMountsMatchContract =
     fileSystemMatches stateDir stateDevice stateDisk.filesystem
+    && fileSystemMatches runtimeVolumeDisk.mount runtimeVolumeDevice runtimeVolumeDisk.filesystem
     && fileSystemMatches workspaceDir disks.workspace.device disks.workspace.filesystem
     && fileSystemMatches environmentDir (diskDevice disks.runtime) disks.runtime.filesystem
     && fileSystemMatches runtimeTLS.private_mount runtimeTLS.volume_name runtimeTLS.filesystem
@@ -286,6 +290,12 @@ in
     ${stateDir} = {
       device = stateDevice;
       fsType = stateDisk.filesystem;
+      noCheck = true;
+      options = writableOptions;
+    };
+    ${runtimeVolumeDisk.mount} = {
+      device = runtimeVolumeDevice;
+      fsType = runtimeVolumeDisk.filesystem;
       noCheck = true;
       options = writableOptions;
     };

@@ -494,6 +494,11 @@ async def seed_vmi(server: KubernetesApiServer, policy: PolicyController, identi
                 "layout": {"type": "DirectoryTree"},
                 "claim": {"accessModes": ["ReadWriteOnce"], "resources": {"requests": {"storage": "1Gi"}}},
             },
+            "runtimeVolume": {
+                "name": "runtime",
+                "layout": {"type": "DirectoryTree"},
+                "claim": {"accessModes": ["ReadWriteOnce"], "resources": {"requests": {"storage": "1Gi"}}},
+            },
         }
     )
     await site.service.CreateEnvironmentTemplate(template, timeout=10)

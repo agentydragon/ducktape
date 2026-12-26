@@ -43,6 +43,9 @@ type vmGuestContract struct {
 	State struct {
 		VolumeName string `json:"volume_name"`
 	} `json:"state"`
+	RuntimeVolume struct {
+		VolumeName string `json:"volume_name"`
+	} `json:"runtime_volume"`
 	Files struct {
 		Launch string `json:"launch"`
 	} `json:"files"`
@@ -198,6 +201,9 @@ func TestVMTemplateGetsARunningVMWithStateOverVirtiofs(t *testing.T) {
 	if state == nil || state.PersistentVolumeClaim == nil || state.PersistentVolumeClaim.ClaimName != StateVolumeName(sandboxName) {
 		t.Fatalf("VM state volume = %v, want the state PVC", state)
 	}
+	if runtime := volume(vm, contract.RuntimeVolume.VolumeName); runtime == nil || runtime.PersistentVolumeClaim == nil || runtime.PersistentVolumeClaim.ClaimName != RuntimeVolumeName(sandboxName) {
+		t.Fatalf("VM Runtime volume = %v, want the Runtime PVC", runtime)
+	}
 	filesystems := vm.Spec.Template.Spec.Domain.Devices.Filesystems
 	filesystemNames := make(map[string]bool, len(filesystems))
 	for _, filesystem := range filesystems {
@@ -205,6 +211,7 @@ func TestVMTemplateGetsARunningVMWithStateOverVirtiofs(t *testing.T) {
 	}
 	for _, tag := range []string{
 		contract.State.VolumeName,
+		contract.RuntimeVolume.VolumeName,
 		contract.EnvironmentRuntimeTLS.VolumeName,
 		contract.EnvironmentRuntimeTrust.VolumeName,
 		contract.EnvironmentRuntimeWorkloadTrust.VolumeName,
@@ -218,8 +225,8 @@ func TestVMTemplateGetsARunningVMWithStateOverVirtiofs(t *testing.T) {
 			t.Errorf("emitted virtiofs tag %q is %d bytes, QEMU allows at most %d", filesystem.Name, got, maxVirtiofsTagBytes)
 		}
 	}
-	if len(filesystems) != 4 || !filesystemNames[contract.State.VolumeName] || !filesystemNames[contract.EnvironmentRuntimeTLS.VolumeName] || !filesystemNames[contract.EnvironmentRuntimeTrust.VolumeName] || !filesystemNames[contract.EnvironmentRuntimeWorkloadTrust.VolumeName] {
-		t.Errorf("VM filesystems = %v, want state and Environment Runtime TLS/trust/workload trust volumes over virtiofs", filesystems)
+	if len(filesystems) != 5 || !filesystemNames[contract.State.VolumeName] || !filesystemNames[contract.RuntimeVolume.VolumeName] || !filesystemNames[contract.EnvironmentRuntimeTLS.VolumeName] || !filesystemNames[contract.EnvironmentRuntimeTrust.VolumeName] || !filesystemNames[contract.EnvironmentRuntimeWorkloadTrust.VolumeName] {
+		t.Errorf("VM filesystems = %v, want state, Runtime and Environment Runtime TLS/trust/workload trust volumes over virtiofs", filesystems)
 	}
 	if trust := volume(vm, contract.EnvironmentRuntimeTrust.VolumeName); trust == nil || trust.ConfigMap == nil || trust.ConfigMap.Name != EnvironmentRuntimeTrustBundleName {
 		t.Errorf("VM trust volume = %v, want the cluster bundle", trust)

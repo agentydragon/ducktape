@@ -235,7 +235,7 @@ async def _crash_with_harness(runner: RunnerProcess, session: SessionFollow) -> 
 
 def _assert_runner_owns_state(state_dir: Path) -> None:
     """A separate open file description must be unable to take the running owner's lock."""
-    with (state_dir / "runtime-resources.db").open("rb") as database, pytest.raises(BlockingIOError):
+    with (state_dir / "session-resources.db").open("rb") as database, pytest.raises(BlockingIOError):
         fcntl.flock(database, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 

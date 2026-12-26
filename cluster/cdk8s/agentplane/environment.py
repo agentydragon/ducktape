@@ -249,10 +249,12 @@ class GitHubAppProps:
 
 @dataclass(frozen=True)
 class FirecrackerImageSizes:
-    """The launcher's sparse ext4 images: state on the state claim, workspace on the workspace claim."""
+    """The launcher's sparse ext4 images: state on the state claim, workspace on the workspace claim and
+    the guest's Runtime disk on the Runtime claim."""
 
     state_mib: int
     workspace_mib: int
+    runtime_mib: int
 
 
 @dataclass(frozen=True)

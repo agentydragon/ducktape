@@ -5,7 +5,7 @@ The guest gets what a runner Pod's container gets, as the disks vm.nix reads by 
 launch config (platform instructions included), the egress trust bundle, the runner
 and `agentplane` command on their own read-only disk, and the Sandbox-owned workspace disk, which
 survives VM replacements. The controller attaches its PVC and
-adds the state PVC as the virtiofs filesystem named after the state volume, along with the Sandbox's
+adds the state and Runtime PVCs as the virtiofs filesystems named after their volumes, along with the Sandbox's
 own launch file as one more disk. The egress relay the guest dials at the masquerade gateway is the launcher policy's
 (launcher_relay.py); the VM carries the runner Pods' labels, so the runner fence applies to its
 launcher.
@@ -133,6 +133,7 @@ class EnvironmentVmTemplate(EnvironmentTemplate):
                 for_provider=EnvironmentTemplateSpecForProvider(
                     vm=vm,
                     state_volume=template_storage.state_volume(state_storage_class, volume_mode="Filesystem"),
+                    runtime_volume=template_storage.runtime_volume(state_storage_class, volume_mode="Filesystem"),
                     workspace_volume=template_storage.workspace_volume(
                         workspace_storage_class,
                         EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType.BLOCK_FILESYSTEM,

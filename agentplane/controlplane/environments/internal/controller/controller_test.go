@@ -68,6 +68,13 @@ func replaceTemplate(t *testing.T, r *Reconciler, template *recordstore.Template
 	templates[template.Name] = recordstore.Template{Name: template.Name, UID: templates[template.Name].UID, Spec: *template.Spec.DeepCopy()}
 }
 
+func testClaim() corev1.PersistentVolumeClaimSpec {
+	return corev1.PersistentVolumeClaimSpec{
+		AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
+		Resources:   corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("1Gi")}},
+	}
+}
+
 func testTemplate(image string) *recordstore.Template {
 	return &recordstore.Template{
 		Name: templateName,
@@ -81,12 +88,8 @@ func testTemplate(image string) *recordstore.Template {
 					VolumeMounts: []corev1.VolumeMount{{Name: "state", MountPath: "/state"}},
 				}}},
 			},
-			StateVolume: templatespec.StateVolume{Name: "state", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}, Claim: corev1.PersistentVolumeClaimSpec{
-				AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
-				Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{
-					corev1.ResourceStorage: resource.MustParse("1Gi"),
-				}},
-			}},
+			StateVolume:   templatespec.StateVolume{Name: "state", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}, Claim: testClaim()},
+			RuntimeVolume: templatespec.StateVolume{Name: "runtime", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}, Claim: testClaim()},
 		},
 	}
 }
@@ -275,6 +278,11 @@ func getPod(t *testing.T, c client.Client) *corev1.Pod {
 func getPVC(t *testing.T, c client.Client) *corev1.PersistentVolumeClaim {
 	t.Helper()
 	return getOrNil[corev1.PersistentVolumeClaim](t, c, pvcKey)
+}
+
+func getRuntimePVC(t *testing.T, c client.Client) *corev1.PersistentVolumeClaim {
+	t.Helper()
+	return getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKey{Namespace: namespace, Name: RuntimeVolumeName(sandboxName)})
 }
 
 func runningReason(t *testing.T, r *Reconciler) string {
@@ -623,6 +631,19 @@ func TestRunningSandboxGetsStateVolumeAndPod(t *testing.T) {
 	}
 	if claim != StateVolumeName(sandboxName) {
 		t.Errorf("Pod state volume claims %q, want %q", claim, StateVolumeName(sandboxName))
+	}
+	// The Runtime claim is the Sandbox's own as well, beside a state claim that could move.
+	runtime := getRuntimePVC(t, c)
+	if runtime == nil || runtime.Labels[reference.SandboxUIDLabel] != sandboxUID || len(runtime.OwnerReferences) != 0 {
+		t.Fatalf("Runtime PVC = %v, want one labelled for the Sandbox", runtime)
+	}
+	if !slices.ContainsFunc(pod.Spec.Volumes, func(v corev1.Volume) bool {
+		return v.Name == "runtime" && v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == runtime.Name
+	}) {
+		t.Errorf("Pod volumes = %v, want the Runtime PVC", pod.Spec.Volumes)
+	}
+	if volumes := getSandbox(t, r).Status.Volumes; volumes == nil || volumes.Runtime == nil || volumes.Runtime.UID != string(runtime.UID) {
+		t.Errorf("volume bindings = %+v, want Runtime PVC %s", volumes, runtime.UID)
 	}
 	if status := getSandbox(t, r).Status; status.Incarnation == nil || status.Incarnation.Name != sandboxName {
 		t.Errorf("status incarnation = %v", status.Incarnation)
@@ -1135,8 +1156,8 @@ func TestDeletionSealsThenRemovesPodThenStateVolume(t *testing.T) {
 	r.Quiescer.(*fakeQuiescer).err = errors.New("Environment Runtime unreachable")
 	deleteSandbox(t, r)
 	reconcileOnce(t, r)
-	if getPod(t, c) == nil || getPVC(t, c) == nil {
-		t.Fatal("deletion removed the Pod or the state PVC before the Sessions were sealed")
+	if getPod(t, c) == nil || getPVC(t, c) == nil || getRuntimePVC(t, c) == nil {
+		t.Fatal("deletion removed the Pod or a retained PVC before the Sessions were sealed")
 	}
 	if incarnation := getSandbox(t, r).Status.Incarnation; incarnation == nil || incarnation.Name != sandboxName || incarnation.UID != "uid-pod" {
 		t.Fatalf("deletion dropped the live Environment Runtime route before it sealed: incarnation=%v", incarnation)
@@ -1157,8 +1178,8 @@ func TestDeletionSealsThenRemovesPodThenStateVolume(t *testing.T) {
 		t.Errorf("stopStage = %q while the sealed Sandbox's workload goes, want Deleting", stage)
 	}
 	reconcileOnce(t, r)
-	if getPVC(t, c) != nil || getOrNil[corev1.ConfigMap](t, c, launchKey) != nil {
-		t.Fatal("the state PVC or the launch ConfigMap outlived the Pod")
+	if getPVC(t, c) != nil || getRuntimePVC(t, c) != nil || getOrNil[corev1.ConfigMap](t, c, launchKey) != nil {
+		t.Fatal("a retained PVC or the launch ConfigMap outlived the Pod")
 	}
 	if stage := getSandbox(t, r).Status.StopStage; stage != observedstate.StopStageDeleting {
 		t.Errorf("stopStage = %q before the Sandbox saw its volumes go, want Deleting", stage)

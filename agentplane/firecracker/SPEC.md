@@ -19,20 +19,26 @@ Pod environment supplies `POD_UID`, `SANDBOX_UID`, `FIRECRACKER_VCPU_COUNT`,
 `FIRECRACKER_MEMORY_MIB`, `FIRECRACKER_BOOT_IMAGE`, `FIRECRACKER_RUNNER_IMAGE`, and `WORKSPACE_KIND`.
 The image values identify immutable OCI inputs; the mounted files are under `/images/boot` and
 `/images/runner`. The optional JSON settings are `relay_port`, `platform_route_ports`,
-`state_size_mib`, and `workspace_size_mib`. The latter two default to `2048` and `8192` MiB.
+`state_size_mib`, `workspace_size_mib` and `runtime_size_mib`. The last three default to `2048`, `8192`
+and `1024` MiB.
 The boot image supplies `vmlinux`, `rootfs.ext4`, and an `init` file naming one absolute guest
 init path. An optional `initramfs.cpio` loads modular boot drivers before starting that init.
 When present, the launcher stages the initramfs and includes it in checkpoint verification
 and restoration along with the kernel and disks.
 
-`/var/lib/agentplane/state/firecracker/owner.lock` is held with `flock` across boot, checkpoint,
+The Sandbox's state claim at `/var/lib/agentplane/state` holds only the guest state disk, which can
+move with its Sessions to another Sandbox. The Sandbox's own Runtime claim at
+`/var/lib/agentplane/runtime` holds the guest's Runtime disk and the launcher's work directory
+`firecracker/`: staged images, checkpoints and the owner lock.
+
+`/var/lib/agentplane/runtime/firecracker/owner.lock` is held with `flock` across boot, checkpoint,
 and resume. A full checkpoint records VM state, guest RAM, and every backing disk at the same
 paused boundary, then atomically publishes a manifest with Pod/Sandbox identity, configuration
 and VMM digests, and the complete file set and sizes. The marker `active` is durable before any VM
 continuation. A launcher crash while it exists is an uncertain continuation and fails closed on
 restart. A different Pod or changed
 VMM cannot resume a checkpoint. A failed new checkpoint leaves the prior manifest intact, but
-the uncertain active marker blocks automatic retry. The current checkpoint remains on the state
+the uncertain active marker blocks automatic retry. The current checkpoint remains on the Runtime
 PVC across same-Pod suspension; its predecessor is removed after the next VMM exits.
 The guest thaw acknowledgement must carry the checkpoint's boot ID before network admission.
 A same-Pod restore checks that every generation file is regular and has its recorded size before

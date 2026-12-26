@@ -452,7 +452,7 @@ def environment(
         workspace_claim_size=block_storage.CLAIM_CAPACITY,
         firecracker_sandboxes=runtime is SandboxRuntime.FIRECRACKER,
         # The launcher's floor; the image must fit the workspace claim above.
-        firecracker_image_sizes=FirecrackerImageSizes(state_mib=256, workspace_mib=256)
+        firecracker_image_sizes=FirecrackerImageSizes(state_mib=256, workspace_mib=256, runtime_mib=256)
         if runtime is SandboxRuntime.FIRECRACKER
         else None,
         vm_resources=vm_configuration.RESOURCES if runtime is not SandboxRuntime.POD else None,

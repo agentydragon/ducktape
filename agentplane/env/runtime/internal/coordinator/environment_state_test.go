@@ -35,7 +35,7 @@ func closeBackingOnCleanup(t *testing.T, backing io.Closer) func() error {
 
 func openPersistentEnvironmentState(t *testing.T, stateDir string) (state.State, *EnvironmentState, func() error) {
 	t.Helper()
-	lifecycleState, backing, err := cosistate.Open(stateDir, lifecycle.Namespace, cosistate.EnvironmentSealRegistration())
+	lifecycleState, backing, err := cosistate.Open(lifecycle.Namespace, sessionStore(stateDir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func (s *uncertainEnvironmentSealState) Destroy(ctx context.Context, pointer res
 
 func TestUncertainEnvironmentSealPersistenceFailsClosedUntilRestart(t *testing.T) {
 	stateDir := t.TempDir()
-	lifecycleState, backing, err := cosistate.Open(stateDir, lifecycle.Namespace, cosistate.EnvironmentSealRegistration())
+	lifecycleState, backing, err := cosistate.Open(lifecycle.Namespace, sessionStore(stateDir))
 	if err != nil {
 		t.Fatal(err)
 	}

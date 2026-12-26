@@ -23,6 +23,11 @@ message Configuration {
     expression: "!has(this.environment.executor) || has(this.codex)"
   };
   option (buf.validate.message).cel = {
+    id: "configuration.separate_volumes"
+    message: "runtime_dir and state_dir must be different volumes"
+    expression: "this.runtime_dir != this.state_dir"
+  };
+  option (buf.validate.message).cel = {
     id: "configuration.svid_ingress_mtls"
     message: "SVID ingress requires Runtime mTLS credentials"
     expression: "!has(this.ingress.svid) || has(this.control.security.mtls)"
@@ -41,7 +46,13 @@ message Configuration {
   reserved log_level;
   // Maximum concurrent Session COSI reconciliations; does not limit Session admission.
   int32 session_reconcile_concurrency = 3 [(buf.validate.field).int32.gt = 0];
+  // The state volume's mount: Session journals, harness homes and the records a successor needs to continue them.
   string state_dir = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.prefix = "/"
+  ];
+  // The Runtime volume's mount: the Runtime's own retained records, which never move to another Environment.
+  string runtime_dir = 19 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.prefix = "/"
   ];
@@ -459,7 +470,7 @@ message DebugCheckpoint {
 // The Sandbox controller's binary per-Sandbox launch file.
 message Launch {
   Sandbox sandbox = 1 [(buf.validate.field).required = true];
-  // Scope the Runtime's state to this Sandbox's UID.
+  // Scope the Session records on the state volume to this Sandbox's UID.
   bool scope_runtime_state = 2;
   // Runs once before the Sandbox's first Session.
   string bootstrap = 3 [(buf.validate.field).string.min_len = 1];

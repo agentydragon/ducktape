@@ -938,11 +938,12 @@ def test_firecracker_fixture_uses_production_construct_and_discloses_cilium_boun
         "mtls": {"workload_api_socket": "unix:///run/agentplane/environment-runtime-tls/workload.sock"}
     }
 
-    for volume in (template["stateVolume"], template["workspaceVolume"]):
+    for volume in (template["stateVolume"], template["runtimeVolume"], template["workspaceVolume"]):
         assert volume["layout"] == {"type": "RawDiskImage", "filesystem": "ext4"}
         assert volume["claim"]["storageClassName"] == "local-path"
         assert volume["claim"]["volumeMode"] == "Filesystem"
-    assert template["stateVolume"]["claim"]["resources"]["requests"]["storage"] == "100Gi"
+    # The Runtime claim holds the launcher's full-RAM checkpoints.
+    assert template["runtimeVolume"]["claim"]["resources"]["requests"]["storage"] == "100Gi"
 
     pod = firecracker["pod"]["spec"]
     launcher = next(container for container in pod["containers"] if container["name"] == "environment-runtime")

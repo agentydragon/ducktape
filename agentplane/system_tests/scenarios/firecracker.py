@@ -291,6 +291,7 @@ async def preserves_live_guest(
         "/": "ext4",
         "/run/agentplane/environment": "erofs",
         "/state": "ext4",
+        "/runtime": "ext4",
         "/state/workspaces": "ext4",
         "/run/agentplane/config": "iso9660",
         "/run/agentplane/sandbox": "iso9660",

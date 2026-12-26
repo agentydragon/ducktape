@@ -62,7 +62,7 @@ func lifecycleConfig(t *testing.T, workspace string, bootstrap *string, binary s
 	root := t.TempDir()
 	launch := &envconfig.Launch{Sandbox: &envconfig.Sandbox{Namespace: proto.String("test"), Name: proto.String("sandbox"), Uid: proto.String("sandbox-uid")}, Bootstrap: bootstrap}
 	config := Config{
-		StateDir: root, Launch: launch, Supervision: "pid1", Control: insecureControl(),
+		StateDir: root, RuntimeDir: t.TempDir(), Launch: launch, Supervision: "pid1", Control: insecureControl(),
 		InitializationCwd: workspace, WorkspaceRoot: workspace,
 		Claude:            &harness.LaunchConfig{Binary: binary, BaseURL: "http://unused.invalid", Token: "test"},
 		ModelConfigClient: fixtureModelConfig{},
@@ -237,10 +237,12 @@ func newTestRuntime(t *testing.T, config Config, injected state.State, deps runt
 	if injected == nil {
 		return newRuntime(config, nil, deps)
 	}
-	if err := retained.EnsureDirectory(config.StateDir); err != nil {
-		return nil, err
+	for _, dir := range []string{config.StateDir, config.RuntimeDir} {
+		if err := retained.EnsureDirectory(dir); err != nil {
+			return nil, err
+		}
 	}
-	_, backing, err := cosistate.Open(config.StateDir, lifecycle.Namespace)
+	_, backing, err := cosistate.Open(lifecycle.Namespace, runtimeStore(config.RuntimeDir), sessionStore(config.StateDir))
 	if err != nil {
 		return nil, err
 	}
@@ -254,8 +256,10 @@ func newTestRuntime(t *testing.T, config Config, injected state.State, deps runt
 	return r, nil
 }
 
+// openTestRuntimeStore takes the unscoped Session store in the state directory dir, whose lock
+// the Runtime holds together with its own store's.
 func openTestRuntimeStore(dir string) (interface{ Close() error }, error) {
-	_, backing, err := cosistate.Open(dir, lifecycle.Namespace)
+	_, backing, err := cosistate.Open(lifecycle.Namespace, sessionStore(dir))
 	return backing, err
 }
 

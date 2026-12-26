@@ -22,7 +22,10 @@ _ENVIRONMENT_TEMPLATE_CRD = (
 
 
 def _template_spec(*, pod: bool = False, vm: bool = True, firecracker: bool = False) -> dict[str, Any]:
-    spec: dict[str, Any] = {"stateVolume": {"name": "state", "claim": {}, "layout": {"type": "DirectoryTree"}}}
+    spec: dict[str, Any] = {
+        "stateVolume": {"name": "state", "claim": {}, "layout": {"type": "DirectoryTree"}},
+        "runtimeVolume": {"name": "runtime", "claim": {}, "layout": {"type": "DirectoryTree"}},
+    }
     if pod:
         spec["pod"] = {}
     if vm:
@@ -36,6 +39,7 @@ def _template_spec(*, pod: bool = False, vm: bool = True, firecracker: bool = Fa
             "memoryMiB": 2048,
         }
         spec["stateVolume"]["layout"] = {"type": "RawDiskImage", "filesystem": "ext4"}
+        spec["runtimeVolume"]["layout"] = {"type": "RawDiskImage", "filesystem": "ext4"}
         spec["workspaceVolume"] = {
             "name": "workspace",
             "claim": {"volumeMode": "Filesystem"},
@@ -153,9 +157,22 @@ async def test_template_cel_relationships_and_opaque_fields(environment_template
                 ({"type": "RawDiskImage", "filesystem": "ext4"}, False),
             ]
         ):
+            for role in ("stateVolume", "runtimeVolume"):
+                spec = _template_spec()
+                spec[role]["layout"] = layout
+                await templates.check(f"{role.lower()}-{index}", spec, valid)
+
+        firecracker_runtime = _template_spec(vm=False, firecracker=True)
+        firecracker_runtime["runtimeVolume"]["layout"] = {"type": "DirectoryTree"}
+        await templates.check("firecracker-runtime-directory", firecracker_runtime, False)
+
+        for index, (role, name) in enumerate(
+            [("runtimeVolume", "state"), ("workspaceVolume", "state"), ("workspaceVolume", "runtime")]
+        ):
             spec = _template_spec()
-            spec["stateVolume"]["layout"] = layout
-            await templates.check(f"state-{index}", spec, valid)
+            spec["workspaceVolume"] = {"name": "workspace", "claim": {}, "layout": {"type": "DirectoryTree"}}
+            spec[role]["name"] = name
+            await templates.check(f"shared-name-{index}", spec, False)
 
         pod_workspace = _template_spec(pod=True, vm=False)
         pod_workspace["workspaceVolume"] = {

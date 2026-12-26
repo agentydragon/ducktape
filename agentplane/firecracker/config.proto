@@ -65,6 +65,11 @@ message Config {
     default = 8192,
     (buf.validate.field).int32.gte = 256
   ];
+  // The guest's Runtime disk on the Runtime claim.
+  int32 runtime_size_mib = 14 [
+    default = 1024,
+    (buf.validate.field).int32.gte = 256
+  ];
   int32 relay_port = 12 [
     default = 3128,
     (buf.validate.field).int32 = {

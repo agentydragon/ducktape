@@ -16,7 +16,10 @@ import (
 	"k8s.io/apimachinery/pkg/api/equality"
 )
 
-const StateVolumeRecordAnnotation = "agentplane.allegedly.works/state-volume-record"
+const (
+	StateVolumeRecordAnnotation   = "agentplane.allegedly.works/state-volume-record"
+	RuntimeVolumeRecordAnnotation = "agentplane.allegedly.works/runtime-volume-record"
+)
 
 // The record is created with the PVC, so a restart before the status update recovers its layout.
 // +kubebuilder:object:generate=false
@@ -53,38 +56,77 @@ func (r *Reconciler) ensureStateVolume(ctx context.Context, sandbox *sandboxapi.
 		}
 		return checkAttachedClaim(pvc, binding.UID, binding.Layout), nil
 	}
+	return r.ensureOwnClaim(ctx, sandbox, pvc, ownClaim{
+		role: "state", name: StateVolumeName(sandbox.Name), annotation: StateVolumeRecordAnnotation, conflict: "StateVolumeConflict",
+		volume:  func(t *recordstore.Template) templatespec.StateVolume { return t.Spec.StateVolume },
+		binding: func(v *sandboxapi.SandboxVolumes) **sandboxapi.StateBinding { return &v.State },
+	})
+}
+
+// ensureRuntimeVolume records the Sandbox's own Runtime PVC. Unlike the state claim, it is never an
+// independent Volume: it holds what the Sandbox's Environment Runtime keeps for itself.
+func (r *Reconciler) ensureRuntimeVolume(ctx context.Context, sandbox *sandboxapi.Sandbox) (*unready, error) {
+	pvc, err := r.Kube.claim(ctx, sandbox, RuntimeVolumeName(sandbox.Name))
+	if err != nil {
+		return nil, err
+	}
+	return r.ensureOwnClaim(ctx, sandbox, pvc, ownClaim{
+		role: "Runtime", name: RuntimeVolumeName(sandbox.Name), annotation: RuntimeVolumeRecordAnnotation, conflict: "RuntimeVolumeConflict",
+		volume:  func(t *recordstore.Template) templatespec.StateVolume { return t.Spec.RuntimeVolume },
+		binding: func(v *sandboxapi.SandboxVolumes) **sandboxapi.StateBinding { return &v.Runtime },
+	})
+}
+
+// ownClaim is a retained claim the controller creates for the Sandbox, with its layout recorded on it.
+// +kubebuilder:object:generate=false
+type ownClaim struct {
+	role, name, annotation, conflict string
+	volume                           func(*recordstore.Template) templatespec.StateVolume
+	binding                          func(*sandboxapi.SandboxVolumes) **sandboxapi.StateBinding
+}
+
+// ensureOwnClaim creates the claim if it was never recorded, then checks it against its creation record and the
+// template, and persists its identity before a workload can use it.
+func (r *Reconciler) ensureOwnClaim(ctx context.Context, sandbox *sandboxapi.Sandbox, pvc *corev1.PersistentVolumeClaim, c ownClaim) (*unready, error) {
+	var binding *sandboxapi.StateBinding
+	if sandbox.Status.Volumes != nil {
+		binding = *c.binding(sandbox.Status.Volumes)
+	}
+	// A stop uses the recorded volume and rendered workload. The template
+	// may have changed or disappeared since launch.
+	stopping := binding != nil && sandbox.DeletionTimestamp.IsZero() && !sandboxRunning(sandbox)
 	if pvc == nil {
 		if binding != nil {
-			return layoutMismatch("the recorded state claim is missing"), nil
+			return layoutMismatch(fmt.Sprintf("the recorded %s claim is missing", c.role)), nil
 		}
 		template, blocked, err := r.template(ctx, sandbox)
 		if err != nil || blocked != nil {
 			return blocked, err
 		}
-		pvc, err = r.Kube.createClaim(ctx, sandbox, StateVolumeName(sandbox.Name), template.Spec.StateVolume.Claim,
-			StateVolumeRecordAnnotation, stateVolumeRecord{Layout: template.Spec.StateVolume.Layout})
+		volume := c.volume(template)
+		pvc, err = r.Kube.createClaim(ctx, sandbox, c.name, volume.Claim, c.annotation, stateVolumeRecord{Layout: volume.Layout})
 		if err != nil {
 			return nil, err
 		}
 	}
 	if pvc == nil {
-		return layoutMismatch("state claim disappeared during creation"), nil
+		return layoutMismatch(fmt.Sprintf("%s claim disappeared during creation", c.role)), nil
 	}
-	if conflict := claimConflict(pvc, sandbox, "StateVolumeConflict"); conflict != nil {
+	if conflict := claimConflict(pvc, sandbox, c.conflict); conflict != nil {
 		return conflict, nil
 	}
 	if templatespec.ClaimMode(pvc.Spec) != corev1.PersistentVolumeFilesystem {
-		return layoutMismatch("the state PVC must remain a Filesystem claim"), nil
+		return layoutMismatch(fmt.Sprintf("the %s PVC must remain a Filesystem claim", c.role)), nil
 	}
-	recordText, hasRecord := pvc.Annotations[StateVolumeRecordAnnotation]
+	recordText, hasRecord := pvc.Annotations[c.annotation]
 	if !hasRecord {
-		return layoutMismatch("the state claim has no creation record"), nil
+		return layoutMismatch(fmt.Sprintf("the %s claim has no creation record", c.role)), nil
 	}
 	var recorded stateVolumeRecord
 	if err := json.Unmarshal([]byte(recordText), &recorded); err != nil ||
 		!((recorded.Layout.Type == templatespec.DirectoryTree && recorded.Layout.Filesystem == "") ||
 			(recorded.Layout.Type == templatespec.RawDiskImage && recorded.Layout.Filesystem == "ext4")) {
-		return layoutMismatch(fmt.Sprintf("PVC %s has no supported state layout record", pvc.Name)), nil
+		return layoutMismatch(fmt.Sprintf("PVC %s has no supported %s layout record", pvc.Name, c.role)), nil
 	}
 	if !stopping {
 		// Never reinterpret retained contents when a template changes backend.
@@ -92,22 +134,22 @@ func (r *Reconciler) ensureStateVolume(ctx context.Context, sandbox *sandboxapi.
 		if err != nil || blocked != nil {
 			return blocked, err
 		}
-		if !equality.Semantic.DeepEqual(recorded.Layout, template.Spec.StateVolume.Layout) {
-			return layoutMismatch("state PVC layout differs from the current template"), nil
+		if !equality.Semantic.DeepEqual(recorded.Layout, c.volume(template).Layout) {
+			return layoutMismatch(fmt.Sprintf("%s PVC layout differs from the current template", c.role)), nil
 		}
 	}
 	if pvc.UID == "" {
-		return layoutMismatch("state claim has no UID"), nil
+		return layoutMismatch(fmt.Sprintf("%s claim has no UID", c.role)), nil
 	}
 	current := &sandboxapi.StateBinding{Name: pvc.Name, UID: string(pvc.UID), Layout: recorded.Layout}
 	if binding != nil && !equality.Semantic.DeepEqual(binding, current) {
-		return layoutMismatch("state claim identity or layout differs from its recorded binding"), nil
+		return layoutMismatch(fmt.Sprintf("%s claim identity or layout differs from its recorded binding", c.role)), nil
 	}
 	if binding == nil {
 		if sandbox.Status.Volumes == nil {
 			sandbox.Status.Volumes = &sandboxapi.SandboxVolumes{}
 		}
-		sandbox.Status.Volumes.State = current
+		*c.binding(sandbox.Status.Volumes) = current
 		// Persist the identity before a workload can start; a status conflict leaves the PVC intact.
 		if err := r.Rows.WriteStatus(ctx, sandbox); err != nil {
 			return nil, err

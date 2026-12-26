@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/bootstrap"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/cosistate"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/retained"
@@ -343,7 +342,7 @@ func (s *closeHistoryReadProbe) Get(ctx context.Context, pointer resource.Pointe
 
 func newSealedHistoryCloseProbe(t *testing.T, config runtimeTestConfig) (*Runtime, <-chan struct{}) {
 	t.Helper()
-	store, backing, err := cosistate.Open(config.StateDir, lifecycle.Namespace, bootstrap.SelectionRegistration(), bootstrap.EventRegistration(), retained.SessionRecordRegistration(), retained.IngressAckRegistration(), cosistate.EnvironmentSealRegistration())
+	store, backing, err := cosistate.Open(lifecycle.Namespace, runtimeStore(config.RuntimeDir), sessionStore(config.StateDir))
 	if err != nil {
 		t.Fatal(err)
 	}

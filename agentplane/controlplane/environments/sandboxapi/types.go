@@ -264,11 +264,13 @@ type WorkspaceBinding struct {
 }
 
 type SandboxVolumes struct {
-	State     *StateBinding     `json:"state,omitempty"`
+	State *StateBinding `json:"state,omitempty"`
+	// Runtime is the Sandbox's own Runtime volume claim.
+	Runtime   *StateBinding     `json:"runtime,omitempty"`
 	Workspace *WorkspaceBinding `json:"workspace,omitempty"`
 }
 
-// StateBinding projects the state PVC's durable layout record and pins the claim's identity.
+// StateBinding projects a state or Runtime PVC's durable layout record and pins the claim's identity.
 type StateBinding struct {
 	Name   string                    `json:"name"`
 	UID    string                    `json:"uid"`

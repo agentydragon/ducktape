@@ -136,8 +136,8 @@ func TestRuntimeRejectsControlCertificateForAnotherSandbox(t *testing.T) {
 	}
 	wrongTLS := ca.Issue(t, wrongURI)
 	config := Config{
-		StateDir: t.TempDir(),
-		Launch:   &envconfig.Launch{Sandbox: &envconfig.Sandbox{Namespace: proto.String("test"), Name: proto.String("sandbox"), Uid: proto.String("sandbox-uid")}},
+		StateDir: t.TempDir(), RuntimeDir: t.TempDir(),
+		Launch: &envconfig.Launch{Sandbox: &envconfig.Sandbox{Namespace: proto.String("test"), Name: proto.String("sandbox"), Uid: proto.String("sandbox-uid")}},
 		Control: &envconfig.EnvironmentRuntimeControl{
 			ListenAddress: proto.String("127.0.0.1:8090"), Security: mtlsSecurity(wrongTLS),
 		},

@@ -24,7 +24,7 @@ func TestRuntimeOpensDatabaseBeforePreparingSupervision(t *testing.T) {
 	preparations := 0
 	deps := runtimeDeps{prepareSupervisor: func(_ Config) (*supervision.Supervisor, error) {
 		preparations++
-		_, store, err := cosistate.Open(config.StateDir, lifecycle.Namespace)
+		_, store, err := cosistate.Open(lifecycle.Namespace, runtimeStore(config.RuntimeDir), sessionStore(config.StateDir))
 		if store != nil {
 			_ = store.Close()
 		}
@@ -52,7 +52,7 @@ func TestRuntimeOpensDatabaseBeforePreparingSupervision(t *testing.T) {
 	if err := r.Close(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	_, store, err := cosistate.Open(config.StateDir, lifecycle.Namespace)
+	_, store, err := cosistate.Open(lifecycle.Namespace, runtimeStore(config.RuntimeDir), sessionStore(config.StateDir))
 	if err != nil {
 		t.Fatalf("database remained locked after shutdown: %v", err)
 	}
@@ -70,7 +70,7 @@ func TestRuntimeReleasesDatabaseWhenSupervisionPreparationFails(t *testing.T) {
 	if _, err := newRuntime(config.Config, nil, deps); !errors.Is(err, want) {
 		t.Fatalf("new Runtime error = %v, want %v", err, want)
 	}
-	_, store, err := cosistate.Open(config.StateDir, lifecycle.Namespace)
+	_, store, err := cosistate.Open(lifecycle.Namespace, runtimeStore(config.RuntimeDir), sessionStore(config.StateDir))
 	if err != nil {
 		t.Fatalf("database remained locked after failed startup: %v", err)
 	}

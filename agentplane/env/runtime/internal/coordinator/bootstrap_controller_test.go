@@ -14,7 +14,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/bootstrap"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/cosistate"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/retained"
 	environmentruntimestatepb "github.com/agentydragon/ducktape/agentplane/proto/environmentruntimestatepb"
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
@@ -178,7 +177,7 @@ type bootstrapStatusReadInterleavingState struct {
 
 func newHeldBootstrapStatusRead(t *testing.T, config runtimeTestConfig) (*Runtime, *bootstrapStatusReadInterleavingState) {
 	t.Helper()
-	resources, backing, err := cosistate.Open(config.StateDir, lifecycle.Namespace, bootstrap.SelectionRegistration(), bootstrap.EventRegistration(), retained.SessionRecordRegistration(), retained.IngressAckRegistration(), cosistate.EnvironmentSealRegistration())
+	resources, backing, err := cosistate.Open(lifecycle.Namespace, runtimeStore(config.RuntimeDir), sessionStore(config.StateDir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +327,7 @@ func TestBootstrapEventStorageFailureDoesNotLeaveBusyFact(t *testing.T) {
 	script := fmt.Sprintf(": > %s\nwhile [ ! -f %s ]; do sleep 0.01; done\nprintf output", shellQuote(started), shellQuote(release))
 	config := lifecycleConfig(t, workspace, &script, "/bin/false")
 	config.StateDir = stateDir
-	resources, closer, err := cosistate.Open(stateDir, lifecycle.Namespace, bootstrap.SelectionRegistration(), bootstrap.EventRegistration(), retained.SessionRecordRegistration(), retained.IngressAckRegistration())
+	resources, closer, err := cosistate.Open(lifecycle.Namespace, runtimeStore(config.RuntimeDir), sessionStore(config.StateDir))
 	if err != nil {
 		t.Fatal(err)
 	}

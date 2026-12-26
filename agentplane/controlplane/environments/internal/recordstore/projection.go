@@ -108,6 +108,11 @@ func projectEnvironment(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sa
 				return err
 			}
 		}
+		if c := volumes.Runtime; c != nil {
+			if err := pin("Runtime", c.Name, c.UID, c.Layout); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

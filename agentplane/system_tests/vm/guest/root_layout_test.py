@@ -1,7 +1,9 @@
 import json
 import os
 import subprocess
+from typing import Any
 
+import pytest
 from python.runfiles import Runfiles
 
 
@@ -24,19 +26,28 @@ def test_root_run_is_the_fixture_symlink_in_all_images() -> None:
         assert target == "/run", f"{image_key}: {target}"
 
 
-def test_workload_trust_mount_matches_guest_contract() -> None:
+def _contract_and_fstab() -> tuple[dict[str, Any], list[list[str]]]:
     runfiles_root = Runfiles.CreateOrRaise().root()
     contract = json.loads((runfiles_root / os.environ["VM_GUEST_CONTRACT_RLOCATION"]).read_text(encoding="utf-8"))
-    workload_trust = contract["environment_runtime_workload_trust"]
     fstab = (runfiles_root / os.environ["FSTAB_RLOCATION"]).read_text(encoding="utf-8")
-    fstab_entries = [
+    return contract, [
         entry.split() for entry in fstab.splitlines() if entry.strip() and not entry.lstrip().startswith("#")
     ]
-    mounts = [entry for entry in fstab_entries if len(entry) >= 3 and entry[1] == workload_trust["mount"]]
-    assert len(mounts) == 1, f"expected one workload trust mount for {workload_trust['mount']}, got {mounts}"
-    mount = mounts[0]
-    assert mount[:3] == [workload_trust["volume_name"], workload_trust["mount"], workload_trust["filesystem"]]
 
+
+@pytest.mark.parametrize("volume", ["state", "runtime_volume", "environment_runtime_workload_trust"])
+def test_virtiofs_mount_matches_guest_contract(volume: str) -> None:
+    contract, fstab_entries = _contract_and_fstab()
+    declared = contract[volume]
+    mounts = [entry for entry in fstab_entries if len(entry) >= 3 and entry[1] == declared["mount"]]
+    assert len(mounts) == 1, f"expected one {volume} mount for {declared['mount']}, got {mounts}"
+    assert mounts[0][:3] == [declared["volume_name"], declared["mount"], declared["filesystem"]]
+
+
+def test_workload_trust_directory_matches_guest_contract() -> None:
+    runfiles_root = Runfiles.CreateOrRaise().root()
+    contract, _ = _contract_and_fstab()
+    workload_trust = contract["environment_runtime_workload_trust"]
     tmpfiles = (runfiles_root / os.environ["RUNTIME_TMPFILES_RLOCATION"]).read_text(encoding="utf-8")
     tmpfiles_entries = [
         entry.split() for entry in tmpfiles.splitlines() if entry.strip() and not entry.lstrip().startswith("#")

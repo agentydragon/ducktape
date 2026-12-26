@@ -105,6 +105,7 @@ class EnvironmentFirecrackerTemplate(Construct):
                 config_pb2.Config(
                     state_size_mib=image_sizes.state_mib,
                     workspace_size_mib=image_sizes.workspace_mib,
+                    runtime_size_mib=image_sizes.runtime_mib,
                     relay_port=sandbox_pod.SIDECAR_LISTEN_PORT,
                     platform_route_ports=[PLATFORM_ROUTES_PORT, sidecar_config.POSTGRES_LISTEN_PORT],
                 ),
@@ -191,6 +192,9 @@ class EnvironmentFirecrackerTemplate(Construct):
                         memory_mib=resources.guest_memory_bytes // (1024 * 1024),
                     ),
                     state_volume=template_storage.state_volume(storage_class, volume_mode="Filesystem", raw_disk=True),
+                    runtime_volume=template_storage.runtime_volume(
+                        storage_class, volume_mode="Filesystem", raw_disk=True
+                    ),
                     workspace_volume=template_storage.workspace_volume(
                         storage_class,
                         EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType.RAW_DISK_IMAGE,

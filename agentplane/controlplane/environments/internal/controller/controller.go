@@ -91,6 +91,9 @@ type Reconciler struct {
 // StateVolumeName is the Sandbox's state PVC.
 func StateVolumeName(sandbox string) string { return sandbox + "-state" }
 
+// RuntimeVolumeName is the Sandbox's Runtime PVC.
+func RuntimeVolumeName(sandbox string) string { return sandbox + "-runtime" }
+
 // WorkspaceVolumeName is the Sandbox's retained workspace PVC.
 func WorkspaceVolumeName(sandbox string) string { return sandbox + "-workspace" }
 
@@ -188,6 +191,11 @@ func (r *Reconciler) reconcileOwned(ctx context.Context, sandbox *sandboxapi.San
 	if err != nil {
 		return ctrl.Result{}, err
 	}
+	if blocked == nil {
+		if blocked, err = r.ensureRuntimeVolume(ctx, sandbox); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
 	gate := credentialGate
 	if identityGate != nil {
 		gate = identityGate
@@ -265,6 +273,9 @@ func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 			if blocked, err := r.ensureStateVolume(ctx, sandbox); blocked != nil || err != nil {
 				return w, blocked, err
 			}
+		}
+		if blocked, err := r.ensureRuntimeVolume(ctx, sandbox); blocked != nil || err != nil {
+			return w, blocked, err
 		}
 		// Only a running Environment Runtime seals, so a stopped Sandbox runs once more; the Runner Gateway
 		// refuses every new Session and command for a deleting Sandbox.
@@ -591,9 +602,11 @@ func render(sandbox *sandboxapi.Sandbox, template *recordstore.Template, credent
 		podTemplate = template.Spec.Pod
 	}
 	spec := podTemplate.Spec.DeepCopy()
-	volume := template.Spec.StateVolume.Name
-	if slices.ContainsFunc(spec.Volumes, func(v corev1.Volume) bool { return v.Name == volume }) {
-		return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the state volume %s itself", template.Name, volume)}
+	volume, runtimeVolume := template.Spec.StateVolume.Name, template.Spec.RuntimeVolume.Name
+	for _, name := range []string{volume, runtimeVolume} {
+		if slices.ContainsFunc(spec.Volumes, func(v corev1.Volume) bool { return v.Name == name }) {
+			return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the managed volume %s itself", template.Name, name)}
+		}
 	}
 	// A Sandbox acts as its Identity through its workload credential, never a ServiceAccount token.
 	spec.ServiceAccountName, spec.AutomountServiceAccountToken = "default", new(false)
@@ -612,6 +625,11 @@ func render(sandbox *sandboxapi.Sandbox, template *recordstore.Template, credent
 		Name: volume,
 		VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
 			ClaimName: stateClaimName(sandbox),
+		}},
+	}, corev1.Volume{
+		Name: runtimeVolume,
+		VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
+			ClaimName: RuntimeVolumeName(sandbox.Name),
 		}},
 	})
 	if workspace := template.Spec.WorkspaceVolume; workspace != nil {
