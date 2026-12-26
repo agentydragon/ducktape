@@ -51,6 +51,7 @@ from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
 from agentplane.proto import command_pb2, event_log_pb2, event_pb2
+from agentplane.testing.retry import assertion_attempts
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.viewports import DESKTOP, MOBILE
@@ -1548,9 +1549,19 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
                     row.get_by_role("status", name="Queued in Dispatcher · waiting for runner")
                 ).to_be_visible()
                 await expect(dismiss).to_have_count(0)
-        # A sent input stays a draft until its Dispatcher receipt is read back. The reloaded
-        # document reads the receipts of its saved drafts at startup, then saves their retirement.
-        await expect(page.get_by_role("button", name=re.compile(r"^Drafts"))).to_have_accessible_name("Drafts")
+        # The command rows can arrive before App has retired the corresponding drafts, and
+        # the picker can be empty before its first list has loaded. Check the saved revisions.
+        request = app_service_pb2.ListThreadDraftsRequest(
+            attachment=app_service_pb2.DraftAttachment(session_id=str(thread.id))
+        )
+        async for attempt in assertion_attempts(timeout=30, interval=0.25, reraise=True):
+            with attempt:
+                listing = await rpc(thread_browser.store.http, "app", "ListThreadDrafts", request)
+                listing.raise_for_status()
+                drafts = json_format.ParseDict(listing.json(), app_service_pb2.ListThreadDraftsResponse())
+                remaining = {draft.revision_id for draft in drafts.drafts}.intersection(ids)
+                assert not remaining, f"Sent inputs still have saved drafts: {remaining}"
+        await page.get_by_role("button", name="Drafts", exact=True).wait_for(state="visible")
         await review_view.capture(label=f"Transferred command delivery after reload on {viewport_name}")
         assert attempted.empty()
         assert source.runner.commands.empty()

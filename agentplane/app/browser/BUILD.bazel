@@ -73,6 +73,7 @@ py_test(
         "//agentplane/proto:command_pb2",
         "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:event_pb2",
+        "//agentplane/testing:retry",
         "//devinfra/testing:undeclared_outputs",
         "//testing/frontend_visual:capture",
         "//testing/frontend_visual:viewports",
