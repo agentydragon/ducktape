@@ -1,0 +1,241 @@
+diff --git a/agentplane/system_tests/k3s/BUILD.bazel b/agentplane/system_tests/k3s/BUILD.bazel
+index e86ef4a7253..1d3b2c3a0c1 100644
+--- a/agentplane/system_tests/k3s/BUILD.bazel
++++ b/agentplane/system_tests/k3s/BUILD.bazel
+@@ -2,7 +2,7 @@
+ # gazelle:resolve py cert_manager_clusterissuer_crds //cluster/cdk8s/providers/cert_manager:clusterissuer
+ # gazelle:resolve py trust_manager_crds //cluster/cdk8s/providers/cert_manager:bundle
+ load("@rules_oci//oci:defs.bzl", "oci_image")
+-load("//agentplane/system_tests/k3s:defs.bzl", "K3S_EXEC_PROPERTIES", "K3S_PERSISTENCE_PROPERTIES", "K3S_TAGS", "K3S_TOOL", "RELEASE_MANIFESTS", "fixture_runfiles", "image_manifest")
++load("//agentplane/system_tests/k3s:defs.bzl", "K3S_EXEC_PROPERTIES", "K3S_PERSISTENCE_PROPERTIES", "K3S_TAGS", "K3S_TOOL", "RELEASE_MANIFESTS", "VM_IMAGES", "fixture_runfiles", "image_manifest")
+ load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+ 
+ package(default_testonly = True)
+@@ -287,3 +287,37 @@ py_library(
+     srcs = ["operator_releases.py"],
+     visibility = ["//agentplane/system_tests:__subpackages__"],
+ )
++
++py_binary(
++    name = "build_vm_image_seed",
++    srcs = ["build_vm_image_seed.py"],
++    main = "build_vm_image_seed.py",
++    deps = [":baseline"],
++)
++
++genrule(
++    name = "vm_image_seed",
++    srcs = [
++        ":recycling_data_disk",
++        "@k3s_linux_amd64//file:k3s",
++    ] + VM_IMAGES.keys(),
++    outs = ["k3s-vm-image-seed.tar.gz"],
++    cmd = " ".join([
++        "$(execpath :build_vm_image_seed)",
++        "$(execpath @k3s_linux_amd64//file:k3s)",
++        "$(execpath :recycling_data_disk)",
++        "$@",
++    ] + [ref + " $(execpath " + label + ")" for label, ref in VM_IMAGES.items()]),
++    exec_properties = {
++        "Pool": "kvm-vm",
++        "dockerNetwork": "bridge",
++        "EstimatedCPU": "4",
++        "EstimatedFreeDiskBytes": "30GB",
++        "EstimatedMemory": "5GiB",
++        "init-dockerd": "false",
++        "use-self-hosted-executors": "true",
++        "workload-isolation-type": "docker",
++    },
++    tools = [":build_vm_image_seed"],
++    visibility = ["//agentplane/system_tests:__subpackages__"],
++)
+diff --git a/agentplane/system_tests/k3s/baseline.py b/agentplane/system_tests/k3s/baseline.py
+index 82d3efd5edc..469f6ed3ece 100644
+--- a/agentplane/system_tests/k3s/baseline.py
++++ b/agentplane/system_tests/k3s/baseline.py
+@@ -403,7 +403,8 @@ class K3s:
+                 "--node-name",
+                 "env",
+                 "--disable",
+-                "traefik,metrics-server,servicelb",
++                "traefik,metrics-server,servicelb"
++                + (",coredns,local-storage" if os.environ.get("AGENTPLANE_K3S_SEED_PROBE") == "1" else ""),
+                 "--flannel-backend=host-gw",
+                 "--disable-network-policy",
+                 "--node-ip",
+diff --git a/agentplane/system_tests/k3s/recycling_probe.py b/agentplane/system_tests/k3s/recycling_probe.py
+index a478640029f..23150a747e9 100644
+--- a/agentplane/system_tests/k3s/recycling_probe.py
++++ b/agentplane/system_tests/k3s/recycling_probe.py
+@@ -4,6 +4,7 @@ import contextlib
+ import errno
+ import json
+ import os
++import shutil
+ import socket
+ import subprocess
+ from pathlib import Path
+@@ -65,6 +66,19 @@ def _prepare_data_disk() -> None:
+     subprocess.run(["tar", "-xf", archive, "-C", _BACKING.parent], check=True)
+     _DATA.mkdir(exist_ok=True)
+     subprocess.run(["mount", "-t", "ext4", "-o", "loop", _BACKING, _DATA], check=True)
++    if seed_rlocation := os.environ.get("K3S_VM_IMAGE_SEED_RLOCATION"):
++        seed = Runfiles.CreateOrRaise().Rlocation(seed_rlocation)
++        assert seed is not None
++        subprocess.run(
++            ["tar", "--xattrs", "--xattrs-include=*", "--numeric-owner", "-xf", seed, "-C", _DATA], check=True
++        )
++        store = _DATA / "agent/containerd"
++        metadata = store / "io.containerd.metadata.v1.bolt"
++        saved_database = store / "seed-meta.db"
++        (metadata / "meta.db").rename(saved_database)
++        subprocess.run(["mount", "-t", "tmpfs", "-o", "size=64m", "tmpfs", metadata], check=True)
++        shutil.copy2(saved_database, metadata / "meta.db")
++        saved_database.unlink()
+ 
+ 
+ def _stop_baseline() -> None:
+diff --git a/agentplane/system_tests/suites/BUILD.bazel b/agentplane/system_tests/suites/BUILD.bazel
+index e4bb31cabd2..df8448abfad 100644
+--- a/agentplane/system_tests/suites/BUILD.bazel
++++ b/agentplane/system_tests/suites/BUILD.bazel
+@@ -339,6 +339,25 @@ vm_test(
+     retain_k3s = False,
+ )
+ 
++vm_test(
++    name = "test_vm_cold_control",
++    experiment_recycling_key = "private-kubevirt-cold-control-1",
++    guest_root_host_disk = True,
++    recycle = True,
++    retain_k3s = False,
++    tags = ["manual"],
++)
++
++vm_test(
++    name = "test_vm_cold_seed",
++    experiment_disk = "//agentplane/system_tests/k3s:vm_image_seed",
++    experiment_recycling_key = "private-kubevirt-cold-seed-1",
++    guest_root_host_disk = True,
++    recycle = True,
++    retain_k3s = False,
++    tags = ["manual"],
++)
++
+ # Same scenarios on managed BuildBuddy for on-demand comparisons.
+ vm_test(
+     name = "test_vm_tcg",
+diff --git a/agentplane/system_tests/vm/defs.bzl b/agentplane/system_tests/vm/defs.bzl
+index 047e220516b..aad4af17b27 100644
+--- a/agentplane/system_tests/vm/defs.bzl
++++ b/agentplane/system_tests/vm/defs.bzl
+@@ -11,7 +11,9 @@ def vm_test(
+         guest_root_host_disk = False,
+         tags = [],
+         suite = "//agentplane/system_tests/suites:test_vm.py",
+-        extra_deps = []):
++        extra_deps = [],
++        experiment_disk = None,
++        experiment_recycling_key = None):
+     """Use a hosted pool for hardware acceleration, or pool=None for the managed TCG control.
+ 
+     With recycle, retain_k3s=False stops k3s at teardown so the paused runner keeps only its image store:
+@@ -25,6 +27,7 @@ def vm_test(
+     guest_root_environment = {
+         "VM_GUEST_ROOT_DISK_RLOCATION": "$(rlocationpath //agentplane/system_tests/vm/guest:root_erofs)",
+     } if guest_root_host_disk else {}
++    disk = "//agentplane/system_tests/k3s:recycling_data_disk"
+     recycling_properties = {}
+     recycling_environment = {}
+     if recycle:
+@@ -35,11 +38,15 @@ def vm_test(
+             "test.runner-recycling-max-wait": "5s",
+             "test.env-overrides": "AGENTPLANE_K3S_EXECUTOR_PERSISTENCE=1,AGENTPLANE_K3S_DATA_DIR=/var/lib/k3s-recycled",
+         }
++        if experiment_recycling_key != None:
++            recycling_properties["test.runner-recycling-key"] = experiment_recycling_key
+         recycling_environment = {
+             "AGENTPLANE_K3S_RETAIN_RUNNING": "1" if retain_k3s else "0",
+             "PYTEST_PLUGINS": "agentplane.system_tests.k3s.recycling_probe",
+-            "K3S_RECYCLING_DISK_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s:recycling_data_disk)",
++            "K3S_RECYCLING_DISK_RLOCATION": "$(rlocationpath {})".format(disk),
+         }
++        if experiment_disk:
++            recycling_environment["K3S_VM_IMAGE_SEED_RLOCATION"] = "$(rlocationpath {})".format(experiment_disk)
+ 
+     if pool:
+         properties = {
+@@ -72,7 +79,7 @@ def vm_test(
+             "junit_duration_report=call",
+             "--durations=0",
+         ],
+-        data = fixture.data + (["//agentplane/system_tests/k3s:recycling_data_disk"] if recycle else []) + guest_root_data,
++        data = fixture.data + ([disk] if recycle else []) + guest_root_data + ([experiment_disk] if experiment_disk else []),
+         env = fixture.env | VM_DIAGNOSTICS_OFF | {
+             "AGENTPLANE_K3S_REQUIRE_KVM": "1" if pool else "0",
+         } | recycling_environment | guest_root_environment,
+diff --git a/agentplane/system_tests/k3s/build_vm_image_seed.py b/agentplane/system_tests/k3s/build_vm_image_seed.py
+new file mode 100644
+index 00000000000..33ba58d8ed9
+--- /dev/null
++++ b/agentplane/system_tests/k3s/build_vm_image_seed.py
+@@ -0,0 +1,59 @@
++"""Experimental action to prepare a private, already-unpacked KubeVirt image store."""
++
++import os
++import subprocess
++import sys
++import tempfile
++from pathlib import Path
++
++from agentplane.system_tests.k3s.baseline import K3s, unmount_image_store
++
++
++def main() -> None:
++    binary, empty_disk, output = (Path(arg).absolute() for arg in sys.argv[1:4])
++    images = {ref: Path(layout) for ref, layout in zip(sys.argv[4::2], sys.argv[5::2], strict=True)}
++    with tempfile.TemporaryDirectory(dir=".") as directory:
++        work = Path(directory).absolute()
++        data = work / "k3s-data"
++        data.mkdir()
++        backing = work / "k3s-recycled.ext4"
++        subprocess.run(["tar", "-xf", empty_disk, "-C", work], check=True)
++        subprocess.run(["mount", "-t", "ext4", "-o", "loop", backing, data], check=True)
++        try:
++            os.environ["AGENTPLANE_K3S_DATA_DIR"] = str(data)
++            os.environ["AGENTPLANE_K3S_REQUIRE_KVM"] = "1"
++            os.environ["TEST_UNDECLARED_OUTPUTS_DIR"] = str(work)
++            os.environ["AGENTPLANE_K3S_SEED_PROBE"] = "1"
++            node = K3s(work, binary)
++            process = node.start(layers_in_memory=False, preserve_image_store=False, metadata_in_memory=True)
++            try:
++                node.import_images(images)
++                assert node._usable_images(images) == images.keys()
++            finally:
++                node.stop(process)
++            assert node.image_store_is_retainable()
++            subprocess.run(
++                [
++                    "tar",
++                    "--sparse",
++                    "--xattrs",
++                    "--xattrs-include=*",
++                    "--numeric-owner",
++                    "-czf",
++                    output,
++                    "-C",
++                    data,
++                    "agent/containerd/.stack-state.json",
++                    "agent/containerd/io.containerd.content.v1.content",
++                    "agent/containerd/io.containerd.metadata.v1.bolt",
++                    "agent/containerd/io.containerd.snapshotter.v1.overlayfs",
++                ],
++                check=True,
++            )
++        finally:
++            unmount_image_store(data)
++            subprocess.run(["umount", data], check=True)
++
++
++if __name__ == "__main__":
++    main()
