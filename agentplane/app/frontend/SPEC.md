@@ -321,12 +321,11 @@ still naming that Identity. Another Sandbox or a retained Session blocks cleanup
 Identity's UID or reports the same name without a UID. These Identity checks do not prevent deleting the Sandbox alone. A selected cleanup waits for the Sandbox to disappear from the live inventory before
 deleting the Identity, and shows a refusal or error with a retry action if cleanup cannot finish.
 
-The browser's paginated Session scan and live watches are advisory, not an atomic reference snapshot.
-The Policy Controller also rejects its known PolicyBinding and WorkloadCredential references, but
-currently does not enforce Sandbox or Session references at DeleteIdentity admission. A concurrent
-new Sandbox or Session reference can race cleanup; launch and delivery must fail closed if the named
-Identity no longer exists. Default-on cleanup requires an agreed app-minted origin marker, which is
-not yet present on Identities.
+The browser's Session scan and watches are advisory. On dry run and deletion,
+[PolicyService checks registered claims](../../policy/SPEC.md#identity-claims) and
+[blocking bindings](../../policy/SPEC.md#grants). Deleting the Identity removes its owned grants.
+A concurrent registration that loses to deletion fails. Launch and delivery must fail closed if
+the Identity is missing. Default-on cleanup requires evidence of app-minted origin.
 
 ## Sandbox egress log
 
