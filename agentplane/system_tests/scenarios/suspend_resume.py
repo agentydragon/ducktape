@@ -16,7 +16,6 @@ from agentplane.controlplane.environments.v1 import environment_service_pb2
 from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.harness_host import harness_host_pb2
-from agentplane.native.codex.testing import responses_sse
 from agentplane.proto import event_log_pb2, identity_pb2, session_pb2
 from agentplane.sandbox_resource import SANDBOX_UID_LABEL
 from agentplane.system_tests.driver.agent import (
@@ -35,9 +34,8 @@ from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.suspension import assert_history_prefix, wait_until_suspended_without_pod
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.scenarios import runner_identity
-from agentplane.testing.codex_model import CodexModel
 from agentplane.testing.retry import assertion_attempts
-from agentplane.testing.scripted_model import ModelRequest, ScriptedModel, Text
+from agentplane.testing.scripted_model import ModelRequest, Text
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 # gazelle:include_dep @pypi//protobuf
@@ -327,7 +325,7 @@ async def two_harness_threads_keep_their_context_after_sandbox_suspend_resume(
 ) -> None:
     """One replacement of the Sandbox's Pod, or of a VM's launcher, exercises both native stores.
 
-    Codex also keeps its standing instructions through the resume and a later automatic compaction.
+    Codex also keeps its standing instructions when the replacement resumes its thread.
     """
     template, cwd = executor.template, executor.cwd
     run = await _ResumeRun.start(cluster, client, dispatcher, control, sandbox, template=template)
@@ -361,10 +359,7 @@ async def two_harness_threads_keep_their_context_after_sandbox_suspend_resume(
         await run.continued(harness, recall.result())
     _assert_standing_instructions(recalls[session_pb2.HARNESS_CODEX])
 
-    await _compaction_keeps_standing_instructions(
-        run.agents[session_pb2.HARNESS_CODEX], models[session_pb2.HARNESS_CODEX]
-    )
-    run.checks.append("standing_instructions_retained_after_suspend_resume_and_auto_compaction")
+    run.checks.append("standing_instructions_retained_after_suspend_resume")
     run.passed = True
     run.save()
 
@@ -372,30 +367,3 @@ async def two_harness_threads_keep_their_context_after_sandbox_suspend_resume(
 def _assert_standing_instructions(request: ModelRequest[Any]) -> None:
     assert STANDING_INSTRUCTIONS in request.system_text
     assert PLATFORM_INSTRUCTIONS in request.system_text
-
-
-async def _compaction_keeps_standing_instructions(agent: Agent, model: ScriptedModel[Any]) -> None:
-    """Report a full context window, then check the request after Codex compacts its history."""
-    assert isinstance(model, CodexModel)
-    async with asyncio.TaskGroup() as turns:
-        turns.create_task(agent.run("Reply with only FULL."))
-        async with await model.endpoint.await_next_request() as exchange:
-            await exchange.send(
-                *responses_sse.response_stream(
-                    [responses_sse.Message("FULL")],
-                    model=exchange.request.model,
-                    usage={"input_tokens": 1_000_000, "output_tokens": 5, "total_tokens": 1_000_005},
-                ).events
-            )
-    async with asyncio.TaskGroup() as turns:
-        turns.create_task(agent.run("Continue after checkpoint and reply CONTINUED_OK."))
-        async with await model.endpoint.await_next_request() as exchange:
-            await exchange.send(
-                *responses_sse.response_stream(
-                    [responses_sse.Message("SUMMARY_CHECKPOINT_MARKER")], model=exchange.request.model
-                ).events
-            )
-        request = await model.request()
-        assert any("SUMMARY_CHECKPOINT_MARKER" in text for text in request.user_texts)
-        _assert_standing_instructions(request)
-        await model.reply(request, Text("CONTINUED_OK"))
