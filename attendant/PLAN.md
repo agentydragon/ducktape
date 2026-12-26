@@ -97,7 +97,7 @@ predict the percentage saved on live sites.
 | [Same order](https://app.buildbuddy.io/invocation/adc58e87-3df8-4344-8d1d-de254d4e0fa4)          |               1,162 |          759 |         403 |
 | [Reversed on restart](https://app.buildbuddy.io/invocation/4eb4b235-3438-4caa-9d59-21aacd1781cb) |               1,179 |          750 |         430 |
 
-Each trial ran separate, shared, shared, then separate browsers. For each
+Both original trials ran separate, shared, shared, then separate browsers. For each
 start we waited four seconds after all five connections were ready, then took
 the median of three PSS totals one second apart. Each total includes Chrome,
 Xvfb and socat and excludes the Python service and test driver. We averaged
@@ -130,6 +130,59 @@ Check key forwarding and desktop handback during the [cutover](#offline-cutover)
 A shared display exposes all windows to the viewer, and restarting Chrome interrupts every profile. Real services may invalidate a
 copied session. Keep the original directories offline and verify each account
 before resuming traffic.
+
+## Shared browser measurements on 2026-12-26 UTC
+
+With all five providers ready, Chrome Task Manager showed 16 ordinary
+renderers and four extension renderers. Group rows by **process ID** before
+joining them to `/proc/<pid>/smaps_rollup`. Dedicated workers and multiple
+address-bar tasks can share a process. The table reports PSS for renderers
+only, sampled around 05:17 UTC with runtime `fd25d02`.
+
+| Work                        | Processes | MiB |
+| --------------------------- | --------: | --: |
+| Thrive orders               |         1 | 212 |
+| ChatGPT                     |         1 | 173 |
+| OpenAI billing              |         2 | 155 |
+| Anthropic billing           |         1 | 112 |
+| Stripe frames               |         6 | 118 |
+| Chrome address bar          |         4 |  98 |
+| Spare renderer              |         1 |   8 |
+| Attendant extension workers |         4 |  52 |
+
+Each billing page loaded frames from `js.stripe.com` and `stripe.network`.
+Each profile had one address-bar renderer and one extension worker.
+`attendant_tabs` reported exactly five tabs. Site isolation remains enabled.
+
+### Graphics
+
+The live pod exposes no `/dev/dri`. Chrome already passed
+`--disable-gpu-compositing` to most renderers, yet the GPU process still
+used about 119 MiB PSS. The manual trial now runs separate Chrome instances,
+shared Chrome, then shared Chrome with `--disable-gpu`, and repeats in
+reverse order. Compare the two shared cases in `trial.txt` using
+`median_kib` and the per-sample `gpu` field. The [six-start trial](https://app.buildbuddy.io/invocation/6b0e0550-d875-4f54-8de2-194e61d8e158)
+averaged 717 MiB shared with default graphics and 652 MiB with
+`--disable-gpu`. The GPU process alone fell from 112 to 39 MiB. The
+synthetic pages exercise desktop setup and provider reads. Check rendering
+and interaction on real sites before changing the production graphics mode.
+
+### Speech and predictions
+
+Two temporary pods on the same node launched Chrome 159 with empty user data
+directories and a blank tab. The control explicitly enabled the preemptive
+speech download seen on the live volume. The [trimmed launch](browser.py)
+used 122 MiB of disk after updates, versus 632 MiB for the control.
+The difference came from the speech engine and US English model (about
+232 MiB installed and 231 MiB of cached packages) and the optimization model
+store (46 MiB). Both received Safe Browsing and certificate updates.
+
+Chrome [registers the text-to-speech component on Linux](https://chromium.googlesource.com/chromium/src/+/refs/tags/159.0.8154.112/chrome/browser/component_updater/registration.cc)
+even with automatic installation disabled. Its package and extracted files
+still occupy about 48 MiB. Keep component updates enabled.
+[Previously registered speech packs](https://chromium.googlesource.com/chromium/src/+/refs/tags/159.0.8154.112/components/soda/soda_installer.cc)
+can remain active until Chrome's cleanup deadline. Changing the startup
+flags alone does not clear existing downloads.
 
 ## Future work
 

@@ -111,6 +111,18 @@ def _recover_lock(directory: Path) -> None:
             lock.unlink(missing_ok=True)
 
 
+# Apply to enrollment too. Chrome can start downloading models before
+# the extension connects. Leave the component updater and Safe Browsing on.
+CHROME_FEATURE_ARGS = (
+    "--disable-speech-api",
+    # Chrome 159 gates the unprefixed API separately from --disable-speech-api.
+    "--disable-blink-features=UnprefixedSpeechRecognition",
+    "--enable-features=WasmTtsEngineAutoInstallDisabled",
+    "--disable-features=PreemptiveSodaDownload,OptimizationHints,OptimizationTargetPrediction,"
+    "OptimizationGuideModelExecution,OnDeviceModelBackgroundDownload",
+)
+
+
 def _chrome(
     directory: Path, slot: str, display: str, socket: str, *, sandbox: bool
 ) -> AbstractAsyncContextManager[asyncio.subprocess.Process]:
@@ -122,6 +134,7 @@ def _chrome(
         "--window-size=1260,760",
         "--no-default-browser-check",
         "--disable-dev-shm-usage",
+        *CHROME_FEATURE_ARGS,
         *([] if sandbox else ["--no-sandbox"]),
         "about:blank",
         display=display,
