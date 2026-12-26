@@ -6,13 +6,7 @@ import Clutter from "gi://Clutter";
 import { DBusGetter, ViewDaemon } from "./dbus.js";
 import { DashboardViewLifecycle } from "./lifecycle.js";
 import { exportSpendShellTest } from "./spendTest.js";
-import {
-  addDashboardMenuActions,
-  dashboardHeader,
-  formatDesktopTiming,
-  hasCurrentData,
-  sourceHealthText,
-} from "./status.js";
+import { addDashboardMenuActions, dashboardStatusText, hasCurrentData } from "./status.js";
 import * as PanelMenu from "resource:///org/gnome/shell/ui/panelMenu.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import { panelOrder } from "./panelOrder.js";
@@ -243,7 +237,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
       const fixturePath = GLib.getenv("PLAID_SPEND_FIXTURE");
       this._fixtureMode = Boolean(fixturePath);
       this._testMode = GLib.getenv("DASHBOARD_TEST") === "1" || this._fixtureMode;
-      this._timingItem = null;
+      this._statusItem = null;
       this._timingRefreshId = 0;
 
       this._box = new St.BoxLayout({ y_align: Clutter.ActorAlign.CENTER, style_class: "plaid-spend-panel" });
@@ -340,9 +334,23 @@ export const PlaidSpendIndicator = GObject.registerClass(
     }
 
     _updateTimingItem() {
-      if (!this._timingItem) return;
-      const text = formatDesktopTiming(this._status, this._lastAttemptAt, this._nextRetryAt, relativeNowMs() / 1000);
-      if (text) this._timingItem.label.set_text(text);
+      if (!this._statusItem) return;
+      const now = relativeNowMs() / 1000;
+      this._statusItem.label.set_text(
+        dashboardStatusText({
+          status: this._status,
+          sourceHealth: this._sourceHealth,
+          sourceDetail: this._sourceDetail,
+          freshness: this._freshness,
+          observedAt: this._observedAt,
+          lastAttemptAt: this._lastAttemptAt,
+          nextRetryAt: this._nextRetryAt,
+          nowSeconds: now,
+        })
+      );
+      if (hasCurrentData(this._status, this._sourceHealth, this._freshness))
+        this._statusItem.label.add_style_class_name("plaid-spend-live");
+      else this._statusItem.label.remove_style_class_name("plaid-spend-live");
     }
 
     _fetchHistory() {
@@ -551,13 +559,16 @@ export const PlaidSpendIndicator = GObject.registerClass(
       else if (!configured && cards.length === 0) fallback = "No cards";
       else if (!configured) fallback = totalLabel(this._view);
 
-      this._icon.icon_name = {
-        good: "object-select-symbolic",
-        caution: "dialog-warning-symbolic",
-        danger: "dialog-error-symbolic",
-        unknown: "dialog-question-symbolic",
-        offline: "network-offline-symbolic",
-      }[signal.level];
+      this._icon.icon_name =
+        this._status === "starting" || this._status === "connecting"
+          ? "view-refresh-symbolic"
+          : {
+              good: "object-select-symbolic",
+              caution: "dialog-warning-symbolic",
+              danger: "dialog-error-symbolic",
+              unknown: "dialog-question-symbolic",
+              offline: "network-offline-symbolic",
+            }[signal.level];
       for (const actor of [
         this._icon,
         this._label,
@@ -666,7 +677,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
     _renderPopup() {
       if (this._destroyed || !this.menu) return;
       this.menu.removeAll();
-      this._timingItem = null;
+      this._statusItem = null;
       const spending = this._view?.spending;
       const allowance = spending?.allowance;
       const recent = spending?.recent;
@@ -675,28 +686,12 @@ export const PlaidSpendIndicator = GObject.registerClass(
       const cards = Array.isArray(this._view?.cards) ? this._view.cards : [];
       const current = hasCurrentData(this._status, this._sourceHealth, this._freshness);
       const cached = this._hasView && !current;
-      this._addReadOnly(dashboardHeader(this._status), "plaid-spend-header");
-      this._addReadOnly(
-        sourceHealthText(
-          this._sourceHealth,
-          this._sourceDetail,
-          this._freshness,
-          this._observedAt,
-          relativeNowMs() / 1000
-        ),
-        "plaid-spend-caption"
-      );
+      this._statusItem = this._addReadOnly("", "plaid-spend-status");
+      this._statusItem.label.clutter_text.line_wrap = true;
+      this._updateTimingItem();
       if (cached && this._view.generated_at)
         this._addReadOnly(`View observed ${formatTimestamp(this._view.generated_at)}`, "plaid-spend-caption");
       else if (this._status === "live" && !configured) this._addReadOnly("Statement-cycle spend", "plaid-spend-header");
-
-      const timingText = formatDesktopTiming(
-        this._status,
-        this._lastAttemptAt,
-        this._nextRetryAt,
-        relativeNowMs() / 1000
-      );
-      if (timingText) this._timingItem = this._addReadOnly(timingText, "plaid-spend-caption");
 
       if (allowance?.status === "active") {
         const window = this._settings.get_string("pace-window");

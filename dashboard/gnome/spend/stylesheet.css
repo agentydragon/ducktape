@@ -2,6 +2,13 @@
   font-size: 0.9em;
   color: #aeb7c2;
 }
+.plaid-spend-status {
+  font-size: 0.9em;
+  color: #f5c211;
+}
+.plaid-spend-status.plaid-spend-live {
+  color: #888;
+}
 .plaid-spend-good {
   color: #8bd49c;
 }

@@ -1023,6 +1023,10 @@ def test_render_disconnected_stream(session: GnomeSession, capture_menu: GnomeMe
             ),
             "popup did not clear the error on reconnect",
         )
+        session.call("SetSyncState", "958", "0", "1000")
+        live_status = string_reply(session.call("GetStreamStatus"))
+        assert live_status.endswith("Last attempt 42s ago")
+        assert live_status.count("Dashboard connected") == 1
     wait_until(lambda: string_reply(session.call("GetDaemonOwner")) == "", "extension did not observe daemon shutdown")
 
 
