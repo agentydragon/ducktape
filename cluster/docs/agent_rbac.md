@@ -261,13 +261,14 @@ ConfigMaps, Pod logs/exec and every mutation. This grant diagnoses sync and Post
 treating the sensitive `plaid-mcp` namespace as globally agent-readable. It is a new-sandbox preset
 grant for managed callers; a caller's KSA grant is independent of an already-running box's RBAC.
 
-**Intended relationship between the Haku and finance-agent presets.** Haku is the executive
-agent that directs the finance agent (Rai's finances are the finance agent's, and Haku
-orchestrates over it), so the finance preset is meant to hold a **weaker subset** of Haku's
-privileges, not a peer set. What is deliberately different is the identity: the finance agent writes
-`agentydragon/finance-agent` on GitLab with its own project access token, separate from Haku's
-(`finance_clients` in `tf/gitops/gitlab`). Any permission the finance preset has that Haku lacks is a gap to
-close or a named exception, not a design choice. Open work: [`haku/TODO.md`](../../haku/TODO.md).
+**Intended relationship between the Haku and finance-agent presets.** Haku directs the finance
+agent, so finance is meant to have a weaker subset of Haku's privileges. Their GitLab identities
+remain separate: finance writes `agentydragon/finance-agent` with its own project access token
+(`finance_clients` in `tf/gitops/gitlab`). The current grants do not yet meet the subset requirement:
+finance can read the named `plaid-mcp/plaid-spend-policy` Secret and Haku cannot. The parity review
+is tracked in [`haku/TODO.md`](../../haku/TODO.md); the current preset definitions are in
+[`agent_access_profiles.py`](../cdk8s/agent_access_profiles.py). `test_agent_rbac.py` checks the
+finance Secret grant but does not assert the finance-subset relationship.
 
 The `coinbase` role set grants **`get` on
 `agentplane-staging/coinbase-api-credentials`**. Managed Haku and finance-agent presets and the
@@ -351,62 +352,6 @@ diagnostics Roles in their respective namespaces. It also selects the bootstrap-
 `ducktape-flux` reader Role. Managed Haku's broader cluster reader already covers public coder's two narrow
 cluster readers.
 
-### Staging acceptance for managed Haku grants
-
-After the stacked grant PRs deploy, use the staging operator UI to create two Sandboxes
-from the Haku preset and one from public-coder with an explicitly empty Kubernetes
-grant list. Record their Sandbox names as `HAKU_A`,
-`HAKU_B`, and `OTHER`; wait for each Sandbox's `PolicyBinding` to report `KubernetesReady` before opening sessions.
-Run these commands with the operator kubeconfig. Each inner `kubectl` runs **inside**
-the Sandbox workload and uses its sidecar's substituted token:
-
-```sh
-for box in "$HAKU_A" "$HAKU_B" "$OTHER"; do
-  kubectl -n agentplane-staging exec "$box" -c runner -- kubectl auth whoami
-done
-for box in "$HAKU_A" "$HAKU_B"; do
-  kubectl -n agentplane-staging exec "$box" -c runner -- kubectl get nodes -o name
-  kubectl -n agentplane-staging exec "$box" -c runner -- kubectl -n agentplane-staging get pods -o name
-  kubectl -n agentplane-staging exec "$box" -c runner -- kubectl -n agentplane-staging auth can-i get pods/log
-  kubectl -n agentplane-staging exec "$box" -c runner -- kubectl -n haku-sandbox auth can-i create jobs
-  kubectl -n agentplane-staging exec "$box" -c runner -- kubectl -n agentplane-staging auth can-i create jobs
-  kubectl -n agentplane-staging exec "$box" -c runner -- kubectl -n agentplane-staging get secret coinbase-api-credentials -o 'jsonpath={.metadata.name}'
-done
-kubectl -n agentplane-staging exec "$OTHER" -c runner -- kubectl get nodes -o name
-kubectl -n agentplane-staging exec "$OTHER" -c runner -- kubectl -n agentplane-staging get secret coinbase-api-credentials -o name
-```
-
-The three `whoami` results must name three distinct
-`system:serviceaccount:agentplane-staging:<sandbox-name>` principals. Both Haku boxes
-must read Nodes and staging Pod metadata, answer `yes` for staging `pods/log`
-reads and `haku-sandbox` Job creation, answer `no` for staging Job creation,
-and return only `coinbase-api-credentials` from the Secret read. The last two
-commands must return `Forbidden`. Never use `-o yaml`, `-o json`, `describe`, shell
-tracing, or an agent transcript for the Secret: those can expose the key. The
-metadata-only output above still performs a real Secret `get` without printing
-its data.
-
-For shared Role propagation, create a dummy `agentplane-grant-probe` Secret in
-staging with a harmless literal value, then verify both Haku boxes are denied `get`
-on it (`kubectl get secret agentplane-grant-probe -o name` prints only its name).
-In a small Flux change to <../cdk8s/agentplane/actions_staging_policies.py>, add
-the dummy Secret name to the existing `claude-ai-coinbase-reader` Role's `get`
-resource names. After Flux applies the Role change, repeat the metadata-only `get`
-from both **existing** boxes and verify both succeed without changing their binding
-UIDs; `OTHER` remains denied. Revert the Flux change and delete the dummy Secret.
-This tests shared Role updates, not preset re-resolution; the static `claude-ai`
-identity temporarily gains access to only the dummy value too.
-
-Finally, through the connected Agentplane MCP client, call `sandbox__create`, poll
-`sandbox__get` until Ready, then call `sandbox__exec` with `kubectl auth whoami` and the same
-metadata-only Coinbase read after the MCP Identity cutover and the standing-account policy rollout.
-Approve the Action if Agentplane requests approval. The expected principal is the named Kubernetes
-account in the accounts namespace, `system:serviceaccount:<accounts-namespace>:claude-ai`, not the
-standing caller Identity or a managed Sandbox's Pod ServiceAccount.
-Dispose of the sandbox with `sandbox__dispose`. Check that deleting the suspended
-managed Sandboxes removes their cross-namespace RoleBindings and ClusterRoleBindings;
-verify by the Sandbox UID annotation, without dumping Secret contents.
-
 ### Grant inventory
 
 Inspect a binding's `metadata.namespace`, `subjects` and `roleRef`, then read the referenced
@@ -480,5 +425,3 @@ permissions. See <agentplane_mcp_staging.md> for the staging MCP setup and bound
 - **Resource quotas**: see <../cdk8s/agent_rbac_base.py>
 - **Flux reconciliation**: Diagnostics grant only read access to Kustomizations, not
   patch access. The former annotation-only Kyverno policy is removed with that grant.
-  TODO: Consider readding a narrowly scoped way for agents to request reconciliation
-  without arbitrary Kustomization write access.
