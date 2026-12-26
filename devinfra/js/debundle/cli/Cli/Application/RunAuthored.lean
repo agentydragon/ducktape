@@ -217,9 +217,8 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
   -- The checks below run on one thread. What publication needs from the sources is computed beside them.
   -- Selection can change between rows. Only selected chunks use original facts.
   let chunkFacts : Std.HashMap String (Task RenameFacts) :=
-    if renameMembers then .ofList <| chunks.filterMap fun chunk =>
+    .ofList <| chunks.filterMap fun chunk =>
       (input.byFile[chunk.file]?).map fun item => (chunk.file, Task.spawn fun _ => item.facts.get)
-    else {}
   let facts (file : GraphModule) : RenameFacts :=
     match chunkFacts[file.name]? with
     | some facts => facts.get
