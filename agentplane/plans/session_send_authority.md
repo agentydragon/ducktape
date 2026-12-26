@@ -1,29 +1,24 @@
 # Session-addressed command authority
 
-Status: **first native cutover implemented; outcome visibility, service revocation, central Sessions and
-post-deletion inbox sends remain open.** Commands address a globally unique Session UUID, and the
-Dispatcher PostgreSQL Session directory is the placement authority. The implemented caller,
-binding, deletion-fence and possible-forwarding rules are the
-[Dispatcher SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md); delegated callers follow the
-[delegated authorization contract](../docs/delegated_authorization.md).
-[`HARNESS_IDENTITY_DESIGN`](task_dag.md#harness_identity_design--decide-private-session-to-store-and-native-mapping)
-tracks the private harness-store and native-ID mapping. The [recipient rule](#inbox-sends-after-the-required-environment-is-gone)
-also covers unplaced Sessions. Authenticating an environment-free sender remains open.
-
-The native rules describe the first slice, not the final lifetime or authority of an
-Environment-independent Session. Coordinate Environment deletion with
-[`SESSION_AND_INBOX_LIFETIME`](task_dag.md#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes)
-and cross-principal Session targets with
-[`SESSION_ACCESS_GROUPING_DESIGN`](task_dag.md#session_access_grouping_design--access-groups-across-independent-sessions-and-environments).
+Extend [Dispatcher admission](../controlplane/session_dispatcher/dispatcher/SPEC.md)
+and [delegated authorization](../docs/delegated_authorization.md) without
+broadening sender grants or replaying uncertain effects.
+Coordinate [harness identity](task_dag.md#harness_identity_design--decide-private-session-to-store-and-native-mapping),
+[Session lifetime](task_dag.md#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes)
+and [cross-principal targets](task_dag.md#session_access_grouping_design--access-groups-across-independent-sessions-and-environments).
 
 ## Gates before placement can move
 
-The first slice relies on placement being immutable for the lifetime of the exact environment UID,
-with deletion fencing new sends, wake and forwarding before the Runtime can serve another owner. A
-narrow race remains between Dispatcher's directory recheck and Runtime admission. If placement can
-change or a retired UUID can be reused, a placement generation or equivalent backend-enforced fence
-validated by the receiver at admission becomes mandatory before such operations are exposed. A local
-cached generation without that validation is not a fence; do not assume cross-service atomicity.
+Preserve [native reattachment](../controlplane/session_dispatcher/README.md#reattaching-a-native-session)
+when generalizing placement. [Dispatcher](../controlplane/session_dispatcher/dispatcher/attach.go)
+checks the expected generation, exact destination and original execution Identity.
+Keep the seal and store checks, one reserved destination, and atomic queue release
+with placement. An uncertain transfer stays pinned to its original arguments.
+
+Require a [receiver-side delivery check](../env/runtime/internal/coordinator/session_admission.go)
+for any new placement path. A directory lookup before forwarding cannot fence
+a concurrent change at Runtime admission. Never redirect a possibly delivered
+command to a replacement.
 
 ## Recovery and decisions for review
 
@@ -45,20 +40,23 @@ cached generation without that validation is not a fence; do not assume cross-se
    Session/agent-principal designs; do not invent an environment or use a privileged service
    identity as its principal. This need not block the environment-hosted slice.
 
-Acceptance coverage to confirm for the implemented slice: direct and delegated caller parity;
-denial for an unrelated caller despite a known UUID; actor privilege not leaking through delegation;
-current App, Notification and orchestration permissions unchanged; source-read grants unable to
-append, and inbox-append grants unable to submit arbitrary commands or bypass notice wake policy;
-same-ID and conflict behavior across restarts; denial of commands, including interrupts, to an
-absent Session for privileged and ordinary callers; queue/deletion and same-name replacement races;
-failed directory read before wake; suspended, unavailable and unknown Runtime outcomes; and
-unknown-result reconciliation. Use deterministic integration tests for the transaction and race
-boundary; the deployed [Session deletion case](../system_tests/scenarios/session_deletion.py)
-covers the Gateway/Runtime UID fence.
+## Acceptance for extensions
+
+- Exercise direct and delegated paths. Deny unrelated callers with a known UUID.
+  Preserve App, Notification and orchestration permissions without passing actor
+  privileges to delegated callers. Source read cannot append. Inbox append
+  cannot submit commands or bypass notice wake policy.
+- Check command-ID retries and conflicts across restarts. Deny commands including
+  interrupts to absent Sessions for ordinary and privileged callers.
+- Race queueing against deletion and same-name replacement. Cover failed directory
+  reads before wake, suspension, Runtime unavailability and reconciliation of
+  unknown outcomes. Use deterministic integration tests at transaction boundaries
+  and the [deletion scenario](../system_tests/scenarios/session_deletion.py)
+  for Gateway and Runtime UID fencing.
 
 ## Inbox sends after the required Environment is gone
 
-**Target selected, 2026-12-19; implementation proposed.** Address a message to one
+**Target selected. Implementation proposed.** Address a message to one
 Session UUID. The Dispatcher loads that Session's recorded execution Identity and
 authorizes the authenticated sender against its exact UID. A grant covers every current
 and future Session of that Identity. It does not broadcast the message. An Environment
@@ -77,7 +75,7 @@ only the recipient execution Identity UID. A sender needs no read or control gra
 to send mail. Retain `session_inbox_access` for [legacy selectors](permissions.md#migration-and-review)
 until migration is complete.
 
-Keep the same-Identity send path. For a
+Preserve [same-Identity sends](../controlplane/session_dispatcher/dispatcher/mailbox.go). For a
 cross-Identity send, evaluate current bindings against the recorded recipient before
 looking up placement. Only legacy rules need a live matching Sandbox and its current
 tags. A stale policy view, missing recipient Identity or same-name replacement cannot
