@@ -15,7 +15,7 @@ for the fresh VM trial. Keep the remaining qualification work separate from that
   crash-recover a journal commit by killing the guest mid-write, and show a second runner on the same
   state exits on the lock.
 - **Node loss.** The [staging template](../../cluster/cdk8s/agentplane/staging.py) selects
-  node-local SSD for state and workspace. Check retained claims individually. Decide whether to support
+  node-local SSD for state, Runtime and workspace. Check retained claims individually. Decide whether to support
   failover. Fence an unreachable node before a second VMI opens the volumes. Require proof
   that the old instance has stopped. No automatic failover pending that decision.
 - **Migration and eviction.** Nothing in the template stops KubeVirt from live-migrating a VM or

@@ -9,7 +9,8 @@ state layout change gates those trials.
 
 For [the local HDD and SSD templates](../../cluster/cdk8s/agentplane/test_sandbox_templates.py)
 compare strict-local placement with replicated auto-diskful storage within the OVH zone.
-Evaluate state and workspace.
+Check placement for all [three claims](../../cluster/cdk8s/agentplane/environment_sandbox.py).
+A local Runtime claim can still pin the Pod if only state and workspace replicate.
 Measure placement flexibility under memory pressure against replica capacity and I/O.
 Check [journal sync and locking](../env/runtime/docs/retained_state.md#sqlite-storage).
 A template edit cannot move [retained volumes](../docs/sandbox_storage.md#retained-volume-identity).
@@ -31,7 +32,7 @@ its recorded volume identities.
 Eventually both Pod and VM Sandboxes should use Piraeus-backed block storage for state and
 workspace, removing the VM state virtiofs attachment. Define the Pod mount/format ownership
 and supported PVC modes before selecting an implementation. Virtio remains the VM's block
-device transport; the filesystem-sharing transport being retired is virtiofs. Preserve
+device transport. Keep the separate Runtime virtiofs mount. Preserve
 journal and native-harness persistence, ordinary suspend/resume, UID/permission behavior,
 resource accounting and explicit compatibility checks for kind changes. This broader
 change is deferred and does not gate fresh VM trials.

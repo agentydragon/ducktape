@@ -684,19 +684,10 @@ authorize native-subagent implementation.
 
 ## 4. VM environment phases
 
-The [VM Sandboxes design](../docs/vm_sandboxes.md) holds the provider constraints, and the
-[KubeVirt plan](kubevirt_environments.md) the unresolved platform constraints. Selectable VM-backed
-Sandboxes, typed resource budgets, isolated Codex tools and the raw-block workspace are shipped;
-[component evidence](../docs/vm_sandboxes.md#fresh-vm-trial-readiness) records their acceptance.
-The remaining nodes do not gate the operator-authorized fresh VM trial. This is an unranked candidate
-lane, not authorization for local Bazel in current containers. The
-[runner control](../docs/runner_control.md) defines the private gRPC contract VM control networking
-builds on; changing connection direction does not move command durability or remove the runner
-journal.
-
-State and workspace storage for Pod, VM and Firecracker Sandboxes is described in
-[storage layouts](../docs/sandbox_storage.md). `STATE_VOLUME_BLOCK` may change state attachment later;
-a block StorageClass does not itself make Pod and VM layouts interchangeable.
+[Fresh VM trials](../docs/vm_sandboxes.md#fresh-vm-trial-readiness) may proceed independently of
+the [remaining KubeVirt gates](kubevirt_environments.md) and this unranked work. Local Bazel in
+current agent containers remains unauthorized. Keep [runner control](../docs/runner_control.md)
+separate from command durability and the runner journal, whichever end initiates the connection.
 
 ```mermaid
 flowchart LR
@@ -714,83 +705,22 @@ flowchart LR
 
 ### `FIRECRACKER_INTEGRATION_DESIGN` — choose Firecracker integration and privilege boundary
 
-**Decision; unscheduled; operator request, 2026-11-20.** Decide how Agentplane should run and
-manage Firecracker Sandboxes in the cluster, including whether to build on an existing integration.
-The current [Firecracker backend](../docs/firecracker_sandboxes.md) runs one launcher Pod per guest;
-its network setup needs privileges that staging's baseline Pod Security policy rejects. KubeVirt
-already uses privileged infrastructure while its launcher Pods can be unprivileged. Do not assume a
-Talos API-server exemption or a new controller is the only solution.
+**Unscheduled decision (operator, 2026-11-20).** Review the [privilege and restore options](firecracker_integration.md)
+for a dedicated namespace, admission exception, node helper or existing integration. Recommend
+a trust boundary, document gaps and run a disposable trial if needed. Coordinate with
+`ENVIRONMENT_SUSPEND_MODES_DESIGN`, `VM_RAM_SUSPEND` and `SANDBOX_QUIESCENCE_DESIGN` in parallel.
 
-Compare at least these patterns and their costs:
-
-- Keep our launcher, with launcher Pods in a dedicated privileged infrastructure namespace. A
-  controller's namespace does not exempt Pods created in another namespace; decide whether the
-  existing controller can own this or a separate controller provides a useful authority boundary.
-  Work through cross-namespace PVCs, Secrets, identity, network policy, ownership and cleanup;
-  Pods cannot directly mount another namespace's PVCs or Secrets, and namespaced owner references
-  cannot cross namespaces.
-- Keep launcher Pods in their current namespace, using a narrowly constrained admission exception;
-  assess the scope and operational cost of API-server exemptions and replacement policy, including
-  the proposal in [#18428](https://github.com/agentydragon/ducktape/pull/18428).
-- Follow the KubeVirt pattern: a trusted node-side helper or networking integration performs the
-  privileged setup and fencing while the launcher has reduced privileges. Account for device
-  access, TAP and firewall lifecycle, the helper's authority, and the complexity of an extra
-  node service. Consider other container runtime or Kubernetes integration patterns as well.
-- Evaluate existing systems, including [OpenSandbox Fast Sandbox](https://github.com/opensandbox-group/fast-sandbox)
-  and its [checkpoint design](https://github.com/opensandbox-group/OpenSandbox/blob/main/docs/architecture/fast-sandbox/checkpoints.md),
-  as well as [Kata](https://github.com/kata-containers/kata-containers),
-  [Cocoon](https://github.com/cocoonstack/cocoon-operator),
-  [Setec](https://github.com/zeroroot-ai/setec), and
-  [SPACE](https://github.com/perplexityai/SPACE). Check maintenance and actual implemented behavior,
-  not just advertised features; consider a bounded Fast Sandbox trial if it can resolve material
-  uncertainties. Distinguish an integration usable as-is, an adaptable component, and an
-  architectural reference. [firecracker-containerd](https://github.com/firecracker-microvm/firecracker-containerd)
-  is archived; recheck the state of each candidate when investigating.
-
-First candidate for a bounded comparison: Fast Sandbox's
-[Firecracker pool](https://github.com/opensandbox-group/fast-sandbox/blob/main/config/samples/pool-firecracker.yaml)
-uses privileged Fastlet Pods serving multiple guests and a node runtime agent. Its
-[checkpoint format](https://github.com/opensandbox-group/OpenSandbox/blob/main/docs/architecture/fast-sandbox/checkpoints.md)
-covers rootfs, vmstate and RAM. Establish whether it can boot our guest, preserve our separate
-state/workspace volumes and re-establish guest identity and relay-only egress on restore. Compare
-who can create privileged Pods and access another guest's storage or credentials in that model
-and in a dedicated namespace for our launcher. A disposable KVM test can answer those questions
-before changing staging admission.
-
-Compare security and control-plane trust, node changes, scheduling and KVM, operational and
-maintenance burden, resource accounting, workspace and persistent storage, guest networking and
-egress, and rollout and cleanup. For suspend/resume, compare process and RAM preservation,
-checkpoint storage and consistency, Pod/node loss, identity and credentials, clock repair,
-network/admission fencing and recovery from interrupted operations. The current same-Pod behavior
-is a baseline, not a requirement to retain its limitations; identify any contract changes and
-their migration. Coordinate with `ENVIRONMENT_SUSPEND_MODES_DESIGN`, `VM_RAM_SUSPEND`, and
-`SANDBOX_QUIESCENCE_DESIGN` without making their independent work wait on this investigation.
-
-**Rollout state:** the staging preset and image pins are in source
-([#18421](https://github.com/agentydragon/ducktape/pull/18421)). That PR recorded a server-side dry
-run that rejected the privileged launcher under `baseline:latest`. The scoped admission proposal
-[#18428](https://github.com/agentydragon/ducktape/pull/18428) closed without merging. The
-[Firecracker KVM suite](../system_tests/firecracker/README.md) exercises the launcher with the
-Debian test guest. The staging admission and published NixOS guest still need a canary under the
-selected integration.
-
-**Exit:** a reviewed comparison and recommendation, with a bounded experiment where needed,
-explicit authority and lifecycle boundaries, security tradeoffs and unresolved gaps. Select and
-track implementation and rollout after review. The rollout must exercise the admission boundary
-and the published guest on staging, including the checkpoint, credential and cleanup checks in
-[Firecracker validation](../docs/firecracker_sandboxes.md#validation-boundaries).
+**Rollout held.** After review, schedule implementation and a staging canary. The
+[KVM suite](../system_tests/firecracker/README.md) uses Debian. Staging must exercise admission
+and the published NixOS guest, including [checkpoint, credential and cleanup checks](../docs/firecracker_sandboxes.md#validation-boundaries).
 
 ### `VM_INTRA_SANDBOX_HARDENING` — optional process and state hardening inside one Sandbox
 
-**Deferred; nonblocking.** The accepted boundary is the Sandbox, so co-resident Sessions share its
-filesystem, credentials and process trust domain. The VM Runner runs as guest root, native harnesses
-run as uid/gid 107, and virtiofs presents `/state` files as 107:107; the Runner does not create a
-separate mount or PID namespace for each Session. The existing per-harness cgroup groups a native
-harness with its tool children for resource limits and teardown, not as a security boundary. Do not
-require Runner-private storage, sibling Session stores, or harness/tool process views to be isolated
-inside one Sandbox. Revisit Runner-state privacy and tool-child-versus-harness hardening separately
-only if a concrete product requirement or incident warrants it. This node does not
-gate VM resource acceptance or lifecycle work.
+**Deferred, nonblocking.** Sessions share the Sandbox's files, credentials and process
+trust. [Guest UIDs](../docs/vm_sandboxes.md#guest-resource-controls) and harness cgroups for
+limits and teardown provide no per-Session isolation. Revisit Runner-private state,
+sibling stores and tool-child access separately on a product requirement, incident
+or decision under `RUNTIME_STATE_EXPOSURE_DESIGN`.
 
 ### `ENVIRONMENT_SUSPEND_MODES_DESIGN` — distinguish Environment suspend operations
 
@@ -810,16 +740,12 @@ including failed/interrupted suspend and reconnect. This decision alone selects 
 
 ### `VM_RAM_SUSPEND` — suspend a VM to disk with its RAM
 
-**Unscheduled; blocked on `ENVIRONMENT_SUSPEND_MODES_DESIGN`; operator, 2026-10-13 PDT: nice to have.** A stopped VM Sandbox resumes with the memory
-it had, not a cold boot, so a quick resume loses no in-memory state. Find what KubeVirt offers (a
-memory dump or a snapshot with memory) and whether it works with the state volume (virtiofs today, block under `STATE_VOLUME_BLOCK`). The
-[VM Sandboxes design](../docs/vm_sandboxes.md#guest-and-storage) records that a VM supports neither
-RAM suspension nor live migration today; the opt-in [Firecracker backend](../docs/firecracker_sandboxes.md)
-preserves RAM within its retained launcher Pod. Check what a resumed guest must redo: the runner's control stream and
-projected tokens (the relay reopens them per request, so rotation alone needs no restart), and the
-clock. Settle first what "seal before suspend" means when the harness keeps running across the suspend
-(the current quiesce stops harnesses and seals journals). Where storage or the guest cannot carry it, stop/start from the state PVC stays the
-lifecycle.
+**Optional, blocked on `ENVIRONMENT_SUSPEND_MODES_DESIGN` (operator, 2026-10-13).** Resolve
+how a live harness and its journal resume before sealing. Compare KubeVirt dumps and snapshots
+for actual RAM restore. Test compatibility with [both virtiofs mounts](../docs/vm_sandboxes.md#guest-and-storage)
+and any future `STATE_VOLUME_BLOCK` attachment. Check process and memory continuity, clock repair,
+runner control reconnect and credential refresh. Keep cold stop/start where unsupported.
+[Firecracker's same-Pod restore](../docs/firecracker_sandboxes.md#control-and-ram-suspension) is a separate mechanism.
 
 ### `VM_CONSOLE_DEFERRED_ATTACH` — attach after VM startup makes the console available
 
@@ -845,30 +771,12 @@ this acceptance.
 
 ### Environment filesystem layout
 
-Operator, 2026-12-17, after `optiplex` evicted Pod Sandboxes three times in 30 hours: agents'
-scratch checkouts filled the shared 20 GiB `/tmp` `emptyDir` on the kubelet partition. The
-operator asked for one consistent layout across Pod, VM and Firecracker Sandboxes. No volume should
-be mounted under another volume's mount. Agent-visible directories should not be hidden in
-dot-directories. `/tmp` should be ordinary temporary storage. Harness state belongs on the state
-claim; the agent's home and working files belong on the workspace claim. Nothing should be mounted
-at `/home`. Containers should share only what they need.
-
-Current layout:
-
-| Path        | Pod                                               | KubeVirt VM                        | Firecracker                                                     |
-| ----------- | ------------------------------------------------- | ---------------------------------- | --------------------------------------------------------------- |
-| State claim | `/state`                                          | `/state` (virtiofs)                | `/state` (disk)                                                 |
-| Workspace   | `/state/workspaces`, nested in `/state`           | `/state/workspaces` (disk), nested | `/state/workspaces` (disk), nested ([guest contract][fc-guest]) |
-| `HOME`      | `/home/runner`, its own `emptyDir`                | `/state/home`, on the state claim  | `/state/home`, on the state claim                               |
-| `/tmp`      | 20 GiB `emptyDir` on the node's kubelet partition | 1 GiB tmpfs                        | directory on the guest rootfs                                   |
-
-[fc-guest]: ../env/images/firecracker_guest_contract.json
-
-[#25661](https://github.com/agentydragon/ducktape/pull/25661) (merged 2026-12-17) removed the state
-claim from the Pod `codex-executor` container; Pod Runtimes enforce `/state/workspaces` as the
-workspace root, as VM and Firecracker Runtimes do. The still-open
-[#25649](https://github.com/agentydragon/ducktape/pull/25649) (`HOME` and `TMPDIR` in dot-directories
-under the workspace) took the layout the operator rejected; `HOME_AND_SCRATCH_LAYOUT` replaces it.
+On 2026-12-17 the operator reported three Pod evictions on `optiplex` in 30 hours.
+Scratch checkouts filled the 20 GiB `/tmp` on the kubelet partition.
+Use one layout across Pod, KubeVirt and Firecracker. Keep harness state on its own
+claim, agent files in visible workspace directories, and ordinary temporary files in
+`/tmp`. No nested mounts or mounts at `/home`. Share only what each container needs.
+See [current paths](../docs/sandbox_storage.md#agent-paths-in-the-templates).
 
 ```mermaid
 flowchart LR
@@ -885,25 +793,16 @@ flowchart LR
 
 ### `ENVIRONMENT_LAYOUT_DESIGN` — one filesystem layout for Pod, VM and Firecracker
 
-**Decision; operator preferences recorded 2026-12-17.** Write down the target paths for all three
-kinds, then settle the remaining choices:
+**Operator decision.** Approve a path table per backend and a policy for retained Sessions.
 
-- **Workspace mount path.** Recommendation: `/workspaces`, the same in Pods and guests, with
-  `WORKSPACE_ROOT`, launch presets (`/state/workspaces/{session_id}`) and the VM and Firecracker
-  guest mounts following it.
-- **Retained Sessions.** Runtime refuses to load a Session whose recorded working directory is
-  outside the workspace root, and every staging Session today records `/state/workspaces/<id>`.
-  Either accept that retained staging Sessions stop loading (recommended; staging state is
-  disposable), or have Runtime map the old prefix for one release.
-- **`HOME`.** A visible directory on the workspace claim; pick its name and whether it is per
-  Sandbox or per Session.
-- **`/tmp`.** `emptyDir` in Pods (1–5 GiB was suggested) and tmpfs in VMs. Firecracker is open:
-  tmpfs, the rootfs directory, or a disk. Decide whether `TMPDIR` points somewhere larger on the
-  workspace claim, and how that scratch gets cleaned.
-- **Where the state claim's harness directories go.** VM and Firecracker guests keep `HOME` on the state claim today;
-  moving it changes where native tools write caches and credentials.
-
-**Exit:** the operator approves a per-kind path table and the retained-Session choice.
+- Prefer `/workspaces` for all three. [Runtime](../env/runtime/session/manager.go) rejects
+  retained working directories under the old `/state/workspaces` prefix after a move.
+  Accept that loss of access for disposable staging Sessions (recommended) or map the
+  prefix for one release. Preserve the [legacy VM hold](vm_block_storage.md#retained-legacy-vm).
+- Choose a visible workspace `HOME` per Sandbox or per Session. Locate harness directories,
+  caches and credentials explicitly when moving guest homes off the state claim.
+- Size the Pod `emptyDir` (1–5 GiB suggested) and VM tmpfs. For Firecracker choose tmpfs,
+  rootfs or a disk. Decide whether to set `TMPDIR` to larger workspace scratch and how to clean it.
 
 ### `WORKSPACE_MOUNT_UNNEST` — mount the workspace claim outside the state claim
 
@@ -927,19 +826,14 @@ coding Session.
 
 ### `RUNTIME_STATE_EXPOSURE_DESIGN` — which processes see which Runtime and harness state
 
-**Decision; unscheduled; operator, 2026-12-17: the state claim is shared with processes that need
-only part of it.** #25661 removed the executor case. What remains:
+**Unscheduled decision (operator, 2026-12-17).** The isolated Pod executor mounts
+neither state nor Runtime. Claude tools in `environment-runtime` can read and write `/state` and `/runtime`,
+including journals, both COSI stores, `CODEX_HOME` and every Session's Claude config. Claude
+Sessions and the shared Codex app-server see sibling state. Guest homes also sit on `/state`.
 
-- Claude's tool commands run in `environment-runtime` and can read and write all of `/state` and
-  `/runtime`: Runtime journals, both COSI stores, `CODEX_HOME` and every Session's Claude configuration.
-- Each Claude Session and the shared Codex app-server can see every other Session's state.
-- In VMs, harness `HOME` sits on the state claim.
-
-Options include running Claude's tools through the executor, giving each harness a mount namespace
-with only its own state, or recording that the Sandbox stays the trust boundary.
-`VM_INTRA_SANDBOX_HARDENING` currently defers this for VMs; this decision reopens or confirms it
-for all kinds.
-**Exit:** the operator chooses which processes see which state and names any implementation nodes.
+Choose whether to route Claude tools through the executor, give harnesses private mount
+namespaces or retain Sandbox-wide trust. Decide which processes see which state on each
+backend, confirm or reopen `VM_INTRA_SANDBOX_HARDENING` and name any implementation work.
 
 ## 5. Independent UI and narrowly scoped service work
 
@@ -1759,7 +1653,7 @@ This gates neither Sandbox ownership nor the workspace layout contract. Moving d
 
 **Deferred until `STATE_VOLUME_BLOCK` is active and old workloads are gone.** Verify Pod and VM
 persistence first. Remove only obsolete state mounts, UID workarounds, template paths, tests and
-docs. Preserve other virtiofs users. Any data drops need a separate cutoff PR.
+docs. Preserve other virtiofs users, including the Runtime claim. Any data drops need a separate cutoff PR.
 
 ### `VOLUME_LAYOUT_CONVERSION` — explicit offline volume conversion
 
@@ -1780,7 +1674,7 @@ affinity. Keep other users of the template unchanged. [Moving data](#workspace_n
 
 **Unscheduled, operator 2026-10-13 PDT.** Allow an explicit template or Pod/VM kind change in
 the app only while suspended. Before replacing the workload, reject incompatible retained
-[state and workspace layouts](../docs/sandbox_storage.md). Preserve compatible volumes and
+[state, Runtime and workspace layouts](../docs/sandbox_storage.md). Preserve compatible volumes and
 keep the preset label accurate. No dependency on `VOLUME_LAYOUT_CONVERSION`.
 
 ### `WORKSPACE_NODE_PORTABILITY` — move a workspace between nodes
