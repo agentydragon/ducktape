@@ -9,7 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/postgres/background/backgroundconfig"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrationstatus"
-	migrationspb "github.com/agentydragon/ducktape/agentplane/proto/migrationspb"
+	migrationspb "github.com/agentydragon/ducktape/agentplane/postgres/migrationstatus/migrationspb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"google.golang.org/grpc"

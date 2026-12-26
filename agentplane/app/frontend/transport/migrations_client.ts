@@ -1,5 +1,5 @@
 import type { Client } from "@connectrpc/connect";
-import { MigrationService, type WatchMigrationsResponse } from "../../../proto/migrations_pb";
+import { MigrationService, type WatchMigrationsResponse } from "../../../postgres/migrationstatus/migrations_pb";
 import { binaryClient, followConnect } from "./connect";
 import type { FrameHandlers } from "./stream_reader";
 

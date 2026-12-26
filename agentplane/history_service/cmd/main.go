@@ -27,7 +27,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/journal/stats"
 	statspb "github.com/agentydragon/ducktape/agentplane/journal/stats/journalstatspb"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrationstatus"
-	"github.com/agentydragon/ducktape/agentplane/proto/migrationspb"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrationstatus/migrationspb"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"

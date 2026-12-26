@@ -15,7 +15,7 @@ import {
   SystemComponentState,
   SystemComponentStatusSchema,
 } from "../../app_service_pb";
-import { MigrationService } from "../../../proto/migrations_pb";
+import { MigrationService } from "../../../postgres/migrationstatus/migrations_pb";
 import { rpcFetch } from "../testing/connect_fetch";
 import { rpcWatchRoute, type ServedRpcWatch } from "../testing/rpc_watch";
 import { DEGRADED_AFTER_MS } from "../transport/stream_status";

@@ -7,7 +7,11 @@ import { type StreamStatus, useStreamStatus } from "../transport/stream_status";
 import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
 import { followJournal, followHealth, type CheckedComponentStatus } from "./system_status_client";
 import { JournalStore, SystemComponentState, type GetJournalStatsResponse } from "../../app_service_pb";
-import type { BackgroundMigration, BackgroundPause, WatchMigrationsResponse } from "../../../proto/migrations_pb";
+import type {
+  BackgroundMigration,
+  BackgroundPause,
+  WatchMigrationsResponse,
+} from "../../../postgres/migrationstatus/migrations_pb";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { TimeAgo } from "../ui/time_ago";

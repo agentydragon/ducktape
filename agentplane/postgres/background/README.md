@@ -93,6 +93,6 @@ release that requires it is deployed. The squash removes those migrations' regis
 - Logs carry `background_migration`: progress once a minute, pass ends, completion, pauses and failures.
 - In `pg_stat_activity`, a batch's `application_name` is `background_migration.<name>`.
 - [`migrationstatus`](../migrationstatus/service.go) serves `agentplane.migrations.MigrationService`
-  ([`migrations.proto`](../../proto/migrations.proto)): the Goose schema version and each row's state from
+  ([`migrations.proto`](../migrationstatus/migrations.proto)): the Goose schema version and each row's state from
   `Set.Status`, with the pause the Runner would apply now. A watch rereads every `status_interval` and sends
   only changes. Register it beside the Runner, with the same `Runner` settings.

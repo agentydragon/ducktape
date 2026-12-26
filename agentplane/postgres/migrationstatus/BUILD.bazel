@@ -1,4 +1,7 @@
+load("@aspect_rules_ts//ts:proto.bzl", "ts_proto_library")
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
 
 package(default_visibility = ["//agentplane:__subpackages__"])
 
@@ -7,9 +10,9 @@ go_library(
     srcs = ["service.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/postgres/migrationstatus",
     deps = [
+        ":migrations_go_proto",
         "//agentplane/postgres/background",
         "//agentplane/postgres/background:runner_go_proto",
-        "//agentplane/proto:migrations_go_proto",
         "@com_github_pressly_goose_v3//:goose",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
@@ -26,10 +29,10 @@ go_test(
     embed = [":migrationstatus"],
     tags = ["requires_docker"],
     deps = [
+        ":migrations_go_proto",
         "//agentplane/postgres/background",
         "//agentplane/postgres/background:runner_go_proto",
         "//agentplane/postgres/migrate",
-        "//agentplane/proto:migrations_go_proto",
         "//agentplane/testing/postgres",
         "@com_github_pressly_goose_v3//:goose",
         "@org_golang_google_grpc//:grpc",
@@ -38,4 +41,32 @@ go_test(
         "@org_golang_google_protobuf//proto",
         "@org_golang_google_protobuf//types/known/durationpb",
     ],
+)
+
+proto_library(
+    name = "migrations_proto",
+    srcs = ["migrations.proto"],
+    deps = [
+        "//agentplane/proto:browser_access_proto",
+        "@protobuf//:timestamp_proto",
+    ],
+)
+
+ts_proto_library(
+    name = "migrations_pb",
+    copy_files = False,
+    node_modules = "//:node_modules",
+    proto = ":migrations_proto",
+    deps = ["//agentplane/proto:browser_access_pb"],
+)
+
+go_proto_library(
+    name = "migrations_go_proto",
+    compilers = [
+        "@io_bazel_rules_go//proto:go_proto",
+        "@io_bazel_rules_go//proto:go_grpc_v2",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/postgres/migrationstatus/migrationspb",
+    proto = ":migrations_proto",
+    deps = ["//agentplane/proto:browser_access_go_proto"],
 )
