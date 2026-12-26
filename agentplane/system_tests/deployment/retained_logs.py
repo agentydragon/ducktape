@@ -52,6 +52,7 @@ def _copy(logs: Callable[[], Iterator[LogFile]], stop: threading.Event) -> None:
                 # test runs too, so a killed driver leaves more than its initial snapshot.
                 for reader, writer in journals:
                     reader.seek(0)
+                    writer.seek(0)
                     shutil.copyfileobj(reader, writer)
                     writer.truncate()
                     writer.flush()
