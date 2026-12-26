@@ -1,11 +1,8 @@
 module
 
-import Checker.Statement.Sites
-import CoreJS.Machine.CallIsolation
 public import CoreJS.Modules.LinkWorld
 public import CoreJS.Frame.Heap.Region
 public import CoreJS.Machine.Basic
-import CoreJS.Fuel.Suspending
 
 public section
 

@@ -253,7 +253,6 @@ lean_proof_test(
         "CoreJS.Machine.Suspending.unitStep_le",
         "CoreJS.Machine.Suspending.unitStep_fuel_of_le",
         "CoreJS.Machine.Suspending.runUnits_le",
-        "CoreJS.Machine.Suspending.resultAtBoundary",
         "CoreJS.Machine.Suspending.executeJob_le",
         "CoreJS.Machine.Suspending.runJob_le",
         "CoreJS.Machine.Suspending.stepJob_le",
@@ -409,7 +408,6 @@ lean_proof_test(
     modules = ["CoreJS.Machine.Expression"],
     required_theorems = [
         "CoreJS.Machine.Evaluates.assignMember",
-        "CoreJS.Machine.Evaluates.beforeArguments",
         "CoreJS.Machine.Evaluates.binary",
         "CoreJS.Machine.Evaluates.binaryResult",
         "CoreJS.Machine.Evaluates.member",
@@ -419,59 +417,6 @@ lean_proof_test(
         "CoreJS.Machine.resumeValue",
     ],
     deps = [":machine_expression"],
-)
-
-lean_library(
-    name = "machine_read_eval",
-    srcs = ["Machine/ReadEval.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":frame_heap_cells_agree",
-        ":machine_expression",
-    ],
-)
-
-lean_library(
-    name = "machine_read_eval_test",
-    testonly = True,
-    srcs = ["Machine/ReadEvalTest.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":machine_read_eval",
-        ":modules_link_world",
-        ":state_cell_assignment",
-    ],
-)
-
-lean_proof_test(
-    name = "read_eval_axioms_test",
-    modules = [
-        "CoreJS.Machine.ReadEval",
-        "CoreJS.Machine.ReadEvalTest",
-    ],
-    required_theorems = [
-        "CoreJS.Machine.ExactEval.conditional",
-        "CoreJS.Machine.ExactEval.logicalRight",
-        "CoreJS.Machine.ExactEval.logicalStop",
-        "CoreJS.Machine.ReadEval.check?",
-        "CoreJS.Machine.ReadEval.transport",
-        "CoreJS.Machine.ReadEvalExamples.changed_input",
-        "CoreJS.Machine.ReadEvalExamples.hostDecision",
-        "CoreJS.Machine.ReadEvalExamples.inputs",
-        "CoreJS.Machine.ReadEvalExamples.logical",
-        "CoreJS.Machine.ReadEvalExamples.object_addition",
-        "CoreJS.Machine.ReadEvalExamples.replay",
-        "CoreJS.Machine.ReadEvalExamples.selectedTDZ",
-        "CoreJS.Machine.ReadEvalExamples.skipped",
-        "CoreJS.Machine.ReadEvalExamples.tdz",
-        "CoreJS.Machine.ReadEvalExamples.unavailable",
-    ],
-    deps = [
-        ":machine_read_eval",
-        ":machine_read_eval_test",
-    ],
 )
 
 lean_library(
@@ -556,31 +501,10 @@ lean_proof_test(
     name = "region_local_axioms_test",
     modules = ["CoreJS.Frame.Heap.RegionLocal"],
     required_theorems = [
-        "CoreJS.Local.inRegion_put",
-        "CoreJS.Sees.refl",
-        "CoreJS.inRegion_of",
+        "CoreJS.State.cellAt_put",
+        "CoreJS.State.objAt_put",
     ],
     deps = [":frame_heap_region_local"],
-)
-
-lean_library(
-    name = "frame_heap_property_read",
-    srcs = ["Frame/Heap/PropertyRead.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":frame_heap_region_local",
-        ":runtime_own_data_read",
-    ],
-)
-
-lean_proof_test(
-    name = "property_read_footprint_axioms_test",
-    modules = ["CoreJS.Frame.Heap.PropertyRead"],
-    required_theorems = [
-        "CoreJS.hasProp_own",
-    ],
-    deps = [":frame_heap_property_read"],
 )
 
 lean_library(
@@ -1054,45 +978,6 @@ lean_library(
 )
 
 lean_library(
-    name = "runtime_stable_intrinsic_recognition",
-    srcs = ["Runtime/StableIntrinsicRecognition.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [":runtime_stable_intrinsic_descriptor"],
-)
-
-executable_test(
-    name = "runtime_stable_intrinsic_recognition_test",
-    src = "Runtime/StableIntrinsicRecognitionTest.lean",
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [":runtime_stable_intrinsic_recognition"],
-)
-
-lean_library(
-    name = "machine_stable_intrinsic",
-    srcs = ["Machine/StableIntrinsic.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":machine_expression",
-        ":runtime_stable_intrinsic_recognition",
-    ],
-)
-
-lean_proof_test(
-    name = "machine_stable_intrinsic_axioms_test",
-    modules = ["CoreJS.Machine.StableIntrinsic"],
-    required_theorems = [
-        "CoreJS.Machine.Evaluates.intrinsic",
-        "CoreJS.Machine.Evaluates.registry",
-        "CoreJS.Machine.Evaluates.stableBinding",
-        "CoreJS.StableIntrinsic.ValueShape.result",
-    ],
-    deps = [":machine_stable_intrinsic"],
-)
-
-lean_library(
     name = "value_primitive_literal",
     srcs = ["Value/PrimitiveLiteral.lean"],
     import_prefix = "CoreJS",
@@ -1234,14 +1119,6 @@ executable_test(
         ":host_contract_promise",
         ":machine",
     ],
-)
-
-executable_test(
-    name = "machine_stable_intrinsic_test",
-    src = "Machine/StableIntrinsicTest.lean",
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [":machine_stable_intrinsic"],
 )
 
 lean_library(
@@ -1771,21 +1648,6 @@ lean_proof_test(
     ],
 )
 
-lean_library(
-    name = "machine_argument_read",
-    srcs = ["Machine/ArgumentRead.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [":machine"],
-)
-
-lean_proof_test(
-    name = "machine_argument_read_axioms_test",
-    modules = ["CoreJS.Machine.ArgumentRead"],
-    required_theorems = ["CoreJS.Machine.captureArgument"],
-    deps = [":machine_argument_read"],
-)
-
 executable_test(
     name = "machine_argument_read_test",
     src = "Machine/ArgumentReadTest.lean",
@@ -1793,7 +1655,7 @@ executable_test(
     module_system = True,
     deps = [
         ":frame_heap_graph",
-        ":machine_argument_read",
+        ":machine",
     ],
 )
 
