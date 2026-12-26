@@ -65,9 +65,13 @@ are rendered as supplied; `spend_percent` is a decimal string in JSON. The panel
 and its color from the supplied daily values; spend itself is calculated by the server. Null spend and unavailable
 periods render as unavailable.
 
-When the sparkline is enabled, the extension requests `GetPaceHistory()` after each view update.
-While connected, the daemon calls the authenticated `GET /api/spend/v1/pace-history` endpoint on demand.
-On failure or while disconnected it marks retained history with `"cached": true` in the D-Bus reply.
+With the sparkline enabled, the extension calls `GetPaceHistory()` on each new spending view
+while the stream is live and the source is healthy or degraded. Otherwise it keeps any history
+it has or asks the daemon for a cached copy. It requests fresh history as soon as the source
+recovers, even if no second view arrives.
+The daemon fetches history on demand from the authenticated `GET /api/spend/v1/pace-history`
+endpoint. If it cannot fetch fresh history, it marks retained history with `"cached": true`
+in the D-Bus reply.
 If no history is available, the rest of the panel still works. See the [API description](../../finance/plaid/spend/README.md#api) for coverage and
 reconstruction semantics.
 

@@ -304,14 +304,16 @@ export const PlaidSpendIndicator = GObject.registerClass(
       });
       this._lastAttemptAt = properties.lastAttemptAt;
       this._nextRetryAt = properties.nextRetryAt;
-      const previousStatus = this._status;
+      const couldRefreshHistory = this._canRefreshHistory();
       this._status = properties.status;
       this._sourceHealth = properties.sourceHealth;
       this._sourceDetail = properties.sourceDetail;
       this._observedAt = properties.observedAt;
       this._freshness = properties.freshness;
       this._error = properties.lastError;
-      if (previousStatus !== "live" && this._status === "live") this._fetchHistory();
+      // A view can arrive before source recovery. The daemon can only return
+      // cached history until then, even if the stream stays connected.
+      if (!couldRefreshHistory && this._canRefreshHistory()) this._fetchHistory();
       this._render();
     }
 
@@ -353,13 +355,17 @@ export const PlaidSpendIndicator = GObject.registerClass(
       else this._statusItem.label.remove_style_class_name("plaid-spend-live");
     }
 
+    _canRefreshHistory() {
+      return this._status === "live" && (this._sourceHealth === "healthy" || this._sourceHealth === "degraded");
+    }
+
     _fetchHistory() {
       if (this._fixtureMode) return;
       if (
         !this._sparklineEnabled ||
         this._destroyed ||
         !this._hasView ||
-        (this._status !== "live" && this._history) ||
+        (!this._canRefreshHistory() && this._history) ||
         !this._view?.spending ||
         this._view.spending.status === "unconfigured"
       ) {
