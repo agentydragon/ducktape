@@ -50,6 +50,14 @@ lean_library(
 )
 
 lean_library(
+    name = "checker_relational_missing_lines",
+    testonly = False,
+    srcs = ["Checker/Relational/MissingLines.lean"],
+    module_system = True,
+    deps = [":checker_machine_footprint_known"],
+)
+
+lean_library(
     name = "checker_relational_refusal",
     testonly = False,
     srcs = ["Checker/Relational/Refusal.lean"],
@@ -94,7 +102,10 @@ lean_library(
     testonly = False,
     srcs = ["Checker/Schedule/Evidence.lean"],
     module_system = True,
-    deps = [":checker_relational_refusal"],
+    deps = [
+        ":checker_relational_missing_lines",
+        ":checker_relational_refusal",
+    ],
 )
 
 lean_library(

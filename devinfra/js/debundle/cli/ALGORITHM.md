@@ -92,7 +92,11 @@ What to do about one:
 
 - Keep the moved statement on its side of the statement it cannot pass. Importing modules in the order in which their
   code appeared in the bundle removes most crossings. Leftover code also belongs in its original place, not at the end.
-- If the obstacle is a host read, add the promise that answers it.
+- If the obstacle is a host read, the refusal may name the lines of the
+  [`host` section](README.md#host-section) that answer it, also in `missingHostLines`. The checker found the smallest
+  addition of `builtins` and `globals.X: absent` (for `typeof X`) under which it can follow the original order to that
+  statement. It does not know whether they are true of your host. The move can still be refused for another reason.
+  [Test](tests/selectors/host_section_test.mjs)
 - If the obstacle is a call or an unsupported construct, see [the steps not built yet](PLAN.md).
 
 ## Where the code is

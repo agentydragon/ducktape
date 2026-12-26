@@ -523,6 +523,11 @@ private def PreparedLayout.finish {state : GraphState} (prep : PreparedLayout st
   let ⟨promised, ⟨same⟩⟩ ← (Relational.certify state.promises pair).mapError fun refusal =>
     let failure := ScheduleFailure.locate refusal state.installed prep.candidate
       (unitsOf pair.before.linked) (unitsOf pair.after.linked) (unitRange state.nodes)
+    let stops := (refusal.left.toList ++ refusal.right.toList).map (·.id)
+    let missing := Relational.missingLines? state.promises pair.before.ready
+      ((unitsOf pair.before.linked).filter (!·.stmt.inert)) (if stops.isEmpty then refusal.units else stops)
+    let hint := (missing.map fun lines => s!" The checker could follow it if the spec's `host` section had {lines.text}. \
+      Add that only if it is true of every host that runs the program.").getD ""
     -- The public names may differ as well, which the caller can act on first.
     let changes := state.before.modules.filterMap fun original =>
       let resolve := (EntryExports.resolve original.name ·)
@@ -530,9 +535,9 @@ private def PreparedLayout.finish {state : GraphState} (prep : PreparedLayout st
       | .ok a, .ok b =>
         if a.Perm b then none else some (backEdges prep.parts original prep.program a b)
       | _, _ => none
-    ({ reason := refusal.explain state.describeUnit, units := refusal.units.map GraphUnitId.ofNat
+    ({ reason := refusal.explain state.describeUnit ++ hint, units := refusal.units.map GraphUnitId.ofNat
        exportMismatch := !changes.isEmpty, backEdges := changes.flatten
-       scheduleFailure := some failure } : Refused)
+       scheduleFailure := some { failure with missing } } : Refused)
   let ⟨publicExports⟩ ← prep.checkExports same.exported
   return { installed := prep.candidate, link := pair.after, moves := prep.moves, promised, same, publicExports }
 
