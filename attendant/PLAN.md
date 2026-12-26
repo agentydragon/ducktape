@@ -36,3 +36,48 @@ Record failures that require more than one managed document.
   provide deletion. Recordings can contain reusable credentials.
 - Revisit local session import only if a login warrants platform-specific work.
   Keep incompatible adapters under `x/` in Gaffer until ported or retired.
+
+## Browser isolation
+
+Keep the four existing profiles in one trust boundary for now. Before adding a
+profile that must be isolated from the others, try one disposable browser worker
+with its own volume and credentials. Do not give that worker the dashboard's
+owner credential or a fetch token that works on other profiles.
+
+### Sandbox check on 2026-12-26 UTC
+
+A disposable Job on the same node used the deployed runtime at `c133a13`,
+Chrome Stable 159.0.8154.112 and Xvfb. It opened `about:blank` with the
+[normal browser arguments](browser.py) except for removing `--no-sandbox`.
+The profile lived on an empty volume. The Job had no network access, mounted
+credentials, service account token or production data.
+
+The Job matched the deployment's UID 1000, `hostUsers: false`, read-only root,
+`RuntimeDefault` seccomp profile, dropped capabilities and disabled privilege
+escalation. Chrome reported that its setuid sandbox was not running as root.
+Creating namespaces failed with `Operation not permitted`. The zygote exited
+with code 82 and Chrome exited with status 133 before loading a page.
+
+This rules out simply removing the flag under the current settings. The run
+did not identify which restriction blocked namespace creation. The
+[pod user namespace](https://kubernetes.io/docs/concepts/workloads/pods/user-namespaces/)
+maps pod users to host IDs. Chrome still needs to set up its own sandbox inside
+the pod. Keep the pod restrictions in place.
+
+### What each boundary protects
+
+- **Chrome sandbox.** Constrains a compromised renderer within a browser.
+  Restoring it would benefit every profile, including a single-profile pod.
+  Retest with a fresh profile if the node runtime or Chrome changes.
+- **One worker pod per profile.** Limits access to other profiles if a browser
+  process is compromised. This requires separate storage, per-worker credentials
+  and network rules that prevent workers from reaching one another. Copying the
+  current Deployment would duplicate access to the same volume and credentials.
+  Providers sharing a profile would still share a browser.
+
+A split adds routing and storage management. Keep owner authentication, the
+session database and request routing in one service. Test with two synthetic
+profiles first. Verify that the owner can reach each desktop, a worker cannot
+read its peer's data or use its tokens, and restarting one leaves the other's
+reads available. Measure idle memory and startup time before migrating any
+saved login.
