@@ -226,8 +226,6 @@
       ansible.builtin.import_role:
         name: nix
       tags: [nix]
-      vars:
-        nix_trusted_users: "root {{ my_user }}"
 
     # Proxmox network bridges (ifupdown2). Both bridges ride the same physical
     # NIC. The cable is in enp11s0; enp12s0 is the other onboard NIC (no cable).
