@@ -28,7 +28,7 @@ http_archive(
 )
 
 artifact_pins = use_extension("//devinfra:artifact_pins.bzl", "artifact_pins")
-use_repo(artifact_pins, "artifact_pins", "cert_manager_v1_21_3_release", "helm_3_20_2_linux_amd64", "k3s_linux_amd64", "kubevirt_k3s_operator_bundle", "kubevirt_operator_bundle", "kyverno_install", "trust_manager_chart_v0_25_0")
+use_repo(artifact_pins, "agent_sandbox_controller_bundle", "artifact_pins", "cdi_operator_bundle", "cert_manager_v1_21_3_release", "helm_3_20_2_linux_amd64", "k3s_linux_amd64", "kubevirt_k3s_operator_bundle", "kubevirt_operator_bundle", "kyverno_install", "trust_manager_chart_v0_25_0")
 
 # Bare-k3s PKI fixture inputs. cert-manager's release bundle is the upstream
 # complete installation manifest; trust-manager has no release YAML, so Bazel
@@ -736,6 +736,15 @@ http_file(
     urls = ["https://raw.githubusercontent.com/OT-CONTAINER-KIT/redis-operator/v0.27.0/charts/redis-operator/crds/crds.yaml"],
 )
 
+# Match cluster/cdk8s/agent_sandbox.py. Cluster validation uses the exact release
+# URLs to resolve Kustomize resources from verified local files.
+artifact_pins.file(
+    name = "agent_sandbox_controller_bundle",
+    downloaded_file_path = "sandbox-with-extensions.yaml",
+    sha256 = "1fe83dff2536a643edf7d001c4585d77155176f6d570204f408159d9ac9d0fe5",
+    urls = ["https://github.com/kubernetes-sigs/agent-sandbox/releases/download/v1.0.12/sandbox-with-extensions.yaml"],
+)
+
 # The release assets cluster/cdk8s/kubevirt/operators.py installs; keep the URLs equal.
 # The bindings BUILD extracts the operator CRs' CRDs.
 artifact_pins.file(
@@ -756,8 +765,7 @@ artifact_pins.file(
     sha256 = "57e0822062e6617964fd7e1731f9ace531f8ee34a0e48cf8dd0ccce72196e1d6",
     urls = ["https://github.com/kubevirt/kubevirt/releases/download/v1.8.2/kubevirt-operator.yaml"],
 )
-
-http_file(
+artifact_pins.file(
     name = "cdi_operator_bundle",
     downloaded_file_path = "cdi-operator.yaml",
     sha256 = "9f21aa1a6fca9fa4f4aa57f41e5c762f039bd65645206fbc20f691ff23ae8703",
