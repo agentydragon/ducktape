@@ -1,8 +1,8 @@
 # Agentplane egress proxy
 
-The central proxy of the secure egress integration: sandbox tools reach the outside through it,
-it decides each request from resources on the API server, and it alone holds the credentials it
-substitutes. The design it implements is [the ADR](../docs/adr_sandbox_proxy_gateway.md).
+The central proxy [watches policy and credentials](#resources-and-status),
+authorizes outbound requests and substitutes credentials outside the Sandbox.
+See the [design decision](../docs/adr_sandbox_proxy_gateway.md).
 
 ## Configuration
 
