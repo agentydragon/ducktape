@@ -5,9 +5,9 @@ runner. Bare source paths refer to the
 [BuildBuddy source](https://github.com/buildbuddy-io/buildbuddy).
 
 Configuration behavior was checked on 2026-10-30 against CLI **5.0.466**, the
-repo pin at the time. The repo now pins **5.0.500** (`nix/packages/bb.nix`).
-The remote-specific parser checks below still refer to 5.0.466. The
-upstream source was checked at commit
+repo pin at the time. The repo currently pins **5.0.512** (`nix/packages/bb.nix`);
+the remote-specific parser checks below still refer to 5.0.466. The upstream
+source was checked at commit
 [`d84e5dfd`](https://github.com/buildbuddy-io/buildbuddy/tree/d84e5dfd97439eeefbbf247681de47f3960adc11).
 CLI behavior and hosted-service behavior have separate versions; upstream server
 source does not establish which revision the hosted service runs.
