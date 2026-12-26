@@ -6,8 +6,10 @@ and as Git auth for Flux / image automation against both `ducktape` and
 `gaffer-private`. Workflows that need to push directly mint installation
 tokens via `actions/create-github-app-token` instead of using `GITHUB_TOKEN`.
 
-`gaffer-private` itself is not branch-protected on the current GitHub plan; see
-`tf/gitops/github-branch-protection/README.md` for that plan limit.
+[Ducktape's ruleset](../tf/gitops/github-branch-protection/README.md)
+covers Ducktape alone. The [staging contributor routes](../agentplane/egress/README.md#staging-contributors)
+use separate installation tokens for Ducktape and Gaffer from this App.
+Account for both when rotating the key.
 
 ## Public identifiers (not secrets)
 
