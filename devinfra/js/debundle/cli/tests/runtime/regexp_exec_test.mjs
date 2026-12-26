@@ -40,7 +40,7 @@ function check(pattern, body, expected, { refusal, error, cause } = {}) {
     if (refusal) assert.match(verdict.reference.reason, refusal);
     return;
   }
-  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.mode, "certified_startup");
   assert.deepEqual(verdict.guarantees, [{ operation: 1, coverage: "covered" }]);
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
@@ -150,7 +150,7 @@ test("a non-writable lastIndex throws on both a match and a reset to the existin
       re.exec("${input}");
     `,
       {},
-      { error: "TypeError", cause: "engine-error" }
+      { error: "TypeError", cause: "engine_error" }
     );
   }
 });
@@ -339,7 +339,7 @@ for (const call of ['fake.test("ab")', '"ab".match(fake)']) {
       try { ${call}; } catch (error) { if (reads === 0) throw error; }
     `,
       {},
-      { error: "TypeError", cause: "engine-error" }
+      { error: "TypeError", cause: "engine_error" }
     );
   });
 }

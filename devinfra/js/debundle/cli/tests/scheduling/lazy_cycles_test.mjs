@@ -34,7 +34,7 @@ const observe = (file) =>
 function accepted(name, run, operations) {
   const { entry, out, status, verdict } = split(name, run, operations);
   assert.equal(status, 0, JSON.stringify(verdict));
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.equal(observe(path.join(out, "entry.mjs")), observe(entry));
   return out;

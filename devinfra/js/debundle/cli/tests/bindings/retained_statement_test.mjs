@@ -111,7 +111,7 @@ for (const [name, statement, error] of [
   test("lexical switch throws: " + name, () => {
     const { entry, operation, out } = stageMove(`const a = 2; const q = 3; ${statement} export { a };`, [0], movedLeaf);
     const verdict = strictRefusal([entry, operation, out]);
-    assert.equal(verdict.reference.cause, "engine-error");
+    assert.equal(verdict.reference.cause, "engine_error");
     assert.equal(verdict.reference.position, 2);
     assert.deepEqual(observeModule(entry), { output: "", error });
   });
@@ -156,7 +156,7 @@ test("retained throw: strict startup refuses the throw, both Node modules throw 
   const strict = strictRefusal([...args, out + "-strict"]);
   assert.equal(strict.referenceErrorRealm, "node");
   assert.ok(strict.hostPromises.some(({ id }) => id === "ecmascript"));
-  assert.equal(strict.guarantee, "all-outcomes");
+  assert.equal(strict.guarantee, "all_outcomes");
   assert.equal(strict.reference.end, "threw");
   assert.equal(strict.reference.position, 1);
   assert.equal(strict.reason, "reference startup threw at schedule position 1");
@@ -164,7 +164,7 @@ test("retained throw: strict startup refuses the throw, both Node modules throw 
   // Only the existing placement preview emits a module for comparison in Node.
   const preview = debundle(["--placement-only", ...args, out]);
   assert.equal(preview.status, "accepted");
-  assert.equal(preview.mode, "placement-only");
+  assert.equal(preview.mode, "placement_only");
   assert.equal(preview.certificateStartup, undefined);
   assert.equal(preview.guarantee, strict.guarantee);
   assert.deepEqual(preview.guarantees, strict.guarantees);

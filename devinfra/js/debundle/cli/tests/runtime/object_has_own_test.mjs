@@ -53,7 +53,7 @@ test("Object.hasOwn rejects nullish receivers before key conversion", () => {
     try { owns(undefined, key); } catch (e) { if (e === 42) throw e; count++; }
     if (count !== 2) throw 1;
   `);
-  assert.equal(check("owns();", { end: "stopped", error: "TypeError" }).cause, "engine-error");
+  assert.equal(check("owns();", { end: "stopped", error: "TypeError" }).cause, "engine_error");
 });
 
 test("Object.hasOwn stops at effectful key conversion and descriptor traps", () => {

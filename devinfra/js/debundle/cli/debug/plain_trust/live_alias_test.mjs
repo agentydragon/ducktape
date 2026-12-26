@@ -8,8 +8,8 @@ const read = (file) => readFileSync(new URL(file, import.meta.url), "utf8");
 test("forwarded exports follow distinct writes after a provider split", async () => {
   const verdict = JSON.parse(read("split.json"));
   assert.equal(verdict.status, "accepted");
-  assert.equal(verdict.mode, "certified-startup");
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.mode, "certified_startup");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 

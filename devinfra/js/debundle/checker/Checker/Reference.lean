@@ -55,12 +55,12 @@ inductive Ending where
 private def Stop.report : Stop → String × String
   | .unknown reason =>
     let cause := match reason with
-      | .world _ | .unansweredHostRef _ | .unansweredTypeof _ => "reference-world"
+      | .world _ | .unansweredHostRef _ | .unansweredTypeof _ => "reference_world"
       | .model _ => "model"
     (cause, reason.message)
   | .fuel => ("fuel", "the evaluation bound ran out")
-  | .violated promise => ("promise-violated", promise)
-  | .engineError message => ("engine-error", s!"uncaught engine error: {message}")
+  | .violated promise => ("promise_violated", promise)
+  | .engineError message => ("engine_error", s!"uncaught engine error: {message}")
 
 /-- Only the final state is existential. The diagnostic fixes the admitted
 world, accepted display and evaluator bound of the original run. -/
@@ -183,11 +183,11 @@ inductive Coverage where
   | unknown
 
 def Coverage.label : Coverage → String
-  | .notApplicable => "not-applicable"
+  | .notApplicable => "not_applicable"
   | .covered => "covered"
-  | .before => "before-stop"
-  | .after => "after-stop"
-  | .straddles => "straddles-stop"
+  | .before => "before_stop"
+  | .after => "after_stop"
+  | .straddles => "straddles_stop"
   | .unknown => "unknown"
 
 /-- Missing evidence for even one selected unit precludes a coverage claim. -/
@@ -240,7 +240,7 @@ private def unansweredRefJson : HostRef → Lean.Json
   | .binding name => .mkObj [("kind", .str "binding"), ("name", .str name)]
   | .property receiver key =>
     .mkObj [("kind", .str "property"), ("receiver", .str receiver), ("key", .str key)]
-  | .importMeta key => .mkObj [("kind", .str "import-meta"), ("key", .str key)]
+  | .importMeta key => .mkObj [("kind", .str "import_meta"), ("key", .str key)]
 
 /-- Location in the input, independent of the unit's position in the linked schedule. -/
 structure ReferenceLocation where

@@ -83,7 +83,7 @@ def test_materialize_certified_program(authored_materialization: tuple[Path, Pat
     main()
     verdict = json.loads(report.read_bytes())
     assert verdict["status"] == "accepted"
-    assert verdict["guarantee"] == "all-outcomes"
+    assert verdict["guarantee"] == "all_outcomes"
     assert verdict["reference"]["end"] == "normal"
     assert (out / "main.js").is_file()
     assert (out / "main" / "answer.mjs").is_file()
@@ -190,7 +190,7 @@ def test_materialize_reads_window_deployment(
     monkeypatch.setattr(sys, "argv", [*sys.argv, "--deployment", str(config)])
     main()
     verdict = json.loads(report.read_bytes())
-    assert verdict["guarantee"] == "all-outcomes"
+    assert verdict["guarantee"] == "all_outcomes"
     assert verdict["deployment"] == deployment
     assert verdict["certificateStartup"]["world"] == "deployment"
     assert (out / "main" / "answer.mjs").is_file()
@@ -239,7 +239,7 @@ def test_materialize_refuses_an_exact_split_with_incomplete_execution(
     _, _, output = str(exc.value).partition("\n")
     verdict = json.loads(output)
     assert verdict["status"] == "rejected"
-    assert verdict["guarantee"] == "all-outcomes"
+    assert verdict["guarantee"] == "all_outcomes"
     assert verdict["reference"]["end"] == "stopped"
     assert verdict["reference"]["ordinal"] == 1
     assert not out.exists()

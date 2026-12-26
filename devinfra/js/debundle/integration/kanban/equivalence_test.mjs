@@ -21,7 +21,7 @@ test("every module of the spec becomes a file with no host promise", () => {
   console.log({ elapsedMs, status: verdict.status, reason: verdict.reason });
 
   assert.equal(verdict.status, "accepted", verdict.reason);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.deepEqual(verdict.hostPromises ?? [], []);
   assert.deepEqual(stems(output, ".mjs"), stems(path.join(process.env.KANBAN_SPEC, "modules"), ".yaml"));
 });

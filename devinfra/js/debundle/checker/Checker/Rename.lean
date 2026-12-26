@@ -296,15 +296,15 @@ inductive RenameRefusal.Category where
 
 def RenameRefusal.Category.toString : RenameRefusal.Category → String
   | .module => "module"
-  | .notDeclared => "not-declared"
-  | .invalidName => "invalid-name"
+  | .notDeclared => "not_declared"
+  | .invalidName => "invalid_name"
   | .unchanged => "unchanged"
-  | .opaqueName => "opaque-name"
-  | .inlineExport => "inline-export"
-  | .shorthandProperty => "shorthand-property"
-  | .unknownSyntax => "unknown-syntax"
+  | .opaqueName => "opaque_name"
+  | .inlineExport => "inline_export"
+  | .shorthandProperty => "shorthand_property"
+  | .unknownSyntax => "unknown_syntax"
   | .collision => "collision"
-  | .duplicateName => "duplicate-name"
+  | .duplicateName => "duplicate_name"
 
 structure RenameRefusal where
   category : RenameRefusal.Category

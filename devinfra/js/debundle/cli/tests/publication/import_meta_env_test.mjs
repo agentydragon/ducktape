@@ -38,11 +38,11 @@ test("the fixture reads import.meta.env as undefined in Node", () => {
 });
 
 for (const [name, flags, promises] of [
-  ["the promise alone", promise, [{ id: "import-meta-absent-env", impliedBy: null }]],
+  ["the promise alone", promise, [{ id: "import_meta_absent_env", impliedBy: null }]],
   [
     "the promise beside ecmascript",
     hostFlags({ builtins: ["ecmascript"], import_meta: { env: "absent" } }),
-    [...ecmascriptPromises, { id: "import-meta-absent-env", impliedBy: null }],
+    [...ecmascriptPromises, { id: "import_meta_absent_env", impliedBy: null }],
   ],
 ]) {
   test(`import.meta.env readers move under ${name}`, () => {

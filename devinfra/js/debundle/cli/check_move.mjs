@@ -64,8 +64,8 @@ export function debundle(args, status = 0) {
 
 export function certifyStartup(args, status = 0) {
   const verdict = debundle(args, status);
-  assert.equal(verdict.mode, "certified-startup");
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.mode, "certified_startup");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   return verdict;
@@ -91,7 +91,7 @@ export function certifyMove(entry, operation, out, flags = []) {
 
 export function strictRefusal(args) {
   const verdict = debundle(args, 1);
-  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.mode, "certified_startup");
   assert.equal(verdict.certificateStartup, undefined);
   return verdict;
 }
@@ -99,10 +99,10 @@ export function strictRefusal(args) {
 // No startup witness: the guarantee covers every host and every budget.
 export function certifyEquivalence(args, status = 0) {
   const verdict = debundle(["--equivalence-only", ...args], status);
-  assert.equal(verdict.mode, "equivalence-only");
+  assert.equal(verdict.mode, "equivalence_only");
   if (status === 0) {
-    assert.equal(verdict.guarantee, "all-outcomes");
-    assert.equal(verdict.agreement, "all-budget-runs");
+    assert.equal(verdict.guarantee, "all_outcomes");
+    assert.equal(verdict.agreement, "all_budget_runs");
   }
   return verdict;
 }
@@ -146,7 +146,7 @@ function assertRefusedAdvance(verdict, unit) {
 
 export function placement(args, status = 0) {
   const verdict = debundle(["--placement-only", ...args], status);
-  assert.equal(verdict.mode, "placement-only");
+  assert.equal(verdict.mode, "placement_only");
   assert.equal(verdict.certificateStartup, undefined);
   return verdict;
 }
@@ -155,13 +155,13 @@ export function placement(args, status = 0) {
 // it completes. Use the same recipe and host promises in both modes.
 export function previewAfterRefusal(args, { stop, reason = "unsupported host reference " + stop }) {
   const strict = strictRefusal([...args.slice(0, -1), args.at(-1) + "-strict"]);
-  assert.equal(strict.guarantee, "all-outcomes");
+  assert.equal(strict.guarantee, "all_outcomes");
   assert.equal(strict.reference.end, "stopped");
   assert.equal(strict.reference.reason, reason);
   assert.match(strict.reason, /^reference startup stopped at schedule position /);
   assert.ok(strict.reason.includes(`: ${reason}`), strict.reason);
   const verdict = placement(args);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.deepEqual(verdict.guarantees, strict.guarantees);
   assert.equal(verdict.reference.end, strict.reference.end);
   return verdict;

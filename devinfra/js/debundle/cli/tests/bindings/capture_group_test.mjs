@@ -241,5 +241,5 @@ test("a lexical string initializer after the append cannot discharge its TDZ", a
   );
   await assert.rejects(import(entry), ReferenceError);
   const verdict = strictRefusal([entry, operation, out]);
-  assert.notEqual(verdict.guarantee, "all-outcomes");
+  assert.notEqual(verdict.guarantee, "all_outcomes");
 });

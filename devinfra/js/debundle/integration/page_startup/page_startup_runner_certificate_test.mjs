@@ -85,7 +85,7 @@ members:
   const verdict = JSON.parse(certified.stdout);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.equal(verdict.certificateStartup.candidateReplayMatched, true);
-  assert.ok(verdict.hostPromises.some(({ id }) => id === "typeof-undefined:Buffer"));
+  assert.ok(verdict.hostPromises.some(({ id }) => id === "typeof_undefined:Buffer"));
   assert.deepEqual(
     verdict.moves.map((move) => move.units),
     [[0]]
@@ -164,7 +164,7 @@ export { answer };`
   const replayed = certify(replayedOutput);
   assert.equal(replayed.status, 0, replayed.stderr || replayed.stdout);
   const replayedVerdict = JSON.parse(replayed.stdout);
-  assert.equal(replayedVerdict.guarantee, "all-outcomes");
+  assert.equal(replayedVerdict.guarantee, "all_outcomes");
   assert.equal(replayedVerdict.reference.end, "normal");
   assert.equal(replayedVerdict.certificateStartup.end, "normal");
   assert.equal(replayedVerdict.certificateStartup.randomConsumed, 1);

@@ -63,7 +63,7 @@ test("the length getter and callback propagate the original thrown object", asyn
 test("an uncaught missing callback prevents graph publication", async () => {
   await split("return [].every();", "", (url) => assert.rejects(import(url), TypeError), {
     end: "stopped",
-    cause: "engine-error",
+    cause: "engine_error",
   });
 });
 
@@ -119,6 +119,6 @@ test("successful length conversion does not enable traversal of non-Arrays", asy
     `,
     'if (!result) throw "wrong result";',
     async (url) => assert.equal((await import(url)).result, true),
-    { end: "stopped", cause: "reference-world", reason: "unsupported array receiver, callback or species constructor" }
+    { end: "stopped", cause: "reference_world", reason: "unsupported array receiver, callback or species constructor" }
   );
 });

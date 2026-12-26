@@ -92,7 +92,7 @@ const open = evaluate("--ast");
 assert.equal(open.end, "malformed", JSON.stringify(open));
 assert.match(open.detail, /expected a binding in linked assignment/);
 
-const standalone = { version: 1, profile: "standalone-ecmascript" };
+const standalone = { version: 1, profile: "standalone_ecmascript" };
 
 function split(
   text,
@@ -126,9 +126,9 @@ function split(
     return verdict;
   }
   assert.equal(verdict.status, "accepted");
-  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.mode, "certified_startup");
   assert.deepEqual(verdict.deployment, standalone);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.deepEqual(verdict.guarantees, [{ operation: 1, coverage: "covered" }]);
   assert.equal(verdict.reference.end, "normal");
   assert.deepEqual(verdict.certificateStartup, { end: "normal", world: "deployment", candidateCertifiedNormal: true });
@@ -231,7 +231,7 @@ split(
   }
 );
 
-assert.equal(split(source + "\nnew saved(-1);", { status: 1 }).reference.cause, "engine-error");
+assert.equal(split(source + "\nnew saved(-1);", { status: 1 }).reference.cause, "engine_error");
 const unconfigured = split(source, { deployment: null, status: 1 });
 assert.equal(unconfigured.reference.end, "stopped");
 assert.deepEqual(unconfigured.reference.unansweredHostRef, { kind: "binding", name: "Uint8Array" });

@@ -36,7 +36,7 @@ test("advancing an array that reads the scalar would hit its temporal dead zone"
   const { entry, operation, out } = stageMove([scalar, dependent, result].join("\n"), [1], movedReadingEntry);
   assert.deepEqual(observeModule(entry), { exports: { total: 9 }, output: "" });
   const verdict = strictRefusal([entry, operation, out]);
-  assert.notEqual(verdict.guarantee, "all-outcomes");
+  assert.notEqual(verdict.guarantee, "all_outcomes");
   const reordered = stageMove([dependent, scalar, result].join("\n"), [1], movedLeaf);
   assert.deepEqual(observeModule(reordered.entry), { output: "", error: "ReferenceError" });
 });
@@ -206,7 +206,7 @@ for (const [prefix, supplier, values, total] of [
     const { entry, operation, out } = stageMove([prefix, supplier, values, sum].join("\n"), [0, 2], movedLeaf);
     assert.deepEqual(observeModule(entry), { exports: { total }, output: "" });
     const verdict = strictRefusal([entry, operation, out]);
-    assert.notEqual(verdict.guarantee, "all-outcomes");
+    assert.notEqual(verdict.guarantee, "all_outcomes");
     writeFileSync(entry, [prefix, values, supplier, sum].join("\n"));
     assert.deepEqual(observeModule(entry), { output: "", error: "ReferenceError" });
   });

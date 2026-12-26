@@ -37,7 +37,7 @@ const execute = (tree) =>
 function assertCertified(result) {
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const verdict = JSON.parse(result.stdout);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   return verdict;
 }
@@ -155,7 +155,7 @@ test("keep the public facade and use a private live import across startup phases
   const { input, out, result } = split("partial_facade", undefined, undefined, undefined, ["--placement-only"]);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const verdict = JSON.parse(result.stdout);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.deepEqual(verdict.modules.sort(), ["entry.mjs", "log.mjs", "reader.mjs", "startup.mjs"]);
   assert.match(readFileSync(path.join(out, "reader.mjs"), "utf8"), /import\s*\{\s*value\s*\} from "\.\/startup\.mjs"/);
   assert.match(readFileSync(path.join(out, "entry.mjs"), "utf8"), /log\.push\(\["retained", read\(\)\]\.join\(" "\)\)/);

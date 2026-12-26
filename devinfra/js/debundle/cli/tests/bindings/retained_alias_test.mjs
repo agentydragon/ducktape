@@ -51,7 +51,7 @@ test("replay the accepted batch and rename around a refused imported write", asy
   assert.match(kept.verdict.refused[0].reason, /assignment to imported binding live/);
   const accepted = kept.verdict.accepted.map((id) => requests[id - 1]);
   const { out, verdict } = split(accepted, 0);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   for (const file of verdict.modules) {
     assert.equal(readFileSync(path.join(kept.out, file), "utf8"), readFileSync(path.join(out, file), "utf8"));
   }

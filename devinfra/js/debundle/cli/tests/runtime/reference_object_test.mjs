@@ -11,7 +11,7 @@ async function check(body, expected, stop, { measured = true, flags = stable } =
   const realm = createContext({});
   const deployment = {
     version: 1,
-    profile: "node-native-source",
+    profile: "node_native_source",
     node: process.versions.node,
     callee: "%Function.prototype.toString%",
     receiver: "Object.prototype.hasOwnProperty",
@@ -37,10 +37,10 @@ async function check(body, expected, stop, { measured = true, flags = stable } =
   const verdict = JSON.parse(run.stdout);
   assert.deepEqual(verdict.deployment, measured ? deployment : undefined);
   const world = measured ? "deployment" : "reference";
-  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.mode, "certified_startup");
   assert.ok(verdict.reference, verdict.reason);
   assert.equal(verdict.reference.world, world);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   if (stop) {
     assert.equal(run.status, 1);
     assert.equal(verdict.status, "rejected");
@@ -62,7 +62,7 @@ async function check(body, expected, stop, { measured = true, flags = stable } =
 }
 
 const missing = {
-  cause: "reference-world",
+  cause: "reference_world",
   reason: "unsupported host reference Object",
   request: { kind: "binding", name: "Object" },
 };
@@ -82,7 +82,7 @@ await check("const Object = { is(){return false;} }; " + read, false);
 await check("const marker = 1; let Object = 1; Object = 2; const result = Object;", 2);
 
 await check("const marker = 1; const old = Object; Object = {}; const result = old === Object;", false, {
-  cause: "reference-world",
+  cause: "reference_world",
   reason: "opaque code",
 });
 const replacement = { cause: "model", reason: "an object is written to a property of host value %Object%" };

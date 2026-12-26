@@ -29,7 +29,7 @@ function check(source, { refusal, error, compilation = true, flags: extra = [] }
   const flags = [...extra, ...standardBuiltins];
   if (compilation) flags.push("--reference-string-compilation");
   const verdict = debundle([...flags, input, moves, out], refusal ? 1 : 0);
-  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.mode, "certified_startup");
   assert.equal(verdict.referenceStringCompilation, compilation || undefined);
   if (refusal) {
     assert.equal(verdict.reference.end, "stopped");

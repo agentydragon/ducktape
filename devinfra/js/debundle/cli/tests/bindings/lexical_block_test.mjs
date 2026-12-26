@@ -88,14 +88,14 @@ test("each iteration captures its own loop and body cells", () => {
 test("a closure invoked before the local declaration cannot read the outer binding", () => {
   const args = stage("const n = 7; { const read = () => n; { read(); } let n = 1; } export { n };", [0]);
   assert.deepEqual(observeModule(args[0]), { output: "", error: "ReferenceError" });
-  assert.equal(strictRefusal(args).reference.cause, "engine-error");
+  assert.equal(strictRefusal(args).reference.cause, "engine_error");
 });
 
 test("a premature read sees the uninitialized local, not the moved binding", () => {
   const args = stage("const tag = 7; { tag; let tag = 1; } export { tag };", [0]);
   assert.deepEqual(observeModule(args[0]), { output: "", error: "ReferenceError" });
   const verdict = strictRefusal(args);
-  assert.equal(verdict.reference.cause, "engine-error");
+  assert.equal(verdict.reference.cause, "engine_error");
   assert.match(verdict.reason, /uncaught engine error/);
 });
 
@@ -187,8 +187,8 @@ for (const [kind, body] of [
 test("a block var rename preserves an explicit function name", () => {
   const [entry, recipe, out] = stageRename("if (true) { var f = function fixed() {}; } export const result = f.name;");
   const verdict = debundle([entry, recipe, out]);
-  assert.equal(verdict.mode, "certified-startup");
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.mode, "certified_startup");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.match(readFileSync(path.join(out, "entry.mjs"), "utf8"), /var g = function fixed/);

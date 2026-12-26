@@ -73,7 +73,7 @@ test("a nested refusal identifies the receiver saved before the next argument ru
   assert.equal((await entryGraph(file)).api.result, Function.prototype.toString.call(WeakMap));
   const { reference } = move(file, undefined, 1).verdict;
   assert.equal(reference.end, "stopped");
-  assert.equal(reference.cause, "reference-world");
+  assert.equal(reference.cause, "reference_world");
   assert.equal(reference.reason, missingSource("%WeakMap%"));
 });
 
@@ -83,7 +83,7 @@ test("a verified intrinsic source can start the moved program only in the explic
   assert.equal(open.verdict.reference.reason, missingSource("Object.prototype.hasOwnProperty"));
   const { entry, verdict } = move(file, deployment, 0);
   assert.deepEqual(verdict.deployment, deployment);
-  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.mode, "certified_startup");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.world, "deployment");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
@@ -106,7 +106,7 @@ test("profile mismatches fail before the reference run", () => {
     assert.equal(verdict.reference, undefined);
   }
   const { verdict } = move(file, deployment, 1, hostFlags({ builtins: ["window"] }));
-  assert.match(verdict.reason, /node-native-source conflicts with `window`/);
+  assert.match(verdict.reason, /node_native_source conflicts with `window`/);
   assert.equal(verdict.reference, undefined);
 });
 
@@ -125,7 +125,7 @@ function observeNodeVm(context, previous) {
   assert.ok(Reflect.getOwnPropertyDescriptor(global, "globalThis")?.value === global);
   const getGlobal = Reflect.apply(native.fn, undefined, ["return this"]);
   assert.ok(Reflect.apply(getGlobal, undefined, []) === global, "compiled function belongs to another realm");
-  const deployment = { ...native.deployment, profile: "node-isolated-vm", codeGeneration: { strings: true } };
+  const deployment = { ...native.deployment, profile: "node_isolated_vm", codeGeneration: { strings: true } };
   return { native, deployment };
 }
 
@@ -169,7 +169,7 @@ test("the standalone observations do not authorize the combined program", () => 
     missingSource("Object.prototype.hasOwnProperty")
   );
   const { verdict } = move(file, deployment, 1, [...standardBuiltins, permit]);
-  assert.match(verdict.reason, /node-native-source conflicts with --reference-string-compilation/);
+  assert.match(verdict.reason, /node_native_source conflicts with --reference-string-compilation/);
   assert.equal(verdict.reference, undefined);
 });
 
@@ -178,7 +178,7 @@ const vmProfile = measuredVm.observations.deployment;
 test("one measured VM can call the saved compiled function before and after reading native source", async () => {
   const { entry, verdict } = move(combined, vmProfile, 0);
   assert.deepEqual(verdict.deployment, vmProfile);
-  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.mode, "certified_startup");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.world, "deployment");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
@@ -198,12 +198,12 @@ test("the isolated VM requires its own permission, exact source and the built-in
     { extra: true },
   ]) {
     const { verdict } = move(combined, { ...vmProfile, ...change }, 1);
-    assert.match(verdict.reason, /node-isolated-vm requires/);
+    assert.match(verdict.reason, /node_isolated_vm requires/);
     assert.equal(verdict.reference, undefined);
   }
   for (const flags of [[], pageBuiltins, [...standardBuiltins, "--reference-string-compilation"]]) {
     const { verdict } = move(combined, vmProfile, 1, flags);
-    assert.match(verdict.reason, /node-isolated-vm/);
+    assert.match(verdict.reason, /node_isolated_vm/);
     assert.equal(verdict.reference, undefined);
   }
 });
@@ -232,7 +232,7 @@ test("Window compilation permission and Node source observations stay in their o
     missingSource("Object.prototype.hasOwnProperty")
   );
   const { verdict } = move(combined, { ...vmProfile, codeGeneration: undefined, features }, 1);
-  assert.match(verdict.reason, /node-isolated-vm requires/);
+  assert.match(verdict.reason, /node_isolated_vm requires/);
   assert.equal(verdict.reference, undefined);
 });
 
@@ -499,7 +499,7 @@ async function checkMethodTag(file, expected, ownDescriptor) {
   assert.equal(original.api.present, expected);
   const profile = original.observations.deployment;
   const { entry, verdict } = move(file, profile, 0);
-  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.mode, "certified_startup");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.deepEqual(verdict.deployment, profile);
   const installed = await entryGraph(entry, { observe });
@@ -921,7 +921,7 @@ test("a converted intrinsic method uses its own callable classification and the 
     assert.equal(original.api.result, "[object Function]");
     const profile = original.observations.deployment;
     const { entry, verdict } = move(file, profile, 0);
-    assert.equal(verdict.mode, "certified-startup");
+    assert.equal(verdict.mode, "certified_startup");
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     assert.deepEqual(verdict.deployment, profile);
     const installed = await entryGraph(entry, { observe });
@@ -1464,7 +1464,7 @@ test("a loader type observation neither reads the value nor overrides a local bi
   const early = input("const marker = 1; export const result = typeof exports; let exports;");
   await assert.rejects(entryGraph(early), { name: "ReferenceError" });
   const refused = move(early, deployment, 1, loaderFlags).verdict;
-  assert.equal(refused.reference?.cause, "engine-error", refused.reason);
+  assert.equal(refused.reference?.cause, "engine_error", refused.reason);
 });
 
 test("temporary inherited bindings invalidate an isolated type observation before deletion", async () => {
@@ -1485,8 +1485,8 @@ test("temporary inherited bindings invalidate an isolated type observation befor
     const { api, observations } = await entryGraph(file, { observe: observeLoader });
     assert.equal(api.result, expected);
     const { verdict } = move(file, observations.deployment, 1, loaderFlags);
-    assert.equal(verdict.reference?.cause, "promise-violated", verdict.reason);
-    assert.equal(verdict.reference.reason, "global-property-undefined:exports");
+    assert.equal(verdict.reference?.cause, "promise_violated", verdict.reason);
+    assert.equal(verdict.reference.reason, "global_property_undefined:exports");
   }
 });
 
@@ -1523,8 +1523,8 @@ test("only a global stated absent is guarded", async () => {
   const { entry } = move(file, observations.deployment, 0);
   assert.equal((await entryGraph(entry, { observe: observeLoader })).api.result, api.result);
   const { verdict } = move(file, observations.deployment, 1, absentLoader(["require"]));
-  assert.equal(verdict.reference?.cause, "promise-violated", verdict.reason);
-  assert.equal(verdict.reference.reason, "global-property-undefined:require");
+  assert.equal(verdict.reference?.cause, "promise_violated", verdict.reason);
+  assert.equal(verdict.reference.reason, "global_property_undefined:require");
 });
 
 const createProbe = input(`

@@ -17,7 +17,7 @@ function splitAndObserve(operations) {
   writeFileSync(log, JSON.stringify(operations));
   const out = path.join(root, "out");
   const verdict = move(path.join(fixture, "entry.mjs"), log, out, 0);
-  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.mode, "certified_startup");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
   return { modules: verdict.modules.toSorted(), observed: observeModule(path.join(out, "consumer.mjs")) };

@@ -43,9 +43,9 @@ namespace HostPromise
 def id : HostPromise → String
   | .observations name _ => name
   | .intrinsic d => d.id
-  | .importMetaAbsent key => s!"import-meta-absent-{key}"
-  | .importMetaAbsoluteRequire => "import-meta-absolute-require"
-  | .unreplacedBinding name _ => s!"unreplaced-{name}"
+  | .importMetaAbsent key => s!"import_meta_absent_{key}"
+  | .importMetaAbsoluteRequire => "import_meta_absolute_require"
+  | .unreplacedBinding name _ => s!"unreplaced_{name}"
 
 /-- The global binding of the intrinsic collection constructor `k` is unreplaced. -/
 def unreplacedCollection (k : CollectionKind) : HostPromise :=
@@ -129,11 +129,11 @@ def text : HostPromise → String
   | .observations name facts => name ++ ": " ++ "; ".intercalate (standardObjects facts ++ facts.assumptions)
   | .intrinsic d => d.assumption
   | .importMetaAbsent key =>
-    s!"import-meta-absent-{key}: Throughout the run, no module's import.meta object has an own property {key}; its prototype is null (ECMA-262), so import.meta.{key} evaluates to undefined with no observable effects in every module. HTML hosts provide only url and resolve."
+    s!"import_meta_absent_{key}: Throughout the run, no module's import.meta object has an own property {key}; its prototype is null (ECMA-262), so import.meta.{key} evaluates to undefined with no observable effects in every module. HTML hosts provide only url and resolve."
   | .importMetaAbsoluteRequire =>
-    "import-meta-absolute-require: Throughout the run, reading import.meta.require has no observable effects in any module, and calling import.meta.require(path) with an absolute path does the same whichever module calls it: it loads the same file, returns the same value or throws the same error, and does not tell the loaded code who asked. Bun's function does this for ES modules, but a CommonJS file sees its caller in module.parent. Browsers and Node.js have no such function."
+    "import_meta_absolute_require: Throughout the run, reading import.meta.require has no observable effects in any module, and calling import.meta.require(path) with an absolute path does the same whichever module calls it: it loads the same file, returns the same value or throws the same error, and does not tell the loaded code who asked. Bun's function does this for ES modules, but a CommonJS file sees its caller in module.parent. Browsers and Node.js have no such function."
   | .unreplacedBinding name identity =>
-    s!"unreplaced-{name}: Throughout initialization, reading the global binding {name} returns the unreplaced intrinsic {identity} and has no observable effects."
+    s!"unreplaced_{name}: Throughout initialization, reading the global binding {name} returns the unreplaced intrinsic {identity} and has no observable effects."
 
 /-- `ps` and everything they imply. -/
 def closure (ps : List HostPromise) : List HostPromise :=
@@ -234,18 +234,18 @@ def admitObservations {facts : HostPremises} {w : World} (h : facts.Satisfied w)
 
 def ecmascript := HostPromise.observations "ecmascript" HostPremises.ecmascript
 
-def ecmascriptGlobal := HostPromise.observations "ecmascript-global" HostPremises.ecmascriptGlobal
+def ecmascriptGlobal := HostPromise.observations "ecmascript_global" HostPremises.ecmascriptGlobal
 
-def windowStartup := HostPromise.observations "window-startup" HostPremises.windowStartup
+def windowStartup := HostPromise.observations "window_startup" HostPremises.windowStartup
 
 /-- An effect-free `typeof` observation of the named ambient binding. -/
 def typeofUndefined (binding : String) : HostPromise :=
-  .observations s!"typeof-undefined:{binding}" { typeofBindings := [(binding, .undefined)] }
+  .observations s!"typeof_undefined:{binding}" { typeofBindings := [(binding, .undefined)] }
 
 /-- A stable, effect-free property read on the isolated global object.
 This gives no answer for an ambient binding or a presence check. -/
 def globalPropertyUndefined (key : String) : HostPromise :=
-  .observations s!"global-property-undefined:{key}" { refs := [(.property "globalThis" key, .undef)] }
+  .observations s!"global_property_undefined:{key}" { refs := [(.property "globalThis" key, .undef)] }
 
 /-- Prevent a stable read from hiding a write to the modeled prototype
 that would introduce an inherited property during startup. -/

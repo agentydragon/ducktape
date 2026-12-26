@@ -6,8 +6,8 @@ import { observeModule } from "../../../TestSupport/observe_module.mjs";
 import { debundle } from "../../check_move.mjs";
 
 for (const [fixture, flags, mode, output] of [
-  ["full_dependency", [], "certified-startup", ""],
-  ["stand_in", ["--placement-only"], "placement-only", "total 18\n"],
+  ["full_dependency", [], "certified_startup", ""],
+  ["stand_in", ["--placement-only"], "placement_only", "total 18\n"],
 ]) {
   test(`preserve the ${fixture} provider verbatim in ${mode} mode`, () => {
     const input = path.join(import.meta.dirname, "../../fixtures", fixture);

@@ -121,7 +121,7 @@ for (const [name, options] of [
       imports: { "entry.mjs": ["table.mjs", "key.mjs", "alias.mjs"] },
     });
     assert.equal(status, 0, JSON.stringify(verdict));
-    assert.equal(verdict.guarantee, "all-outcomes");
+    assert.equal(verdict.guarantee, "all_outcomes");
     assert.deepEqual(
       verdict.guarantees.map(({ operation }) => operation),
       [1, 2, 3]

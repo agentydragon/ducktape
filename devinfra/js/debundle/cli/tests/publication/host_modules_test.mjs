@@ -97,7 +97,7 @@ test("move functions that load host modules with import()", async () => {
     imports: { "entry.mjs": ["lib/moved.mjs"] },
   });
   const verdict = certifyEquivalence([...hosts("node:path", "fs/"), entry, operation, out]);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.match(readFileSync(path.join(out, "lib/moved.mjs"), "utf8"), /import\("node:path"\)[^]*import\(`fs\/\$\{/);
   for (const file of [entry, path.join(out, "entry.mjs")]) {
     const { loadPath, loadBelow } = await import(file);

@@ -51,7 +51,7 @@ for (const [name, target, statement] of [
     const { out, status, verdict } = split(`${name}-output`, [request], input);
     assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict));
     assert.equal(status, 0, JSON.stringify(verdict));
-    assert.equal(verdict.guarantee, "all-outcomes");
+    assert.equal(verdict.guarantee, "all_outcomes");
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     assert.deepEqual(readdirSync(out).sort(), ["entry.mjs", target].sort());
     const compact = (text) => text.replace(/\s+/g, "");
@@ -84,8 +84,8 @@ function certified(name, operations, input = entry, flags = []) {
   const { verdict, out } = run;
   assert.equal(run.status, flags.includes("--keep-going") ? 2 : 0, JSON.stringify(verdict));
   assert.equal(verdict.status, run.status === 2 ? "partial" : "accepted");
-  assert.equal(verdict.mode, "certified-startup");
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.mode, "certified_startup");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const original = observe(input);
@@ -101,9 +101,9 @@ test("all-outcomes equivalence cannot certify a batch with an unanswered binding
   writeFileSync(input, "const a = 7; const b = a * 6; export const result = b + offset;");
   const { status, verdict } = split("missing-offset", [{ op: "batch", moves, imports: finalImports }], input);
   assert.equal(status, 1);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.reference.end, "stopped");
-  assert.equal(verdict.reference.cause, "reference-world");
+  assert.equal(verdict.reference.cause, "reference_world");
   assert.deepEqual(verdict.reference.unansweredHostRef, { kind: "binding", name: "offset" });
 });
 

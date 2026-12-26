@@ -209,7 +209,7 @@ for (const [name, body, error] of [
     const { entry, ops, out } = split(source, [2], movedLeaf);
     assert.deepEqual(observeModule(entry), { output: "", error });
     const verdict = strictRefusal([entry, ops, out]);
-    assert.notEqual(verdict.guarantee, "all-outcomes");
+    assert.notEqual(verdict.guarantee, "all_outcomes");
   });
 }
 
@@ -251,7 +251,7 @@ test("closure creation can exchange after an opaque prefix without executing the
     [0, 2],
     movedReadingEntry
   );
-  assert.equal(placement([entry, ops, out]).guarantee, "all-outcomes");
+  assert.equal(placement([entry, ops, out]).guarantee, "all_outcomes");
 });
 
 test("reading the function value during initialization still depends on the first assignment", () => {
@@ -270,7 +270,7 @@ test("a literal array and a closure can exchange after an opaque call", () => {
     [0, 2],
     movedLeaf
   );
-  assert.equal(placement([entry, ops, out]).guarantee, "all-outcomes");
+  assert.equal(placement([entry, ops, out]).guarantee, "all_outcomes");
 });
 
 test("array elements that read a preceding assignment must stay after it", () => {
@@ -289,7 +289,7 @@ test("a minified object and a closure can exchange after an opaque call", () => 
     [0, 2],
     movedLeaf
   );
-  assert.equal(placement([entry, ops, out]).guarantee, "all-outcomes");
+  assert.equal(placement([entry, ops, out]).guarantee, "all_outcomes");
 });
 
 test("an object field cannot move ahead of the assignment it reads", () => {

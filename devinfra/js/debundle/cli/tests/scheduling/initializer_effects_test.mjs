@@ -156,7 +156,7 @@ test("a temporary inherited setter intercepts a callback despite absence before 
   // Knowing the global object does not describe its prototype.
   for (const builtins of [standardBuiltins, pageBuiltins]) {
     const refused = strictRefusal([...builtins, entry, operation, out]);
-    assert.equal(refused.guarantee, "all-outcomes");
+    assert.equal(refused.guarantee, "all_outcomes");
     assert.equal(refused.reference.end, "stopped");
     assert.equal(refused.reference.reason, "the prototype of a primitive or a host value");
   }
@@ -187,7 +187,7 @@ test("public-field installation must precede an observable record initializer", 
     [[...windowFlags(legacy.out), ...pageBuiltins], "an object is written to a property of host value window"],
   ]) {
     const refused = strictRefusal([...flags, legacy.entry, legacy.operation, legacy.out]);
-    assert.equal(refused.guarantee, "all-outcomes");
+    assert.equal(refused.guarantee, "all_outcomes");
     assert.equal(refused.reference.end, "stopped");
     assert.equal(refused.reference.reason, reason);
   }
@@ -498,7 +498,7 @@ test("extract a dense extension table spread with the iterator patch still ahead
 
   const accepted = split("ordered");
   const missing = strictRefusal([entry, accepted.log, accepted.out]);
-  assert.equal(missing.guarantee, "all-outcomes");
+  assert.equal(missing.guarantee, "all_outcomes");
   assert.equal(missing.reference.reason, "unsupported host reference Array");
   const verdict = certify(entry, accepted.log, accepted.out, standardBuiltins);
   assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "extensions.mjs", "formats.mjs", "iterator.mjs"]);

@@ -79,7 +79,7 @@ test("direct and computed registry keys store the same callback until after the 
 test("extracting the callback invocation before the write changes its result", () => {
   const { verdict } = runSpec("admission_callbacks", { entry: "records.mjs", config: "early.yaml", expected: 1 });
   assert.equal(verdict.refusal.operation, 1);
-  assert.equal(verdict.refusal.blocker, "schedule-proof");
+  assert.equal(verdict.refusal.blocker, "schedule_proof");
 });
 
 test("a helper reading the intrinsic function source stops startup before publication", () => {

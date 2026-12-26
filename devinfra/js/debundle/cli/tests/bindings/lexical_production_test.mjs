@@ -13,7 +13,7 @@ async function split(source, units, layout, expected) {
   const moves = path.join(root, "moves.json");
   const out = path.join(root, "out");
   writeFileSync(entry, source);
-  writeFileSync(deployment, JSON.stringify({ version: 1, profile: "standalone-ecmascript" }));
+  writeFileSync(deployment, JSON.stringify({ version: 1, profile: "standalone_ecmascript" }));
   writeFileSync(
     moves,
     JSON.stringify([
@@ -34,8 +34,8 @@ async function split(source, units, layout, expected) {
     assert.ok(verdict.refusal.scheduleFailure, run.stdout);
     return;
   }
-  assert.equal(verdict.mode, "certified-startup");
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.mode, "certified_startup");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.match(readFileSync(path.join(out, "copies.mjs"), "utf8"), /right/);
   const original = await import(pathToFileURL(entry));

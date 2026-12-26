@@ -47,7 +47,7 @@ test("phase imports keep startup call order and context object identity", () => 
     imports: { "entry.mjs": ["runtime.mjs", "context.mjs", "icon.mjs"] },
   });
   assert.equal(status, 0, JSON.stringify(verdict) + stderr);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.deepEqual(verdict.modules.toSorted(), ["context.mjs", "entry.mjs", "icon.mjs", "prepare.mjs", "runtime.mjs"]);
   assert.match(readFileSync(path.join(out, "context.mjs"), "utf8"), /import "\.\/prepare\.mjs"/);
@@ -94,7 +94,7 @@ test("entering a static import cycle through its continuation preserves initiali
     imports: { "continuation.mjs": ["runtime.mjs", "tail.mjs", "context.mjs", "icon.mjs"] },
   });
   assert.equal(status, 0, JSON.stringify(verdict) + stderr);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const expected =
     'configure\ncontext\nicon\ncontinuation\n[["readContext","readIcon","readTail"],"configured",true]\nupdated\ntrue\n';

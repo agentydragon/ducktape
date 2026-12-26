@@ -62,7 +62,7 @@ function split(allow, denial = 'throw "denied";') {
   const verdict = debundle(["--lower-all", entry, log, out], allow ? 0 : 1);
   if (allow) {
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-    assert.equal(verdict.guarantee, "all-outcomes");
+    assert.equal(verdict.guarantee, "all_outcomes");
   } else {
     assert.equal(verdict.certificateStartup, undefined);
     assert.equal(verdict.reference.end, "threw");

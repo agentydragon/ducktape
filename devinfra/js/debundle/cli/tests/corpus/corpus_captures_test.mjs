@@ -120,7 +120,7 @@ test("capturing Object.defineProperty before the callback would save the native 
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
-function afterHost(source, config = source, { expected = 0, equivalence = "all-outcomes", flags = [] } = {}) {
+function afterHost(source, config = source, { expected = 0, equivalence = "all_outcomes", flags = [] } = {}) {
   const modules = {
     entry: ["start", "box", "label"],
     call: ["start", "twice", "label"],
@@ -226,7 +226,7 @@ test("a constant cannot advance past a host call that received its reader", () =
 test("a counter advances past local calls that read promised built-ins", async () => {
   const modules = ["counter.yaml", "reads.yaml"];
   const { entry, importOutput, verdict } = runSpec("captures_promised_reads", {
-    equivalence: "all-outcomes",
+    equivalence: "all_outcomes",
     ecmascript: true,
     modules,
   });
@@ -238,7 +238,7 @@ test("a counter advances past local calls that read promised built-ins", async (
 
 test("without the promise, a counter cannot advance past local calls that read built-ins", () => {
   const { verdict } = runSpec("captures_promised_reads", {
-    equivalence: "all-outcomes",
+    equivalence: "all_outcomes",
     modules: ["counter.yaml", "reads.yaml"],
     expected: 1,
   });
@@ -249,7 +249,7 @@ for (const source of ["direct", "alias", "computed", "called", "callback"]) {
   test(`a promised read of Math.min cannot pass its replacement in ${source}.mjs`, () => {
     const suffix = source === "alias" ? "_alias" : "";
     const { verdict } = runSpec("captures_promised_reads", {
-      equivalence: "all-outcomes",
+      equivalence: "all_outcomes",
       ecmascript: true,
       entry: source + ".mjs",
       config: `early${suffix}.yaml`,
@@ -263,7 +263,7 @@ for (const source of ["direct", "alias", "computed", "called", "callback"]) {
 function aheadOfHost(source, options) {
   const suffix = source === "registered" ? "_registered" : "";
   return runSpec("captures_ahead_of_host", {
-    equivalence: "all-outcomes",
+    equivalence: "all_outcomes",
     entry: source + ".mjs",
     config: suffix ? "registered.yaml" : "config.yaml",
     modules: ["state", "first", "start"].map((name) => name + suffix + ".yaml"),
@@ -297,7 +297,7 @@ test("a built-in read cannot advance past a host call that may replace it", () =
 test("a counter advances past local calls of intrinsics that a promise identifies", async () => {
   const modules = ["counter.yaml", "calls.yaml"];
   const { entry, importOutput, verdict } = runSpec("captures_promised_calls", {
-    equivalence: "all-outcomes",
+    equivalence: "all_outcomes",
     ecmascript: true,
     modules,
   });
@@ -307,7 +307,7 @@ test("a counter advances past local calls of intrinsics that a promise identifie
     assert.ok(Object.isSealed(api.settings));
   }
   // Without the promise, `Symbol.for` may be a getter that throws and shows how far the counter got.
-  runSpec("captures_promised_calls", { equivalence: "all-outcomes", modules, expected: 1 });
+  runSpec("captures_promised_calls", { equivalence: "all_outcomes", modules, expected: 1 });
 });
 
 test("a counter advances past local calls that construct promised intrinsics", async () => {
@@ -318,13 +318,13 @@ test("a counter advances past local calls that construct promised intrinsics", a
   };
   const { entry, importOutput } = runSpec("captures_promised_calls", {
     ...layout,
-    equivalence: "all-outcomes",
+    equivalence: "all_outcomes",
     ecmascript: true,
   });
   for (const api of [await import(entry), await importOutput()]) {
     assert.deepEqual({ ...api }, { cache: new Map(), words: /a+/g, first: 1, calls: 1 });
   }
-  runSpec("captures_promised_calls", { ...layout, equivalence: "all-outcomes", expected: 1 });
+  runSpec("captures_promised_calls", { ...layout, equivalence: "all_outcomes", expected: 1 });
 });
 
 for (const [source, config, modules] of [
@@ -334,7 +334,7 @@ for (const [source, config, modules] of [
 ]) {
   test(`a promised call cannot pass the write that it depends on in ${source}.mjs`, () => {
     const { verdict } = runSpec("captures_promised_calls", {
-      equivalence: "all-outcomes",
+      equivalence: "all_outcomes",
       ecmascript: true,
       entry: source + ".mjs",
       config: config + ".yaml",

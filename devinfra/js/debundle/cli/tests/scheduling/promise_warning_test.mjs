@@ -22,14 +22,14 @@ function check(rows, { promise = standardBuiltins, units = [0], status = 0 } = {
     streamed.map(({ claims }) => claims),
     warnings ?? []
   );
-  return { source, warnings: (warnings ?? []).filter(({ kind }) => kind === "host-promises-dropped") };
+  return { source, warnings: (warnings ?? []).filter(({ kind }) => kind === "host_promises_dropped") };
 }
 
 function onlyWarning(rows, unit, options) {
   const { source, warnings } = check(rows, options);
   assert.equal(warnings.length, 1);
   const [warning] = warnings;
-  assert.equal(warning.kind, "host-promises-dropped");
+  assert.equal(warning.kind, "host_promises_dropped");
   assert.equal(warning.unit, unit);
   assert.equal(source.slice(...warning.range), rows[unit]);
   return warning;

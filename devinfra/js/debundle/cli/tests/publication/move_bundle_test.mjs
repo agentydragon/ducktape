@@ -15,7 +15,7 @@ async function runSplit(name, operations) {
   const out = path.join(tmp, name);
   const verdict = debundle([source, path.join(fixture, operations), out]);
   assert.equal(verdict.status, "accepted");
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
 
   const imports = Object.fromEntries(
     verdict.modules.map((file) => {

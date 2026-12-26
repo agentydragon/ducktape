@@ -22,7 +22,7 @@ export function nativeSource(context, previous) {
   const method = data(functionProto, "toString", previous?.method);
   const deployment = {
     version: 1,
-    profile: "node-native-source",
+    profile: "node_native_source",
     node: process.versions.node,
     callee: "%Function.prototype.toString%",
     receiver: "Object.prototype.hasOwnProperty",

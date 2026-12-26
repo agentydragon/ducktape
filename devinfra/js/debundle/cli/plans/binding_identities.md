@@ -8,7 +8,7 @@ Paths are relative to `devinfra/js/debundle/`.
 
 ## Opaque code
 
-`RenameOperation.check` refuses (`opaque-name`) a binding that names a function or class when opaque code may give that name: an opaque statement can mean the binding (`opaqueMeans`), or a function or class body assigns an anonymous definition to it (`RenameFacts.namedInBody`; the body may lower opaque).
+`RenameOperation.check` refuses (`opaque_name`) a binding that names a function or class when opaque code may give that name: an opaque statement can mean the binding (`opaqueMeans`), or a function or class body assigns an anonymous definition to it (`RenameFacts.namedInBody`; the body may lower opaque).
 
 - Opaque statements name their functions `.fixed` (`initOpaque`, `initClosures` in `CoreJS/Eval.lean`). Their hoists carry spellings only; give them `DisplayKey`s to lift the first case.
 - The second case needs the lowering to say which bodies are opaque, or the world protocol to carry display keys for definitions it names.

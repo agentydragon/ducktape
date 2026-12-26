@@ -75,7 +75,7 @@ chunks:
   const args = ["--renames=on", "--spec-config", config, "--modules-root", modules, "--chunk", "main=main.mjs"];
   const result = runDebundle([...flags, ...args, ...options, entry, out]);
   const verdict = JSON.parse(result.stdout);
-  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.mode, "certified_startup");
   return { entry, out, status: result.status, verdict };
 }
 
@@ -751,7 +751,7 @@ test("a nested move keeps the original ordinal of the authored binding", async (
     writeFileSync(log, JSON.stringify(requests));
     const result = runDebundle([entry, log, out]);
     const response = JSON.parse(result.stdout);
-    assert.equal(response.mode, "certified-startup");
+    assert.equal(response.mode, "certified_startup");
     if (ordinal === 0) {
       rejected(
         { out, status: result.status, verdict: response },
@@ -784,13 +784,13 @@ members:
     ],
   ];
   const profile = path.join(process.env.TEST_TMPDIR, "standalone.json");
-  writeFileSync(profile, JSON.stringify({ version: 1, profile: "standalone-ecmascript" }));
+  writeFileSync(profile, JSON.stringify({ version: 1, profile: "standalone_ecmascript" }));
   const flags = ["--lower-all", "--deployment", profile];
   const { status, verdict, out } = await runSpec("separate", source, members("scale"), flags, {
     chunkImports: modulesOf("values", "math"),
   });
   assert.equal(status, 0, JSON.stringify(verdict));
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.deepEqual(
     verdict.moves.map((move) => move.units),

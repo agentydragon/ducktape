@@ -27,14 +27,14 @@ function run(text, status, extraFlags = nodeErrors) {
     ])
   );
   const verdict = debundle([...standardBuiltins, ...extraFlags, entry, log, out], status);
-  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.mode, "certified_startup");
   if (status !== 0) assert.equal(verdict.certificateStartup, undefined);
   return { verdict, entry: pathToFileURL(entry), emitted: pathToFileURL(path.join(out, "entry.mjs")) };
 }
 
 async function certified(body, expected, extraFlags) {
   const { verdict, entry, emitted } = run("const a = 2; " + body, 0, extraFlags);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.deepEqual(verdict.certificateStartup, { world: "reference", end: "normal", candidateCertifiedNormal: true });
   for (const url of [entry, emitted]) assert.deepEqual({ ...(await import(url)) }, expected);
 }

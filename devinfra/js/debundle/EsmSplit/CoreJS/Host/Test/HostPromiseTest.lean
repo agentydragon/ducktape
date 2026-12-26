@@ -302,9 +302,9 @@ def main : IO Unit := do
         (StableIntrinsic.unreplacedSymbol.id, some "ecmascript"),
         ("Object.defineProperty", some "ecmascript"),
         ("Object.defineProperties", some "ecmascript"), (StableIntrinsic.mathMin.id, some "ecmascript"),
-        ("unreplaced-Map", some "ecmascript"), ("unreplaced-Set", some "ecmascript"),
-        ("unreplaced-WeakMap", some "ecmascript"),
-        ("unreplaced-WeakSet", some "ecmascript")])
+        ("unreplaced_Map", some "ecmascript"), ("unreplaced_Set", some "ecmascript"),
+        ("unreplaced_WeakMap", some "ecmascript"),
+        ("unreplaced_WeakSet", some "ecmascript")])
     "a bundle brings what it implies"
   require (base.given == [.ecmascript]) "only the bundle is given"
   refuses (base.add .ecmascript) "is given twice (already given)" "bundle twice"

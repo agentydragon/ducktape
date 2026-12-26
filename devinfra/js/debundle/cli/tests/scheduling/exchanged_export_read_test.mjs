@@ -44,7 +44,7 @@ function observeLive(file) {
 
 function check(entry, operations, out, status) {
   const verdict = debundle([entry, operations, out], status);
-  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.mode, "certified_startup");
   return verdict;
 }
 
@@ -106,7 +106,7 @@ test("certify a normal exchanged startup after an effectful prefix and preserve 
 
   const verdict = check(entry, path.join(normalFixture, "operations.json"), out, 0);
   assert.ok(verdict.modules.includes("moved.mjs"), JSON.stringify(verdict.modules));
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.deepEqual(verdict.certificateStartup, {
     end: "normal",
     world: "reference",
@@ -192,7 +192,7 @@ test("the strict CLI publishes only the normal staged graph from the readback tr
     assert.equal(run.status, 2, run.stdout + run.stderr);
     assert.equal(verdict.status, "partial");
     assert.equal(verdict.reference.end, "normal");
-    assert.equal(verdict.guarantee, "all-outcomes");
+    assert.equal(verdict.guarantee, "all_outcomes");
     assert.deepEqual(verdict.accepted, [2, 4]);
     assert.deepEqual(verdict.certificateStartup, {
       end: "normal",
@@ -260,8 +260,8 @@ async function checkQueuedReaction(waitingSource, checkWaiting, afterObserved = 
     JSON.stringify([graphReadbackTraceMove, { op: "rename", module: "entry.mjs", binding: "tag", to: "renamedTag" }])
   );
   const verdict = debundle([...standardBuiltins, entry, operations, out]);
-  assert.equal(verdict.mode, "certified-startup");
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.mode, "certified_startup");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "right.mjs"]);
@@ -380,7 +380,7 @@ for (const [layout, prefix, operand, move] of [
         JSON.stringify([move, { op: "rename", module: owner, binding: "start", to: "renamedStart" }])
       );
       const verdict = debundle([...standardBuiltins, entry, operations, out]);
-      assert.equal(verdict.mode, "certified-startup");
+      assert.equal(verdict.mode, "certified_startup");
       assert.equal(verdict.reference.end, "normal");
       assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
       for (const file of [entry, path.join(out, "entry.mjs")]) {
@@ -474,7 +474,7 @@ test("an exchanged startup drains two successive expression awaits", async () =>
     ])
   );
   const verdict = debundle([...standardBuiltins, entry, operations, out]);
-  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.mode, "certified_startup");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   for (const file of [entry, path.join(out, "entry.mjs")]) {

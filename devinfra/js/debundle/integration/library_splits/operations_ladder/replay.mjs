@@ -41,8 +41,8 @@ export async function replay(output, name, source, expectedHash, observe, spec, 
   const verdict = runSplit([], spec, entry, out, options);
   if (verdict.status === "rejected") return { verdict, out };
   assert.equal(verdict.status, "accepted");
-  assert.equal(verdict.mode, "certified-startup");
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.mode, "certified_startup");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   console.log(name, verdict.modules.length, "modules");

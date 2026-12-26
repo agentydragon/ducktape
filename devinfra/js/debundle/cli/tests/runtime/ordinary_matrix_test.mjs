@@ -8,7 +8,7 @@ import { movedLeaf, certify, stageMove, strictRefusal } from "../../check_move.m
 
 // No ambient observations. Node loads independent files as a consumer, including
 // calls after startup that the CLI's synchronous certificate does not cover.
-const deployment = { version: 1, profile: "standalone-ecmascript" };
+const deployment = { version: 1, profile: "standalone_ecmascript" };
 const config = path.join(process.env.TEST_TMPDIR, "ordinary.json");
 writeFileSync(config, JSON.stringify(deployment));
 const flags = ["--deployment", config];
@@ -176,7 +176,7 @@ function refuseEarly({ lines, early }) {
 async function refuseThrow({ lines, move, reply, live }) {
   const { entry, operation, out } = stageMove(lines.join("\n"), move, movedLeaf);
   const verdict = strictRefusal([...flags, entry, operation, out]);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.reference.end, "threw");
   assert.equal(verdict.reference.world, "deployment");
   assert.equal(verdict.reference.ordinal, 7);

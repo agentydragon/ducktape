@@ -218,7 +218,7 @@ for (const stop of [false, true]) {
     assert.deepEqual(verdict.checks[0].ids, [1]);
     assert.deepEqual(
       verdict.guarantees.map((g) => g.coverage),
-      ["not-applicable"]
+      ["not_applicable"]
     );
     assert.deepEqual(
       verdict.checks.map((c) => c.request),

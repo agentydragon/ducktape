@@ -32,7 +32,7 @@ function split(source, preview) {
   ];
   const run = runDebundle(args);
   const verdict = JSON.parse(run.stdout);
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
   const [batch, rename] = verdict.checks.map(({ request }) => request);
   assert.equal(batch.op, "batch");
   assert.deepEqual(
@@ -63,7 +63,7 @@ for (const granted of [true, false]) {
   test(`certify top-level registration and suspended read on ${granted ? "grant" : "denial"}`, async () => {
     const { out, verdict, status } = split(closed(granted), false);
     assert.equal(status, 0, JSON.stringify(verdict));
-    assert.equal(verdict.mode, "certified-startup");
+    assert.equal(verdict.mode, "certified_startup");
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     const ns = await import(pathToFileURL(path.join(out, entry)));
     await ns.watch;
@@ -81,7 +81,7 @@ for (const write of [
     const source = closed(false).replace("receive(deny)", write);
     const { out, verdict, status } = split(source, false);
     assert.equal(status, 0, JSON.stringify(verdict));
-    assert.equal(verdict.mode, "certified-startup");
+    assert.equal(verdict.mode, "certified_startup");
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     const ns = await import(pathToFileURL(path.join(out, entry)));
     await ns.watch;
@@ -158,7 +158,7 @@ async function exercise(root, reply, expected) {
 function preview(source) {
   const { out, verdict, status } = split(source, true);
   assert.equal(status, 0, JSON.stringify(verdict));
-  assert.equal(verdict.mode, "placement-only");
+  assert.equal(verdict.mode, "placement_only");
   assert.equal(verdict.certificateStartup, undefined);
   return out;
 }

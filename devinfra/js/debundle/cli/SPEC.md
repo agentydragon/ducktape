@@ -28,7 +28,7 @@ on the actual files. Report the entry, host premises, display, guarantee
 and startup witness. For JavaScript, test parsing, lowering, machine and
 host behavior against native execution. The proof itself covers CoreJS.
 
-**Default publication gate.** Require machine `all-outcomes` and a normal
+**Default publication gate.** Require machine `all_outcomes` and a normal
 source checkpoint followed by a successful FIFO drain at the final display
 and chosen budget in an admitted world. Transfer both states to the
 reinstalled output at those same parameters. Matching stops, throws,
@@ -66,7 +66,7 @@ Preserve lookup for unique names. Check each host assumption after
 filtering for writes: every world admitted by the advertised promises
 must satisfy the effective premises used in the proof.
 
-**Machine `all-outcomes`.** For every such world `w`, every common display
+**Machine `all_outcomes`.** For every such world `w`, every common display
 `d` and every original budget `n` (including zero and one), require both:
 
 ```text
@@ -81,12 +81,12 @@ binds the equal pre-drain results to the same `Machine.drainJobs n n`.
 Only normal returns drain. Final equality alone can lose the checkpoint.
 Neither an offset nor the reference budget alone proves these equations.
 
-`all-outcomes` is the only guarantee (owner decision, 2026-12-24). It compares
+`all_outcomes` is the only guarantee (owner decision, 2026-12-24). It compares
 the whole memory, so it can refuse a split whose only difference is state that
 nothing can reach. [Open decision](PLAN.md#open-decision)
 
 **Equivalence without startup (`--equivalence-only`)** (owner decision,
-2026-12-23). This mode requires the same `all-outcomes` proof without a normal
+2026-12-23). This mode requires the same `all_outcomes` proof without a normal
 reference run. Without a [`host` section](README.md#host-section) the claim covers every world. Each named
 promise limits it to worlds that keep the promise, and the verdict lists them in
 `hostPromises`. Never add one implicitly. The claim is about clients of the

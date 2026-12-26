@@ -25,8 +25,8 @@ function runSplit(files, units, layout, flags, expectedStatus = 0) {
 }
 
 async function checkPublished({ verdict, root }, expected) {
-  assert.equal(verdict.mode, "certified-startup");
-  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.mode, "certified_startup");
+  assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "values.mjs"]);
@@ -85,7 +85,7 @@ test("a model stop: a move after it is not covered", () => {
     { end: verdict.reference.end, cause: verdict.reference.cause, ordinal: verdict.reference.ordinal },
     { end: "stopped", cause: "model", ordinal: 1 }
   );
-  assert.equal(verdict.guarantees[0].coverage, "after-stop");
+  assert.equal(verdict.guarantees[0].coverage, "after_stop");
 });
 
 test("the reference world runs locale-independent uppercase", () => {
@@ -115,7 +115,7 @@ test("the reference world encodes URI components and throws on malformed UTF-16"
 
 test("a model stop: a move before it is covered", () => {
   const verdict = split(truncating, [0], valuesLeaf);
-  assert.equal(verdict.guarantees[0].coverage, "before-stop");
+  assert.equal(verdict.guarantees[0].coverage, "before_stop");
 });
 
 test("the reference world forwards Function.prototype.call", () => {
@@ -142,7 +142,7 @@ for (const target of ["Object.prototype.hasOwnProperty", "Array.prototype.slice"
     const check = "if (fresh !== saved) throw 17;";
     const restored = [setup, restore, read, check].join("\n");
     const ok = runSplit({ "entry.mjs": restored }, [0], valuesLeaf, flags);
-    assert.equal(ok.verdict.guarantee, "all-outcomes");
+    assert.equal(ok.verdict.guarantee, "all_outcomes");
     assert.equal(ok.verdict.reference.end, "normal");
     assert.equal(ok.verdict.certificateStartup.candidateCertifiedNormal, true);
     // Keep the temporary change to Function.prototype out of the test runner.
@@ -272,7 +272,7 @@ test("an unanswered lookup in a chained reaction prevents publication even with 
   assert.deepEqual(verdict.guarantees, [{ operation: 1, coverage: "covered" }]);
   assert.equal(verdict.reference.end, "stopped");
   assert.equal(verdict.reference.phase, "jobs");
-  assert.equal(verdict.reference.cause, "reference-world");
+  assert.equal(verdict.reference.cause, "reference_world");
   assert.deepEqual(verdict.reference.unansweredHostRef, { kind: "property", receiver: "%Math%", key: "imul" });
 });
 
@@ -283,7 +283,7 @@ test("thenable job stops on an unsupported opaque resolution", () => {
       export { marker };`,
   };
   const verdict = split(files, [0], valuesLeaf, standardBuiltins, 1);
-  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.mode, "certified_startup");
   assert.equal(verdict.status, "rejected");
   assert.equal(verdict.certificateStartup, undefined);
   assert.equal(verdict.reference.end, "stopped", JSON.stringify(verdict.reference));
@@ -335,9 +335,9 @@ test("a host binding other than an intrinsic is declined", () => {
   const verdict = split(afterStop('console.log("x");'), [2], afterStopLeaf, lowered);
   assert.deepEqual(
     { end: verdict.reference.end, cause: verdict.reference.cause, ordinal: verdict.reference.ordinal },
-    { end: "stopped", cause: "reference-world", ordinal: 0 }
+    { end: "stopped", cause: "reference_world", ordinal: 0 }
   );
-  assert.equal(verdict.guarantees[0].coverage, "after-stop");
+  assert.equal(verdict.guarantees[0].coverage, "after_stop");
 });
 
 test("the reference world runs the shared Object calls", () => {
@@ -444,10 +444,10 @@ test("an untouched dependency is a stand-in the reference world does not run", (
   );
   assert.deepEqual(
     { end: verdict.reference.end, cause: verdict.reference.cause, module: verdict.reference.module },
-    { end: "stopped", cause: "reference-world", module: "dep.mjs" }
+    { end: "stopped", cause: "reference_world", module: "dep.mjs" }
   );
   assert.equal(verdict.reference.reason, "opaque code");
-  assert.equal(verdict.guarantees[0].coverage, "after-stop");
+  assert.equal(verdict.guarantees[0].coverage, "after_stop");
 });
 
 // Endless loops and recursion should hit the machine bound before the default timer.
@@ -558,7 +558,7 @@ test("a loop nest beyond the budget is given up", () => {
     ["--reference-budget-ms", "300"],
     1
   );
-  assert.equal(strict.startupBlocker, "reference-timeout");
+  assert.equal(strict.startupBlocker, "reference_timeout");
   assert.equal(verdict.startupBlocker, undefined);
   assert.equal(verdict.reference.end, "budget");
   assert.equal(verdict.guarantees[0].coverage, "unknown");
@@ -960,7 +960,7 @@ test("the reference world declines a nonintrinsic Array.flat constructor", () =>
   };
   const verdict = split(files, [0], valuesLeaf, standardBuiltins, 1);
   assert.equal(verdict.reference.end, "stopped", JSON.stringify(verdict.reference));
-  assert.equal(verdict.reference.cause, "reference-world");
+  assert.equal(verdict.reference.cause, "reference_world");
   assert.match(verdict.reference.reason, /unsupported Array\.flat receiver or species/);
 });
 
@@ -1037,7 +1037,7 @@ test("the reference world executes the modeled integer typed arrays", async () =
   assert.equal(existsSync(path.join(missing.root, "out")), false);
 
   const config = path.join(process.env.TEST_TMPDIR, "standalone.json");
-  writeFileSync(config, JSON.stringify({ profile: "standalone-ecmascript", version: 1 }));
+  writeFileSync(config, JSON.stringify({ profile: "standalone_ecmascript", version: 1 }));
   for (const flags of [standardBuiltins, ["--deployment", config]]) {
     await checkPublished(runSplit(files, [0], valuesLeaf, flags), { marker: 1 });
   }
@@ -1091,7 +1091,7 @@ test("the optional require premise supplies only the ambient typeof observation"
   assert.equal(promised.reference.end, "normal", JSON.stringify(promised.reference));
   assert.deepEqual(
     promised.hostPromises.map(({ id }) => id),
-    ["typeof-undefined:require"]
+    ["typeof_undefined:require"]
   );
 });
 
@@ -1113,7 +1113,7 @@ test("named typeof promises supply observations for each selected binding", () =
   assert.equal(promised.reference.end, "normal", JSON.stringify(promised.reference));
   assert.deepEqual(
     promised.hostPromises.map(({ id }) => id),
-    ["typeof-undefined:deploymentFlag", "typeof-undefined:loaderHook"]
+    ["typeof_undefined:deploymentFlag", "typeof_undefined:loaderHook"]
   );
 });
 
