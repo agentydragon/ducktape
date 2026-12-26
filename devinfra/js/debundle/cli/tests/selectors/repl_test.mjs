@@ -87,7 +87,7 @@ test(
   "interactive layout trials recover from errors and match fresh checks on the loaded graph",
   { timeout: 30000 },
   async (t) => {
-    cpSync(path.join(import.meta.dirname, "../../fixtures/cli/bindings_class_relay"), root, {
+    cpSync(path.join(import.meta.dirname, "../../fixtures/bindings_class_relay"), root, {
       recursive: true,
       dereference: true,
     });
@@ -163,7 +163,7 @@ test(
     const pinnedSpec = path.join(pinnedRoot, "config.yaml");
     const pinnedModules = path.join(pinnedRoot, "modules");
     const lateModule = path.join(pinnedRoot, "late.mjs");
-    cpSync(path.join(import.meta.dirname, "../../fixtures/cli/bindings_class_relay"), pinnedRoot, {
+    cpSync(path.join(import.meta.dirname, "../../fixtures/bindings_class_relay"), pinnedRoot, {
       recursive: true,
       dereference: true,
     });
@@ -200,7 +200,7 @@ test(
 
 test("a host section before --repl applies to every trial and is listed", { timeout: 30000 }, async (t) => {
   const assumedRoot = path.join(process.env.TEST_TMPDIR, "assumed");
-  cpSync(path.join(import.meta.dirname, "../../fixtures/cli/captures_after_host"), assumedRoot, {
+  cpSync(path.join(import.meta.dirname, "../../fixtures/captures_after_host"), assumedRoot, {
     recursive: true,
     dereference: true,
   });

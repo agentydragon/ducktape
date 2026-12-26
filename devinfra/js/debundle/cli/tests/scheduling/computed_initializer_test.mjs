@@ -18,7 +18,7 @@ test("move scale and its computed consumer into separate modules", () => {
   const source = path.join(fixture, "entry.mjs");
   const host = path.join(fixture, "host.mjs");
   const out = path.join(process.env.TEST_TMPDIR, "computed-split");
-  const verdict = previewAfterRefusal([source, path.join(fixture, "operation.json"), out], {
+  const verdict = previewAfterRefusal([source, path.join(fixture, "operations.json"), out], {
     stop: "report",
   });
   assert.deepEqual(verdict.modules.toSorted(), ["base.mjs", "calc.mjs", "entry.mjs"]);

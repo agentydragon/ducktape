@@ -177,7 +177,7 @@ misplaced field refuses it.
 
 ```sh
 fixture="$PWD/devinfra/js/debundle/cli/fixtures/simple_move"
-bb run "//devinfra/js/debundle" -- --equivalence-only "$fixture/entry.mjs" "$fixture/operation.json" "$PWD/split-output"
+bb run "//devinfra/js/debundle" -- --equivalence-only "$fixture/entry.mjs" "$fixture/operations.json" "$PWD/split-output"
 ```
 
 The [ledger example](examples/ledger/README.md) has moves and renames.

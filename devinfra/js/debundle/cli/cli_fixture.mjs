@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { parseModule } from "../native_js/parse_module.mjs";
 import { certifyEquivalence, certifyStartup, previewAfterRefusal, strictRefusal } from "./check_move.mjs";
 
-const fixtures = path.join(import.meta.dirname, "fixtures/cli");
+const fixtures = path.join(import.meta.dirname, "fixtures");
 
 // Each attempt uses the same authored inputs and a fresh, absent destination.
 // A previous success must never mask a refusal that published files.

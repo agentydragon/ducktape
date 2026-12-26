@@ -94,11 +94,6 @@ lean_debundle(
     spec_config = "fixtures/spec_comments/config.yaml",
 )
 
-filegroup(
-    name = "cli_sources",
-    srcs = glob(["fixtures/cli/**/*.mjs"]),
-)
-
 js_library(
     name = "test_support",
     srcs = [
@@ -106,7 +101,7 @@ js_library(
         "host_promise_expectations.mjs",
         "moved_result.mjs",
     ],
-    data = ["fixtures/cli/deployment.json"],
+    data = ["fixtures/deployment.json"],
     deps = [
         ":check_move",
         ":reporter_parser",
@@ -290,133 +285,133 @@ cli_test(
 cli_test(
     name = "corpus_abrupt_test",
     src = "tests/corpus/corpus_abrupt_test.mjs",
-    fixtures = ["cli/abrupt*"],
+    fixtures = ["abrupt*"],
 )
 
 cli_test(
     name = "corpus_admission_test",
     src = "tests/corpus/corpus_admission_test.mjs",
-    fixtures = ["cli/admission*"],
+    fixtures = ["admission*"],
 )
 
 cli_test(
     name = "corpus_aggregates_test",
     src = "tests/corpus/corpus_aggregates_test.mjs",
-    fixtures = ["cli/aggregates*"],
+    fixtures = ["aggregates*"],
 )
 
 cli_test(
     name = "corpus_arithmetic_test",
     src = "tests/corpus/corpus_arithmetic_test.mjs",
-    fixtures = ["cli/arithmetic*"],
+    fixtures = ["arithmetic*"],
 )
 
 cli_test(
     name = "corpus_bindings_test",
     src = "tests/corpus/corpus_bindings_test.mjs",
-    fixtures = ["cli/bindings*"],
+    fixtures = ["bindings*"],
 )
 
 cli_test(
     name = "corpus_captures_test",
     src = "tests/corpus/corpus_captures_test.mjs",
-    fixtures = ["cli/captures*"],
+    fixtures = ["captures*"],
 )
 
 cli_test(
     name = "corpus_combinations_test",
     src = "tests/corpus/corpus_combinations_test.mjs",
-    fixtures = ["cli/combinations*"],
+    fixtures = ["combinations*"],
 )
 
 cli_test(
     name = "corpus_declarations_test",
     src = "tests/corpus/corpus_declarations_test.mjs",
-    fixtures = ["cli/declarations*"],
+    fixtures = ["declarations*"],
 )
 
 cli_test(
     name = "corpus_emission_test",
     src = "tests/corpus/corpus_emission_test.mjs",
-    fixtures = ["cli/emission*"],
+    fixtures = ["emission*"],
 )
 
 cli_test(
     name = "corpus_exports_test",
     src = "tests/corpus/corpus_exports_test.mjs",
-    fixtures = ["cli/exports*"],
+    fixtures = ["exports*"],
 )
 
 cli_test(
     name = "corpus_functions_test",
     src = "tests/corpus/corpus_functions_test.mjs",
-    fixtures = ["cli/functions*"],
+    fixtures = ["functions*"],
 )
 
 cli_test(
     name = "corpus_initialization_test",
     src = "tests/corpus/corpus_initialization_test.mjs",
-    fixtures = ["cli/initialization*"],
+    fixtures = ["initialization*"],
 )
 
 cli_test(
     name = "corpus_literals_test",
     src = "tests/corpus/corpus_literals_test.mjs",
-    fixtures = ["cli/literals*"],
+    fixtures = ["literals*"],
 )
 
 cli_test(
     name = "corpus_loaders_test",
     src = "tests/corpus/corpus_loaders_test.mjs",
-    fixtures = ["cli/loaders*"],
+    fixtures = ["loaders*"],
 )
 
 cli_test(
     name = "corpus_member_test",
     src = "tests/corpus/corpus_member_test.mjs",
-    fixtures = ["cli/member*"],
+    fixtures = ["member*"],
 )
 
 cli_test(
     name = "corpus_proxy_test",
     src = "tests/corpus/corpus_proxy_test.mjs",
-    fixtures = ["cli/proxy*"],
+    fixtures = ["proxy*"],
 )
 
 cli_test(
     name = "corpus_realizability_test",
     src = "tests/corpus/corpus_realizability_test.mjs",
-    fixtures = ["cli/realizability*"],
+    fixtures = ["realizability*"],
 )
 
 cli_test(
     name = "corpus_scopes_test",
     src = "tests/corpus/corpus_scopes_test.mjs",
-    fixtures = ["cli/scopes*"],
+    fixtures = ["scopes*"],
 )
 
 cli_test(
     name = "static_import_meta_resolve_test",
     src = "tests/corpus/corpus_static_import_meta_resolve_test.mjs",
-    fixtures = ["cli/static_import_meta_resolve*"],
+    fixtures = ["static_import_meta_resolve*"],
 )
 
 cli_test(
     name = "corpus_syntax_test",
     src = "tests/corpus/corpus_syntax_test.mjs",
-    fixtures = ["cli/syntax*"],
+    fixtures = ["syntax*"],
 )
 
 cli_test(
     name = "alias_local_test",
     src = "tests/publication/alias_local_test.mjs",
-    fixtures = ["cli/alias_local"],
+    fixtures = ["alias_local"],
 )
 
 cli_test(
     name = "alias_pair_test",
     src = "tests/publication/alias_pair_test.mjs",
-    fixtures = ["cli/alias_pair"],
+    fixtures = ["alias_pair"],
 )
 
 cli_test(
@@ -427,7 +422,7 @@ cli_test(
 cli_test(
     name = "cyclic_entry_rows_test",
     src = "tests/publication/cyclic_entry_rows_test.mjs",
-    fixtures = ["cli/realizability_init"],
+    fixtures = ["realizability_init"],
 )
 
 cli_test(
@@ -553,7 +548,7 @@ cli_test(
 cli_test(
     name = "bit_masks_test",
     src = "tests/runtime/bit_masks_test.mjs",
-    fixtures = ["cli/bit_masks"],
+    fixtures = ["bit_masks"],
 )
 
 cli_test(
@@ -600,7 +595,7 @@ cli_test(
 cli_test(
     name = "division_pair_test",
     src = "tests/runtime/division_pair_test.mjs",
-    fixtures = ["cli/division_pair"],
+    fixtures = ["division_pair"],
 )
 
 cli_test(
@@ -730,7 +725,7 @@ cli_test(
 cli_test(
     name = "record_read_window_test",
     src = "tests/runtime/record_read_window_test.mjs",
-    fixtures = ["cli/record_read_window"],
+    fixtures = ["record_read_window"],
 )
 
 cli_test(
@@ -939,15 +934,15 @@ cli_test(
     name = "repl_test",
     src = "tests/selectors/repl_test.mjs",
     fixtures = [
-        "cli/bindings_class_relay",
-        "cli/captures_after_host",
+        "bindings_class_relay",
+        "captures_after_host",
     ],
 )
 
 cli_test(
     name = "selector_gate_test",
     src = "tests/selectors/selector_gate_test.mjs",
-    fixtures = ["cli/selector_gate"],
+    fixtures = ["selector_gate"],
 )
 
 cli_test(
@@ -965,8 +960,8 @@ cli_test(
     src = "tests/selectors/authored_spec_test.mjs",
     data = ["//devinfra/js/debundle/checker:checker_resolved_test"],
     fixtures = [
-        "cli/bindings_class_relay",
-        "cli/bindings_private",
+        "bindings_class_relay",
+        "bindings_private",
         "resolved",
     ],
 )
@@ -1073,14 +1068,14 @@ eslint_test(
 
 exports_files(
     [
-        "fixtures/cli/bindings_initialized/effect.mjs",
-        "fixtures/cli/bindings_initialized/literal.mjs",
+        "fixtures/bindings_initialized/effect.mjs",
+        "fixtures/bindings_initialized/literal.mjs",
     ],
     visibility = ["//devinfra/js/debundle/cli/debug/const_writer:__pkg__"],
 )
 
 exports_files(
-    ["fixtures/cli/loaders_memo/entry.mjs"],
+    ["fixtures/loaders_memo/entry.mjs"],
     visibility = ["//devinfra/js/debundle/model:__pkg__"],
 )
 

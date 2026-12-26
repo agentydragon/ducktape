@@ -2,7 +2,7 @@
 
 The [first colord run](https://app.buildbuddy.io/invocation/f8ba0973-4f00-4a0b-a505-dd515e11764d)
 passed with inferred imports. That policy can hide a mistake in a negative
-test. In the [small registry example](../../../../cli/fixtures/cli/initialization_registry/),
+test. In the [small registry example](../../../../cli/fixtures/initialization_registry/),
 the entry exports a snapshot of a parser. Reading the property before the
 installer writes it would export `undefined`.
 

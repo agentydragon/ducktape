@@ -35,7 +35,7 @@ test("refuse a split that initializes the counter before the default snapshot", 
 });
 
 test("an exported writer's mutation survives its throw in the fixed split", async () => {
-  const source = path.join(import.meta.dirname, "../../fixtures/cli/exports_live_throw/entry.mjs");
+  const source = path.join(import.meta.dirname, "../../fixtures/exports_live_throw/entry.mjs");
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "live-throw-"));
   const out = path.join(root, "out");
   const request = path.join(root, "batch.json");

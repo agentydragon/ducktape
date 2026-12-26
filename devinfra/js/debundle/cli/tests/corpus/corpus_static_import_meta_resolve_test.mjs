@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { runDebundle } from "../../check_move.mjs";
 
-const fixture = path.resolve(import.meta.dirname, "../../fixtures/cli/static_import_meta_resolve");
+const fixture = path.resolve(import.meta.dirname, "../../fixtures/static_import_meta_resolve");
 
 function run(entry, flags, expectedStatus, { config = "config.yaml", chunks = [] } = {}) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "static-import-meta-resolve-"));
@@ -67,7 +67,7 @@ test("opt-in relocation preserves nested literal import and original URL constru
   assert.match(moved, /import\.meta\.resolve\(/);
   assert.doesNotMatch(moved, /import\.meta\.url/);
   copyFileSync(
-    path.resolve(import.meta.dirname, "../../fixtures/cli/static_import_meta_resolve/child.mjs"),
+    path.resolve(import.meta.dirname, "../../fixtures/static_import_meta_resolve/child.mjs"),
     path.join(out, "child.mjs")
   );
   const entry = path.join(out, "entry.mjs");
