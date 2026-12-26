@@ -11,12 +11,25 @@ Reduce physical bytes per retained event and per turn. Bring the operator a meas
 3. For cold data compare bounded blocks with Parquet/Zstandard row groups or ClickHouse MergeTree ordered by Session, kind and cursor. Include locators, tombstones, replicas, temporary parts and any retained source. Time one old tool result lookup, filtered replay, Session expiry and restore to a common watermark. Keep live projections, inbox, deduplication keys, leases and transactional outbox in PostgreSQL for this comparison.
 4. Evaluate [immutable references](#share-bodies-across-events-and-projections) independently. Report the simplest acceptable option, measured advantage and code it retires. Keeping the current format is an option. Coordinate retention with [journal ownership](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness).
 
+### Packing on both sides of export
+
+Measure the same staging event range as Sampler packs it, reads it back for export and
+History packs it again for filtered reads. Compare independent layouts, shared packer code
+and reusing sealed data across export. Shared code alone still compresses and stores twice.
+Preserve Sampler recovery with History offline, idempotent import, filtered replay and
+independent retention.
+
+Commit dated aggregates and a repeatable procedure without event payloads. Report encode
+and decode CPU, I/O, WAL and retained bytes per writer by block target, codec and level.
+Recommend which work to remove, if any, at the
+[storage review](task_dag.md#journal_storage_design--choose-how-to-store-retained-event-values).
+
 ## Journal operations
 
 - Check [SeaweedFS reclamation](../../cluster/docs/piraeus.md#seaweedfs-hdd-space-reclamation) separately for deleted archive objects.
-- Repeat the [read-only prefix audit](task_dag.md#sampler_journal_audit--verify-exported-prefixes) with a 4,096-entry tail after [HTTP cleanup](../debug/storage/2026_12_19_cleanup.md#http-body-cleanup). Compare exact entries and all recovery dependencies. Checkpoint agreement alone cannot establish [reclaimability](sampler_journal_retention.md).
+- Use the [exact prefix audit](sampler_journal_retention.md#decision-and-preview) to assess retention. Keep the backup hold in force.
 - Extend the [25-minute WAL control](../debug/storage/2026_12_18_sampler.md#between-the-history-scan-and-its-retry) over representative traffic and checkpoints, excluding migrations. Check `pg_stat_wal` and `pg_stat_statements` deltas, resets and evictions. Attribute WAL by database, operation and relation per hour and event. Report residuals, full-page images, replication, table and TOAST growth separately.
-- For [short appends](../debug/storage/2026_12_14_wal.md#why-ordinary-rows-still-churn), stratify by size and kind. Include ordinary inserts, packing deletes, block writes, Session lock time, append latency and actual stored size of compressible frames. Use [matched controls](task_dag.md#sampler_export_coalescing_trial--deferred-staging-experiment) before tuning batching. Watch exporter memory, acknowledgements and quiet Session delay.
+- For [short appends](../debug/storage/2026_12_14_wal.md#why-ordinary-rows-still-churn), stratify by size, kind and partial seal outcome. Include ordinary inserts, packing deletes, block writes, Session lock time, append latency and actual stored size of compressible frames. Use [matched controls](task_dag.md#sampler_export_coalescing_trial--deferred-staging-experiment) before tuning batching. Watch exporter memory, acknowledgements and quiet Session delay.
 - Keep the 1 GiB checkpoint budget unless [early checkpoints](../debug/storage/2026_12_14_wal.md#compare-wal-compression-and-checkpoint-frequency) recur under sustained load. Then test 4 GiB alone. Check intervals, image bytes, write latency, free space on both data/WAL volumes and recovery time. Measure CPU, commit latency and compressed archive bytes over a comparable backup cycle before revisiting LZ4.
 
 ### Verify archive recoverability

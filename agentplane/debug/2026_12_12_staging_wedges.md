@@ -93,6 +93,11 @@ not remove their History or settle those effects.
 
 ## Earlier staging incidents
 
+### October 26 · retained volumes constrained resume
+
+Both claims pinned `public-coder-ducktape-2` to `ovh-ns102453`. Memory requests blocked
+resume until a stateless GitLab replica moved. [Pod placement options](../plans/vm_block_storage.md#pod-placement)
+
 ### October 27, 2026 · VM compute survived its state mount
 
 KubeVirt launcher UID `82f4571f-6a68-4839-9f27-088cdbf26af9` for `public-coder-ducktape-1`
@@ -102,6 +107,12 @@ transport. Session `2192278f-92e9-45ad-9e5e-9abc9f377cc3` had no recorded comple
 `exec-060978d8-017f-4962-957b-c0736425ffa8`. The tool reported `Invalid cross-device link`.
 The cause of the memory charge remains unknown.
 [Pod evidence](../debug/virtiofs_state_oom.md#deployed-evidence) · [#12203](https://github.com/agentydragon/ducktape/issues/12203)
+
+### October 29 · executor loss report
+
+Repeated executor-container OOMs interrupted Qwen CI collection in Thread
+`68f0e6ea-d4cf-4dab-8d39-0aa479843c9a`. Files survived. The agent saw transport errors and
+missing processes. [Loss notice](../plans/task_dag.md#agent_executor_loss_notice--tell-agents-when-executor-restarts-or-kills-lose-their-processes)
 
 ### November 10 · sampler handed off an unresolved command
 
@@ -130,6 +141,13 @@ at 22:34. How the hold cleared is unknown. [#18530](https://github.com/agentydra
 delays launcher publication until scheduling. A previously running host that cannot return
 to seal remains a separate case. [Timeline](https://github.com/agentydragon/ducktape/pull/22198)
 
+### November 23 · archived Sessions blocked Identity cleanup
+
+On [`public-coder-ducktape-3`](https://agentplane-staging.allegedly.works/#/sandboxes/public-coder-ducktape-3)
+the operator saw three archived Sessions listed as blockers, `4a52cdbf-2436-4878-8a51-b162574da0a5`,
+`7d17ea9a-43f1-4b77-a6a9-84429aea2283` and `d76abba7-10d1-4f77-9d40-3a828c2f75c7`.
+[Archive decision](../plans/session_lifecycle.md#which-bindings-should-archive-release)
+
 ### November 27 · sampler refused host startup during drain
 
 Drain began between the driver's check and opening the JavaScript host. The driver treated
@@ -146,11 +164,17 @@ missing registration. It logged `workload credential changed` repeatedly from De
 11:15. [#22277](https://github.com/agentydragon/ducktape/pull/22277) changed how the controller
 replaces a Pod or halts a VM when registration is lost.
 
-Separately, missing state and workspace devices `/dev/drbd1199` and `/dev/drbd1200` left the
-Pod at `Init:0/1`. LINSTOR report `6B13C815-8F5C0-000000` traced this to an HDD thin-pool
+On December 7, missing state and workspace devices `/dev/drbd1199` and `/dev/drbd1200` left the
+Pod on `wyrm2` at `Init:0/1`. LINSTOR report `6B13C815-8F5C0-000000` traced this to an HDD thin-pool
 error aborting the batch containing the SSD resources. The operator reactivated the devices
 December 10 at 01:54. The [storage incident](https://github.com/agentydragon/ducktape/issues/23196)
 establishes a startup failure. No deletion was attempted.
+
+### December 10 · Pod never scheduled
+
+`public-coder-ducktape-ssd-6` stayed Pending. The SSD claims selected a node that conflicted
+with the bound volumes' affinity. This Pod never ran the Runtime. No deletion failure was
+observed. [Unused Sandbox deletion](../plans/session_lifecycle.md#when-can-deletion-skip-the-runtime)
 
 ### December 8 · a projected settings change broke a retained Pod
 

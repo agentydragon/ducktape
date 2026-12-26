@@ -1998,18 +1998,11 @@ creating subscriptions or inbox entries. Record the result once; no exhaustive p
 
 ## 7. Our own Sandbox resource: Sessions that outlive their Pod
 
-A Session and its history are durable. The operator's direction (2026-10-12 PDT):
-the way a Session outlives its runner is our own Sandbox resource, which holds the state PVC and
-stays in place with no Pod or VM scheduled. A Sandbox is its state, running or not; an
-**incarnation** is one Pod or VM. Stopping, replacing the image and starting again keeps the
-Sandbox, so keeping the state means keeping the Sandbox, and deleting the Sandbox is the only thing
-that deletes it. The same resource carries the VM kind, so section 4's stateful VMs build on these
-nodes instead of a parallel track. Today a Session lives as long as its `Sandbox`
-(suspension removes the Pod and keeps the state PVC, which goes with the `Sandbox`). The History Service keys by Session, so it can record each incarnation, and a seal closes
-an incarnation, not the Session.
-
-A related direction (operator, 2026-10-11 PDT; later, not scheduled): Sessions living in a
-long-running, often-suspended Sandbox whose runner image upgrades between incarnations.
+Keep state across Pod and VM incarnations (operator, 2026-10-12 PDT).
+[Fleet image upgrades](task_freezer.md#runner_image_rollout--upgrade-runner-images-on-existing-sandboxes)
+remain deferred. Separate [retained volumes](../docs/sandbox_storage.md)
+from [Session lifetime after Environment loss](session_lifecycle.md).
+A seal closes one incarnation. History survives Sandbox deletion.
 
 ```mermaid
 flowchart TD
@@ -2048,102 +2041,63 @@ flowchart TD
 
 ### `STATE_VOLUME_BLOCK` — block storage for Pod and VM state and workspace
 
-**Deferred; operator, 2026-10-25 PDT: eventual endpoint, todos for later.** Both execution kinds
-eventually use block-backed state and workspace storage, including replacing the VM state
-virtiofs attachment. Select PVC modes and Pod mount/format ownership explicitly; preserve
-journals, native harness homes, permissions, suspension and kind-compatibility checks. Virtio
-remains the VM disk transport. This is independent of all-node local provisioning and does not
-gate the selected VM workspace cutover. Details: [deferred endpoint](vm_block_storage.md#deferred-endpoint).
+**Deferred, operator 2026-10-25 PDT.** Decide [PVC modes, mount and format ownership](vm_block_storage.md#deferred-endpoint)
+for Pod and VM state and workspace. Verify persistence and compatibility before retiring VM state
+virtiofs. Independent of all-node provisioning and fresh VM trials.
 
 ### `NODE_LOCAL_BLOCK_STORAGE` — node-local block volumes on every node
 
-**Unscheduled; operator, 2026-10-13 PDT.** Extend capacity-enforcing node-local provisioning to
-all cluster nodes, tracked by [#4717](https://github.com/agentydragon/ducktape/issues/4717).
-`cluster/cdk8s/piraeus.py` defines strict-local SSD and HDD storage classes backed by node pools;
-that does not establish usable capacity on every node or both volume modes. `local-path` does not
-enforce PVC capacity. Verify capacity,
-node affinity and both required volume modes. A node-local volume remains pinned to its node;
-moving it is `WORKSPACE_NODE_PORTABILITY`. This provisioner work does not gate Sandbox ownership
-or the explicit layout contract for workspace PVCs.
+**Unscheduled, operator 2026-10-13 PDT.** Verify capacity enforcement, node affinity and both
+required volume modes on every node under [#4717](https://github.com/agentydragon/ducktape/issues/4717).
+[Strict-local classes](../../cluster/cdk8s/piraeus_storage.py) alone cannot establish coverage.
+This gates neither Sandbox ownership nor the workspace layout contract. Moving data is separate.
 
 ### `STATE_VOLUME_VIRTIOFS_RETIRE` — delete the superseded state attachment
 
-**Deferred with `STATE_VOLUME_BLOCK`; revisit after its acceptance/activation and old workloads are gone.** Remove VM state
-virtiofs mounts, guest ownership/UID workarounds used only by them, old template paths and tests/docs.
-Keep unrelated virtiofs uses where live callers still need them. Verify Pod/VM state persistence on
-the selected explicit layouts before retiring the path; data drops stay in a separate cutoff PR.
+**Deferred until `STATE_VOLUME_BLOCK` is active and old workloads are gone.** Verify Pod and VM
+persistence first. Remove only obsolete state mounts, UID workarounds, template paths, tests and
+docs. Preserve other virtiofs users. Any data drops need a separate cutoff PR.
 
 ### `VOLUME_LAYOUT_CONVERSION` — explicit offline volume conversion
 
-**Unscheduled, much later; operator, 2026-10-13 PDT.** The 2026-10-25 VM block-storage cutover
-uses an accepted Sandbox reset and needs no converter. General conversion remains a future option,
-not work for #10440 or a gate on its rollout. Until implemented, incompatible layout changes are
-rejected. When scheduled, design a stopped-Sandbox operation with an explicit destination layout,
-verified data/metadata preservation, crash-safe binding switch and separately authorized source
-cleanup. See [storage layouts](../docs/sandbox_storage.md#formatting-and-conversion). Do not build
-a generic conversion framework now.
+**Unscheduled, much later (operator 2026-10-13 PDT).** Keep rejecting
+[incompatible layouts](../docs/sandbox_storage.md#formatting-and-conversion).
+A future converter needs a stopped Sandbox, explicit destination, verified data and metadata,
+a crash-safe binding switch and separate authorization for source cleanup.
+Neither compatible edits nor fresh VM trials need it.
 
 ### `ENVIRONMENT_SPEC_OVERRIDES` — edit settings for one Environment in the app
 
-**Low priority, operator request 2026-12-11.** Let the operator adjust individual Pod spec
-fields for an existing Environment. Start with choosing which node it should run on and
-clearing that choice to restore normal scheduling. Keep the edit local to that Environment
-and show when it takes effect. Decide which fields to expose and when an edit requires
-suspension or workload replacement.
-
-**Exit:** the app shows the requested placement and the node the Pod actually runs on.
-Changing one Environment leaves others using the same template untouched. Explain conflicts
-with volume affinity or other scheduling constraints. Moving node-local workspace data is
-[separate work](#workspace_node_portability--move-a-workspace-between-nodes).
+**Low priority, operator 2026-12-11.** Choose editable Pod fields and when suspension or
+replacement is required. Start with setting and clearing node placement for one Environment.
+Show when it takes effect, requested and actual nodes and scheduling conflicts including volume
+affinity. Keep other users of the template unchanged. [Moving data](#workspace_node_portability--move-a-workspace-between-nodes) is separate.
 
 ### `SANDBOX_SPEC_EDIT` — edit a suspended Sandbox's template or kind
 
-**Unscheduled; operator, 2026-10-13 PDT.** Let the operator change a Sandbox's template, including a
-switch between VM and Pod, from the app, only while the Sandbox is suspended. Each incarnation
-already reads the current template ([controller contract](../controlplane/environments/SPEC.md#vms)); no
-spec is replaced automatically; this is the explicit, operator-driven edit. Use the deployed
-[workspace layout contract](../docs/sandbox_storage.md) so a compatible kind switch keeps the
-workspace. Validate the
-retained state and workspace layouts before replacing a workload. Reject incompatible edits;
-`VOLUME_LAYOUT_CONVERSION` is a separate, much later task and does not block compatible edits. The
-preset the app records on a Sandbox as a label must stay true after the edit.
-
-Control design: [ADR](../docs/adr_sandbox_session_control.md).
+**Unscheduled, operator 2026-10-13 PDT.** Allow an explicit template or Pod/VM kind change in
+the app only while suspended. Before replacing the workload, reject incompatible retained
+[state and workspace layouts](../docs/sandbox_storage.md). Preserve compatible volumes and
+keep the preset label accurate. No dependency on `VOLUME_LAYOUT_CONVERSION`.
 
 ### `WORKSPACE_NODE_PORTABILITY` — move a workspace between nodes
 
-**Unscheduled for remaining node-local workspaces; operator, 2026-10-13 PDT: even later.**
-Fresh VM Sandboxes use [replicated Piraeus storage](../docs/vm_sandboxes.md#guest-and-storage). For other
-node-local volumes, consider portability by copying through VolSync, object storage or directly
-while the Sandbox is suspended. This broader copy-based path does not gate replicated VM storage.
+**Unscheduled, later (operator 2026-10-13 PDT).** Compare VolSync, object storage and direct
+copy for moving a node-local workspace while suspended. Verify data and layout on the new node.
+Independent of replicated storage.
 
 ### `SANDBOX_AUTODISKFUL` — consider auto-diskful storage for Sandboxes
 
-**Decision, unscheduled; operator, 2026-10-26 PDT.** Evaluate replicated Piraeus auto-diskful
-storage for Pod Sandboxes, covering both retained state and workspace volumes. Fresh VM Sandboxes
-already use `piraeus-ssd-2-autodiskful`; Pod Sandboxes still use strict-local HDD claims.
-On 2026-10-26, both volumes pinned `public-coder-ducktape-2` to `ovh-ns102453`, where memory
-requests prevented resume until a stateless GitLab replica was moved elsewhere.
-
-Compare keeping strict-local placement against auto-diskful attachment within the OVH zone;
-recommend whether the scheduling flexibility justifies replication capacity and I/O costs.
-Include runner filesystem requirements and preservation of existing retained data in the decision:
-changing a template does not migrate existing PVCs. This is an evaluation, not an approved storage
-cutover or a prerequisite for the separate copy-based portability task.
-
-**Exit:** reviewed recommendation for Pod state and workspace storage, with any migration and
-activation work recorded as follow-up nodes if selected.
+**Decision, unscheduled (operator 2026-10-26 PDT).** For Pod state and workspace,
+[compare strict-local placement and OVH auto-diskful replication](vm_block_storage.md#pod-placement).
+Bring the operator a costed recommendation. Schedule migration and activation separately if
+selected. No cutover authorized. Copy-based moves can proceed independently.
 
 ### `SANDBOX_ARCHIVE` — a suspended Sandbox archived to object storage
 
-**Unscheduled; operator, 2026-10-13 PDT: a thought that volsync suggests, not a plan.** Resource
-affordances for a Sandbox that still exists but whose volumes sit in restic or S3, so it must be
-rehydrated before it can start, freeing the node's disk meanwhile. Sandbox status would say that it
-is archived and where, and resuming one rehydrates first. Related to `WORKSPACE_NODE_PORTABILITY`,
-which shares the copy mechanism. Preserve the declared workspace layout and retained identity;
-the runner's state PVC would archive the same way.
-
-Control design: [ADR](../docs/adr_sandbox_session_control.md).
+**Unscheduled idea, operator 2026-10-13 PDT.** Consider moving suspended Sandbox volumes to
+restic or S3 to free node space. Show archive status and location. Require rehydration before
+start and preserve layout and retained identity. Share copy work with `WORKSPACE_NODE_PORTABILITY`.
 
 ```mermaid
 flowchart TD
@@ -2155,366 +2109,138 @@ flowchart TD
 
 ### `SANDBOX_GENERIC_SPLIT` — separate the generic Sandbox from the runner's sealing
 
-**Unscheduled; operator, 2026-10-13 PDT: a later TODO.** Our `Sandbox` resource binds two concerns
-together. One is what Agent Sandbox did, plus VM support: a template, a Pod or VM per incarnation,
-and a state volume that stays. The other is specific to our runner running inside: sealing a
-Session's journal before the incarnation goes. Separated,
-the first could be reused without the runner. Decide where the line falls (resource, controller or package) and what each side owns. A
-layered pair, a Sandbox and a runner that runs inside one, is the direction the control design
-(`docs/adr_sandbox_session_control.md`) points to: seal, runner connectivity and idle suspension
-are the runner-aware layer, and the Session Dispatcher sits outside both.
-
-Control design: [ADR](../docs/adr_sandbox_session_control.md).
+**Unscheduled, operator 2026-10-13 PDT.** Choose a resource, controller or package boundary
+for reusable Pod/VM lifecycle and retained state. Keep sealing, connectivity and idle suspension
+in the runner-aware layer and Dispatcher outside both. [Control ADR](../docs/adr_sandbox_session_control.md)
 
 ### `RUNNER_IMAGE_LAYERING_DESIGN` — what carries the runner, the harnesses and the tools
 
-**Decision; operator, 2026-10-13 and 2026-10-15 PDT.** The 2026-10-15 framing names the property wanted: independent updates and RAM headroom. Today one artifact still carries the harnesses and tools:
-`agentplane/env/images/container-disk.nix` bakes both harnesses and the tools into the NixOS qcow2 that
-KubeVirt boots, and `agentplane/env/images/image.nix` bakes them into the Pod image. The environment
-processes and `agentplane` command are packaged by the Bazel-built `//agentplane/env/images:disk_image`, a read-only disk
-the VM attaches and an image the Pod mounts, so a runner bump no longer republishes either; bumping a
-harness or a template's installed tools still rebuilds the whole artifact. Separate the concerns so a platform user supplies an image or definition with
-no runner and no harnesses and the runner side layers them in, and nobody bumps build versions to move a
-runner. State which of these the design must satisfy, in order:
-
-- **Independent updates.** Runner and per-template tools move without rebuilding what they sit in.
-- **The thing Pods genuinely cannot give** (operator, 2026-10-15): a workload may use a lot of RAM inside
-  itself, as a Bazel build does, without starving the host node. A VM reserves its guest RAM, so what the
-  guest does stays inside it; a Pod's burst is bounded by what the node has left. Say plainly whether
-  layering is meant to reach for that property or whether it stays a VM-only one, because it decides how
-  far to go.
-- **Additive.** New runtime types are added beside the existing ones, not swapped in, so a runtime can be
-  tried without retiring the one that works.
-
-Related to `SANDBOX_GENERIC_SPLIT`: that separates the resource, this separates the image.
-
-**Options worth costing, none chosen.** The operator named the first two; the rest are the field.
-
-- **Extra read-only filesystem image per stage.** Attach the runner and the tools as their own images or
-  disks; the base carries neither. Exactly the decoupling asked for, and Claude Code web already does it:
-  on its Firecracker guest `/opt/claude-code` and `/opt/env-runner` are separate squashfs disks
-  (`/dev/vdb`, `/dev/vdc`) mounted read-only beside a `/dev/vda` root —
-  [web container spec](../../devinfra/claude/web_env/docs/container_spec.md).
-- **Two-stage guest.** A lean stage 1 boots and runs the runner and mounts a stage 2 filesystem; the
-  runner jails a forked child into stage 2 and execs Claude or Codex there. Runner lifetime becomes
-  independent of the tool tree, at the cost of a pivot or chroot boundary and the work of trusting a
-  mounted image.
-- **Stay on KubeVirt, split the disks.** A `containerDisk` is already an OCI image carrying a disk, and
-  `environment_vm.py` already attaches `config` and `trust` as separate volumes, so a three-disk guest (root /
-  runner and harnesses / tools) needs no new mechanism — only the split. Halted image replacement already
-  exists, which is the update path.
-- **Kubernetes image volumes.** An `image` volume mounts an OCI image's filesystem into a Pod. The
-  API server is v1.35.1, where `ImageVolume` is beta and on by default (GA in 1.36), and every node
-  reports containerd 2.3.x. This is the direct answer to "this container should mount these 2 images",
-  and beats an init-container copy on every incarnation. The runner already runs from such a mount in
-  production Pods; whether the harnesses can is open.
-- **Init container into a shared volume.** Today's portable form: copy the runner and harnesses from image
-  X into an `emptyDir`. Works everywhere; pays copy time and disk each start.
-- **Firecracker instead of KubeVirt.** The runtime the operator raised as acceptable if it helps: fast
-  boot, small guest, squashfs-friendly, and the shape Claude Code web chose. The cost is a second VMM
-  stack beside KubeVirt with no cluster scheduler for it. The RE under `devinfra/claude/web_env/re/` —
-  including `process_api/src/firecracker_init.rs` — documents what that guest's init actually does and is
-  the closest worked example we hold.
-
-The disk split and Firecracker are not alternatives to each other: splitting disks is additive on the
-runtime we have, and Firecracker is a new runtime added beside it.
-
-The opt-in Firecracker backend's behavior is in its [contract](../docs/firecracker_sandboxes.md) and
-[system-test scenario](../system_tests/scenarios/firecracker.py). Cross-Pod recovery, native
-execution-session parking with durable terminal release, and staging acceptance with Cilium
-enforcement remain separate work; KVM-enabled BuildBuddy execution on wyrm2 is #14034. None of this
-selects a separate tools/harness disk layout.
-
-**Spike evidence** (the `x/runner_layering` spike was deleted 2026-12-17):
-
-- Codex ran a tool call, was killed and resumed its Session in a sparse child root built from a
-  separate tools image ([#10789](https://github.com/agentydragon/ducktape/pull/10789)). It needs a
-  child procfs, `/dev/null`, and a working directory matching the child-visible workspace mount.
-- A Firecracker guest mounted read-only SquashFS tools and harness disks beside a small initramfs
-  ([#10741](https://github.com/agentydragon/ducktape/pull/10741)). Claude 2.1.252's `--version`
-  aborted with SIGABRT in a uid-107 child with a new mount namespace; the cause is unresolved.
-- On k3s `v1.33.4`, containerd `v2.0.5` failed an ImageVolume Pod with `failed to mkdir ""`
-  ([#10744](https://github.com/agentydragon/ducktape/pull/10744)). Staging's newer nodes already run
-  the Runtime from an image volume.
-
-Candidate layout to review: keep stage-one init and runner control outside the tools root. Mount
-per-template tools read-only with explicit writable workspace and harness homes, tmpfs for `/tmp`,
-and the required `/proc` and `/dev/null` paths. Consider the same filesystem contract via Pod image
-volumes with separate workspace and persistent Session state. The Sandbox is the isolation boundary.
+**Decision, operator 2026-10-13 and 15 PDT.** Compare [separate disks or a two-stage guest](kubevirt_environments.md#independent-tools-and-harness-updates)
+and the equivalent Pod layout. Require independent updates and additive trials. Decide whether
+RAM headroom stays VM-only, whether harnesses need their own layer and whether to abstract
+runtime classes. The generic controller split is independent.
 
 ### `RUNNER_LAYERING_VM` — a guest takes the runner, harnesses and tools from separate images
 
-**Paused (no worker since 2026-10-20); operator chose to split the disks on KubeVirt first (2026-10-20 PDT). A runtime-class abstraction and whether harnesses become a separate disk stay open in `RUNNER_IMAGE_LAYERING_DESIGN`.**
-Split the guest so a runner bump or a template's tool list does not rebuild and repush the whole VM. The
-two-stage shape the operator named — lean stage 1 booting the runner and mounting a stage 2 filesystem,
-with the runner jailing a forked child into stage 2 to exec Claude/Codex — is one option, with the
-squashfs-disk and split-`containerDisk` shapes in the decision node beside it. KubeVirt is not assumed and
-Firecracker stays open; what must not change is that the state volume and its ownership rules survive
-(`STATE_VOLUME_BLOCK`, and the `107:107` virtiofs constraint). Halted containerDisk replacement already
-works, so the update path exists. The environment processes and CLI already ship as their own
-`containerDisk` ([VM Sandboxes](../docs/vm_sandboxes.md)); the tools disk is not split yet.
-Preserve the shipped typed guest resource policy when splitting layers: stage 1 owns the OS
-reserve and service caps, and native workloads and the executor keep their separate budgets.
-Deliver a lean bootable guest: a bare root filesystem with the runner and harnesses available from
-their chosen layer, and the tools-heavy environment separate. The layering decision still owns exact
-disk placement. This work does not gate resource acceptance on the existing guest. The k3s test guest
-(`agentplane/system_tests/vm/guest`)
-shows a guest root filesystem can be an `oci_image` target: a candidate runtime then needs no Nix or Attic
-and is an additive target rather than a second release pipeline.
+**Paused since 2026-10-20 PDT.** After `RUNNER_IMAGE_LAYERING_DESIGN`, start with KubeVirt
+(operator choice). Boot a lean guest with [separate tools](kubevirt_environments.md#independent-tools-and-harness-updates).
+Show that updating tools or the runner leaves the guest build unchanged. Preserve state, ownership
+and resource budgets. Resource acceptance on the existing guest can proceed.
 
 ### `IDLE_SUSPEND_UI_DRIVE` — finish the VM staging UI drive
 
-**Partially accepted by the operator (2026-10-17 PDT); remaining VM drive belongs to the operator.**
-The operator test-drove the five-minute idle suspension and message-to-wake successfully with Codex;
-see [UI acceptance](../docs/runner_delivery_and_harness_design.md#rollout-and-rollback).
-Do not repeat that accepted path as a rollout gate. The report does not identify a VM test.
-
-The remaining check is the same experience through the staging web app with a VM Sandbox: idle
-suspension, composer message, wake and delivery, and preservation of the expected context/workspace.
-Record only observed gaps and what survived; VM-local disks and processes are lost on suspension,
-while retained state/workspace volumes survive. No claim of a completed VM UI drive follows from
-the automated Pod/VM lifecycle coverage.
-
-Related: [lifecycle coverage](../system_tests/deployment/README.md#sandbox-lifecycle-coverage), and `VM_RAM_SUSPEND` for
-resuming with memory retained.
+**Operator, VM only.** Keep the [2026-10-17 Codex acceptance](../docs/runner_delivery_and_harness_design.md#rollout-and-rollback).
+In the staging app, let a VM idle for five minutes and send a composer message. Verify suspension,
+wake and delivery. Record the backend, context, workspace and process survival actually observed.
+[Automated coverage](../system_tests/deployment/README.md#sandbox-lifecycle-coverage) leaves this UI check open.
 
 ### `AGENT_RESUME_NOTICE` — tell agents when their Environment was suspended and resumed
 
-**Unscheduled; operator, 2026-10-13 PDT: it would be good.** Central sampler execution already
-[reports verified incarnation changes](../sampler/SPEC.md#runtime-and-effects) when opening
-a replacement exec-server session. Broader lifecycle notices should state the observed suspend mode,
-duration, incarnation and what is known about processes, terminals, memory and workspace. Today's
-cold-stop path can lose processes and terminals; a future memory-preserving VM suspend may retain
-them. Do not claim either result without evidence. The `ENVIRONMENT_SUSPEND_MODES_DESIGN` review
-owns the distinction and gates notices that support both modes, not a bounded notice for today's
-cold-stop behavior. Account for `RUNNER_BUSY_TRACKING`, and distinguish a crash restart from an
-intentional suspend. Choose the event/delivery owner and wording; test retained, lost and unknown
-state as applicable to the implemented modes.
-
-Related: [lifecycle coverage](../system_tests/deployment/README.md#sandbox-lifecycle-coverage).
+**Unscheduled, operator 2026-10-13 PDT.** Extend [incarnation reporting](../sampler/SPEC.md#runtime-and-effects)
+to distinguish intentional suspension from a crash. Choose the delivery owner and wording.
+Report mode, duration, incarnation and what survived for memory, processes, terminals and workspace.
+Test retained, lost and unknown state. Coordinate with `RUNNER_BUSY_TRACKING`.
+`ENVIRONMENT_SUSPEND_MODES_DESIGN` gates multi-mode notices only.
 
 ### `ENVIRONMENT_READINESS_WAIT` — wait for environment readiness in client adapters
 
-**Unscheduled; separate client follow-up.** The `EnvironmentService` watch reports current state but
-does not wait for readiness. Add bounded wait behavior to CLI and Action/MCP adapters by consuming
-`WatchEnvironment`; callers choose the timeout and receive a typed timeout, source-error or target
-change outcome. Keep resume acceptance distinct from readiness and do not duplicate or extend the
-server watch RPC. This follow-up does not block the shipped resume path.
+**Unscheduled, clients only.** Consume `WatchEnvironment` in CLI and Action/MCP adapters with
+a caller-selected timeout. Distinguish resume acceptance from readiness and return typed timeout,
+source error or target change. Keep the watch RPC unchanged.
 
 ### `AGENT_EXECUTOR_LOSS_NOTICE` — tell agents when executor restarts or kills lose their processes
 
-**Unscheduled; operator, 2026-10-29 PDT: nice to have.** Notify affected agents when an executor
-container/process restarts or an observed kill invalidates their commands, background jobs or
-terminals, even if the Runner and Sandbox stay up. The Qwen CI collector thread
-`68f0e6ea-d4cf-4dab-8d39-0aa479843c9a` lost processes across repeated executor-container OOMs while
-its files survived; the model had to infer what happened from missing processes and transport errors.
-Report the observed cause (OOM, restart, or unknown), scope and lost process handles, and what state
-survived. Account for multiple Sessions sharing an executor. Choose the event/delivery owner and
-deduplication semantics before implementation; do not replay uncertain commands automatically.
-Exit evidence: a controlled executor restart or kill produces a notice for affected Sessions without
-claiming a whole-Pod restart, lost files or a cause that was not observed. Related to
-`AGENT_RESUME_NOTICE`, but not blocked on Sandbox suspend/resume work.
+**Unscheduled, operator 2026-10-29 PDT.** Choose notice ownership and deduplication for
+[executor loss](../debug/2026_12_12_staging_wedges.md#october-29--executor-loss-report).
+Restart or kill an executor shared by several Sessions. Notify each affected Session of lost
+handles, jobs and terminals, surviving state and observed cause or uncertainty. Avoid inferring
+Pod restart or file loss. No automatic replay or dependency on suspend notices.
 
-**Harness restart mid-turn.** If the harness itself dies during a turn (for example, an
-OOM kill), wait until the replacement is ready and send the same Session a message that
-starts a turn so the agent can continue its interrupted task. Identify the interrupted
-work and report only observed causes. Let the agent check uncertain effects before retrying.
-Test that repeated recovery delivers one continuation, an idle Session stays idle, and
-executor loss with a live harness does not start a second turn.
+If the harness dies mid-turn, wait for readiness and send the same Session one continuation
+identifying the interrupted work and any known cause. Let the agent check uncertain effects
+before retrying. Test repeated recovery, idle Sessions and executor loss with a live harness.
+Only the interrupted harness should start another turn.
 
 ### `RUNNER_BUSY_TRACKING` — the runner counts terminals and background processes as busy
 
-**Unscheduled; operator, 2026-10-14: not now, an open TODO that may be looked at later.** The runner
-publishes `idle_since` (`EnvironmentRuntimeFacts`), busy while a delivery is under way, the bootstrap runs, any
-Session has a turn, an unfinished command or a setup script, or an Execution connection is active.
-An active Execution connection therefore blocks suspension, but detached processes and the VM
-console do not have a general busy-lifetime contract. Decide which surviving background work and
-attached terminals should block idle suspension and who reports them.
-Test an attached terminal that detaches, a background process that outlives a turn, and a runner
-restart. `AGENT_RESUME_NOTICE` tells the agent what a suspend ended.
+**Unscheduled, operator 2026-10-14.** Beyond active Execution connections, decide which
+terminals, VM console attachments and background work should [block suspension](../controlplane/environments/SPEC.md#incarnations)
+and who reports them. Test detach, a process outliving a turn and Runtime restart.
+Coordinate lost-state notices with `AGENT_RESUME_NOTICE`.
 
 ### `CENTRAL_EXECUTOR_LIFECYCLE_DESIGN` — central Session execution and Sandbox lifecycle
 
-**Decision; unscheduled.** Decide how a central-sampler Session and model interact with a suspended
-executor Sandbox and how execution affects idleness ([issue #18311](https://github.com/agentydragon/ducktape/issues/18311)).
-Options include automatic wake and an activity hold, informing the model and providing explicit
-resume/lifecycle controls, or a combination; no approach is selected. Map existing wake, busy and
-authorization ownership before choosing. The selected design must honor wake policy and Sandbox UID
-and incarnation fences, preserve uncertain outcomes without replay, and cover suspended requests,
-long-running processes, disconnect/recovery and eventual idleness.
+**Decision, unscheduled.** For [#18311](https://github.com/agentydragon/ducktape/issues/18311),
+compare automatic wake and activity holds, explicit model controls and a combination.
+Map wake, busy and authorization owners. Cover suspended requests, long jobs, disconnects,
+recovery and eventual idleness. Preserve wake policy, Sandbox UID and incarnation fences
+and unknown outcomes without replay.
 
 ### `SESSION_ARCHIVE_CONTRACT` — what archiving a Session means
 
-**Deferred decision.** Dispatcher archive state shipped in
-[#23424](https://github.com/agentydragon/ducktape/pull/23424): `ArchiveSession` closes admission
-atomically, and `UnarchiveSession` does not reopen. What archive should release is still open.
-
-On Nov 23 the operator reported that Identity cleanup on
-[staging Sandbox `public-coder-ducktape-3`](https://agentplane-staging.allegedly.works/#/sandboxes/public-coder-ducktape-3)
-listed three Sessions as blockers even though all three were already archived:
-`4a52cdbf-2436-4878-8a51-b162574da0a5`, `7d17ea9a-43f1-4b77-a6a9-84429aea2283` and
-`d76abba7-10d1-4f77-9d40-3a828c2f75c7`.
-
-The operator's proposed behavior is to prevent a Session from continuing while archived and
-release its bindings, including its claim on the Identity. The Identity half is the teardown's first step in
-[Identity ownership](#identity_ownership_design--who-owns-an-identity-and-what-binds-to-it). Decide which bindings archive
-releases, how cleanup recognizes other Sessions that still use a shared Identity, and what Identity
-an explicit unarchive would require if the original has since been deleted. The design should
-preserve History and cover Sessions already archived under the current behavior.
-
-Remaining design questions include a permanently disconnected host and archiving during an active
-turn.
-
-For a central sampler Session, consider an explicit unarchive that allows another sampling turn
-in the same Session. Agentplane owns the Session and its continuation records, so it can retain
-them through archive and check the required bindings before admitting the next turn. Could Codex
-and Claude offer the same operation when their native continuation state is still available?
-
-Preserve [cancellation on archive](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-admission-state),
-unread entries and the pending summary through unarchive until explicit reopen.
-Consider Sessions sharing an Environment and Sessions with zero attachments alongside
-[Session and inbox lifetime](#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes).
+**Deferred decision.** Review [the operator's proposal to release bindings](session_lifecycle.md#which-bindings-should-archive-release)
+with [Identity ownership](#identity_ownership_design--who-owns-an-identity-and-what-binds-to-it)
+and [Session lifetime](#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes).
+Specify safe settlement, protection of shared claims and restart after Identity loss.
+Preserve existing archives, History, cancellation and explicit reopen.
 
 ### `SANDBOX_QUIESCENCE_DESIGN` — redesign Sandbox stopping and Session settlement
 
-**Decision; unscheduled.** First [review why quiescence spans Sessions and History](service_and_storage_boundaries.md#what-must-stop-before-an-environment-can-go-away).
-Identify what each owner can finish independently and which guarantees require coordination.
-Compare an execution-only Environment with one that hosts a harness, including a previous
-incarnation with unsealed work.
+**Decision, unscheduled.** Review [what must stop](service_and_storage_boundaries.md#what-must-stop-before-an-environment-can-go-away)
+and [deletion cases](session_lifecycle.md#when-can-deletion-skip-the-runtime). Assign admission,
+execution, sealing, History delivery and teardown across Controller, Dispatcher, Gateway,
+Runtime, Execution and History. Coordinate with `CENTRAL_EXECUTOR_LIFECYCLE_DESIGN` and
+`ENVIRONMENT_SUSPEND_MODES_DESIGN`.
 
-Redesign the ownership and protocol for suspend, resume and deletion
-across the Sandbox Controller, Session Dispatcher, Gateway, Environment Runtime, Execution Service
-and History. Separate deciding the fate of Sessions and queued commands from stopping processes,
-sealing Runtime journals, delivering their final History cursors, and removing workloads and
-volumes. Consider whether Dispatcher should coordinate the Sessions that might belong to a Sandbox;
-do not assume it owns all Runtime work or select a particular protocol yet. Preserve the
-[managed deletion fence](../controlplane/environments/runtimeproxy/SPEC.md#managed-environment-deletion)
-and coordinate with `CENTRAL_EXECUTOR_LIFECYCLE_DESIGN` and the suspend-mode decision.
-
-**Desired outcome:** ideally, deletion of a Sandbox that has never received commands or Session
-commands should not need to start or quiesce an Environment Runtime. Establish what durable,
-exact-Sandbox and incarnation evidence would prove that is safe, including whether a Runtime ran
-but admitted no work; do not restrict the goal to a Pod that was never scheduled. Account for
-bootstrap and setup, direct Execution calls, Session creation and retained journals, and any
-other work outside the Dispatcher. Fence new admission and concurrent forwarding before making a
-no-work decision; distinguish known-unsent work from possibly forwarded or admitted work and
-preserve unknown outcomes without replay. A Dispatcher acknowledgment proves journal admission,
-not completed effects or History delivery, and an absent or disconnected Runtime is not proof it
-never ran. Preserve existing journal, History, process-fencing and authored-data guarantees when
-the evidence is uncertain, including after controller takeover or an incarnation replacement.
-
-Compare Pod, KubeVirt and Firecracker lifecycles. Firecracker RAM suspension retains processes and
-needs its admission barrier and checkpoint semantics; a launcher reporting `suspended` can mean
-either a cold, never-booted guest or a completed checkpoint. Cover the scheduler bind versus stop
-race, lost acknowledgments, startup and bootstrap races, prior unsealed incarnations, crash and
-reconnect, queued but unsent commands, and deletion of a genuinely unused Sandbox.
-
-The operator also asks for clean deletion of a Sandbox that never schedules and cannot schedule
-(2026-12-10). In staging, `public-coder-ducktape-ssd-6` remained Pending with no node: its SSD
-claims selected one node but the bound volumes' affinity required another, so its Runtime never
-started in that Pod. This is a motivating scheduling failure, not evidence that deletion was
-attempted or wedged. Include a deterministic never-scheduled Pod deletion case: deletion must
-finish without waiting for that Runtime to start, while fencing a concurrent scheduler bind and
-applying the evidence and data-preservation rules above to any prior incarnation or admitted work.
-
-**Deleting a Sandbox whose Runtime cannot return to seal** (e.g. a VM whose node-local state
-volume's node is gone) waits forever: [deletion](../controlplane/environments/SPEC.md#deletion) seals a
-recorded, unsealed incarnation first. Removing the CR finalizer by hand was the only escape before
-the move; the row store (2026-12-05) has none, so such a Sandbox stays undeletable until
-this redesign; the operator previously chose that over an operator-only skip-seal delete or a manual
-database step (2026-12-05, card "Wait for quiescence redesign"). On 2026-12-07,
-`public-coder-ducktape-1` was stuck starting on `wyrm2`: both state and workspace mounts failed
-because their DRBD devices were missing. Its deletion was not attempted, so this is evidence of
-an unavailable Runtime, not a confirmed deletion wedge. The operator wants a way to recover from
-this kind of wedge, at least by deleting the Sandbox. Design and test a supported path that makes
-progress when the Runtime or its storage cannot return; preserve recoverable data where possible
-and explicitly surface any unsealed History or data loss when recovery cannot be guaranteed.
-Motivating case: `systemd-vm-placement-c30fa03431`
-(deleted 2026-11-21) waited at "publishing the replacement incarnation before quiescing" because a
-controller older than [#18530](https://github.com/agentydragon/ducktape/pull/18530) had published its
-never-scheduled launcher and the seal restart never scheduled either; it left staging 2026-11-30
-22:34 UTC by an unrecorded cause. #18530 publishes a launcher only once it has a node, a narrower
-VM fix, not the redesign's exit criterion.
-
-**Resume racing deletion** (left open, operator 2026-12-05: "keep it open for now"). `DeleteEnvironment`
-accepts a Sandbox whose reported mode is Suspended, which the controller writes from the stopped spec
-as soon as it reads a suspension, before the Runtime has sealed. A resume written just before the
-deletion request sets the spec running while that report still says Suspended, so the deletion
-lands on a Sandbox starting again; deletion then seals it once more and tears it down. Requiring a
-stopped spec as well would refuse that deletion.
-
-**Exit:** a reviewed ownership and race contract identifying each durable proof and service
-boundary, the unused-Sandbox deletion behavior, a supported recovery or deletion path for an
-unavailable Runtime or storage, and a testable migration from current guarantees.
-Select implementation separately after that decision.
+Require a testable migration that preserves current guarantees. Cover provably unused Sandboxes,
+deletion without starting a never-scheduled Pod and supported recovery or deletion when a Runtime
+cannot return. Identify durable proofs and race handling across Pod, KubeVirt and Firecracker.
+Schedule implementation only after review.
 
 ### `SESSION_ACTIVITY_STREAM` — schedule inbox notices by Session idleness
 
-**Unscheduled.** History folds `idle_since` into `SessionSummary` and the app displays it. The
-Dispatcher currently schedules inbox notices using a quiet window and a maximum wait. Evaluate
-making a notice due after one minute of Session idleness, with a ten-minute cap from the first
-pending entry. Decide where the Dispatcher should obtain the idle signal and how notice delivery
-makes progress when that signal is unavailable. Suspension continues to use the Sandbox
-Controller's live Runtime busy facts.
-
-Control design: [ADR](../docs/adr_sandbox_session_control.md).
+**Unscheduled.** Compare [current inbox timing](../controlplane/session_dispatcher/dispatcher/README.md#contract)
+with one minute of Session idleness capped at ten minutes from the first pending entry.
+Decide whether Dispatcher can use [host observations](../controlplane/session_dispatcher/dispatcher/SPEC.md#harnesshost-activity-observation)
+and how notices progress when activity is unknown. Keep Sandbox suspension on live Runtime facts.
 
 ### `SAMPLER_NOTICE_DELIVERY_DESIGN` — schedule inbox notices by agent progress in the sampler
 
-**Unscheduled design decision.** The Dispatcher sends [inbox notices as ordinary input commands](../controlplane/session_dispatcher/dispatcher/README.md#contract)
-after a quiet window or a maximum wait. The next notice can become due once the previous command
-was admitted by the runner, even if the agent never got a model turn with that notice in context.
-For sampler-hosted Sessions, use the sampler's knowledge of queued input, model turns and tool
-waits to decide when another notice would help.
+**Unscheduled decision.** Compare timing ordinary input notices with delivering pending work
+at a safe sampler turn boundary. Start with coalescing while a notice is queued or the agent
+has had no chance to act. Define that opportunity using queued input, model turns and tool waits.
+Admission alone cannot establish progress. Keep entries durable, acknowledgements explicit
+and wake authority unchanged.
 
-Compare using those signals to time the existing user-message notices with presenting pending
-inbox work at a safe sampler turn boundary. Start by evaluating the smallest change: coalesce
-new entries while an earlier notice is queued or the agent has not had an opportunity to act on
-it, and arrange a notice for an idle agent with pending work so it can make progress. Specify
-what counts as an opportunity and how the scheduler makes progress across failures, restarts or
-missing activity signals. An opportunity is neither proof of handling nor an inbox
-acknowledgement. Preserve durable inbox entries, explicit acknowledgement and existing wake
-authority. The generic Session-idleness policy in [`SESSION_ACTIVITY_STREAM`](#session_activity_stream--schedule-inbox-notices-by-session-idleness)
-is related; sampler-specific progress signals do not require every harness to report them.
-
-**Exit:** review the delivery surface, progress signal and bounded fallback. Define deterministic
-acceptance cases for a burst of entries before the agent can act on the previous notice, entries
-arriving while the agent is idle, and recovery when progress evidence is lost or delayed.
+Review deterministic burst, idle-agent and restart cases with a bounded fallback when signals
+are late or lost. Keep [generic idleness](#session_activity_stream--schedule-inbox-notices-by-session-idleness)
+independent of sampler-specific signals.
 
 ### `DISPATCHER_SEND_AUTHORIZATION_GENERALIZE` — replace v0 service trust with scoped sender grants
 
-**Deferred TODO; v0 decision does not block delivery design.** Dispatcher may specifically trust the
-App and Notification service identities to act for their users, with wake permission separately
-allowlisted. Do not extend that exception to agents or other services, except the one the operator accepted on
-2026-10-26: the [`orchestration_v1` group's executor](../action_service/orchestration_v1/README.md), which acts only on Action Decisions,
-until its final consumer migrates. Define delegated caller proof, destination and operation scope,
-wake checks and queued revocation for trusted services. Identity callers already use
-[Session control](session_send_authority.md) with rechecks before wake and claim. Dispatcher
-already refuses admission through a deleted Environment's exact UID and records each Session's
-placement generation ([deletion admission fence](../controlplane/session_dispatcher/dispatcher/SPEC.md#deletion-admission-fence)).
-Both are independent of sender policy.
+**Deferred, independent of delivery design.** Scope direct service trust by caller proof,
+destination and operation. Test revocation while queued and separate wake checks.
+Preserve [Identity rechecks](session_send_authority.md), [Action delegation](../controlplane/session_dispatcher/dispatcher/SPEC.md#delegated-callers)
+and the [deletion fence](../controlplane/session_dispatcher/dispatcher/SPEC.md#deletion-admission-fence).
+Keep [component grants](../../cluster/cdk8s/agentplane/control_plane_workload.py) separate from
+delegation. Do not extend App or notification privileges to agents or other services.
+The operator limited orchestration to Action Decisions until migration (2026-10-26).
+Respect [Session broker retirement and rollback](../action_service/orchestration_v1/retirement.md).
 
 ### `RESUME_CREDENTIALS_VALID` — grants and tokens still valid after a long suspension
 
-**Operator decision.** Should missing runtime grants block resume? The current recommendation is
-to keep grants optional. Resume neither renews expired bindings nor re-creates revoked ones.
-If a grant must be a prerequisite, define how to identify it durably, report it missing and let
-the operator re-grant it.
-
-The [live Pod resume](../docs/sandbox_identity_cutover_2026_11_12/README.md#live-checks)
-preserved the Sandbox and Identity UIDs, issued a new workload credential and completed another
-tool turn. Secret-backed upstream credentials still depend on their writer for rotation.
-The [policy reader enforces binding expiry](../policy/SPEC.md#expiry) on its clock.
-[Native Kubernetes RBAC](../policy/SPEC.md#revocation-timing) changes on reconciliation.
+**Operator decision.** Should missing grants block resume? Prefer optional grants without
+renewing expired or revoked bindings. Otherwise identify prerequisites durably and define
+missing-grant reporting and operator re-grant. Check [credential rotation](../docs/sandbox_identity_cutover_2026_11_12/README.md#live-checks),
+Secret writer responsibility, [policy expiry](../policy/SPEC.md#expiry) and
+[RBAC reconciliation](../policy/SPEC.md#revocation-timing).
 
 ## 8. Ownership and naming cleanup
 
-Decisions and designs about what things are called and which service owns what. The decided
-renames and ownership moves (`ACTION_BOX_RENAME`, `HISTORY_DATABASE_RENAME`) are dispatched
-from [Cleanups](#15-cleanups). The Sandbox-to-Environment rename is under way; its remaining steps
-are in [the Agentplane TODO](../TODO.md). Action boxes keep their separate `ACTION_BOX_RENAME` scope. Staging data follows
-[staging data preservation](../docs/staging_data_preservation.md): Session identities and history
-are irreplaceable, and a node that deletes a column or row stops for the operator.
+[Cleanups](#15-cleanups) tracks `ACTION_BOX_RENAME` and `HISTORY_DATABASE_RENAME`.
+The [Agentplane TODO](../TODO.md) tracks the Sandbox-to-Environment rename separately.
+[Preserve staging data](../docs/staging_data_preservation.md). Stop for the operator before
+deleting rows or columns, including Session identities and History.
 
 ```mermaid
 flowchart TD
@@ -2524,31 +2250,21 @@ flowchart TD
 
 ### `HISTORY_SERVICE_RENAME` — rename History to the Journal service
 
-**Unscheduled; name decided (operator, 2026-11-14 UTC):** the Journal service
-([naming ADR](../docs/adr_journal_and_thread.md)). History tags become journal tags with it
-([tags](sandbox_tags.md#tags)). The rename reaches protos, token audiences, images, the
-`agentplane/history_service` package and docs, and
-[`HISTORY_DATABASE_RENAME`](#history_database_rename--name-the-database-for-its-owner) takes the new
-name.
+**Unscheduled, name decided 2026-11-14 UTC.** Apply [Journal](../docs/adr_journal_and_thread.md)
+to protos, token audiences, images, `agentplane/history_service`, docs and [tags](sandbox_tags.md#tags).
+Coordinate the [database rename](#history_database_rename--name-the-database-for-its-owner).
 
 ### `ACTION_BOX_IDLE_REAPER` — delete Action boxes nobody uses
 
-**Blocked on [`SANDBOX_BOX_CONVERGENCE`](task_freezer.md#sandbox_box_convergence--sandboxes-and-action-boxes-as-one-object-type)
-(operator, 2026-12-12).** Unify Action boxes and Environments (Sandboxes) first. Implement
-automatic cleanup through the shared lifecycle once it owns workload deletion and credential
-revocation. A design alone does not unblock this work. Until then cleanup is manual (operator,
-2026-12-26): agents dispose of their own boxes, and the operator clears leftovers.
-
-Cover idle boxes (no `exec` for a configured interval), boxes whose caller Identity is gone,
-and orphaned `WorkloadCredential` registrations after a Pod disappears outside `dispose`.
-See `TODO(sandbox-lifetime)` in `action_service/sandbox/inventory.go` and the earlier
-[expiry prototype](https://github.com/agentydragon/ducktape/pull/7859).
+**Blocked on [shared lifecycle](task_freezer.md#sandbox_box_convergence--sandboxes-and-action-boxes-as-one-object-type)
+owning workload deletion and credential revocation (operator 2026-12-12).** Until then agents
+dispose of their boxes and the operator clears leftovers (2026-12-26). Test a configured
+interval without `exec`, lost caller Identity and orphaned `WorkloadCredential` after out-of-band
+Pod deletion. [Inventory](../action_service/sandbox/inventory.go) · [Prototype](https://github.com/agentydragon/ducktape/pull/7859)
 
 ## 10. Runner ingress and control split
 
-The runner pushes its journal's Events to the History ingress. For control, the Runtime Gateway dials
-the runner's private gRPC listener; the two routes are independent. Contract:
-[runner control § Event ingress](../docs/runner_control.md#event-ingress).
+[Runner control and Event ingress](../docs/runner_control.md#event-ingress) use independent routes.
 
 ```mermaid
 flowchart TD
@@ -2558,49 +2274,27 @@ flowchart TD
 
 ### `RUNNER_JOURNAL_TRIM` — runners stop keeping what the ingress committed
 
-**Unscheduled; the operator's direction, 2026-10-12 PDT: later.** A runner could stop persisting
-journal entries its ingress has already acknowledged, behind a flag, with full persistence kept
-selectable; the freezer's
-[`RUNNER_JOURNAL_SETTLEMENT`](task_freezer.md#runner_journal_settlement--settle-deltas-in-the-runner-journal-too) is the same idea at the delta level. Not designed: what the runner still needs locally (cursors, seal state, entries a
-resumed harness or a lost push reads back) once acknowledged entries are gone, including what a revived incarnation reads back
-(the retained incarnation history).
+**Unscheduled, operator 2026-10-12 PDT.** Consider dropping ingress-acknowledged entries
+behind a flag with full persistence selectable. Determine what cursors, seal state and entries
+a lost push, resumed harness or revived incarnation still needs. [Delta settlement](task_freezer.md#runner_journal_settlement--settle-deltas-in-the-runner-journal-too) remains deferred.
 
 ### `HISTORY_INGRESS_OUTCOME_DESIGN` — item completion and command outcome invariants at History ingress
 
-**Decision, unscheduled; operator direction, 2026-11-10.** The incident's
-`HarnessUserMessageConfirmed` and later `CommandFailed` name the same command. The
-[Thread fold](../history_service/internal/threadfold/fold.go) narrowly tolerates that sequence for a
-`SubmitInput` only when the failure reason is `session blocked by unresolved effects`; other
-contradictory settlements still fail the fold. The [History append](../history_service/internal/storage/store.go)
-accepts exact cursor replays and commits new cursor-valid entries without checking command outcomes,
-so other contradictions can remain in raw history while that Session's Thread projection stalls.
-Consider whether ingress should enforce one-time settlement invariants, and whether item completion
-and command outcome need different rules; rejection is an option to review, not a selected protocol
-policy.
+**Decision, unscheduled (operator 2026-11-10).** Define item completion and command outcomes
+separately. The [fold](../history_service/internal/threadfold/fold.go) tolerates
+`HarnessUserMessageConfirmed` then `CommandFailed` for the same `SubmitInput` only for
+`session blocked by unresolved effects`. Other conflicts can stall projection after
+[cursor-valid append](../history_service/internal/storage/store.go).
 
-Alternatives include refusing a contradictory outcome before commit, retaining every raw event and
-folding the conflict into a visible anomaly while continuing the projection, or leaving ingress
-permissive and requiring explicit recovery for an unfoldable projection. Recommendation: design item
-and command rules separately, preserve raw evidence and per-Session availability, and require a
-runner recovery path before selecting ingress rejection. The journal is append-only and cursor
-ordered, so refusal can strand that cursor and prevent later entries, including later input
-confirmation, from reaching History.
-
-**Review question:** which repeated outcomes are exact replay versus contradiction, what item and
-command transitions are valid, and where should a conflict be handled? Design the check across one
-batch, earlier committed pages and concurrent Push calls; specify how existing malformed histories
-remain readable and how their projections recover. **Exit:** an operator-reviewed contract with
-concrete item and command examples, atomicity and concurrency boundaries, raw-history retention and
-projection recovery, and a bounded runner recovery path for any rejected record. Add an
-implementation node only if the decision selects a protocol change.
+Compare rejection before commit, a visible anomaly with continued projection and explicit
+recovery. Prefer raw evidence and per-Session availability. Rejection needs bounded runner
+recovery so later cursors can reach History. Review replay and conflict examples within a batch,
+across pages and under concurrent Push calls. Define atomicity and recovery for malformed
+histories. Schedule implementation only if the operator chooses a protocol change.
 
 ## 11. History reads and follows
 
-The History Service's [`FollowSession`](../history_service/README.md#read-and-follow-one-session)
-reads raw entries from a cursor or the tail, with kind and view filters and optional live follow. The
-browser folds Threads from History's reads ([thread view synchronization](../docs/thread_view_sync.md));
-the [thread sync plan](thread_sync/README.md) holds the thread view's open budget questions. Remaining
-consumers and decisions:
+[History reads](../history_service/README.md#read-and-follow-one-session) · [Browser fold](../docs/thread_view_sync.md) · [Thread view budgets](thread_sync/README.md)
 
 ```mermaid
 flowchart TD
@@ -2633,209 +2327,139 @@ Automatic titles remain deferred under
 
 ### `BACKUP_RESTORE_HOLD` — respect the current backup disablement
 
-**Operator direction, December 17.** Agentplane backups have been disabled and deleted for now.
-Do not re-enable them without new operator direction. The December 14–15 archive and restore measurements
-in [the archive investigation](../debug/storage/2026_12_15_archive.md) are historical. They do
-not establish current backup coverage or recoverability. The current cleanup guard's `archive OK`
-reading is not a base-backup or restore check. Keep Sampler journal deletion and retirement of its rollback path
-gated until the operator changes direction and fresh recovery evidence exists.
+**Operator hold, 2026-12-17.** Staging backups disabled and deleted. No re-enable,
+journal protection, Sampler journal deletion or rollback retirement without new operator
+direction. Neither [historical restores](../debug/storage/2026_12_15_archive.md) nor
+`archive OK` proves current recovery. Require [fresh restore evidence](storage_representations.md#verify-archive-recoverability)
+before protection, deletion or retirement of the rollback path.
 
 ### `LANGFUSE_ATTEMPT_LINKS` — link a Session's model calls to Langfuse
 
-**Unscheduled; design first.** Operator, 2026-12-25 18:15 UTC: the links need more design before
-work starts, and the feature is not urgent; the operator has not needed it so far. Today the
-operator asks agents, who query Langfuse's ClickHouse directly.
+**Unscheduled, low priority. Design first (operator 2026-12-25 18:15 UTC).** Compare extending
+[Session searches](../app/frontend/SPEC.md#langfuse-trace-links) with a Sampler CLI link.
+Decide whether metadata suffices or a trace ID is needed. Match verified
+[Sampler attribution](../llm_ingress/README.md#trusted-central-session-attribution)
+in [LiteLLM metadata](../../cluster/cdk8s/litellm/docs/langfuse_tracing.md#agentplane-metadata)
+by `session_id` and `attempt_id` (intent), checking `attempt_no`. Retries share `step_id`.
+Decide whether to link Claude and Codex calls with no verified Session. Their
+[own headers](../TODO.md) cannot establish Agentplane attribution.
 
-Goal: from a Session or journal entry, an authorized operator opens the matching request and
-response in Langfuse. The app already links a Thread's Session to Langfuse traces filtered by
-Session ID ([Langfuse trace links](../app/frontend/SPEC.md#langfuse-trace-links)).
-
-**Open question: Sessions hosted by Claude Code and Codex.** The app lists them beside central
-Sampler Sessions, but only the Sampler sends per-request Agentplane attribution
-([ingress attribution](../llm_ingress/README.md#trusted-central-session-attribution)). Harness
-calls reach LiteLLM as workload calls with no verified Session. Decide how, or whether, those calls
-link to a Session. The harnesses' own session headers reach LiteLLM unscrubbed; the related
-decision on whether Langfuse Sessions mean Agentplane Sessions only is in the
-[Agentplane TODO](../TODO.md).
-
-For Sampler calls, attribution is under `attributes.litellm.metadata.spend_logs_metadata.agentplane`.
-Retries share `step_id`; match `session_id` and `attempt_id` (the Sampler intent ID) and check
-`attempt_no`. Compare extending the Session search with a Sampler CLI link, and check whether a
-metadata filter suffices or a direct link needs a trace ID.
-
-**Exit:** a reviewed design for both kinds of Session, then implementation nodes. It names the link
-format and entry point. An attempt and its retry resolve separately, even when another Session
-shares the Identity. It says what a broken stream leaves visible, and how to report an unavailable
-trace: a call rejected before LiteLLM, a route that bypasses it, or an expired trace. Links respect
-Langfuse access controls and keep prompts and responses out of URLs. Bring
-[coverage gaps](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness) to the
-diagnostics review without waiting for a UI rollout.
+Review the entry point, URL format and [coverage cases](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness)
+before implementation. Distinguish retries and shared Identities, explain missing or partial
+traces, enforce Langfuse access and keep prompts and responses out of URLs. Bring coverage
+gaps to diagnostics review without waiting for UI rollout.
 
 ### `PROVIDER_DIAGNOSTICS_DESIGN` — decide whether to retain provider exchanges and where
 
-**Partly decided, December 17.** Raw HTTP capture in Sampler and History is retired (4fc88f6c4).
-Use parsed evidence and Langfuse where available. A [short-lived ingress recorder](task_freezer.md#llm_http_recorder--short-lived-raw-http-debugging)
-is deferred until a debugging case requires it. The ownership and lifetimes of parsed
-records and completed intents remain open. Distinguish reconstructed requests from exact bytes.
+**Partly decided, 2026-12-17.** Keep raw HTTP capture retired. Use parsed evidence
+and Langfuse where available. Distinguish reconstruction from exact bytes.
+[A short-lived recorder](task_freezer.md#llm_http_recorder--short-lived-raw-http-debugging) needs a concrete debugging case.
 
-Draft the [harness policy](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness)
-now. Use the [evidence inventory](../debug/storage/2026_12_18_sampler.md#readers-and-lifetimes)
-and Langfuse coverage for final review.
-[Measure remaining fragmented results](storage_representations.md#verify-provider-evidence).
-Record what Claude Code, Codex
-and central Sampler expose, who can inspect each copy, how handoff, expiry and Session deletion
-work, and which records must survive for continuation and recovery. Decide the lifetime of
-completed intents separately from their diagnostic payloads.
+Draft [per-harness policy](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness)
+now. For review, combine the [reader inventory](../debug/storage/2026_12_18_sampler.md#readers-and-lifetimes),
+[fragment measurements](storage_representations.md#verify-provider-evidence) and Langfuse coverage.
+Name owners, readers, handoff, deletion, expiry and recovery needs for Claude, Codex and Sampler.
+Decide completed intent lifetime separately from diagnostic payloads.
 
 ### `CENTRAL_DELTA_SETTLEMENT` — consider dropping central Sessions' streamed deltas
 
-**Unscheduled; operator, 2026-12-22: keep them for now.** Central Sessions keep every streamed
-delta after its item completes, in both journals. Sampler records each Responses stream event as a
-`provider` boundary record plus a derived `TextDelta` or `ToolArgumentsDelta`
-([provider evidence](../sampler/internal/sessionstore/provider_evidence.go)); History stores the
-exported copy. [Delta settlement](../history_service/README.md#delta-settlement) matches only
-native Codex and Claude Code frames, so it never settles these. A sampled staging census
-(2026-12-22) put them at ~15% of compressed Sampler journal blocks and ~20% of History's, still
-growing with each central Session. A fix drops an item's deltas once its stored
-`response.output_item.done` reproduces them exactly, then removes existing ones in a background
-migration.
+**Unscheduled, keep deltas for now (operator 2026-12-22).** [Native settlement](../history_service/README.md#delta-settlement)
+leaves [central deltas](../debug/storage/README.md#december-22) in both journals.
+Before dropping any, prove that stored `response.output_item.done` reproduces the item's
+[provider and derived deltas](../sampler/internal/sessionstore/provider_evidence.go) exactly.
+Include a background migration for existing entries.
 
 ### `SAMPLER_CONTEXT_RETENTION` — measure what Sampler still needs after compaction
 
-**Ready, read-only.** For [minimal Sampler retention](service_and_storage_boundaries.md#minimal-sampler-retention),
-identify what each hosted Session needs to resume with History offline. Trace the
-[full transcript and active context](../sampler/SPEC.md#implementation-and-database-ownership)
-through compaction. Compare like-sized contexts with different histories, counting shared
-content once. Report unique bytes pinned by old items, frozen requests and completed intents.
-Identify which references retry, model changes, inspection and recovery need and when each can
-expire. Measure optional diagnostics and the exported journal tail separately.
+**Ready, read-only.** For [minimal retention](service_and_storage_boundaries.md#minimal-sampler-retention),
+compare equal [active contexts](../sampler/SPEC.md#implementation-and-database-ownership)
+with different histories after compaction. Count unique bytes pinned by old items, frozen
+requests and completed intents. Identify expiry limits for offline continuation, retries,
+model changes, inspection and recovery. Separate diagnostics and the exported tail.
 
 ### `HISTORY_BODY_SHARING` — measure repeated bodies in History
 
-**Ready, read-only.** Follow a [tool output](../debug/storage/2026_11_13_growth.md#measured-targets)
-from native frame to semantic event and projected chunks. Measure the net savings from
-[one immutable body](storage_representations.md#share-bodies-across-events-and-projections)
-including references and indexes. Preserve distinct calls, source links and revision reads.
-Changing what the fold stores waits for `JOURNAL_REPRESENTATION_DESIGN`.
+**Ready, read-only.** Measure [one immutable body](storage_representations.md#share-bodies-across-events-and-projections)
+across native frames, semantic events and projections, net of references and indexes.
+Preserve distinct calls, source links and revision reads. Changing the fold waits for `JOURNAL_REPRESENTATION_DESIGN`.
 
 ### `CODEX_EXCLUSIONS_CHECK` — verify response exclusions by route
 
-**Partially verified.** Extend the [staging measurements](storage_representations.md#verify-codex-response-exclusions)
-to the remaining subscription and direct API routes. Record which paths honor the header,
-whether aggregate usage survives and how much wire and stored payload each saves.
+**Partially verified.** Extend the [matched probe](storage_representations.md#verify-codex-response-exclusions)
+to remaining subscription and direct API routes. Report header support, aggregate usage and
+wire and storage savings.
 
 ### `JOURNAL_STORAGE_BASELINE` — measure staging journal packing
 
-Both writers now pack events. The [December samples](../debug/storage/2026_12_14_wal.md#why-ordinary-rows-still-churn)
-measure insert and delete churn. Compare relation growth per day and bytes per retained event
-against the [November baseline](../debug/storage/2026_11_13_growth.md#november-24-recurrence).
-Distinguish historical backfill from new writes and measure append sizes and partial seal
-outcomes by kind before tuning.
+**Read-only baseline.** Measure daily growth and bytes per retained event against
+[November](../debug/storage/2026_11_13_growth.md#november-24-recurrence) and
+[post-vacuum sizes](../debug/storage/README.md#december-25). Separate backfill from new traffic.
+Report [append sizes and partial seals by kind](storage_representations.md#journal-operations) before tuning.
 
 ### `SAMPLER_JOURNAL_AUDIT` — verify exported prefixes
 
-**Ready, read-only.** The [earlier comparison](../debug/storage/2026_12_19_cleanup.md#why-exact-matches-fell-short)
-found inline bodies on one side and matching digests on the other. With
-[HTTP cleanup verified](../debug/storage/2026_12_19_cleanup.md#http-body-cleanup),
-repeat the [exact audit](../sampler/docs/journal_audit.md) with a
-4,096-entry tail. Report complete matching prefixes, encoded bytes, exclusions and inspection
-limits. A checkpoint estimate cannot establish equality. Do not issue protection or delete entries.
+**Ready, read-only.** Repeat the [exact audit](../sampler/docs/journal_audit.md) with
+a 4,096-entry tail after [HTTP cleanup](../debug/storage/2026_12_19_cleanup.md#http-body-cleanup).
+Report matching whole prefixes, bytes, [exclusions and inspection limits](sampler_journal_retention.md#decision-and-preview).
+Checkpoint agreement alone cannot establish equality. No protection or deletion.
 
 ### `SAMPLER_JOURNAL_RETENTION_DESIGN` — decide how much exported history Sampler keeps
 
-**Operator decision.** Keep both journals, rely on the producer for old reads, or let
-History own the exported prefix? Prefer a [bounded Sampler tail](sampler_journal_retention.md#implementation-and-validation-gates)
-where History can protect the original entries. Keep unexported work and recovery state local. Review independent restores, export-disabled deployments,
-Session deletion and rollback before transferring ownership.
-
-Use the exact audit to decide whether to trial one idle Session. Identify what would allow
-zero local tail after verified handoff in the minimal deployment.
+**Operator decision after the audit.** Keep both journals, read old cursors from the
+producer or let History protect originals? Prefer a [bounded local tail](sampler_journal_retention.md#decision-and-preview)
+with History protection. Review independent restores, disabled export, deletion and rollback.
+Decide whether to trial one idle Session and what a future zero tail would require.
 
 ### `SAMPLER_JOURNAL_PRUNE_TRIAL` — test one protected prefix
 
-**Held by `BACKUP_RESTORE_HOLD`.** Neither HTTP cleanup nor a matching audit authorizes
-protection or deletion. Proceed only if the operator chooses History ownership, explicitly
-lifts the hold and the [restore, reader, rollback and proof checks](sampler_journal_retention.md#implementation-and-validation-gates)
-pass. Keep at least 4,096 entries locally for [one idle Session](../sampler/README.md#reclaim-one-protected-journal-page).
-Verify exact History replay, export and continuation after the trial. Measure WAL and space
-reuse before considering a wider prune. This task does not re-enable backups.
+**Held by `BACKUP_RESTORE_HOLD`.** Require History ownership, explicit trial approval,
+release of the hold and [restore, reader, rollback and proof checks](sampler_journal_retention.md#implementation-and-validation-gates).
+Limit to one idle Session and one page with at least 4,096 entries retained locally.
+Verify exact History replay, export and continuation. Measure WAL and space reuse before
+considering expansion. No backup re-enable.
 
 ### `SAMPLER_EXPORT_COALESCING_TRIAL` — deferred staging experiment
 
-Keep the coalescing window at zero. The [WAL and backlog samples](../debug/storage/2026_12_14_wal.md#wal-during-historical-cleanup)
-include migration traffic. The [first instrumented window](../debug/storage/2026_12_14_wal.md#history-packing-before-export-coalescing)
-found too few total or fresh entries in 77% of packing attempts. The short
-[window between Jobs](../debug/storage/2026_12_18_sampler.md#between-the-history-scan-and-its-retry)
-measured 41%. Outside maintenance windows, match the zero-window control to the workload of the
-[Sampler trial](../sampler/README.md#apb-v1-journal-repacking-and-verification)
-with a 50 ms window and a 64-entry threshold. Keep the 512-entry page cap, byte budgets,
-packing thresholds and workload mix fixed. Compare append sizes, ordinary inserts and deletes
-per cursor, WAL per cursor, backlog and time from outbox commit to History and Thread visibility
-for quiet and busy Sessions, including first and terminal events. Check immediate catch-up,
-ordered replay, digest preservation and commit-before-ACK. Restore the zero window and record the
-results and rollout decision here before changing defaults.
+**Deferred. Keep the window at zero.** Outside [maintenance windows](../debug/storage/2026_12_18_sampler.md#between-the-history-scan-and-its-retry), compare the
+[50 ms, 64-entry trial](../sampler/README.md#apb-v1-journal-repacking-and-verification)
+against a matched zero-window control. Keep the 512-entry cap, byte budgets, packing thresholds
+and workload fixed. Measure backlog, visibility, write cost and catch-up. Check ordered replay,
+digests and commit-before-ACK. Restore zero and record results and rollout decision before
+changing defaults.
 
 ### `JOURNAL_STORAGE_DESIGN` — choose how to store retained event values
 
-**Operator decision requested, 2026-11-24.** Can an existing library or backend provide
-cross-record compression behind simple value writes, lookups and scans while preserving sampler
-recovery, History replay and whole-session deletion? Prioritize engine-managed compression and
-evaluate content references, including alternatives to PostgreSQL. Begin the workload study now. Use the
-post-rollout baseline for the final comparison. **Exit:** bring the operator a measured
-recommendation, including the option of retaining the stopgap, before scheduling implementation.
-The [storage plan](storage_representations.md#journal-storage-decision) owns
-the comparisons. Coordinate any change to what History retains with the journal representation
-decision below.
+**Operator decision requested 2026-11-24.** Begin [storage comparisons](storage_representations.md#journal-storage-decision)
+now. Use `JOURNAL_STORAGE_BASELINE` for final review. Prefer engine-managed compression if
+it preserves simple writes, lookups, scans, Sampler recovery, History replay and Session
+deletion. Include alternative backends and keeping today's format. Bring measured costs to
+the operator before implementation.
 
-**Follow-up: duplicated packing in Sampler and History.** The sampler packs its journal,
-reads the events back for export, and History packs the imported events again for cursor-
-and kind-filtered reads. Use one exported event range to measure encode/decode CPU, WAL
-and retained bytes on both sides. Compare keeping separate layouts, sharing only the packer
-code, and reusing sealed data across export. Sharing code alone would still compress and
-store the events twice. Recommend which work, if any, to remove while preserving sampler
-recovery during a History outage, idempotent import, filtered replay and independent retention.
-This decision can follow the block-size experiment; it does not gate tuning either writer.
-Commit the experiment's dated results on real staging event windows and its repeatable
-measurement procedure in ducktape. Include the observed CPU, I/O and storage trade-offs by
-block target, codec and level; publish aggregate measurements without event payloads.
+[Duplicated packing](storage_representations.md#packing-on-both-sides-of-export) can follow
+the block-size experiment without gating tuning. Coordinate retained content with
+`JOURNAL_REPRESENTATION_DESIGN`.
 
 ### `JOURNAL_REPRESENTATION_DESIGN` — History as stored journals
 
-**Decision, unscheduled.** Retire the shared projection and its tables? Prefer verbatim
-harness journals and per-kind rendering on read. Implementation deferred December 23.
-Define the smallest common surface for inputs, turns, status and
-usage. Compare it with the existing stored projection. [Journal and Thread ADR](../docs/adr_journal_and_thread.md)
+**Decision, unscheduled. Implementation deferred 2026-12-23.** Compare stored projections with
+verbatim [journals](../docs/adr_journal_and_thread.md) rendered by kind on read. Prefer the
+latter. Define common inputs, turns, status and usage. Can [adapter normalization](native_harness_interfaces.md#output)
+go too? Account for the [browser fold](../docs/thread_view_sync.md). Decide input separately.
 
-- Evaluate eliminating both [adapter normalization](native_harness_interfaces.md#output) and
-  persistent projection. The [browser fold](../docs/thread_view_sync.md) still uses normalized events.
-  Keep [input translation](#native_harness_interfaces_design--expose-native-harness-interfaces-past-the-runtime)
-  a separate choice.
-- Before [sharing bodies](storage_representations.md#share-bodies-across-events-and-projections)
-  across events and projections, measure [retained copies](../debug/storage/README.md#inside-postgresql-december-19)
-  and decide representation, ownership, read authority, retention, replay and continuation.
-  Evaluate OTel/Langfuse for diagnostics against required fidelity and retention. Telemetry
-  alone cannot establish durable recovery.
-- Demote History for ordinary work only where the [Thread trial](thread_spike.md#history-while-threads-mature)
-  succeeds. Preserve standalone Session inspection and command reconciliation.
+Before [sharing bodies](storage_representations.md#share-bodies-across-events-and-projections),
+measure copies and settle representation, ownership, read authority, retention, replay and
+continuation. Evaluate OTel/Langfuse fidelity and expiry separately from durable recovery.
+Demote History only where the [Thread trial](thread_spike.md#history-while-threads-mature)
+succeeds. Preserve standalone inspection and command reconciliation.
 
 ### `NATIVE_HARNESS_INTERFACES_DESIGN` — expose native harness interfaces past the Runtime
 
-**Decision, unscheduled; operator, 2026-11-14 20:34 UTC:** considering whether the Environment Runtime
-should expose Codex's and Claude's interfaces, input and output, more directly instead of translating
-to neutral projections and from generic commands. **Operator, 2026-11-16 06:38 UTC:** two coherent
-shapes, nothing in between: (a) the Runtime forwards the harness's own protocol, or (b) it does all
-the translation, as today; a shared commands layer raises where it lives. **06:58 UTC:** (b) stays
-by default as the status quo, no migration within about a week; the abstraction leaks and fancier
-features (Agentplane-hosted tools for the model) would leak more; this is the input side of the
-managed Thread versus harness Journal split.
-[`native_harness_interfaces.md`](native_harness_interfaces.md) maps what the Runtime decides beside
-the process and where each shape puts it. **Recommendation:** (b), with the shared layer in the
-Runtime and the central sampler; harness-specific features as Runtime-framed operations typed per
-kind. Under (a) the layer would sit in `session_dispatcher`, never `environments`, and the output
-half would follow
-[`JOURNAL_REPRESENTATION_DESIGN`](#journal_representation_design--history-as-stored-journals)'s
-journal view. **Open question:** where the neutral-command translator lives long-term; revisit when
-a feature such as driver-hosted tools crosses the common set.
+**Decision, unscheduled.** Revisit [translation ownership](native_harness_interfaces.md)
+when features such as driver-hosted tools exceed the common commands. Compare (a) forwarding
+the native protocol with translation in Dispatcher and (b) full Runtime translation.
+Prefer (b), the operator's default, with typed extensions per kind and common commands in
+Runtime and central sampler. Under (a), keep translation out of Environments and wait for
+`JOURNAL_REPRESENTATION_DESIGN`'s journal view before dropping derived Events.
 
 ## 13. Delivery boundaries, APIs and harness identity
 
