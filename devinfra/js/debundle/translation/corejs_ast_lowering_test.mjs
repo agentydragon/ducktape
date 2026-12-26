@@ -23,53 +23,33 @@ function run(programs) {
     .map((line) => JSON.parse(line));
 }
 
+function census(name, source) {
+  const ast = file(`${name}.json`, JSON.stringify(dumpSource(source, { includeOpaqueCaptures: true })));
+  return JSON.parse(execFileSync(process.env.COREJS, ["--lowering-census", ast], { encoding: "utf8" }));
+}
+
 // Census counts concrete refusals even if structural mode could retain the unit.
-const concreteCensusSource = `import { imported } from "./provider.mjs";
+const concrete = census(
+  "concrete-census",
+  `import { imported } from "./provider.mjs";
   const a = 1, b = imported;
   ${Array.from({ length: 25 }, (_, i) => `const f${i} = [, ...[2]];`).join("\n")}
   const date = new Date();
-  export { a };`;
-const concretePath = file(
-  "concrete-census.json",
-  JSON.stringify(dumpSource(concreteCensusSource, { includeOpaqueCaptures: true }))
+  export { a };`
 );
-const concreteBrowserContract = file("concrete-browser.json", JSON.stringify({ profile: "browser-page" }));
-const concreteCensus = (args = []) =>
-  JSON.parse(execFileSync(process.env.COREJS, ["--lowering-census", concretePath, ...args], { encoding: "utf8" }));
-const concreteEmpty = concreteCensus();
-const concreteBrowser = concreteCensus(["--host-contract", concreteBrowserContract]);
-assert.equal(concreteEmpty.units, 28);
-assert.equal(concreteBrowser.units, concreteEmpty.units);
-assert.equal(concreteBrowser.lowering_refusals.length, 25);
-assert.equal(concreteEmpty.lowering_refusals.length, 26);
+assert.equal(concrete.units, 28);
 assert.deepEqual(
-  concreteBrowser.lowering_refusals.map(({ unit }) => unit),
+  concrete.lowering_refusals.map(({ unit }) => unit),
   Array.from({ length: 25 }, (_, i) => i + 3)
 );
 
 // Preserve the actual first failure's typed cause when a later unsupported
-// construct appears in the same statement or a label wraps the failing loop.
-const firstCausePath = file(
-  "first-cause.json",
-  JSON.stringify(
-    dumpSource('Object.f(import("later")); outer: while (true) { if (stopNow) break outer; }', {
-      includeOpaqueCaptures: true,
-    })
-  )
-);
-const firstCause = JSON.parse(
-  execFileSync(process.env.COREJS, ["--lowering-census", firstCausePath], { encoding: "utf8" })
-);
-assert.deepEqual(firstCause.lowering_refusals, [
+// construct appears in the same statement.
+assert.deepEqual(census("first-cause", 'Object.f(import("later"), [, ...[2]]); const a = Math;').lowering_refusals, [
   {
     unit: 0,
-    reason: "unsupported global Object",
-    cause: { kind: "unsupported_global", name: "Object" },
-  },
-  {
-    unit: 1,
-    reason: "unsupported global stopNow",
-    cause: { kind: "unsupported_global", name: "stopNow" },
+    reason: "unsupported linked expression ImportExpression",
+    cause: { kind: "unsupported_linked_expression", expression: "ImportExpression" },
   },
 ]);
 
@@ -93,50 +73,6 @@ assert.deepEqual(
   JSON.parse(execFileSync(process.env.DUMP_AST, [censusJs], { encoding: "utf8" })),
   dumpSource(censusSource)
 );
-
-const globalsFile = file("census-globals.json", JSON.stringify(dumpSource("const a = Object, b = Math;")));
-function censusFor(args = []) {
-  return JSON.parse(
-    execFileSync(process.env.COREJS, ["--lowering-census", globalsFile, ...args], { encoding: "utf8" })
-  );
-}
-function contract(name, value) {
-  return file(`${name}.json`, JSON.stringify(value));
-}
-const emptyCensus = censusFor();
-assert.equal(emptyCensus.hostProfile, "empty");
-assert.deepEqual(
-  emptyCensus.lowering_refusals.map(({ cause }) => cause.name),
-  ["Object", "Math"]
-);
-const emptyPath = contract("empty", { profile: "empty" });
-assert.deepEqual(censusFor(["--host-contract", emptyPath]), emptyCensus);
-const ecmaPath = contract("ecma", { profile: "ecmascript" });
-const ecmaCensus = censusFor(["--host-contract", ecmaPath]);
-assert.equal(ecmaCensus.hostProfile, "ecmascript");
-assert.deepEqual(
-  ecmaCensus.lowering_refusals.map(({ cause }) => cause.name),
-  ["Math"]
-);
-const browserPath = contract("browser", { profile: "browser-page" });
-const browserCensus = censusFor(["--host-contract", browserPath]);
-assert.equal(browserCensus.hostProfile, "browser-page");
-assert.deepEqual(browserCensus.lowering_refusals, []);
-const ecmaStable = contract("ecma-stable", {
-  profile: "ecmascript",
-  stableIntrinsicValues: ["Object.defineProperty"],
-});
-assert.deepEqual(censusFor(["--host-contract", ecmaStable]), ecmaCensus);
-const invalidContract = contract("invalid-stable", {
-  profile: "browser-page",
-  stableIntrinsicValues: ["Object.defineProperty"],
-});
-const malformedContract = file("malformed-contract.json", "{");
-const forbidden = contract("bad-profile", { profile: "unknown" });
-for (const invalidPath of [invalidContract, malformedContract, forbidden]) {
-  const result = spawnSync(process.env.COREJS, ["--lowering-census", globalsFile, "--host-contract", invalidPath]);
-  assert.equal(result.status, 1, `census must reject ${invalidPath}`);
-}
 
 // Each seed builds a fresh module and binding chain. Throwing the last value
 // makes precision, shadowing and initialization observable in Node and CoreJS.
@@ -477,22 +413,6 @@ for (const [i, source] of optionalTailSources.entries()) {
     source
   );
 }
-
-// The empty-profile classifier still refuses the untouched ambient root.
-const ambientTailPath = file(
-  "optional-tail-ambient.json",
-  JSON.stringify(dumpSource("globalThis?.process?.env.DEBUG;"))
-);
-const ambientTail = JSON.parse(
-  execFileSync(process.env.COREJS, ["--lowering-census", ambientTailPath], { encoding: "utf8" })
-);
-assert.deepEqual(ambientTail.lowering_refusals, [
-  {
-    unit: 0,
-    reason: "unsupported global globalThis",
-    cause: { kind: "unsupported_global", name: "globalThis" },
-  },
-]);
 
 const optionalCallback = `
   let trace = "";

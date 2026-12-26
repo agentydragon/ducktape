@@ -1014,7 +1014,6 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/StableIntrinsicDescriptor.lean"],
     module_system = True,
     deps = [
-        ":corejs_host_profile",
         ":corejs_runtime_ecmascript_object_prototype",
         ":corejs_runtime_host_properties",
         ":corejs_syntax",
@@ -1198,7 +1197,6 @@ lean_library(
         ":corejs_estree_name",
         ":corejs_host_profile",
         ":corejs_linked_input",
-        ":corejs_stable_intrinsic_descriptor",
         ":corejs_structural_refusal",
         ":estree_decode",
         ":estree_units",
@@ -1580,7 +1578,6 @@ lean_library(
         ":corejs_runtime_web_dom_exception",
         ":corejs_runtime_web_mutation_observer",
         ":corejs_runtime_web_names",
-        ":corejs_runtime_web_window_globals",
         ":corejs_runtime_web_window_standard",
     ],
 )
@@ -2844,12 +2841,6 @@ lean_proof_test(
 )
 
 lean_library(
-    name = "corejs_runtime_web_window_globals",
-    srcs = ["EsmSplit/CoreJS/Runtime/Web/Window/Globals.lean"],
-    module_system = True,
-)
-
-lean_library(
     name = "corejs_number",
     srcs = ["EsmSplit/CoreJS/Number.lean"],
     module_system = True,
@@ -3930,15 +3921,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_runtime_host",
-        ":corejs_runtime_web_window_globals",
     ],
-)
-
-executable_test(
-    name = "corejs_host_profile_test",
-    src = "EsmSplit/CoreJS/Host/Test/HostProfileTest.lean",
-    module_system = True,
-    deps = [":corejs_host_profile"],
 )
 
 lean_library(
@@ -4314,8 +4297,8 @@ lean_library(
     deps = [
         ":corejs_runtime_ecmascript_native_calls",
         ":corejs_runtime_ecmascript_premises",
-        ":corejs_runtime_host",
-        ":corejs_runtime_web_window_globals",
+        ":corejs_runtime_ecmascript_spec_realm_table",
+        ":corejs_runtime_web_window_standard",
     ],
 )
 

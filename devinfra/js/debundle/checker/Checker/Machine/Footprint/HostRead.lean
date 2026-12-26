@@ -185,11 +185,6 @@ def hostPrim? (answers : Answers) (call : ∀ w, Call w) (p : Prim) (args : List
   | .globalTypeof name => do return (← globalTypeof? answers name).cast fun _ _ _ _ => rfl
   | .globalRef name => do return (← observedRef? answers (.binding name)).cast fun _ _ _ _ => rfl
   | .importMeta key => do return (← hostRef? answers (.importMeta key)).cast fun _ _ _ _ => rfl
-  | .wellKnownSymbol sym => do
-    return (← (← hostRef? answers (.property "Symbol" sym.member)).then_
-      (g := fun w value => (if value == .host sym.description then pure (.symbol (.wellKnown sym))
-        else unknown s!"ambient {sym.description} has an unsupported identity" : M w Val))
-      fun _ _ => blind_check _ _ _).cast fun _ _ _ _ => rfl
   | _ => failure
 
 end Debundle.Checker.Footprint

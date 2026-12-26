@@ -244,29 +244,8 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     readObservedRef (.binding name)
   | .importMeta key =>
     readHostRef (.importMeta key)
-  | .wellKnownSymbol sym =>
-    let value ← readHostRef (.property "Symbol" sym.member)
-    if value == .host sym.description then
-      pure (.symbol (.wellKnown sym))
-    else
-      unknown s!"ambient {sym.description} has an unsupported identity"
   | .iteratorSymbol => pure (.symbol (.wellKnown .iterator))
   | .iteratorObject => .obj <$> requireIteratorObject "iterator protocol value is not an object" (arg 0)
-  | .freshSymbol =>
-    match ← readHostRef (.binding "Symbol") with
-    | .host IntrinsicName.symbol =>
-      match args with
-      | [] | [.str _] => allocSymbol
-      | _ =>
-        unknown "unsupported Symbol description"
-    | _ =>
-      unknown "ambient Symbol has an unsupported identity"
-  | .opaqueAmbientRef name =>
-    unknown s!"ambient binding {name} is reached"
-  | .opaqueConstructorRef name =>
-    unknown s!"ambient constructor {name} is reached"
-  | .opaqueAmbientMemberRef receiver member =>
-    unknown s!"ambient member {receiver}.{member} is reached"
   | .instanceOf =>
     instanceOf call (arg 0) (arg 1)
   | .privateSlot op =>
@@ -274,25 +253,6 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   | .callWithReceiver =>
     call (arg 0) (arg 1) (args.drop 2)
   | .stringSplit => stringSplit call (arg 0) (arg 1) (arg 2)
-  | .checkArrayFrom =>
-    let .host IntrinsicName.array ←
-      readHostRef (.binding "Array") | unknown "Array.from requires the intrinsic Array constructor"
-    let .host "%Array.from%" ←
-      readHostRef
-          (.property IntrinsicName.array "from") | unknown "Array.from requires the intrinsic method"
-    pure .undef
-  | .templateIterable =>
-    let v := arg 0
-    let .obj a := v | unknown "Array.from source needs a modeled iterable"
-    let o ← getNonProxyObj a
-    if !(o.array && o.testIntegrity .frozen) then
-      unknown "Array.from source is not a template array"
-    else
-      match ← lookupProp a (.symbol (.wellKnown .iterator)) with
-      | some (.data (.host "Array.prototype.values") ..) =>
-        pure v
-      | _ =>
-        unknown "template Array.from requires the intrinsic array iterator"
   | .templateArray cooked =>
     let values := if cooked then args.drop 1 else args
     let raw := if cooked then args.head? else none
