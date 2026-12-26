@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from ai_session_archive.database import FileVersionImportRecordRow, FileVersionImportRow, FileVersionRow
 from ai_session_archive.record_json import RecordJsonParseError
-from ai_session_archive.record_payloads import ParsedRecord, store_payloads
+from ai_session_archive.record_payloads import ParsedRecord, payload_id, store_payloads
 from ai_session_archive.version_lineage import effective_payload_ids
 
 
@@ -34,15 +34,25 @@ class FileStaging:
                 return
             if start > stage.imported_record_count:
                 raise RuntimeError(f"file import {version_id} is missing records before {start}")
-            payloads = store_payloads(db, records)
+            payloads = [payload_id(record.sha256) for record in records]
+            # The parent's lineage already references any payload it holds at the same ordinal.
+            parent_ids = (
+                effective_payload_ids(db, parent, parent_ranks, start, start + len(records))
+                if parent is not None
+                else []
+            )
+            store_payloads(
+                db,
+                [
+                    record
+                    for index, record in enumerate(records)
+                    if index >= len(parent_ids) or parent_ids[index] != payloads[index]
+                ],
+            )
             committed = min(len(records), stage.imported_record_count - start)
             if committed:
                 inherited = min(committed, max(0, stage.shared_prefix_record_count - start))
-                if inherited and (
-                    parent is None
-                    or effective_payload_ids(db, parent, parent_ranks, start, start + inherited)
-                    != [payload.id for payload in payloads[:inherited]]
-                ):
+                if inherited and (parent is None or parent_ids[:inherited] != payloads[:inherited]):
                     raise RuntimeError("file content hash collides with staged prefix")
                 stored = list(
                     db.execute(
@@ -56,33 +66,24 @@ class FileStaging:
                     ).tuples()
                 )
                 expected = [
-                    (payload.id, record.byte_offset)
+                    (payload, record.byte_offset)
                     for record, payload in zip(records[inherited:committed], payloads[inherited:committed], strict=True)
                 ]
                 if stored != expected:
                     raise RuntimeError("file content hash collides with staged records")
             matching_prefix = parent is not None and stage.shared_prefix_record_count == stage.imported_record_count
-            parent_ids = (
-                effective_payload_ids(db, parent, parent_ranks, start + committed, start + len(records))
-                if matching_prefix and parent is not None
-                else []
-            )
             for index in range(committed, len(records)):
                 record, payload = records[index], payloads[index]
                 if isinstance(record.json, RecordJsonParseError):
                     stage.parse_issue_count += 1
                 if matching_prefix:
-                    parent_index = index - committed
-                    if parent_index < len(parent_ids) and parent_ids[parent_index] == payload.id:
+                    if index < len(parent_ids) and parent_ids[index] == payload:
                         stage.shared_prefix_record_count += 1
                         continue
                     matching_prefix = False
                 db.add(
                     FileVersionImportRecordRow(
-                        import_id=version_id,
-                        ordinal=start + index,
-                        byte_offset=record.byte_offset,
-                        payload_id=payload.id,
+                        import_id=version_id, ordinal=start + index, byte_offset=record.byte_offset, payload_id=payload
                     )
                 )
             stage.imported_record_count = max(stage.imported_record_count, start + len(records))
