@@ -1,4 +1,4 @@
-"""Trusted provider code comes from local files. Only owner preferences go on the profile volume."""
+"""Trusted provider code comes from local files. Owner preferences live in each Chrome profile."""
 
 import json
 from pathlib import Path

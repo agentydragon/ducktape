@@ -1,9 +1,10 @@
 """Check owner login and the separation between public desktop and private callers."""
 
 import asyncio
+import sqlite3
 import time
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock
 
@@ -54,6 +55,89 @@ connections:
     return load_config(path)
 
 
+_COOKIE = "__Host-attendant_dashboard"
+_MONTH = 30 * 24 * 60 * 60
+
+
+def _dashboard(tmp_path: Path, **overrides: str) -> TestClient:
+    config = owner_config(
+        _ORIGIN, {**_ENV, "ATTENDANT_OWNER_SESSION_DB": str(tmp_path / "sessions.sqlite3"), **overrides}
+    )
+    (tmp_path / "main").mkdir(exist_ok=True)
+    app = create_app(_shop_config(tmp_path), tmp_path, "o" * 32, sandbox=True, oidc=config)
+    claims = {
+        "iss": config.issuer,
+        "aud": config.client_id,
+        "sub": config.allowed_subject,
+        "preferred_username": "owner",
+        "exp": time.time() + 300,
+    }
+    app.state.oauth = Mock()
+    app.state.oauth.create_client.return_value.authorize_access_token = AsyncMock(return_value={"userinfo": claims})
+    return TestClient(app, base_url=_ORIGIN, follow_redirects=False)
+
+
+def test_dashboard_sessions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    client = _dashboard(tmp_path)
+    start = time.time()
+    monkeypatch.setattr(time, "time", lambda: start)
+    login = client.get("/auth/callback")
+    assert login.status_code == 303
+    assert f"Max-Age={_MONTH}" in login.headers["set-cookie"]
+    prior = client.cookies[_COOKIE]
+    assert client.get("/auth/callback").status_code == 303
+    first = client.cookies[_COOKIE]
+    assert prior != first
+    # Different browsers have separate cookie jars.
+    client.cookies.clear()
+    assert client.get("/auth/callback").status_code == 303
+    second = client.cookies[_COOKIE]
+    assert first != second
+    db_path = tmp_path / "sessions.sqlite3"
+    assert first.encode() not in db_path.read_bytes()
+    assert second.encode() not in db_path.read_bytes()
+    assert db_path.stat().st_mode & 0o077 == 0
+
+    # Rebuild the app after the original five-minute ID token has expired.
+    monkeypatch.setattr(time, "time", lambda: start + 3600)
+    restarted = _dashboard(tmp_path)
+    restarted.cookies.set(_COOKIE, prior)
+    assert restarted.get("/owner/profiles").status_code == 401
+    restarted.cookies.set(_COOKIE, first)
+    assert restarted.get("/owner/profiles").status_code == 200
+    assert restarted.post("/auth/logout", headers=_HEADERS).status_code == 303
+    again = _dashboard(tmp_path)
+    again.cookies.set(_COOKIE, first)
+    assert again.get("/owner/profiles").status_code == 401
+    again.cookies.set(_COOKIE, second)
+    assert again.get("/owner/profiles").status_code == 200
+    # The lifetime is absolute, even if a browser continues to send its cookie.
+    monkeypatch.setattr(time, "time", lambda: start + _MONTH)
+    assert again.get("/owner/profiles").status_code == 401
+    expired = _dashboard(tmp_path)
+    expired.cookies.set(_COOKIE, second)
+    assert expired.get("/owner/profiles").status_code == 401
+    with closing(sqlite3.connect(db_path)) as db:
+        assert db.execute("SELECT count(*) FROM sessions").fetchone() == (0,)
+
+
+@pytest.mark.parametrize(
+    ("setting", "value"),
+    [
+        ("ATTENDANT_ALLOWED_SUBJECT", "18"),
+        ("ATTENDANT_ISSUER", "https://other.example.test/"),
+        ("ATTENDANT_CLIENT_ID", "other"),
+        ("ATTENDANT_SESSION_SECRET", "rotated"),
+    ],
+)
+def test_owner_binding(tmp_path: Path, setting: str, value: str) -> None:
+    original = _dashboard(tmp_path)
+    assert original.get("/auth/callback").status_code == 303
+    new = _dashboard(tmp_path, **{setting: value})
+    new.cookies.update(original.cookies)
+    assert new.get("/owner/profiles").status_code == 401
+
+
 def test_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     @asynccontextmanager
     async def no_browsers(app: Starlette) -> AsyncIterator[None]:
@@ -64,7 +148,7 @@ def test_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         await asyncio.Event().wait()
 
     monkeypatch.setattr("attendant.service.serve_desktop", desktop)
-    config = owner_config(_ORIGIN, _ENV.copy())
+    config = owner_config(_ORIGIN, {**_ENV, "ATTENDANT_OWNER_SESSION_DB": str(tmp_path / "sessions.sqlite3")})
     state = tmp_path / "state"
     (state / "main").mkdir(parents=True)
     profile = Profile("main", state / "main", Metrics())
@@ -115,6 +199,10 @@ def test_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         with client.websocket_connect(url, subprotocols=[ticket], headers=_HEADERS) as viewer:
             assert client.post("/owner/profiles/main/reset", headers=_HEADERS).status_code == 409
             assert viewer.receive_bytes() == b"RFB 003.008\n"
+            other = TestClient(app, base_url=_ORIGIN, follow_redirects=False)
+            assert other.get("/auth/callback").status_code == 303
+            assert other.post("/auth/logout", headers=_HEADERS).status_code == 303
+            assert client.get("/owner/profiles").json()["main"]["viewing"]
             assert client.post("/auth/logout", headers=_HEADERS).headers["location"] == "/auth/signed-out"
             assert viewer.receive()["type"] == "websocket.close"
         assert client.get("/owner/profiles").status_code == 401
@@ -122,19 +210,7 @@ def test_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_owner_ui(tmp_path: Path) -> None:
     """Drive the bundled UI with Chromium's real Origin headers through the ASGI routes."""
-    config = owner_config(_ORIGIN, _ENV.copy())
-    (tmp_path / "main").mkdir()
-    app = create_app(_shop_config(tmp_path), tmp_path, "o" * 32, sandbox=True, oidc=config)
-    claims = {
-        "iss": config.issuer,
-        "aud": config.client_id,
-        "sub": config.allowed_subject,
-        "preferred_username": "owner",
-        "exp": time.time() + 300,
-    }
-    app.state.oauth = Mock()
-    app.state.oauth.create_client.return_value.authorize_access_token = AsyncMock(return_value={"userinfo": claims})
-    client = TestClient(app, base_url=_ORIGIN, follow_redirects=False)
+    client = _dashboard(tmp_path)
     assert client.get("/auth/callback").status_code == 303
 
     offline = True

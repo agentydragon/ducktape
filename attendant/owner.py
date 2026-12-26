@@ -1,10 +1,14 @@
 """The public dashboard uses an owner-bound Authentik session, separate from bearer APIs."""
 
 import asyncio
+import hmac
 import secrets
+import sqlite3
 import time
 from collections.abc import MutableMapping
+from contextlib import closing
 from dataclasses import dataclass, field
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI
@@ -18,15 +22,23 @@ from starlette.websockets import WebSocket
 from util.oidc_login import LoginConfig, LoginSession, install_login_routes
 
 _COOKIE = "__Host-attendant_dashboard"
+_SESSION_SECONDS = 30 * 24 * 60 * 60
 
 
-def owner_config(origin: str, env: MutableMapping[str, str]) -> LoginConfig:
+@dataclass(frozen=True, kw_only=True)
+class OwnerConfig(LoginConfig):
+    session_db: Path
+
+
+def owner_config(origin: str, env: MutableMapping[str, str]) -> OwnerConfig:
     # The browser and desktop subprocesses must not inherit the OIDC secrets.
-    config = LoginConfig(
+    config = OwnerConfig(
+        session_db=Path(env.pop("ATTENDANT_OWNER_SESSION_DB", "/data/owner-sessions.sqlite3")),
         issuer=env.pop("ATTENDANT_ISSUER"),
         client_id=env.pop("ATTENDANT_CLIENT_ID"),
         client_secret=SecretStr(env.pop("ATTENDANT_CLIENT_SECRET")),
         session_secret=SecretStr(env.pop("ATTENDANT_SESSION_SECRET")),
+        # The signed cookie used during the OIDC round trip has its own lifetime.
         session_seconds=8 * 60 * 60,
         public_base_url=origin,
         cookie_name="attendant_platforms",
@@ -54,42 +66,81 @@ def owner_config(origin: str, env: MutableMapping[str, str]) -> LoginConfig:
 @dataclass
 class _Session:
     expires_at: float
-    key: str = field(default_factory=lambda: secrets.token_urlsafe(32))
     revoked: asyncio.Event = field(default_factory=asyncio.Event)
 
 
 class OwnerPortal:
-    """One active dashboard session. Logout, replacement and expiry close its desktop."""
+    """One server owns the profile volume. Only login and logout need disk writes."""
 
-    def __init__(self, app: FastAPI, config: LoginConfig, dashboard: ASGIApp) -> None:
+    def __init__(self, app: FastAPI, config: OwnerConfig, dashboard: ASGIApp) -> None:
         self.dashboard = dashboard
         self.origin = config.public_base_url
-        self.session: _Session | None = None
+        self.config = config
+        # Restore only this owner's unexpired sessions. Keep polling and WebSocket
+        # authorization in memory, and publish changes only after SQLite commits.
+        if not config.session_db.exists():
+            config.session_db.touch(mode=0o600, exist_ok=False)
+        with closing(sqlite3.connect(config.session_db)) as db, db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS sessions (
+                    digest BLOB PRIMARY KEY NOT NULL, issuer TEXT NOT NULL,
+                    subject TEXT NOT NULL, expires_at REAL NOT NULL
+                )
+            """)
+            db.execute(
+                "DELETE FROM sessions WHERE expires_at <= ? OR issuer != ? OR subject != ?",
+                (time.time(), config.issuer, config.allowed_subject),
+            )
+            self.sessions = {
+                digest: _Session(expiry) for digest, expiry in db.execute("SELECT digest, expires_at FROM sessions")
+            }
         install_login_routes(app, config, on_login=self.login, on_logout=self.logout)
 
-    def login(self, request: Request, response: Response, identity: LoginSession) -> None:
-        if self.session:
-            self.session.revoked.set()
-        self.session = _Session(identity.expires_at)
-        response.set_cookie(
-            _COOKIE,
-            self.session.key,
-            max_age=max(0, int(identity.expires_at - time.time())),
-            secure=True,
-            httponly=True,
-            samesite="lax",
+    def _digest(self, key: str) -> bytes:
+        # Bind the opaque cookie to this deployment. Rotating the session
+        # secret invalidates every device without exposing tokens in SQLite.
+        return hmac.digest(
+            self.config.session_secret.get_secret_value().encode(),
+            f"attendant-dashboard\0{self.origin}\0{self.config.client_id}\0{key}".encode(),
+            "sha256",
         )
 
+    def _replace(self, request: Request, identity: LoginSession | None) -> str | None:
+        old = self._digest(request.cookies.get(_COOKIE, ""))
+        now = time.time()
+        expiry = now + _SESSION_SECONDS
+        key = None
+        with closing(sqlite3.connect(self.config.session_db)) as db, db:
+            removed = db.execute(
+                "DELETE FROM sessions WHERE digest = ? OR expires_at <= ? RETURNING digest", (old, now)
+            ).fetchall()
+            if identity is not None:
+                # Authentik verified the ID token at login. Its expiry does not
+                # shorten the fixed lifetime of this independent dashboard session.
+                key = secrets.token_urlsafe(32)
+                db.execute(
+                    "INSERT INTO sessions (digest, issuer, subject, expires_at) VALUES (?, ?, ?, ?)",
+                    (self._digest(key), identity.issuer, identity.subject, expiry),
+                )
+        for (digest,) in removed:
+            if session := self.sessions.pop(digest, None):
+                session.revoked.set()
+        if key is not None:
+            self.sessions[self._digest(key)] = _Session(expiry)
+        return key
+
+    def login(self, request: Request, response: Response, identity: LoginSession) -> None:
+        key = self._replace(request, identity)
+        assert key is not None
+        response.set_cookie(_COOKIE, key, max_age=_SESSION_SECONDS, secure=True, httponly=True, samesite="lax")
+
     def logout(self, request: Request, response: Response) -> None:
+        self._replace(request, None)
         response.delete_cookie(_COOKIE, secure=True, httponly=True, samesite="lax")
-        if self.session and self.current(request) is self.session:
-            self.session.revoked.set()
-            self.session = None
 
     def current(self, connection: HTTPConnection) -> _Session | None:
-        session = self.session
-        key = connection.cookies.get(_COOKIE, "")
-        if session and time.time() < session.expires_at and key.isascii() and secrets.compare_digest(key, session.key):
+        key = connection.cookies.get(_COOKIE)
+        if key and (session := self.sessions.get(self._digest(key))) and time.time() < session.expires_at:
             return session
         return None
 
