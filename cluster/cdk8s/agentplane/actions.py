@@ -318,6 +318,7 @@ class Actions(Construct):
         history: ServiceRef,
         dispatcher: ServiceRef,
         environment_service_endpoint: ServiceRef | None = None,
+        connect_github_observer: bool = True,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
         image_pull_policy: ImagePullPolicy = ImagePullPolicy.ALWAYS,
@@ -405,8 +406,10 @@ class Actions(Construct):
                     mcp_servers=props.mcp_servers,
                     mcp_client_metadata=props.mcp_client_metadata,
                     web_push=web_push,
-                    github_observer=_peer(
-                        github_observer.service(env.namespace), GITHUB_OBSERVER_URI, _PEER_TIMEOUT_SECONDS
+                    github_observer=(
+                        _peer(github_observer.service(env.namespace), GITHUB_OBSERVER_URI, _PEER_TIMEOUT_SECONDS)
+                        if connect_github_observer
+                        else None
                     ),
                     session_dispatcher=dispatcher_peer,
                     thread_service=(

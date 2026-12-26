@@ -11,6 +11,7 @@ load(
     "FIRECRACKER_GUEST_IMAGES",
     "FIRECRACKER_RUNNER_DISK_IMAGE",
     "GENERIC_DEVICE_PLUGIN_IMAGE",
+    "GITHUB_OBSERVER_IMAGE",
     "HARNESSES_IMAGES",
     "K3S_EXEC_PROPERTIES",
     "K3S_PERSISTENCE_PROPERTIES",
@@ -104,7 +105,11 @@ image_manifest(
 image_manifest(
     name = "firecracker_image_manifest",
     testonly = True,
-    fixture = BACKEND_SERVICE_IMAGES | FIRECRACKER_RUNNER_DISK_IMAGE,
+    fixture = {
+        label: reference
+        for label, reference in BACKEND_SERVICE_IMAGES.items()
+        if label != GITHUB_OBSERVER_IMAGE
+    } | FIRECRACKER_RUNNER_DISK_IMAGE,
     guest = FIRECRACKER_GUEST_IMAGES,
     pki = PKI_IMAGES,
     vm = GENERIC_DEVICE_PLUGIN_IMAGE,

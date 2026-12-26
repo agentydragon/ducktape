@@ -13,10 +13,7 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     fixture = suite_deployment.render(
-        runtime=SandboxRuntime.POD,
-        backend=Backend.LOCAL_MODEL,
-        include_app=False,
-        include_history_and_notifications=False,
+        runtime=SandboxRuntime.POD, backend=Backend.LOCAL_MODEL, include_app=False, include_history=False
     )
     write_fixture(args.output, fixture, models=MODEL_PLACEHOLDERS[Backend.LOCAL_MODEL])
 

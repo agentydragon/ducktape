@@ -639,7 +639,8 @@ def add_backend_services(
     *,
     models: Models,
     platform_callers: dict[ServiceAccountRef, Pods],
-    include_history_and_notifications: bool = True,
+    include_history: bool,
+    include_notifications: bool,
 ) -> Construct:
     # Control-plane `memory_request`s below are the measured peak working set (`memory/peaks.json`
     # in a suite's undeclared outputs) plus about half again, so the node keeps room for Sandboxes.
@@ -656,7 +657,7 @@ def add_backend_services(
     database_env = {"PGSSLMODE": EnvValue.from_value("disable")}
     session_receivers = (
         [history_service.service(env.namespace), llm_ingress.service(env.namespace)]
-        if include_history_and_notifications
+        if include_history
         else [llm_ingress.service(env.namespace)]
     )
     docs.Docs(
@@ -688,7 +689,7 @@ def add_backend_services(
     )
     notifications_caller = (
         {ServiceAccountRef(namespace=NAMESPACE, name=github_observer.NAME): github_observer.service(NAMESPACE).pods}
-        if include_history_and_notifications
+        if include_notifications
         else {}
     )
     orchestration_caller = actions.orchestration_callers(env)
@@ -709,16 +710,14 @@ def add_backend_services(
         session_claim_sync_interval=duration_pb2.Duration(seconds=5),
         runtime_proxy_readers=(RUNTIME_PROXY_TEST_READER_URI,),
         sessions_image="registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-control-plane:unset",
-        handoff_history_target=history_service.service(env.namespace).authority
-        if include_history_and_notifications
-        else None,
+        handoff_history_target=history_service.service(env.namespace).authority if include_history else None,
         registry_secret_name=None,
         placement=None,
         container_env=database_env,
         memory_request=Size.mebibytes(64),
         memory_limit=None,
     )
-    if include_history_and_notifications:
+    if include_history:
         history_service.HistoryService(
             chart,
             "history-service",
@@ -744,6 +743,7 @@ def add_backend_services(
         database_url=Database.ACTIONS.url(chart, namespace=env.namespace),
         history=history_service.service(NAMESPACE),
         dispatcher=runner_gateway.sessions_service(NAMESPACE),
+        connect_github_observer=include_notifications,
         environment_service_endpoint=(
             environment_service.peer(NAMESPACE) if actions.environment_service_required(env) else None
         ),
@@ -753,7 +753,7 @@ def add_backend_services(
         memory_request=Size.mebibytes(32),
         memory_limit=None,
     )
-    if include_history_and_notifications:
+    if include_notifications:
         github_observer.GitHubObserver(
             chart,
             "github-observer",

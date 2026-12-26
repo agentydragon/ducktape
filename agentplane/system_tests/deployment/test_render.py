@@ -918,6 +918,13 @@ def test_firecracker_fixture_uses_production_construct_and_discloses_cilium_boun
     assert fixture.selected_model_ids.codex == fixture_chart.LOCAL_MODEL_ROUTES.codex[0].id
     assert not any(doc["kind"] == "CiliumNetworkPolicy" for doc in fixture.objects)
 
+    for service in ("sessions", "history-service"):
+        find_resource(fixture.objects, "Deployment", service)
+    assert not any(doc["metadata"]["name"] == "github-observer" for doc in fixture.objects)
+    assert "github_observer" not in mounted_settings.actions(fixture.objects)
+    _, bootstrap = _postgres_bootstrap(fixture.objects)
+    assert "CREATE ROLE notifications " not in bootstrap
+
     template = _template(fixture.objects, environment_firecracker.NAME)
     assert "vm" not in template
     firecracker = template["firecracker"]

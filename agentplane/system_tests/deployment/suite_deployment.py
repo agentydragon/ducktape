@@ -32,12 +32,14 @@ def render(
     include_app: bool,
     include_mcp_edge: bool = False,
     include_central_sampler: bool = False,
-    include_history_and_notifications: bool = True,
+    include_history: bool = True,
     guest_root_host_disk: bool = False,
     short_sandbox_claims: bool = False,
 ) -> RenderedFixture:
-    if not include_history_and_notifications and (include_app or include_mcp_edge or include_central_sampler):
-        raise ValueError("App, MCP Edge and central sampler fixtures require History and Notifications")
+    if not include_history and (include_app or include_mcp_edge or include_central_sampler):
+        raise ValueError("App, MCP Edge and central sampler fixtures require History")
+    # Firecracker drives native Sessions and History; the VM scenario also probes Notifications.
+    include_notifications = include_history and runtime is not SandboxRuntime.FIRECRACKER
     models = MODEL_PLACEHOLDERS[backend]
     if include_central_sampler:
         if backend is not Backend.LOCAL_MODEL:
@@ -65,7 +67,7 @@ def render(
         oauth_secret_items=("client-secret",) if include_app else (),
         central_sampler_session_delegation=include_central_sampler,
     )
-    if not include_history_and_notifications:
+    if not include_history:
         # The Pod platform suite uses real sandbox Actions and Dispatcher reads without launching a Session.
         action_props = replace(action_props, orchestration_v1=None, sessions=None, history=None)
     env = fixture_chart.environment(
@@ -81,8 +83,9 @@ def render(
 
     chart = fixture_chart.new_chart(env)
     databases = list(fixture_chart.BACKEND_DATABASES)
-    if not include_history_and_notifications:
+    if not include_history:
         databases.remove(Database.HISTORY)
+    if not include_notifications:
         databases.remove(Database.NOTIFICATIONS)
     if include_app:
         databases.append(Database.APP)
@@ -98,7 +101,8 @@ def render(
         chart,
         env,
         models=models,
-        include_history_and_notifications=include_history_and_notifications,
+        include_history=include_history,
+        include_notifications=include_notifications,
         platform_callers=fixture_chart.APP_CALLERS if include_app else fixture_chart.NATIVE_CALLERS,
     )
     sampler = fixture_chart.add_central_sampler(chart, env) if include_central_sampler else None

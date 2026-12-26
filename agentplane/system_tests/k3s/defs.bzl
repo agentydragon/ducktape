@@ -114,6 +114,7 @@ def k3s_fixture(*, manifests, images, kubevirt = False):
 # Keep shared image facts here; each BUILD target selects the image groups it needs.
 # Fixture and guest references stay under baseline.FIXTURE_IMAGE_REPOSITORIES: a stack removes
 # such images that its manifest does not declare.
+GITHUB_OBSERVER_IMAGE = "//agentplane/github_observer:service_image"
 BACKEND_SERVICE_IMAGES = {
     "@nginx_unprivileged_linux_amd64": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-docs-base:unset",
     "//agentplane/action_service:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-action-service:unset",
@@ -121,7 +122,7 @@ BACKEND_SERVICE_IMAGES = {
     "//agentplane/egress:sidecar_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-sidecar:unset",
     "//agentplane/history_service:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-history-service:unset",
     "//agentplane/llm_ingress:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-llm-ingress:unset",
-    "//agentplane/github_observer:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-github-observer:unset",
+    GITHUB_OBSERVER_IMAGE: "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-github-observer:unset",
     "//agentplane/policy:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-policy-controller:unset",
     "//agentplane/controlplane/cmd:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-control-plane:unset",
     "//agentplane/runtime_gateway:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runtime-gateway:unset",
