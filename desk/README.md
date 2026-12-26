@@ -1,216 +1,121 @@
 # Desk wiring
 
-Working notes for the home desk: a Thunderbolt KVM switches shared peripherals between
-**atlas** (see <../README.md>) and a hot-plug laptop; the monitor also switches to wyrm2. This
-document tracks inventory, topology, cable plan, routing, mounting and open questions; chronological
-experiments and hypothesis updates live in <debug/build_log.md>.
+[Schematic](wiring_schematic.svg) · [Graphviz source](wiring_schematic.dot)
+· [Dated tests](debug/build_log.md) · [USB recovery](#usb-passthrough-recovery)
 
-**North star — achieved 2026-07-01** (Plan A, § Target topology): one-button switching between
-atlas and the docked laptop, each on the SB-TB4K by a single USB-C cable, with monitor,
-keyboard, camera and underdesk hub downstream of the KVM.
+| Use                 | FV43U input and hub uplink     | Switch                                    |
+| ------------------- | ------------------------------ | ----------------------------------------- |
+| Atlas or laptop     | USB-C for video, audio and USB | Sabrent SB-TB4K button selects host       |
+| wyrm2 local `seat0` | DP 1.4 and USB-B               | FV43U dual-KVM button switches both paths |
 
-## Desired state
+The Shura and C920 follow the monitor hub. The underdesk hub stays on
+the Sabrent. Only its active host charges. Use the laptop's AC adapter
+to keep charging while Atlas is selected ([test and vendor notes](debug/build_log.md#2026-07-01--one-button-switching)).
 
-- **Two hosts on the SB-TB4K**: `atlas` (permanent) and a rotating laptop slot (currently
-  `rugged`).
-- **One KVM press switches all shared peripherals atomically**: AORUS FV43U (video + audio); its
-  built-in USB hub (back through the monitor USB-C uplink → KVM downstream); the USB-A camera
-  (FV43U lower USB-A) and TEX Shura keyboard (FV43U upper USB-A), both riding the monitor hub so
-  no extra KVM USB-A run is needed; the underdesk USB-A hub on a KVM USB-A port.
-- ~~**Both host ports receive PD continuously**~~ **Not achievable with the SB-TB4K**: per
-  Sabrent's forum, PD to both host ports would violate TB4 certification, so only the active
-  host charges (see the North-Star experiment in the build log). Workaround: plug the docked
-  laptop's own AC adapter alongside the KVM cable.
+## Cable map
 
-### Gaming
+PC1/PC2 and downstream port numbers follow the drawing. Verify the
+physical labels before marking. Any downstream TB4 port can feed USB-C
+video. The Sabrent has no dedicated DP output.
 
-The direct display and monitor hub path to wyrm2 is wired; see Gaming display path below.
-Session-teardown hardening remains open; see <../nix/debug/wyrm2/direct_display_bringup/README.md>.
+| From → to                                | Cable and route                                                                                                           |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Atlas top motherboard TB4 → Sabrent PC1  | ~2 ft USB-C, tag “4”, possibly bundled. [Top-port test](debug/build_log.md#2026-07-01--reboot-and-greeter-identification) |
+| Laptop (Rugged) → PC2                    | USB 3.2 Gen 2×2, 20 Gb/s, 8K USB-C via right-drawer grommet. Worn end at laptop. Intermittent on monitor leg              |
+| Sabrent TB4 A → FV43U USB-C              | Silkland 40 Gb/s, 200 W USB-C via back-right grommet                                                                      |
+| Sabrent USB-A 1 → underdesk hub          | Direct to left underside                                                                                                  |
+| FV43U upper USB-A → TEX Shura            | Untagged A→C via back-right grommet, under desk to keyboard slot                                                          |
+| FV43U lower USB-A → Logitech C920 HD Pro | Direct to camera atop monitor                                                                                             |
+| wyrm2 display GPU → FV43U DP             | Ivanky 8K DP male-male                                                                                                    |
+| FV43U USB-B → Atlas rear USB-A           | A→B cable, bus 3 port 2. [Repin both devices if the cable moves](#usb-passthrough-recovery)                               |
 
-## Devices on hand
+**Spare ports.** Sabrent TB4 B/C and USB-A 2–4, both monitor HDMI inputs.
 
-- **atlas** — Proxmox host. iGPU → mobo TB4-OUT → KVM → FV43U USB-C (Proxmox console + seat0
-  SPICE). Both RTX 5090s VFIO-bound to the wyrm2 VM: host `01:00.0` (ZOTAC, IOMMU group 14) →
-  hostpci0 → guest `01:00.0` = display GPU (DP-OUT → FV43U DP 1.4 in, DRM connector
-  `card0-DP-1`; whole device `0000:01:00` passed so audio function `01:00.1` comes along for DP
-  audio); host `03:00.0` (Gigabyte, IOMMU group 16) → hostpci1 → guest `02:00.0` = headless
-  compute. GPU DP-OUT → mobo DP-IN loopback removed 2026-07-01.
-- **AORUS FV43U** — 43" 4K@144 monitor. Inputs: 1× DP 1.4, 2× HDMI 2.1 (24 Gb/s), 1× USB-C
-  (DP-Alt + USB data + PD). USB hub: 1× USB-B uplink, 2× USB-A downstream. 2× 3.5 mm jacks
-  (headphone, line-out). Internal "dual-KVM" toggles which uplink (USB-B vs. USB-C) feeds the
-  hub. Hub chip: Realtek RTS5411 (`0bda:5411`).
-- **Sabrent SB-TB4K** — TB4 KVM. 2× TB4 host (PC1, PC2) + 3× TB4 downstream (40 Gb/s, 60 W PD
-  per port) + 4× USB-A 3.2 Gen 2 (10 Gb/s, 5 V / 2.4 A). **No standalone DP output** — video
-  goes over TB4 downstream USB-C. USB `2eb9:0123` (SSI TBT4 KVM HUB).
-- **TEX Shura** — 60% mech with trackpoint, USB-C jack at the back, `04d9:0532` (Holtek). One
-  unit; lives permanently on the FV43U upper USB-A port, so it follows the monitor's dual-KVM
-  switch: USB-C (Sabrent KVM → atlas/laptop) or USB-B (wyrm2 local `seat0`: atlas rear USB-A bus
-  3 port 2 → QEMU `3-2.1` → wyrm2). No manual replug.
-- **USB-A camera** — Logitech C920 HD Pro atop the FV43U, on the monitor's **lower** USB-A
-  downstream port. In wyrm2 mode passed by port path `3-2.2` as QEMU `usb4` on the guest's
-  high-speed EHCI bus.
-- **Underdesk USB-A hub** — left-underside of the desk; USB-A uplink plugs directly into a KVM
-  USB-A port.
-- **USB WiFi adapter** — model TBD. Spare; possible temporary wireless NIC for atlas.
-- **Atlas front-panel USB-C** — see § Front-panel USB-C passthrough.
+**Spare cables.** One DP male-male from the removed motherboard loopback,
+one passive Ivanky DP ↔ USB-C, one USB-A extension and two A→C cables
+(one tagged green “keyboard”). For an Atlas network outage, the
+shielded Ethernet spare is only ~1 ft. USB Wi-Fi adapter model unknown.
 
-## Cables on hand
+**Fallback if the combined monitor link fails.** Sabrent TB4 → FV43U DP
+via the Ivanky adapter, Sabrent USB-A → FV43U USB-B via the A→B cable.
+This displaces both wyrm2 links. Keyboard and camera stay on the monitor.
 
-At home now; storage-unit items are listed separately so plans don't count on them.
+## Hardware
 
-| Qty | Cable                               | Vendor   | Current state                                                                                                 |
-| --- | ----------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------- |
-| 1   | DP male-male                        | —        | Spare. Was the GPU DP-OUT → mobo DP-IN loopback until removed 2026-07-01.                                     |
-| 1   | DP male-male, 8K                    | Ivanky   | In use: RTX 5090 `01:00.0` DP-OUT → FV43U DP 1.4 in (gaming display path).                                    |
-| 1   | USB A → USB B                       | —        | In use: FV43U USB-B uplink → atlas rear USB-A (bus 3 port 2 → QEMU port-path passthrough → wyrm2).            |
-| 1   | USB-C, 40 Gb/s, 200 W (TB-class)    | Silkland | In use: KVM downstream TB4 → FV43U USB-C (video + hub + PD).                                                  |
-| 1   | USB-C, USB 3.2 Gen 2×2, 20 Gb/s, 8K | —        | In use: laptop-side host link (rugged ↔ SB-TB4K PC2). Visibly worn on one connector but working in this role. |
-| 1   | Shielded Ethernet, ~1 ft            | —        | Spare. Known-good but almost certainly too short to reach atlas from the wall jack.                           |
-| 1   | USB-A extension (female ↔ male)     | —        | Previously ran to the monitor; repositionable.                                                                |
-| 1   | USB-A → USB-C                       | —        | Tagged green, label "keyboard". Spare.                                                                        |
-| 1   | USB-A → USB-C                       | —        | Untagged. Currently in use with the TEX Shura.                                                                |
-| 1   | USB-A → USB-C                       | —        | Spare.                                                                                                        |
-| 1   | DP ↔ USB-C                          | Ivanky   | Spare. Passive DP-Alt adapter cable.                                                                          |
-| 1   | Thunderbolt USB-C, ~2 ft            | Sabrent? | In use: atlas → KVM. Tagged "4"; likely bundled with the SB-TB4K. Verify the TB4 marking.                     |
+- **SB-TB4K** (`2eb9:0123`, SSI TBT4 KVM HUB). Two host ports, three
+  downstream TB4 (40 Gb/s, 60 W PD), four USB-A 3.2 Gen 2 (10 Gb/s, 5 V / 2.4 A).
+- **AORUS FV43U** (43″ 4K@144). DP 1.4, two HDMI 2.1 (24 Gb/s), USB-C
+  with DP Alt Mode, hub and PD, 3.5 mm headphone and line outputs.
+  Realtek RTS5411 hub, two USB-A downstream ports.
+- **Atlas** (Proxmox). iGPU → top TB4 → KVM for console and SPICE.
+  Both RTX 5090s pass through via VFIO to wyrm2 VM 110.
 
-## In storage (not available now)
+| Atlas PCI | GPU      | IOMMU group | VM slot    | Guest PCI | Role                                                                 |
+| --------- | -------- | ----------: | ---------- | --------- | -------------------------------------------------------------------- |
+| `01:00.0` | ZOTAC    |          14 | `hostpci0` | `01:00.0` | Display `card0-DP-1`. Whole `0000:01:00` includes DP audio `01:00.1` |
+| `03:00.0` | Gigabyte |          16 | `hostpci1` | `02:00.0` | Headless compute                                                     |
 
-- Colored cable-marker paper rings (see "Cable marking" below).
+[wyrm2 display and session recovery](../nix/debug/wyrm2/direct_display_bringup/README.md)
+covers the GNOME seat and the historical multiseat tests.
 
-## Target topology
+## USB passthrough recovery
 
-Plan A (wired): one USB-C monitor link carries DP-Alt video + hub data + PD, so the camera rides
-the FV43U hub back to the KVM-switched bus. Plan B (DP video + separate USB A→B hub uplink) is a
-fallback; it would displace the gaming display path. Physical schematic (devices, ports, cables,
-grommets, colour map): <wiring_schematic.svg> (source <wiring_schematic.dot>).
+**Video switches but input stays on Atlas.** Check the FV43U KVM Wizard
+pairing (DP ↔ USB-B, USB-C ↔ USB-C). The uplink can revert to USB-C.
+Use the OSD Input menu to test video independently. If the hub switched,
+compare Atlas enumeration with QEMU's **physical port paths**.
+Pinning by keyboard ID would also capture it over USB-C during Atlas use.
 
-Free after Plan A: SB-TB4K downstream TB4 B and C, SB-TB4K USB-A 2/3/4, FV43U 2× HDMI 2.1. FV43U
-DP 1.4 and USB-B uplink are used by the gaming display path.
+| Device                                    | Atlas path | VM 110 | Guest controller      |
+| ----------------------------------------- | ---------- | ------ | --------------------- |
+| TEX Shura, trackpoint, Holtek `04d9:0532` | `3-2.1`    | `usb3` | xHCI                  |
+| C920 `046d:0892`                          | `3-2.2`    | `usb4` | EHCI port 2, 480 Mb/s |
+| Any front USB-C device                    | `3-1`      | `usb1` | xHCI                  |
 
-### Port-assignment caveats
+1. Select USB-B. On Atlas, find the hub (`0bda:5411`) and both children
+   in `lsusb -t` and kernel logs. Without switching, the SuperSpeed half
+   (`0bda:0411`) stays on bus 4. Follow
+   `/sys/bus/usb/devices/usb4/4-0:1.0/usb4-portN/peer` to the high-speed
+   port if paired. The [old USB2-only socket](debug/build_log.md#2026-09-04--video-switched-but-keyboard-stayed-on-atlas)
+   had no peer.
+2. Check persisted and live paths separately. On September 4, `qm set`
+   only staged changes despite USB hotplug. Compare `qm pending 110`
+   with QEMU `info qtree`. Keep independent access before detaching input.
+3. For the keyboard, set `bus` and `port` from the observed hub path
+   (e.g. `3` and `2` for `3-2`). From a root shell on Atlas, update the pin.
 
-- **SB-TB4K downstream port choice (A vs. B vs. C)** — they're
-  symmetric; any one can carry the monitor video. Pick by cable reach.
-- **Which SB-TB4K USB-A number** each accessory ends up on is drawn
-  arbitrarily; label the physical port once cables are pulled.
+   ```bash
+   qm set 110 -usb3 "host=${bus:?}-${port:?}.1,usb3=1"
+   ```
 
-## Cable plan vs. inventory (Plan A)
+   Recheck `info qtree`. Only if the persistent update succeeded and
+   the running VM still has a stale `usb3`, replace that device live.
+   Confirm the old device is gone before adding the replacement.
 
-One bullet per physical link: source → destination, cable, state.
+   ```bash
+   qm monitor 110 <<< "device_del usb3"
+   qm monitor 110 <<< "device_add usb-host,bus=xhci.0,hostbus=${bus:?},hostport=${port:?}.1,id=usb3"
+   ```
 
-- **atlas → KVM**: mobo TB4-OUT (**top** port) → SB-TB4K PC1, USB-C TB-class. Cabled —
-  Sabrent-looking 2 ft, tag "4". The earlier hypothesis that the top port did not carry kernel
-  video was superseded by the successful top-port test in <debug/build_log.md>.
-- **Laptop → KVM**: laptop TB4 (USB-C, right-drawer position) → SB-TB4K PC2. In use — 20 Gb/s
-  USB 3.2 Gen 2×2 cable, plugged into rugged as laptop stand-in. Not TB4, but the SB-TB4K
-  accepts it and switches cleanly.
-- **KVM → monitor (combined)**: SB-TB4K downstream TB4 → FV43U USB-C in (video + hub + PD),
-  Silkland 40 Gb/s 200 W. Replaces the visibly damaged 20 Gb/s cable that was flaky under
-  strain.
-- **Monitor hub → keyboard**: FV43U upper USB-A → TEX Shura USB-C, USB-A → USB-C. Runs monitor →
-  back-right grommet → under-desk → keyboard; switches with the KVM via the monitor USB-C
-  uplink.
-- **KVM → underdesk hub**: SB-TB4K USB-A → hub uplink, direct. USB-A F↔M extension available if
-  reach is short.
-- **Monitor hub → camera**: FV43U lower USB-A → camera, direct.
+4. If the cable moved, also update the [C920 path](debug/build_log.md#2026-09-17--live-webcam-passthrough)
+   for the same socket. Keep EHCI port 2. The full-speed hub failed and
+   xHCI was full. Verify keyboard, trackpoint and camera in wyrm2, then
+   switch back and check input on Atlas. [Front USB-C](debug/build_log.md#2026-09-12--atlas-front-usb-c)
+   is independent.
 
-All links buildable with cables on hand. Open cable questions: the tag-4 cable's TB4 marking and
-the underdesk USB-A reach.
+## Remaining work
 
-### Plan B — fallback if Plan A's USB-C link won't hold
+- Check tag 4 for TB4 marking, confirm host and accessory port labels,
+  measure reach and record DP and USB-B routes. Check underdesk extension
+  needs after choosing the KVM position.
+- Mount the Sabrent (temporarily atop Atlas) on the desk or underside grid.
+  Consider magnetic tape on steel, otherwise Velcro or Command strips.
+  Mount the ferromagnetic button within thumb reach beside the keyboard.
+  Move the PSU brick from the rear underside power strip to the Underware grid.
+- When the paper markers leave storage, tag both ends by port group or
+  numbered key. Keep schematic colours distinct per cable.
+- Check whether monitor pairings survive power cycles. If the greeter
+  blanks and USB reverts, revisit [`kvm-no-blank`](../nix/nixos/hosts/wyrm2/default.nix).
+- Harden session teardown. See [display recovery](../nix/debug/wyrm2/direct_display_bringup/README.md#recovery--diagnostics).
 
-If the combined USB-C monitor link fails, the earlier fallback replaces it with two links:
-
-| Link                  | Source port                    | Destination port   | Cable      | Have?                        |
-| --------------------- | ------------------------------ | ------------------ | ---------- | ---------------------------- |
-| KVM → monitor (video) | SB-TB4K downstream TB4 (USB-C) | FV43U DP 1.4 in    | USB-C ↔ DP | Yes — Ivanky DP/USB-C cable. |
-| KVM → monitor (hub)   | SB-TB4K USB-A                  | FV43U USB-B uplink | USB A → B  | Yes — in use by wyrm2.       |
-
-The camera stays on the FV43U USB-A downstream. This uses one extra KVM USB-A port and frees the
-Silkland cable and FV43U USB-C input. However, the monitor DP input, USB-B uplink and USB A→B
-cable are now used by the gaming display path, so this fallback would displace that path.
-
-### Gaming display path (Plan A rev 2 — wired 2026-07-05)
-
-Direct DP output from wyrm2's display 5090 to the monitor. The monitor's dual-KVM OSD (USB-B ↔
-DP, USB-C ↔ USB-C) switches video input and hub uplink in one press between the host/KVM
-(USB-C) and wyrm2 local `seat0` (DP/USB-B) paths.
-
-- **wyrm2 display → monitor**: RTX 5090 `01:00.0` DP-OUT → FV43U DP 1.4 in, Ivanky 8K DP m-m.
-- **Monitor hub → wyrm2 input**: FV43U USB-B uplink → atlas rear USB-A bus 3 port 2 → QEMU →
-  wyrm2, USB A → B. Keyboard at QEMU path `3-2.1`, C920 at `3-2.2` (EHCI `usb4`) when the
-  monitor is in USB-B mode.
-
-**Gotcha: the USB A→B cable must stay in the atlas port the passthrough is pinned to.** wyrm2's
-`usb3:`/`usb4:` pin **physical host port paths** (`host=3-2.1`, `host=3-2.2`), not VID/PIDs. Move
-the cable and the KVM press still switches video to wyrm2, but the keyboard silently lands on
-the atlas host (`usbhid` binds it; QEMU watches the vacated port). Pinning by the Shura's
-`04d9:0532` instead would make QEMU seize the keyboard on the USB-C path too, stealing it from
-atlas in work mode. **Re-pin whenever the cable moves**:
-
-```bash
-# 1. With the monitor switched to USB-B, find where the hub landed:
-ssh root@atlas 'dmesg -T | grep -E "idProduct=(0532|5411)" | tail -4'
-# 2. Re-pin (config for next boot):
-ssh root@atlas 'qm set 110 -usb3 host=<bus>-<port>.1,usb3=1'
-# 3. Apply to the *running* VM — `qm set` only stages it (see below):
-ssh root@atlas 'qm monitor 110 <<< "device_del usb3"'
-ssh root@atlas 'qm monitor 110 <<< "device_add usb-host,bus=xhci.0,hostbus=<bus>,hostport=<port>.1,id=usb3"'
-```
-
-**Deviation from stock Proxmox:** despite `hotplug: network,disk,cpu,usb`, `qm set -usbN` stays in
-`qm pending` and never reaches the running VM (verified 2026-09-04, including delete-then-re-add);
-the QEMU-monitor `device_del`/`device_add` pair is the live path.
-
-**Finding the port without switching the monitor:** the hub's SuperSpeed half (`0bda:0411`)
-stays enumerated on atlas in USB-C mode (`lsusb -t`, bus 4), and
-`/sys/bus/usb/devices/usb4/4-0:1.0/usb4-portN/peer` maps SS port N to the HS port the keyboard
-will use.
-
-### Front-panel USB-C passthrough
-
-Atlas's front-panel USB-C port is pinned by host path `3-1` and passed to wyrm2 VM 110 as QEMU
-`usb1`, so any device plugged there reaches wyrm2 (validated with YubiKey `1050:0407`, which is
-not the passthrough's identity).
-
-## Cable marking
-
-Deferred until the marker paper leaves storage. Options: coloured bands at each end, colour =
-port group (host TB / video / USB-downstream); or numbered tags `01..NN` keyed here.
-
-## Cable routing
-
-- **KVM → monitor (Silkland USB-C)**: through the **back-right grommet**; KVM end under the desk.
-- **Monitor → keyboard (USB-A → USB-C)**: FV43U upper USB-A → back-right grommet → under the
-  desk → up to the TEX Shura in the keyboard slot.
-- **KVM → laptop slot (20 Gb/s USB-C)**: under the desk, up through the **right-drawer
-  grommet**. Worn end deliberately at the laptop (visible, easy to replug), clean end at the KVM.
-- **5090 → monitor DP** and **monitor USB-B → atlas USB-A**: not yet recorded.
-
-## Open questions
-
-- Is the "tag 4" ~2 ft Sabrent-looking cable (now the atlas host link) actually TB4-marked?
-- Which SB-TB4K host port (PC1 vs. PC2) each host cable is on.
-- KVM placement (desktop vs. underdesk) — affects all USB-A cable lengths.
-- Per-link cable-length constraints; measure as we go.
-- Does the FV43U dual-KVM binding survive monitor power cycles?
-- Routing of the gaming-path cables.
-
-## Networking (separate from KVM plan)
-
-If atlas's in-use Ethernet path fails: the on-hand shielded Ethernet cable if it reaches (short),
-or the USB WiFi adapter as a stopgap NIC.
-
-## Placement & mounting
-
-- **SB-TB4K**: temporarily on top of the atlas tower. TODO: mount to the desk or under-desk grid
-  (magnetic tape on a ferromagnetic surface, else Velcro / 3M-Command adhesive).
-- **KVM toggle (wired remote button)**: beside the keyboard for thumb reach. TODO: mount it
-  (ferromagnetic body; magnetic tape is the lead candidate).
-- **SB-TB4K PSU**: on the power strip at the desk's back-underside. TODO: mount the brick on the
-  Underware 3D-printed under-desk grid.
-
-## Out of scope (for now)
-
-Wall power, surge protection, under-desk power routing; audio routing (monitor speakers vs.
-headphones vs. KVM audio jack).
+Power distribution, surge protection and audio routing remain separate.
