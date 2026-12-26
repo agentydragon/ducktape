@@ -45,11 +45,7 @@ fixed-focus**: `z_per_pass = −0.2`, **4 passes** gives a clean spontaneous dro
 **Updated production recipe:** 50% power, 20 mm/s, focus at surface, **`z_per_pass = −0.2`,
 4 passes** (5 for margin). Crash: 4 passes × −0.2 rises 0.6 cmd = 2.2 mm — well clear.
 
-## Next (exp 5)
-
-Optimize for less burn / power at fixed 4–5 passes / −0.2: sweep **power down** (e.g.
-35/40/45/50%) and/or **speed up** (20/25/30 mm/s) to find the minimum energy that still
-severs cleanly.
+The planned power/speed sweep is recorded in [experiment 5](../8mm_plywood_5/README.md).
 
 [e4-grid]: https://photos.google.com/share/AF1QipM1oj5Y8VAvqJsvA8Z6zUneTlEMUgcKar-bqDRTKQDyphouFGdHAoWeB8cUFRnJYA/photo/AF1QipMUrYgReQkWI2zSmWt04DU7hu2jKvwrkf-zz8Mv?key=eTV5a3d5cjF0bVhuX3QtcHZWR1g4X3o1eGplTXZ3
 [e4-drop]: https://photos.google.com/share/AF1QipM1oj5Y8VAvqJsvA8Z6zUneTlEMUgcKar-bqDRTKQDyphouFGdHAoWeB8cUFRnJYA/photo/AF1QipMFabwQ-bYrWyYP6bNSUnLofIfX3gK9b9r5PTsu?key=eTV5a3d5cjF0bVhuX3QtcHZWR1g4X3o1eGplTXZ3

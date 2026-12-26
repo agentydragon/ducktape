@@ -1,174 +1,80 @@
-# Noisebridge laser — calibration log
+# Noisebridge laser calibration
 
-Machine: Noisebridge **Kaitian CM1309**, ~150 W CO2, Ruida controller (bed/table moves in Z).
-LightBurn-driven. Cut params: power %, speed mm/s.
+Machine: Kaitian CM1309, approximately 150 W CO₂, Ruida controller, driven by
+LightBurn. The bed moves in Z. These measurements were made on 2026-06-16 and
+2026-06-17; the conversion factor below is from one measurement and still needs
+confirmation.
 
-## Machine basics (mechanics)
+## Machine limits and focus
 
-- **The bed/table moves in Z** (not the head's Z drive). **Increasing commanded Z = bed
-  moves UP, toward the tool head** → the head↔material gap shrinks and focus goes deeper
-  into the material. Decreasing Z = bed down, gap grows, focus rises above the surface.
-- **Bed hard limit (top of travel):** max commanded **Z 2999.9** — the bed physically
-  cannot go higher. Any rise must fit entirely below this.
-- **Crash limit:** the bed rising until the material hits the head — i.e. when the
-  head↔material gap (= the focus-spacer thickness, currently 7.4 mm) closes to zero.
-- **The tool head height is independently adjustable** over a range, via a **wingnut**.
-  Focus is set mechanically: loosen the wingnut, sandwich `[head | spacer | material top]`,
-  tighten, remove the spacer. So **focus is decoupled from bed commanded Z** — you can make
-  the focus sandwich with the bed parked anywhere in a range, then pick a bed Z that leaves
-  room to rise under the hard limit.
-- **`z_per_pass` sign gotcha:** despite the controller's "increasing Z = bed up", and even
-  though LightBurn _displays_ the step as positive, **a positive `z_per_pass` lowers the bed
-  each pass** (focus away from material). The sign is flipped somewhere between the cut
-  setting and the bed — root cause not found (maybe a LightBurn Z-direction switch or a
-  controller axis-dir config). Pragmatic rule: **use negative `z_per_pass` in the TOML to
-  raise the bed / deepen focus** (matches the generator's default). Positive-lowers-bed
-  observed in 8mm_plywood_3; **negative-raises-bed / deepens-focus confirmed in
-  8mm_plywood_4** (deeper steps released the cut at far fewer passes).
-- Power capped at **55%** (Noisebridge tube-life rule). 8.4 mm ply is over their stated
-  ~6 mm reliable cut depth for the 150 W.
+- Increasing controller Z raises the bed toward the head. The measured hard
+  upper limit is Z 2999.9. Leave room below that limit for any per-pass rise.
+- The head height is adjusted separately with a wingnut. Focus by placing a
+  **7.4 mm spacer** on the material and lowering the head onto it, then remove
+  the spacer. This sets the material surface at the current lens focus.
+- At this focus setting the head-to-material gap is 7.4 mm. A rising bed closes
+  that gap; check the planned rise, material, and hold-down clearance before
+  cutting.
+- Power is capped at **55%** by the Noisebridge tube-life rule. Cutting 8.4 mm
+  plywood is beyond the machine's stated ~6 mm reliable depth.
 
-## Z-axis conversion factor
+## Z calibration
 
-**The Z axis is badly miscalibrated — the table moves ~3.69× the commanded distance.**
-Commanded Z (controller readout) does NOT equal physical travel. All `z_offset_mm` /
-`z_per_pass_mm` values sent to this machine must be scaled by `1/f` to get real mm.
+On 2026-06-16, controller Z moved from 2962.4 to 2999.9–3000.0 (37.5–37.6
+commanded mm); the measured bed travel was 138.7 mm. This gives
+`actual / commanded ≈ 3.69`. It is one measurement while moving up, so linearity,
+backlash, and the opposite direction remain unverified. Earlier [scratch
+notes](laser-notes) recorded about 3.45 from a different span; the repeat
+measurement below should resolve the discrepancy.
 
-### Measurement — 2026-06-16
+To request a physical displacement `d`, use `d / 3.69` as the controller value.
+For example, a physical −0.7 mm step corresponds to about −0.190 commanded mm.
+The controller's minimum increment is 0.1 commanded mm, or about 0.37 physical
+mm. Use exact 0.1 increments in LightBurn Z fields and generator TOMLs; finer
+values are rounded unpredictably.
 
-| Quantity                     | Value                          |
-| ---------------------------- | ------------------------------ |
-| Controller Z readout (lower) | 2962.4 mm                      |
-| Controller Z readout (top)   | 2999.9–3000.0 mm               |
-| Commanded span               | 37.6 mm (37.5 if top = 2999.9) |
-| Actual span (caliper)        | 138.7 mm                       |
-| **Conversion factor `f`**    | **138.7 / 37.6 ≈ 3.69**        |
+**The `z_per_pass` direction is reversed somewhere between LightBurn and the
+bed.** Positive values lowered the bed in experiment 3; negative values raised
+it and deepened focus in experiment 4. The cause is unknown. The tests used
+negative values for upward movement; don't assume that sign applies to another
+machine or controller setup.
 
-`f = actual / commanded`. Direction: moving up. Single measurement so far.
+Open checks:
 
-### How to use it
+- Repeat the travel measurement across a longer span and in both directions to
+  check scale, linearity, and backlash.
+- The Ruida vendor Z step length may be corrected with
+  `new_step = old_step * actual / commanded`, but the manual says to change
+  machine settings only when trained. Otherwise keep compensating in software.
 
-To achieve a **true physical** Z move of `d` mm, command `d / f`:
+## Focus measurement — 2026-06-17
 
-- software scale = `1/f ≈ 0.271`
-- real −0.7 mm step → command **−0.190 mm**
-- real −0.1 mm offset → command **−0.027 mm**
+On a flat offcut, the 7.4 mm spacer set the head at controller Z 2999.0. The
+test began at Z 2997.5 and swept LightBurn focus offsets from 0 to 2.5 mm in
+about 24 lines (25 mm/s, 12–15% power, one pass). The sharpest line was at
+offset 1.5 commanded mm, or about 5.5 physical mm using the measured factor;
+this landed at Z 2999.0, matching the spacer reference. See the [focus ladder
+photo][focus-photo].
 
-So in the material-test TOML, set `z_offset_mm = real_offset × 0.271` and
-`z_per_pass_mm = real_step × 0.271`.
+**Focus procedure:** use the 7.4 mm spacer on the material at controller Z
+2999.0, lower the head onto it, tighten the wingnut, then remove the spacer.
 
-Equivalent: previously commanding `z_per_pass_mm = -0.7` actually moved the focus
-**~2.58 mm per pass** (−0.7 × 3.69) — overshooting focus every layer. Likely the main
-cause of the inconsistent 8.4 mm cuts.
+## 8.4 mm plywood result
 
-### TODO / confirm
+The three dated experiment writeups preserve each grid, handling result, and
+photo reference: [experiment 3](8mm_plywood_3/README.md), [experiment
+4](8mm_plywood_4/README.md), and [experiment 5](8mm_plywood_5/README.md).
+Together they found positive `z_per_pass` lowered the bed, negative raised it,
+and the selected recipe was 5 passes at 40% power and 20 mm/s with
+`z_per_pass = −0.2`. Use **45%** for full-size parts to allow for warp and bed
+position variation. Experiment 5 found 50% / 25 mm/s marginally cleaner and
+faster if edge appearance or throughput matters more.
 
-- [ ] Repeat the measurement (2nd pair, ideally a longer span and the other direction)
-      to confirm `f` and check linearity + backlash.
-- [ ] If trained/authorized: the real fix is the Ruida vendor Z **step length**
-      (`new_step = old_step × actual / commanded`). NB manual says don't change machine
-      settings unless trained — otherwise compensate in software (above).
-- [x] Run a focus test and record the focus offset (see below).
-
-## Focus test — 2026-06-17
-
-Photo: [focus test ladder][focus-photo] (LightBurn Focus Test ladder; lines go from
-wide/charred at the top to a fine kerf near focus).
-
-### Setup
-
-- Material: flat offcut, surface of interest on top.
-- Focus reference: **7.4 mm spacer** on the material at commanded **Z 2999.0**, head
-  dropped onto it (so 7.4 mm ≈ this lens's focal/gauge distance).
-- Lowered to commanded **Z 2997.5** before the test (−1.5 commanded = −5.5 mm physical
-  below the reference).
-- LightBurn Focus Test: start Z **0.00**, end Z **2.5 mm** (commanded), ~24 lines.
-- Cut params: **25 mm/s**, power **min 12% / max 15%**, single pass.
-
-### Result
-
-**Sharpest (narrowest, deepest) line at offset Z = 1.5 mm commanded** (LightBurn mark).
-
-- Focus offset 1.5 commanded × `f` (3.69) ≈ **5.5 mm physical** above the 2997.5 start.
-- That lands at absolute commanded **Z 2999.0** — i.e. exactly the 7.4 mm-spacer
-  reference. The spacer method sets focus correctly.
-
-### How to focus this machine
-
-**Drop the head onto a 7.4 mm spacer on the material surface at commanded Z 2999.0.**
-(7.4 mm ≈ the focal/gauge distance for the current lens.)
-
-## Z command granularity
-
-LightBurn/Ruida Z fields accept a **minimum increment of 0.1 commanded mm**. With
-`f ≈ 3.69` the physical Z quantum is therefore:
-
-| commanded | physical |
-| --------- | -------- |
-| 0.1       | 0.37 mm  |
-| 0.2       | 0.74 mm  |
-| 0.3       | 1.11 mm  |
-
-All `z_offset_mm` / `z_per_pass_mm` values in cut configs must be exact multiples of
-0.1 commanded, or LightBurn rounds them unpredictably. Finer Z would require fixing the
-Ruida vendor step-length (trained-maintainer only) — not worth it.
-
-## Experiment — 8.4 mm plywood cut scan (8mm_plywood_3) — DONE 2026-06-17
-
-Full writeup (config, lbrn2, photos, results table): <8mm_plywood_3/README.md>.
-
-**Result:** with focus + Z calibrated, **8.4 mm ply severs cleanly at 50% / 20 mm/s with
-fixed focus at the surface** — every `z_per_pass = 0` cell released with a light finger
-nudge at all pass counts (4–7), and `7/0` fell out unaided. Per-pass Z stepping was never
-needed.
-
-**Discovered:** **positive `z_per_pass` drives the bed _down_** (focus away from material),
-so the stepping cells defocused and cut worse. LightBurn displays the step as positive too,
-and the controller coordinate is fine (increasing commanded Z = bed up) — so the sign is
-flipped somewhere unidentified. Pragmatic fix for the next experiment: **use negative
-`z_per_pass` in the TOML** to raise the bed / deepen focus.
-
-**Production recipe (fixed-focus):** 50% power, 20 mm/s, focus at surface (7.4 mm spacer),
-`z_per_pass = 0`, **6 passes** (7 for certainty). _Superseded by exp 4 below._
-
-## Experiment — 8.4 mm plywood cut scan (8mm_plywood_4) — DONE 2026-06-17
-
-Full writeup: <8mm_plywood_4/README.md>. Repeats exp 3's grid with **negative** `z_per_pass`
-(passes 3–6 × z/pass 0/−0.1/−0.2) so focus tracks the cut deeper.
-
-**Result:** the negative flip works — deeper steps released the cut at far fewer passes.
-**`z_per_pass = −0.2`, 4 passes fell out spontaneously** at 50% / 20 mm/s; fixed focus never
-dropped unaided and needed 5+ passes for even a nudge.
-
-**Recipe after exp 4:** 50% power, 20 mm/s, focus at surface, `z_per_pass = −0.2`, 4 passes.
-_Refined by exp 5 below._
-
-## Experiment — 8.4 mm plywood power × speed sweep (8mm_plywood_5) — DONE 2026-06-17
-
-Full writeup: <8mm_plywood_5/README.md>. Held `z_per_pass = −0.2`, 5 passes, focus at
-surface; swept power {35,40,45,50}% × speed {20,25,30} mm/s.
-
-**Result: speed is the dominant lever for full penetration, not power.** 20 mm/s severs at
-every power (even 35%); 25 mm/s only at 50%; 30 mm/s never fully cuts (bottom veneer left).
-40/20 and 45/20 fell out spontaneously.
-
-Edge close-ups (the [Google Photos album][gphotos-album]) show char is similar across the 20 mm/s
-cells — slower dwell means low power doesn't burn less; 50/25 is marginally cleanest.
-
-**Production recipe:** focus at surface (7.4 mm spacer), `z_per_pass = −0.2`, **5 passes,
-40% power, 20 mm/s** — reliable spontaneous release at modest power. Keep speed at 20 (faster
-leaves the bottom veneer except at 50%). Alt: 50% / 25 mm/s if throughput/edge matters.
-Use **45%** for full-size parts (margin for warp / bed-position variation).
-
-### Hold-down
-
-The honeycomb bed is **ferromagnetic** (steel) — strong neodymium magnets clamp through
-8.6 mm ply to it. Hold-downs only need to **flatten warp** (focus consistency); the sheet
-stays one piece until the last pass, so parts don't shift. Ring the perimeter (outside the
-job bounding box = always clear of the head); add an interior magnet only for a center bow,
-at a spot LightBurn's traversal preview shows the head avoids. Keep magnets low — head
-clearance drops to ~4 mm as the bed rises during passes; a strike mid-cut ruins the part.
-(Printed comb-nub hold-downs are the fallback if a non-magnetic bed is ever used.)
+The honeycomb bed is ferromagnetic. Neodymium magnets clamp through 8.6 mm ply;
+use them to flatten warp, keep them low, and check the LightBurn traversal
+preview. Head clearance falls to about 4 mm as the bed rises, so a magnet in the
+head path can damage the part. Put perimeter magnets outside the job bounds;
+add an interior magnet only for a center bow where the preview shows clearance.
+Printed comb-nub hold-downs are the fallback for a non-magnetic bed.
 
 [focus-photo]: https://photos.google.com/share/AF1QipM1oj5Y8VAvqJsvA8Z6zUneTlEMUgcKar-bqDRTKQDyphouFGdHAoWeB8cUFRnJYA/photo/AF1QipPNwQbE3jtlAgbU3gnAqTB4VeKin-McRwmW8_Rq?key=eTV5a3d5cjF0bVhuX3QtcHZWR1g4X3o1eGplTXZ3
-[gphotos-album]: https://photos.app.goo.gl/WPgWyv2fPheY8eDG7
