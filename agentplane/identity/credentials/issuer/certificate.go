@@ -141,7 +141,8 @@ func (r *Reconciler) ownsCertificate(certificate *unstructured.Unstructured, rec
 	return certificateSpecMatches(actualSpec, expectedSpec)
 }
 
-func certificateReady(certificate *unstructured.Unstructured) bool {
+// CertificateReady reports whether cert-manager marks the Certificate Ready.
+func CertificateReady(certificate *unstructured.Unstructured) bool {
 	conditions, _, _ := unstructured.NestedSlice(certificate.Object, "status", "conditions")
 	for _, item := range conditions {
 		if condition, ok := item.(map[string]interface{}); ok && condition["type"] == "Ready" && condition["status"] == "True" {

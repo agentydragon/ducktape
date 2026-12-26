@@ -77,7 +77,7 @@ func (f *Fixture) WorkloadProvisioner(t *testing.T, objects client.Client, reade
 		t.Fatal(err)
 	}
 	t.Cleanup(unsubscribe)
-	driver, err := workloadprovisioner.NewDriver(policyrpc.IssuerRecords(f.records), time.Second, changes, []string{namespace}, objects, reader, testWorkloadIssuer)
+	driver, err := workloadprovisioner.NewDriver(policyrpc.IssuerRecords(f.records), time.Second, changes, nil, []string{namespace}, objects, reader, testWorkloadIssuer)
 	if err != nil {
 		t.Fatal(err)
 	}

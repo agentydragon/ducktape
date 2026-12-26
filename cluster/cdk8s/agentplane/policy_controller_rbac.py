@@ -36,8 +36,8 @@ class PolicyControllerRbac(Construct):
         RoleBinding(
             self, "role-binding", metadata=ApiObjectMetadata(name=NAME, namespace=namespace), role=role
         ).add_subjects(account)
-        # The workload-identity issuer: it alone writes workload Certificates, and deletes the
-        # Secrets cert-manager issued for superseded or revoked registrations.
+        # The workload-identity issuer: it alone writes workload Certificates, watches their
+        # readiness, and deletes Secrets cert-manager issued for superseded or revoked registrations.
         for workload_namespace in sorted(workload_namespaces):
             issuer_role = Role(
                 self,

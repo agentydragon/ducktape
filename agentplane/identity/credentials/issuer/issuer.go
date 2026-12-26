@@ -167,7 +167,7 @@ func (r *Reconciler) ensureCertificate(ctx context.Context, record registration.
 	if !certificateSpecMatches(currentSpec, desiredSpec) {
 		return registration.Condition{Reason: "CertificateIdentityConflict", Message: fmt.Sprintf("Certificate %s does not carry this record's identity", name)}, nil
 	}
-	if !certificateReady(current) {
+	if !CertificateReady(current) {
 		return registration.Condition{Reason: "CertificatePending", Message: fmt.Sprintf("Certificate %s is not Ready", name)}, nil
 	}
 	var secret corev1.Secret
