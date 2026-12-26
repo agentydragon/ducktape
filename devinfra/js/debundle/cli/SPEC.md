@@ -110,7 +110,7 @@ checked path. [Artifact check](../corejs/Modules/ConstructedOutput.lean)
 
 ## Trusted and tested
 
-The theorems quantify over CoreJS execution. Applying them to JavaScript relies on the parser, binding annotations, lowering and the CoreJS model. Lean's kernel checks the proofs at build time. The compiled checker, filesystem operations and runtime are part of the implementation boundary. Node and browser tests exercise particular observations. [CoreJS tests](../model/README.md) · [Import and deployment guarantees](../docs/import_guarantees.md)
+The theorems quantify over CoreJS execution. Applying them to JavaScript relies on the parser, binding annotations, lowering and the CoreJS model. The model gives each top-level statement and function only the bindings of its free names, so [`Stmt.free`](../corejs/Syntax/Basic.lean) must list every name the code can use. [`UnitMatchTest`](../corejs/Equivalence/UnitMatchTest.lean) runs each statement form with the whole module scope as well. Lean's kernel checks the proofs at build time. The compiled checker, filesystem operations and runtime are part of the implementation boundary. Node and browser tests exercise particular observations. [CoreJS tests](../model/README.md) · [Import and deployment guarantees](../docs/import_guarantees.md)
 
 ## Extending coverage
 

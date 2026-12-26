@@ -84,19 +84,6 @@ def toldOf : Except Val Told → M W Told
   | .error v => do
     pure (.threw (← toW v))
 
-/-- A request continuation sees normal replies and caught throws. Unknown,
-fuel, and sealed-write results bypass it unchanged. -/
-theorem M.attempt_bind_apply (m : M W α) (resume : Except Val α → M W β) (state : State W) :
-    ((attempt m) >>= resume) state =
-      match m state with
-      | .ok value next => resume (.ok value) next
-      | .throw value next => resume (.error value) next
-      | .unknown why next => .unknown why next
-      | .fuel => .fuel
-      | .violated promise => .violated promise := by
-  rw [M.bind_apply]
-  cases h : m state <;> simp [attempt, h]
-
 /-- One modeled conversation step. A language exception is reported to the
 world; a model refusal or exhausted fuel is handled by the effect itself. -/
 abbrev conversationStep {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)

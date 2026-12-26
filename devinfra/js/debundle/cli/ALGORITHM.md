@@ -22,6 +22,8 @@ hold before files are published.
 
 1. **Line up.** [`certify`](../checker/Compare/Certify.lean) checks that both programs link to the same
    memory, export the same cells, and run the same statements in the same scopes.
+   The linker gives a statement only the bindings of its [free names](../corejs/Modules/ProgramLink.lean), so equal
+   scopes are equal lists.
 2. **Follow.** Each order advances on its own through the statements the model can run without outside code. Each such
    statement gets a [summary](../checker/Footprint/Summary.lean): what it reads, what it writes,
    whether it throws, and how many steps it needs. Summaries in a row compose into one

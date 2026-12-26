@@ -3,7 +3,7 @@ module
 public import Checker.Ordered.Execution
 public import CoreJS.Modules.DeploymentPlacement
 public import CoreJS.Modules.CheckedLink
-public import Checker.Scope.Check
+public import CoreJS.Preserve.Fuel
 
 @[expose] public section
 
@@ -11,7 +11,6 @@ public import Checker.Scope.Check
 are explicit CoreJS fixtures; this file does not add a decoder or a move rule. -/
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.Machine.Suspending
-open Debundle.Checker.MachineScope
 
 -- The realm heap is large; these checks never read it.
 attribute [local cbv_opaque] builtins
@@ -69,13 +68,7 @@ world and fuel. This includes throws, unknowns, fuel and all state fields. -/
 theorem sparse_order_kept (w : World) (display : Display) (fuel : Nat) :
     Machine.runProgram w display fuel source = Machine.runProgram w display fuel ordered := by
   apply Debundle.Checker.OrderedMachine.run_eq_of_units (sourceLink w display) (orderedLink w display)
-  have checked : (checkStmt printX.2).isSome = true := by decide
-  obtain ⟨⟨proof⟩, _⟩ := Option.isSome_iff_exists.mp checked
-  have agree : Agree printX.2.free scope importedScope := Agree.capture importedScope printX.2.free
-  exact congrArg (fun step : M w Flow => (do
-    let _ ← inRegion 0 (Machine.execStmt fuel scope declaration.2)
-    let _ ← inRegion 2 step
-    pure ()) (ready w display)) (proof.exec agree fuel)
+  rfl
 
 /-- The sparse example also satisfies the fuel-independent outcome relation. -/
 theorem sparse_all_outcomes (w : World) (display : Display) (result : Res w Unit) :

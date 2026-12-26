@@ -37,16 +37,6 @@ theorem filterInert (idle : ∀ u : LinkedUnit, u.stmt.inert = true → exec u.e
     obtain ⟨_, _, rfl⟩ := inRegion_ok_state ran
     rfl
 
-/-- The structural match checks identity, statement and free cells.
-The runner supplies equality at the corresponding scopes for this budget. -/
-theorem same {us vs : List LinkedUnit} (matched : SameUnits us vs)
-    (scope : ∀ p ∈ us.zip vs, Agree p.1.stmt.free p.1.env p.2.env →
-      exec p.1.env p.1.stmt = exec p.2.env p.1.stmt) : run us = run vs := by
-  refine ScheduleLaws.sameRows run _ cons matched ?_
-  intro pair mem matchRow
-  obtain ⟨ids, stmts, agree⟩ := matchRow
-  rw [← ids, ← stmts, scope pair mem agree]
-
 end OrderedRows
 end CoreJS
 

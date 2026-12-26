@@ -1,12 +1,11 @@
 module
 
-import Checker.Scope.Check
+import CoreJS.Machine.Job
 
-open CoreJS Debundle.Checker.MachineScope
+open CoreJS
 
 private def run (base : Expr) (steps : List (ChainStep Expr)) : IO (Res World.probe Machine.Ret) := do
   let a := Expr.chain base steps false
-  unless (check a).isSome do throw (IO.userError "scope checker rejected chain")
   return Machine.run 128 (.expr ⟨[], .undef, none⟩ a, []) (initialState World.probe 1 [])
 
 public def main : IO Unit := do
@@ -33,6 +32,3 @@ public def main : IO Unit := do
       [.get (.str "read"), .guard, .call [.spreadArg (.arr [.num 9])]]
     | throw (IO.userError "lost method receiver across spread")
   unless spread == 4 do throw (IO.userError "wrong receiver after spread")
-  let pause := Expr.prim .awaitValue [.var "xs"]
-  if (check (.chain receiver [.guard, .call [.spreadArg pause]] false)).isSome then
-    throw (IO.userError "accepted a suspending spread operand")

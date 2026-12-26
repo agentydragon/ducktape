@@ -1,6 +1,6 @@
 module
 
-public import Checker.Scope.SparseMetadataTest
+public import Checker.Ordered.SparseMetadataTest
 public import CoreJS.Machine.Job
 
 public section

@@ -1,8 +1,6 @@
 module
 
-public import Checker.Scope.Check
 public import CoreJS.Preserve.Unit
-import CoreJS.Preserve.Fuel
 
 public section
 
@@ -15,7 +13,7 @@ do. The set is still closed afterwards, so the next statement can use it. -/
 
 namespace Debundle.Checker.MachineUnreached
 
-open CoreJS CoreJS.LinkedBehavior CoreJS.Machine
+open CoreJS CoreJS.Machine
 
 variable {w : World} {visible : Nat → Prop} {r : Nat} {u : LinkedUnit}
 
@@ -28,22 +26,14 @@ structure Kept (r : Nat) (s t : State w) : Prop where
 structure Covers (visible : Nat → Prop) (u : LinkedUnit) : Prop where
   realm : visible 0
   own : visible (u.id+1)
-  captures : ∀ node ∈ (u.env.capture u.stmt.free).nodes, visible node.addr.region
-  supported : MachineScope.supported u.stmt
+  captures : ∀ node ∈ u.env.nodes, visible node.addr.region
 
 /-- A completed statement keeps every cell and object outside the set, and the
 set stays closed. -/
 theorem Covers.kept (c : Covers visible u) {fuel : Nat} {s t : State w}
     (closed : CoreJS.Closed visible s) (ran : Machine.runUnits fuel [u] s = .ok () t) :
     CoreJS.Closed visible t ∧ ∀ r, ¬ visible r → Kept r s t := by
-  have more := Machine.Suspending.runUnits_le (Nat.le_add_right fuel 2) [u] s
-  rw [ran] at more
-  have high := (more.resolve_left (by simp)).symm
-  have captured : Machine.runUnits (fuel+2) [(u.id, u.stmt, u.env.capture u.stmt.free)] s = .ok () t := by
-    rw [← high]
-    simp only [Machine.runUnits]
-    rw [← MachineScope.statement (w := w) (Agree.capture u.env u.stmt.free) c.supported fuel]
-  obtain ⟨after, step⟩ := runUnit_kept (u := (u.id, u.stmt, u.env.capture u.stmt.free)) c.realm c.own c.captures closed captured
+  obtain ⟨after, step⟩ := runUnit_kept c.realm c.own c.captures closed ran
   exact ⟨after, fun r hidden => ⟨fun a eq => by simpa only [State.cellAt, eq] using congrArg (·.bind (·[a.index]?)) (step.cells r hidden),
     fun a eq => by simpa only [State.objAt, eq] using congrArg (·.bind (·[a.index]?)) (step.heap r hidden)⟩⟩
 

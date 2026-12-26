@@ -3,6 +3,7 @@ module
 public import Checker.Compare.Effect
 public import Checker.Compare.Refusal
 public import Checker.Statement.Segments
+import CoreJS.Equivalence.UnitMatch
 import CoreJS.Preserve.Fuel
 
 public section
@@ -95,17 +96,16 @@ private def past (pre : Unit → List LinkedUnit) (k : Known ps ready (pre ())) 
         Nat.max_le.mpr ⟨enough, later (dom_right hw) reach ran⟩⟩
     else ⟨known, r.used, r.least, fun w hw t reach fuel t' ran => later hw reach ran⟩
 
-/-- Both orders run corresponding statements from the same state, so nothing
+/-- Both orders run the same statements from the same state, so nothing
 about them has to be known. -/
-private theorem Equal.common (two : 2 ≤ floor) (same : MachineExchange.Ordered as bs) {least : Nat}
+private theorem Equal.common {least : Nat}
     (spent : ∀ w, Domain ps used w → ∀ t : State w, Reaches ready pre t → ∀ fuel t',
       Machine.runUnits fuel as t = .ok () t' → least ≤ fuel)
     (rest : Equal ps other ready (pre ++ as) (max floor least) us vs) :
-    Equal ps (used || other) ready pre floor (as ++ us) (bs ++ vs) := by
+    Equal ps (used || other) ready pre floor (as ++ us) (as ++ vs) := by
   intro w hw t reach fuel le
-  obtain ⟨n, rfl⟩ : ∃ n, fuel = n+2 := ⟨fuel-2, by omega⟩
-  rw [MachineExchange.append, MachineExchange.append, ← same.runs w n, M.bind_apply, M.bind_apply]
-  cases ran : Machine.runUnits (n+2) as t with
+  rw [MachineExchange.append, MachineExchange.append, M.bind_apply, M.bind_apply]
+  cases ran : Machine.runUnits fuel as t with
   | ok _ mid =>
     exact rest w (dom_right hw) mid (reach_more reach fun m le => more_fuel le ran) _
       (Nat.max_le.mpr ⟨le, spent w (dom_left hw) t reach _ _ ran⟩)
@@ -311,24 +311,19 @@ private def product (root : ready.region = 0) : Nat → {pre : List LinkedUnit} 
           let ⟨other, ⟨rest⟩⟩ ← product root gas k floor' (Nat.le_trans two le) left right
           return ⟨used || other, ⟨lift other rest⟩⟩
     else
-      let ⟨same⟩ ← (MachineExchange.checkOrdered (us.take n) (vs.take n)).mapError
-        ({ why := .scope · })
+      let some ⟨same⟩ := sameUnits? (us.take n) (vs.take n) | throw { why := .scope "changed suffix" }
       -- Nothing has to be known about statements that no comparison follows.
       if done : (us.drop n).isEmpty ∧ (vs.drop n).isEmpty then
         return ⟨false, ⟨fun w _ t _ fuel le => by
-          obtain ⟨m, rfl⟩ : ∃ m, fuel = m+2 := ⟨fuel-2, by omega⟩
           have whole {xs : List LinkedUnit} (h : (xs.drop n).isEmpty) : xs.take n = xs := by
             have := List.take_append_drop n xs
             rwa [List.isEmpty_iff.mp h, List.append_nil] at this
-          have := same.runs w m
-          rw [whole done.1, whole done.2] at this
-          rw [this]⟩⟩
+          rw [whole done.1, whole done.2] at same
+          rw [same]⟩⟩
       else
         let p := past (fun _ => _) k floor (us.take n)
         let ⟨other, ⟨rest⟩⟩ ← product root gas p.known (max floor p.least) (Nat.le_trans two (Nat.le_max_left ..)) (us.drop n) (vs.drop n)
-        return ⟨p.used || other, ⟨by
-          have := Equal.common two same p.spent rest
-          rwa [List.take_append_drop, List.take_append_drop] at this⟩⟩
+        return ⟨p.used || other, ⟨(Equal.common p.spent rest).cast (List.take_append_drop ..) (same ▸ List.take_append_drop ..)⟩⟩
 
 /-- Compare two orders from the state in which startup begins. The flag says
 whether the result relies on a host promise. -/
