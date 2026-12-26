@@ -133,6 +133,41 @@ async def test_owner_authority_and_saved_controls(tmp_path: Path, config: Config
         assert "accounts" not in saved.read_text()
 
 
+@pytest.mark.parametrize(("paused", "enabled"), [(False, True), (True, False)])
+async def test_failed_control_writes_keep_saved_state(
+    tmp_path: Path, config: Config, paused: bool, enabled: bool
+) -> None:
+    saved = tmp_path / "main" / ".attendant.json"
+    saved.parent.mkdir()
+    before = Preferences(paused=paused, enabled={"shop": enabled, "store": False})
+    before.save(saved)
+    app = create_app(config, tmp_path, "o" * 32, sandbox=True)
+    owner = {"Authorization": "Bearer " + "o" * 32}
+    profile = "/profiles/main/resume" if paused else "/profiles/main/pause"
+    connection = "/connections/shop/disable" if enabled else "/connections/shop/enable"
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test", headers=owner) as api:
+        with (
+            patch.object(Path, "replace", side_effect=OSError("save failed")),
+            patch.object(Connection, "configure") as configure,
+        ):
+            for path in (profile, connection):
+                with pytest.raises(OSError, match="save failed"):
+                    await api.post(path)
+            configure.assert_not_called()
+            assert (await api.post("/connections/shop/retry")).status_code == 204
+            configure.assert_called_once()
+
+        assert Preferences.load(saved) == before
+        assert (await api.get("/profiles")).json()["main"]["paused"] == paused
+        assert (await api.get("/connections")).json()["shop"]["enabled"] == enabled
+
+        assert (await api.post(profile)).status_code == 204
+        assert (await api.post(connection)).status_code == 204
+        assert (await api.get("/profiles")).json()["main"]["paused"] == (not paused)
+        assert (await api.get("/connections")).json()["shop"]["enabled"] == (not enabled)
+        assert Preferences.load(saved) == Preferences(paused=not paused, enabled={"shop": not enabled, "store": False})
+
+
 @pytest.mark.parametrize("token", ["", "short", "o" * 32])
 def test_reject_invalid_or_shared_fetch_token(tmp_path: Path, config: Config, token: str) -> None:
     with pytest.raises(ValueError, match="fetch token"):
