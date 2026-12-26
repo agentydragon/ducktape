@@ -3,6 +3,8 @@ load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 py_binary(
     name = "render",
+    data = ["@nodejs_linux_amd64//:bin/node"],
+    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
     main_module = "devinfra.buildbuddy.kvm.x.nixos_worker_qualification.render",
     deps = [":renderer"],
 )
@@ -10,19 +12,19 @@ py_binary(
 py_library(
     name = "renderer",
     srcs = ["render.py"],
-    data = [
-        "canary.yaml",
-        "//cluster/k8s:buildbuddy-kvm-worker/buildbuddy-kvm-worker.k8s.yaml",
-    ],
+    data = ["canary.yaml"],
     deps = [
+        "//cluster/cdk8s:buildbuddy_kvm_worker",
+        "@pypi//cdk8s",
         "@pypi//pyyaml",
-        "@rules_python//python/runfiles",
     ],
 )
 
 py_test(
     name = "test_render",
     srcs = ["test_render.py"],
+    data = ["@nodejs_linux_amd64//:bin/node"],
+    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
     deps = [
         ":renderer",
         "@pypi//pytest_bazel",

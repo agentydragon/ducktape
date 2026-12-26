@@ -139,6 +139,10 @@ py_library(
     name = "buildbuddy_kvm_worker",
     srcs = ["buildbuddy_kvm_worker.py"],
     data = ["//devinfra/buildbuddy/kvm/worker:config"],
+    visibility = [
+        "//cluster/cdk8s:__subpackages__",
+        "//devinfra/buildbuddy/kvm/x/nixos_worker_qualification:__pkg__",
+    ],
     deps = [
         ":api_resource",
         ":cilium",

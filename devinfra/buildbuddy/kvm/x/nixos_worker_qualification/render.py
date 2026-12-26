@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import argparse
 import re
+import tempfile
 from pathlib import Path
 
 import yaml
-from python.runfiles import Runfiles
+from cdk8s import App
+
+from cluster.cdk8s import buildbuddy_kvm_worker
 
 WORKER = "buildbuddy-kvm-worker"
 NAME = f"{WORKER}-nixos-spike"
@@ -18,10 +21,9 @@ IMAGE_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._:/-]+@sha256:[0-9a-f]{64}$")
 def render(image: str, executor_config: str | None = None) -> str:
     if not IMAGE_RE.fullmatch(image):
         raise ValueError("--image must be a full OCI reference pinned by sha256 digest")
-    worker = (
-        Runfiles.CreateOrRaise().root() / "ducktape/cluster/k8s/buildbuddy-kvm-worker/buildbuddy-kvm-worker.k8s.yaml"
-    )
-    resources = [doc for doc in yaml.safe_load_all(worker.read_text()) if doc["metadata"]["name"] == WORKER]
+    with tempfile.TemporaryDirectory() as outdir:
+        worker = buildbuddy_kvm_worker.chart(App(outdir=outdir)).to_json()
+    resources = [doc for doc in worker if doc["metadata"]["name"] == WORKER]
     [config_map] = [doc for doc in resources if doc["kind"] == "ConfigMap"]
     [pool] = [doc for doc in resources if doc["kind"] == "VirtualMachinePool"]
     if executor_config is None:
