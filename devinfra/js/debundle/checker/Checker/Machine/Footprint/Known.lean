@@ -59,6 +59,10 @@ structure Facts where
 @[expose] def Facts.decide (f : Facts) (ps : List Point) (known : Point → Bool) : Facts :=
   { f with decided := ps.foldl (fun table p => table.insert p (known p)) f.decided }
 
+/-- Every point is known. These two scans see the table alone: written over a `Known`, their compiled loops
+would take its list of statements too, and every caller would have to build it. -/
+@[reducible] def Facts.all (f : Facts) (ps : List Point) : Bool := ps.all f.holds
+
 theorem Facts.holds_base (g : Point → Bool) (p : Point) : (Facts.mk g {}).holds p = g p := by
   simp [holds]
 
@@ -236,19 +240,22 @@ def Known.start (ps : List HostPromise) (ready : State World.probe) : Known ps r
     rw [Facts.holds_base, Probe.view_state, Probe.of_state] at plain
     rw [Probe.of_state, view_link, View.fill_closed plain], some ⟨fun _ _ _ _ _ ran => by cases ran; rw [Probe.of_state]⟩, none⟩
 
+/-- Every point is known and none is left to the host. -/
+def Facts.answer (f : Facts) (ps : List Point) : Bool := ps.all fun p => !p.asks && f.holds p
+
 /-- The state is known exactly, or at least at these points. An answer counts
 only where the state is known exactly, so the host is still in its first state.
 The proofs do not need this limit: a promise covers every host state. It keeps
 the checker from relying on a promise that the program may have broken.
 `FootprintTest` protects it. -/
 def Known.covers (k : Known ps ready pre) (needs : List Point) : Bool :=
-  if k.linked.isSome then needs.all (·.promised ps) else needs.all fun p => !p.asks && k.holds p
+  if k.linked.isSome then needs.all (·.promised ps) else k.facts.answer needs
 
-theorem Known.covers_nil (k : Known ps ready pre) : k.covers [] = true := by simp [covers]
+theorem Known.covers_nil (k : Known ps ready pre) : k.covers [] = true := by simp [covers, Facts.answer]
 
 theorem Known.covers_append (k : Known ps ready pre) (as bs : List Point) :
     k.covers (as ++ bs) = (k.covers as && k.covers bs) := by
-  unfold covers; split <;> exact List.all_append
+  unfold covers; split <;> simp only [Facts.answer, List.all_append]
 
 /-- The answers to assume at this point, under the same limit as `covers`. -/
 def Known.answers (k : Known ps ready pre) : Answers := if k.linked.isSome then promisedAnswers ps else {}
@@ -269,7 +276,7 @@ private theorem Known.answered_linked (k : Known ps ready pre) {needs : List Poi
 
 private theorem Known.covers_open (k : Known ps ready pre) {needs : List Point} (held : k.covers needs = true)
     (link : k.linked = none) : needs.all k.holds = true ∧ ∀ {w : World} (t : State w), Answered needs t := by
-  simp only [covers, link, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, List.all_eq_true, Bool.and_eq_true] at held
+  simp only [covers, Facts.answer, link, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, List.all_eq_true, Bool.and_eq_true] at held
   exact ⟨List.all_eq_true.mpr fun p mem => (held p mem).2, fun t fact mem => by
     have := (held _ mem).1
     simp [Point.asks] at this⟩
@@ -384,7 +391,7 @@ private def Known.advance (k : Known ps ready pre) {u : LinkedUnit} (x : Summary
         rw [Facts.holds_base, Probe.view_state] at plain
         rw [reached w hw d fuel t ran, view_link, View.fill_closed plain] }
   | none =>
-    let facts := k.facts.decide (merge [] (writesAll x.edits)) fun p => (beforeAll x.edits p).all k.holds
+    let facts := k.facts.decide (merge [] (writesAll x.edits)) fun p => k.facts.all (beforeAll x.edits p)
     have agrees : ∀ w, Domain ps (k.uses x.needs) w → ∀ d fuel (t : State w),
         Machine.runUnits fuel (pre ++ [u]) (linkState w d ready) = .ok () t → ∀ rest p, facts.holds p = true →
           p.view t = (p.view next.state).fill (history ready (pre ++ [u] ++ rest) w d fuel) := fun w hw d fuel t ran rest p known => by
@@ -697,9 +704,17 @@ private def Known.advance? (k : Known ps ready pre) (u : LinkedUnit) : Option (K
 def Known.step (k : Known ps ready pre) (u : LinkedUnit) : Known ps ready (pre ++ [u]) :=
   (k.advance? u).getD (k.track.keep u)
 
-def Known.extend {pre : List LinkedUnit} (k : Known ps ready pre) : (us : List LinkedUnit) → Known ps ready (pre ++ us)
-  | [] => (List.append_nil pre).symm ▸ k
-  | u :: us => List.append_assoc pre [u] us ▸ (k.step u).extend us
+/-- `pre` with one more statement. Only proofs read the statements followed so far, but compiled code passes them
+along, and `pre ++ [u]` would copy them at every step. A function that no code calls costs nothing. -/
+@[expose, reducible, noinline] def snoc (pre : Unit → List LinkedUnit) (u : LinkedUnit) : Unit → List LinkedUnit := fun _ => pre () ++ [u]
+
+private def Known.extendFrom (pre : Unit → List LinkedUnit) (k : Known ps ready (pre ())) :
+    (us : List LinkedUnit) → Known ps ready (pre () ++ us)
+  | [] => (List.append_nil _).symm ▸ k
+  | u :: us => List.append_assoc _ [u] us ▸ extendFrom (snoc pre u) (k.step u) us
+
+def Known.extend {pre : List LinkedUnit} (k : Known ps ready pre) (us : List LinkedUnit) : Known ps ready (pre ++ us) :=
+  k.extendFrom (fun _ => pre) us
 
 /-- The second order reuses each summary from the first whose needs are unchanged. -/
 private def sameOrders? (answers : Answers) (s : Probe) (us vs : List LinkedUnit) (reorder : List Row → List Row)
