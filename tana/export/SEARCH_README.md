@@ -13,9 +13,10 @@ Use `--list` to find the ID. The report prints the parsed expression, both resul
 and up to ten missing and ten extra nodes. The comparison uses node IDs and ignores result
 ordering.
 
-The evaluator supports tags, field values, text, boolean expressions, and event and meeting types.
-It follows view-embedded search definitions, scopes results to the search context when available,
-and resolves a field value of `PARENT` to the containing node's name when present. Some Tana
-operators, including `DATE OVERLAPS` and `FROM CALENDAR`, return no matches.
+Re-evaluation supports tags, field values, case-insensitive name substrings, AND/OR/NOT,
+and event and meeting types. It follows view-embedded definitions, applies `searchContextNode`,
+resolves `PARENT` from the containing node, and skips trash and deleted nodes. Comparisons use
+node IDs and ignore ordering. `FROM CALENDAR`, `<DATE OVERLAPS>`, and `<Event status>` currently
+produce no matches.
 
-See the [search-node format notes](search_node_analysis.md) for stored fields and system IDs.
+See the [saved-search export format](search_node_analysis.md) for the fields and system IDs used.

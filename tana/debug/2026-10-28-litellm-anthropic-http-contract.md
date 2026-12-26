@@ -1,6 +1,6 @@
 # Tana LiteLLM Anthropic HTTP contract
 
-The runtime probe in `//tana/litellm_proxy:test_proxy_runtime` serves the pinned LiteLLM ASGI app, sends requests with the Anthropic SDK, and replaces only the Firebase/Tana HTTP transport with `httpx.MockTransport`. The selected image dependency is LiteLLM 1.103.0. No Tana credential or live model endpoint is used.
+The initial runtime probe in `//tana/litellm_proxy:test_proxy_runtime` served LiteLLM 1.103.0, sent requests with the Anthropic SDK, and replaced only the Firebase/Tana HTTP transport with `httpx.MockTransport`. No Tana credential or live model endpoint was used. The repository now pins LiteLLM 1.114.2. Its post-upgrade CI run passed this target with both strict expected-failure cases still active ([BuildBuddy invocation](https://app.buildbuddy.io/invocation/e7e229e5-5951-5d4a-bdeb-3db4a2b27cb2)); no live Tana endpoint was exercised.
 
 The normal-usage path succeeds end to end: `/v1/messages` streams a Tana `tool_use`, then accepts the assistant tool call and user `tool_result` in a non-streaming continuation. The streamed request includes system text blocks, including one with Anthropic `cache_control`; the provider receives the system text but not its cache marker. A strict expected failure checks for the marker only after the tool-result continuation and its request assertions have passed, so it will become an XPASS if the marker starts arriving.
 

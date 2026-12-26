@@ -14,8 +14,8 @@ when calling this provider through LiteLLM. The catalog declares these routes as
 The in-process provider consumes Chat Completions messages and maps them to Tana's
 private core-message endpoints. The demo below already uses that interface.
 
-LiteLLM's Anthropic Messages endpoint (`POST /v1/messages`) has two reproduced gaps
-with the pinned LiteLLM adapter:
+LiteLLM's Anthropic Messages endpoint (`POST /v1/messages`) had two reproduced gaps
+with LiteLLM 1.103.0:
 
 - System-block `cache_control` markers disappear before reaching the Tana provider,
   although the system text survives. Chat Completions preserves those markers.
@@ -24,8 +24,10 @@ with the pinned LiteLLM adapter:
   Chat Completions returns the answer with `usage=None`.
 
 An Anthropic-only client still uses this translation even if its model name contains
-`oai-chat`; the inbound endpoint determines the client protocol. The HTTP tests keep
-these known gaps as narrow expected failures. [Probe details](../debug/2026-10-28-litellm-anthropic-http-contract.md).
+`oai-chat`; the inbound endpoint determines the client protocol. The repository now pins
+LiteLLM 1.114.2. Its post-upgrade CI run passed `//tana/litellm_proxy:test_proxy_runtime`
+with both strict expected-failure cases still active ([BuildBuddy invocation](https://app.buildbuddy.io/invocation/e7e229e5-5951-5d4a-bdeb-3db4a2b27cb2)).
+[Probe details](../debug/2026-10-28-litellm-anthropic-http-contract.md).
 
 For Chat Completions streaming with `stream_options.include_usage=true`, LiteLLM
 generates local token counts when Tana omits usage. Treat those as estimates rather

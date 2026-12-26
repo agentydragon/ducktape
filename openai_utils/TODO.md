@@ -1,38 +1,8 @@
 # openai_utils TODO
 
-## llama-server `/v1/responses` incompatibilities
+Verify nullable Responses input items against the exact `llama.cpp` revision used by local callers before changing the types in [`model.py`](model.py). The [current upstream adapter](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/server-chat.cpp) is a source lead, not a version pin; no failing local request has been captured.
 
-Potential issues when using our Pydantic types against llama-server's
-`/v1/responses` endpoint (implemented in `server-common.cpp`,
-`convert_responses_to_chatcmpl`).
-
-Reference: <https://github.com/ggml-org/llama.cpp/blob/master/tools/server/server-common.cpp>
-
-### High
-
-- **`FunctionCallItem.arguments` can be `None`** (`model.py`).
-  llama-server reads `arguments` as a required string field when building the
-  chat-completion function-call object (`convert_responses_to_chatcmpl`,
-  function_call branch). Sending `null` will likely cause a parse error.
-  Fix: default to `""` or `"{}"` instead of `None`.
-
-### Medium
-
-- **`AssistantMessage.content` can be `None`** (`model.py`).
-  llama-server iterates `content` as an array when processing assistant
-  messages (`convert_responses_to_chatcmpl`, message branch ~line 1186).
-  A `null` content will cause an iteration error.
-  Fix: default to `[]` instead of `None`, or always populate before sending.
-
-### Low
-
-- **Extra fields on input items** (`model.py`).
-  All models use `ConfigDict(extra="allow")`, so unknown fields are preserved
-  on round-trip. `FunctionCallItem.id`, `FunctionCallItem.status`,
-  `AssistantMessage.id`, and `ReasoningItem.content` are fields that
-  llama-server does not expect. Strict JSON validation on the server side
-  could reject them. In practice llama-server currently ignores unknown fields.
-
-- **`ReasoningItem.summary` defaults to `[]`** (`model.py`).
-  llama-server reads `summary` from reasoning items. An empty array is
-  probably fine but is untested.
+- `FunctionCallItem.arguments=None` serializes as `null`; the current adapter only recognizes a `function_call` item with string `arguments`.
+- `AssistantMessage.content=None` is converted to an empty content array by the current adapter; the caller-visible effect is unverified.
+- `ReasoningItem.content` defaults to an empty list, which the current adapter rejects for reasoning items. Check whether a supported caller can send that default.
+- Input models preserve extra fields with `extra="allow"`. Check the exact consumer before assuming unknown fields are rejected or harmless.
