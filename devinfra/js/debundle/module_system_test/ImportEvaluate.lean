@@ -2,4 +2,4 @@ module
 
 import Evaluate
 
-#guard (EsmSplit.UnitSummary.binds { src := "", defs := ["x"] }) == ["x"]
+#guard (SplitPlan.UnitSummary.binds { src := "", defs := ["x"] }) == ["x"]

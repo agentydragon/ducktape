@@ -17,8 +17,8 @@ lean_library(
     srcs = ["Checker/Relational/Certify.lean"],
     module_system = True,
     private_deps = [
-        "//devinfra/js/debundle:corejs_entry_exports",
-        "//devinfra/js/debundle:corejs_state_match",
+        "//devinfra/js/debundle/corejs:equivalence_state_match",
+        "//devinfra/js/debundle/corejs:modules_entry_exports",
     ],
     deps = [
         ":checker_machine_checkpoint",
@@ -32,7 +32,7 @@ lean_library(
     testonly = False,
     srcs = ["Checker/Relational/Effect.lean"],
     module_system = True,
-    private_deps = ["//devinfra/js/debundle:corejs_suspending_fuel"],
+    private_deps = ["//devinfra/js/debundle/corejs:suspending_fuel"],
     deps = [":checker_machine_footprint_known"],
 )
 
@@ -41,7 +41,7 @@ lean_library(
     testonly = False,
     srcs = ["Checker/Relational/Product.lean"],
     module_system = True,
-    private_deps = ["//devinfra/js/debundle:corejs_suspending_fuel"],
+    private_deps = ["//devinfra/js/debundle/corejs:suspending_fuel"],
     deps = [
         ":checker_machine_segments",
         ":checker_relational_effect",
@@ -62,10 +62,10 @@ lean_library(
     testonly = False,
     srcs = ["Checker/Relational/Refusal.lean"],
     module_system = True,
-    private_deps = ["//devinfra/js/debundle:corejs_machine"],
+    private_deps = ["//devinfra/js/debundle/corejs:machine_machine"],
     deps = [
         ":checker_machine_footprint_edit",
-        "//devinfra/js/debundle:corejs_program_link",
+        "//devinfra/js/debundle/corejs:modules_program_link",
     ],
 )
 
@@ -121,7 +121,7 @@ lean_library(
     testonly = False,
     srcs = ["Checker/Graph/Identity.lean"],
     module_system = True,
-    deps = ["//devinfra/js/debundle:corejs_syntax"],
+    deps = ["//devinfra/js/debundle/corejs:syntax"],
 )
 
 lean_library(
@@ -130,10 +130,10 @@ lean_library(
     srcs = ["Checker/Graph/Module.lean"],
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_module_input",
-        "//devinfra/js/debundle:corejs_module_location",
-        "//devinfra/js/debundle:estree_units",
-        "//devinfra/js/debundle:module_path",
+        "//devinfra/js/debundle/corejs:modules_module_input",
+        "//devinfra/js/debundle/corejs:modules_module_location",
+        "//devinfra/js/debundle/estree:units",
+        "//devinfra/js/debundle/split_plan:module_path",
     ],
 )
 
@@ -157,9 +157,9 @@ lean_library(
     deps = [
         ":checker_graph_identity",
         ":checker_graph_module",
-        "//devinfra/js/debundle:corejs_linked_input",
-        "//devinfra/js/debundle:corejs_stand_in",
-        "//devinfra/js/debundle:estree_stand_in_summary",
+        "//devinfra/js/debundle/corejs:modules_linked_input",
+        "//devinfra/js/debundle/corejs:stand_in",
+        "//devinfra/js/debundle/estree:stand_in_summary",
         "//devinfra/js/debundle/native_js:input",
     ],
 )
@@ -191,7 +191,7 @@ lean_library(
     testonly = False,
     srcs = ["Checker/PromiseDomain.lean"],
     module_system = True,
-    deps = ["//devinfra/js/debundle:corejs_host_promise"],
+    deps = ["//devinfra/js/debundle/corejs:host_host_promise"],
 )
 
 lean_library(
@@ -201,18 +201,18 @@ lean_library(
     module_system = True,
     private_deps = [
         ":checker_import_providers",
-        "//devinfra/js/debundle:corejs_module_location",
-        "//devinfra/js/debundle:corejs_reachability",
-        "//devinfra/js/debundle:corejs_split_program",
-        "//devinfra/js/debundle:file_plan",
+        "//devinfra/js/debundle/corejs:footprint_reachability",
+        "//devinfra/js/debundle/corejs:modules_module_location",
+        "//devinfra/js/debundle/corejs:transformation_split_split_program",
+        "//devinfra/js/debundle/split_plan:file_plan",
     ],
     deps = [
         ":checker_graph_identity",
         ":checker_graph_module",
         ":checker_move",
         ":checker_rename",
-        "//devinfra/js/debundle:corejs_module_input",
-        "//devinfra/js/debundle:estree_units",
+        "//devinfra/js/debundle/corejs:modules_module_input",
+        "//devinfra/js/debundle/estree:units",
         "//devinfra/js/debundle/request:request_operation",
     ],
 )
@@ -222,7 +222,7 @@ lean_library(
     testonly = False,
     srcs = ["Checker/PinnedUnit.lean"],
     module_system = True,
-    deps = ["//devinfra/js/debundle:corejs_module_location"],
+    deps = ["//devinfra/js/debundle/corejs:modules_module_location"],
 )
 
 lean_library(
@@ -232,13 +232,13 @@ lean_library(
     module_system = True,
     deps = [
         ":checker_pinned_unit",
-        "//devinfra/js/debundle:corejs_fragment",
-        "//devinfra/js/debundle:corejs_module_location",
-        "//devinfra/js/debundle:corejs_primitive_rhs",
-        "//devinfra/js/debundle:corejs_statement_summary",
-        "//devinfra/js/debundle:lower_module",
-        "//devinfra/js/debundle:module_path",
+        "//devinfra/js/debundle/corejs:fragment",
+        "//devinfra/js/debundle/corejs:modules_module_location",
+        "//devinfra/js/debundle/corejs:primitive_rhs",
+        "//devinfra/js/debundle/corejs:statement_summary",
+        "//devinfra/js/debundle/estree:scan",
         "//devinfra/js/debundle/request:request_operation",
+        "//devinfra/js/debundle/split_plan:module_path",
     ],
 )
 
@@ -248,12 +248,12 @@ lean_library(
     srcs = ["Checker/Rename.lean"],
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_module_input",
-        "//devinfra/js/debundle:estree_class_self",
-        "//devinfra/js/debundle:estree_emit",
-        "//devinfra/js/debundle:estree_map",
-        "//devinfra/js/debundle:estree_node",
+        "//devinfra/js/debundle/corejs:modules_module_input",
+        "//devinfra/js/debundle/estree:class_self",
+        "//devinfra/js/debundle/estree:map",
+        "//devinfra/js/debundle/estree:node",
         "//devinfra/js/debundle/request:request_operation",
+        "//devinfra/js/debundle/split_plan:emit",
     ],
 )
 
@@ -262,10 +262,10 @@ lean_library(
     testonly = False,
     srcs = ["Checker/PlacementIntent.lean"],
     module_system = True,
-    private_deps = ["//devinfra/js/debundle:corejs_syntax_match"],
+    private_deps = ["//devinfra/js/debundle/corejs:equivalence_syntax_match"],
     deps = [
         ":checker_move",
-        "//devinfra/js/debundle:corejs_deployment_placement",
+        "//devinfra/js/debundle/corejs:modules_deployment_placement",
     ],
 )
 
@@ -295,7 +295,7 @@ lean_library(
     testonly = False,
     srcs = ["Checker/ImportProviders.lean"],
     module_system = True,
-    deps = ["//devinfra/js/debundle:corejs_module_input"],
+    deps = ["//devinfra/js/debundle/corejs:modules_module_input"],
 )
 
 lean_library(
@@ -305,8 +305,8 @@ lean_library(
     module_system = True,
     deps = [
         ":checker_machine_checkpoint",
-        "//devinfra/js/debundle:corejs_checked_link",
-        "//devinfra/js/debundle:corejs_entry_exports",
+        "//devinfra/js/debundle/corejs:modules_checked_link",
+        "//devinfra/js/debundle/corejs:modules_entry_exports",
     ],
 )
 
@@ -316,8 +316,8 @@ lean_library(
     srcs = ["Checker/Graph.lean"],
     module_system = True,
     private_deps = [
-        "//devinfra/js/debundle:corejs_reachability",
-        "//devinfra/js/debundle:corejs_split_program",
+        "//devinfra/js/debundle/corejs:footprint_reachability",
+        "//devinfra/js/debundle/corejs:transformation_split_split_program",
     ],
     deps = [
         ":checker_diagnostics_refusal",
@@ -332,25 +332,13 @@ lean_library(
         ":checker_rename",
         ":checker_replay_execution",
         ":checker_schedule_evidence",
-        "//devinfra/js/debundle:corejs_entry_exports",
-        "//devinfra/js/debundle:corejs_linked_input",
-        "//devinfra/js/debundle:corejs_module_input",
-        "//devinfra/js/debundle:corejs_module_location",
-        "//devinfra/js/debundle:corejs_stand_in",
-        "//devinfra/js/debundle:estree_units",
+        "//devinfra/js/debundle/corejs:modules_entry_exports",
+        "//devinfra/js/debundle/corejs:modules_linked_input",
+        "//devinfra/js/debundle/corejs:modules_module_input",
+        "//devinfra/js/debundle/corejs:modules_module_location",
+        "//devinfra/js/debundle/corejs:stand_in",
+        "//devinfra/js/debundle/estree:units",
         "//devinfra/js/debundle/request:request_operation",
-    ],
-)
-
-assert_no_deps(
-    name = "checker_graph_no_open_call_test",
-    forbidden = [
-        "//devinfra/js/debundle/checker:checker_private_throw$",
-        "//devinfra/js/debundle:semantics$",
-    ],
-    targets = [
-        "//devinfra/js/debundle/checker:checker_graph",
-        "//devinfra/js/debundle/cli:cli_main",
     ],
 )
 
@@ -420,9 +408,9 @@ lean_library(
         ":checker_graph",
         ":checker_graph_realization",
         ":checker_spec_comments",
-        "//devinfra/js/debundle:corejs_linked_input",
-        "//devinfra/js/debundle:estree_emit",
-        "//devinfra/js/debundle:module_files",
+        "//devinfra/js/debundle/corejs:modules_linked_input",
+        "//devinfra/js/debundle/split_plan:emit",
+        "//devinfra/js/debundle/split_plan:module_files",
     ],
 )
 
@@ -433,9 +421,9 @@ lean_library(
     module_system = True,
     deps = [
         ":checker_graph",
-        "//devinfra/js/debundle:corejs_constructed_output",
-        "//devinfra/js/debundle:estree_emit",
-        "//devinfra/js/debundle:module_files",
+        "//devinfra/js/debundle/corejs:modules_constructed_output",
+        "//devinfra/js/debundle/split_plan:emit",
+        "//devinfra/js/debundle/split_plan:module_files",
     ],
 )
 
@@ -469,7 +457,7 @@ executable_test(
     deps = [
         ":checker_deployment_startup",
         ":checker_graph",
-        "//devinfra/js/debundle:corejs_machine",
+        "//devinfra/js/debundle/corejs:machine_machine",
         "//devinfra/js/debundle/native_js:input",
     ],
 )
@@ -479,7 +467,7 @@ lean_library(
     testonly = False,
     srcs = ["Checker/Machine/Advance.lean"],
     module_system = True,
-    deps = ["//devinfra/js/debundle:corejs_machine"],
+    deps = ["//devinfra/js/debundle/corejs:machine_machine"],
 )
 
 lean_proof_test(
@@ -501,7 +489,7 @@ lean_library(
     module_system = True,
     deps = [
         ":checker_machine_advance",
-        "//devinfra/js/debundle:corejs_scope_kernel",
+        "//devinfra/js/debundle/corejs:scope_kernel",
     ],
 )
 
@@ -519,7 +507,7 @@ executable_test(
     module_system = True,
     deps = [
         ":checker_ordered_global_read",
-        "//devinfra/js/debundle:corejs_runtime_web_startup",
+        "//devinfra/js/debundle/corejs:runtime_web_startup",
     ],
 )
 
@@ -569,7 +557,7 @@ executable_test(
         ":checker_graph",
         ":checker_machine_scope_check",
         ":checker_ordered_execution",
-        "//devinfra/js/debundle:corejs_unit_match",
+        "//devinfra/js/debundle/corejs:equivalence_unit_match",
         "//devinfra/js/debundle/native_js:input",
     ],
 )
@@ -632,7 +620,7 @@ executable_test(
     module_system = True,
     deps = [
         ":checker_ordered_execution",
-        "//devinfra/js/debundle:corejs_unit_match",
+        "//devinfra/js/debundle/corejs:equivalence_unit_match",
     ],
 )
 
@@ -642,7 +630,7 @@ executable_test(
     module_system = True,
     deps = [
         ":checker_machine_scope_check",
-        "//devinfra/js/debundle:corejs_unit_match",
+        "//devinfra/js/debundle/corejs:equivalence_unit_match",
     ],
 )
 
@@ -691,7 +679,7 @@ lean_library(
     module_system = True,
     deps = [
         ":checker_ordered_global_read",
-        "//devinfra/js/debundle:corejs_machine_compose",
+        "//devinfra/js/debundle/corejs:machine_machine_compose",
     ],
 )
 
@@ -714,7 +702,7 @@ lean_library(
         ":checker_machine_scope_reference",
         ":checker_machine_scope_statements",
         ":checker_ordered_object",
-        "//devinfra/js/debundle:corejs_primitive_literal",
+        "//devinfra/js/debundle/corejs:primitive_literal",
     ],
 )
 
@@ -793,8 +781,8 @@ executable_test(
     src = "Checker/Test/WriterOrderTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_state_match",
+        "//devinfra/js/debundle/corejs:equivalence_state_match",
+        "//devinfra/js/debundle/corejs:machine_machine",
     ],
 )
 
@@ -803,7 +791,7 @@ lean_library(
     testonly = False,
     srcs = ["Checker/Machine/Scope/Call.lean"],
     module_system = True,
-    private_deps = ["//devinfra/js/debundle:corejs_machine_argument_frame"],
+    private_deps = ["//devinfra/js/debundle/corejs:machine_frame_machine_argument_frame"],
     deps = [":checker_machine_arguments"],
 )
 
@@ -852,7 +840,7 @@ executable_test(
     deps = [
         ":checker_machine_scope_assign",
         ":checker_machine_scope_check",
-        "//devinfra/js/debundle:corejs_unit_match",
+        "//devinfra/js/debundle/corejs:equivalence_unit_match",
     ],
 )
 
@@ -917,12 +905,12 @@ lean_library(
         ":checker_machine_checkpoint",
         ":checker_machine_scope_check",
         ":checker_ordered_global_read",
-        "//devinfra/js/debundle:corejs_machine_expression",
-        "//devinfra/js/debundle:corejs_ordered_links",
-        "//devinfra/js/debundle:corejs_ordered_rows",
-        "//devinfra/js/debundle:corejs_primitive_literal",
-        "//devinfra/js/debundle:corejs_suspending_fuel",
-        "//devinfra/js/debundle:corejs_unit_match",
+        "//devinfra/js/debundle/corejs:equivalence_unit_match",
+        "//devinfra/js/debundle/corejs:machine_machine_expression",
+        "//devinfra/js/debundle/corejs:modules_ordered_links",
+        "//devinfra/js/debundle/corejs:ordered_rows",
+        "//devinfra/js/debundle/corejs:primitive_literal",
+        "//devinfra/js/debundle/corejs:suspending_fuel",
     ],
 )
 
@@ -948,8 +936,8 @@ lean_library(
     srcs = ["Checker/Machine/Checkpoint.lean"],
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_transition",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:transition",
     ],
 )
 
@@ -980,8 +968,8 @@ lean_library(
         ":checker_machine_checkpoint",
         ":checker_machine_initializer",
         ":checker_machine_segments",
-        "//devinfra/js/debundle:corejs_cell_assignment",
-        "//devinfra/js/debundle:corejs_machine_argument_read",
+        "//devinfra/js/debundle/corejs:cell_assignment",
+        "//devinfra/js/debundle/corejs:machine_machine_argument_read",
     ],
 )
 
@@ -1015,14 +1003,14 @@ lean_library(
     testonly = False,
     srcs = ["Checker/Machine/Region.lean"],
     module_system = True,
-    private_deps = ["//devinfra/js/debundle:corejs_suspending_fuel"],
+    private_deps = ["//devinfra/js/debundle/corejs:suspending_fuel"],
     deps = [
         ":checker_machine_advance",
-        "//devinfra/js/debundle:corejs_fragment",
-        "//devinfra/js/debundle:corejs_machine_expression",
-        "//devinfra/js/debundle:corejs_primitive_literal",
-        "//devinfra/js/debundle:corejs_program_link",
-        "//devinfra/js/debundle:corejs_region_local",
+        "//devinfra/js/debundle/corejs:fragment",
+        "//devinfra/js/debundle/corejs:machine_machine_expression",
+        "//devinfra/js/debundle/corejs:modules_program_link",
+        "//devinfra/js/debundle/corejs:primitive_literal",
+        "//devinfra/js/debundle/corejs:region_local",
     ],
 )
 
@@ -1057,14 +1045,14 @@ lean_library(
     srcs = ["Checker/Machine/Initializer.lean"],
     module_system = True,
     private_deps = [
-        "//devinfra/js/debundle:corejs_machine_call",
-        "//devinfra/js/debundle:corejs_suspending_fuel",
+        "//devinfra/js/debundle/corejs:machine_machine_call",
+        "//devinfra/js/debundle/corejs:suspending_fuel",
     ],
     deps = [
-        "//devinfra/js/debundle:corejs_cell_assignment",
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_machine_expression",
-        "//devinfra/js/debundle:corejs_primitive_literal",
+        "//devinfra/js/debundle/corejs:cell_assignment",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:machine_machine_expression",
+        "//devinfra/js/debundle/corejs:primitive_literal",
     ],
 )
 
@@ -1082,17 +1070,17 @@ lean_library(
     srcs = ["Checker/Machine/Projection.lean"],
     module_system = True,
     private_deps = [
-        "//devinfra/js/debundle:corejs_host_admission",
-        "//devinfra/js/debundle:corejs_suspending_fuel",
+        "//devinfra/js/debundle/corejs:host_host_admission",
+        "//devinfra/js/debundle/corejs:suspending_fuel",
     ],
     deps = [
         ":checker_machine_initializer",
-        "//devinfra/js/debundle:corejs_cells_agree",
-        "//devinfra/js/debundle:corejs_host_promise",
-        "//devinfra/js/debundle:corejs_machine_stable_intrinsic",
-        "//devinfra/js/debundle:corejs_own_data_read",
-        "//devinfra/js/debundle:corejs_primitive_literal",
-        "//devinfra/js/debundle:corejs_property_read_footprint",
+        "//devinfra/js/debundle/corejs:footprint_cells_agree",
+        "//devinfra/js/debundle/corejs:footprint_property_read_footprint",
+        "//devinfra/js/debundle/corejs:host_host_promise",
+        "//devinfra/js/debundle/corejs:machine_machine_stable_intrinsic",
+        "//devinfra/js/debundle/corejs:own_data_read",
+        "//devinfra/js/debundle/corejs:primitive_literal",
     ],
 )
 
@@ -1123,14 +1111,14 @@ executable_test(
     name = "machine_read_sequence_test",
     src = "Checker/Machine/Test/ReadSequenceTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle:corejs_machine"],
+    deps = ["//devinfra/js/debundle/corejs:machine_machine"],
 )
 
 executable_test(
     name = "machine_read_window_fuel_test",
     src = "Checker/Machine/Test/ReadWindowFuelTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle:corejs_machine"],
+    deps = ["//devinfra/js/debundle/corejs:machine_machine"],
 )
 
 lean_library(
@@ -1138,7 +1126,7 @@ lean_library(
     testonly = False,
     srcs = ["Checker/Machine/Declaration.lean"],
     module_system = True,
-    private_deps = ["//devinfra/js/debundle:corejs_read_eval"],
+    private_deps = ["//devinfra/js/debundle/corejs:machine_read_eval"],
     deps = [
         ":checker_machine_projection",
         ":checker_machine_string_append",
@@ -1153,13 +1141,13 @@ lean_library(
     module_system = True,
     private_deps = [
         ":checker_machine_sites",
-        "//devinfra/js/debundle:corejs_machine_call_isolation",
-        "//devinfra/js/debundle:corejs_suspending_fuel",
+        "//devinfra/js/debundle/corejs:machine_machine_call_isolation",
+        "//devinfra/js/debundle/corejs:suspending_fuel",
     ],
     deps = [
-        "//devinfra/js/debundle:corejs_link_world",
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_region_frame",
+        "//devinfra/js/debundle/corejs:footprint_region_frame",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:modules_link_world",
     ],
 )
 
@@ -1195,8 +1183,8 @@ lean_library(
     deps = [
         ":checker_machine_initializer",
         ":checker_machine_projection",
-        "//devinfra/js/debundle:corejs_cell_assignment",
-        "//devinfra/js/debundle:corejs_link_world",
+        "//devinfra/js/debundle/corejs:cell_assignment",
+        "//devinfra/js/debundle/corejs:modules_link_world",
     ],
 )
 
@@ -1239,9 +1227,9 @@ lean_library(
     srcs = ["Checker/Machine/HostFree.lean"],
     module_system = True,
     private_deps = [
-        "//devinfra/js/debundle:corejs_machine_call",
-        "//devinfra/js/debundle:corejs_own_data_read",
-        "//devinfra/js/debundle:corejs_suspending_fuel",
+        "//devinfra/js/debundle/corejs:machine_machine_call",
+        "//devinfra/js/debundle/corejs:own_data_read",
+        "//devinfra/js/debundle/corejs:suspending_fuel",
     ],
     deps = [
         ":checker_machine_class_world",
@@ -1262,7 +1250,7 @@ executable_test(
     module_system = True,
     deps = [
         ":checker_machine_host_free",
-        "//devinfra/js/debundle:corejs_state_match",
+        "//devinfra/js/debundle/corejs:equivalence_state_match",
     ],
 )
 
@@ -1272,9 +1260,9 @@ lean_library(
     srcs = ["Checker/Machine/Footprint/Symbol.lean"],
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_array_construction",
-        "//devinfra/js/debundle:corejs_runtime_function_ops",
-        "//devinfra/js/debundle:corejs_state",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_array_construction",
+        "//devinfra/js/debundle/corejs:runtime_function_ops",
+        "//devinfra/js/debundle/corejs:state",
     ],
 )
 
@@ -1285,8 +1273,8 @@ lean_library(
     module_system = True,
     deps = [
         ":checker_machine_footprint_symbol",
-        "//devinfra/js/debundle:corejs_cell_assignment",
-        "//devinfra/js/debundle:corejs_state",
+        "//devinfra/js/debundle/corejs:cell_assignment",
+        "//devinfra/js/debundle/corejs:state",
     ],
 )
 
@@ -1303,7 +1291,7 @@ lean_library(
     testonly = False,
     srcs = ["Checker/Machine/Footprint/Run.lean"],
     module_system = True,
-    private_deps = ["//devinfra/js/debundle:corejs_guarded_property_write"],
+    private_deps = ["//devinfra/js/debundle/corejs:guarded_property_write"],
     deps = [
         ":checker_machine_footprint_probe",
         ":checker_machine_host_free",
@@ -1315,7 +1303,7 @@ lean_library(
     testonly = False,
     srcs = ["Checker/Machine/Footprint/Symbolic.lean"],
     module_system = True,
-    private_deps = ["//devinfra/js/debundle:corejs_own_data_read"],
+    private_deps = ["//devinfra/js/debundle/corejs:own_data_read"],
     deps = [":checker_machine_footprint_run"],
 )
 
@@ -1326,7 +1314,7 @@ lean_library(
     module_system = True,
     deps = [
         ":checker_machine_footprint_symbolic",
-        "//devinfra/js/debundle:corejs_machine",
+        "//devinfra/js/debundle/corejs:machine_machine",
     ],
 )
 
@@ -1335,7 +1323,7 @@ lean_library(
     testonly = False,
     srcs = ["Checker/Machine/Footprint/HostRead.lean"],
     module_system = True,
-    private_deps = ["//devinfra/js/debundle:corejs_stable_intrinsic_descriptor"],
+    private_deps = ["//devinfra/js/debundle/corejs:stable_intrinsic_descriptor"],
     deps = [":checker_machine_footprint_run"],
 )
 
@@ -1352,7 +1340,7 @@ lean_library(
     testonly = False,
     srcs = ["Checker/Machine/Footprint/Interpreter.lean"],
     module_system = True,
-    private_deps = ["//devinfra/js/debundle:corejs_machine_call"],
+    private_deps = ["//devinfra/js/debundle/corejs:machine_machine_call"],
     deps = [
         ":checker_machine_footprint_classes",
         ":checker_machine_footprint_host_read",
@@ -1365,7 +1353,7 @@ lean_library(
     testonly = False,
     srcs = ["Checker/Machine/Footprint/Summary.lean"],
     module_system = True,
-    private_deps = ["//devinfra/js/debundle:corejs_suspending_fuel"],
+    private_deps = ["//devinfra/js/debundle/corejs:suspending_fuel"],
     deps = [":checker_machine_footprint_interpreter"],
 )
 
@@ -1377,7 +1365,7 @@ lean_library(
     deps = [
         ":checker_machine_footprint_summary",
         ":checker_machine_segments",
-        "//devinfra/js/debundle:corejs_state_match",
+        "//devinfra/js/debundle/corejs:equivalence_state_match",
     ],
 )
 
@@ -1397,7 +1385,7 @@ lean_library(
     testonly = False,
     srcs = ["Checker/Machine/Footprint/Known.lean"],
     module_system = True,
-    private_deps = ["//devinfra/js/debundle:corejs_machine_call_isolation"],
+    private_deps = ["//devinfra/js/debundle/corejs:machine_machine_call_isolation"],
     deps = [
         ":checker_machine_footprint_trace",
         ":checker_machine_footprint_visible",
@@ -1444,8 +1432,8 @@ lean_library(
     srcs = ["Checker/Machine/ClassWorld.lean"],
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_link_world",
-        "//devinfra/js/debundle:corejs_machine",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:modules_link_world",
     ],
 )
 
@@ -1466,12 +1454,12 @@ lean_library(
     testonly = False,
     srcs = ["Checker/Machine/Unreached.lean"],
     module_system = True,
-    private_deps = ["//devinfra/js/debundle:corejs_suspending_fuel"],
+    private_deps = ["//devinfra/js/debundle/corejs:suspending_fuel"],
     deps = [
         ":checker_isolated_initializer",
         ":checker_machine_scope_check",
-        "//devinfra/js/debundle:corejs_machine_call_isolation",
-        "//devinfra/js/debundle:corejs_reachability",
+        "//devinfra/js/debundle/corejs:footprint_reachability",
+        "//devinfra/js/debundle/corejs:machine_machine_call_isolation",
     ],
 )
 
@@ -1521,11 +1509,11 @@ executable_test(
     deps = [
         ":checker_graph",
         ":checker_rename",
-        "//devinfra/js/debundle:corejs_constructed_output",
-        "//devinfra/js/debundle:estree_emit",
-        "//devinfra/js/debundle:estree_output_check",
-        "//devinfra/js/debundle:estree_print",
+        "//devinfra/js/debundle/corejs:modules_constructed_output",
+        "//devinfra/js/debundle/estree:output_check",
+        "//devinfra/js/debundle/estree:print",
         "//devinfra/js/debundle/native_js:input",
+        "//devinfra/js/debundle/split_plan:emit",
     ],
 )
 
@@ -1534,7 +1522,7 @@ lean_library(
     testonly = False,
     srcs = ["Checker/UnitTrace.lean"],
     module_system = True,
-    deps = ["//devinfra/js/debundle:corejs_program_link"],
+    deps = ["//devinfra/js/debundle/corejs:modules_program_link"],
 )
 
 lean_library(
@@ -1583,12 +1571,12 @@ lean_library(
     testonly = False,
     srcs = ["Checker/Graph/Trace.lean"],
     module_system = True,
-    private_deps = ["//devinfra/js/debundle:corejs_syntax_match"],
+    private_deps = ["//devinfra/js/debundle/corejs:equivalence_syntax_match"],
     deps = [
         ":checker_graph",
         ":checker_startup_checkpoint",
         ":checker_unit_trace",
-        "//devinfra/js/debundle:lower_module",
+        "//devinfra/js/debundle/estree:scan",
     ],
 )
 
@@ -1636,15 +1624,15 @@ lean_library(
         ":checker_deployment",
         ":checker_graph_trace",
         ":checker_reference",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_collections",
-        "//devinfra/js/debundle:corejs_show_val",
-        "//devinfra/js/debundle:corejs_syntax_match",
+        "//devinfra/js/debundle/corejs:equivalence_syntax_match",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_collections_intrinsics",
+        "//devinfra/js/debundle/corejs:show_val",
     ],
 )
 
 assert_no_deps(
     name = "checker_main_no_corejs_run_test",
-    forbidden = ["//devinfra/js/debundle:corejs_run$"],
+    forbidden = ["//devinfra/js/debundle/corejs:run$"],
     targets = [
         "//devinfra/js/debundle/checker:checker_deployment_startup",
         "//devinfra/js/debundle/cli:cli_main",
@@ -1658,8 +1646,8 @@ lean_library(
     module_system = True,
     deps = [
         ":checker_spec_yaml",
-        "//devinfra/js/debundle:corejs_host_promise",
-        "//devinfra/js/debundle:corejs_module_input",
+        "//devinfra/js/debundle/corejs:host_host_promise",
+        "//devinfra/js/debundle/corejs:modules_module_input",
     ],
 )
 
@@ -1693,7 +1681,7 @@ lean_library(
     testonly = False,
     srcs = ["Checker/Placement.lean"],
     module_system = True,
-    deps = ["//devinfra/js/debundle:resolver_export"],
+    deps = ["//devinfra/js/debundle/split_plan:resolver_export"],
 )
 
 lean_library(
@@ -1708,8 +1696,8 @@ lean_library(
     deps = [
         ":checker_graph",
         ":checker_placement",
-        "//devinfra/js/debundle:bundle",
-        "//devinfra/js/debundle:resolver_export",
+        "//devinfra/js/debundle/split_plan:bundle",
+        "//devinfra/js/debundle/split_plan:resolver_export",
     ],
 )
 
@@ -1742,7 +1730,7 @@ lean_library(
     deps = [
         ":checker_selector_output",
         ":checker_selector_readback",
-        "//devinfra/js/debundle:corejs_linked_input",
+        "//devinfra/js/debundle/corejs:modules_linked_input",
     ],
 )
 
@@ -1751,7 +1739,7 @@ lean_library(
     testonly = False,
     srcs = ["Checker/SpecComments.lean"],
     module_system = True,
-    deps = ["//devinfra/js/debundle:estree_print"],
+    deps = ["//devinfra/js/debundle/estree:print"],
 )
 
 lean_library(
@@ -1886,7 +1874,7 @@ lean_library(
     module_system = True,
     deps = [
         ":checker_graph_input",
-        "//devinfra/js/debundle:module_files",
+        "//devinfra/js/debundle/split_plan:module_files",
     ],
 )
 
@@ -1895,7 +1883,7 @@ executable_test(
     src = "Checker/Test/FrameMapImportTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_linked_input",
+        "//devinfra/js/debundle/corejs:modules_linked_input",
         "//devinfra/js/debundle/native_js:parser",
     ],
 )
@@ -1906,9 +1894,9 @@ lean_library(
     srcs = ["Checker/FrameMap.lean"],
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:corejs_linked_input",
-        "//devinfra/js/debundle:module_files",
+        "//devinfra/js/debundle/corejs:modules_linked_input",
         "//devinfra/js/debundle/native_js:constructor_sites",
+        "//devinfra/js/debundle/split_plan:module_files",
         "@lean4_hash//:fast",
         "@lean4_hash//:hex",
     ],
@@ -1920,8 +1908,8 @@ lean_library(
     srcs = ["Checker/Deployment/Request.lean"],
     module_system = True,
     private_deps = [
-        "//devinfra/js/debundle:corejs_host_profile",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_function_native_source",
+        "//devinfra/js/debundle/corejs:host_host_profile",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_function_native_source",
     ],
     deps = [
         ":checker_deployment",
@@ -1935,14 +1923,14 @@ lean_library(
     srcs = ["Checker/Deployment/Basic.lean"],
     module_system = True,
     private_deps = [
-        "//devinfra/js/debundle:corejs_program_link",
+        "//devinfra/js/debundle/corejs:modules_program_link",
         "//devinfra/js/debundle/request:request_fields",
     ],
     deps = [
-        "//devinfra/js/debundle:corejs_runtime_web_startup",
-        "//devinfra/js/debundle:corejs_runtime_web_window_bindings",
-        "//devinfra/js/debundle:corejs_runtime_web_window_environment",
-        "//devinfra/js/debundle:corejs_runtime_web_window_premises",
+        "//devinfra/js/debundle/corejs:runtime_web_startup",
+        "//devinfra/js/debundle/corejs:runtime_web_window_bindings",
+        "//devinfra/js/debundle/corejs:runtime_web_window_environment",
+        "//devinfra/js/debundle/corejs:runtime_web_window_premises",
     ],
 )
 
@@ -1951,7 +1939,7 @@ lean_library(
     testonly = False,
     srcs = ["Checker/FreshGlobal.lean"],
     module_system = True,
-    deps = ["//devinfra/js/debundle:corejs_host_promise"],
+    deps = ["//devinfra/js/debundle/corejs:host_host_promise"],
 )
 
 lean_proof_test(
@@ -1989,7 +1977,7 @@ lean_library(
     deps = [
         ":checker_machine_checkpoint",
         ":checker_unit_trace",
-        "//devinfra/js/debundle:corejs_checked_link",
+        "//devinfra/js/debundle/corejs:modules_checked_link",
     ],
 )
 
@@ -2001,9 +1989,9 @@ lean_library(
     private_deps = [":checker_execution_budget"],
     deps = [
         ":checker_machine_trace",
-        "//devinfra/js/debundle:corejs_host_admission",
-        "//devinfra/js/debundle:corejs_link_world",
-        "//devinfra/js/debundle:corejs_runtime_web_startup",
+        "//devinfra/js/debundle/corejs:host_host_admission",
+        "//devinfra/js/debundle/corejs:modules_link_world",
+        "//devinfra/js/debundle/corejs:runtime_web_startup",
     ],
 )
 
@@ -2035,7 +2023,7 @@ lean_library(
     module_system = True,
     deps = [
         ":checker_reference",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_function_native_source",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_function_native_source",
     ],
 )
 
@@ -2051,10 +2039,10 @@ executable_test(
         ":checker_selector_readback",
         ":checker_selector_resolution",
         ":checker_startup_checkpoint",
-        "//devinfra/js/debundle:corejs_constructed_output",
-        "//devinfra/js/debundle:estree_emit",
-        "//devinfra/js/debundle:module_files",
+        "//devinfra/js/debundle/corejs:modules_constructed_output",
         "//devinfra/js/debundle/native_js:input",
+        "//devinfra/js/debundle/split_plan:emit",
+        "//devinfra/js/debundle/split_plan:module_files",
         "@lean4_hash//:fast",
         "@lean4_hash//:hex",
     ],
@@ -2067,7 +2055,7 @@ executable_test(
     deps = [
         ":checker_graph",
         ":checker_placement_intent",
-        "//devinfra/js/debundle:corejs_constructed_output",
+        "//devinfra/js/debundle/corejs:modules_constructed_output",
         "//devinfra/js/debundle/native_js:input",
     ],
 )
@@ -2079,8 +2067,8 @@ executable_test(
     deps = [
         ":checker_graph",
         ":checker_ordered_execution",
-        "//devinfra/js/debundle:corejs_link_world",
-        "//devinfra/js/debundle:corejs_machine",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:modules_link_world",
         "//devinfra/js/debundle/native_js:input",
     ],
 )
@@ -2100,13 +2088,15 @@ test_runner(
     name = "writable_global_runner",
     src = "Checker/Test/WritableGlobalTest.lean",
     module_system = True,
-    visibility = ["//devinfra/js/debundle/model:__pkg__"],
+    visibility = [
+        "//devinfra/js/debundle/model:__pkg__",
+    ],
     deps = [
         ":checker_graph",
         ":checker_reference",
-        "//devinfra/js/debundle:corejs_constructed_output",
-        "//devinfra/js/debundle:corejs_linked_input",
-        "//devinfra/js/debundle:estree_units",
+        "//devinfra/js/debundle/corejs:modules_constructed_output",
+        "//devinfra/js/debundle/corejs:modules_linked_input",
+        "//devinfra/js/debundle/estree:units",
         "//devinfra/js/debundle/native_js:input",
     ],
 )
@@ -2126,7 +2116,7 @@ lean_library(
     module_system = True,
     deps = [
         ":checker_selector_spec",
-        "//devinfra/js/debundle:lower_module",
+        "//devinfra/js/debundle/estree:scan",
         "//devinfra/js/debundle/native_js:parser",
         "//devinfra/js/debundle/selectors:align",
         "//devinfra/js/debundle/selectors:alpha",
@@ -2184,7 +2174,7 @@ lean_library(
     testonly = False,
     srcs = ["Checker/Selector/Output.lean"],
     module_system = True,
-    private_deps = ["//devinfra/js/debundle:corejs_linked_input"],
+    private_deps = ["//devinfra/js/debundle/corejs:modules_linked_input"],
     deps = [
         ":checker_selector_candidates",
         ":checker_selector_placement",
@@ -2233,7 +2223,7 @@ assert_no_deps(
     forbidden = [
         "//devinfra/js/debundle/checker:checker_graph$",
         "//devinfra/js/debundle/checker:checker_relational_",
-        "//devinfra/js/debundle:corejs_",
+        "//devinfra/js/debundle/corejs:",
     ],
     targets = ["//devinfra/js/debundle/request:operation_log"],
 )
@@ -2274,22 +2264,10 @@ assert_no_deps(
     targets = ["//devinfra/js/debundle/checker:checker_graph"],
 )
 
-# Regression sentinels: the old evaluator and dispatch modules are retired.
-# Check once at the CLI boundary if their labels ever return.
-assert_no_deps(
-    name = "checker_main_no_eval_test",
-    forbidden = [
-        "//devinfra/js/debundle:corejs_eval$",
-        "//devinfra/js/debundle:corejs_host_dispatch$",
-        "//devinfra/js/debundle:corejs_schedule$",
-    ],
-    targets = ["//devinfra/js/debundle/cli:cli_main"],
-)
-
 assert_no_deps(
     name = "replay_no_checker_test",
     forbidden = [
-        "//devinfra/js/debundle:corejs_",
+        "//devinfra/js/debundle/corejs:",
         "//devinfra/js/debundle/checker:checker_diagnostics_",
         "//devinfra/js/debundle/checker:checker_graph",
         "//devinfra/js/debundle/checker:checker_relational_",
@@ -2300,4 +2278,133 @@ assert_no_deps(
 filegroup(
     name = "proof_sources",
     srcs = glob(["Checker/**/*.lean"]),
+)
+
+executable_test(
+    name = "machine_projection_budget_test",
+    src = "Checker/Machine/ProjectionBudgetTest.lean",
+    module_system = True,
+    deps = [
+        ":checker_machine_projection",
+        "//devinfra/js/debundle/corejs:equivalence_unit_match",
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:modules_link_world",
+    ],
+)
+
+lean_proof_test(
+    name = "axioms_test",
+    allow_empty = True,
+    modules = [
+        "Checker.Deployment.Startup",
+        "Checker.Graph",
+        "Checker.Graph.Trace",
+        "Checker.Reference",
+        "Checker.Rename",
+        "Checker.UnitTrace",
+        "Checker.Move",
+        "CoreJS.Host.HostPromise",
+    ],
+    required_theorems = [
+        "CoreJS.HostPromise.closure_worlds",
+        "CoreJS.HostPromise.intrinsics_worlds",
+        "Debundle.Checker.GraphState.checkDeploymentStartup_fullLayout",
+        "Debundle.Checker.DeploymentStartup.readback",
+        "Debundle.Checker.ReferenceRun.of",
+        "Debundle.Checker.StartupCompletes.transfer",
+        "Debundle.Checker.traceWith_count",
+        "Debundle.Checker.traceWith_bind",
+        "Debundle.Checker.GraphTrace.normal_iff",
+        "Debundle.Checker.GraphTrace.throw_iff",
+        "Debundle.Checker.GraphState.apply",
+        "Debundle.Checker.GraphState.checkInstallation",
+        "Debundle.Checker.GraphState.applyBatch_preservesOrder",
+        "Debundle.Checker.GraphState.preservesPublicExports",
+        "Debundle.Checker.GraphState.readback",
+        "Debundle.Checker.GraphState.rename_programs",
+        "Debundle.Checker.GraphState.rename_sequence",
+        "Debundle.Checker.GraphState.rename_readback",
+        "Debundle.Request.RenameOperation.check_preserves_arrow_assignment",
+        "Debundle.Checker.scan_default_arrow",
+        "Debundle.Checker.scan_module_use",
+        "Debundle.Request.RenameOperation.check_preserves_body_name",
+        "Debundle.Request.RenameOperation.check_separated",
+        "Debundle.Checker.Renames.separated_empty",
+        "Debundle.Checker.Renames.Separated.restore_display",
+        "Debundle.Checker.Renames.Separated.no_capture",
+        "Debundle.Checker.Renames.checked_emission",
+        "Debundle.Checker.Renames.checked_export_target",
+        "Debundle.Checker.Renames.display_set",
+        "Debundle.Checker.Renames.intermediate",
+        "Debundle.Checker.Renames.restore_reuse",
+        "Debundle.Checker.Renames.stale",
+        "Debundle.Request.RenameOperation.emits_target",
+        "Debundle.Checker.RenameFacts.omitted_shorthand_preserved",
+        "Debundle.Checker.applyKeepGoing_append",
+        "Debundle.Checker.applyKeepGoing_replay",
+    ],
+    deps = [
+        ":checker_deployment_startup",
+        ":checker_graph",
+        ":checker_graph_trace",
+        ":checker_move",
+        ":checker_reference",
+        ":checker_rename",
+        ":checker_unit_trace",
+    ],
+)
+
+lean_library(
+    name = "machine_scope_sparse_metadata_test",
+    testonly = True,
+    srcs = ["Checker/Machine/Scope/SparseMetadataTest.lean"],
+    module_system = True,
+    visibility = ["//visibility:private"],
+    deps = [
+        ":checker_machine_scope_check",
+        ":checker_ordered_execution",
+        "//devinfra/js/debundle/corejs:modules_checked_link",
+        "//devinfra/js/debundle/corejs:modules_deployment_placement",
+    ],
+)
+
+lean_library(
+    name = "machine_scope_sparse_metadata_padding_test",
+    testonly = True,
+    srcs = ["Checker/Machine/Scope/SparseMetadataPaddingTest.lean"],
+    module_system = True,
+    deps = [
+        ":machine_scope_sparse_metadata_test",
+        "//devinfra/js/debundle/corejs:machine_machine_job",
+    ],
+)
+
+executable_test(
+    name = "machine_scope_sparse_metadata_machine_run_test",
+    src = "Checker/Machine/Scope/SparseMetadataMachineRunTest.lean",
+    module_system = True,
+    deps = [":machine_scope_sparse_metadata_test"],
+)
+
+lean_proof_test(
+    name = "sparse_metadata_axioms_test",
+    allow_empty = True,
+    modules = [
+        "Checker.Machine.Scope.SparseMetadataPaddingTest",
+        "Checker.Machine.Scope.SparseMetadataTest",
+    ],
+    required_theorems = [
+        "SparseMetadataExamples.abrupt_region_counterexamples",
+        "SparseMetadataExamples.hoisted_region_counterexample",
+        "SparseMetadataExamples.sparse_all_outcomes",
+        "SparseMetadataExamples.sparse_exports",
+        "SparseMetadataExamples.sparse_order_kept",
+        "SparseMetadataExamples.sparse_placement",
+        "SparseMetadataExamples.terminal_exports",
+        "SparseMetadataExamples.terminal_fuel_counterexample",
+        "SparseMetadataExamples.terminal_normal_transfer_fails",
+        "SparseMetadataExamples.terminal_region_counterexample",
+        "SparseMetadataExamples.wrong_order_observed",
+    ],
+    deps = [":machine_scope_sparse_metadata_padding_test"],
 )

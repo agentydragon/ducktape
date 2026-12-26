@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.Modules.LinkedInput
+import CoreJS.Modules.LinkedInput
 public import Checker.Selector.Candidates
 public import Checker.Selector.Placement
 public import Lean.Data.Json

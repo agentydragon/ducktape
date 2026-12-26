@@ -10,7 +10,7 @@ public import Selector.Resolution
 public import Selector.Source
 public import Selector.Deferred
 public import NativeJs.Parser
-public import EsmSplit.Lower
+public import ESTree.Scan
 
 public section
 
@@ -516,12 +516,12 @@ private def exportGuard (template : Program) (source : List (String × String)) 
       if claim || i + 1 != template.body.size || d.specifiers.isEmpty then
         throw "expected a nonempty trailing local export list in a bindings selector"
       let body := template.body.pop
-      let declared := body.toList.flatMap fun n => Lower.topDefs n.item
+      let declared := body.toList.flatMap fun n => ESTree.Scan.topDefs n.item
       let mut pairs := []
       for spec in d.specifiers do
         let .identifier id := spec.local_ | throw "expected local identifier in export constraint"
         unless declared.contains id.name do throw s!"export constraint requires a declaration of {id.name}"
-        let pub := Lower.specName spec.exported
+        let pub := ESTree.Scan.specName spec.exported
         let some binding := source.lookup pub | throw s!"missing public export {repr pub}"
         if pairs.any (fun (x, y) => x == id.name || y == binding) then
           throw s!"conflicting export constraints for {id.name} as {pub}"
@@ -548,7 +548,7 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     -- Only normalization may add the trailing search gap that claimUnit skips.
     unless parts.back? matches some (.item _) do
       throw s!"{module.path}: source_matches[{selectorIndex}] claim_statement requires a fixed final statement"
-    if template.body.size > 1 && !(Lower.topDefs template.body[template.body.size - 1]!.item).isEmpty then
+    if template.body.size > 1 && !(ESTree.Scan.topDefs template.body[template.body.size - 1]!.item).isEmpty then
       throw s!"{module.path}: source_matches[{selectorIndex}] anonymous claim ends in a binding declaration"
   -- Sorted, so that diagnostics and reference classification have a stable order.
   let freeNames := (patternFreeNames pattern).toList.mergeSort (· ≤ ·) |>.toArray

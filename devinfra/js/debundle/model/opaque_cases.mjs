@@ -1,5 +1,5 @@
 // These programs compare Node with worlds that answer requests for opaque code.
-// A script key is "unit/part". `unit` is the source ordinal from `ESTreeUnits.nodes`:
+// A script key is "unit/part". `unit` is the source ordinal from `ESTree.Units.nodes`:
 // module imports and exports take ordinals, and each declarator in a multi-declarator
 // declaration gets its own. Part 0 selects the whole unit. Callable parts start at 1
 // and follow lexical source order across every callable in the unit, as assigned by

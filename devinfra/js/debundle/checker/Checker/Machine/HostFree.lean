@@ -2,9 +2,9 @@ module
 
 public import Checker.Machine.ClassWorld
 public import Checker.Machine.Declaration
-import EsmSplit.CoreJS.Machine.MachineCall
-import EsmSplit.CoreJS.OwnDataRead
-import EsmSplit.CoreJS.SuspendingFuel
+import CoreJS.Machine.MachineCall
+import CoreJS.OwnDataRead
+import CoreJS.SuspendingFuel
 
 public section
 

@@ -2,10 +2,10 @@ module
 
 import Checker.Graph
 import Checker.Rename
-import EsmSplit.CoreJS.Modules.ConstructedOutput
-import EsmSplit.ESTree.OutputCheck
-import EsmSplit.ESTree.Print
-import EsmSplit.ESTreeEmit
+import CoreJS.Modules.ConstructedOutput
+import ESTree.OutputCheck
+import ESTree.Print
+import SplitPlan.Emit
 import NativeJs.Input
 
 open Debundle.Request
@@ -26,7 +26,7 @@ private def check : Except String Unit := do
   let state ← requests.foldlM (fun s op => (s.rename (RenameFacts.ofNodes ·.nodes) op).mapError (·.reason)) moved
   let graph := state.checked
   let [part] := graph.parts | throw "expected one original module"
-  let planned ← EsmSplit.ESTreeEmit.corePrograms graph.program graph.nodes source (some file.name) part.renames.display
+  let planned ← SplitPlan.Emit.corePrograms graph.program graph.nodes source (some file.name) part.renames.display
   let original ← ESTree.OutputCheck.original source part.renames
   let mut files : ESTree.Files := ∅
   for (name, ast) in planned.toList do

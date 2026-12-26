@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Operations
+import CoreJS.Runtime.ECMAScript.TypedArrays.Operations
 
 public section
 

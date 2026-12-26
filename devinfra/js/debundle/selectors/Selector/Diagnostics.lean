@@ -1,7 +1,7 @@
 module
 
 public import Std
-public import EsmSplit.ESTree.Syntax
+public import ESTree.Syntax
 public import Selector.Project
 
 @[expose] public section

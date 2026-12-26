@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Modules.ModuleInput
+public import CoreJS.Modules.ModuleInput
 public import Std.Data.HashMap.Basic
 public import Std.Data.HashSet.Basic
 

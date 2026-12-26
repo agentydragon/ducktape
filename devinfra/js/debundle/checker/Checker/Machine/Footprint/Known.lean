@@ -5,7 +5,7 @@ public import Checker.Machine.Footprint.Visible
 public import Checker.Machine.Region
 public import Checker.PromiseDomain
 public import Std.Data.HashMap
-import EsmSplit.CoreJS.Machine.MachineCallIsolation
+import CoreJS.Machine.MachineCallIsolation
 
 public section
 

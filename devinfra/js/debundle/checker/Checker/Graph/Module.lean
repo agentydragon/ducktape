@@ -1,13 +1,13 @@
 module
 
-public import EsmSplit.CoreJS.Modules.ModuleInput
-public import EsmSplit.CoreJS.Modules.ModuleLocation
-public import EsmSplit.ESTreeUnits
-public import EsmSplit.ModulePath
+public import CoreJS.Modules.ModuleInput
+public import CoreJS.Modules.ModuleLocation
+public import ESTree.Units
+public import SplitPlan.ModulePath
 
 public section
 
-open EsmSplit
+open SplitPlan
 
 namespace Debundle.Checker
 
@@ -26,12 +26,12 @@ def GraphModule.fromAST (name : String) (ast : ESTree.Program)
     (writtenImports : Option (List String) := none) (constructorOffsets : Option (Array Nat) := none) :
     Except String GraphModule := do
   let some source := ast.sourceText | throw "missing source text"
-  return { name, ast, source, nodes := ← ESTreeUnits.checkedNodes ast source, writtenImports, constructorOffsets }
+  return { name, ast, source, nodes := ← ESTree.Units.checkedNodes ast source, writtenImports, constructorOffsets }
 
 /-- A requested module is a local JavaScript file, or one the host supplies (`ModuleInput.hostModule?`). -/
 def checkDependency (name : String) : Except String Unit := do
-  if EsmSplit.hostModuleName name then return
-  EsmSplit.validateModulePaths [name]
+  if SplitPlan.hostModuleName name then return
+  SplitPlan.validateModulePaths [name]
   unless name.endsWith ".mjs" || name.endsWith ".js" do
     throw s!"expected a local .mjs or .js dependency: {name}"
 

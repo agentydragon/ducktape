@@ -34,11 +34,13 @@ lean_library(
     name = "regexp",
     srcs = ["NativeJs/RegExp.lean"],
     module_system = True,
-    visibility = ["//devinfra/js/debundle:__pkg__"],
+    visibility = [
+        "//devinfra/js/debundle/corejs:__pkg__",
+    ],
     deps = [
         ":unicode",
-        "//devinfra/js/debundle:corejs_jsstring",
-        "//devinfra/js/debundle:corejs_number",
+        "//devinfra/js/debundle/corejs:js_string",
+        "//devinfra/js/debundle/corejs:number",
     ],
 )
 
@@ -49,11 +51,15 @@ lean_library(
     private_deps = [
         ":regexp",
         ":unicode",
-        "//devinfra/js/debundle:corejs_jsstring",
-        "//devinfra/js/debundle:corejs_number",
+        "//devinfra/js/debundle/corejs:js_string",
+        "//devinfra/js/debundle/corejs:number",
     ],
-    visibility = ["//devinfra/js/debundle:__pkg__"],
-    deps = ["//devinfra/js/debundle:estree_syntax"],
+    visibility = [
+        "//devinfra/js/debundle/corejs:__pkg__",
+        "//devinfra/js/debundle/estree:__pkg__",
+        "//devinfra/js/debundle/split_plan:__pkg__",
+    ],
+    deps = ["//devinfra/js/debundle/estree:syntax"],
 )
 
 lean_library(
@@ -63,10 +69,9 @@ lean_library(
     private_deps = [":lexer"],
     visibility = [
         "//devinfra/js/debundle/checker:__pkg__",
-        "//devinfra/js/debundle/cli:__pkg__",
         "//devinfra/js/debundle/selectors:__pkg__",
     ],
-    deps = ["//devinfra/js/debundle:estree_syntax"],
+    deps = ["//devinfra/js/debundle/estree:syntax"],
 )
 
 lean_library(
@@ -74,11 +79,9 @@ lean_library(
     srcs = ["NativeJs/Resolve.lean"],
     module_system = True,
     visibility = [
-        "//devinfra/js/debundle/checker:__pkg__",
-        "//devinfra/js/debundle/cli:__pkg__",
         "//devinfra/js/debundle/selectors:__pkg__",
     ],
-    deps = ["//devinfra/js/debundle:estree_syntax"],
+    deps = ["//devinfra/js/debundle/estree:syntax"],
 )
 
 executable_test(
@@ -96,10 +99,11 @@ lean_library(
     srcs = ["NativeJs/Input.lean"],
     module_system = True,
     visibility = [
-        "//devinfra/js/debundle:__pkg__",
         "//devinfra/js/debundle/checker:__pkg__",
-        "//devinfra/js/debundle/cli:__pkg__",
+        "//devinfra/js/debundle/corejs:__pkg__",
+        "//devinfra/js/debundle/estree:__pkg__",
         "//devinfra/js/debundle/frontend:__pkg__",
+        "//devinfra/js/debundle/split_plan:__pkg__",
     ],
     deps = [
         ":parser",
@@ -113,13 +117,12 @@ lean_library(
     module_system = True,
     visibility = [
         "//devinfra/js/debundle/checker:__pkg__",
-        "//devinfra/js/debundle/cli:__pkg__",
         "//devinfra/js/debundle/integration/page_startup:__pkg__",
     ],
     deps = [
         ":parser",
         ":resolve",
-        "//devinfra/js/debundle:estree_units",
+        "//devinfra/js/debundle/estree:units",
     ],
 )
 
@@ -130,7 +133,7 @@ lean_library(
     deps = [
         ":constructor_sites",
         ":input",
-        "//devinfra/js/debundle:estree_encode",
+        "//devinfra/js/debundle/estree:encode",
     ],
 )
 
@@ -162,7 +165,7 @@ lean_library(
     module_system = True,
     deps = [
         ":input",
-        "//devinfra/js/debundle:estree_decode",
+        "//devinfra/js/debundle/estree:decode",
     ],
 )
 

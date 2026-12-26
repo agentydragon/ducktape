@@ -1,8 +1,8 @@
 module
 
 import ModelMachineExpr
-import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
-import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
+import CoreJS.Runtime.ECMAScript.Premises
+import CoreJS.Runtime.ECMAScript.Startup
 
 public section
 

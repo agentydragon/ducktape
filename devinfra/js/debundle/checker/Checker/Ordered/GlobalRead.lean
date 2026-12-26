@@ -1,7 +1,7 @@
 module
 
 public import Checker.Machine.Advance
-public import EsmSplit.CoreJS.ScopeKernel
+public import CoreJS.ScopeKernel
 
 @[expose] public section
 

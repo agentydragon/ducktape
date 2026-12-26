@@ -9,7 +9,9 @@ js_binary(
     name = "lean",
     data = [":extract"],
     entry_point = "lean.mjs",
-    visibility = ["//devinfra/js/debundle:__pkg__"],
+    visibility = [
+        "//devinfra/js/debundle/corejs:__pkg__",
+    ],
 )
 
 js_binary(
@@ -20,7 +22,9 @@ js_binary(
         "//:node_modules/webidl2",
     ],
     entry_point = "window.mjs",
-    visibility = ["//devinfra/js/debundle:__pkg__"],
+    visibility = [
+        "//devinfra/js/debundle/corejs:__pkg__",
+    ],
 )
 
 genrule(
@@ -29,7 +33,9 @@ genrule(
     outs = ["window.json"],
     cmd = "BAZEL_BINDIR=$(BINDIR) $(execpath :window) --json > $@",
     tools = [":window"],
-    visibility = ["//devinfra/js/debundle/integration/browser_modules:__pkg__"],
+    visibility = [
+        "//devinfra/js/debundle/integration/browser_modules:__pkg__",
+    ],
 )
 
 js_test(

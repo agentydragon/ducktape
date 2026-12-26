@@ -16,7 +16,7 @@ lean_library(
     module_system = True,
     deps = [
         ":project",
-        "//devinfra/js/debundle:estree_syntax",
+        "//devinfra/js/debundle/estree:syntax",
     ],
 )
 
@@ -39,7 +39,7 @@ executable_test(
         ":export",
         ":resolution",
         ":source",
-        "//devinfra/js/debundle:estree_syntax",
+        "//devinfra/js/debundle/estree:syntax",
     ],
 )
 
@@ -110,7 +110,7 @@ lean_library(
     module_system = True,
     deps = [
         ":match",
-        "//devinfra/js/debundle:estree_syntax",
+        "//devinfra/js/debundle/estree:syntax",
         "//devinfra/js/debundle/selector_regex",
     ],
 )
@@ -156,8 +156,8 @@ lean_library(
     srcs = ["Selector/Source.lean"],
     module_system = True,
     deps = [
-        "//devinfra/js/debundle:estree_units",
-        "//devinfra/js/debundle:lower_module",
+        "//devinfra/js/debundle/estree:scan",
+        "//devinfra/js/debundle/estree:units",
     ],
 )
 

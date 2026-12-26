@@ -2,12 +2,12 @@ module
 
 public import Checker.PinnedUnit
 public import Request.Operation
-public import EsmSplit.CoreJS.Fragment
-public import EsmSplit.CoreJS.Modules.ModuleLocation
-public import EsmSplit.CoreJS.PrimitiveRhs
-public import EsmSplit.CoreJS.StatementSummary
-public import EsmSplit.Lower
-public import EsmSplit.ModulePath
+public import CoreJS.Fragment
+public import CoreJS.Modules.ModuleLocation
+public import CoreJS.PrimitiveRhs
+public import CoreJS.StatementSummary
+public import ESTree.Scan
+public import SplitPlan.ModulePath
 
 public section
 
@@ -59,11 +59,11 @@ private def movableDeclaration : CoreJS.Stmt → Bool
   | stmt => primitiveConst stmt
 
 def summarizeUnit (exports : List (Name × Name)) (node : ESTree.TopLevel) (stmt : CoreJS.Stmt) :
-    EsmSplit.UnitSummary :=
+    SplitPlan.UnitSummary :=
   -- Every lowered unit may stay in place, concrete or opaque. The footprint
   -- only guides planning: the linked schedule check proves each placement.
   let summary := OrderPreservingSplit.summarizeStmt exports stmt
-  let writes := Lower.analyzeTop node.item
+  let writes := ESTree.Scan.analyzeTop node.item
   let assigned := (writes.assignedEager ++ writes.assignedLazy).toList
   let hoisted := !stmt.unhoisted
   { summary with
@@ -73,7 +73,7 @@ def summarizeUnit (exports : List (Name × Name)) (node : ESTree.TopLevel) (stmt
     hoisted := hoisted
     effect := !stmt.inert }
 
-def placement (program : Program) (operation : MoveOperation) : EsmSplit.ModuleAssignment :=
+def placement (program : Program) (operation : MoveOperation) : SplitPlan.ModuleAssignment :=
   { entry := program.entry
     modules := (program.modules.map fun m =>
       let remaining := m.body.filterMap fun (id, _) =>
@@ -97,7 +97,7 @@ def SelectionSyntax.ofRow (origin : ModuleInput.Location) (shared : List SharedM
     (row : ESTree.TopLevel) : SelectionSyntax :=
   let node := ESTree.Node.ofModuleItem row.item
   let dependent := ModuleLocation.dependent shared node
-  { defaultExpr := Lower.isDefaultExpression row.item
+  { defaultExpr := ESTree.Scan.isDefaultExpression row.item
     locationDependent := dependent
     relocatable := dependent && ModuleLocation.relocatable shared origin node
     expression := row.item matches .statement (.expression ..) }

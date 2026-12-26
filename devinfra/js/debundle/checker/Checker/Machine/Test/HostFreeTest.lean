@@ -1,7 +1,7 @@
 module
 
 import Checker.Machine.HostFree
-import EsmSplit.CoreJS.Equivalence.StateMatch
+import CoreJS.Equivalence.StateMatch
 
 open CoreJS CoreJS.LinkedBehavior Debundle.Checker
 

@@ -10,14 +10,14 @@ import Checker.FreshGlobal
 import Checker.Receipt
 import Request.Fields
 import Request.Parse
-import EsmSplit.ModuleFiles
+import SplitPlan.ModuleFiles
 
 public section
 
 open Debundle.Request Debundle.Checker
 
 open Lean (Json)
-open EsmSplit.ModuleFiles
+open SplitPlan.ModuleFiles
 
 namespace Debundle.Cli
 
@@ -180,7 +180,7 @@ private def runOne (flagged : Flags) (args : List String)
         if physical then "all_budget_runs" else "placement"
       else if physical then "all_budget_checkpoints" else "reference_checkpoint"
     let fields := extra ++ [("modules", Lean.toJson ((done.program.modules.map (·.name)).filter fun name =>
-        !EsmSplit.hostModuleName name)),
+        !SplitPlan.hostModuleName name)),
       ("scope", .str scope), ("agreement", .str agreement),
       ("presentation", .str "common_display")]
     let fields := if guarantees.goal == .equivalence then fields else

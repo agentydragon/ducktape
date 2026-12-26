@@ -1,7 +1,7 @@
 module
 
 public import Checker.Ordered.GlobalRead
-public import EsmSplit.CoreJS.Machine.MachineCompose
+public import CoreJS.Machine.MachineCompose
 
 @[expose] public section
 

@@ -1,8 +1,8 @@
 module
 
 public import Checker.Machine.Footprint.Edit
-public import EsmSplit.CoreJS.Modules.ProgramLink
-import EsmSplit.CoreJS.Machine.Machine
+public import CoreJS.Modules.ProgramLink
+import CoreJS.Machine.Machine
 
 public section
 

@@ -33,7 +33,7 @@ js_binary(
     ],
     entry_point = "split.mjs",
     env = {
-        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
+        "DEBUNDLE": "$(rootpath //devinfra/js/debundle)",
         "KANBAN_SPEC": "$(rootpath :spec)",
         "KANBAN_WEB_UI": "$(rootpath :web_ui)",
     },

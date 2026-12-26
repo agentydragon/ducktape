@@ -2,9 +2,9 @@ module
 
 public import Checker.IsolatedInitializer
 public import Checker.Machine.Scope.Check
-public import EsmSplit.CoreJS.Footprint.Reachability
-public import EsmSplit.CoreJS.Machine.MachineCallIsolation
-import EsmSplit.CoreJS.SuspendingFuel
+public import CoreJS.Footprint.Reachability
+public import CoreJS.Machine.MachineCallIsolation
+import CoreJS.SuspendingFuel
 
 public section
 

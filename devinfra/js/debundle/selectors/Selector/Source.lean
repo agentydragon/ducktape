@@ -1,15 +1,15 @@
 module
 
 public import Std
-public import EsmSplit.ESTreeUnits
-public import EsmSplit.Lower
+public import ESTree.Units
+public import ESTree.Scan
 
 @[expose] public section
 
 /-!
 # Source-unit index for selector resolution
 
-Use the same `ESTreeUnits.nodes` split as Operations. Preserve each unit's
+Use the same `ESTree.Units.nodes` split as Operations. Preserve each unit's
 original top-level statement index as well as its ordinal: multi-statement
 selector windows use the former, while ownership uses the latter.
 -/
@@ -68,7 +68,7 @@ def isAnonymousStatement (node : ESTree.TopLevel) : Bool :=
 /-- Index the parsed chunk once, without rewriting its AST or reparsing it. -/
 def index (program : ESTree.Program) : Except String Index := do
   unless program.sourceType == .module do throw "selector input is not a module"
-  let byStatement ← ESTreeUnits.byStatement program
+  let byStatement ← ESTree.Units.byStatement program
   let mut units : Array SourceUnit := #[]
   let mut imports : Std.HashMap String SourceUnitOrdinal := {}
   let mut declarations : Std.HashMap String (Array SourceUnitOrdinal) := {}
@@ -81,7 +81,7 @@ def index (program : ESTree.Program) : Except String Index := do
         if !imports.contains name then
           imports := imports.insert name ⟨units.size⟩
     for piece in byStatement[statementIndex]! do
-      let names := Lower.topDefs piece.item
+      let names := ESTree.Scan.topDefs piece.item
       let ordinal : SourceUnitOrdinal := ⟨units.size⟩
       units := units.push { statement := ⟨statementIndex⟩, declared := names }
       for name in names do

@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.ObjectModel
+import CoreJS.ObjectModel
 
 open CoreJS
 

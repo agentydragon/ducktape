@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.ESTreeUnits
+public import ESTree.Units
 public import Lean.Data.Lsp.Utf16
 public import NativeJs.Parser
 public import NativeJs.Resolve
@@ -33,7 +33,7 @@ def constructorSitesFromOffsets (source : String) (units : Array ESTree.TopLevel
     if offsets[next]? == some offset then
       repeat
         let some node := units[unit]? | throw "constructor offset outside source units"
-        let span := match (ESTreeUnits.declarators node)[0]? with
+        let span := match (ESTree.Units.declarators node)[0]? with
           | some d => d.span
           | none => node.span
         let some span := span | throw "source unit has no range"
@@ -61,7 +61,7 @@ obligation of a placement certificate. Lines and UTF-16 columns start at one. -/
 def constructorSites (source : String) : Except String (Array ConstructorSite) := do
   let (parsed, offsets) ← parseWithConstructorOffsets source
   let resolved ← resolve parsed
-  constructorSitesFromOffsets source (← ESTreeUnits.nodes resolved.program) offsets
+  constructorSitesFromOffsets source (← ESTree.Units.nodes resolved.program) offsets
 
 end NativeJs
 

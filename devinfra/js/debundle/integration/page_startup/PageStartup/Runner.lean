@@ -2,7 +2,7 @@ module
 
 public import PageStartup.RegistrationProbe
 public import PageStartup.Page
-public import EsmSplit.CoreJS.Run
+public import CoreJS.Run
 public import Checker.Deployment.Basic
 public import Checker.Discover
 import Checker.Graph
@@ -16,7 +16,7 @@ public section
 Operations checks publication independently. -/
 
 open Lean (Json)
-open EsmSplit.ModuleFiles Debundle.Checker CoreJS
+open SplitPlan.ModuleFiles Debundle.Checker CoreJS
 
 namespace PageStartup
 

@@ -1,7 +1,7 @@
 module
 
-import EsmSplit.CoreJS.Runtime.Object.Properties
-import EsmSplit.CoreJS.Modules.ProgramLink
+import CoreJS.Runtime.Object.Properties
+import CoreJS.Modules.ProgramLink
 
 public section
 

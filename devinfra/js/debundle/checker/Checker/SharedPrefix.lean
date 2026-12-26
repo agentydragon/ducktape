@@ -3,8 +3,8 @@ module
 public import Checker.Machine.Initializer
 public import Checker.Machine.Projection
 import Checker.Ordered.Execution
-public import EsmSplit.CoreJS.CellAssignment
-public import EsmSplit.CoreJS.Modules.LinkWorld
+public import CoreJS.CellAssignment
+public import CoreJS.Modules.LinkWorld
 
 public section
 

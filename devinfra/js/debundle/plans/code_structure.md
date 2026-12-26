@@ -5,12 +5,12 @@
 
 ## Before moving code
 
-- Trace kernel reduction in [Planner](../EsmSplit/Planner.lean) and
-  [ModulePath](../EsmSplit/ModulePath.lean) to concrete proof users
+- Trace kernel reduction in [Planner](../split_plan/Planner.lean) and
+  [ModulePath](../split_plan/ModulePath.lean) to concrete proof users
   (`decide +kernel`). Keep rationale at each dependency.
 - Check Lean imports, Bazel reverse dependencies, fixtures and both repos'
   scripts. Keep `Plan` and `Planner` under
-  [`axioms_test`](../BUILD.bazel). Keep Node test oracles.
+  [`axioms_test`](../split_plan/BUILD.bazel). Keep Node test oracles.
 - Move one module with its callers, labels and links. Compare `lean_proof_test` modules and required theorems.
   Run affected tests and axiom audits. Separate proof changes.
 
@@ -21,5 +21,3 @@
   [Resolved](../checker/Checker/Resolved.lean) → `ResolverPlacement`.
   Preserve public refusal codes.
 - Split [the manual](../cli/README.md) by topic under `cli/docs/`.
-- Only with owner approval, consider dropping the `EsmSplit/` prefix for
-  `CoreJS` and `ESTree`. Account for all proof audits.

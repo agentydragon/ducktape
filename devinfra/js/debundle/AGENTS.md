@@ -175,9 +175,12 @@ Put the owner of a module imported only with a plain `import` in `private_deps`,
 it changes your own public `.olean`. Prefer a private import when only proofs need the module. A public import listed in
 `private_deps` fails importers' compiles; a private import left in `deps` compiles but rebuilds them needlessly.
 
-Name a target `corejs_<module>` for `EsmSplit/CoreJS/…`, else `<module>` (snake case). Under `CoreJS/Runtime/`,
-include the API path, e.g. `corejs_runtime_ecmascript_array_slice` and `corejs_runtime_web_window_premises`. Module names follow file paths
-(`rules_lean`), so moving a file renames its module.
+Name a target after its path in the package, in snake case: `corejs/Runtime/ECMAScript/Array/Slice.lean` is
+`corejs:runtime_ecmascript_array_slice`. A module's name is its target's `import_prefix` plus the file's path in the
+package, so that file is module `CoreJS.Runtime.ECMAScript.Array.Slice` and moving a file renames its module. Give every
+Lean target in a package the same prefix.
+
+Put a module's tests in `FooTest.lean` beside `Foo.lean`.
 
 **Module system.** Use the Lean module system for every module, with `module` in the source and
 `module_system = True` on its `lean_library`. Ordinary imports use dependencies' public `.olean`, so a proof edit

@@ -1,8 +1,8 @@
 module
 
 public import Checker.Machine.Footprint.Symbol
-public import EsmSplit.CoreJS.CellAssignment
-public import EsmSplit.CoreJS.State
+public import CoreJS.CellAssignment
+public import CoreJS.State
 
 public section
 

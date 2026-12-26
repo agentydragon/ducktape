@@ -1,8 +1,8 @@
 module
 
 public import Checker.Machine.Checkpoint
-public import EsmSplit.CoreJS.Modules.CheckedLink
-public import EsmSplit.CoreJS.Modules.EntryExports
+public import CoreJS.Modules.CheckedLink
+public import CoreJS.Modules.EntryExports
 
 public section
 

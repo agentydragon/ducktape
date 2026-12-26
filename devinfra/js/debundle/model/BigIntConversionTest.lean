@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.Runtime.ECMAScript.BigInt
+import CoreJS.Runtime.ECMAScript.BigInt
 
 public section
 

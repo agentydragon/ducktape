@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.Machine.Machine
+import CoreJS.Machine.Machine
 import ModelMachineExpr
 
 public section

@@ -1,7 +1,7 @@
 module
 
 import Checker.Ordered.Execution
-import EsmSplit.CoreJS.Equivalence.UnitMatch
+import CoreJS.Equivalence.UnitMatch
 
 open CoreJS Debundle.Checker
 

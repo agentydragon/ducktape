@@ -1,10 +1,10 @@
 module
 
-import EsmSplit.CoreJS.Modules.ProgramLink
-public import EsmSplit.CoreJS.Runtime.Web.Startup
-public import EsmSplit.CoreJS.Runtime.Web.Window.Bindings
-public import EsmSplit.CoreJS.Runtime.Web.Window.Environment
-public import EsmSplit.CoreJS.Runtime.Web.Window.Premises
+import CoreJS.Modules.ProgramLink
+public import CoreJS.Runtime.Web.Startup
+public import CoreJS.Runtime.Web.Window.Bindings
+public import CoreJS.Runtime.Web.Window.Environment
+public import CoreJS.Runtime.Web.Window.Premises
 import Request.Fields
 public import Lean.Data.Json
 

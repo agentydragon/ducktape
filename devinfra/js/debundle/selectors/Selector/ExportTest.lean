@@ -1,7 +1,7 @@
 module
 
 import Selector.Export
-import EsmSplit.ESTree.Syntax
+import ESTree.Syntax
 
 public section
 

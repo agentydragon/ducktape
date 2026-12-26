@@ -1,12 +1,12 @@
 module
 
 public import Checker.Machine.Advance
-public import EsmSplit.CoreJS.Fragment
-public import EsmSplit.CoreJS.Machine.MachineExpression
-public import EsmSplit.CoreJS.Modules.ProgramLink
-public import EsmSplit.CoreJS.PrimitiveLiteral
-public import EsmSplit.CoreJS.RegionLocal
-import EsmSplit.CoreJS.SuspendingFuel
+public import CoreJS.Fragment
+public import CoreJS.Machine.MachineExpression
+public import CoreJS.Modules.ProgramLink
+public import CoreJS.PrimitiveLiteral
+public import CoreJS.RegionLocal
+import CoreJS.SuspendingFuel
 
 @[expose] public section
 

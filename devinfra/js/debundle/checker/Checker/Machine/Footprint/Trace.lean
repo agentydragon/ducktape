@@ -2,7 +2,7 @@ module
 
 public import Checker.Machine.Footprint.Summary
 public import Checker.Machine.Segments
-public import EsmSplit.CoreJS.Equivalence.StateMatch
+public import CoreJS.Equivalence.StateMatch
 
 public section
 

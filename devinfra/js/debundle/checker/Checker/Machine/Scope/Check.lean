@@ -13,7 +13,7 @@ public import Checker.Machine.Scope.Method
 public import Checker.Machine.Scope.Reference
 public import Checker.Machine.Scope.Statements
 public import Checker.Ordered.Object
-public import EsmSplit.CoreJS.PrimitiveLiteral
+public import CoreJS.PrimitiveLiteral
 
 @[expose] public section
 

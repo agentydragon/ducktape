@@ -1,7 +1,7 @@
 module
 
-import EsmSplit.CoreJS.Machine.Machine
-import EsmSplit.CoreJS.Runtime.Web.Window.Bindings
+import CoreJS.Machine.Machine
+import CoreJS.Runtime.Web.Window.Bindings
 import ModelMachineExpr
 
 public section

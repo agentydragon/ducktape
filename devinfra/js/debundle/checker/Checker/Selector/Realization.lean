@@ -6,7 +6,7 @@ public import Checker.Selector.Coverage
 
 public section
 
-open Debundle.Request EsmSplit
+open Debundle.Request SplitPlan
 
 namespace Debundle.Checker.SelectorRealization
 
@@ -431,8 +431,8 @@ theorem Staged.pin {scan : Facts} {enabled : Bool} {plan : Plan run scan enabled
       move.operation.target = moduleTarget source.chunk.file source.chunk.chunk pin.owner ∧
       plan.names.state.checked.parts.find? (·.file.name == source.chunk.file) = some part ∧
       part.renames.display pin.binding = shown ∧ part.renames.restore shown = pin.binding ∧
-      tree.files.get? move.operation.target = some raw ∧ ESTreeUnits.nodes raw = .ok physical ∧
-      ESTreeUnits.nodes (GraphRealization.restore plan.names.state move.operation.target raw) = .ok logical ∧
+      tree.files.get? move.operation.target = some raw ∧ ESTree.Units.nodes raw = .ok physical ∧
+      ESTree.Units.nodes (GraphRealization.restore plan.names.state move.operation.target raw) = .ok logical ∧
       GraphRealization.Located initial plan.names.state move.operation.target physical logical
         (LinkedInput.executableSlots physical) id rank site := by
   obtain ⟨_, proof, routes⟩ := staged.decoded full

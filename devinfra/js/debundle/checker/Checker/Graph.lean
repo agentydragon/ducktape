@@ -12,15 +12,15 @@ public import Checker.PlacementIntent
 public import Checker.PublicExports
 public import Checker.Rename
 public import Checker.Graph.Plan
-public import EsmSplit.CoreJS.Modules.EntryExports
-public import EsmSplit.CoreJS.Modules.LinkedInput
-public import EsmSplit.CoreJS.Modules.ModuleInput
-public import EsmSplit.CoreJS.Modules.ModuleLocation
-import EsmSplit.CoreJS.Footprint.Reachability
-public import EsmSplit.CoreJS.StandIn
+public import CoreJS.Modules.EntryExports
+public import CoreJS.Modules.LinkedInput
+public import CoreJS.Modules.ModuleInput
+public import CoreJS.Modules.ModuleLocation
+import CoreJS.Footprint.Reachability
+public import CoreJS.StandIn
 public import Checker.Graph.Input
-public import EsmSplit.ESTreeUnits
-import EsmSplit.CoreJS.Transformation.Split.SplitProgram
+public import ESTree.Units
+import CoreJS.Transformation.Split.SplitProgram
 
 public section
 
@@ -138,7 +138,7 @@ def GraphState.describeUnit (state : GraphState) (id : Nat) : String :=
   | .error _ => s!"template object {id}"
   | .ok source =>
     let place := s!"statement {source.ordinal.toNat} of {source.module}"
-    match Lower.topDefs source.node.item with
+    match ESTree.Scan.topDefs source.node.item with
     | [] => place
     | names => s!"{place} (`{", ".intercalate names}`)"
 
@@ -449,7 +449,7 @@ order. A comma-separated declaration shares one statement span across units;
 use the individual declarator. Synthetic units have no source range. -/
 def unitRange (nodes : Array ESTree.TopLevel) (id : Nat) : Option (Nat × Nat) := do
   let node ← nodes[id]?
-  let span := match ESTreeUnits.declarators node with
+  let span := match ESTree.Units.declarators node with
     | #[d] => d.span <|> node.span
     | _ => node.span
   span.map fun s => (s.start, s.stop)
@@ -700,7 +700,7 @@ private def inFile (part : GraphPart) (request : MoveOperation) (why : String) :
 
 private def GraphState.validateTarget (state : GraphState) (existing : List String)
     (taken : String → Bool) (request : MoveOperation) : Except String Unit := do
-  EsmSplit.validateModulePaths [request.target]
+  SplitPlan.validateModulePaths [request.target]
   unless request.target.endsWith ".mjs" do throw "expected an .mjs graph output module"
   if taken request.target then
     throw s!"the operation target `{request.target}` must be a new module"

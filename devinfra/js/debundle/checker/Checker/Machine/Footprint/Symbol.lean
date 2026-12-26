@@ -1,7 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.State
-public import EsmSplit.CoreJS.Runtime.FunctionOps
+public import CoreJS.State
+public import CoreJS.Runtime.FunctionOps
 
 @[expose] public section
 

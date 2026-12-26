@@ -1,7 +1,7 @@
 module
 
-import EsmSplit.CoreJS.Machine.Machine
-import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
+import CoreJS.Machine.Machine
+import CoreJS.Runtime.ECMAScript.Startup
 
 public section
 

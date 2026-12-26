@@ -1,15 +1,15 @@
 module
 
 public import Request.Operation
-public import EsmSplit.CoreJS.Modules.ModuleInput
-public import EsmSplit.ESTree.ClassSelf
-public import EsmSplit.ESTree.Map
-public import EsmSplit.ESTree.Node
-public import EsmSplit.ESTreeEmit
+public import CoreJS.Modules.ModuleInput
+public import ESTree.ClassSelf
+public import ESTree.Map
+public import ESTree.Node
+public import SplitPlan.Emit
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
-open Debundle.Request EsmSplit
+open Debundle.Request SplitPlan
 
 @[expose] public section
 
@@ -21,7 +21,7 @@ checked CoreJS program. A binding's identity is its spelling in the original
 module, which every split of that module shares as its lexical scope. Each
 original module has a display table (`Renames`) from identity to printed name.
 
-The printer spells each identity through the table (`ESTreeEmit.corePrograms`), and the
+The printer spells each identity through the table (`SplitPlan.Emit.corePrograms`), and the
 output check maps each spelling back to its identity (`restoreProgram`)
 before it compares the reparsed files with the constructed program. The check
 therefore accepts only output whose scope analysis resolves every printed
@@ -147,7 +147,7 @@ def RenameFacts.recordShorthand (facts : RenameFacts) (self : Option ClassSelf.B
 under any display table, so the implicit property key cannot change. -/
 theorem RenameFacts.omitted_shorthand_preserved {facts : RenameFacts} {self : Option ClassSelf.Binding}
     {id : Identifier} (omitted : (facts.recordShorthand self id).shorthand.contains id.name = false)
-    (display : String → String) : ESTreeEmit.displayIdentifier display self id = id := by
+    (display : String → String) : SplitPlan.Emit.displayIdentifier display self id = id := by
   unfold recordShorthand at omitted
   split at omitted
   · rename_i localId
@@ -157,7 +157,7 @@ theorem RenameFacts.omitted_shorthand_preserved {facts : RenameFacts} {self : Op
       cases id.binding with
       | none => decide
       | some b => cases b <;> decide
-    simp [ESTreeEmit.displayIdentifier, distinct localId.1.1, notSelf]
+    simp [SplitPlan.Emit.displayIdentifier, distinct localId.1.1, notSelf]
   · simp at omitted
 
 /-- A nested scope never spans two module items. Within one item, err
@@ -338,7 +338,7 @@ def _root_.Debundle.Request.RenameOperation.check (op : RenameOperation) (facts 
     refuse .notDeclared s!"`{op.binding}` is not a module-scope declaration of `{op.module}`"
   unless units.any holds do
     refuse .notDeclared s!"the declaration of `{op.binding}` is not in `{op.module}`"
-  unless ESTreeEmit.printableBinding op.to do
+  unless SplitPlan.Emit.printableBinding op.to do
     refuse .invalidName s!"`{op.to}` is not a valid binding name"
   if op.to == op.binding then
     refuse .unchanged s!"`{op.binding}` already has that name"
@@ -479,13 +479,13 @@ theorem _root_.Debundle.Request.RenameOperation.emits_target {op : RenameOperati
     (accepted : op.check facts r holds opaqueCode = .ok x)
     (self : Option ClassSelf.Binding) (id : Identifier) (resolved : id.binding = some .module)
     (selected : r.identity? op.binding = some id.name) :
-    ESTreeEmit.displayIdentifier (r.set x op.to).display self id = { id with name := op.to } := by
+    SplitPlan.Emit.displayIdentifier (r.set x op.to).display self id = { id with name := op.to } := by
   have same : id.name = x := by
     have refusal (reason : RenameRefusal) :
         (throw reason : Except RenameRefusal Unit) = .error reason := rfl
     simp only [RenameOperation.check, selected, refusal, bind, Except.bind, pure, Except.pure] at accepted
     grind
-  simp [ESTreeEmit.displayIdentifier, resolved, Renames.display_set, same,
+  simp [SplitPlan.Emit.displayIdentifier, resolved, Renames.display_set, same,
     show (Resolution.module == Resolution.module) = true from rfl]
 
 def restoreName (restore : String → String) : ModuleExportName → ModuleExportName
@@ -510,13 +510,13 @@ theorem Renames.checked_emission {facts : RenameFacts} {before after : Renames}
     after.Separated facts ∧
     ∀ (id : Identifier) (source output : Option ClassSelf.Binding),
       id.binding = some .module → facts.resolved.contains id.name →
-      restoreIdentifier after.restore output (ESTreeEmit.displayIdentifier after.display source id) = id := by
+      restoreIdentifier after.restore output (SplitPlan.Emit.displayIdentifier after.display source id) = id := by
   induction ops generalizing before with
   | nil =>
     cases accepted
     refine ⟨initial, ?_⟩
     intro id source output resolved known
-    simp [ESTreeEmit.displayIdentifier, restoreIdentifier, resolved, initial.restore_display known,
+    simp [SplitPlan.Emit.displayIdentifier, restoreIdentifier, resolved, initial.restore_display known,
       show (Resolution.module == Resolution.module) = true from rfl]
     rw [← resolved]
   | cons op ops ih =>
@@ -571,7 +571,7 @@ def restoreItem (restore : String → String) (worker : String → Bool) (import
   | .exportNamed e@{ declaration := none, source := none, .. } =>
     .exportNamed { e with specifiers := e.specifiers.map (restoreExportSpecifier restore ownExports) }
   | _ =>
-    ESTreeEmit.mapBindings restore (restoreIdentifier restore (ClassSelf.ofItem item)) item
+    SplitPlan.Emit.mapBindings restore (restoreIdentifier restore (ClassSelf.ofItem item)) item
 
 def restoreProgram (restore : String → String) (worker : String → Bool) (name : String) (p : Program) : Program :=
   { p with body := p.body.map fun node =>

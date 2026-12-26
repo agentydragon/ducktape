@@ -19,7 +19,7 @@ already obtained and the original receiver. Evaluating the arguments can
 redirect the _next_ lookup. If an argument throws, its writes persist and
 the call does not happen. [EvaluateNew](https://tc39.es/ecma262/#sec-evaluatenew)
 also obtains the constructor before evaluating arguments. This ordering
-applies to user functions too. Compare the [machine's](../EsmSplit/CoreJS/Machine/Machine.lean) saved call frames with
+applies to user functions too. Compare the [machine's](../corejs/Machine/Machine.lean) saved call frames with
 the [standalone controls](../cli/tests/runtime/standalone_builtins_test.mjs).
 
 Document a semantic shortcut beside the Lean definition that implements it.
@@ -28,14 +28,14 @@ Document a semantic shortcut beside the Lean definition that implements it.
 - **Supported inputs.** State which values, receiver kinds, and realm assumptions the path accepts. Identify the guard or construction invariant that establishes each assumption.
 - **Observable behavior.** Explain why combining, reordering, or omitting spec steps preserves the result, side effects, and abrupt completions on those inputs. Account for property lookups, user callbacks, and their order wherever they can run user code.
 
-For example, CoreJS precomputes the module evaluation order for a synchronous graph. It visits requested modules in source order and runs each body after its dependencies. All bindings exist before evaluation, and imports point to the exporter’s cell, so a read in a cycle still sees the value or temporal dead zone at that point. An uncaught throw ends this run. These facts explain which parts of the spec’s cycle bookkeeping this evaluator can omit. [CoreJS linker](../EsmSplit/CoreJS/Modules/ProgramLink.lean) · [ECMA-262 InnerModuleEvaluation](https://tc39.es/ecma262/#sec-innermoduleevaluation)
+For example, CoreJS precomputes the module evaluation order for a synchronous graph. It visits requested modules in source order and runs each body after its dependencies. All bindings exist before evaluation, and imports point to the exporter’s cell, so a read in a cycle still sees the value or temporal dead zone at that point. An uncaught throw ends this run. These facts explain which parts of the spec’s cycle bookkeeping this evaluator can omit. [CoreJS linker](../corejs/Modules/ProgramLink.lean) · [ECMA-262 InnerModuleEvaluation](https://tc39.es/ecma262/#sec-innermoduleevaluation)
 
 ## Builtins and Web APIs
 
-[CoreJS Runtime](../EsmSplit/CoreJS/Runtime/) holds reusable models of builtins and Web APIs. Put ECMAScript builtin behavior in [`Runtime/ECMAScript/`](../EsmSplit/CoreJS/Runtime/ECMAScript/) and Web API behavior in [`Runtime/Web/`](../EsmSplit/CoreJS/Runtime/Web/), even when the API is also available outside a browser page. Group related modules by API family once there are several, as with `ECMAScript/Array/` and `ECMAScript/Function/`. Let the directory supply the family name, as in `Array/Push.lean`. The shared value, heap, evaluator, and `World` interfaces live in CoreJS.
+[CoreJS Runtime](../corejs/Runtime/) holds reusable models of builtins and Web APIs. Put ECMAScript builtin behavior in [`Runtime/ECMAScript/`](../corejs/Runtime/ECMAScript/) and Web API behavior in [`Runtime/Web/`](../corejs/Runtime/Web/), even when the API is also available outside a browser page. Group related modules by API family once there are several, as with `ECMAScript/Array/` and `ECMAScript/Function/`. Let the directory supply the family name, as in `Array/Push.lean`. The shared value, heap, evaluator, and `World` interfaces live in CoreJS.
 
-[`World.respond`](../EsmSplit/CoreJS/World.lean) dispatches each request to a handler with the expected reply type.
-[`worldAnswer`](../EsmSplit/CoreJS/Runtime/Host/Interaction.lean) installs the reply's private state before decoding it, including when a handler throws or declines.
+[`World.respond`](../corejs/World.lean) dispatches each request to a handler with the expected reply type.
+[`worldAnswer`](../corejs/Runtime/Host/Interaction.lean) installs the reply's private state before decoding it, including when a handler throws or declines.
 If the handler has no answer, evaluation stops in the state that reached `worldAnswer`, after argument evaluation and handoff. An explicit `undefined` is a value.
 
 - CoreJS keeps heap addresses in `Val`. Primitive calls pass a `Primitive` receiver and ordered arguments and return a `HostResult`.
@@ -43,12 +43,12 @@ If the handler has no answer, evaluation stops in the state that reached `worldA
 - Conversations pass `WVal` values and can request callbacks. An object crosses as an index into the evaluator's handed-object table. The evaluator checks that index on the way back, including when a callback throws.
 - Property writes carry a `HostWrite`, either a primitive or a handle with its callability. Stored properties return the handle through the same `WVal` lookup.
 
-[Web/EventTarget.lean](../EsmSplit/CoreJS/Runtime/Web/EventTarget.lean) registers and removes listeners for a
+[Web/EventTarget.lean](../corejs/Runtime/Web/EventTarget.lean) registers and removes listeners for a
 synchronous startup, and each page classifies the receivers it exposes so the
 default passive value comes from the DOM role rather than a page-specific name list.
 
-Keep realm premises beside the APIs they describe. [`ECMAScript/Premises.lean`](../EsmSplit/CoreJS/Runtime/ECMAScript/Premises.lean) records builtin binding identities and property observations. [`Web/Window/Premises.lean`](../EsmSplit/CoreJS/Runtime/Web/Window/Premises.lean) records the corresponding Window startup observations. Keep the browser-page lookup catalog in [`Web/Window/Globals.lean`](../EsmSplit/CoreJS/Runtime/Web/Window/Globals.lean). Other Web APIs, such as `MessageChannel`, can also run outside a Window realm. A premise about a method lookup establishes its identity. The evaluator still needs an implementation for the call. `HostProfile` selects realm observations, and `HostPromise` makes them obligations for checked moves.
+Keep realm premises beside the APIs they describe. [`ECMAScript/Premises.lean`](../corejs/Runtime/ECMAScript/Premises.lean) records builtin binding identities and property observations. [`Web/Window/Premises.lean`](../corejs/Runtime/Web/Window/Premises.lean) records the corresponding Window startup observations. [`intrinsics/window.mjs`](../intrinsics/window.mjs) generates the globals of a browser page, `Web/Window/Standard.lean`, at build time. Other Web APIs, such as `MessageChannel`, can also run outside a Window realm. A premise about a method lookup establishes its identity. The evaluator still needs an implementation for the call. `HostProfile` selects realm observations, and `HostPromise` makes them obligations for checked moves.
 
-[Web/DOM.lean](../EsmSplit/CoreJS/Runtime/Web/DOM.lean) implements the allocations a modeled document makes: the div from `createElement`, its inline style object, detached canvases and images, text nodes, and AbortController construction. A deployment supplies `DOM.Features` for the Window, Document and inline-style members it observed. A member seen only through `in` supplies a presence result, while resolving both the ambient binding and the Window property to an interface object needs the interface observation. An unobserved member stays unanswered.
+[Web/DOM.lean](../corejs/Runtime/Web/DOM.lean) implements the allocations a modeled document makes: the div from `createElement`, its inline style object, detached canvases and images, text nodes, and AbortController construction. A deployment supplies `DOM.Features` for the Window, Document and inline-style members it observed. A member seen only through `in` supplies a presence result, while resolving both the ambient binding and the Window property to an interface object needs the interface observation. An unobserved member stays unanswered.
 
 Keep captured values, feature observations, and startup world composition in the owning integration, such as the [page startup runner](../integration/page_startup/PageStartup/).

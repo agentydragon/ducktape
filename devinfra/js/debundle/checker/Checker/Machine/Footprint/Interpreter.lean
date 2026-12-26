@@ -3,7 +3,7 @@ module
 public import Checker.Machine.Footprint.Classes
 public import Checker.Machine.Footprint.HostRead
 public import Checker.Machine.Footprint.Intrinsic
-import EsmSplit.CoreJS.Machine.MachineCall
+import CoreJS.Machine.MachineCall
 
 public section
 

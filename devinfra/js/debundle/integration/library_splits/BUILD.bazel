@@ -1,15 +1,16 @@
 load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_run_binary", "js_test")
 load("@npm_split_proof//:defs.bzl", "npm_link_all_packages")
+load("//devinfra/js/debundle:executable_test.bzl", "test_runner")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 
 npm_link_all_packages(name = "node_modules")
 
 _NATIVE_PARSE_DATA = [
-    "//devinfra/js/debundle/native_js:native_js",
+    "//devinfra/js/debundle/native_js",
     "//devinfra/js/debundle/native_js:parse_module",
 ]
 
-_NATIVE_PARSE_ENV = {"NATIVE_JS": "$(rootpath //devinfra/js/debundle/native_js:native_js)"}
+_NATIVE_PARSE_ENV = {"NATIVE_JS": "$(rootpath //devinfra/js/debundle/native_js)"}
 
 js_test(
     name = "static_star_exports_test",
@@ -27,7 +28,9 @@ js_binary(
         "//:node_modules/esbuild",
     ],
     entry_point = "prepare.mjs",
-    visibility = ["//devinfra/js/debundle/integration/lowering_census:__pkg__"],
+    visibility = [
+        "//devinfra/js/debundle/integration/lowering_census:__pkg__",
+    ],
 )
 
 _LIBRARY_CERT_VARIANTS = [
@@ -96,7 +99,7 @@ _LIBRARY_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_
         entry_point = "library_split_test.mjs",
         env = {
             "NODE_OPTIONS": "--experimental-vm-modules",
-            "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
+            "DEBUNDLE": "$(rootpath //devinfra/js/debundle)",
         },
     )
     for library in _LIBRARY_VARIANTS
@@ -120,7 +123,7 @@ js_test(
     ],
     entry_point = "acorn_location_setup_test.mjs",
     env = {
-        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
+        "DEBUNDLE": "$(rootpath //devinfra/js/debundle)",
     },
 )
 
@@ -156,7 +159,7 @@ js_test(
     entry_point = "vm_global_probe_test.mjs",
     env = {
         "NODE_OPTIONS": "--experimental-vm-modules",
-        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
+        "DEBUNDLE": "$(rootpath //devinfra/js/debundle)",
     },
 )
 
@@ -171,7 +174,7 @@ js_test(
     entry_point = "native_source_test.mjs",
     env = {
         "NODE_OPTIONS": "--experimental-vm-modules",
-        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
+        "DEBUNDLE": "$(rootpath //devinfra/js/debundle)",
     },
 )
 
@@ -179,13 +182,13 @@ js_test(
     name = "retrier_pending_test",
     size = "small",
     data = [
+        ":retrier_pending_test_runner",
         "//devinfra/js/debundle",
-        "//devinfra/js/debundle:retrier_pending_runner",
     ],
     entry_point = "retrier_pending_test.mjs",
     env = {
-        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
-        "RETRIER_PENDING": "$(rootpath //devinfra/js/debundle:retrier_pending_runner)",
+        "DEBUNDLE": "$(rootpath //devinfra/js/debundle)",
+        "RETRIER_PENDING": "$(rootpath :retrier_pending_test_runner)",
     },
 )
 
@@ -200,7 +203,7 @@ js_test(
     ],
     entry_point = "retrier_baseline_test.mjs",
     env = {
-        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
+        "DEBUNDLE": "$(rootpath //devinfra/js/debundle)",
     },
 )
 
@@ -209,7 +212,7 @@ js_test(
     size = "small",
     data = ["//devinfra/js/debundle"],
     entry_point = "retrytask_class_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
+    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle)"},
 )
 
 _OWNERSHIP_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_VARIANTS]
@@ -265,7 +268,7 @@ js_test(
     entry_point = "colord/colord_test.mjs",
     env = {
         "NODE_OPTIONS": "--experimental-vm-modules",
-        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
+        "DEBUNDLE": "$(rootpath //devinfra/js/debundle)",
     },
     no_copy_to_bin = ["@colord_bundle//:index.mjs"],
 )
@@ -285,7 +288,7 @@ js_test(
     entry_point = "d3_array/array_test.mjs",
     env = {
         "NODE_OPTIONS": "--experimental-vm-modules",
-        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
+        "DEBUNDLE": "$(rootpath //devinfra/js/debundle)",
     },
     no_copy_to_bin = ["@d3_array_bundle//:dist/d3-array.min.mjs"],
 )
@@ -305,7 +308,7 @@ js_test(
     entry_point = "d3_polygon/polygon_test.mjs",
     env = {
         "NODE_OPTIONS": "--experimental-vm-modules",
-        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
+        "DEBUNDLE": "$(rootpath //devinfra/js/debundle)",
     },
     no_copy_to_bin = ["@d3_polygon_bundle//:dist/d3-polygon.min.mjs"],
 )
@@ -324,7 +327,7 @@ js_test(
     entry_point = "marked/marked_test.mjs",
     env = {
         "NODE_OPTIONS": "--experimental-vm-modules",
-        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
+        "DEBUNDLE": "$(rootpath //devinfra/js/debundle)",
     },
 )
 
@@ -343,7 +346,7 @@ js_test(
     entry_point = "yaml/yaml_test.mjs",
     env = {
         "NODE_OPTIONS": "--experimental-vm-modules",
-        "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
+        "DEBUNDLE": "$(rootpath //devinfra/js/debundle)",
     },
 )
 
@@ -356,14 +359,14 @@ _OPERATIONS_D3_SHAPE_DATA = _D3_SHAPE_SOURCES + [
     "entry_graph.mjs",
     "operations_ladder/replay.mjs",
     "//:node_modules/esbuild",
-    "//devinfra/js/debundle:debundle",
+    "//devinfra/js/debundle",
     "d3_shape/config.yaml",
     "d3_shape/js-files.txt",
     "operations_ladder/d3_shape.mjs",
 ] + glob(["d3_shape/modules/**/*.yaml"])
 
 _OPERATIONS_D3_SHAPE_ENV = {
-    "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
+    "DEBUNDLE": "$(rootpath //devinfra/js/debundle)",
     "NODE_OPTIONS": "--experimental-vm-modules",
     "D3_PATH_SOURCES": "$(rootpaths @d3_path_source//:sources)",
     "D3_SHAPE_SOURCES": "$(rootpaths @d3_shape_source//:sources)",
@@ -391,5 +394,20 @@ filegroup(
     name = "native_js_fixtures",
     testonly = True,
     srcs = _LIBRARY_SOURCES,
-    visibility = ["//devinfra/js/debundle/native_js:__pkg__"],
+    visibility = [
+        "//devinfra/js/debundle/native_js:__pkg__",
+    ],
+)
+
+test_runner(
+    name = "retrier_pending_test_runner",
+    src = "RetrierPendingTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:modules_checked_link",
+        "//devinfra/js/debundle/corejs:modules_linked_input",
+        "//devinfra/js/debundle/estree:units",
+        "//devinfra/js/debundle/split_plan:module_files",
+    ],
 )

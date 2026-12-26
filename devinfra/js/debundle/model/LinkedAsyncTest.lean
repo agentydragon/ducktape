@@ -1,9 +1,9 @@
 module
 
-public import EsmSplit.ESTree.Decode
-public import EsmSplit.CoreJS.Modules.CheckedLink
-public import EsmSplit.CoreJS.Modules.LinkedInput
-public import EsmSplit.CoreJS.Machine.Machine
+public import ESTree.Decode
+public import CoreJS.Modules.CheckedLink
+public import CoreJS.Modules.LinkedInput
+public import CoreJS.Machine.Machine
 public import Lean.Data.Json
 public import Checker.Machine.Scope.Check
 

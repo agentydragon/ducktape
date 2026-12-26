@@ -1,7 +1,7 @@
 module
 
-import EsmSplit.CoreJS.AsyncPrefix
-import EsmSplit.CoreJS.Machine.Machine
+import CoreJS.AsyncPrefix
+import CoreJS.Machine.Machine
 import Lean.Data.Json
 
 public section

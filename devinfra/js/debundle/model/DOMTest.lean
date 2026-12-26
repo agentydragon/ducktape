@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.Runtime.Web.DOM
+import CoreJS.Runtime.Web.DOM
 
 public section
 

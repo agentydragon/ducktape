@@ -1,11 +1,11 @@
 module
 
-public import EsmSplit.CoreJS.Machine.Machine
-public import EsmSplit.CoreJS.CellAssignment
-public import EsmSplit.CoreJS.PrimitiveLiteral
-public import EsmSplit.CoreJS.Machine.MachineExpression
-import EsmSplit.CoreJS.SuspendingFuel
-import EsmSplit.CoreJS.Machine.MachineCall
+public import CoreJS.Machine.Machine
+public import CoreJS.CellAssignment
+public import CoreJS.PrimitiveLiteral
+public import CoreJS.Machine.MachineExpression
+import CoreJS.SuspendingFuel
+import CoreJS.Machine.MachineCall
 
 public section
 

@@ -1,0 +1,159 @@
+load("@rules_lean//lean:defs.bzl", "lean_library")
+load("//devinfra/js/debundle:executable_test.bzl", "executable_test", "test_runner")
+
+package(default_visibility = ["//devinfra/js/debundle:__subpackages__"])
+
+lean_library(
+    name = "syntax",
+    srcs = ["Syntax.lean"],
+    import_prefix = "ESTree",
+    module_system = True,
+    visibility = [
+        "//devinfra/js/debundle/corejs:__pkg__",
+        "//devinfra/js/debundle/native_js:__pkg__",
+        "//devinfra/js/debundle/selectors:__pkg__",
+    ],
+)
+
+lean_library(
+    name = "decode",
+    srcs = ["Decode.lean"],
+    import_prefix = "ESTree",
+    module_system = True,
+    visibility = ["//devinfra/js/debundle:__subpackages__"],
+    deps = [":syntax"],
+)
+
+lean_library(
+    name = "encode",
+    srcs = ["Encode.lean"],
+    import_prefix = "ESTree",
+    module_system = True,
+    visibility = [
+        "//devinfra/js/debundle/native_js:__pkg__",
+    ],
+    deps = [":syntax"],
+)
+
+lean_library(
+    name = "class_self",
+    srcs = ["ClassSelf.lean"],
+    import_prefix = "ESTree",
+    module_system = True,
+    deps = [":node"],
+)
+
+lean_library(
+    name = "map",
+    srcs = ["Map.lean"],
+    import_prefix = "ESTree",
+    module_system = True,
+    deps = [":syntax"],
+)
+
+lean_library(
+    name = "node",
+    srcs = ["Node.lean"],
+    import_prefix = "ESTree",
+    module_system = True,
+    deps = [":syntax"],
+)
+
+lean_library(
+    name = "stand_in_summary",
+    srcs = ["StandInSummary.lean"],
+    import_prefix = "ESTree",
+    module_system = True,
+    deps = [":node"],
+)
+
+lean_library(
+    name = "output_check",
+    srcs = ["OutputCheck.lean"],
+    import_prefix = "ESTree",
+    module_system = True,
+    private_deps = ["//devinfra/js/debundle/native_js:lexer"],
+    deps = [
+        ":class_self",
+        ":map",
+        ":node",
+        ":units",
+        "//devinfra/js/debundle/native_js:input",
+    ],
+)
+
+lean_library(
+    name = "print",
+    srcs = ["Print.lean"],
+    import_prefix = "ESTree",
+    module_system = True,
+    deps = [":output_check"],
+)
+
+executable_test(
+    name = "output_check_test",
+    src = "OutputCheckTest.lean",
+    import_prefix = "ESTree",
+    module_system = True,
+    deps = [
+        ":map",
+        ":output_check",
+        "//devinfra/js/debundle/native_js:input",
+    ],
+)
+
+executable_test(
+    name = "spec_comment_test",
+    src = "SpecCommentTest.lean",
+    import_prefix = "ESTree",
+    module_system = True,
+    deps = [
+        ":print",
+        "//devinfra/js/debundle/native_js:input",
+    ],
+)
+
+test_runner(
+    name = "round_trip_test_runner",
+    src = "RoundTripTest.lean",
+    import_prefix = "ESTree",
+    module_system = True,
+    visibility = [
+        "//devinfra/js/debundle/frontend:__pkg__",
+    ],
+    deps = [
+        ":decode",
+        ":encode",
+        ":node",
+    ],
+)
+
+lean_library(
+    name = "source_offsets",
+    srcs = ["SourceOffsets.lean"],
+    import_prefix = "ESTree",
+    module_system = True,
+    deps = [":syntax"],
+)
+
+lean_library(
+    name = "units",
+    srcs = ["Units.lean"],
+    import_prefix = "ESTree",
+    module_system = True,
+    deps = [":source_offsets"],
+)
+
+lean_library(
+    name = "scan",
+    srcs = ["Scan.lean"],
+    import_prefix = "ESTree",
+    module_system = True,
+    visibility = [
+        "//devinfra/js/debundle/checker:__pkg__",
+        "//devinfra/js/debundle/corejs:__pkg__",
+        "//devinfra/js/debundle/selectors:__pkg__",
+        "//devinfra/js/debundle/split_plan:__pkg__",
+    ],
+    deps = [":node"],
+)

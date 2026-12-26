@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Host.HostPromise
+public import CoreJS.Host.HostPromise
 
 public section
 

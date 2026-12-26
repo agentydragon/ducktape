@@ -2,7 +2,7 @@ module
 
 public import Checker.Machine.Checkpoint
 public import Checker.UnitTrace
-public import EsmSplit.CoreJS.Modules.CheckedLink
+public import CoreJS.Modules.CheckedLink
 
 public section
 

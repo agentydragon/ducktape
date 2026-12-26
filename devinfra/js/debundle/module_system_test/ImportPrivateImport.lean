@@ -2,4 +2,4 @@ module
 
 import PrivateImport
 
-example : ([] : List EsmSplit.ModName) = [] := PrivateImport.empty_order
+example : ([] : List SplitPlan.ModName) = [] := PrivateImport.empty_order

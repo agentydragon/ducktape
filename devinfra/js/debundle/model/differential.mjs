@@ -134,7 +134,7 @@ const moduleGraph = (files) => ({
     ])
   ),
 });
-/** Source units as `ESTreeUnits.nodes` numbers them: one per declarator of a multi-declarator declaration. */
+/** Source units as `ESTree.Units.nodes` numbers them: one per declarator of a multi-declarator declaration. */
 const unitCount = (source) =>
   parseModule(source).body.reduce((n, statement) => {
     const declaration = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;

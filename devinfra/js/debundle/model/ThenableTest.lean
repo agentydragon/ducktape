@@ -1,9 +1,9 @@
 module
 
-import EsmSplit.CoreJS.Modules.LinkedInput
-import EsmSplit.CoreJS.Machine.Machine
-import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
-import EsmSplit.ESTree.Decode
+import CoreJS.Modules.LinkedInput
+import CoreJS.Machine.Machine
+import CoreJS.Runtime.ECMAScript.Startup
+import ESTree.Decode
 
 public section
 

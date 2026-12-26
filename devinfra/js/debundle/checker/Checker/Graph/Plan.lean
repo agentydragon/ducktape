@@ -6,12 +6,12 @@ public import Request.Operation
 public import Checker.Move
 public import Checker.Rename
 import Checker.ImportProviders
-public import EsmSplit.CoreJS.Modules.ModuleInput
-import EsmSplit.CoreJS.Modules.ModuleLocation
-import EsmSplit.CoreJS.Footprint.Reachability
-public import EsmSplit.ESTreeUnits
-import EsmSplit.FilePlan
-import EsmSplit.CoreJS.Transformation.Split.SplitProgram
+public import CoreJS.Modules.ModuleInput
+import CoreJS.Modules.ModuleLocation
+import CoreJS.Footprint.Reachability
+public import ESTree.Units
+import SplitPlan.FilePlan
+import CoreJS.Transformation.Split.SplitProgram
 
 public section
 
@@ -24,10 +24,10 @@ open CoreJS CoreJS.LinkedBehavior
 /-- The planner's row for each node of `file`, inside the original lexical
 scope of `original`, whose unit IDs start at `base`. -/
 def summarizeNodes (file : GraphModule) (base : GraphUnitId) (original : CoreJS.Module) :
-    Except String (Array EsmSplit.UnitSummary) := do
+    Except String (Array SplitPlan.UnitSummary) := do
   let rowList ← graphUnitsToFileOrdinals base file.nodes.size original.body
   let rows := Std.HashMap.ofList rowList
-  let mut summaries : Array EsmSplit.UnitSummary := #[]
+  let mut summaries : Array SplitPlan.UnitSummary := #[]
   for (node, i) in file.nodes.zipIdx do
     let summary ← match rows[FileUnitOrdinal.ofNat i]? with
       | some stmt => pure (summarizeUnit [] node stmt)
@@ -46,7 +46,7 @@ structure GraphPart where
   original : CoreJS.Module
   modules : List CoreJS.Module
   /-- `summarizeNodes`, shared by every move out of this part. -/
-  summaries : Thunk (Except String (Array EsmSplit.UnitSummary)) :=
+  summaries : Thunk (Except String (Array SplitPlan.UnitSummary)) :=
     Thunk.mk fun _ => summarizeNodes file base original
   /-- The module uses a stand-in: it cannot be a move's source, and its output is its input bytes. -/
   standIn : Bool := false
@@ -67,13 +67,13 @@ structure GraphPart where
 /-- Plan `spec` inside the original lexical scope of `part` and build its
 modules. Standalone moves can supply a priority; declared batches defer all
 ordering to the final import check in `settle`. -/
-private def GraphPart.build (part : GraphPart) (spec : EsmSplit.ModuleAssignment)
+private def GraphPart.build (part : GraphPart) (spec : SplitPlan.ModuleAssignment)
     (priority : Option (String → List String)) : Except String (List CoreJS.Module) := do
   let providers := ImportProviders.index part.original.imports
   let rowList ← graphUnitsToFileOrdinals part.base part.file.nodes.size part.original.body
   let rows := Std.HashMap.ofList rowList
   let summaries ← part.summaries.get
-  let (bundle, plan) := EsmSplit.planFile summaries part.original.exports spec
+  let (bundle, plan) := SplitPlan.planFile summaries part.original.exports spec
   let rowsOf := bundle.toArray
   let lookup (id : Nat) := rows[FileUnitOrdinal.ofNat id]?
   let modules ← plan.mods.mapM fun planned => do
@@ -89,7 +89,7 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.ModuleAssignment
       external := ImportProviders.usedBy providers used
     let named := external ++ m.imports
     let imports := match priority with
-      | some order => EsmSplit.orderFileImports (order m.name) (·.source) named []
+      | some order => SplitPlan.orderFileImports (order m.name) (·.source) named []
       | none => named
     let imported := imports.flatMap fun req => req.names.map Prod.snd
     for (id, _) in m.body do
@@ -101,8 +101,8 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.ModuleAssignment
   for m in modules do
     if m.name != part.file.name then
       if part.staticResolve then
-        EsmSplit.validateModulePaths [part.file.name, m.name]
-        let request := EsmSplit.relativeUrlSpecifier m.name part.file.name
+        SplitPlan.validateModulePaths [part.file.name, m.name]
+        let request := SplitPlan.relativeUrlSpecifier m.name part.file.name
         unless (← ModuleInput.resolve m.name request) == part.file.name do
           throw s!"cannot recover the original module URL from {m.name}"
       for (id, stmt) in m.body do
@@ -160,7 +160,7 @@ def GraphPart.finishDeclared (part : GraphPart) (draft : DeclaredPart) :
     Except String GraphPart := do
   let keep (owner : String) (id : Nat) := (draft.rows[id]?.map Prod.fst) == some owner
   let requests := draft.requests.toList.map Prod.snd
-  let spec : EsmSplit.ModuleAssignment := {
+  let spec : SplitPlan.ModuleAssignment := {
     entry := draft.current.entry
     modules := (draft.current.modules.map fun m =>
       (m.name, m.body.filterMap fun (id, _) => if keep m.name id then some id else none)) ++

@@ -5,7 +5,7 @@ the snapshot, marker and call in source order. `safe.yaml` moves only
 the call before the independent marker. No callee accesses the marker, and
 the marker cannot change argument evaluation, dispatch or the counter.
 
-[The consumer test](../../../tests/corpus/corpus_captures_test.mjs) requires both layouts
+[The consumer test](../../tests/corpus/corpus_captures_test.mjs) requires both layouts
 to certify for every row and checks each emitted module's public exports
 against the source in Node. Run it with
 `bbr test //devinfra/js/debundle/cli:corpus_captures_test`.

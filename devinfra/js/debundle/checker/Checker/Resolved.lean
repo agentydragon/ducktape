@@ -3,8 +3,8 @@ module
 public import Checker.Graph
 import Checker.Graph.SourceIndex
 public import Checker.Placement
-public import EsmSplit.Bundle
-public import EsmSplit.ResolverExport
+public import SplitPlan.Bundle
+public import SplitPlan.ResolverExport
 import Selector.Source
 
 public section
@@ -23,7 +23,7 @@ open Lean (Json)
 
 namespace Debundle.Checker.Resolved
 
-open EsmSplit.PlacementError
+open SplitPlan.PlacementError
 
 /-- One batched move of an owner's units. `members` maps each moved unit to the
 authored readable names for bindings it declares, `(source, readable)`. -/
@@ -130,7 +130,7 @@ structure OwnerRow where
 structure CompleteChunk where
   chunk : String
   file : String
-  ownership : EsmSplit.ResolvedOwnership
+  ownership : SplitPlan.ResolvedOwnership
   members : Array (List (String × String))
   requests : List String
   owners : List OwnerRow
@@ -160,8 +160,8 @@ def planSteps (input : GraphInput) (layout : CompleteLayout) : Except String (Li
     let some ⟨module, original, base⟩ := sources[file]?
       | throw s!"chunk {chunk}: module {file} is not reached from the entry"
     if input.standIns.contains file then throw s!"chunk {chunk}: module {file} was read as an opaque stand-in"
-    let spec ← (EsmSplit.resolvedOwnershipSpec placement.ownership chunk file module.nodes.size).mapError
-      EsmSplit.PlacementError.display
+    let spec ← (SplitPlan.resolvedOwnershipSpec placement.ownership chunk file module.nodes.size).mapError
+      SplitPlan.PlacementError.display
     unless placement.members.size == module.nodes.size do
       throw s!"chunk {chunk}: member row count differs from source unit count"
     let rows ← (graphUnitsToFileOrdinals base module.nodes.size original.body).mapError fun why =>
@@ -181,9 +181,9 @@ def planSteps (input : GraphInput) (layout : CompleteLayout) : Except String (Li
               s!"cannot move import binding `{source}`; select the declaration that uses it instead"
             else
               s!"the resolver and the debundle CLI disagree on source unit {i}: it does not declare `{source}`"
-          (field "units" <| EsmSplit.PlacementError.index i <| field "members" <| key source <|
+          (field "units" <| SplitPlan.PlacementError.index i <| field "members" <| key source <|
             invalid reason)
-            |>.mapError EsmSplit.PlacementError.display
+            |>.mapError SplitPlan.PlacementError.display
       return names
     let mut moves := #[]
     for row in placement.owners do

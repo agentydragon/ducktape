@@ -1,7 +1,7 @@
 module
 
 public import PageStartup.Page
-public import EsmSplit.CoreJS.Run
+public import CoreJS.Run
 
 public section
 

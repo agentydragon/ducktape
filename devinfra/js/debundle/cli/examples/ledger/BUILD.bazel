@@ -12,7 +12,7 @@ js_test(
         "//devinfra/js/debundle",
     ],
     entry_point = "ledger_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
+    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle)"},
 )
 
 js_library(

@@ -1,7 +1,7 @@
 module
 
 import Checker.Ordered.GlobalRead
-import EsmSplit.CoreJS.Runtime.Web.Startup
+import CoreJS.Runtime.Web.Startup
 
 open CoreJS
 open Debundle.Checker

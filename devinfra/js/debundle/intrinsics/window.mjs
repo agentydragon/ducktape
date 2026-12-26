@@ -1,5 +1,5 @@
 // Prints the globals of a standard browser page as the rows of `CoreJS.StandardWindow`: the Bazel target
-// //devinfra/js/debundle:corejs_runtime_web_window_standard_source. With `--json`, prints them for the browser test.
+// //devinfra/js/debundle/corejs:runtime_web_window_standard_source. With `--json`, prints them for the browser test.
 //
 // Web IDL says what the Window of any page exposes, and web-features which of it is Baseline "widely available", that
 // is, in every major browser for 30 months. Left out: what needs a secure context, values that differ between pages

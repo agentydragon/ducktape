@@ -1,7 +1,7 @@
 module
 
 public import Checker.Reference
-public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.NativeSource
+public import CoreJS.Runtime.ECMAScript.Function.NativeSource
 
 @[expose] public section
 

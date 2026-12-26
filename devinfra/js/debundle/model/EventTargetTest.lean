@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.Runtime.Web.EventTarget
+import CoreJS.Runtime.Web.EventTarget
 
 public section
 

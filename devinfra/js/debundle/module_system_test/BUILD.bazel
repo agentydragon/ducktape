@@ -5,9 +5,9 @@ load(":inputs_test.bzl", "module_excludes_inputs_test", "module_inputs_test")
 lean_library(
     name = "evaluate",
     srcs = ["Evaluate.lean"],
-    meta_deps = ["//devinfra/js/debundle:plan"],
+    meta_deps = ["//devinfra/js/debundle/split_plan:plan"],
     module_system = True,
-    public_meta_deps = ["//devinfra/js/debundle:bundle"],
+    public_meta_deps = ["//devinfra/js/debundle/split_plan:bundle"],
 )
 
 lean_library(
@@ -34,8 +34,8 @@ lean_library(
     name = "private_import",
     srcs = ["PrivateImport.lean"],
     module_system = True,
-    private_deps = ["//devinfra/js/debundle:plan"],
-    deps = ["//devinfra/js/debundle:bundle"],
+    private_deps = ["//devinfra/js/debundle/split_plan:plan"],
+    deps = ["//devinfra/js/debundle/split_plan:bundle"],
 )
 
 lean_library(
@@ -71,7 +71,7 @@ module_excludes_inputs_test(
         "LinkedBehavior.olean",
         "ThrowEquivalent.olean",
     ],
-    target_under_test = "//devinfra/js/debundle:corejs_host_promise",
+    target_under_test = "//devinfra/js/debundle/corejs:host_host_promise",
 )
 
 lean_library(
@@ -79,7 +79,7 @@ lean_library(
     testonly = True,
     srcs = ["HostEngineError.lean"],
     module_system = True,
-    deps = ["//devinfra/js/debundle:corejs_object_model"],
+    deps = ["//devinfra/js/debundle/corejs:object_model"],
 )
 
 module_excludes_inputs_test(

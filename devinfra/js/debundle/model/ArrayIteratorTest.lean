@@ -1,7 +1,7 @@
 module
 
-import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
-import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
+import CoreJS.Runtime.ECMAScript.Startup
+import CoreJS.Runtime.ECMAScript.Array.Prototype
 import ModelMachineExpr
 
 public section

@@ -9,7 +9,7 @@ public section
 open Debundle.Checker
 
 open Lean (Json)
-open EsmSplit.ModuleFiles
+open SplitPlan.ModuleFiles
 
 namespace Debundle.Cli
 
