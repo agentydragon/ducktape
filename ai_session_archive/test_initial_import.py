@@ -6,6 +6,7 @@ from datetime import timedelta
 from pathlib import Path
 from uuid import uuid4
 
+import pytest
 import pytest_bazel
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
@@ -20,6 +21,7 @@ from ai_session_archive.database import (
 )
 from ai_session_archive.models import Harness
 from ai_session_archive.queries import get_session, list_sessions
+from ai_session_archive.restic import REPOSITORY_MISSING_EXIT_CODE, ResticCommandError, ResticRepository
 from ai_session_archive.session_kind_projection import project_missing_session_kinds
 from ai_session_archive.source_paths import HarnessRoot
 from ai_session_archive.testing import backup, new_ingestor, new_repository
@@ -337,6 +339,28 @@ def test_parentless_restic_snapshot_uses_full_inventory(tmp_path: Path, postgres
         assert file_row is not None
         assert file_row.change_kind == "inventory"
         assert file_row.status == "complete"
+
+
+def test_missing_repository_skips_only_a_never_imported_machine(tmp_path: Path, postgres_engine: Engine) -> None:
+    repository, env = new_repository(tmp_path)
+    factory = sessionmaker(postgres_engine, expire_on_commit=False)
+    root = HarnessRoot(Harness.CLAUDE, "/.claude")
+    missing = ResticRepository(
+        binary=repository.binary, environment={**env, "RESTIC_REPOSITORY": str(tmp_path / "never-uploaded")}
+    )
+    report = new_ingestor(factory, missing, root).ingest()
+    assert report.snapshots_seen == 0
+    assert report.snapshots_incomplete == 0
+
+    transcript = Path(env["HOME"]) / ".claude/projects/example-project/session.jsonl"
+    transcript.parent.mkdir(parents=True)
+    transcript.write_text('{"type":"user"}\n')
+    backup(env, Path(".claude"), cwd=Path(env["HOME"]))
+    assert new_ingestor(factory, repository, root).ingest().snapshots_seen == 1
+    # Once imported, losing the repository is a failure, not "nothing to import".
+    with pytest.raises(ResticCommandError) as raised:
+        new_ingestor(factory, missing, root).ingest()
+    assert raised.value.returncode == REPOSITORY_MISSING_EXIT_CODE
 
 
 if __name__ == "__main__":

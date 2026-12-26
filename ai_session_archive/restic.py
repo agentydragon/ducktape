@@ -15,6 +15,11 @@ class ResticOutputError(ValueError):
     pass
 
 
+# Restic's documented exit code for "repository does not exist" (0.17+); for a REST
+# repository, also a host that has never uploaded. https://restic.readthedocs.io/en/stable/075_scripting.html#exit-codes
+REPOSITORY_MISSING_EXIT_CODE = 10
+
+
 class ResticCommandError(RuntimeError):
     def __init__(self, arguments: tuple[str, ...], returncode: int, stderr: bytes):
         self.arguments = arguments
