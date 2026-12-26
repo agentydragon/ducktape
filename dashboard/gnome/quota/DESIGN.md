@@ -1,9 +1,10 @@
 # GNOME presentation design
 
 The panel is a compact cue; the popup carries the details needed to plan usage.
-The panel shows provider marks with a short pace or status label. It renders the
-shared view model's selected reading and tint instead of deriving quota policy
-in the shell. API billing providers stay in the popup.
+The panel shows one icon per provider and a short label per subscription.
+A dash (`–`) means the account has a quota window but no pace value. A
+question mark (`?`) means no quota window is available. The shared view
+model selects the reading and tint. API billing providers stay in the popup.
 
 The popup shows each displayed quota window with its usage, reset state, and a
 meter whose fill is quota used and whose tick is elapsed time. The forecast

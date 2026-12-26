@@ -931,7 +931,7 @@ export const QuotaIndicator = GObject.registerClass(
       }
       if (windows.length === 0) {
         this._setTint(icon, paceLabel, "unknown");
-        paceLabel.set_text("");
+        paceLabel.set_text("?");
         return;
       }
       const liveWindows = windows.map((window) => withLiveReset(window));
@@ -965,7 +965,8 @@ export const QuotaIndicator = GObject.registerClass(
         const resetSeconds = Math.max(...exhaustedWindows.map((window) => window.resetSeconds));
         paceLabel.set_text(`↻${formatDuration(resetSeconds)}${burning}`);
       } else {
-        paceLabel.set_text(burning ? `${paceText}${burning}`.trim() : paceText);
+        // A cached view can have usage without a pace estimate.
+        paceLabel.set_text(`${paceText || "–"}${burning}`);
       }
     }
 

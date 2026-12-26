@@ -2,7 +2,7 @@ import GLib from "gi://GLib";
 import Clutter from "gi://Clutter";
 import Atk from "gi://Atk";
 
-import { exportShellTest } from "./shellTest.js";
+import { actorTree, exportShellTest } from "./shellTest.js";
 
 function decodeBytes(bytes) {
   return new TextDecoder().decode(typeof bytes.get_data === "function" ? bytes.get_data() : bytes);
@@ -93,6 +93,7 @@ export function exportQuotaShellTest(indicator, { setNow, tintClasses, quotaRowT
       )?.icon;
       return tintClasses.find((tint) => icon?.has_style_class_name(tint)) ?? "";
     },
+    GetPanelTree: () => JSON.stringify(actorTree(indicator._panelBox)),
     GetPanelProviders: () =>
       JSON.stringify(indicator._providers.filter((provider) => provider.icon).map(({ id }) => id)),
     SetDetailsOpen: (provider, row, open) => {
