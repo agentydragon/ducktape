@@ -316,6 +316,7 @@ def _capture_container_restarts(k3s: K3s, namespace: str, output: Path) -> None:
         output.write_text(f"Could not read Pod status in {namespace}: {error}\n")
         return
 
+    log_deadline = time.monotonic() + 10
     entries = []
     for pod in pods:
         name = pod["metadata"]["name"]
@@ -325,21 +326,24 @@ def _capture_container_restarts(k3s: K3s, namespace: str, output: Path) -> None:
             if terminated is None:
                 continue
             container_name = container["name"]
-            try:
-                previous = k3s.kubectl(
-                    "logs",
-                    name,
-                    "-n",
-                    namespace,
-                    "-c",
-                    container_name,
-                    "--previous",
-                    "--tail=40",
-                    check=False,
-                    timeout=10,
-                )
-            except (OSError, subprocess.TimeoutExpired) as error:
-                previous = f"Could not read previous container logs: {error}"
+            remaining = log_deadline - time.monotonic()
+            previous = "Previous container log collection exceeded its deadline."
+            if remaining > 0:
+                try:
+                    previous = k3s.kubectl(
+                        "logs",
+                        name,
+                        "-n",
+                        namespace,
+                        "-c",
+                        container_name,
+                        "--previous",
+                        "--tail=40",
+                        check=False,
+                        timeout=remaining,
+                    )
+                except (OSError, subprocess.TimeoutExpired) as error:
+                    previous = f"Could not read previous container logs: {error}"
             entries.append(f"--- pod/{name} container {container_name} previous\n{json.dumps(terminated)}\n{previous}")
     if entries:
         output.write_text("\n".join(entries) + "\n")
@@ -849,9 +853,15 @@ def running_stack(
                 workspace_storage,
             )
             persistence_output.write_text(json.dumps(persistence_evidence))
-        yield Stack(k3s=k3s, cluster=cluster, base_url=fixture.app_origin, token=token)
+        try:
+            yield Stack(k3s=k3s, cluster=cluster, base_url=fixture.app_origin, token=token)
+        finally:
+            with tracer.start_as_current_span("system_test.stack.container_restarts"):
+                try:
+                    _capture_container_restarts(k3s, fixture.namespace, undeclared_outputs_dir() / "k3s-restarts.txt")
+                except OSError:
+                    logger.exception("Could not write k3s container restart evidence")
         with tracer.start_as_current_span("system_test.stack.diagnostics"):
-            _capture_container_restarts(k3s, fixture.namespace, undeclared_outputs_dir() / "k3s-restarts.txt")
             print(k3s.report(fixture.namespace))
             if guest is not None:
                 (undeclared_outputs_dir() / "vm-sandboxes.txt").write_text(guest.report(k3s, fixture.namespace))

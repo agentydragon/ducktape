@@ -97,7 +97,7 @@ def test_reports_previous_logs_after_container_recovers(tmp_path: Path, monkeypa
             "--previous",
             "--tail=40",
         )
-        assert kwargs["timeout"] == 10
+        assert 0 < kwargs["timeout"] <= 10
         return "controller failed: leader election lost"
 
     monkeypatch.setattr(node, "kubectl", kubectl)
