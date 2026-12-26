@@ -1,16 +1,16 @@
 module
 
 public import Std.Data.HashMap
-public import CoreJS.Syntax
+public import CoreJS.Syntax.Basic
 public import ESTree.Syntax
 public import CoreJS.Lowering.ESTreeName
-public import CoreJS.Fragment
-public import CoreJS.Host.HostProfile
+public import CoreJS.Syntax.Fragment
+public import CoreJS.HostContract.Profile
 public import CoreJS.Modules.ModuleInput
-public import CoreJS.Number
+public import CoreJS.Value.Number
 public import CoreJS.Runtime.ECMAScript.SpecRealm.Name
-public import CoreJS.OpaqueContext
-public import CoreJS.StructuralRefusal
+public import CoreJS.Opaque.Context
+public import CoreJS.Opaque.StructuralRefusal
 public import ESTree.Node
 
 public section

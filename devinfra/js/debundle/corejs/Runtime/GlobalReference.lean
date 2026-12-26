@@ -1,6 +1,6 @@
 module
 
-public import CoreJS.Runtime.Object.Access
+public import CoreJS.Runtime.Property.Access
 public import CoreJS.Runtime.Operators
 
 @[expose] public section

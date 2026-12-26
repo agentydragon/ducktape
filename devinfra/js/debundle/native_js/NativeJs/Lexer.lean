@@ -2,8 +2,8 @@ module
 
 public import ESTree.Syntax
 
-import CoreJS.JSString
-import CoreJS.Number
+import CoreJS.Value.JSString
+import CoreJS.Value.Number
 import Lean.Data.Lsp.Utf16
 import NativeJs.Unicode
 import NativeJs.RegExp

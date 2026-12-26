@@ -3,11 +3,11 @@ module
 public import Checker.Machine.Checkpoint
 public import Checker.Machine.Scope.Check
 public import Checker.Ordered.GlobalRead
-public import CoreJS.Machine.MachineExpression
+public import CoreJS.Machine.Expression
 public import CoreJS.Modules.OrderedLinks
-public import CoreJS.PrimitiveLiteral
-public import CoreJS.OrderedRows
-public import CoreJS.SuspendingFuel
+public import CoreJS.Value.PrimitiveLiteral
+public import CoreJS.Equivalence.OrderedRows
+public import CoreJS.Fuel.Suspending
 public import CoreJS.Equivalence.UnitMatch
 
 @[expose] public section

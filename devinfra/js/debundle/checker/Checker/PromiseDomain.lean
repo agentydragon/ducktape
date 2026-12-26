@@ -1,6 +1,6 @@
 module
 
-public import CoreJS.Host.HostPromise
+public import CoreJS.HostContract.Promise
 
 public section
 

@@ -1124,7 +1124,7 @@ lean_library(
         ":cli_reporting_refusal",
         "//devinfra/js/debundle/checker:checker_graph_host_use",
         "//devinfra/js/debundle/checker:checker_reference",
-        "//devinfra/js/debundle/corejs:host_host_promise",
+        "//devinfra/js/debundle/corejs:host_contract_promise",
         "//devinfra/js/debundle/request:request_operation",
     ],
 )

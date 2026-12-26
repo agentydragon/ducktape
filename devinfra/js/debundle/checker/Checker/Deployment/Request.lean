@@ -2,7 +2,7 @@ module
 
 public import Checker.Deployment.Basic
 public import Checker.NodeVm
-import CoreJS.Host.HostProfile
+import CoreJS.HostContract.Profile
 import CoreJS.Runtime.ECMAScript.Function.NativeSource
 
 public section

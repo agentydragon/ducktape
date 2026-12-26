@@ -1,6 +1,6 @@
 module
 
-public import CoreJS.JSString
+public import CoreJS.Value.JSString
 import CoreJS.Runtime.ECMAScript.RegExp.Anchored
 
 public section

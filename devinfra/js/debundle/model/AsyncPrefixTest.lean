@@ -1,7 +1,7 @@
 module
 
-import CoreJS.AsyncPrefix
-import CoreJS.Machine.Machine
+import CoreJS.Machine.AsyncPrefix
+import CoreJS.Machine.Basic
 import Lean.Data.Json
 
 public section

@@ -8,10 +8,10 @@ public import Checker.Rename
 import Checker.ImportProviders
 public import CoreJS.Modules.ModuleInput
 import CoreJS.Modules.ModuleLocation
-import CoreJS.Footprint.Reachability
+import CoreJS.Frame.Heap.Reachability
 public import ESTree.Units
 import SplitPlan.FilePlan
-import CoreJS.Transformation.Split.SplitProgram
+import CoreJS.Split.Program
 
 public section
 

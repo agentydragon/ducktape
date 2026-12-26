@@ -3,7 +3,7 @@ module
 public import Checker.Relational.Effect
 public import Checker.Relational.Refusal
 public import Checker.Machine.Segments
-import CoreJS.SuspendingFuel
+import CoreJS.Fuel.Suspending
 
 public section
 

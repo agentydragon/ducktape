@@ -1,7 +1,7 @@
 module
 
-public import CoreJS.DynamicImports
-public import CoreJS.NativeRecord
+public import CoreJS.Modules.DynamicImports
+public import CoreJS.Modules.NativeRecord
 public import Std.Data.HashMap
 
 @[expose] public section

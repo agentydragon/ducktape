@@ -1,6 +1,6 @@
 module
 
-import CoreJS.ObjectModel
+import CoreJS.Value.ObjectModel
 
 open CoreJS
 

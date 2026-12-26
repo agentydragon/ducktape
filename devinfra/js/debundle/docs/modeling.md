@@ -19,7 +19,7 @@ already obtained and the original receiver. Evaluating the arguments can
 redirect the _next_ lookup. If an argument throws, its writes persist and
 the call does not happen. [EvaluateNew](https://tc39.es/ecma262/#sec-evaluatenew)
 also obtains the constructor before evaluating arguments. This ordering
-applies to user functions too. Compare the [machine's](../corejs/Machine/Machine.lean) saved call frames with
+applies to user functions too. Compare the [machine's](../corejs/Machine/Basic.lean) saved call frames with
 the [standalone controls](../cli/tests/runtime/standalone_builtins_test.mjs).
 
 Document a semantic shortcut beside the Lean definition that implements it.
@@ -34,8 +34,8 @@ For example, CoreJS precomputes the module evaluation order for a synchronous gr
 
 [CoreJS Runtime](../corejs/Runtime/) holds reusable models of builtins and Web APIs. Put ECMAScript builtin behavior in [`Runtime/ECMAScript/`](../corejs/Runtime/ECMAScript/) and Web API behavior in [`Runtime/Web/`](../corejs/Runtime/Web/), even when the API is also available outside a browser page. Group related modules by API family once there are several, as with `ECMAScript/Array/` and `ECMAScript/Function/`. Let the directory supply the family name, as in `Array/Push.lean`. The shared value, heap, evaluator, and `World` interfaces live in CoreJS.
 
-[`World.respond`](../corejs/World.lean) dispatches each request to a handler with the expected reply type.
-[`worldAnswer`](../corejs/Runtime/Host/Interaction.lean) installs the reply's private state before decoding it, including when a handler throws or declines.
+[`World.respond`](../corejs/State/World.lean) dispatches each request to a handler with the expected reply type.
+[`worldAnswer`](../corejs/Runtime/HostCall/Interaction.lean) installs the reply's private state before decoding it, including when a handler throws or declines.
 If the handler has no answer, evaluation stops in the state that reached `worldAnswer`, after argument evaluation and handoff. An explicit `undefined` is a value.
 
 - CoreJS keeps heap addresses in `Val`. Primitive calls pass a `Primitive` receiver and ordered arguments and return a `HostResult`.

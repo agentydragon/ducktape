@@ -1,0 +1,89 @@
+module
+
+public import CoreJS.Machine.Basic
+public import CoreJS.Frame.Operation.Dispatch
+public import CoreJS.Frame.Operation.Statement
+
+public section
+
+namespace CoreJS.Machine
+
+variable {W : World}
+
+/-- Both handlers keep the same promise and stack. The rejection bit only
+changes the control used when the activation is resumed. -/
+theorem awaitContinuation_nodes {A : HeapNode → Prop} (functionRoot : A (.obj functionProto))
+    (promise : Addr) (hp : A (.obj promise)) (stack : List Frame)
+    (roots : ∀ node ∈ stack.flatMap CoreJS.Frame.nodes, A node) (rejected : Bool) :
+    ∀ node ∈
+      ({ proto := some functionProto, props := [], code := some (.awaitContinuation stack promise rejected) } : Obj).nodes, A node := by
+  intro node member
+  simp only [Obj.nodes, Obj.internalNodes, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy,
+    Obj.generator, ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?,
+    ObjKind.generator?, ObjKind.promise?, Code.nodes, Option.toList_some, Option.toList_none,
+    List.map_cons, List.map_nil, List.flatMap_cons, List.flatMap_nil, List.append_nil,
+    List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with protoNode | saved | promiseNode
+  · subst protoNode; exact functionRoot
+  · exact roots _ saved
+  · subst promiseNode; exact hp
+
+/-- Raw execution can also return a result of the wrong kind, e.g. a
+value on an empty saved stack. The activation rejects it via mismatch. -/
+@[expose] def ActivationInputSafe (A : HeapNode → Prop) : Ret → Prop
+  | .flow f => FlowSafe A f
+  | .paused v stack => SafeVal A v ∧ ∀ node ∈ stack.flatMap CoreJS.Frame.nodes, A node
+  | _ => True
+
+/-- Transfer an activation frame through settlement, suspension, or an
+immediate rejection when resolving the awaited value throws. -/
+theorem asyncActivationInput_frame {G r R cells A} (away : Away r R A)
+    (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
+    (functionRoot : A (.obj functionProto)) (promiseRoot : A (.obj promiseProto))
+    {call : Call W} (calls : CallFramed G r R cells A call)
+    (objects : AsyncPrefix.ObjectFramed G r R cells A call)
+    (execute : Config → M W Ret) (promise : Addr) (hp : A (.obj promise)) (c : Config)
+    (frame : ReachFrame G r R cells A (ActivationInputSafe A) (execute c)) :
+    ReachFrame G r R cells A (SafeVal A) (asyncActivation call execute promise c) := by
+  unfold asyncActivation
+  apply frame.request
+  intro result ok
+  cases result with
+  | error e => exact AsyncPrefix.complete_reachFrame away objects promise hp (.error e) ok
+  | ok out =>
+    cases out
+    case flow f =>
+      cases f
+      case ret v =>
+        exact AsyncPrefix.complete_reachFrame away objects promise hp (.ok v) (ok v rfl)
+      all_goals
+        exact AsyncPrefix.complete_reachFrame away objects promise hp (.ok .undef) (by simp [SafeVal, Val.nodes])
+    case paused v stack =>
+      have handler := awaitContinuation_nodes functionRoot promise hp stack ok.2
+      apply (reachFrame_awaitedPromise away outside promiseRoot calls objects v ok.1).request
+      intro resolved safe
+      cases resolved with
+      | error reason =>
+        apply (reachFrame_alloc _ (handler true) outside).bind
+        intro reject hr
+        exact calls _ _ _ (safeVal_obj.2 hr) (by simp [SafeVal, Val.nodes])
+          (by simpa using safe)
+      | ok awaited =>
+        apply (reachFrame_alloc _ (handler false) outside).bind
+        intro fulfilled hf
+        apply (reachFrame_alloc _ (handler true) outside).bind
+        intro rejected hr
+        refine (reachFrame_performPromiseThen away safe _ ?_).bind fun _ _ =>
+          reachFrame_pure r R cells A _ (safeVal_obj.2 hp)
+        intro node member
+        simp only [PromiseReaction.nodes, Option.toList_some, Option.toList_none, List.flatMap_cons,
+          List.flatMap_nil, List.append_nil, List.nil_append, List.mem_append, Val.nodes,
+          List.mem_cons, List.not_mem_nil, or_false] at member
+        rcases member with hit | hit
+        · subst hit; exact hf
+        · subst hit; exact hr
+    all_goals exact reachFrame_unknown r R cells A _ _
+
+end CoreJS.Machine
+
+end

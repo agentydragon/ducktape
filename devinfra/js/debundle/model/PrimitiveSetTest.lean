@@ -1,6 +1,6 @@
 module
 
-import CoreJS.SetConstructorFrame
+import CoreJS.Frame.Operation.SetConstructor
 import ModelMachineExpr
 import CoreJS.Runtime.ECMAScript.Collections.SetForEach
 

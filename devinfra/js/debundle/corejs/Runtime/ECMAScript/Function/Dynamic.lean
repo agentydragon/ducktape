@@ -1,6 +1,6 @@
 module
 
-public import CoreJS.World
+public import CoreJS.State.World
 import NativeJs.Lexer
 
 public section

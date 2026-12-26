@@ -1,7 +1,7 @@
 module
 
 public import Checker.Machine.Advance
-public import CoreJS.ScopeKernel
+public import CoreJS.Equivalence.ScopeKernel
 
 @[expose] public section
 

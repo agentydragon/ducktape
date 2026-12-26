@@ -16,11 +16,11 @@ public import CoreJS.Modules.EntryExports
 public import CoreJS.Modules.LinkedInput
 public import CoreJS.Modules.ModuleInput
 public import CoreJS.Modules.ModuleLocation
-import CoreJS.Footprint.Reachability
-public import CoreJS.StandIn
+import CoreJS.Frame.Heap.Reachability
+public import CoreJS.Opaque.StandIn
 public import Checker.Graph.Input
 public import ESTree.Units
-import CoreJS.Transformation.Split.SplitProgram
+import CoreJS.Split.Program
 
 public section
 
@@ -35,7 +35,7 @@ open CoreJS CoreJS.LinkedBehavior
 
 /-- Require all modules to participate in the loader's evaluation schedule.
 Import cycles are admitted: the linked model evaluates them in ECMA-262 order
-("Programs" in `CoreJS/Eval.lean`), and each move compares the actual linked
+("Programs" in `corejs/Modules/ProgramLink.lean`), and each move compares the actual linked
 schedules, so a read that a cycle would run before its binding's
 initialization is refused there. -/
 private def checkGraph (program : Program) : Except String Unit := do

@@ -1,7 +1,7 @@
 module
 
-public import CoreJS.JSString
-import CoreJS.Number
+public import CoreJS.Value.JSString
+import CoreJS.Value.Number
 
 public section
 

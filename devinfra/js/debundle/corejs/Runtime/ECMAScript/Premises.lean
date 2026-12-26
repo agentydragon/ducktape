@@ -1,9 +1,9 @@
 module
 
-public import CoreJS.Host.HostPremises
+public import CoreJS.HostContract.Premises
 public import CoreJS.Runtime.ECMAScript.Array.Prototype
 public import CoreJS.Runtime.ECMAScript.Collections.Intrinsics
-public import CoreJS.Runtime.ECMAScript.Error
+public import CoreJS.Runtime.ECMAScript.Error.Basic
 public import CoreJS.Runtime.ECMAScript.Function.Prototypes
 public import CoreJS.Runtime.ECMAScript.Object.Prototype
 public import CoreJS.Runtime.ECMAScript.Promise.Intrinsics

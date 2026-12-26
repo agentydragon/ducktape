@@ -3,7 +3,7 @@ module
 import Checker.Graph
 import Checker.Ordered.Execution
 import CoreJS.Modules.LinkWorld
-import CoreJS.Machine.Machine
+import CoreJS.Machine.Basic
 import NativeJs.Input
 
 open Debundle.Request

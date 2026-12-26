@@ -1,6 +1,6 @@
 module
 
-public import CoreJS.State
+public import CoreJS.State.Basic
 public import CoreJS.Runtime.FunctionOps
 
 @[expose] public section

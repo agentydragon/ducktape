@@ -1,9 +1,9 @@
 module
 
 public import CoreJS.Lowering.ESTreeName
-public import CoreJS.Host.HostProfile
+public import CoreJS.HostContract.Profile
 public import CoreJS.Modules.LinkedInput
-public import CoreJS.StructuralRefusal
+public import CoreJS.Opaque.StructuralRefusal
 public import ESTree.Decode
 public import ESTree.Units
 

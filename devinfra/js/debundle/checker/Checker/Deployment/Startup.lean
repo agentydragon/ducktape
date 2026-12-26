@@ -5,7 +5,7 @@ public import Checker.Deployment.Basic
 public import Checker.Graph.Trace
 public import Checker.Reference
 public import CoreJS.Runtime.ECMAScript.Collections.Intrinsics
-public import CoreJS.ShowVal
+public import CoreJS.Value.ShowVal
 public import CoreJS.Equivalence.SyntaxMatch
 
 public section

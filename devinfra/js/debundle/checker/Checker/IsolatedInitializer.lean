@@ -1,11 +1,11 @@
 module
 
 import Checker.Machine.Sites
-import CoreJS.Machine.MachineCallIsolation
+import CoreJS.Machine.CallIsolation
 public import CoreJS.Modules.LinkWorld
-public import CoreJS.Footprint.RegionFrame
-public import CoreJS.Machine.Machine
-import CoreJS.SuspendingFuel
+public import CoreJS.Frame.Heap.Region
+public import CoreJS.Machine.Basic
+import CoreJS.Fuel.Suspending
 
 public section
 

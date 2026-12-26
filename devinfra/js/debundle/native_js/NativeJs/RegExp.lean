@@ -1,7 +1,7 @@
 module
 
-public import CoreJS.JSString
-public import CoreJS.Number
+public import CoreJS.Value.JSString
+public import CoreJS.Value.Number
 public import NativeJs.Unicode
 
 @[expose] public section

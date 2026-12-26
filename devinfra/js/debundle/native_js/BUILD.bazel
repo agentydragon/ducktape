@@ -39,8 +39,8 @@ lean_library(
     ],
     deps = [
         ":unicode",
-        "//devinfra/js/debundle/corejs:js_string",
-        "//devinfra/js/debundle/corejs:number",
+        "//devinfra/js/debundle/corejs:value_js_string",
+        "//devinfra/js/debundle/corejs:value_number",
     ],
 )
 
@@ -51,8 +51,8 @@ lean_library(
     private_deps = [
         ":regexp",
         ":unicode",
-        "//devinfra/js/debundle/corejs:js_string",
-        "//devinfra/js/debundle/corejs:number",
+        "//devinfra/js/debundle/corejs:value_js_string",
+        "//devinfra/js/debundle/corejs:value_number",
     ],
     visibility = [
         "//devinfra/js/debundle/corejs:__pkg__",

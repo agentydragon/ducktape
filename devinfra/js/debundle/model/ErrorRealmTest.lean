@@ -1,8 +1,8 @@
 module
 
 import CoreJS.Runtime.ECMAScript.Premises
-import CoreJS.Runtime.ECMAScript.Startup
-import CoreJS.Machine.Machine
+import CoreJS.Runtime.ECMAScript.Startup.Basic
+import CoreJS.Machine.Basic
 import ModelMachineExpr
 
 public section

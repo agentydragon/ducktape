@@ -49,11 +49,11 @@ and a separate [time budget](checker/Checker/ExecutionBudget.lean) per phase.
 [Lowering](corejs/Lowering/) translates the typed ESTree input.
 [Runtime](corejs/Runtime/) owns shared ECMAScript operations.
 The [suspending machine](corejs/Machine/) executes the linked schedule.
-Its [frame laws](corejs/Machine/Frame/) support
+Its [frame laws](corejs/Frame/Machine/) support
 reasoning about what a step leaves unchanged.
 
 [Modules](corejs/Modules/) owns linking and installation.
-[Host](corejs/Host/) describes the assumptions admitted by the model.
+[Host](corejs/HostContract/) describes the assumptions admitted by the model.
 To let the checker follow a new kind of statement, extend the
 [interpreter](checker/Checker/Machine/Footprint/Interpreter.lean) and return a
 summary with its proof. The comparison needs no change.

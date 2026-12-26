@@ -1,7 +1,7 @@
 module
 
 public import CoreJS.Modules.LinkedInput
-public import CoreJS.Transformation.Split.PlanPlacement
+public import CoreJS.Split.PlanPlacement
 public import CoreJS.Equivalence.SyntaxMatch
 public import ESTree.Units
 

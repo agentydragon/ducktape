@@ -1,7 +1,7 @@
 module
 
 public import CoreJS.Runtime.ECMAScript.RegExp.Prototype
-public import CoreJS.Runtime.Object.Access
+public import CoreJS.Runtime.Property.Access
 
 @[expose] public section
 

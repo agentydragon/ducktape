@@ -1,7 +1,7 @@
 module
 
 public import Checker.Machine.Footprint.Symbolic
-public import CoreJS.Machine.Machine
+public import CoreJS.Machine.Basic
 
 public section
 

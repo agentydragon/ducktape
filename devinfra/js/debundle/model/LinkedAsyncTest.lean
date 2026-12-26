@@ -3,7 +3,7 @@ module
 public import ESTree.Decode
 public import CoreJS.Modules.CheckedLink
 public import CoreJS.Modules.LinkedInput
-public import CoreJS.Machine.Machine
+public import CoreJS.Machine.Basic
 public import Lean.Data.Json
 public import Checker.Machine.Scope.Check
 

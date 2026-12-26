@@ -8,7 +8,7 @@ Its `--suspend` group also checks resumed continuations and the queue
 left by a model stop during the drain.
 
 `corejs --ast` lowers with the profile of the `debundle` CLI (`HostProfile.openWorldReferences`): every
-global is a read of the world. [`NodeGlobals`](../corejs/Host/NodeGlobals.lean) binds Node's globals
+global is a read of the world. [`NodeGlobals`](../corejs/HostContract/NodeGlobals.lean) binds Node's globals
 in that world, prints `console.log`, and dispatches built-ins with `NativeCalls`, like the CLI's reference
 worlds. A read of an undeclared name stops the model.
 
@@ -305,7 +305,7 @@ bb run "$model:test262_inventory" -- --results "$scratch/results.jsonl" --prefix
 With `--results`, `observed` contains the outcome and raw evidence, or
 `null` for missing cases. The query rejects duplicate IDs, unknown suite/ID
 pairs and outcomes inconsistent with their CoreJS replies. Both the runner
-and the query require a complete [standalone reply](../corejs/Run.lean)
+and the query require a complete [standalone reply](../corejs/Exe/Run.lean)
 with a single `main` entry and no pending jobs for a pass. Reports are
 diagnostic only. The runner always executes the pinned inputs.
 
@@ -364,7 +364,7 @@ boundary and propagates in both runtimes.
 `Reflect.{preventExtensions,isExtensible}` on ordinary objects and arrays. A
 non-extensible prototype still lets an instance gain its own property. Refused
 additions and deletions throw an engine `TypeError`, so
-[`object_integrity_test`](ObjectIntegrityTest.lean) checks them on the model
+[`object_integrity_test`](../corejs/Runtime/ECMAScript/Object/IntegrityTest.lean) checks them on the model
 directly, together with the primitive arguments.
 
 [`test262_catch_throw_test`](BUILD.bazel) checks propagation out of a

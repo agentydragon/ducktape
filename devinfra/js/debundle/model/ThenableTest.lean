@@ -1,8 +1,8 @@
 module
 
 import CoreJS.Modules.LinkedInput
-import CoreJS.Machine.Machine
-import CoreJS.Runtime.ECMAScript.Startup
+import CoreJS.Machine.Basic
+import CoreJS.Runtime.ECMAScript.Startup.Basic
 import ESTree.Decode
 
 public section

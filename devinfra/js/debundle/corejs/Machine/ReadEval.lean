@@ -1,7 +1,7 @@
 module
 
-public import CoreJS.Footprint.CellsAgree
-public import CoreJS.Machine.MachineExpression
+public import CoreJS.Frame.Heap.CellsAgree
+public import CoreJS.Machine.Expression
 
 @[expose] public section
 

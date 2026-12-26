@@ -1,7 +1,7 @@
 module
 
 public import CoreJS.Runtime.ECMAScript.Promise.Intrinsics
-public import CoreJS.World
+public import CoreJS.State.World
 
 @[expose] public section
 

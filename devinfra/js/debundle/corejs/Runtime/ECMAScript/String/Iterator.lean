@@ -1,7 +1,7 @@
 module
 
 public import CoreJS.Runtime.ECMAScript.SpecRealm.Heap
-public import CoreJS.Runtime.Object.Properties
+public import CoreJS.Runtime.Property.Basic
 
 @[expose] public section
 

@@ -2,9 +2,9 @@ module
 
 public import CoreJS.Runtime.Coercion
 public import CoreJS.Runtime.ECMAScript.BigInt
-public import CoreJS.Runtime.Host.Interaction
+public import CoreJS.Runtime.HostCall.Interaction
 public import CoreJS.Runtime.ECMAScript.Collections.Intrinsics
-public import CoreJS.Runtime.ECMAScript.Error
+public import CoreJS.Runtime.ECMAScript.Error.Basic
 public import CoreJS.Runtime.ECMAScript.Promise.Intrinsics
 public import CoreJS.Runtime.ECMAScript.Array.Prototype
 public import CoreJS.Runtime.ECMAScript.Object.Prototype

@@ -1,7 +1,7 @@
 module
 
-public import CoreJS.Number
-public import CoreJS.State
+public import CoreJS.Value.Number
+public import CoreJS.State.Basic
 
 @[expose] public section
 

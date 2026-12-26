@@ -1,6 +1,6 @@
 module
 
-public import CoreJS.Runtime.ECMAScript.Error
+public import CoreJS.Runtime.ECMAScript.Error.Basic
 
 @[expose] public section
 

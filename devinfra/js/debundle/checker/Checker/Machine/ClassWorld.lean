@@ -1,7 +1,7 @@
 module
 
 public import CoreJS.Modules.LinkWorld
-public import CoreJS.Machine.Machine
+public import CoreJS.Machine.Basic
 
 public section
 

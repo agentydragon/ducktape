@@ -1,7 +1,7 @@
 module
 
 import PageStartup.Page
-import CoreJS.Machine.Machine
+import CoreJS.Machine.Basic
 
 public section
 

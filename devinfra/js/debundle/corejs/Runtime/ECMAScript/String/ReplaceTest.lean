@@ -1,6 +1,6 @@
 module
 
-import CoreJS.Machine.Machine
+import CoreJS.Machine.Basic
 
 open CoreJS
 

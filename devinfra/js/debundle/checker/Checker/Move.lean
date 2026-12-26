@@ -2,10 +2,10 @@ module
 
 public import Checker.PinnedUnit
 public import Request.Operation
-public import CoreJS.Fragment
+public import CoreJS.Syntax.Fragment
 public import CoreJS.Modules.ModuleLocation
-public import CoreJS.PrimitiveRhs
-public import CoreJS.StatementSummary
+public import CoreJS.Syntax.PrimitiveRhs
+public import CoreJS.Syntax.StatementSummary
 public import ESTree.Scan
 public import SplitPlan.ModulePath
 

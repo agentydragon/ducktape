@@ -1,6 +1,6 @@
 module
 
-public import CoreJS.Host.HostPremises
+public import CoreJS.HostContract.Premises
 public import CoreJS.Runtime.Coercion
 
 public section

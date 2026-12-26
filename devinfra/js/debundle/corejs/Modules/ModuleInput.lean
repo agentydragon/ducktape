@@ -1,6 +1,6 @@
 module
 
-public import CoreJS.Host.SharedMeta
+public import CoreJS.HostContract.SharedMeta
 public import CoreJS.Lowering.ESTreeName
 public import SplitPlan.ModulePath
 

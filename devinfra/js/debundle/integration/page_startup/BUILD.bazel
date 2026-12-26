@@ -18,7 +18,7 @@ lean_library(
     module_system = True,
     deps = [
         "//devinfra/js/debundle/checker:checker_deployment",
-        "//devinfra/js/debundle/corejs:runtime",
+        "//devinfra/js/debundle/corejs:runtime_dispatch",
     ],
 )
 
@@ -76,7 +76,7 @@ executable_test(
     module_system = True,
     deps = [
         ":page",
-        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:machine",
     ],
 )
 
@@ -86,7 +86,7 @@ executable_test(
     module_system = True,
     deps = [
         ":page",
-        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:machine",
     ],
 )
 
@@ -96,7 +96,7 @@ executable_test(
     module_system = True,
     deps = [
         ":page",
-        "//devinfra/js/debundle/corejs:run",
+        "//devinfra/js/debundle/corejs:exe_run",
     ],
 )
 
@@ -106,7 +106,7 @@ executable_test(
     module_system = True,
     deps = [
         ":page",
-        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:machine",
     ],
 )
 
@@ -116,7 +116,7 @@ executable_test(
     module_system = True,
     deps = [
         ":page",
-        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:machine",
     ],
 )
 
@@ -126,7 +126,7 @@ executable_test(
     module_system = True,
     deps = [
         ":page",
-        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:machine",
     ],
 )
 
@@ -136,7 +136,7 @@ executable_test(
     module_system = True,
     deps = [
         ":page",
-        "//devinfra/js/debundle/corejs:machine_machine",
+        "//devinfra/js/debundle/corejs:machine",
     ],
 )
 
@@ -145,7 +145,7 @@ lean_library(
     srcs = ["PageStartup/PageReads.lean"],
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/corejs:host_host_promise",
+        "//devinfra/js/debundle/corejs:host_contract_promise",
         "//devinfra/js/debundle/corejs:runtime_web_window_environment",
     ],
 )
@@ -188,7 +188,7 @@ lean_library(
         "//devinfra/js/debundle/checker:checker_graph",
         "//devinfra/js/debundle/checker:checker_graph_trace",
         "//devinfra/js/debundle/checker:checker_reference",
-        "//devinfra/js/debundle/corejs:run",
+        "//devinfra/js/debundle/corejs:exe_run",
     ],
 )
 

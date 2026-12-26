@@ -1,7 +1,7 @@
 module
 
 public import Checker.Machine.Footprint.Run
-import CoreJS.StableIntrinsicDescriptor
+import CoreJS.Runtime.StableIntrinsicDescriptor
 
 public section
 

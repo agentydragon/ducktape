@@ -2,7 +2,7 @@ module
 
 import Checker.ExecutionBudget
 public import Checker.Machine.Trace
-public import CoreJS.Host.HostAdmission
+public import CoreJS.HostContract.Admission
 public import CoreJS.Modules.LinkWorld
 public import CoreJS.Runtime.Web.Startup
 public import Lean.Data.Json

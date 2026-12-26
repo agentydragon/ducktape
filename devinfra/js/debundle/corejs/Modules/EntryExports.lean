@@ -1,8 +1,8 @@
 module
 
-public import CoreJS.Runtime
+public import CoreJS.Runtime.Dispatch
 public import Std.Data.HashMap
-import CoreJS.KeyLookup
+import CoreJS.State.KeyLookup
 
 @[expose] public section
 

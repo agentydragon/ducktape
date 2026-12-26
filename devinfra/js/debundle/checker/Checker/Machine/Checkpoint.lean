@@ -1,7 +1,7 @@
 module
 
-public import CoreJS.Machine.Machine
-public import CoreJS.Transition
+public import CoreJS.Machine.Basic
+public import CoreJS.State.Transition
 
 @[expose] public section
 

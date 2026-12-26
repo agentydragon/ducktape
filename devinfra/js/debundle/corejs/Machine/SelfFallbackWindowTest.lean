@@ -1,7 +1,7 @@
 module
 
-import CoreJS.Machine.Machine
-meta import CoreJS.Machine.Machine
+import CoreJS.Machine.Basic
+meta import CoreJS.Machine.Basic
 
 open CoreJS
 

@@ -1,6 +1,6 @@
 module
 
-public import CoreJS.IntrinsicName
+public import CoreJS.Value.IntrinsicName
 public import CoreJS.Runtime.ECMAScript.SpecRealm.Table
 
 @[expose] public section

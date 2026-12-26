@@ -2,8 +2,8 @@ module
 
 public import CoreJS.Modules.LinkedInput
 public import CoreJS.Modules.LinkedInputCensus
-public import CoreJS.Run
-public import CoreJS.Runtime.ECMAScript.Startup
+public import CoreJS.Exe.Run
+public import CoreJS.Runtime.ECMAScript.Startup.Basic
 public import ESTree.Decode
 
 public section
