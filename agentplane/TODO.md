@@ -50,13 +50,13 @@
       with the `WIRE_JSON` rules against `devel`, since settings files are keyed by field name. Needs
       `buf` in the repository first.
 
+**[Action result storage](plans/task_dag.md#action-result-storage) is paused.** Keep JSON and
+protobuf results readable until we decide what agents should see on replay.
+
 - [ ] Remove remaining ProtoJSON persistence ([cutover tasks](plans/task_dag.md#stored-data-cutovers)). Track each writer together with its readers. Use
       [background migrations](postgres/background/README.md) for growing tables and keep old
       readers working until the backfill and rollout are complete.
-  - Actions: decide retention for legacy typed results in `action_execution.result` before
-    retiring those rows and their reader. New typed results use `result_proto`. Keep caller and MCP JSON opaque.
-  - Environments: [move create receipts and Sandbox fields to typed storage](plans/task_dag.md#typed-environment-storage).
-  - Runtime: [switch launch arguments and retire the separate HarnessStore pin](plans/task_dag.md#runtime-launch-compatibility).
+  - Runtime: [verify the launch rollout and retire the compatibility reader](plans/task_dag.md#runtime-launch-compatibility).
   - Sampler: decide how to encode Action receipts in BoundaryRecord evidence while retaining
     correlation and fragment ordering. See `recordActionReceipt` in
     `sampler/internal/residentruntime/session/codemode_actions.go` and `sampler/internal/sessionstore/evidence.go`.

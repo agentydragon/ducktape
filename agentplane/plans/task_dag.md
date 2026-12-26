@@ -122,7 +122,7 @@ live Identity, and components authenticate with role service SVIDs
 | Remaining lane                    | Current outcome                                              | Remaining boundary                                                                                                                                    |
 | --------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Session inbox cross-Identity send | Inbox owner and History workload reads use recorded Identity | Current send rule remains Sandbox/tag-targeted; target/group model and launcher-grant lifetime are unresolved under `SESSION_ACCESS_GROUPING_DESIGN`. |
-| Sub-Session entry                 | Identity `CreateSession` remains separate                    | `SESSION_SUBAGENT_DELEGATION`; it does not reopen the workload cutover.                                                                               |
+| Sub-Session entry                 | Parent-specific Identity `CreateSession` design remains      | `SESSION_SUBAGENT_DELEGATION`; admission itself does not reopen the workload cutover.                                                                 |
 
 The environment-free central Session has its own track:
 [Sandbox-free central Sessions](#sandbox-free-central-sessions).
@@ -131,7 +131,7 @@ The environment-free central Session has its own track:
 flowchart LR
     subgraph IDENTITY_TRACK[Identity and Sessions follow-up]
         SESSION_ACCESS_GROUPING_DESIGN[Review Session access grouping] --> SESSION_IDENTITY_AUTHZ[Cross-Identity inbox send target]
-        SESSION_SUBAGENT_DELEGATION[Identity CreateSession design]
+        SESSION_SUBAGENT_DELEGATION[Review parent-specific delegation]
         SANDBOX_IDENTITY_CHANGE_CHECKPOINT[Deferred VM checkpoint transition]
     end
     THREAD_CREATE_AUTHORIZATION[Operator follow-up: delegation usability]
@@ -1794,6 +1794,10 @@ deletion without starting a never-scheduled Pod and supported recovery or deleti
 cannot return. Identify durable proofs and race handling across Pod, KubeVirt and Firecracker.
 Schedule implementation only after review.
 
+The [draft Dispatcher admission guard #27253](https://github.com/agentydragon/ducktape/pull/27253)
+proposes checking concurrent deletion during admission, wake reservation and debit. It checks the
+Environment row and the Dispatcher's UID fence. Quiescence and teardown remain separate.
+
 ### `SESSION_ACTIVITY_STREAM` — schedule inbox notices by Session idleness
 
 **Unscheduled.** Compare [current inbox timing](../controlplane/session_dispatcher/dispatcher/README.md#contract)
@@ -2599,8 +2603,11 @@ SVIDs over mTLS, the MCP edge's OAuth tokens, and Kubernetes' own authentication
 API alone. Agentplane receivers reject Kubernetes bearers; components authenticate with service SVIDs
 ([authentication contract](../docs/workload_authentication.md#service-authorization-and-attribution)).
 
-**Remaining work.** Cross-Identity inbox target semantics and Identity `CreateSession` remain
-separate items. The
+**Remaining work.** Cross-Identity inbox target semantics remain a separate item. Identity
+`CreateSession` admission for native and central placement is implemented; both require the
+`create` and `bind_session` grants in the
+[`Dispatcher placement and creation contract`](../controlplane/session_dispatcher/dispatcher/SPEC.md#placement-and-creation).
+The
 [`environment` rule](../docs/adr_environment_rules.md)'s other operations are in its
 [plan](environment_rules.md).
 
@@ -2719,8 +2726,7 @@ Deletion of managed credentials already fails.
 - **Allow.** Leave [UID references](../policy/SPEC.md#where-names-still-matter) dangling.
   A same-name replacement requires each referrer to adopt its new UID explicitly.
 
-Implement and test the reviewed choice. Keep `8eb639d` as the direct-reference rollback floor until
-supported readers are confirmed. [Name resolution review](service_and_storage_boundaries.md#where-a-name-is-the-durable-reference)
+Implement and test the reviewed choice. [Name resolution review](service_and_storage_boundaries.md#where-a-name-is-the-durable-reference)
 
 ### `LINKED_DELETE_RULES` — one deletion rule per kind of link
 
@@ -2957,22 +2963,16 @@ contracts. Remaining slices, each independent:
 
 ### `SESSION_SUBAGENT_DELEGATION` — a Session creates and messages a sub-Session
 
-Identity `CreateSession` admits native or central Sessions under a current
-`bind_session` grant ([Dispatcher SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-binding)).
-Existing operator-provisioned same-Identity child steering
-and the approved `orchestration_v1` broker flow continue to work; this node is separate from the
-completed Sandbox workload cutover.
+[Dispatcher admission](../controlplane/session_dispatcher/dispatcher/SPEC.md#placement-and-creation)
+already checks both `session_access.create` on the execution Identity and
+`environment.bind_session` on the exact Sandbox for Identity callers. Native and central
+placement use the same checks. Configured services retain their own creation path.
+An Identity can read, steer, interrupt and cancel Sessions running as that Identity.
 
-**Remaining design:** parent-specific authorization and environment-free creation remain open.
-Without a `bind_session` grant Dispatcher refuses an Identity caller at
-`CreateSession` (`PermissionDenied`); privileged platform components retain their creation path,
-and an Identity can read, steer, interrupt and cancel its own Identity-recorded Sessions. Build on the existing
-[delegated authorization](../docs/delegated_authorization.md) contract and the
-messaging path for same-Identity sends and sender-attribution wakeups. The Sandbox launch Identity sequence is settled in the identity plan
-and does not determine the child-Session design. The environment rule's `bind_session` operation
-covers the target relation for native and central `CreateSession`;
-parent authorization and environment-free Session creation remain separate designs. Coordinate the
-separate environment-free creation design with `CENTRAL_SESSION_CREATION_CONTRACT`. Expose configured
+Decide what extra authority belongs to a parent Session. Use the existing
+[delegation contract](../docs/delegated_authorization.md) and sender attribution for
+same-Identity messaging and wake. Coordinate Sandbox-free creation with
+`CENTRAL_SESSION_CREATION_CONTRACT`. Expose configured
 central model choices to the caller; Environment discovery currently lists only native choices.
 **Exit:** a reviewed child-Session authority and delegation design
 with its implementation slices.
@@ -3206,41 +3206,41 @@ Sources. Keep existing payloads readable in their current formats. Whether to ke
 a typed envelope with a free-text option is a separate mail design decision. Internal subscription
 state and routing metadata remain in scope.
 
-- **ACTION_RESULT_AUDIT.** Use the [Threads verifier](migration_census.md#actions-actions).
-  Map historical Sessions, History and Environment methods to response types and field selections,
-  including methods with no recent calls. Compare JSON with binary replay. Report ambiguity before conversion.
-- **ACTION_RESULT_BACKFILL.** After verifying each method, convert bounded batches and check replay.
-  Confirm Threads coverage too. Retire typed JSON reads only once all historical methods are
-  accounted for. Preserve opaque tool JSON.
-- **SAMPLER_RECEIPT_ENCODING.** Design binary Action receipts in BoundaryRecord evidence.
-  Verify correlation and fragment order across the switch.
+**SAMPLER_RECEIPT_ENCODING** is a separate decision about Action receipts in BoundaryRecord
+evidence. Preserve correlation and fragment ordering during reconstruction.
 
-### Typed Environment storage
+### Action result storage
 
-Keep the existing Environment UIDs and the [control plane continuity checks](../controlplane/README.md#rollout-with-active-sessions).
-The [record granularity decision](#environment_record_granularity--reconsider-the-environment-records-granularity)
-addresses which resources have independent lifetimes and can proceed separately.
+**Paused by the operator on 2026-12-25 (Pacific time).** Hold `ACTION_RESULT_AUDIT`, `ACTION_RESULT_BACKFILL`
+and removal of the JSON reader. Keep both stored formats readable and leave current writers
+and the completed Threads conversion in place. See the [staging inventory](migration_census.md#actions-actions).
 
-Use the [schema gates](../controlplane/environments/README.md#typed-environment-fields).
-Confirm staging and rollback compatibility separately from migration availability.
+Agents usually receive JSON. Should replay preserve the JSON an agent saw, or render it
+from the original typed RPC response using the current schema? A change in field names
+or rendering defaults can change what an agent sees even when the protobuf remains readable.
+Decide what replay must preserve before choosing a storage format or resuming conversion.
 
-- **ENVIRONMENT_CREATE_ANNOTATIONS.** Check retry evidence and, where the column still exists,
-  [annotation counts](migration_census.md#environments-and-dispatcher-session_dispatcher).
-- **ENVIRONMENT_TYPED_READS.** Verify spec, lifecycle and details coverage. Check UID binding,
-  stale Runtime rejection, controller latency and deletion racing admission and wake.
-  Include lock waits and query costs. Review [caller defaults](https://github.com/agentydragon/ducktape/pull/27253).
-- **ENVIRONMENT_OBJECT_RETIRE.** Confirm all readers and writers tolerate the contracted schema.
-  Check upgrade, restart and retry without the object column.
+### Dispatch receipt retention
+
+Roll out [the reader change](https://github.com/agentydragon/ducktape/pull/28125)
+to all Sessions replicas before [Goose 61](https://github.com/agentydragon/ducktape/pull/28126).
+Repeat the [preflight](migration_census.md#environments-and-dispatcher-session_dispatcher)
+before dropping the table. Verify retained commands and stale cursor rejection after rollout.
+The separate Environment deletion fence remains in use.
 
 ### Runtime launch compatibility
 
-[Templates now use binary launch paths](../env/runtime/docs/config.md). Check actual Pod,
-KubeVirt and Firecracker commands and mounted files, including supported rollback images.
+[#28109](https://github.com/agentydragon/ducktape/pull/28109) switched the Pod, VM and
+Firecracker commands to `launch.pb` and stopped writing the duplicate HarnessStore UID.
+[Staging at 04:05 UTC on 2026-12-26](migration_census.md) had both Pod templates on
+the new path, all four templates on runner disk `831b2e2` and the VM image still at
+`251c063`. There were no active Environment Runtimes.
 
-- **RUNTIME_LAUNCH_PB_PATH.** Verify binary-only boot. Retire the
-  [argument alias](../env/configuration/configuration.go) after the last `launch.json` command.
-- **RUNTIME_LAUNCH_PIN_RETIRE.** Retire the `launch.json.harness-store-uid` fallback once all
-  writers and readers use the binary HarnessStore UID. Verify the same volume stays pinned on restart.
+**RUNTIME_LAUNCH_PIN_RETIRE** — keep [#28114](https://github.com/agentydragon/ducktape/pull/28114)
+in draft until the controller and guest images roll out. Check that no live or saved
+launch command uses the old argument. Verify a managed HarnessStore starts with
+[the binary UID](../env/runtime/docs/config.md) and no sidecar, then restarts on the same volume
+before removing the readers.
 
 ### Existing Go layout work
 

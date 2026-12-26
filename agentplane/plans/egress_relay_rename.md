@@ -41,11 +41,12 @@ R0 starts from these source and deployment owners.
   sidecars; telemetry source `sandbox_pod.py` uses `agentplane-egress-sidecar`, and
   `agentplane/egress/sidecar/internal/relay/runtime.go` initializes tracing as `egress-sidecar`.
 
-On 2026-11-18 three running standing command boxes used the current relay image and
-configuration. Refresh the inventory at R0. Relay routes load at process startup. ConfigMap
-directory mounts can update on disk without changing the routes used by the running relay.
-Preserve both launch-time routes and the settings a live or suspended workload would read on
-restart until R4 verifies the last caller.
+At the 2026-12-26 03:28 UTC staging snapshot, four standing command boxes use the current
+PostgreSQL-enabled `-postgres` egress maps. [#28091](https://github.com/agentydragon/ducktape/pull/28091)
+merged the cleanup of five unreferenced maps; the maps used by these boxes remain live. Refresh the
+full inventory at R0. Relay routes load at process startup. ConfigMap directory mounts can update
+on disk without changing the routes used by the running relay. Preserve both launch-time routes and
+the settings a live or suspended workload would read on restart until R4 verifies the last caller.
 
 | Step | Running-work flag and ordered change                                                                                                                                                                                                                                                                                                                                            | Verification                                                                                                                                                                                                                                                            | Rollback                                                                                                                                                 |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
