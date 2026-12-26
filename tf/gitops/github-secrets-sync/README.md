@@ -1,81 +1,43 @@
-# GitHub Secrets Sync PAT
+# GitHub Actions sync
 
-`github-secrets-sync-pat` is a fine-grained GitHub PAT. Its canonical encrypted
-Secret is `external-creds/github-agentydragon.sops.yaml` in `ducktape-flux`.
-External Secrets Operator creates namespace-local `github-secrets-sync-pat`
-copies for the approved consumers.
+[OpenTofu](main.tf) owns Actions secrets for `agentydragon/{ducktape,gaffer-private}`,
+Ducktape’s `fork-ci-review` environment and `PROPS_REGISTRY_URL`. See the
+[Workspace](../../../cluster/cdk8s/github_secrets_sync/workspace.py) for read grants.
 
-The token should be scoped to selected repositories:
+## Shared fine-grained PAT
 
-- `agentydragon/ducktape`
-- `agentydragon/gaffer-private`
+Scope to those two repositories. ESO copies
+[`external-creds/github-agentydragon-2`](../../../cluster/cdk8s/external_creds.py)
+from `cluster/k8s/external-creds/github-agentydragon-2.sops.yaml` to
+[`flux-system/github-secrets-sync-pat`](../../../cluster/cdk8s/github_secrets_sync/secrets.py),
+the Authentik and Attic rotators in `agents-infra` and `nix-cache`, and the
+[rate-limit exporters](../../../cluster/cdk8s/github_exporter/app.py) in `monitoring`.
 
-Required repository permissions:
+| Read/write permission | Consumer                                                                           |
+| --------------------- | ---------------------------------------------------------------------------------- |
+| Contents              | Rotators commit SOPS updates to Ducktape `devel`                                   |
+| Secrets               | Both repositories’ Actions secrets, including GitLab image credentials             |
+| Environments          | `fork-ci-review` approval gate                                                     |
+| Variables             | `PROPS_REGISTRY_URL`                                                               |
+| Administration        | [Branch ruleset](../github-branch-protection/README.md)                            |
+| Webhooks              | [Flux](../flux-webhook-token/main.tf) and [CDviz](../cdviz-github-webhook/main.tf) |
 
-| Permission     | Access     | Why                                                                                                                                                                                                                                                                 |
-| -------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Contents       | Read/write | The token is mounted into the Authentik and Attic token-rotation CronJobs, which sparse-clone `ducktape`, edit SOPS files, commit, and push to `devel`.                                                                                                             |
-| Secrets        | Read/write | `tf/gitops/github-secrets-sync` manages the `SOPS_AGE_KEY` GitHub Actions secret for both repositories, and Ducktape's Attic reader/writer tokens, BuildBuddy key, and PR visual S3 credentials.                                                                    |
-| Environments   | Read/write | `tf/gitops/github-secrets-sync` manages the protected `fork-ci-review` environment for explicitly approved non-agent fork revisions.                                                                                                                                |
-| Variables      | Read/write | `tf/gitops/github-secrets-sync` manages the `PROPS_REGISTRY_URL` GitHub Actions variable for `ducktape`. GitHub's fine-grained permission header calls this `actions_variables`; without it, GitHub returns `403 Resource not accessible by personal access token`. |
-| Administration | Read/write | `tf/gitops/github-branch-protection` manages the `ducktape` repository ruleset for branch protection. GitHub lists repository ruleset endpoints under the `Administration` permission.                                                                              |
-| Webhooks       | Read/write | `tf/gitops/flux-webhook-token` manages the `ducktape` repository webhook used by the Flux GitHub receiver.                                                                                                                                                          |
+Metadata read is implicit. Split credentials by responsibility before reducing
+shared grants. On 403, inspect `X-Accepted-GitHub-Permissions` for the failing
+endpoint. For `GET /repos/agentydragon/ducktape/actions/variables/PROPS_REGISTRY_URL`
+look for `actions_variables`. Keep the variable’s import block until state
+`github_secrets_sync` contains `ducktape:PROPS_REGISTRY_URL`.
 
-`Metadata: read` is implicit for fine-grained PATs.
+## Credential handoff
 
-For `gaffer-private`, `tf/gitops/github-secrets-sync` manages `DUCKTAPE_AUTOMATION_PRIVATE_KEY`, `BUILDBUDDY_API_KEY`, `REPO_TOKEN`, `ATTIC_TOKEN`, and the DriveFS reader pair.
-
-This shared PAT is deliberately broad because it backs several small GitOps
-modules and token-rotation jobs. If those ownership boundaries need to tighten,
-split this into purpose-specific PATs instead of removing individual permissions
-from the shared token.
-
-The source grants explicitly approve `flux-system`, `agents-infra`, and
-`nix-cache`. Each namespace owns its `external-creds-reader` ServiceAccount and
-ExternalSecret; Reflector is not part of this credential's distribution path.
-
-`PROPS_REGISTRY_URL` existed in GitHub before Terraform owned it, so
-`tf/gitops/github-secrets-sync/main.tf` includes an import block for
-`ducktape:PROPS_REGISTRY_URL`. Keep that import block until the resource is
-present in the `github_secrets_sync` remote state.
-
-If the `github-secrets-sync` Workspace starts failing, check the
-accepted-permission header for the failing endpoint before broadening the token:
-
-```bash
-TOKEN=$(kubectl -n flux-system get secret github-secrets-sync-pat \
-  -o jsonpath='{.data.token}' | base64 -d)
-
-curl -sS -D - -o /tmp/github-body \
-  -H "Accept: application/vnd.github+json" \
-  -H "Authorization: Bearer ${TOKEN}" \
-  -H "X-GitHub-Api-Version: 2022-11-28" \
-  https://api.github.com/repos/agentydragon/ducktape/actions/variables/PROPS_REGISTRY_URL \
-  | grep -i '^x-accepted-github-permissions:'
-```
-
-The Attic rotator publishes separate reader and writer Secrets:
-`nix-cache/attic-ducktape-ci-reader`, `nix-cache/attic-ducktape-ci-writer`,
-and `nix-cache/attic-gaffer-ci-writer`. It patches the
-`github-secrets-sync` Workspace's token-version annotations after each
-successful token check. The annotations carry Secret identities and versions,
-never token contents. Annotation changes enqueue the pinned provider's Workspace
-reconciler, which reads the corresponding Secret and updates Ducktape's reader
-and writer secrets or gaffer's `ATTIC_TOKEN`. Periodic reconciliation remains a
-recovery path.
-
-All three Secrets are declared without data so Flux owns their identities and
-the rotator owns their token data. Its RBAC names those Secrets and the shared
-Workspace; the sync Workspace has read access to each Secret. Both repositories
-consume Actions secrets provisioned by OpenTofu. CI writer tokens are published
-only to Kubernetes; the rotator does not write a SOPS mirror for either writer.
-
-The reader token can pull from `main` and `gaffer` but cannot push. Workflows
-that only substitute from Attic use `ATTIC_READ_TOKEN`; upload jobs use
-`ATTIC_TOKEN` only on runs that push to Attic.
-
-The `DUCKTAPE_AUTOMATION_PRIVATE_KEY` Actions secret comes from the existing
-`flux-system/ducktape-automation-github-app` Secret's `githubAppPrivateKey`.
-Flux decrypts that SOPS-managed Secret; OpenTofu owns the Actions copy.
-Provision and verify it before switching `mint-automation-token` away from CI
-SOPS decryption. Retain the CI recipient until all remaining consumers migrate.
+- [`mint-automation-token`](../../../.github/actions/mint-automation-token/action.yml)
+  takes `DUCKTAPE_AUTOMATION_PRIVATE_KEY` from Actions. Its source is
+  `flux-system/ducktape-automation-github-app.githubAppPrivateKey`.
+  [Release](../../../.github/workflows/release.yml) still uses `SOPS_AGE_KEY`.
+- [Attic](../../../cluster/cdk8s/nix_cache/attic.py) publishes CI tokens directly
+  to `nix-cache/attic-{ducktape-ci-reader,ducktape-ci-writer,gaffer-ci-writer}`.
+  Flux owns Secret identities. The rotator owns data, checks tokens and annotates
+  the Workspace with Secret identities and versions only. Reconciliation reads
+  the Secrets and updates Actions. Periodic sync recovers missed notifications.
+- Ducktape substitution uses `ATTIC_READ_TOKEN` (pull `main` and `gaffer`).
+  Uploads use each repository’s own `ATTIC_TOKEN`. Neither writer has a SOPS mirror.
