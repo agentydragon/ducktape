@@ -158,29 +158,25 @@ axioms; the test fails when declarations depend on disallowed axioms.
 
 ## Lean targets
 
-One `lean_library` per module in `BUILD.bazel`, `deps` = owners of the modules it imports. `rules_lean` compiles
-a multi-module library in `srcs` order and feeds each compile every earlier module, so grouping serializes independent
-modules: splitting cut one edit's critical path 502 s → 144 s (#20549). Group only what cannot stand alone (e.g. a
-generated source). Missing deps fail the compile; extra deps only delay scheduling.
+`lean_modules` ([source](lean_modules.bzl)) declares one `lean_library` per source, named after its module:
+`EsmSplit/CoreJS/Host/HostPromise.lean` is `:EsmSplit.CoreJS.Host.HostPromise`. It takes dependencies from the file's
+imports, which `lean_imports.bzl` reads when Bazel loads the package. A new module or import under an existing
+`glob` needs no `BUILD.bazel` edit. `executable_test` and `lean_proof_test` take module names and no `deps`.
+`bazelisk query` lists the targets.
 
-Put the owner of a module imported only with a plain `import` in `private_deps`, and owners of `public import`s in
-`deps`. Lean never opens a dependency's private imports, so a changed private dependency rebuilds your importers only if
-it changes your own public `.olean`. Prefer a private import when only proofs need the module. A public import listed in
-`private_deps` fails importers' compiles; a private import left in `deps` compiles but rebuilds them needlessly.
+List a generated or external module in `lean_modules.bzl`, and declare a generated module's `lean_library` with its
+dependencies by hand. In the root package, `_TESTONLY_LEAN` holds the modules only audits and tests may import.
 
-Name a target `corejs_<module>` for `EsmSplit/CoreJS/…`, else `<module>` (snake case). Under `CoreJS/Runtime/`,
-include the API path, e.g. `corejs_runtime_ecmascript_array_slice` and `corejs_runtime_web_window_premises`. Module names follow file paths
-(`rules_lean`), so moving a file renames its module.
+Lean never opens a dependency's private imports, so a changed private dependency rebuilds your importers only if
+it changes your own public `.olean`. Prefer a plain `import` when only proofs need the module.
 
-**Module system.** Use the Lean module system for every module, with `module` in the source and
-`module_system = True` on its `lean_library`. Ordinary imports use dependencies' public `.olean`, so a proof edit
-upstream does not rebuild it. Migrate imports bottom-up: a `module` file can import only other `module` files.
+**Module system.** Use the Lean module system for every module, with `module` in the source. Ordinary imports
+use dependencies' public `.olean`, so a proof edit upstream does not rebuild it. Migrate imports bottom-up: a
+`module` file can import only other `module` files.
 Choose `public import` for exported dependencies and use `@[expose] public section … end` when clients need
 definition bodies. A private definition used by an exposed body must be made accessible. For `#eval`, `#guard`,
-or `native_decide` that executes imported code, add `meta import` and put the imported target in `meta_deps`.
-Use `public_meta_deps` for `public meta import` when downstream modules also need the code. If a dependency
-also has a separate `public import`, keep that edge in `deps`. Fix missing build-rule support rather than
-introducing legacy modules. Keep the axiom audits and runtime behavior intact.
+or `native_decide` that executes imported code, add `meta import`, or `public meta import` when downstream modules
+also need the code. Fix missing build-rule support rather than introducing legacy modules. Keep the axiom audits and runtime behavior intact.
 
 ## Agentplane worker handoff
 

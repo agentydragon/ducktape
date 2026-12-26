@@ -7,8 +7,8 @@ lean_library(
     visibility = ["//visibility:private"],
     deps = [
         ":effects",
-        "//devinfra/js/debundle:estree_decode",
-        "//devinfra/js/debundle:estree_units",
+        "//devinfra/js/debundle:EsmSplit.ESTree.Decode",
+        "//devinfra/js/debundle:EsmSplit.ESTreeUnits",
     ],
 )
 
@@ -22,7 +22,7 @@ lean_library(
     name = "effects_domain",
     srcs = ["Effects/Domain.lean"],
     module_system = True,
-    deps = ["//devinfra/js/debundle:estree_syntax"],
+    deps = ["//devinfra/js/debundle:EsmSplit.ESTree.Syntax"],
 )
 
 lean_library(
@@ -38,8 +38,8 @@ lean_library(
     module_system = True,
     visibility = ["//devinfra/js/debundle/mutants:__subpackages__"],
     deps = [
-        "//devinfra/js/debundle:estree_units",
-        "//devinfra/js/debundle:lower_module",
+        "//devinfra/js/debundle:EsmSplit.ESTreeUnits",
+        "//devinfra/js/debundle:EsmSplit.Lower",
     ],
 )
 
@@ -59,7 +59,7 @@ lean_library(
     deps = [
         ":effects_domain",
         ":intrinsics",
-        "//devinfra/js/debundle:lower_module",
+        "//devinfra/js/debundle:EsmSplit.Lower",
     ],
 )
 
@@ -71,10 +71,10 @@ lean_library(
     deps = [
         ":effects",
         ":translate_input",
-        "//devinfra/js/debundle:cli",
-        "//devinfra/js/debundle:correct",
-        "//devinfra/js/debundle:estree_decode",
-        "//devinfra/js/debundle:module_path",
+        "//devinfra/js/debundle:EsmSplit.Cli",
+        "//devinfra/js/debundle:EsmSplit.Correct",
+        "//devinfra/js/debundle:EsmSplit.ESTree.Decode",
+        "//devinfra/js/debundle:EsmSplit.ModulePath",
     ],
 )
 
@@ -108,8 +108,8 @@ lean_library(
     deps = [
         ":effects",
         ":translate_input",
-        "//devinfra/js/debundle:cli",
-        "//devinfra/js/debundle:estree_decode",
+        "//devinfra/js/debundle:EsmSplit.Cli",
+        "//devinfra/js/debundle:EsmSplit.ESTree.Decode",
     ],
 )
 

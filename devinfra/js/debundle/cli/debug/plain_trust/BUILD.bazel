@@ -1,8 +1,10 @@
 load("@aspect_rules_js//js:defs.bzl", "js_test")
-load("@rules_lean//lean:defs.bzl", "lean_library", "lean_proof_test")
+load("//devinfra/js/debundle:lean_modules.bzl", "lean_modules", "lean_proof_test")
 load("//devinfra/js/debundle/cli:materialize.bzl", "lean_debundle")
 
 package(default_testonly = True)
+
+lean_modules(srcs = ["AliasResolution.lean"])
 
 lean_debundle(
     name = "split",
@@ -36,13 +38,6 @@ js_test(
     entry_point = "live_alias_test.mjs",
 )
 
-lean_library(
-    name = "alias_resolution",
-    srcs = ["AliasResolution.lean"],
-    module_system = True,
-    deps = ["//devinfra/js/debundle:corejs_program_link"],
-)
-
 lean_proof_test(
     name = "alias_resolution_axioms_test",
     modules = [
@@ -54,9 +49,5 @@ lean_proof_test(
         "AliasResolution.rejects_cycle",
         "CoreJS.Program.importCell_local",
         "CoreJS.Program.scopes_eq_indexedScopes",
-    ],
-    deps = [
-        ":alias_resolution",
-        "//devinfra/js/debundle:corejs_program_link",
     ],
 )

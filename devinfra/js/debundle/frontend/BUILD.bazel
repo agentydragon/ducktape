@@ -1,7 +1,13 @@
 load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_test")
 load("@npm_split_proof//:defs.bzl", "npm_link_all_packages")
-load("//devinfra/js/debundle:executable_test.bzl", "test_runner")
+load("@rules_lean//lean:defs.bzl", "lean_binary")
+load("//devinfra/js/debundle:lean_modules.bzl", "lean_modules")
 load("//devinfra/lint:linters.bzl", "eslint_test")
+
+lean_modules(
+    testonly = True,
+    srcs = ["BindingReadback.lean"],
+)
 
 npm_link_all_packages(name = "node_modules")
 
@@ -31,14 +37,10 @@ js_library(
     deps = [":scope_metadata"],
 )
 
-test_runner(
+lean_binary(
     name = "binding_readback",
-    src = "BindingReadback.lean",
-    module_system = True,
-    deps = [
-        "//devinfra/js/debundle:estree_output_check",
-        "//devinfra/js/debundle/native_js:input",
-    ],
+    testonly = True,
+    deps = [":BindingReadback"],
 )
 
 js_test(

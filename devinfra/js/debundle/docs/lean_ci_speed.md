@@ -27,7 +27,7 @@ What decides whether a module recompiles:
 - **Proof edits stop early.** An edit that leaves a module's public `.olean` unchanged reruns that module and its audits.
   A `local macro` counts as public data, so editing one also reruns direct importers.
 - **Public import closure.** A changed public `.olean` reruns every module that reaches it through public imports.
-  `private_deps` cuts the edges that only proofs need ([rule](../AGENTS.md#lean-targets)).
+  A plain `import` cuts the edges that only proofs need ([rule](../AGENTS.md#lean-targets)).
 - **Lowest modules reach everything.** Public statements mention `State`, `Machine` and `ReachFrame` nearly everywhere, so
   private imports do not help an `ObjectModel` edit. Its chain has about 50 modules.
 

@@ -53,6 +53,13 @@ use_repo(lean, "lean_toolchains")
 
 register_toolchains("@lean_toolchains//:all")
 
+lean_imports = use_repo_rule("//devinfra/js/debundle:lean_imports.bzl", "lean_imports")
+
+lean_imports(
+    name = "debundle_lean_imports",
+    root = "//devinfra/js/debundle:BUILD.bazel",
+)
+
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
 bazel_dep(name = "rules_python", version = "2.5.2")

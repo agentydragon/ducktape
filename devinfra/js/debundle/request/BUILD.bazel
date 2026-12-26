@@ -1,4 +1,4 @@
-load("@rules_lean//lean:defs.bzl", "lean_library")
+load("//devinfra/js/debundle:lean_modules.bzl", "lean_modules")
 
 package(
     default_testonly = True,
@@ -8,27 +8,9 @@ package(
     ],
 )
 
-lean_library(
-    name = "request_operation",
+lean_modules(
     testonly = False,
-    srcs = ["Request/Operation.lean"],
-    module_system = True,
-)
-
-lean_library(
-    name = "request_fields",
-    testonly = False,
-    srcs = ["Request/Fields.lean"],
-    module_system = True,
-)
-
-lean_library(
-    name = "operation_log",
-    testonly = False,
-    srcs = ["Request/Parse.lean"],
-    module_system = True,
-    private_deps = [":request_fields"],
-    deps = [":request_operation"],
+    srcs = glob(["Request/**/*.lean"]),
 )
 
 filegroup(

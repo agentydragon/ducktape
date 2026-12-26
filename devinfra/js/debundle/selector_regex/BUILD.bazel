@@ -1,5 +1,5 @@
-load("@rules_lean//lean:defs.bzl", "lean_library")
 load("//devinfra/js/debundle:executable_test.bzl", "executable_test")
+load("//devinfra/js/debundle:lean_modules.bzl", "lean_modules")
 
 package(
     default_testonly = True,
@@ -9,16 +9,14 @@ package(
     ],
 )
 
-lean_library(
-    name = "selector_regex",
+lean_modules(
     testonly = False,
     srcs = ["SelectorRegex.lean"],
-    module_system = True,
 )
+
+lean_modules(srcs = ["SelectorRegexTest.lean"])
 
 executable_test(
     name = "selector_regex_test",
-    src = "SelectorRegexTest.lean",
-    module_system = True,
-    deps = [":selector_regex"],
+    module = "SelectorRegexTest",
 )

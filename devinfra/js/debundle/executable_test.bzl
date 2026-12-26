@@ -1,31 +1,16 @@
 """Build Lean test executables and register those that run directly in Bazel."""
 
-load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
+load("@rules_lean//lean:defs.bzl", "lean_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
-def test_runner(name, src, deps, visibility = None, module_system = False, meta_deps = []):
-    """Build a standalone Lean test executable for a test's runfiles."""
-    modules = name + "_modules"
-    lean_library(
-        name = modules,
-        testonly = True,
-        srcs = [src],
-        meta_deps = meta_deps,
-        module_system = module_system,
-        visibility = ["//visibility:private"],
-        deps = deps,
-    )
-    lean_binary(
-        name = name,
-        testonly = True,
-        visibility = visibility,
-        deps = [":" + modules],
-    )
-
-def executable_test(name, src, deps, module_system = False, meta_deps = []):
-    """Run a Lean test executable that needs no arguments or extra runfiles."""
+def executable_test(name, module):
+    """Run a Lean test module that needs no arguments or extra runfiles."""
     runner = name + "_runner"
-    test_runner(name = runner, src = src, deps = deps, module_system = module_system, meta_deps = meta_deps)
+    lean_binary(
+        name = runner,
+        testonly = True,
+        deps = [":" + module],
+    )
     sh_test(
         name = name,
         srcs = [Label("//devinfra/js/debundle:checked_split_test.sh")],

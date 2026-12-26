@@ -1,42 +1,27 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
-load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
-load("//devinfra/js/debundle:executable_test.bzl", "executable_test", "test_runner")
+load("@rules_lean//lean:defs.bzl", "lean_binary")
+load("//devinfra/js/debundle:executable_test.bzl", "executable_test")
+load("//devinfra/js/debundle:lean_modules.bzl", "lean_modules")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 
 package(default_testonly = True)
 
+lean_modules(srcs = glob(["**/*.lean"]))
+
 executable_test(
     name = "deployment_test",
-    src = "DeploymentTest.lean",
-    module_system = True,
-    deps = ["//devinfra/js/debundle/checker:checker_deployment"],
-)
-
-lean_library(
-    name = "react_root",
-    srcs = ["PageStartup/ReactRoot.lean"],
-    module_system = True,
-    deps = [
-        "//devinfra/js/debundle:corejs_runtime",
-        "//devinfra/js/debundle/checker:checker_deployment",
-    ],
+    module = "DeploymentTest",
 )
 
 executable_test(
     name = "react_root_test",
-    src = "ReactRootTest.lean",
-    module_system = True,
-    deps = [":page"],
+    module = "ReactRootTest",
 )
 
-test_runner(
+lean_binary(
     name = "text_test_runner",
-    src = "TextTest.lean",
-    module_system = True,
-    deps = [
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_primitive_calls",
-        "//devinfra/js/debundle:corejs_runtime_ecmascript_regexp_test",
-    ],
+    testonly = True,
+    deps = [":TextTest"],
 )
 
 js_test(
@@ -46,11 +31,10 @@ js_test(
     env = {"TEXT_TEST": "$(rootpath :text_test_runner)"},
 )
 
-test_runner(
+lean_binary(
     name = "numbers_test_runner",
-    src = "NumbersTest.lean",
-    module_system = True,
-    deps = ["//devinfra/js/debundle:corejs_runtime_ecmascript_primitive_calls"],
+    testonly = True,
+    deps = [":NumbersTest"],
 )
 
 js_test(
@@ -60,141 +44,49 @@ js_test(
     env = {"NUMBERS_TEST": "$(rootpath :numbers_test_runner)"},
 )
 
-lean_library(
-    name = "page",
-    srcs = ["PageStartup/Page.lean"],
-    module_system = True,
-    deps = [
-        ":page_reads",
-        ":react_root",
-    ],
-)
-
 executable_test(
     name = "object_heritage_test",
-    src = "ObjectHeritageTest.lean",
-    module_system = True,
-    deps = [
-        ":page",
-        "//devinfra/js/debundle:corejs_machine",
-    ],
+    module = "ObjectHeritageTest",
 )
 
 executable_test(
     name = "promise_setup_test",
-    src = "PromiseSetupTest.lean",
-    module_system = True,
-    deps = [
-        ":page",
-        "//devinfra/js/debundle:corejs_machine",
-    ],
+    module = "PromiseSetupTest",
 )
 
 executable_test(
     name = "array_registration_test",
-    src = "ArrayRegistrationTest.lean",
-    module_system = True,
-    deps = [
-        ":page",
-        "//devinfra/js/debundle:corejs_run",
-    ],
+    module = "ArrayRegistrationTest",
 )
 
 executable_test(
     name = "text_nodes_test",
-    src = "TextNodesTest.lean",
-    module_system = True,
-    deps = [
-        ":page",
-        "//devinfra/js/debundle:corejs_machine",
-    ],
+    module = "TextNodesTest",
 )
 
 executable_test(
     name = "function_bind_test",
-    src = "FunctionBindTest.lean",
-    module_system = True,
-    deps = [
-        ":page",
-        "//devinfra/js/debundle:corejs_machine",
-    ],
+    module = "FunctionBindTest",
 )
 
 executable_test(
     name = "finalization_registry_test",
-    src = "FinalizationRegistryTest.lean",
-    module_system = True,
-    deps = [
-        ":page",
-        "//devinfra/js/debundle:corejs_machine",
-    ],
+    module = "FinalizationRegistryTest",
 )
 
 executable_test(
     name = "mutation_observer_test",
-    src = "MutationObserverTest.lean",
-    module_system = True,
-    deps = [
-        ":page",
-        "//devinfra/js/debundle:corejs_machine",
-    ],
-)
-
-lean_library(
-    name = "page_reads",
-    srcs = ["PageStartup/PageReads.lean"],
-    module_system = True,
-    deps = [
-        "//devinfra/js/debundle:corejs_host_promise",
-        "//devinfra/js/debundle:corejs_runtime_web_window_environment",
-    ],
+    module = "MutationObserverTest",
 )
 
 executable_test(
     name = "page_reads_test",
-    src = "PageReadsTest.lean",
-    module_system = True,
-    deps = [":page_reads"],
-)
-
-lean_library(
-    name = "registration_world",
-    srcs = ["PageStartup/RegistrationWorld.lean"],
-    module_system = True,
-    deps = [":page"],
-)
-
-lean_library(
-    name = "registration_probe",
-    srcs = ["PageStartup/RegistrationProbe.lean"],
-    module_system = True,
-    deps = [
-        ":registration_world",
-        "//devinfra/js/debundle/checker:checker_graph_trace",
-        "//devinfra/js/debundle/checker:checker_reference",
-        "//devinfra/js/debundle/native_js:constructor_sites",
-    ],
-)
-
-lean_library(
-    name = "page_startup_modules",
-    srcs = ["PageStartup/Runner.lean"],
-    module_system = True,
-    deps = [
-        ":page",
-        ":registration_probe",
-        "//devinfra/js/debundle:corejs_run",
-        "//devinfra/js/debundle/checker:checker_deployment",
-        "//devinfra/js/debundle/checker:checker_discover",
-        "//devinfra/js/debundle/checker:checker_graph",
-        "//devinfra/js/debundle/checker:checker_graph_trace",
-        "//devinfra/js/debundle/checker:checker_reference",
-    ],
+    module = "PageReadsTest",
 )
 
 lean_binary(
     name = "page_startup_runner",
-    deps = [":page_startup_modules"],
+    deps = [":PageStartup.Runner"],
 )
 
 js_test(

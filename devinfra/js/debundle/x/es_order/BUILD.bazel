@@ -1,20 +1,15 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
-load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
+load("@rules_lean//lean:defs.bzl", "lean_binary")
+load("//devinfra/js/debundle:lean_modules.bzl", "lean_modules")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 
-# The order in which the modules of a plan run. `model/differential.mjs` compares the CoreJS model's with it.
-lean_library(
-    name = "evalorder_modules",
-    srcs = ["EvalOrder.lean"],
-    module_system = True,
-    visibility = ["//visibility:private"],
-    deps = ["//devinfra/js/debundle:plan"],
-)
+lean_modules(srcs = ["EvalOrder.lean"])
 
+# The order in which the modules of a plan run. `model/differential.mjs` compares the CoreJS model's with it.
 lean_binary(
     name = "evalorder",
     visibility = ["//devinfra/js/debundle/model:__pkg__"],
-    deps = [":evalorder_modules"],
+    deps = [":EvalOrder"],
 )
 
 js_test(

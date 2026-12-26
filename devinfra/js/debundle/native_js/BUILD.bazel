@@ -1,8 +1,22 @@
 load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_test")
-load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
+load("@rules_lean//lean:defs.bzl", "lean_binary")
 load("//devinfra/js/debundle:executable_test.bzl", "executable_test")
+load("//devinfra/js/debundle:lean_modules.bzl", "lean_modules")
 
 package(default_visibility = ["//visibility:private"])
+
+lean_modules(
+    srcs = glob(
+        ["NativeJs/**/*.lean"],
+        exclude = ["NativeJs/*Test.lean"],
+    ),
+    visibility = ["//devinfra/js/debundle:__subpackages__"],
+)
+
+lean_modules(
+    testonly = True,
+    srcs = glob(["NativeJs/*Test.lean"]),
+)
 
 js_binary(
     name = "update_unicode_tables",
@@ -24,114 +38,9 @@ js_test(
     },
 )
 
-lean_library(
-    name = "unicode",
-    srcs = ["NativeJs/Unicode.lean"],
-    module_system = True,
-)
-
-lean_library(
-    name = "regexp",
-    srcs = ["NativeJs/RegExp.lean"],
-    module_system = True,
-    visibility = ["//devinfra/js/debundle:__pkg__"],
-    deps = [
-        ":unicode",
-        "//devinfra/js/debundle:corejs_jsstring",
-        "//devinfra/js/debundle:corejs_number",
-    ],
-)
-
-lean_library(
-    name = "lexer",
-    srcs = ["NativeJs/Lexer.lean"],
-    module_system = True,
-    private_deps = [
-        ":regexp",
-        ":unicode",
-        "//devinfra/js/debundle:corejs_jsstring",
-        "//devinfra/js/debundle:corejs_number",
-    ],
-    visibility = ["//devinfra/js/debundle:__pkg__"],
-    deps = ["//devinfra/js/debundle:estree_syntax"],
-)
-
-lean_library(
-    name = "parser",
-    srcs = ["NativeJs/Parser.lean"],
-    module_system = True,
-    private_deps = [":lexer"],
-    visibility = [
-        "//devinfra/js/debundle/checker:__pkg__",
-        "//devinfra/js/debundle/cli:__pkg__",
-        "//devinfra/js/debundle/selectors:__pkg__",
-    ],
-    deps = ["//devinfra/js/debundle:estree_syntax"],
-)
-
-lean_library(
-    name = "resolve",
-    srcs = ["NativeJs/Resolve.lean"],
-    module_system = True,
-    visibility = [
-        "//devinfra/js/debundle/checker:__pkg__",
-        "//devinfra/js/debundle/cli:__pkg__",
-        "//devinfra/js/debundle/selectors:__pkg__",
-    ],
-    deps = ["//devinfra/js/debundle:estree_syntax"],
-)
-
 executable_test(
     name = "sha256_test",
-    src = "NativeJs/Sha256Test.lean",
-    module_system = True,
-    deps = [
-        "@lean4_hash//:fast",
-        "@lean4_hash//:hex",
-    ],
-)
-
-lean_library(
-    name = "input",
-    srcs = ["NativeJs/Input.lean"],
-    module_system = True,
-    visibility = [
-        "//devinfra/js/debundle:__pkg__",
-        "//devinfra/js/debundle/checker:__pkg__",
-        "//devinfra/js/debundle/cli:__pkg__",
-        "//devinfra/js/debundle/frontend:__pkg__",
-    ],
-    deps = [
-        ":parser",
-        ":resolve",
-    ],
-)
-
-lean_library(
-    name = "constructor_sites",
-    srcs = ["NativeJs/ConstructorSites.lean"],
-    module_system = True,
-    visibility = [
-        "//devinfra/js/debundle/checker:__pkg__",
-        "//devinfra/js/debundle/cli:__pkg__",
-        "//devinfra/js/debundle/integration/page_startup:__pkg__",
-    ],
-    deps = [
-        ":parser",
-        ":resolve",
-        "//devinfra/js/debundle:estree_units",
-    ],
-)
-
-lean_library(
-    name = "main",
-    srcs = ["NativeJs/Main.lean"],
-    module_system = True,
-    deps = [
-        ":constructor_sites",
-        ":input",
-        "//devinfra/js/debundle:estree_encode",
-    ],
+    module = "NativeJs.Sha256Test",
 )
 
 _PARSE_VISIBILITY = [
@@ -153,24 +62,13 @@ js_library(
 lean_binary(
     name = "native_js",
     visibility = _PARSE_VISIBILITY,
-    deps = [":main"],
-)
-
-lean_library(
-    name = "typed_differential_main",
-    testonly = True,
-    srcs = ["NativeJs/TypedDifferentialTest.lean"],
-    module_system = True,
-    deps = [
-        ":input",
-        "//devinfra/js/debundle:estree_decode",
-    ],
+    deps = [":NativeJs.Main"],
 )
 
 lean_binary(
     name = "typed_differential",
     testonly = True,
-    deps = [":typed_differential_main"],
+    deps = [":NativeJs.TypedDifferentialTest"],
 )
 
 js_test(
