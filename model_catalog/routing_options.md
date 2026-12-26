@@ -1,15 +1,13 @@
 # Routing options: requirements and source audit
 
-Research date: **2026-10-10**. Part of [#9574](https://github.com/agentydragon/ducktape/issues/9574),
-following the [routing-first review](routing_review.md). **Source/documentation research,
-not a live compatibility certification or a replacement decision.** No inference, model
-loading, credential changes, deployment changes or catalogue suppression performed.
-Update 2026-12-25: the shared cluster Ollama routes described in this historical audit
-have since been retired. This document records research context, not current availability.
+**2026-10-10** source audit for [#9574](https://github.com/agentydragon/ducktape/issues/9574),
+following the [routing review](routing_review.md). Use the later
+[gateway requirements](../cluster/docs/plans/x/llm_gateway_replacement.md) and
+[candidate comparison](../cluster/docs/plans/x/llm_gateway_candidates.md)
+for reevaluation. Shared cluster Ollama routes retired 2026-12-25.
+No inference, migration or reactivation is authorized here.
 
-## Current operator requirements
-
-These refinements supersede the broader proposed requirements in the initial review:
+## October requirements
 
 - Clients: Agentplane, Codex CLI, Claude CLI, OpenClaw; OpenCode is nice to have.
   We can change Agentplane and repo-owned scripts' API shapes. Haku recall/search
@@ -74,11 +72,8 @@ Sources: [Codex config schema][codex-config], [Codex clamp/fallback][codex-model
 Codex also exposes startup-only `model_catalog_json`; per-thread config does not reload
 it. The [pinned 0.157.0 audit](client_budgets.md#codex-local-model-catalogue-2026-10-10)
 confirms per-model context windows, override ceilings, effective input headroom and
-compaction thresholds in full model entries, not a sparse limits map. This could
-simplify Agentplane's runner independently of the proxy/logging choice, but is not a
-tested integration or permission to copy every backend claim into a harness.
-Coordinated native model aliases are another option, but must not select the wrong
-capabilities or merely inherit another too-small maximum.
+compaction thresholds in full model entries, not a sparse limits map. Agentplane subsequently adopted
+[`model_catalog_url`](../agentplane/llm_ingress/README.md#codex-model-catalog).
 
 ## Options matrix
 
@@ -209,46 +204,21 @@ Ducktape already has body/chunk logging in `agentplane/llm_ingress/internal/serv
 multi-client logging service. Container/collector record-size limits and stream completion
 must be checked before claiming those logs meet the requirement.
 
-## Optional upstreams do not need to shape the main data plane
+## Constraints for repeating the comparison
 
-- **Tana:** today `tana/litellm_proxy/custom_handler.py` is a LiteLLM custom provider,
-  not proof of an independent drop-in HTTP upstream for every candidate. Keeping a
-  small Tana-only LiteLLM service behind a native Messages path is one possible way
-  to retain this optional integration without routing every request through LiteLLM.
-  Extracting/exposing the provider is another, separate engineering decision. Neither
-  is implemented or authorized to reactivate the parked routes here.
-- **Gemini:** CLIProxyAPI and the broader candidate gateways have Gemini integrations,
-  but distinguish API-key access from any subscription/OAuth path. Select the desired
-  account and test schema/tool translation before treating provider-list presence as
-  acceptance. Antigravity is intentionally not part of the near-term acceptance matrix.
-- **Embeddings:** Ollama's existing `/api/embed` or `/v1/embeddings` can remain a separate
-  path. Most general gateways also have embeddings endpoints; do not route them through
-  a subscription bridge merely for one-host uniformity. Preserve model/dimension identity
-  and full-input/truncation behavior for any retained indexes.
-
-## Suggested next slice: two narrow prototypes, no live migration yet
-
-1. **Native-path baseline:** define explicit Responses-to-Codex-subscription,
-   Messages-to-Claude-subscription, and Responses-to-Ollama paths through a full-content
-   capture boundary. Keep embeddings separate. Reuse current credential holders.
-2. **Compatibility contender:** compare Bifrost passthrough plus only the translations
-   actually wanted against that baseline. Agent Router is the next alternative if a
-   Kubernetes/Envoy solution is preferred; do not implement all candidates in parallel.
-3. **Client-context workstream:** configure a real exposed route in Codex's startup model
-   catalogue (or another supported recognition path), OpenClaw/OpenCode model limits and
-   Claude launch settings. Verify effective budget/compaction rather than only discovery.
-   Preserve intentional reserves; Luna's 900419 accepted input is not an exact ceiling.
-
-First use mock upstreams and recorded synthetic streams: multiple tool calls/results,
-JSON schema preservation and rejection, reasoning continuity, late SSE errors, cancellation,
-unknown slugs, explicit/omitted caps, no silent model fallback, and complete >2 MB logs.
-For schema enforcement, forwarding tests are necessary but not sufficient: a later
-narrowly authorized account/model test must check that the backend actually enforces it.
-No new inference is authorized by this research; the prior two Luna probes are complete.
-
-Deliver the client/route acceptance matrix and decision before changing production
-traffic or resuming roster restructuring. Do not preserve unneeded key/team/cost plumbing
-for parity, but do not remove it incidentally while evaluating a different data plane.
+- Tana's [LiteLLM provider](../tana/litellm_proxy/custom_handler.py) would need
+  its own bridge or extraction. Confirm the account and schema/tool translation
+  for Gemini. Neither listing implies compatibility.
+- Embeddings can stay separate. Preserve model/dimension identity and
+  truncation behavior for existing indexes.
+- The October shortlist proposed comparing native subscription paths with Bifrost
+  passthrough and selective translation. Agent Router was the Envoy alternative.
+  Recheck effective client budgets and compaction against the chosen routes.
+- Replay synthetic streams through mock upstreams first. Include multiple tool
+  calls/results, schema preservation and rejection, reasoning continuity, late
+  SSE errors, cancellation, unknown slugs, caps present/absent, silent fallback
+  and complete logs over 2 MB. Backend schema enforcement needs a separately
+  authorized account/model check.
 
 [codex-config]: https://github.com/openai/codex/blob/1badea29abf49e56530a778ac3bb2d3da3bc4d5e/codex-rs/core/config.schema.json
 [codex-model]: https://github.com/openai/codex/blob/1badea29abf49e56530a778ac3bb2d3da3bc4d5e/codex-rs/models-manager/src/model_info.rs
