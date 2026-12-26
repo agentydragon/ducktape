@@ -780,23 +780,6 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_class_parent_lookup",
-    srcs = ["EsmSplit/CoreJS/ClassParentLookup.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_own_data_read",
-        ":corejs_runtime_class_ops",
-    ],
-)
-
-lean_proof_test(
-    name = "corejs_class_parent_lookup_axioms_test",
-    modules = ["EsmSplit.CoreJS.ClassParentLookup"],
-    required_theorems = ["CoreJS.classParents_ownPrototype"],
-    deps = [":corejs_class_parent_lookup"],
-)
-
-lean_library(
     name = "corejs_integer_view_read",
     srcs = ["EsmSplit/CoreJS/IntegerViewRead.lean"],
     module_system = True,
@@ -1873,17 +1856,6 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_dense_array_spread",
-    srcs = ["EsmSplit/CoreJS/DenseArraySpread.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_iterator",
-        ":corejs_own_data_read",
-        ":corejs_runtime_ecmascript_array_prototype",
-    ],
-)
-
-lean_library(
     name = "corejs_machine_argument_frame",
     srcs = ["EsmSplit/CoreJS/Machine/Frame/MachineArgumentFrame.lean"],
     module_system = True,
@@ -1943,16 +1915,6 @@ lean_library(
         ":corejs_linked_schedule_difference",
         ":corejs_syntax_match",
         ":corejs_unit_agreement",
-    ],
-)
-
-lean_library(
-    name = "corejs_allocation_shape",
-    srcs = ["EsmSplit/CoreJS/AllocationShape.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_host_promise",
-        ":corejs_primitive_literal",
     ],
 )
 
@@ -4456,11 +4418,9 @@ lean_proof_test(
     allow_empty = True,
     modules = [
         "EsmSplit.CoreJS.SuspendingFuel",
-        "EsmSplit.CoreJS.ClassParentLookup",
         "EsmSplit.CoreJS.CellAssignment",
         "EsmSplit.CoreJS.BindingFrame",
         "EsmSplit.CoreJS.Footprint.CellsAgree",
-        "EsmSplit.CoreJS.DenseArraySpread",
         "EsmSplit.CoreJS.ExpressionFrame",
         "EsmSplit.CoreJS.Footprint.Frame",
         "EsmSplit.CoreJS.Evaluation.Fuel",
@@ -4500,7 +4460,6 @@ lean_proof_test(
         "CoreJS.reachFrame_makeSuperRef",
         "CoreJS.reachFrame_readSet",
         "CoreJS.denseArrayIndices_bounded",
-        "CoreJS.DenseStringSnapshot.iterate",
         "CoreJS.reachFrame_collectionCall",
         "CoreJS.reachFrame_fromWList",
         "CoreJS.reachFrame_toWList",
@@ -4512,7 +4471,6 @@ lean_proof_test(
         "CoreJS.NativeRecord.initial_heap",
         "CoreJS.State.objectCount_pos_of_objAt",
         "CoreJS.getProp_ownData",
-        "CoreJS.classParents_ownPrototype",
         "CoreJS.Machine.constructSet_keeps",
         "CoreJS.binop_ne_strings",
         "CoreJS.Machine.Suspending.fuel_mono",
@@ -4565,8 +4523,6 @@ lean_proof_test(
         ":corejs_binding_frame",
         ":corejs_cell_assignment",
         ":corejs_cells_agree",
-        ":corejs_class_parent_lookup",
-        ":corejs_dense_array_spread",
         ":corejs_expression_frame",
         ":corejs_frame",
         ":corejs_fuel",
