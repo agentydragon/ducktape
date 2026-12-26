@@ -826,7 +826,8 @@ migration are still open.
 
 - **Executor access from Actions.** The rule matches the
   [acting Identity decision](#who-can-run-commands-in-an-environment); the operator, 2026-12-26: "an
-  identity is allowed to operate the executor of any environment that is bound to that identity".
+  identity is allowed to operate the executor of any environment that is bound to that identity",
+  in line with [an Identity as the isolation boundary](../docs/adr_identities.md#isolation).
   The Executor proxy admits only the Sessions service and the central sampler; workload SVIDs and
   delegation get nothing. How does the Action Service reach an Environment's Executor and check
   the binding?
