@@ -1,41 +1,19 @@
 # Action policies
 
-How the single operator configures bounded auto-approval for both caller classes of the Action
-Service: external MCP Connections and harnesses running in Sandbox Threads. The contract is in the
-[Action Service specification](../action_service/SPEC.md) § Action policies, the implementation in
-its [README](../action_service/README.md) § Action policy sets and bindings, the integration app's
-binding writer and Sandbox view in the [app README](../app/README.md) § Policy bindings, and presets
-in [launch presets](launch_presets.md). This document records the model's shape and the reasons
-for it.
+[Action Service specification](../action_service/SPEC.md) · [Policy evaluation](../action_service/README.md#action-policy-sets-and-bindings)
+· [PolicySets and bindings](adr_policy_sets.md) · [Launch presets](launch_presets.md)
 
 ## Model
 
-Two PolicyService kinds, `PolicySet` and `PolicyBinding`, plus the `Identity` kind as the caller
-principal. GitOps declares both as `agentplane.m.allegedly.works/v1alpha1` records of the Agentplane
-Crossplane provider (`cluster/providers/agentplane`),
-whose `spec.forProvider` carries the spec in the table; the Action Service watches the records the
-provider reconciles.
+Authenticate the workload's bound Identity or the Identity selected at MCP
+Connection consent. Require a live binding for that exact Identity. Removing
+the last binding or deleting the Identity disables access as the change reaches
+the service. A ServiceAccount token or a claimed Thread ID grants nothing.
 
-| Kind            | Spec                                                                                               |
-| --------------- | -------------------------------------------------------------------------------------------------- |
-| `PolicySet`     | `rules`: typed rules; each Action auto-approval rule holds one policy                              |
-| `PolicyBinding` | `subject` (an Identity `name`, or a ServiceAccount `{namespace, name}`), `policySets`, `expiresAt` |
-
-Both are shared with the other rule types' readers ([Policy Controller](../policy/SPEC.md));
-the Action Service reads `action_auto_approve` rules. Set `policy.executionProfileId` to a profile ID
-to match it exactly, including when the Action selects its sole profile implicitly. A null or omitted
-selector matches only unprofiled requests. Each rule also checks the Action and its configured
-argument or resource constraints. A profile with no matching grant takes the ordinary operator
-approval path. [Example PolicySet rule](../action_service/README.md#execution-profiles)
-
-**Every caller is an Identity.** A workload acts as the Identity its SVID's `WorkloadCredential`
-names, and an MCP Connection as the Identity the operator bound it to, so there is one identity
-vocabulary and one subject shape. A live `PolicyBinding` naming the Identity incarnation is what
-admits it at all, however it arrives: the consent UI lists the policy namespace's live Identities
-for the operator to pick one for a Connection. An Identity no live binding names is refused at the
-transport, directly or through a Connection. Removing its last binding or the Identity is the
-disable, and it takes effect as the change reaches the service's policy view. A ServiceAccount is
-no caller: its token admits nothing, and a binding naming one decides no request.
+For auto-approval, a matching `action_auto_approve` rule must cover the Action,
+its arguments or resources and the exact `policy.executionProfileId`, even when
+the only profile is implicit. Null or omitted selectors match only unprofiled
+requests. [Execution profiles](../action_service/README.md#execution-profiles)
 
 **Every policy kind is a typed contract.** The PolicyService record carries `type` and parameters;
 the Go Action Service owns evaluation, while Python models validate and render those shapes. A constraint the
@@ -43,28 +21,15 @@ wire format cannot express is a new kind, never a DSL. Kinds that consult state 
 arguments use the Go runtime's corresponding lookup, as `github_public_repository` does for
 repository visibility.
 
-**A policy set is the shared unit** and the only thing a subject references; a one-off grant is a
-small set of its own. An `action_auto_approve` rule auto-approves a matching request; a request matching nothing
-takes the human path. A set has no deny form; see [Rejected](#rejected) for the design rationale.
-
-**A binding joins one subject to sets, by reference only.** A subject may have many bindings; the
-effective policy is the union of the bindings' sets. An expired binding is equivalent to an absent
-one: readers filter it at `expiresAt` and the Policy Controller deletes it. No caller-controlled field selects a binding: subjects resolve
-from the authenticated workload principal or the Connection's bound Identity, never from a claimed
-Thread ID or type.
+Grants union across live bindings. A request with no matching grant needs human
+approval. Sets have [no deny form](#rejected).
 
 ## Ownership
 
-PolicyService owns the records. GitOps manages standing sets and bindings through Crossplane;
-runtime grants are written through PolicyService. Before a Sandbox launch, the app can create an
-Identity and grant its selected sets with `GrantIdentityPolicyBinding`, then create the Sandbox
-naming that Identity. An Identity-owned grant is deleted with the Identity. Other bindings that
-reference it can block Identity deletion. Existing Sandbox-owned grants are cleaned up by the
-Policy Controller and remain revocable through the legacy Sandbox operation. See
-[Policy Controller grants](../policy/SPEC.md#grants).
-
-An operator can add another binding to an Identity, optionally with `expiresAt`. The Action Service
-reads the resulting policy records; it does not interpret app preset names.
+[PolicyService](../policy/SPEC.md#grants) owns the records. Crossplane declares
+standing sets and bindings under `spec.forProvider`. The app can grant sets to
+an exact Identity at launch or later. Action Service evaluates the resulting
+rules independently of preset names.
 
 ## Evaluate once
 
