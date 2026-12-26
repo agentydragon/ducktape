@@ -46,7 +46,7 @@ changes generated accessors.
   [app console](../app/internal/sandboxes/console.go). Existing workloads can outlive
   a rollout. The [Langfuse settings](../app/frontend/observability/langfuse_search.ts)
   instead select the acting Identity UID.
-- **Database.** The [Dispatcher baseline](../controlplane/session_dispatcher/migrations/dispatcher/00056_baseline.sql)
+- **Database.** The [Dispatcher baseline](../controlplane/session_dispatcher/migrations/00056_baseline.sql)
   stores `sandbox_uid` in `session`, `dispatch`, `deleted_sandbox`, `sandbox_activity_watch`,
   `wake_attempt` and `service_wake_attempt`. The `mailbox_entry` view exposes
   `mailbox_delivery.sender_sandbox_uid`; include its insert trigger. Environment

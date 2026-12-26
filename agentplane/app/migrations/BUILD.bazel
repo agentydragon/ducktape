@@ -5,7 +5,7 @@ go_library(
     name = "migrations",
     srcs = ["migrations.go"],
     embedsrcs = [":sql"],
-    importpath = "github.com/agentydragon/ducktape/agentplane/app/internal/migrations",
+    importpath = "github.com/agentydragon/ducktape/agentplane/app/migrations",
     visibility = ["//agentplane/app:__subpackages__"],
     deps = ["//agentplane/postgres/migrate"],
 )
@@ -28,7 +28,7 @@ go_test(
 
 sqlc_migrations(
     name = "sql",
-    srcs = glob(["app/*.sql"]),
+    srcs = glob(["*.sql"]),
     probe_table = "thread_draft_replay",
     visibility = ["//agentplane/app/internal/sqlcdb:__pkg__"],
 )

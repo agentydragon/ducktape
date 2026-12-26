@@ -84,7 +84,7 @@ func TestRequireIndexedContinuations(t *testing.T) {
 	previous.GoMigrations = previous.GoMigrations[:1] // Dispatcher migrations through 57.
 	// Limit the SQL migrations too: later files would skip the Go migration
 	// under test and make the synthetic previous version newer than 58.
-	const baseline = "dispatcher/00056_baseline.sql"
+	const baseline = "00056_baseline.sql"
 	data, err := scripts.ReadFile(baseline)
 	if err != nil {
 		t.Fatal(err)
@@ -154,7 +154,7 @@ func TestRetireDispatchTombstones(t *testing.T) {
 	db := openMigrationDatabase(t)
 	previous := schema
 	files := fstest.MapFS{}
-	for _, name := range []string{"dispatcher/00056_baseline.sql", "dispatcher/00059_local_handoff.sql", "dispatcher/00060_subscription_writers.sql"} {
+	for _, name := range []string{"00056_baseline.sql", "00059_local_handoff.sql", "00060_subscription_writers.sql"} {
 		data, err := scripts.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)

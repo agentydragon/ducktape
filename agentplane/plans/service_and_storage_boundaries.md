@@ -333,7 +333,7 @@ Use these cases to test the rules.
 ### Should a deleted Identity stay readable as a deactivated record?
 
 **Operator question, December 5.** Can History and the UI identify a one-off
-Sandbox's former Identity? [PostgreSQL](../policy/internal/identitystore/migrations/00031_baseline.sql)
+Sandbox's former Identity? [PostgreSQL](../policy/migrations/00031_baseline.sql)
 retains UID, name, description, creation and deletion times for Identities retired
 under this store. Only live names are unique. [Lookups](../policy/internal/sqlcdb/identities.sql)
 exclude tombstones.

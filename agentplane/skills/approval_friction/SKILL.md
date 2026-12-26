@@ -60,7 +60,7 @@ arguments only to justify a rule, and never copy secrets or message bodies.
 
 ## 2. Extract
 
-Schema: `action_service/migrations/actions/`. Enumerate the real `action_decision` `provider`/`verdict`/`reason_code`
+Schema: `action_service/migrations/`. Enumerate the real `action_decision` `provider`/`verdict`/`reason_code`
 and `action_request.state` values before filtering.
 
 Human-path set: requests decided by an operator (`operator_subject IS NOT NULL`), plus requests

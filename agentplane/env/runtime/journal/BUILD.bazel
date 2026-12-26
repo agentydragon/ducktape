@@ -10,7 +10,7 @@ go_library(
         "native_requests.go",
         "recovery.go",
     ],
-    embedsrcs = glob(["migrations/*.sql"]),
+    embedsrcs = ["schema.sql"],
     importpath = "github.com/agentydragon/ducktape/agentplane/env/runtime/journal",
     visibility = ["//agentplane/env:__subpackages__"],
     deps = [

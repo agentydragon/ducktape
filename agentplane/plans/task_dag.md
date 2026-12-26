@@ -2949,7 +2949,7 @@ which would settle the name instead; check that before dispatch.
 history per component, from when they were separate binaries: the Dispatcher's (`public.runner_gateway_dispatcher_goose_version`,
 [`session_dispatcher/migrations/`](../controlplane/session_dispatcher/migrations/migrations.go)) and
 the Environments record store's (`environment_records.environments_goose_version`,
-[`recordstore/migrations/`](../controlplane/environments/internal/recordstore/migrations.go)).
+[`environments/migrations/`](../controlplane/environments/migrations/migrations.go)).
 Merge them into one history under `controlplane/migrations/`, the `<component>/migrations/` layout,
 with one baseline adopted at both recorded versions. Decide whether `environment_records` folds into
 `public`; reader grants name that schema ([`reader_tables.py`](../../cluster/cdk8s/agentplane/reader_tables.py)).
@@ -3055,7 +3055,7 @@ History Service. This is a naming cleanup, not permission to recreate or drop th
 the database and role in place (`ALTER DATABASE`/`ALTER ROLE ... RENAME`) and have the CNPG
 `Database` and managed role adopt the new names; recreating the database under a new name would copy
 the log. Verify the History Service reconnects with no data movement. Update the
-`history_service/internal/migrations/migrations.go` and `cluster/cdk8s/agentplane/history_service.py` docstrings.
+`history_service/migrations/migrations.go` and `cluster/cdk8s/agentplane/history_service.py` docstrings.
 
 ## 17. Two binaries and the Go layout
 

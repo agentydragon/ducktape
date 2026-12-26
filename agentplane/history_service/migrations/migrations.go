@@ -19,7 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 )
 
-//go:embed history/*.sql
+//go:embed *.sql
 var scripts embed.FS
 
 // Schema is the History database's Goose migrations.
@@ -34,7 +34,7 @@ func Schema(options background.Options) migrate.Schema {
 			goose.NewGoMigration(46, &goose.GoFunc{RunTx: Background.Enqueue("response_summary_rows")}, nil),
 			goose.NewGoMigration(47, &goose.GoFunc{RunTx: Background.Enqueue("response_summary_blocks")}, nil),
 		},
-		Files: scripts, Dir: "history", Table: "history_service_goose_version", LockID: 0x4849_5354,
+		Files: scripts, Table: "history_service_goose_version", LockID: 0x4849_5354,
 	}
 }
 

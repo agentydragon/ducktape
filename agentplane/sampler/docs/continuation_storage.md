@@ -7,7 +7,7 @@ The transcript gives each original record a one-based sequence within its conver
 occurrence. The node points to native content or a wrapper carrying its source. Equal
 content can occur repeatedly. Separate conversations can share an entire prefix.
 
-The [transcript trigger](../migrations/schema/00071_baseline.sql) indexes new heads in the
+The [transcript trigger](../migrations/00071_baseline.sql) indexes new heads in the
 owner-fenced update. It walks only the appended nodes back to the previous head.
 An inconsistent parent, count or API aborts the transaction. This also covers recovery
 notices appended directly to settled heads.

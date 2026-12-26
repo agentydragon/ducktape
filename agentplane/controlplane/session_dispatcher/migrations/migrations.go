@@ -14,7 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-//go:embed dispatcher/*.sql
+//go:embed *.sql
 var scripts embed.FS
 
 //go:embed 00057_harness_store.sql
@@ -25,7 +25,8 @@ var schema = migrate.Schema{
 		goose.NewGoMigration(57, &goose.GoFunc{RunTx: indexHarnessStores}, nil),
 		goose.NewGoMigration(58, &goose.GoFunc{RunTx: requireIndexedContinuations}, nil),
 	},
-	Files: scripts, Dir: "dispatcher", Table: "runner_gateway_dispatcher_goose_version", LockID: 0x4453_5043,
+	Files: scripts, ExcludeNames: []string{"00057_harness_store.sql"},
+	Table: "runner_gateway_dispatcher_goose_version", LockID: 0x4453_5043,
 }
 
 // Up applies the service-owned migrations before runtime startup.

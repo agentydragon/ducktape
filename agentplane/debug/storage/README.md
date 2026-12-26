@@ -18,7 +18,7 @@ Staging, 22:31 UTC, following the operator-reported vacuum. Read-only `postgres-
 
 Available on `/var/lib/postgresql/data` — 145.4 GiB primary, 149.0 GiB replica (`df -B1`). These snapshots include intervening writes and migrations. Both `squeeze.log` tables were empty.
 
-**Response summaries.** [Migration counters](../../postgres/background/README.md#observing), pass 1, `pass_skipped = 0` throughout. [Sampler](../../sampler/migrations/background.go) reported `rows_done` of 96 events, 764,546 blocks and 290,710 intents, last finish December 24 03:29 UTC. [History](../../history_service/internal/migrations/background.go) reported 182 rows and 555,155 blocks, last finish December 24 08:21 UTC. These counters cannot count [fragmented objects deliberately left whole](../../sampler/README.md#provider-http-diagnostics).
+**Response summaries.** [Migration counters](../../postgres/background/README.md#observing), pass 1, `pass_skipped = 0` throughout. [Sampler](../../sampler/migrations/background.go) reported `rows_done` of 96 events, 764,546 blocks and 290,710 intents, last finish December 24 03:29 UTC. [History](../../history_service/migrations/background.go) reported 182 rows and 555,155 blocks, last finish December 24 08:21 UTC. These counters cannot count [fragmented objects deliberately left whole](../../sampler/README.md#provider-http-diagnostics).
 
 ## December 22
 

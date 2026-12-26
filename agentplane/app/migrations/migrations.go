@@ -8,11 +8,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 )
 
-//go:embed app/*.sql
+//go:embed *.sql
 var scripts embed.FS
 
 var schema = migrate.Schema{
-	Files: scripts, Dir: "app", Table: "agentplane_app_goose_version",
+	Files: scripts, Table: "agentplane_app_goose_version",
 	// Keep the key used by the app's previous migrator when serializing Goose runs.
 	LockID: 0x5452_414A,
 }

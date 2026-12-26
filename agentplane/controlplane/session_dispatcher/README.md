@@ -96,7 +96,7 @@ idempotent application and concurrent migrations.
 
 ### Dispatch retention
 
-[Migration 61](migrations/dispatcher/00061_retire_dispatch_tombstones.sql) requires
+[Migration 61](migrations/00061_retire_dispatch_tombstones.sql) requires
 every Sessions replica to have stopped reading and pruning deletion receipts and
 deleting standalone commands. Check the deployed images and confirm
 `SELECT count(*) FROM public.dispatch_tombstone` returns zero before rollout.
@@ -112,7 +112,7 @@ covers the preceding Goose provider starting on the contracted schema.
 
 ### Service attribution rollout
 
-The [Dispatcher baseline](migrations/dispatcher/00056_baseline.sql) includes the
+The [Dispatcher baseline](migrations/00056_baseline.sql) includes the
 typed service proofs from migrations 43–45. Sessions and dispatches store
 `service_spiffe_id` and, for delegated calls, the Identity and Action references.
 The workload Identity and Pod columns stay empty for services. The Session execution

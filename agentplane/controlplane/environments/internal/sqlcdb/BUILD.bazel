@@ -4,7 +4,7 @@ load("//devinfra/go:sqlc.bzl", "sqlc_go_library")
 filegroup(
     name = "schema",
     srcs = [
-        "//agentplane/controlplane/environments/internal/recordstore:sql",
+        "//agentplane/controlplane/environments/migrations:sql",
         "//agentplane/controlplane/session_dispatcher/migrations:sql",
     ],
 )

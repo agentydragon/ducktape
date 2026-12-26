@@ -12,7 +12,7 @@ go_library(
 
 sqlc_migrations(
     name = "sql",
-    srcs = glob(["threads/*.sql"]),
+    srcs = glob(["*.sql"]),
     probe_table = "delivery_cursor",
     visibility = ["//agentplane/thread_service/internal/sqlcdb:__pkg__"],
 )

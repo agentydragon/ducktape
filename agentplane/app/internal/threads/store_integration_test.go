@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/app/internal/migrations"
+	"github.com/agentydragon/ducktape/agentplane/app/migrations"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"

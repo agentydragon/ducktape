@@ -1,0 +1,26 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+load("//devinfra/go:sqlc.bzl", "sqlc_migrations")
+
+go_library(
+    name = "migrations",
+    srcs = ["migrations.go"],
+    embedsrcs = [":sql"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/migrations",
+    visibility = ["//agentplane/controlplane/environments/internal/recordstore:__pkg__"],
+)
+
+sqlc_migrations(
+    name = "sql",
+    srcs = glob(["*.sql"]),
+    probe_table = "environment_template",
+    visibility = ["//agentplane/controlplane/environments/internal/sqlcdb:__pkg__"],
+)
+
+filegroup(
+    name = "legacy_schema",
+    srcs = [
+        "00017_baseline.sql",
+        "00020_environment_fields.sql",
+    ],
+    visibility = ["//agentplane/controlplane/environments/internal/recordstore/legacy:__pkg__"],
+)

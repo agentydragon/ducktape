@@ -1,5 +1,5 @@
 -- Environments owns these tables and their migrations
--- (//agentplane/controlplane/environments/internal/recordstore:sql). They share the Dispatcher's
+-- (//agentplane/controlplane/environments/migrations:sql). They share the Dispatcher's
 -- database under the environment_records schema. This file declares only the columns the
 -- Dispatcher reads, so sqlc can check those queries.
 CREATE SCHEMA environment_records;

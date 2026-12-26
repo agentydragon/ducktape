@@ -12,13 +12,12 @@ import (
 // Schema is one PostgreSQL database's embedded Goose migrations. Table and LockID are part of the deployed database:
 // changing either makes the next startup see an empty history or race another migrator.
 type Schema struct {
-	// Files holds the SQL migrations under Dir.
+	// Files holds the SQL migrations at its root.
 	Files fs.FS
 	// GoMigrations holds migrations registered alongside the embedded SQL.
 	GoMigrations []*goose.Migration
 	// ExcludeNames keeps SQL embedded as input to a Go migration without registering it twice.
 	ExcludeNames []string
-	Dir          string
 	Table        string
 	LockID       int64
 }
@@ -30,11 +29,7 @@ func (s Schema) Provider(db *sql.DB) (*goose.Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	files, err := fs.Sub(s.Files, s.Dir)
-	if err != nil {
-		return nil, err
-	}
-	return goose.NewProvider(goose.DialectPostgres, db, files,
+	return goose.NewProvider(goose.DialectPostgres, db, s.Files,
 		goose.WithTableName(s.Table), goose.WithSessionLocker(locker), goose.WithDisableGlobalRegistry(true),
 		goose.WithExcludeNames(s.ExcludeNames), goose.WithGoMigrations(s.GoMigrations...))
 }

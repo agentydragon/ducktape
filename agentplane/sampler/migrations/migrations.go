@@ -9,7 +9,7 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-//go:embed schema/*.sql
+//go:embed *.sql
 var migrationFiles embed.FS
 
 var schema = migrate.Schema{
@@ -19,7 +19,7 @@ var schema = migrate.Schema{
 		goose.NewGoMigration(75, &goose.GoFunc{RunTx: Background.Enqueue("response_summary_blocks")}, nil),
 		goose.NewGoMigration(76, &goose.GoFunc{RunTx: Background.Enqueue("response_summary_intents")}, nil),
 	},
-	Files: migrationFiles, Dir: "schema", Table: "central_sampler_goose_version", LockID: 7241821,
+	Files: migrationFiles, Table: "central_sampler_goose_version", LockID: 7241821,
 }
 
 // Up applies the sampler-owned Goose migrations; serving replicas then run the Background ones.

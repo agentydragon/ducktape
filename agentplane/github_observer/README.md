@@ -110,7 +110,7 @@ webhook because the delivery may arrive later. No repository, branch or SHA is a
 
 ### Rollback
 
-[Baseline 63](migrations/notifications/00063_baseline.sql) initializes an empty database.
+[Baseline 63](migrations/00063_baseline.sql) initializes an empty database.
 For a populated database below 63, follow the [previous migration chain](../postgres/migrate/README.md#postgresql-baselines)
 first. Check the [version 35 schema and 46 writer requirements](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/github_observer/README.md#rollback)
 and the [57–63 document cutover](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/github_observer/README.md#L94-L136).

@@ -1,6 +1,6 @@
 """Readers' mirror of the thread fold's projection tables, keyed by public Session ID.
 
-The History Service's Go fold writes the tables and `migrations/history` (Goose) owns their schema;
+The History Service's Go fold writes the tables and `history_service/migrations` (Goose) owns their schema;
 app tests read and seed rows through these classes. The tables carry no foreign key.
 """
 

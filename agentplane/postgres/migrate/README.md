@@ -12,8 +12,8 @@ schema changes fail instead of indefinitely blocking serving writers. Failed SQL
 replayed inside `Run`; Goose transactions/history and any registered Go migration define what
 the next startup resumes. Log connection failures, migration start/completion and returned errors.
 
-Each service owns embedded migration files, a stable Goose history table and a stable advisory
-lock key, declared as a `Schema` whose `Up` builds Goose's `Provider` with its PostgreSQL session
+Each service owns embedded migration files at the top of `<component>/migrations/`, a stable Goose
+history table and a stable advisory lock key, declared as a `Schema` whose `Up` builds Goose's `Provider` with its PostgreSQL session
 locker and disabled global registry.
 Every replica may initialize; the lock serializes migrators. It does not stop application writers.
 Release migration resources before starting the runtime's pools, leases, workers and listeners.
@@ -55,17 +55,17 @@ migration provider used in production.
 For older installations, first apply the [previous migration chains](https://github.com/agentydragon/ducktape/tree/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane)
 through these versions. Check the service's writer cutovers before upgrading.
 
-| Service            | Bootstrap SQL                                                                            | Goose history                             |
-| ------------------ | ---------------------------------------------------------------------------------------- | ----------------------------------------- |
-| action_service     | [25](../../action_service/migrations/actions/00025_baseline.sql)                         | `action_service_goose_version`            |
-| app                | [12](../../app/internal/migrations/app/00012_baseline.sql)                               | `agentplane_app_goose_version`            |
-| environments       | [17](../../controlplane/environments/internal/recordstore/migrations/00017_baseline.sql) | `environments_goose_version`              |
-| github_observer    | [63](../../github_observer/migrations/notifications/00063_baseline.sql)                  | `notification_service_goose_version`      |
-| history_service    | [37](../../history_service/internal/migrations/history/00037_baseline.sql)               | `history_service_goose_version`           |
-| policy_controller  | [31](../../policy/internal/identitystore/migrations/00031_baseline.sql)                  | `policy_controller_goose_version`         |
-| sampler            | [71](../../sampler/migrations/schema/00071_baseline.sql)                                 | `central_sampler_goose_version`           |
-| session_dispatcher | [56](../../controlplane/session_dispatcher/migrations/dispatcher/00056_baseline.sql)     | `runner_gateway_dispatcher_goose_version` |
-| thread_service     | [2](../../thread_service/migrations/threads/00002_baseline.sql)                          | `thread_service_goose_version`            |
+| Service            | Bootstrap SQL                                                             | Goose history                             |
+| ------------------ | ------------------------------------------------------------------------- | ----------------------------------------- |
+| action_service     | [25](../../action_service/migrations/00025_baseline.sql)                  | `action_service_goose_version`            |
+| app                | [12](../../app/migrations/00012_baseline.sql)                             | `agentplane_app_goose_version`            |
+| environments       | [17](../../controlplane/environments/migrations/00017_baseline.sql)       | `environments_goose_version`              |
+| github_observer    | [63](../../github_observer/migrations/00063_baseline.sql)                 | `notification_service_goose_version`      |
+| history_service    | [37](../../history_service/migrations/00037_baseline.sql)                 | `history_service_goose_version`           |
+| policy_controller  | [31](../../policy/migrations/00031_baseline.sql)                          | `policy_controller_goose_version`         |
+| sampler            | [71](../../sampler/migrations/00071_baseline.sql)                         | `central_sampler_goose_version`           |
+| session_dispatcher | [56](../../controlplane/session_dispatcher/migrations/00056_baseline.sql) | `runner_gateway_dispatcher_goose_version` |
+| thread_service     | [2](../../thread_service/migrations/00002_baseline.sql)                   | `thread_service_goose_version`            |
 
 Each baseline keeps the service's advisory lock and uses the version already deployed at
 the squash. On an empty database Goose creates the schema and records that version. When

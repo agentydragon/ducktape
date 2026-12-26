@@ -42,7 +42,7 @@ Identity records pending consent, which `Activate` rechecks at exchange. Neither
 
 ## Identity storage rollout
 
-[Baseline 8](migrations/mcp_edge/00008_baseline.sql) creates the schema on an empty database.
+[Baseline 8](migrations/00008_baseline.sql) creates the schema on an empty database.
 Goose skips it on databases already at v8. For older installations, first finish the identity
 migration with the [pre-squash chain](https://github.com/agentydragon/ducktape/tree/c687ba7c/agentplane/mcp_edge/migrations/mcp_edge).
 Before retiring JSONB, every supported rollback binary must use typed name and UID pairs.

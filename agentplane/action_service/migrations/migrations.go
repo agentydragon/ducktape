@@ -11,7 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 )
 
-//go:embed actions/*.sql
+//go:embed *.sql
 var scripts embed.FS
 
 var schema = migrate.Schema{
@@ -20,7 +20,7 @@ var schema = migrate.Schema{
 		goose.NewGoMigration(28, &goose.GoFunc{RunTx: Background.CreateTable}, nil),
 		goose.NewGoMigration(29, &goose.GoFunc{RunTx: Background.Enqueue(threadResultsName)}, nil),
 	},
-	Files: scripts, Dir: "actions", Table: "action_service_goose_version",
+	Files: scripts, Table: "action_service_goose_version",
 	// Retain the advisory lock key shared with the retired Alembic migration path.
 	LockID: 0x4143_544E,
 }
