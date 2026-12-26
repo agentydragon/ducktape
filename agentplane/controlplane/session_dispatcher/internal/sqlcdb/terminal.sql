@@ -39,11 +39,6 @@ WITH settled AS (
 )
 SELECT pg_notify(sqlc.arg(channel)::text, s.session_id) FROM (SELECT DISTINCT settled.session_id FROM settled) s;
 
--- Older schemas allowed standalone dispatches. Preserve their existing cleanup.
--- name: DeleteStandaloneDispatches :exec
-DELETE FROM dispatch d WHERE d.sandbox_uid = $1 AND NOT EXISTS
-    (SELECT FROM session s WHERE (s.session_id, s.sandbox_name, s.sandbox_uid) = (d.session_id, d.sandbox_name, d.sandbox_uid));
-
 -- name: EndSandboxSessions :exec
 UPDATE session SET
     environment_deleted_at = COALESCE(environment_deleted_at, now()),

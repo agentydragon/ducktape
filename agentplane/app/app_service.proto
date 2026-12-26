@@ -151,7 +151,7 @@ message GetThreadMetadataRequest {
   string thread_id = 1;
 }
 
-// Receipt versions are assigned by Dispatcher to live updates and deletion receipts.
+// Receipt versions are assigned by Dispatcher to persisted Dispatch updates.
 message CommandNoticeRevision {
   string command_id = 1;
   // Exactly one of receipt_version and outcome_cursor must be positive.

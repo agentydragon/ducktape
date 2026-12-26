@@ -26,7 +26,7 @@ const COMMAND_TARGET: { environmentUid: string } = {
 };
 
 const queuedReasons: Map<string, string> = new Map();
-const LEGACY_DISPATCH_WITH_LONG_REASON: string = "5034baaf-0000-4000-8000-000000000001";
+const DISPATCH_WITH_LONG_REASON: string = "5034baaf-0000-4000-8000-000000000001";
 const dispatchWorksets: Map<string, MessageInitShape<typeof DispatchWorksetSchema>> = new Map();
 const dispatchDetails: Map<string, MessageInitShape<typeof DispatchSchema>> = new Map();
 const noticeAcknowledgements: Map<
@@ -43,11 +43,10 @@ export function commandRoutes(flags: ReadonlySet<string>): RpcRoute[] {
         if (!detail || detail.sessionId !== input.sessionId)
           return { commandId, result: { case: "notFound" as const, value: {} } };
         const receipt = { ...detail, receiptVersion: detail.receiptVersion ?? 1n };
-        const legacy = commandId === LEGACY_DISPATCH_WITH_LONG_REASON;
-        const value = create(DispatchSchema, legacy ? receipt : { ...COMMAND_TARGET, ...receipt });
+        const value = create(DispatchSchema, { ...COMMAND_TARGET, ...receipt });
         return {
           commandId,
-          result: legacy ? { case: "legacyDeletionReceipt" as const, value } : { case: "dispatch" as const, value },
+          result: { case: "dispatch" as const, value },
         };
       }),
     })),
@@ -218,7 +217,7 @@ export function dispatchWorkset(withNoticeVersions = false): void {
   const reason =
     "Runner connection was lost while setting the model. The Runtime recorded the command, but the Dispatcher could not obtain an outcome before the Sandbox became unavailable. A later History update may still establish the result. The last response mentioned the disconnected execution stream.";
   const issue = {
-    commandId: LEGACY_DISPATCH_WITH_LONG_REASON,
+    commandId: DISPATCH_WITH_LONG_REASON,
     operation: Operation.CHANGE_MODEL,
     state: DeliveryState.UNKNOWN,
     updatedAt: timestampAgo(1_000),

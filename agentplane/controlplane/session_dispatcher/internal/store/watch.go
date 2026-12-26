@@ -15,7 +15,6 @@ import (
 )
 
 type DispatchChange struct {
-	Deleted  bool
 	Version  int64
 	Dispatch *dispatcherpb.Dispatch
 }
@@ -36,7 +35,7 @@ func (s *Store) ReadDispatchChanges(ctx context.Context, filter *dispatcherpb.Di
 }
 
 // dispatchWatchFrontier drains writers that could have allocated lower versions before
-// checkpointing. Only indexed maxima and the singleton retention floor are read under SHARE;
+// checkpointing. Only the indexed maximum and singleton cursor floor are read under SHARE;
 // the transaction commits before the receipt query or any stream send begins.
 func (s *Store) dispatchWatchFrontier(ctx context.Context, after int64, resuming bool) (int64, error) {
 	var through int64
@@ -70,21 +69,20 @@ func validateDispatchCoverage(ctx context.Context, q *sqlcdb.Queries, after int6
 
 func checkDispatchCoverage(after, pruned int64, resuming bool) error {
 	if resuming && after < pruned {
-		return status.Error(codes.OutOfRange, "dispatch deletion coverage expired; resync with a fresh snapshot by clearing resume_token")
+		return status.Error(codes.OutOfRange, "dispatch cursor predates retained legacy floor; resync with a fresh snapshot by clearing resume_token")
 	}
 	return nil
 }
 
 func (s *Store) readDispatchChangesThrough(ctx context.Context, filter *dispatcherpb.DispatchFilter, caller Caller, after, through int64, resuming bool) (DispatchChanges, error) {
 	batch := DispatchChanges{Through: through}
-	// Pruning can commit after the frontier lock is released. Check coverage and read
-	// receipts in one MVCC snapshot, so a concurrent prune cannot silently erase a
-	// deletion from this batch. ACCESS SHARE permits ordinary dispatch writes/pruning.
+	// Check the stable legacy cursor floor in the same MVCC snapshot as the rows.
+	// ACCESS SHARE permits ordinary dispatch writes.
 	err := s.snapshot(ctx, func(q *sqlcdb.Queries) error {
 		if err := validateDispatchCoverage(ctx, q, after, resuming); err != nil {
 			return err
 		}
-		// Get/List read only live rows; watches also retain terminal outcomes across reconnects.
+		// Get/List and watches read current rows, including their terminal outcomes.
 		scope := ScopeOf(caller)
 		var rows []sqlcdb.ListSessionDispatchesRow
 		if filter.GetEnvironmentUid() != "" {
@@ -125,7 +123,7 @@ func (s *Store) readDispatchChangesThrough(ctx context.Context, filter *dispatch
 // dispatchChangeFrom converts a dispatch change row: every change read selects the columns of
 // ListSessionDispatches.
 func dispatchChangeFrom(row sqlcdb.ListSessionDispatchesRow) (DispatchChange, error) {
-	change := DispatchChange{Version: row.Version, Deleted: row.Deleted}
+	change := DispatchChange{Version: row.Version}
 	dispatch := Dispatch{
 		CommandID: row.CommandID, SessionID: row.SessionID, SandboxName: row.EnvironmentName, SandboxUID: row.EnvironmentUID,
 		Operation: commandpb.Operation(row.OperationValue), State: dispatcherpb.DeliveryState(row.StateValue),

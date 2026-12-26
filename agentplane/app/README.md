@@ -174,19 +174,18 @@ All three operations verify the retained Session before reading or writing opera
 a failure from an older App replica must keep the notice visible.
 
 The browser follows the Dispatcher's later state of the commands it still holds as queued or delivering
-with `WatchDispatches`. The stream sends current Dispatches and retained deletion receipts,
-then `CaughtUp`, followed by changed receipts and recurring checkpoints. The browser persists the opaque `resumeToken` after completing a fresh snapshot, then after applying
+with `WatchDispatches`. The stream sends current Dispatch rows, then `CaughtUp`, followed by changed
+rows and recurring checkpoints. The browser persists the opaque `resumeToken` after completing a fresh snapshot, then after applying
 each incremental frame, and sends it on reconnects with the same effective filter.
 Only the first `CaughtUp` of a fresh snapshot reconciles missing commands; incremental checkpoints leave
-unchanged commands alone. Deletion receipts may have no Sandbox address. If retention coverage expired
-(`OUT_OF_RANGE`), the browser clears its cursor and takes a fresh snapshot, retaining a visible warning
-that some delivery updates may be missing. A fresh snapshot cannot recover pruned deletion receipts.
+unchanged commands alone. A cursor below the retained legacy floor returns `OUT_OF_RANGE`; the browser
+clears it and takes a fresh snapshot, retaining a visible warning that earlier Dispatcher changes may be unavailable.
 A runner admission proves the command reached the runner journal. History supplies evidence of its effect.
 
 While the selected Thread has a live Session workset, the browser checks attempted commands with
 `BatchGetDispatches`. A current receipt can release the persisted browser copy when the Session,
 command ID, operation and payload match and the receipt agrees with any saved Sandbox name and UID.
-A missing or legacy deletion receipt, an unreadable response, or a workset disconnect during the
+A missing receipt, an unreadable response, or a workset disconnect during the
 lookup leaves the copy in place. This check only reads receipts. After reload, the conversation
 shows a bounded set of outstanding commands. Delivery history pages through older retained originals.
 

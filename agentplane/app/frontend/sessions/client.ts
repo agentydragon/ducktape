@@ -241,12 +241,9 @@ export async function batchGetDispatches(
   for (const [index, row] of results.entries()) {
     if (row.commandId !== ids[index]) throw new Error("Unexpected command in Dispatcher batch");
     if (row.result.case === "notFound") continue;
-    if (row.result.case !== "dispatch" && row.result.case !== "legacyDeletionReceipt")
-      throw new Error("Missing Dispatcher result");
+    if (row.result.case !== "dispatch") throw new Error("Missing Dispatcher result");
     const receipt = confirmedDispatch(row.result.value, sessionId, row.commandId);
     if ((receipt.receiptVersion ?? 0n) <= 0n) throw new Error("Dispatcher omitted a receipt revision");
-    if (row.result.case === "legacyDeletionReceipt" && (receipt.environmentUid || receipt.command))
-      throw new Error("Invalid legacy deletion receipt");
     row.result.value = receipt;
   }
   return results;

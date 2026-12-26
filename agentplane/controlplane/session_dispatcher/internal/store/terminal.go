@@ -63,9 +63,6 @@ func (s *Store) EndSandbox(ctx context.Context, sandboxUID string) error {
 		}); err != nil {
 			return err
 		}
-		if err := q.DeleteStandaloneDispatches(ctx, sandboxUID); err != nil {
-			return err
-		}
 		if err := q.EndSandboxSessions(ctx, sqlcdb.EndSandboxSessionsParams{
 			WaitingState: int32(SessionWaitingState), FailedState: int32(SessionFailedState),
 			InProgressState: int32(SessionInProgressState), UnknownState: int32(SessionUnknownState), SandboxUID: sandboxUID,

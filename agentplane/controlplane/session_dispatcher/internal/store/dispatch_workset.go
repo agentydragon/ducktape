@@ -18,8 +18,8 @@ const (
 	admittedBucket   = 2
 )
 
-// ReadDispatchWorkset returns a replacement snapshot; its query names the state sets it merges. Its checkpoint only
-// tracks legacy tombstone coverage. A row committed beyond this checkpoint can
+// ReadDispatchWorkset returns a replacement snapshot; its query names the state sets it merges. Its checkpoint
+// tracks dispatch versions. A row committed beyond this checkpoint can
 // be shown early and its Session notification triggers another snapshot.
 func (s *Store) ReadDispatchWorkset(ctx context.Context, sessionID string, caller Caller, after int64, resuming bool) (*dispatcherpb.DispatchWorkset, int64, error) {
 	through, err := s.dispatchWatchFrontier(ctx, after, resuming)
@@ -45,7 +45,7 @@ func (s *Store) ReadDispatchWorkset(ctx context.Context, sessionID string, calle
 				State:           dispatchstate.NormalizeDeliveryState(dispatcherpb.DeliveryState(row.StateValue)),
 				ReasonTruncated: row.ReasonTruncated, JournalAdmitted: row.JournalAdmitted,
 				CreatedAt: timestamppb.New(row.CreatedAt), UpdatedAt: timestamppb.New(row.UpdatedAt),
-				ReceiptVersion: &row.ReceiptVersion, LegacyDeletionReceipt: row.LegacyDeletionReceipt,
+				ReceiptVersion: &row.ReceiptVersion,
 			}
 			if err := validateDispatchOperation(item.Operation); err != nil {
 				return err

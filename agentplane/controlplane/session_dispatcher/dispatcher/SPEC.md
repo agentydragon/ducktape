@@ -280,11 +280,11 @@ and `identity_claim_timeout` only with `enabled`, which requires both.
 - GetDispatch includes the full typed command as stored by Dispatcher. Command mutation responses omit the
   field so older ProtoJSON clients can still decode their receipts.
   ListDispatches and WatchDispatches return summaries. BatchGetDispatches reads originals by Session
-  and command IDs; a legacy deletion receipt has no stored command. Presence of an original supplies
+  and command IDs. Presence of an original supplies
   no evidence of Runner admission.
-- WatchDispatches applies the retained Session read scope to live rows and deletion receipts, authorizes
+- WatchDispatches applies the retained Session read scope to current rows, authorizes
   every request, and resumes from an opaque filter-bound version token. The token carries no caller identity;
-  a filter mismatch returns `INVALID_ARGUMENT`, and a cursor behind retained coverage returns `OUT_OF_RANGE`.
+  a filter mismatch returns `INVALID_ARGUMENT`, and a cursor below the retained legacy floor returns `OUT_OF_RANGE`.
 - Commands name the Session. Dispatcher resolves the exact placement from its Session record.
 - Queued-command admissions recheck caller, Session existence and target Sandbox binding in the same
   PostgreSQL transaction that appends work, including internal admissions and privileged backends. A row lock
@@ -439,8 +439,7 @@ the original commands and their receipts. Authorized Get, List and Watch reads c
 Environment deletion and Dispatcher restart. During a rolling upgrade, a pre-`00029` replica may
 revisit every retained Environment UID on each full reconciliation. Migration `00029` suppresses its
 cleanup deletes for owned commands, so those extra scans preserve terminal outcomes and versions.
-Previously deleted commands have only the receipt
-evidence still present in legacy watch tombstones. Runtime journals and History retain their own evidence.
+The active Dispatcher stores accepted commands with their Session. Runtime journals and History retain their own evidence.
 
 Treating an unmarked claim as known-unsent requires a cutover with no old command writers still
 running; overlapping old writers do not provide this evidence. A lost marker-commit reply is retried
@@ -458,84 +457,77 @@ is a decimal string and changes on each row update. Use `GetDispatch` for indivi
 contains up to 25 rows and the maximum is 100.
 
 The first page fixes membership for later admissions. Receipt updates read at each page's snapshot
-do not change the order. The continuation token binds the position and deletion frontier to the
-Session and read scope. A physical deletion of one of this Session's Dispatch rows after that
-frontier returns `OUT_OF_RANGE`. So does pruning any tombstone newer than the frontier, which
-happens only once the traversal is older than tombstone retention. Discard the traversal and
-restart on that status. An empty `next_page_token` completes the retained-row enumeration.
-`coverage=COVERAGE_RETAINED_DISPATCH_ROWS` excludes legacy tombstones, which can be read by known ID through
-`BatchGetDispatches` or observed through `WatchDispatches` until expiry. Absence cannot establish that a command was never accepted.
+do not change the order. The continuation token binds the position and version frontier to the
+Session and read scope. It also carries the retained legacy cursor floor: tokens below that floor
+return `OUT_OF_RANGE` and must restart from the first page. The floor remains fixed after deletion
+readers are retired. An empty `next_page_token` completes the current-row enumeration.
+`coverage=COVERAGE_RETAINED_DISPATCH_ROWS` includes current Dispatch rows. Absence cannot establish
+that a command was never accepted.
 Older servers return `UNIMPLEMENTED` for the RPC.
 
 `BatchGetDispatches` reads up to 16 distinct command IDs from one authorized Session. Each
 result corresponds to the requested ID at the same position. A `dispatch` result contains the
-original command and current positive receipt version. If there is no current row for that Session,
-`legacy_deletion_receipt` returns its latest retained deletion evidence, including the revision, full
-reason and available admission. It has no authored command or Sandbox address. A `not_found`
-result means the Session has no retained evidence of that ID. Absence or legacy evidence cannot
+original command and current positive receipt version. A `not_found` result means the Session has
+no current row for that ID; it cannot establish that the command was never accepted and cannot
 authorize replay or release of the caller's original. An unauthorized Session
 returns `NOT_FOUND` for the whole batch. Batches larger than 4 MiB return `RESOURCE_EXHAUSTED`.
 
 Returned originals stay available after Environment deletion for the lifetime of the retained
-Session. Dispatcher checks the database protection before returning batch results. An older
-server returns `UNIMPLEMENTED` before it supports this RPC. A server predating the legacy result can return
-`not_found` for a retained deletion. An older App facade can present an unknown result variant as unset. In either case, a client holding the sole authored copy
-can release it only after a successful read that matches that copy and its destination.
+Session. An older server returns `UNIMPLEMENTED` before it supports this RPC. A client holding the
+sole authored copy can release it only after a successful read that matches that copy and its destination.
 
 ## Versioned dispatch watches
 
 Migration `00024` backfills each Dispatch with a sequence-backed version and installs database triggers
 that assign a fresh version on every later insert or update, including writes from older application
-images. A deletion trigger stores each receipt in `dispatch_tombstone`, keyed by command ID and version,
-without Sandbox name/UID or Dispatch command/routing columns. Versions distinguish deletions if a command
-ID is reused. A retained receipt may include original command content; its retained Session row supplies
-ownership and read scope. A bounded pruner removes tombstones after 24 hours and advances a durable,
-global pruned-through version.
+images. The durable version sequence also distinguishes updates if a command ID is reused. The retained
+Session row supplies ownership and read scope. `dispatch_watch_retention.pruned_through` preserves the
+legacy global cursor floor so older resume tokens remain invalid after deletion readers are retired.
+The floor no longer advances.
 
 `WatchDispatches` uses notifications from `postgres/wakeups.Hub` to wake versioned database reads. Each
 notification carries the Session ID; a Session-scoped watch wakes only for its own Session, a Sandbox-scoped
-watch for every Session. A fresh snapshot includes matching current Dispatch rows and retained tombstones, ordered by version.
-Incremental reads return records with a version greater than the cursor. Both apply the existing Session
-read scope. Sandbox filters match the retained Session’s Sandbox UID, including for tombstones
-that lack a Sandbox UID of their own. Token encoding and decoding use
+watch for every Session. A fresh snapshot includes matching current Dispatch rows, ordered by version.
+Incremental reads return rows with a version greater than the cursor. Both apply the existing Session
+read scope. Sandbox filters match the retained Session’s Sandbox UID. Token encoding and decoding use
 the shared `dispatcher/internal/resumetoken` package; wakeups use `postgres/wakeups.Hub`.
 When `postgres/wakeups.Hub.Generation()` changes after a listener reconnect, the receiver rescans from its current
 durable cursor so commits made during the disconnect are covered.
 
 The request and every response carry an opaque, versioned `resume_token` containing the last version and a
 digest of the request filter, but no principal. Every request performs ordinary authorization. A token used
-with another filter returns `INVALID_ARGUMENT`. If its cursor is below the global pruned-through version,
+with another filter returns `INVALID_ARGUMENT`. If its cursor is below the retained legacy cursor floor,
 the server returns `OUT_OF_RANGE` with resynchronization detail. The global floor is conservative: it can
-require a fresh snapshot even when the filtered scope had no deleted rows in the pruned interval.
+require a fresh snapshot even when the filtered scope had no deleted rows before it was recorded.
 
 `CaughtUp` marks the checkpoint after the initial snapshot and each incremental read; it can appear more
 than once. Its token carries the read frontier even when changes at that frontier did not match the filter.
 This lets unrelated writes advance a watch without causing repeated reads of the same range. A quiet
 Session-scoped watch is not woken by them; its next read, at the latest when the watch lease ends and the
-client resumes, advances the token past them, which keeps it within tombstone retention.
+client resumes, advances the token past them.
 
 The App retains the cursor with its locally applied command receipts and effective filter. Reconnects
 resume from that cursor; recurring or resumed `CaughtUp` frames do not imply any unchanged command is
 missing. Only a fresh snapshot reconciles missing receipts. `OUT_OF_RANGE` clears the cursor and starts
-a fresh snapshot, while a visible coverage warning remains: pruned deletion receipts cannot be recovered.
+a fresh snapshot, while a visible coverage warning remains because earlier changes below the cursor floor
+are no longer available. The fresh snapshot includes current rows.
 Callers hold the two cursors separately: `sessions/get_dispatch` answers for one command ID from
 the current row or a typed not-found, and `history/wait_for_turn` advances a History cursor of its own.
 Both clients advance only after applying a response frame; the App waits for the first `CaughtUp`
 before checkpointing a fresh snapshot, so an interrupted snapshot repeats missing-row reconciliation.
 
-**Sequence allocation is not commit order.** Before establishing a checkpoint, the reader takes brief
-PostgreSQL `SHARE` locks on `dispatch` and `dispatch_tombstone`, so a writer that already allocated a lower
-version commits before the cursor advances. That transaction reads only the indexed version maxima and
-singleton retention floor, then commits. The batch query runs afterward with `version > after AND version <= through`
-in a separate read-only MVCC snapshot, which permits dispatch writers to proceed throughout the query.
-It rechecks the retention floor in the same snapshot as the receipts, so pruning between transactions
-cannot silently lose a deletion. Updates or deletions after the frontier may coalesce into the next batch.
+**Sequence allocation is not commit order.** Before establishing a checkpoint, the reader takes a brief
+PostgreSQL `SHARE` lock on `dispatch`, so a writer that already allocated a lower version commits before
+the cursor advances. That transaction reads only the indexed version maximum and singleton retention
+floor, then commits. The batch query runs afterward with `version > after AND version <= through` in a
+separate read-only MVCC snapshot, which permits dispatch writers to proceed throughout the query. It
+rechecks the stable legacy floor in the same snapshot as the rows. Updates after the frontier may
+coalesce into the next batch.
 No transaction spans a stream send. Frontier transactions remain per stream: Hub wakeups coalesce per
 subscriber and have no shared notification epoch suitable for safely invalidating a replica-wide cache.
 
-Direct `GetDispatch` and `ListDispatches` read current rows. The tombstones provide watch snapshot
-and replay coverage. Supported rollback images must serve versioned watches and keep migration
-`00024` installed.
+Direct `GetDispatch`, `ListDispatches`, and `WatchDispatches` read current rows. Supported rollback
+images must serve versioned watches and keep migration `00024` installed.
 
 ### Session delivery workset
 
@@ -543,21 +535,17 @@ and replay coverage. Supported rollback images must serve versioned watches and 
 uses the same Session authorization and includes metadata for up to 1,024 queued or delivering
 commands, 20 recent failed or unknown receipts, and 20 recent admissions or cancellations.
 The last group lets the browser bridge the interval between delivery and History projection.
-Each group indicates overflow. Recent receipts include legacy tombstones. A reason excerpt
+Each group indicates overflow. Recent issues are current Dispatch rows. A reason excerpt
 carries `reason_truncated` when a command-ID-filtered ordinary watch is needed to show the
-full retained reason. The ordinary watch includes legacy tombstones, including after their
-live rows become unavailable. Payloads and journal entries remain available through their
-existing reads. History determines command effects.
-Each item includes its positive Dispatcher receipt version. A live row update and a legacy
-deletion receipt each receive a distinct version. The legacy deletion flag identifies rows
-held by the expiring tombstone store.
+full retained reason. Payloads and journal entries remain available through their existing
+reads. History determines command effects. Each item includes its positive Dispatcher receipt version.
 
 The first frame on every connection replaces the previous workset. Later replacements follow
-Session-specific changes, including pruning of that Session's legacy tombstones. A PostgreSQL
-listener interruption ends the stream with `UNAVAILABLE`. A resume token is scoped to the workset
-and Session and detects expired tombstone coverage with `OUT_OF_RANGE`. Clearing the token
-requests a new current snapshot. Omission from a workset gives no evidence that a command was
-unsent. Older facades and Dispatchers reject requests that omit the ordinary filter.
+Session-specific Dispatch changes. A PostgreSQL listener interruption ends the stream with
+`UNAVAILABLE`. A resume token is scoped to the workset and Session; a token below the retained
+legacy cursor floor returns `OUT_OF_RANGE`. Clearing the token requests a new current snapshot.
+Omission from a workset gives no evidence that a command was unsent. Older facades and Dispatchers
+reject requests that omit the ordinary filter.
 
 ## Session resource
 

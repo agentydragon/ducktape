@@ -53,7 +53,7 @@ export interface LocalCommandSnapshot {
   error: string | null;
   /** How the watch of commands still queued or delivering stands, null while none is watched. */
   dispatchWatch: DispatchWatchStanding | null;
-  /** Sticky warning that the Dispatcher could no longer prove deletion coverage for this Session. */
+  /** Sticky warning that an older Dispatcher cursor crossed the retained compatibility floor. */
   dispatchWatchCoverageLost: boolean;
 }
 

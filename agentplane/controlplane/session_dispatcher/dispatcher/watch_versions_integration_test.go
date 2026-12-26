@@ -168,7 +168,7 @@ func TestVersionWatchResumesAfterDisconnectAndServiceRestart(t *testing.T) {
 	fresh.stop(t)
 }
 
-func TestWatchRequestedCommandAndLegacyDeletionReceipt(t *testing.T) {
+func TestWatchRequestedCommandAndResumeAfterReceiptUpdate(t *testing.T) {
 	ctx := admitted(t)
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	cmd := input("test-filtered-command", "stored before delivery")
@@ -183,13 +183,12 @@ func TestWatchRequestedCommandAndLegacyDeletionReceipt(t *testing.T) {
 	}
 	token := summary.next(t).GetResumeToken()
 	summary.stop(t)
-	// The legacy deletion trigger retained only receipt evidence.
-	if _, err := queueStore.DB.ExecContext(ctx, "DELETE FROM dispatch WHERE command_id=$1", cmd.GetCommandId()); err != nil {
-		t.Fatal(err)
+	if _, err := queueStore.Settle(ctx, cmd.GetCommandId(), claimSessionOwner(t, queueStore, filter.GetSessionId()), []dispatcherpb.DeliveryState{store.QueueState}, store.FailedState, "runner failed", nil); err != nil {
+		t.Fatal("update receipt:", err)
 	}
 	resumed := startVersionWatch(t, ctx, queueStore, hub, filter, token)
-	if got := resumed.next(t).GetDispatch(); got.GetCommandId() != cmd.GetCommandId() || got.GetCommand() != nil {
-		t.Fatalf("legacy deletion: %v", got)
+	if got := resumed.next(t).GetDispatch(); got.GetCommandId() != cmd.GetCommandId() || got.GetCommand() != nil || got.GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_FAILED || got.GetReason() != "runner failed" {
+		t.Fatalf("resumed receipt update: %v", got)
 	}
 	resumed.stop(t)
 }
@@ -256,7 +255,7 @@ func (w *pausedCheckpointWatch) Send(frame *dispatcherpb.WatchDispatchesResponse
 	return nil
 }
 
-func TestVersionWatchReportsExpiredCoverageOnResumeAndReconnectingStream(t *testing.T) {
+func TestVersionWatchReportsLegacyFloorOnResumeAndReconnectingStream(t *testing.T) {
 	ctx := admitted(t)
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	filter := testSessionDispatchFilter("test-expired-session")
@@ -281,31 +280,24 @@ func TestVersionWatchReportsExpiredCoverageOnResumeAndReconnectingStream(t *test
 		WHERE application_name='test-dispatch-retention-reconnect' AND datname=current_database()`).Scan(&terminated); err != nil || !terminated {
 		t.Fatalf("terminate watch listener: %t %v", terminated, err)
 	}
-	// Model a legacy receipt physically deleted before Session command retention.
-	if _, err := queueStore.DB.ExecContext(ctx, "DELETE FROM dispatch WHERE command_id='test-expired-command'"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := queueStore.DB.ExecContext(ctx, "UPDATE dispatch_tombstone SET deleted_at=clock_timestamp()-interval '48 hours'"); err != nil {
-		t.Fatal(err)
-	}
-	if n, err := queueStore.PruneDispatchTombstones(ctx); err != nil || n != 1 {
-		t.Fatalf("prune: %d %v", n, err)
+	if _, err := queueStore.DB.ExecContext(ctx, "UPDATE dispatch_watch_retention SET pruned_through=999999 WHERE singleton"); err != nil {
+		t.Fatal("advance legacy cursor floor:", err)
 	}
 	stream.release <- struct{}{}
 	select {
 	case err := <-done:
 		if status.Code(err) != codes.OutOfRange || !strings.Contains(status.Convert(err).Message(), "resync") {
-			t.Fatalf("active stream silently lost deletion: %v", err)
+			t.Fatalf("active stream accepted cursor below legacy floor: %v", err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("expired active watch did not report lost deletion coverage")
+		t.Fatal("active watch accepted a cursor below the legacy floor")
 	}
 	if len(stream.frames) != 0 {
-		t.Fatal("expired stream sent a checkpoint covering the missing deletion")
+		t.Fatal("expired stream sent a checkpoint below the legacy floor")
 	}
 	err := service.WatchDispatches(&dispatcherpb.WatchDispatchesRequest{Filter: filter, ResumeToken: token}, &collectedWatch{ctx: ctx})
 	if status.Code(err) != codes.OutOfRange || !strings.Contains(status.Convert(err).Message(), "resync") {
-		t.Fatalf("expired resumed stream: %v", err)
+		t.Fatalf("resumed stream below legacy floor: %v", err)
 	}
 	reconnected, cancelReconnect := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancelReconnect()
@@ -316,8 +308,11 @@ func TestVersionWatchReportsExpiredCoverageOnResumeAndReconnectingStream(t *test
 		runtime.Gosched()
 	}
 	fresh := startVersionWatch(t, ctx, queueStore, hub, filter, "")
+	if frame := fresh.next(t); frame.GetDispatch() == nil || frame.GetDispatch().GetCommandId() != "test-expired-command" {
+		t.Fatalf("fresh snapshot omitted current dispatch: %v", frame)
+	}
 	if fresh.next(t).GetCaughtUp() == nil {
-		t.Fatal("fresh snapshot after explicit coverage loss was not empty")
+		t.Fatal("fresh snapshot after explicit coverage loss missing checkpoint")
 	}
 	fresh.stop(t)
 }

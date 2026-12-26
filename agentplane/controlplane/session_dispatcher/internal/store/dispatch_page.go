@@ -24,8 +24,7 @@ type DispatchPageCursor struct {
 
 func (s *Store) ReadDispatchPage(ctx context.Context, sessionID string, caller Caller, limit int, cursor DispatchPageCursor) (*dispatcherpb.ListSessionDispatchesResponse, DispatchPageCursor, error) {
 	if cursor.Before == 0 {
-		// Drain writers that may already have allocated an earlier deletion version.
-		// Subsequent physical deletions must advance the tombstone maximum or prune floor.
+		// Drain writers that may already have allocated an earlier version.
 		var err error
 		cursor.Frontier, err = s.dispatchWatchFrontier(ctx, 0, false)
 		if err != nil {
@@ -39,13 +38,11 @@ func (s *Store) ReadDispatchPage(ctx context.Context, sessionID string, caller C
 		if err != nil {
 			return err
 		}
-		// Only this Session's deletions can remove a row from the traversal.
-		deleted, err := q.DispatchesDeletedSince(ctx, sessionID, cursor.Frontier)
-		if err != nil {
-			return err
-		}
-		if deleted {
-			return status.Error(codes.OutOfRange, "dispatch rows were deleted; restart without a page token")
+		if cursor.Before != 0 {
+			// Preserve invalidation for page tokens issued below the legacy global cursor floor.
+			if err := validateDispatchCoverage(ctx, q, cursor.Frontier, true); err != nil {
+				return err
+			}
 		}
 		rows, err := q.DispatchPage(ctx, sqlcdb.DispatchPageParams{
 			SessionID: sessionID, SandboxName: name, SandboxUID: uid, Before: cursor.Before, RowLimit: int32(limit + 1),
@@ -94,15 +91,6 @@ func (s *Store) BatchGetDispatches(ctx context.Context, sessionID string, caller
 		if err != nil {
 			return err
 		}
-		// Mixed-version writers may still issue DELETE. Require migration 29's protection
-		// before serving this method's retained-record contract.
-		protected, err := q.DispatchRetentionProtected(ctx)
-		if err != nil {
-			return err
-		}
-		if !protected {
-			return status.Error(codes.FailedPrecondition, "retained Dispatch reads are unavailable")
-		}
 		rows, err := q.BatchGetDispatches(ctx, sqlcdb.BatchGetDispatchesParams{
 			SessionID: sessionID, SandboxName: name, SandboxUID: uid, CommandIds: ids,
 		})
@@ -123,14 +111,10 @@ func (s *Store) BatchGetDispatches(ctx context.Context, sessionID string, caller
 			row := change.Dispatch
 			row.ReceiptVersion = &change.Version
 			result := byID[row.CommandId]
-			if change.Deleted {
-				result.Result = &dispatcherpb.BatchGetDispatchesResponse_Result_LegacyDeletionReceipt{LegacyDeletionReceipt: row}
-			} else {
-				if row.Command == nil || row.Command.GetCommandId() != row.CommandId {
-					return status.Error(codes.DataLoss, "stored Dispatch has no matching original command")
-				}
-				result.Result = &dispatcherpb.BatchGetDispatchesResponse_Result_Dispatch{Dispatch: row}
+			if row.Command == nil || row.Command.GetCommandId() != row.CommandId {
+				return status.Error(codes.DataLoss, "stored Dispatch has no matching original command")
 			}
+			result.Result = &dispatcherpb.BatchGetDispatchesResponse_Result_Dispatch{Dispatch: row}
 			// Stop materializing originals when the response reaches the gRPC receiver limit.
 			if proto.Size(response) > 4<<20 {
 				return status.Error(codes.ResourceExhausted, "Dispatch batch exceeds 4 MiB")

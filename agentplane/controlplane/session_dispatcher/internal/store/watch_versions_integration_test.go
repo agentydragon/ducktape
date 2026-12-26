@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"runtime"
-	"strings"
 	"testing"
 	"time"
 
@@ -149,44 +148,30 @@ func TestVersionWatchSnapshotQueryDoesNotBlockDispatchWriter(t *testing.T) {
 	}
 }
 
-func TestVersionWatchBoundsDeletionAfterFrontierAndRechecksPruning(t *testing.T) {
+func TestDispatchReadersPreserveLegacyCursorFloor(t *testing.T) {
 	ctx := t.Context()
-	store := testStore(t, 5)
-	filter := storeDispatchFilter("test-frontier-deletion-session")
-	if _, err := enqueueWithSession(t, store, ctx, filter.GetSessionId(), "test-frontier-deletion-sandbox", sandboxUID, input("test-frontier-deletion-command", "test-input")); err != nil {
+	queue := testStore(t, 5)
+	filter := storeDispatchFilter("test-cursor-floor-session")
+	if _, err := enqueueWithSession(t, queue, ctx, filter.GetSessionId(), "test-cursor-floor-sandbox", sandboxUID, input("test-cursor-floor-command", "test-input")); err != nil {
 		t.Fatal(err)
+	}
+	const legacyFloor = int64(96822)
+	if _, err := queue.DB.ExecContext(ctx, "UPDATE dispatch_watch_retention SET pruned_through=$1 WHERE singleton", legacyFloor); err != nil {
+		t.Fatal("preserve the legacy cursor floor:", err)
 	}
 	caller := ServiceCaller{SPIFFEID: peertls.AppURI}
-	through, err := store.dispatchWatchFrontier(ctx, 0, false)
-	if err != nil {
-		t.Fatal(err)
+	if _, err := queue.ReadDispatchChanges(ctx, filter, caller, legacyFloor-1, true); status.Code(err) != codes.OutOfRange {
+		t.Fatalf("watch cursor below legacy floor: %v", err)
 	}
-	// A physical deletion still produces a prunable tombstone.
-	if _, err := store.DB.ExecContext(ctx, "DELETE FROM dispatch WHERE command_id='test-frontier-deletion-command'"); err != nil {
-		t.Fatal(err)
+	batch, err := queue.ReadDispatchChanges(ctx, filter, caller, legacyFloor, true)
+	if err != nil || batch.Through != legacyFloor || len(batch.Changes) != 0 {
+		t.Fatalf("watch cursor at legacy floor: %+v %v", batch, err)
 	}
-	batch, err := store.readDispatchChangesThrough(ctx, filter, caller, 0, through, false)
-	if err != nil || len(batch.Changes) != 0 {
-		t.Fatalf("batch included a deletion after its frontier: %+v %v", batch, err)
+	if _, _, err := queue.ReadDispatchPage(ctx, filter.GetSessionId(), caller, 1, DispatchPageCursor{Before: 1, Frontier: legacyFloor - 1}); status.Code(err) != codes.OutOfRange {
+		t.Fatalf("page cursor below legacy floor: %v", err)
 	}
-	next, err := store.ReadDispatchChanges(ctx, filter, caller, through, true)
-	if err != nil || len(next.Changes) != 1 || next.Changes[0].Dispatch.GetCommandId() != "test-frontier-deletion-command" || next.Changes[0].Dispatch.GetEnvironmentUid() != "" {
-		t.Fatalf("next batch missed deletion tombstone: %+v %v", next, err)
-	}
-	// Prune between the unlocked frontier and batch transactions. The second
-	// coverage check must reject the cursor rather than checkpoint the missing row.
-	frontier, err := store.dispatchWatchFrontier(ctx, through, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.DB.ExecContext(ctx, "UPDATE dispatch_tombstone SET deleted_at=clock_timestamp()-interval '48 hours'"); err != nil {
-		t.Fatal(err)
-	}
-	if n, err := store.PruneDispatchTombstones(ctx); err != nil || n != 1 {
-		t.Fatalf("prune: %d %v", n, err)
-	}
-	_, err = store.readDispatchChangesThrough(ctx, filter, caller, through, frontier, true)
-	if status.Code(err) != codes.OutOfRange || !strings.Contains(status.Convert(err).Message(), "resync") {
-		t.Fatalf("pruning between frontier and batch silently lost deletion: %v", err)
+	page, _, err := queue.ReadDispatchPage(ctx, filter.GetSessionId(), caller, 1, DispatchPageCursor{})
+	if err != nil || len(page.GetDispatches()) != 1 {
+		t.Fatalf("fresh page did not carry the legacy floor: %+v %v", page, err)
 	}
 }
