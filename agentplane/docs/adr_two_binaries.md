@@ -1,6 +1,6 @@
 # Two binaries: Sessions and Environments
 
-**Deployment decision superseded.** [Sessions now hosts Environments](../plans/service_and_storage_boundaries.md#which-deployment-routes-a-session).
+**Deployment decision superseded.** [Sessions now hosts Environments](../controlplane/README.md).
 Runtime Gateway independently serves hosted HarnessHost and Executor and forwards
 lifecycle calls. The following records the original decision.
 
