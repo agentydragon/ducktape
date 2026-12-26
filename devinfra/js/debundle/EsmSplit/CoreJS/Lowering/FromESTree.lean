@@ -492,9 +492,9 @@ private structure Lowering where
   /-- The path of the module a unit stays in when its `import()` requests and `import.meta.url` reads lower
   concretely: each literal request that resolves from it, and each non-optional `import.meta.url` read. -/
   location : Option ModuleInput.Location := none
-  /-- The uses of `import.meta` that a host promise makes the same in every module (`HostPromise.sharedMeta`),
-  for a module whose metadata object no code can reach otherwise (`ModuleLocation.importMetaSealed`). The read
-  in `import.meta.<key>` lowers to `HostRef.importMeta key`. -/
+  /-- The uses of `import.meta` and `import()` that the host makes the same in every module, as
+  `ModuleLocation.sealedMeta` keeps them for this module. The read in `import.meta.<key>` lowers to
+  `HostRef.importMeta key`, and `import()` of a host module to a call of an unknown host function. -/
   shared : List SharedMeta := []
   /-- `this` is the derived constructor's receiver cell: inside an arrow written before the superclass call.
   Directly in the statements before it, `beforeSuper` says so. -/
@@ -1173,7 +1173,7 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
     let args := arguments.toList
     if cx.shared.contains .absoluteRequire then
       if let some path := ModuleInput.absoluteRequire? e then
-        return .call (.prim (.importMeta SharedMeta.absoluteRequire.key) []) [.str path]
+        return .call (.prim (.importMeta "require") []) [.str path]
     if let some location := cx.location then
       if location.staticResolve then
         if let some target := ModuleInput.resolvedMetaTarget location.path e then
@@ -1248,6 +1248,9 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
   | e =>
     if cx.newTarget && isNewTarget e then
       return .var newTargetName
+    if let some source := ModuleInput.hostImport? cx.shared e then
+      -- The host runs the request; nothing is known about it beyond its argument.
+      return .call (.host "import()") [← linkedExprScoped cx scope (.fixed "") source]
     if let some location := cx.location then
       if let some specifier := ModuleInput.literalImportSpecifier e then
         if location.rejects specifier then

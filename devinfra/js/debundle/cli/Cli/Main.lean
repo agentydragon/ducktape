@@ -270,7 +270,7 @@ private def runOne (flagged : Flags) (args : List String)
         -- The AST has no file path. The first operation's module names the input.
         let file ← IO.ofExcept (GraphModule.fromAST module ast)
         let graph : GraphInput := {
-          sharedMeta := CoreJS.HostPromise.sharedMeta promises
+          sharedMeta := CoreJS.HostPromise.sharedMeta promises ++ host.modules.map .hostImport
           emptyMap
           profile := deployment.profile }
         let input ← IO.ofExcept (graph.push file)

@@ -90,10 +90,11 @@ partial def importMetaUrlSealed (n : ESTree.Node) : Bool :=
   | .stmt (.forIn (.pattern p) ..) | .stmt (.forOf _ (.pattern p) ..) => !targetsImportMeta p && rest
   | _ => rest
 
-/-- `shared`, if no code of the module made of `nodes` can write one of its keys on the metadata object
-(`importMetaSealed`). -/
+/-- `shared`, without the uses of `import.meta` if some code of the module made of `nodes` could write one of their
+keys on the metadata object (`importMetaSealed`). -/
 def sealedMeta (shared : List SharedMeta) (nodes : Array ESTree.TopLevel) : List SharedMeta :=
-  if nodes.all (importMetaSealed (shared.map (·.key)) ∘ ESTree.Node.ofModuleItem ∘ (·.item)) then shared else []
+  if nodes.all (importMetaSealed (shared.filterMap (·.key?)) ∘ ESTree.Node.ofModuleItem ∘ (·.item)) then shared
+  else shared.filter (·.key?.isNone)
 
 /-- The location of the module `path` made of `nodes`. The static resolver contract applies to it only if no code
 in it can change what `import.meta.url` reads (`importMetaSealed`). Reads of a key in `shared` are harmless: the
@@ -101,7 +102,7 @@ host promises that they have no effect and that the runtime owns the function th
 def ofModule (shared : List SharedMeta) (path : String) (emptyMap staticResolve : Bool) (nodes : Array ESTree.TopLevel) :
     ModuleInput.Location :=
   { path, emptyMap
-    staticResolve := staticResolve && nodes.all (importMetaSealed (shared.map (·.key)) ∘ ESTree.Node.ofModuleItem ∘ (·.item)) }
+    staticResolve := staticResolve && nodes.all (importMetaSealed (shared.filterMap (·.key?)) ∘ ESTree.Node.ofModuleItem ∘ (·.item)) }
 
 /-- Whether a parsed node contains `import()` or `import.meta` outside the uses that `shared` lists.
 By default this includes function bodies. Set `includeFunctionBodies := false` to inspect eager uses. -/

@@ -16,12 +16,14 @@ The frontend parses the next layer while this one decodes; a decoding refusal
 stops it. With `standIns`, a dependency that no operation names as its source
 is summarized and uses a stand-in, with concrete rows for a recognized field helper.
 
-`hostModules` are the specifiers the host is assumed to answer itself: evaluating one runs no module of the graph,
+`promised` are the uses of `import.meta` that the host promises make the same in every module.
+`hostModules` are the specifiers the host is assumed to answer itself, whichever file asks: evaluating one runs no module of the graph,
 and it exports every name the graph imports from it. `baseUrl` is the absolute URL path that `root` is served at. -/
 def discover (entry : GraphModule) (deps : List String) (root : System.FilePath)
-    (standIns : Bool) (sources : List String) (sharedMeta : List CoreJS.SharedMeta) (hostModules : List String := []) (baseUrl : Option String := none)
+    (standIns : Bool) (sources : List String) (promised : List CoreJS.SharedMeta) (hostModules : List String := []) (baseUrl : Option String := none)
     (emptyMap := false) (staticResolve := false) (collectConstructorOffsets := false)
     (profile : CoreJS.HostProfile := .openWorldReferences) : IO GraphInput := do
+  let sharedMeta := promised ++ hostModules.map .hostImport
   let mut result : GraphInput := { sharedMeta, emptyMap, staticResolve, baseUrl, profile }
   let mut seen := ({} : Std.HashSet String).insert entry.name
   let mut layer := #[entry]
@@ -34,7 +36,7 @@ def discover (entry : GraphModule) (deps : List String) (root : System.FilePath)
       unless seen.contains name do
         seen := seen.insert name
         if let some specifier := CoreJS.ModuleInput.hostSpecifier? name then
-          unless hostModules.contains specifier do
+          unless hostModules.any (CoreJS.ModuleInput.coversHostModule · specifier) do
             throw (IO.userError <| s!"`{specifier}` is not a file of the input graph; add it to `modules` in the `host` section if the " ++
               "host supplies it, runs none of these files to evaluate it, and exports every name they import from it")
           hosts := hosts.push name

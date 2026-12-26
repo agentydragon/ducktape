@@ -83,3 +83,57 @@ test("refuse to move the unit that stands for a host module", () => {
   const verdict = certifyEquivalence([...hosts("node:path"), entry, operation, out], 1);
   assert.match(verdict.reason, /host module node:path cannot be split or renamed/);
 });
+
+const lazy = `const top = 1;
+function loadPath() { return import("node:path"); }
+const loadBelow = async (name) => (await import(\`fs/\${name}\`)).access;
+export const seen = [top, typeof loadPath, typeof loadBelow];
+export { loadPath, loadBelow };`;
+
+test("move functions that load host modules with import()", async () => {
+  const { entry, operation, out } = stageMove(lazy, [1, 2], {
+    target: "lib/moved.mjs",
+    importOrder: [],
+    imports: { "entry.mjs": ["lib/moved.mjs"] },
+  });
+  const verdict = certifyEquivalence([...hosts("node:path", "fs/"), entry, operation, out]);
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.match(readFileSync(path.join(out, "lib/moved.mjs"), "utf8"), /import\("node:path"\)[^]*import\(`fs\/\$\{/);
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
+    const { loadPath, loadBelow } = await import(file);
+    assert.equal((await loadPath()).basename("/a/b"), "b");
+    assert.equal(typeof (await loadBelow("promises")), "function");
+  }
+});
+
+for (const [name, request, modules] of [
+  ["a module that is not listed", '"node:os"', ["node:path"]],
+  ["a module below an entry without a final slash", '"fs/promises"', ["fs"]],
+  ["a template below an entry without a final slash", "`fs/${name}`", ["fs"]],
+  ["a template that starts above the entry", "`f${name}`", ["fs/"]],
+  ["a template that reads import.meta", "`fs/${import.meta.url}`", ["fs/"]],
+  ["a computed name", "name", ["fs/", "node:path"]],
+  ["import options", '"node:path", { with: {} }', ["node:path"]],
+]) {
+  test(`import() stays in its file with ${name}`, () => {
+    const source = `const load = (name) => import(${request});\nexport { load };`;
+    const { entry, operation, out } = stageMove(source, [0], {
+      target: "moved.mjs",
+      importOrder: [],
+      imports: { "entry.mjs": ["moved.mjs"] },
+    });
+    const { reason } = certifyEquivalence([...hosts(...modules), entry, operation, out], 1);
+    assert.match(reason, /unit 0 uses import\(\) or import\.meta and must stay/);
+  });
+}
+
+test("import() of a host module does not move past an unknown call", () => {
+  const source = 'globalThis.hook?.(); const loaded = import("node:path"); export { loaded };';
+  const { entry, operation, out } = stageMove(source, [1], {
+    target: "moved.mjs",
+    importOrder: [],
+    imports: { "entry.mjs": ["moved.mjs"] },
+  });
+  const { reason } = certifyEquivalence([...hosts("node:path"), entry, operation, out], 1);
+  assert.match(reason, /`loaded`/);
+});

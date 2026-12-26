@@ -1260,11 +1260,12 @@ a spec. [Parser](../checker/Checker/Selector/Host.lean),
 
 A graph file can import a module that is not a file of the graph, such as a
 Node builtin. `modules` in the [`host` section](#host-section) names each one:
-`node:path`, `bun:ffi` or a bare specifier such as `fs/promises`. An import of
+`node:path`, `bun:ffi` or a bare specifier such as `fs/promises`. An entry that
+ends in `/`, such as `"@scope/"`, names every specifier below it. An import of
 any other is refused.
 
 **Premise (host modules).** The host resolves the specifier to a module
-outside the graph. Evaluating it runs no file of the graph, and it exports
+outside the graph, the same one whichever file asks. Evaluating it runs no file of the graph, and it exports
 every name the graph imports from it.
 
 Nothing else is assumed about it. The checker runs the module as one unknown
@@ -1275,7 +1276,12 @@ it; use `--equivalence-only` or `--placement-only`.
 
 An import list names a `node:` or `bun:` module by its specifier and a bare one
 as `host:fs/promises`. The emitted files keep the original specifiers. A
-namespace import (`import * as fs from "fs"`) works only for host modules. The
+namespace import (`import * as fs from "fs"`) works only for host modules.
+
+`import("node:path")` of a listed module does not pin its unit. Neither does a
+template such as ``import(`@scope/${name}.js`)`` whose text before the first
+`${` lies below an entry that ends in `/`, if it substitutes only variables. The
+checker treats the call as a call of an unknown function. The
 [host modules test](tests/publication/host_modules_test.mjs) covers these forms.
 
 ### Absolute import paths
@@ -1369,6 +1375,8 @@ Under `import_meta: { env: absent }`, an `import.meta.env` read does not pin its
 unit either. Under `import_meta: { require: same_in_every_module }`, nor does
 calling `import.meta.require` with a literal absolute path
 ([facts](#importmeta-facts)).
+
+Nor does [`import()` of a host module](#host-modules).
 
 Any other unit that contains `import()` or `import.meta` is pinned: it stays
 in its original module, and a move that selects it is refused. This holds for
