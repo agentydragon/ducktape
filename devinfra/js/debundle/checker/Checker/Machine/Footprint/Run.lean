@@ -1,6 +1,6 @@
 module
 
-public import Checker.Machine.Footprint.Edit
+public import Checker.Machine.Footprint.Probe
 public import Checker.Machine.HostFree
 import EsmSplit.CoreJS.GuardedPropertyWrite
 
@@ -18,7 +18,7 @@ namespace Debundle.Checker.Footprint
 
 open CoreJS HostFree
 
-variable {α β : Type} {s : State World.probe}
+variable {α β : Type} {s : Probe}
 
 inductive Outcome (α : Type) where
   | ok (v : α)
@@ -31,11 +31,11 @@ inductive Outcome (α : Type) where
   | .throw v => .throw v t
   | .fuel => .fuel
 
-structure Run (s : State World.probe) (m : ∀ w, M w α) where
+structure Run (s : Probe) (m : ∀ w, M w α) where
   reads : List Point
   edits : List Edit
   outcome : Outcome α
-  runs : ∀ w (t : State w), t.region = s.region → Alike reads s t →
+  runs : ∀ w (t : State w), t.region = s.region → Alike reads s.state t →
     FitsAll edits t ∧ (Answered reads t → m w t = outcome.at (runAll edits t))
 
 /-- The same result, reached at `t`. -/
@@ -96,14 +96,14 @@ theorem mem_merge {ps qs : List Point} {p : Point} : p ∈ merge ps qs ↔ p ∈
 namespace Run
 
 def cast {m m' : ∀ w, M w α} (a : Run s m)
-    (same : ∀ w (t : State w), t.region = s.region → Alike a.reads s t → m' w t = m w t) : Run s m' :=
+    (same : ∀ w (t : State w), t.region = s.region → Alike a.reads s.state t → m' w t = m w t) : Run s m' :=
   ⟨a.reads, a.edits, a.outcome, fun w t region agree =>
     ⟨(a.runs w t region agree).1, fun host => (same w t region agree).trans ((a.runs w t region agree).2 host)⟩⟩
 
 /-- The second half runs from the state the first one leaves. What it reads
 there is traced back to the points the first half does not itself settle. -/
 def bind {m : ∀ w, M w α} {g : ∀ w, α → M w β} (a : Run s m)
-    (next : ∀ v, Search (Run (runAll a.edits s) (fun w => g w v))) :
+    (next : ∀ v, Search (Run (s.runAll a.edits) (fun w => g w v))) :
     Search (Run s (fun w => m w >>= g w)) :=
   match h : a.outcome with
   | .ok v => do
@@ -111,9 +111,10 @@ def bind {m : ∀ w, M w α} {g : ∀ w, α → M w β} (a : Run s m)
     return ⟨merge (b.reads.flatMap (beforeAll a.edits)) a.reads, a.edits ++ b.edits, b.outcome, by
       intro w t region agree
       have first := a.runs w t region (agree.mono fun p mem => mem_merge.mpr (.inr mem))
-      have fits := (a.runs _ s rfl (.refl _ _)).1
-      have second := b.runs w (runAll a.edits t) (by simp [region]) fun p mem =>
-        alikeAll fits first.1 fun q inner =>
+      have fits := (a.runs _ s.state s.state_region (.refl _ _)).1
+      have second := b.runs w (runAll a.edits t) (by simp [region]) fun p mem => by
+        rw [s.runAll_state]
+        exact alikeAll fits first.1 fun q inner =>
           agree q (mem_merge.mpr (.inl (List.mem_flatMap.mpr ⟨p, mem, inner⟩)))
       refine ⟨fitsAll_append.mpr ⟨first.1, second.1⟩, fun host => ?_⟩
       rw [M.bind_apply, first.2 (host.mono fun p mem => mem_merge.mpr (.inr mem)), h, runAll_append]
@@ -126,23 +127,23 @@ def bind {m : ∀ w, M w α} {g : ∀ w, α → M w β} (a : Run s m)
 def ret (v : α) : Run s (fun w => (pure v : M w α)) := ⟨[], [], .ok v, fun _ _ _ _ => ⟨trivial, fun _ => rfl⟩⟩
 
 def ofBlind {m : ∀ w, M w α} (h : ∀ w, Blind (m World.probe) (m w)) : Search (Run s m) :=
-  match out : m World.probe s with
-  | .ok v _ => return ⟨[], [], .ok v, fun w t _ _ => ⟨trivial, fun _ => by rw [h w s t, out]; rfl⟩⟩
-  | .throw v _ => return ⟨[], [], .throw v, fun w t _ _ => ⟨trivial, fun _ => by rw [h w s t, out]; rfl⟩⟩
-  | .fuel => return ⟨[], [], .fuel, fun w t _ _ => ⟨trivial, fun _ => by rw [h w s t, out]; rfl⟩⟩
+  match out : m World.probe s.base with
+  | .ok v _ => return ⟨[], [], .ok v, fun w t _ _ => ⟨trivial, fun _ => by rw [h w s.base t, out]; rfl⟩⟩
+  | .throw v _ => return ⟨[], [], .throw v, fun w t _ _ => ⟨trivial, fun _ => by rw [h w s.base t, out]; rfl⟩⟩
+  | .fuel => return ⟨[], [], .fuel, fun w t _ _ => ⟨trivial, fun _ => by rw [h w s.base t, out]; rfl⟩⟩
   | .unknown .. | .violated _ => failure
 
 /-- `bind`, for a continuation that ignores the state. It runs at `s`, so
-the edits need not be applied to a copy of the store. -/
+the edits need not be applied. -/
 def then_ {m : ∀ w, M w α} {g : ∀ w, α → M w β} (a : Run s m)
     (h : ∀ v w, Blind (g World.probe v) (g w v)) : Search (Run s (fun w => m w >>= g w)) :=
   match first : a.outcome with
   | .ok v =>
-    have after {w} {t : State w} (region : t.region = s.region) (agree : Alike a.reads s t) (host : Answered a.reads t) :
-        (m w >>= g w) t = moved (g World.probe v s) (runAll a.edits t) := by
+    have after {w} {t : State w} (region : t.region = s.region) (agree : Alike a.reads s.state t) (host : Answered a.reads t) :
+        (m w >>= g w) t = moved (g World.probe v s.base) (runAll a.edits t) := by
       rw [M.bind_apply, (a.runs w t region agree).2 host, first]
-      exact h v w s _
-    match last : g World.probe v s with
+      exact h v w s.base _
+    match last : g World.probe v s.base with
     | .ok x _ => return ⟨a.reads, a.edits, .ok x, fun w t region agree =>
         ⟨(a.runs w t region agree).1, fun host => by rw [after region agree host, last]; rfl⟩⟩
     | .throw x _ => return ⟨a.reads, a.edits, .throw x, fun w t region agree =>
@@ -190,19 +191,19 @@ private theorem newCell_next {w : World} {t : State w} {n : Nat} (b : Binding)
 /-- A new object takes the next address of the current region, whatever the
 region's earlier objects now hold. -/
 def alloc? (o : Obj) : Search (Run s (fun w => (alloc o : M w Addr))) :=
-  match row : (s.heap[s.region]?).map Array.size with
+  match row : (s.objects? s.region).map Array.size with
   | none => failure
   | some n => return ⟨[.objectCount s.region], [.alloc ⟨s.region, n⟩ o], .ok ⟨s.region, n⟩, by
       intro w t region agree
-      have size := (agree.objectCount (by simp)).trans row
+      have size := (agree.objectCount (by simp)).trans (s.state_heap _ ▸ row)
       exact ⟨⟨size, trivial⟩, fun _ => region ▸ alloc_next o (region ▸ size)⟩⟩
 
 def newCell? (b : Binding) : Search (Run s (fun w => (newCell b : M w Addr))) :=
-  match row : (s.cells[s.region]?).map Array.size with
+  match row : (s.bindings? s.region).map Array.size with
   | none => failure
   | some n => return ⟨[.bindingCount s.region], [.bind ⟨s.region, n⟩ b], .ok ⟨s.region, n⟩, by
       intro w t region agree
-      have size := (agree.bindingCount (by simp)).trans row
+      have size := (agree.bindingCount (by simp)).trans (s.state_cells _ ▸ row)
       exact ⟨⟨size, trivial⟩, fun _ => region ▸ newCell_next b (region ▸ size)⟩⟩
 
 def object? (a : Addr) : Search (Run s (fun w => (getNonProxyObj a : M w Obj))) :=
@@ -211,7 +212,7 @@ def object? (a : Addr) : Search (Run s (fun w => (getNonProxyObj a : M w Obj))) 
   | some o =>
     if plain : o.proxy = none then
       return ⟨[.object a], [], .ok o, fun w t _ agree => ⟨trivial, fun _ => by
-        have here := (agree.object (a := a) (by simp)).trans found
+        have here := (agree.object (a := a) (by simp)).trans (s.state_objAt a ▸ found)
         simp only [getNonProxyObj, here, plain]; rfl⟩⟩
     else failure
 
@@ -252,12 +253,12 @@ def modifyObj? (a : Addr) (f : Obj → Obj) : Search (Run s (fun w => (modifyObj
   match found : s.objAt a with
   | none => failure
   | some o => return ⟨[.object a], [.replace a (f o)], .ok (), fun w t _ agree => by
-      have here := (agree.object (a := a) (by simp)).trans found
+      have here := (agree.object (a := a) (by simp)).trans (s.state_objAt a ▸ found)
       exact ⟨⟨by simp only [Edit.Fits, here, Option.isSome_some], trivial⟩, fun _ => modifyObj_at here f⟩⟩
 
 /-! ## Composite operations -/
 
-def newCells? : (bs : List (Name × Binding)) → (s : State World.probe) →
+def newCells? : (bs : List (Name × Binding)) → (s : Probe) →
     Search (Run s (fun w => (newCells bs : M w (List (Name × Addr)))))
   | [], _ => return .ret []
   | (x, b) :: rest, s => do
@@ -310,7 +311,7 @@ def makeFunc? (env : Env) (f : Func) (display : DisplayName := f.display) :
           Run.branch (fun _ => initVar? env f.name (.obj a)) (fun _ => return .ret ())
         named.then_ (g := fun w _ => (pure (.obj a) : M w Val)) fun _ _ => blind_pure _
 
-private def hoist? (env : Env) : (fs : List Func) → (s : State World.probe) →
+private def hoist? (env : Env) : (fs : List Func) → (s : Probe) →
     Search (Run s (fun w => (fs.forM (fun f => do initVar env f.name (← makeFunc env f)) : M w Unit)))
   | [], _ => return .ret ()
   | f :: fs, s => do
@@ -408,7 +409,7 @@ def setOwn? (n : Nat) (base key v : Val) :
             | some (.data _ true e c) =>
               let f := Obj.withWrite (Obj.replaceData name v e c)
               return ⟨[.object a], [.replace a (f o)], .ok (), fun w t _ agree => by
-                have here := (agree.object (a := a) (by simp)).trans found
+                have here := (agree.object (a := a) (by simp)).trans (s.state_objAt a ▸ found)
                 refine ⟨⟨by simp only [Edit.Fits, here, Option.isSome_some], trivial⟩, fun _ => ?_⟩
                 subst same
                 refine (setProp_ownWritable _ _ _ here ok.2.1 ok.2.2.1 ok.2.2.2 field).trans ?_

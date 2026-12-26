@@ -1317,13 +1317,21 @@ lean_library(
 )
 
 lean_library(
+    name = "checker_machine_footprint_probe",
+    testonly = False,
+    srcs = ["Checker/Machine/Footprint/Probe.lean"],
+    module_system = True,
+    deps = [":checker_machine_footprint_edit"],
+)
+
+lean_library(
     name = "checker_machine_footprint_run",
     testonly = False,
     srcs = ["Checker/Machine/Footprint/Run.lean"],
     module_system = True,
     private_deps = ["//devinfra/js/debundle:corejs_guarded_property_write"],
     deps = [
-        ":checker_machine_footprint_edit",
+        ":checker_machine_footprint_probe",
         ":checker_machine_host_free",
     ],
 )
@@ -1405,7 +1413,7 @@ lean_library(
     srcs = ["Checker/Machine/Footprint/Visible.lean"],
     module_system = True,
     deps = [
-        ":checker_machine_footprint_edit",
+        ":checker_machine_footprint_probe",
         ":checker_machine_unreached",
     ],
 )

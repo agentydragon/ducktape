@@ -1,6 +1,6 @@
 module
 
-public import Checker.Machine.Footprint.Edit
+public import Checker.Machine.Footprint.Probe
 public import Checker.Machine.Unreached
 public import Std.Data.HashSet.Lemmas
 
@@ -87,29 +87,29 @@ private theorem objectOk_fill (known : ∀ name ∈ names, ∀ n ∈ (σ name).n
   Access [] (Reached (· ∈ visible)) s
 
 /-- The content of one point refers only to visible regions. -/
-def pointOk (names : Std.HashSet String) (visible : Std.HashSet Nat) (s : State World.probe) : Point → Bool
+def pointOk (names : Std.HashSet String) (visible : Std.HashSet Nat) (s : Probe) : Point → Bool
   | .binding a => (s.cellAt a).all (bindingOk names (within visible))
   | .object a => (s.objAt a).all (objectOk names (within visible))
   | _ => true
 
-def regionOk (names : Std.HashSet String) (visible : Std.HashSet Nat) (s : State World.probe) (r : Nat) : Bool :=
-  (s.cells[r]?.getD #[]).all (bindingOk names (within visible)) &&
-    (s.heap[r]?.getD #[]).all (objectOk names (within visible))
+def regionOk (names : Std.HashSet String) (visible : Std.HashSet Nat) (s : Probe) (r : Nat) : Bool :=
+  ((s.bindings? r).getD #[]).all (bindingOk names (within visible)) &&
+    ((s.objects? r).getD #[]).all (objectOk names (within visible))
 
-private theorem regionOk_binding {visible : Std.HashSet Nat} {s : State World.probe} {a : Addr}
+private theorem regionOk_binding {visible : Std.HashSet Nat} {s : Probe} {a : Addr}
     (ok : regionOk names visible s a.region = true) : pointOk names visible s (.binding a) = true := by
-  simp only [pointOk, State.cellAt]
-  cases found : (s.cells[a.region]?).bind (·[a.index]?) with
+  simp only [pointOk, Probe.cellAt]
+  cases found : (s.bindings? a.region).bind (·[a.index]?) with
   | none => rfl
   | some b =>
     obtain ⟨row, hr, hi⟩ := Option.bind_eq_some_iff.mp found
     simp only [regionOk, hr, Option.getD_some, Bool.and_eq_true] at ok
     exact Array.all_eq_true_iff_forall_mem.mp ok.1 b (Array.mem_of_getElem? hi)
 
-private theorem regionOk_object {visible : Std.HashSet Nat} {s : State World.probe} {a : Addr}
+private theorem regionOk_object {visible : Std.HashSet Nat} {s : Probe} {a : Addr}
     (ok : regionOk names visible s a.region = true) : pointOk names visible s (.object a) = true := by
-  simp only [pointOk, State.objAt]
-  cases found : (s.heap[a.region]?).bind (·[a.index]?) with
+  simp only [pointOk, Probe.objAt]
+  cases found : (s.objects? a.region).bind (·[a.index]?) with
   | none => rfl
   | some b =>
     obtain ⟨row, hr, hi⟩ := Option.bind_eq_some_iff.mp found
@@ -126,9 +126,9 @@ private theorem regionOk_object {visible : Std.HashSet Nat} {s : State World.pro
 set, and so does whatever was written into the old one. `s` describes `t` at
 every point that `holds`; outside the old set that is every point. -/
 theorem Closed.grow {w : World} {visible : Std.HashSet Nat} {added : List Nat} {mid t : State w}
-    {s : State World.probe} {holds : Point → Bool} {written : List Point} (old : Closed visible mid)
+    {s : Probe} {holds : Point → Bool} {written : List Point} (old : Closed visible mid)
     (handed : t.world.handed = mid.world.handed) (same : ∀ q r, q.region? = some r → r ∈ visible → q ∉ written → q.view t = q.view mid)
-    (agree : ∀ q, holds q = true → q.view t = (q.view s).fill σ)
+    (agree : ∀ q, holds q = true → q.view t = (q.view s.state).fill σ)
     (exact : ∀ q r, q.region? = some r → r ∉ visible → holds q = true)
     (known : ∀ name ∈ names, ∀ n ∈ (σ name).nodes, n.addr.region ∈ visible)
     (rows : added.all (regionOk names (visible.insertMany added) s) = true)
@@ -150,7 +150,7 @@ theorem Closed.grow {w : World} {visible : Std.HashSet Nat} {added : List Nat} {
     have view (q : holds (.binding a) = true) (ok : pointOk names next s (.binding a) = true) :
         within next dst = true := by
       have at_a := agree _ q
-      simp only [Point.view, View.fill, View.binding.injEq, found] at at_a
+      simp only [Point.view, View.fill, View.binding.injEq, found, s.state_cellAt] at at_a
       obtain ⟨c, here, eq⟩ := Option.map_eq_some_iff.mp at_a.symm
       simp only [pointOk, here, Option.all_some] at ok
       exact bindingOk_fill named ok dst (eq ▸ node)
@@ -166,7 +166,7 @@ theorem Closed.grow {w : World} {visible : Std.HashSet Nat} {added : List Nat} {
     have view (q : holds (.object a) = true) (ok : pointOk names next s (.object a) = true) :
         within next dst = true := by
       have at_a := agree _ q
-      simp only [Point.view, View.fill, View.object.injEq, found] at at_a
+      simp only [Point.view, View.fill, View.object.injEq, found, s.state_objAt] at at_a
       obtain ⟨c, here, eq⟩ := Option.map_eq_some_iff.mp at_a.symm
       simp only [pointOk, here, Option.all_some] at ok
       exact objectOk_fill named ok dst (eq ▸ node)
@@ -182,18 +182,18 @@ theorem Closed.grow {w : World} {visible : Std.HashSet Nat} {added : List Nat} {
 /-! ## Finding the regions that join -/
 
 /-- The regions reachable from `todo` that are not yet visible. -/
-partial def reachable (s : State World.probe) (visible : Std.HashSet Nat) (found : Std.HashSet Nat) :
+partial def reachable (s : Probe) (visible : Std.HashSet Nat) (found : Std.HashSet Nat) :
     List Nat → Std.HashSet Nat
   | [] => found
   | r :: todo =>
     if visible.contains r || found.contains r then reachable s visible found todo
     else
-      let targets := (s.cells[r]?.getD #[]).foldl (init := rowTargets (s.heap[r]?.getD #[])) fun acc b =>
+      let targets := ((s.bindings? r).getD #[]).foldl (init := rowTargets ((s.objects? r).getD #[])) fun acc b =>
         b.nodes.foldl (init := acc) fun out n => out.insert n.addr.region
       reachable s visible (found.insert r) (targets.toList ++ todo)
 
 /-- The regions to which the content of a point refers. -/
-def targets (s : State World.probe) : Point → List Nat
+def targets (s : Probe) : Point → List Nat
   | .binding a => (s.cellAt a).toList.flatMap fun b => b.nodes.map (·.addr.region)
   | .object a => (s.objAt a).toList.flatMap fun o => o.nodes.map (·.addr.region)
   | _ => []

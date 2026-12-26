@@ -16,7 +16,7 @@ namespace Debundle.Checker.Relational
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.Machine Debundle.Checker Debundle.Checker.Footprint
 
-variable {s : State World.probe} {us vs : List LinkedUnit} {u : LinkedUnit}
+variable {s : Probe} {us vs : List LinkedUnit} {u : LinkedUnit}
 
 /-- A list ends normally, or with a thrown value in the region that threw it. -/
 @[expose] def finish {w : World} (stop : Option (Val × Nat)) (t : State w) : Res w Unit :=
@@ -26,29 +26,29 @@ variable {s : State World.probe} {us vs : List LinkedUnit} {u : LinkedUnit}
 
 /-- What `us` does from every state between statements, of any world, that
 agrees with `s` at `needs` and gives the answers listed there. -/
-structure Effect (s : State World.probe) (us : List LinkedUnit) where
+structure Effect (s : Probe) (us : List LinkedUnit) where
   needs : List Point
   edits : List Edit
   /-- The state after `edits`, kept so that each statement costs only its own edits. -/
-  now : State World.probe
-  now_eq : now = runAll edits s
+  now : Probe
+  now_eq : now.state = runAll edits s.state
   stop : Option (Val × Nat)
   threshold : Nat
-  runs : ∀ w σ (t : State w), t.region = 0 → Agree σ needs s t → FitsAll (fillAll σ edits) t ∧ (Answered needs t →
+  runs : ∀ w σ (t : State w), t.region = 0 → Agree σ needs s.state t → FitsAll (fillAll σ edits) t ∧ (Answered needs t →
     ∀ fuel, Machine.runUnits fuel us t =
       if fuel < threshold then .fuel else finish stop (runAll (fillAll σ edits) t))
 
-def Effect.nil (s : State World.probe) : Effect s [] :=
+def Effect.nil (s : Probe) : Effect s [] :=
   ⟨[], [], s, rfl, none, 0, fun _ _ _ _ _ => ⟨trivial, fun _ _ => rfl⟩⟩
 
-theorem Effect.nil_needs (s : State World.probe) : (Effect.nil s).needs = [] := by rfl
+theorem Effect.nil_needs (s : Probe) : (Effect.nil s).needs = [] := by rfl
 
-theorem Effect.fits (x : Effect s us) (root : s.region = 0) : FitsAll x.edits s := by
-  have := (x.runs _ Val.host s root (.refl _ _)).1
+theorem Effect.fits (x : Effect s us) (root : s.region = 0) : FitsAll x.edits s.state := by
+  have := (x.runs _ Val.host s.state root (.refl _ _)).1
   rwa [fillAll_same] at this
 
 private theorem single (x : Summary s u) {w : World} {σ : Valuation} {t : State w} (root : t.region = 0)
-    (agree : Agree σ x.needs s t) (host : Answered x.needs t) (fuel : Nat) :
+    (agree : Agree σ x.needs s.state t) (host : Answered x.needs t) (fuel : Nat) :
     Machine.runUnits fuel [u] t = if fuel < x.threshold then .fuel else
       finish (match x.exit with | .ok _ => none | .error v => some (v, u.id+1)) (runAll (fillAll σ x.edits) t) := by
   have step := (x.runs w σ t agree).2 host fuel
@@ -69,11 +69,11 @@ private theorem single (x : Summary s u) {w : World} {σ : Valuation} {t : State
 
 /-- Follow one more statement. -/
 def Effect.append (x : Effect s us) (root : s.region = 0) (going : x.stop = none) (y : Summary x.now u) : Effect s (us ++ [u]) :=
-  ⟨x.needs ++ x.before y.needs, x.edits ++ y.edits, runAll y.edits x.now,
-    (congrArg (runAll y.edits) x.now_eq).trans (runAll_append _ _ _).symm,
+  ⟨x.needs ++ x.before y.needs, x.edits ++ y.edits, x.now.runAll y.edits,
+    ((x.now.runAll_state _).trans (congrArg (runAll y.edits) x.now_eq)).trans (runAll_append _ _ _).symm,
     (match y.exit with | .ok _ => none | .error v => some (v, u.id+1)), max x.threshold y.threshold, fun w σ t root' agree => by
       obtain ⟨fits, run⟩ := x.runs w σ t root' (agree.mono fun p mem => List.mem_append_left _ mem)
-      have reached : Agree σ y.needs x.now (runAll (fillAll σ x.edits) t) := by
+      have reached : Agree σ y.needs x.now.state (runAll (fillAll σ x.edits) t) := by
         exact fun p mem => (agreesAll (x.fits root) fits fun q inner =>
           agree q (List.mem_append_right _ (List.mem_flatMap.mpr ⟨p, mem, inner⟩))).trans
             (congrArg (fun now => (p.view now).fill σ) x.now_eq.symm)
@@ -91,9 +91,9 @@ theorem Effect.append_needs (x : Effect s us) (root : s.region = 0) (going : x.s
     (x.append root going y).needs = x.needs ++ x.before y.needs := by rfl
 
 /-- An effect holds at any other state that agrees with its needs. -/
-def Effect.move? (x : Effect s us) (t : State World.probe) : Option { y : Effect t us // y.needs = x.needs } := do
+def Effect.move? (x : Effect s us) (t : Probe) : Option { y : Effect t us // y.needs = x.needs } := do
   let ⟨same⟩ ← agree? s t x.needs
-  return ⟨⟨x.needs, x.edits, runAll x.edits t, rfl, x.stop, x.threshold, fun w σ r root agree => x.runs w σ r root fun p mem =>
+  return ⟨⟨x.needs, x.edits, t.runAll x.edits, t.runAll_state _, x.stop, x.threshold, fun w σ r root agree => x.runs w σ r root fun p mem =>
     (agree p mem).trans (congrArg (View.fill σ) (same p mem))⟩, rfl⟩
 
 /-! ## Comparing two effects -/
@@ -104,7 +104,7 @@ structure SameEffect (x : Effect s us) (y : Effect s vs) where
   needs : List Point
   left : ∀ p ∈ x.needs, p ∈ needs
   right : ∀ p ∈ y.needs, p ∈ needs
-  same : ∀ w σ (t : State w), t.region = 0 → Agree σ needs s t →
+  same : ∀ w σ (t : State w), t.region = 0 → Agree σ needs s.state t →
     runAll (fillAll σ x.edits) t = runAll (fillAll σ y.edits) t
 
 /-- Compare the points either effect writes. The effects may make different
@@ -124,14 +124,14 @@ def coincide (x : Effect s us) (y : Effect s vs) (root : s.region = 0) : Except 
 
 /-- Below `bound` the statement runs out of fuel. This holds even if it calls
 the host later, so it bounds the fuel of a run that got past it. -/
-structure Early (s : State World.probe) (u : LinkedUnit) where
+structure Early (s : Probe) (u : LinkedUnit) where
   needs : List Point
   bound : Nat
-  runs : ∀ w σ (t : State w), Agree σ needs s t → Answered needs t → ∀ fuel, fuel < bound →
+  runs : ∀ w σ (t : State w), Agree σ needs s.state t → Answered needs t → ∀ fuel, fuel < bound →
     ∀ us, Machine.runUnits fuel (u :: us) t = .fuel
 
-private def early? (answers : Answers) (s : State World.probe) (u : LinkedUnit) (fuel : Nat) : Option (Early s u) := do
-  let a ← (statement? answers fuel u.env u.stmt { s with region := u.id+1 }).run' (1000 + fuel)
+private def early? (answers : Answers) (s : Probe) (u : LinkedUnit) (fuel : Nat) : Option (Early s u) := do
+  let a ← (statement? answers fuel u.env u.stmt (s.enter (u.id+1))).run' (1000 + fuel)
   match out : a.outcome with
   | .fuel =>
     return ⟨a.reads, fuel+1, fun w σ t agree host less le us => by
@@ -145,7 +145,7 @@ private def early? (answers : Answers) (s : State World.probe) (u : LinkedUnit) 
 
 /-- Most statements reach the host or finish within a few steps. A lower bound
 than the exact one is sound, and at worst refuses a pair. -/
-def early (answers : Answers) (s : State World.probe) (u : LinkedUnit) : Early s u :=
+def early (answers : Answers) (s : Probe) (u : LinkedUnit) : Early s u :=
   go ⟨[], 0, fun _ _ _ _ _ _ less => absurd less (Nat.not_lt_zero _)⟩ 64 1
 where
   go (last : Early s u) : Nat → Nat → Early s u

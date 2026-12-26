@@ -11,7 +11,7 @@ namespace Debundle.Checker.Footprint
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.Machine HostFree
 
-variable {s : State World.probe} {a b u : LinkedUnit}
+variable {s : Probe} {a b u : LinkedUnit}
 
 /-- How a statement ends, with the region it leaves current. A throw keeps
 the statement's own region; a completion returns to region zero. -/
@@ -26,23 +26,23 @@ writes and allocates exactly `edits` with those values, ends as `exit` says,
 and exhausts exactly the fuel bounds below `threshold`. The host must give the
 answers listed in `needs`. A statement that could consult the host in any
 other way, or inspect a symbol, has no summary. -/
-structure Summary (s : State World.probe) (u : LinkedUnit) where
+structure Summary (s : Probe) (u : LinkedUnit) where
   needs : List Point
   edits : List Edit
   exit : Except Val Flow
   threshold : Nat
-  runs : ∀ w σ (t : State w), Agree σ needs s t → FitsAll (fillAll σ edits) t ∧ (Answered needs t → ∀ fuel,
+  runs : ∀ w σ (t : State w), Agree σ needs s.state t → FitsAll (fillAll σ edits) t ∧ (Answered needs t → ∀ fuel,
     CoreJS.inRegion u.id (Machine.execStmt fuel u.env u.stmt) t =
       if fuel < threshold then .fuel else ending exit u.id (runAll (fillAll σ edits) t))
 
-theorem Summary.fits (x : Summary s u) : FitsAll x.edits s := by
-  have := (x.runs _ Val.host s (.refl _ _)).1
+theorem Summary.fits (x : Summary s u) : FitsAll x.edits s.state := by
+  have := (x.runs _ Val.host s.state (.refl _ _)).1
   rwa [fillAll_same] at this
 
 @[expose] def Summary.throws (x : Summary s u) : Bool := x.exit matches .error _
 
 theorem Summary.runUnits (x : Summary s u) (normal : x.throws = false) {w : World} {σ : Valuation}
-    {t : State w} (agree : Agree σ x.needs s t) (host : Answered x.needs t) (us : List LinkedUnit) (fuel : Nat) :
+    {t : State w} (agree : Agree σ x.needs s.state t) (host : Answered x.needs t) (us : List LinkedUnit) (fuel : Nat) :
     Machine.runUnits fuel (u :: us) t =
       if fuel < x.threshold then .fuel else Machine.runUnits fuel us { runAll (fillAll σ x.edits) t with region := 0 } := by
   have step := (x.runs w σ t agree).2 host fuel
@@ -61,9 +61,9 @@ theorem Summary.runUnits (x : Summary s u) (normal : x.throws = false) {w : Worl
 activations. Fuel alone bounds a statement that makes no call. -/
 private def work := 5000
 
-private def active (s : State World.probe) (u : LinkedUnit) : State World.probe := { s with region := u.id+1 }
+private def active (s : Probe) (u : LinkedUnit) : Probe := s.enter (u.id+1)
 
-private def attempt? (answers : Answers) (s : State World.probe) (u : LinkedUnit) (fuel : Nat) :
+private def attempt? (answers : Answers) (s : Probe) (u : LinkedUnit) (fuel : Nat) :
     Option (Symbolic (active s u) (fun w _ => (Machine.execStmt fuel u.env u.stmt : M w Flow))) :=
   (statement? answers fuel u.env u.stmt (active s u)).run' (work + fuel)
 
@@ -102,7 +102,7 @@ private def parts (u : LinkedUnit) : Nat :=
 /-- The number of steps to the end. A literal too long for `limit` gets a
 bound for its size: an array element takes four steps and a field six. Other
 statements that reach `limit` probably never end. -/
-private def steps? (answers : Answers) (s : State World.probe) (u : LinkedUnit) : Option Nat :=
+private def steps? (answers : Answers) (s : Probe) (u : LinkedUnit) : Option Nat :=
   within limit <|> do
     guard (limit < 8 * parts u)
     within (min longest (8 * parts u))
@@ -128,7 +128,7 @@ private theorem at_boundary {α : Type} {w : World} {run : Nat → Res w α} {k 
     · exact h.symm.trans done
 
 /-- The summary, if `k` is the last bound that exhausts. -/
-private def summaryAt? (answers : Answers) (s : State World.probe) (u : LinkedUnit) (k : Nat) : Option (Summary s u) := do
+private def summaryAt? (answers : Answers) (s : Probe) (u : LinkedUnit) (k : Nat) : Option (Summary s u) := do
   let short ← attempt? answers s u k
   guard (short.outcome matches .fuel)
   let done ← attempt? answers s u (k+1)
@@ -142,7 +142,7 @@ private def summaryAt? (answers : Answers) (s : State World.probe) (u : LinkedUn
     return ⟨merge short.reads done.reads, done.edits, exit, k+1, by
       intro w σ t agree
       have sub {ps} (h : ∀ p ∈ ps, p ∈ merge short.reads done.reads) :
-          Agree σ ps (active s u) { t with region := u.id+1 } :=
+          Agree σ ps (active s u).state { t with region := u.id+1 } :=
         (agree_setRegion _ _).mpr (agree.mono h)
       have first := short.runs w σ { t with region := u.id+1 } rfl (sub fun p mem => mem_merge.mpr (.inl mem))
       have second := done.runs w σ { t with region := u.id+1 } rfl (sub fun p mem => mem_merge.mpr (.inr mem))
@@ -156,7 +156,7 @@ private def summaryAt? (answers : Answers) (s : State World.probe) (u : LinkedUn
 /-- Follow a statement from `s` and keep what it reads and writes. `s` need
 not be the state it later runs from: only `needs` has to agree there, and the
 host has to give the answers used. -/
-def summary? (answers : Answers) (s : State World.probe) (u : LinkedUnit) : Option (Summary s u) := do
+def summary? (answers : Answers) (s : Probe) (u : LinkedUnit) : Option (Summary s u) := do
   let steps ← steps? answers s u
   -- Without a nested call the bound is the number of steps taken. A nested
   -- call gets the fuel its caller has left, so the bound is smaller.

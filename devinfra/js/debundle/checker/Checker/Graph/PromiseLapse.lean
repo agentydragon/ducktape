@@ -33,12 +33,12 @@ private def patched? : Stmt → Option String
 
 /-- The first statement without a summary, if others follow it. Both orders of
 an accepted split reach the same one. -/
-private def lapse? (ps : List HostPromise) : State World.probe → List LinkedUnit → Option LinkedUnit
+private def lapse? (ps : List HostPromise) : Probe → List LinkedUnit → Option LinkedUnit
   | _, [] | _, [_] => none
   | s, u :: us =>
     match summary? (promisedAnswers ps) s u with
     | none => some u
-    | some y => if y.throws then none else lapse? ps { runAll y.edits s with region := 0 } us
+    | some y => if y.throws then none else lapse? ps ((s.runAll y.edits).enter 0) us
 
 structure PromiseLapse where
   unit : GraphUnitId
@@ -47,7 +47,7 @@ structure PromiseLapse where
 def GraphState.promiseLapse? (state : GraphState) : Option PromiseLapse := do
   guard !state.promises.isEmpty
   let units := (unitsOf state.originalLink.linked).filter fun u => !u.stmt.inert
-  let u ← lapse? state.promises state.originalLink.ready units
+  let u ← lapse? state.promises (.of state.originalLink.ready) units
   let statement := state.describeUnit u.id
   let cause := match patched? u.stmt with
     | some property => s!"{statement} replaces `{property}`, and the checker cannot follow that yet."

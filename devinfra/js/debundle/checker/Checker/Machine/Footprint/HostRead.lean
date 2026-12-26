@@ -14,7 +14,7 @@ namespace Debundle.Checker.Footprint
 
 open CoreJS HostFree
 
-variable {s : State World.probe}
+variable {s : Probe}
 
 /-- The facts to assume about the host. -/
 structure Answers where
