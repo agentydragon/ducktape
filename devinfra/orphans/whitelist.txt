@@ -118,7 +118,6 @@ tana/export/references/**
 # TODO/notes files
 *-TODO
 **/TODO
-**/pytest-todo
 
 # Extensionless scripts and misc non-code files
 *.service
