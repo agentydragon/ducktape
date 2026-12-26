@@ -44,3 +44,16 @@ re-derive; Agent SDK facts are as of SDK 0.1.48 / Claude CLI 2.1.71 (2026-07-31)
   `CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING=1`; persist raw events before parsing.
 - **OTel metrics need cumulative temporality**, or they vanish silently:
   <../../cluster/docs/lessons_learned/2026_07_31_claude_code_otel_delta_temporality.md>.
+
+## Transcript replay checks
+
+Before relying on an [SDK store](https://code.claude.com/docs/en/agent-sdk/session-storage),
+recheck the [adapter notes](https://github.com/agentydragon/ducktape/blob/313946c329410a3e2658787c5c36715d4f8bb9cb/haku/TODO.md#later-post-v0)
+against the chosen SDK version.
+
+- Run `claude_agent_sdk.testing.run_session_store_conformance` on `append` and
+  `load`. Check compatibility with file checkpointing and `persist_session=False`.
+- Compare raw `load()` with local JSONL and `get_session_messages_from_store()`
+  across compaction. Check for missing pre-compaction turns.
+- Exercise dropped and redelivered batches. Surface `mirror_error`, deduplicate
+  on `entry.uuid` and verify completeness against the local file.
