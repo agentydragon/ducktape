@@ -40,7 +40,7 @@ images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-firecracker-launcher
     newTag: devel-20261226044227-ac47fcd # {"$imagepolicy": "flux-system:agentplane-firecracker-launcher:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environment-vm
-    newTag: devel-20261226061944-4e9a6c0 # {"$imagepolicy": "flux-system:agentplane-environment-vm:tag"}
+    newTag: devel-20261226063822-dda9b41 # {"$imagepolicy": "flux-system:agentplane-environment-vm:tag"}
   # The `agentplane` command disk beside the VM guest and as an image volume in the environment Pod.
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runner-disk
     newTag: devel-20261226052805-cd154d2 # {"$imagepolicy": "flux-system:agentplane-runner-disk:tag"}
