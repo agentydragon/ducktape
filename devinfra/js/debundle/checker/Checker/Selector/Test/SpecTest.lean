@@ -121,30 +121,25 @@ private def testConfig : IO Unit := do
     "    unassigned_mode: { kind: catchall_file }",
     "    imports: []",
     "  library: { file: chunk-0a1b2c.js }",
-    "chunk_renames:",
-    "  static/app:",
-    "    members: []"]
+    "chunk_renames: { static/app: { members: [] } }"]
   let config ← IO.ofExcept (parseAuthoringConfig configYaml)
   check (config.mainChunkId == "static/app") "main_chunk_id was not read"
   check (config.moduleRoots ==
       #[("chunks/entry", "static/app"), ("chunks/shared", "static/app"), ("chunks/vendor", "vendor")])
     "module_roots were not read in authoring order"
-  check (config.chunkFiles == #[("static/app", "main-3f9c.js"), ("library", "chunk-0a1b2c.js")])
+  check (config.chunks.map (·.file) == #[some "main-3f9c.js", none, none, some "chunk-0a1b2c.js"])
     "chunk files were not read"
-  check (config.importOrder == #[
-      ("static/app", #["modules/runtime", "modules/helpers"]),
-      ("vendor", #["packages/excalidraw/colors", "packages/math/vector"])])
+  check (config.chunks.map (·.importOrder) == #[
+      some #["modules/runtime", "modules/helpers"],
+      some #["packages/excalidraw/colors", "packages/math/vector"], none, none])
     "authored import_order paths were not canonicalized in order"
-  check (config.chunkImports == #[
-    ("static/app", #[.qualified "vendor" "helpers/invoke", .chunk "vendor", .module "modules/runtime"]),
-    ("extra", #[])])
+  check (config.chunks.map (·.imports) == #[
+    some #[.qualified "vendor" "helpers/invoke", .chunk "vendor", .module "modules/runtime"], none, some #[], none])
     "chunk imports did not preserve order, qualification, and explicit empty lists"
-  check (config.inputs != .mapping #[] && config.unassignedMode[0]? == some ("static/app", .inlineInEntry))
-    "inputs and unassigned mode were not retained"
-  check (config.unassignedMode.filterMap (·.2.catchall) == #["shared/rest", "residual/unhandled"])
+  check ((config.chunk "static/app").unassignedMode == some .inlineInEntry)
+    "unassigned mode was not retained"
+  check (config.chunks.filterMap (·.mode.catchall) == #["shared/rest", "residual/unhandled"])
     "catchall targets did not follow import_order path rules and defaults"
-  let renames ← IO.ofExcept (Yaml.find (.mapping config.metadata) "chunk_renames")
-  check (renames != .mapping #[]) "unrelated config metadata was dropped"
   let defaultRootsYaml := String.intercalate "\n" [
     "main_chunk_id: main",
     "inputs: { root: snapshot, js_list_path: chunks.txt }",

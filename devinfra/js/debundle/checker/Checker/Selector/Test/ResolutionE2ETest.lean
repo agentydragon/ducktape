@@ -73,7 +73,7 @@ public def main : IO Unit := do
   let sourceText ← IO.FS.readFile (root / "main.js")
   let parsed ← IO.ofExcept (NativeJs.resolveSource sourceText)
   let digest := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-  let some (_, importOrder) := config.importOrder.find? (·.1 == "main") |
+  let some importOrder := (config.chunk "main").importOrder |
     throw (IO.userError "authoring config omitted the main chunk import order")
   let input : ChunkProgram := {
     chunk := config.mainChunkId
