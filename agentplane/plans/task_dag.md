@@ -3060,27 +3060,19 @@ from the original typed RPC response using the current schema? A change in field
 or rendering defaults can change what an agent sees even when the protobuf remains readable.
 Decide what replay must preserve before choosing a storage format or resuming conversion.
 
-### Dispatch receipt retention
-
-Roll out [the reader change](https://github.com/agentydragon/ducktape/pull/28125)
-to all Sessions replicas before [Goose 61](https://github.com/agentydragon/ducktape/pull/28126).
-Repeat the [preflight](migration_census.md#environments-and-dispatcher-session_dispatcher)
-before dropping the table. Verify retained commands and stale cursor rejection after rollout.
-The separate Environment deletion fence remains in use.
-
 ### Runtime launch compatibility
 
-[#28109](https://github.com/agentydragon/ducktape/pull/28109) switched the Pod, VM and
-Firecracker commands to `launch.pb` and stopped writing the duplicate HarnessStore UID.
-[Staging at 04:05 UTC on 2026-12-26](migration_census.md) had both Pod templates on
-the new path, all four templates on runner disk `831b2e2` and the VM image still at
-`251c063`. There were no active Environment Runtimes.
+[#28109](https://github.com/agentydragon/ducktape/pull/28109) switched launch commands to
+`launch.pb`. [#28114](https://github.com/agentydragon/ducktape/pull/28114) removed the filename
+alias and HarnessStore UID sidecar reader. [#28085](https://github.com/agentydragon/ducktape/pull/28085)
+also moved Runtime data to a separate volume.
 
-**RUNTIME_LAUNCH_PIN_RETIRE** — keep [#28114](https://github.com/agentydragon/ducktape/pull/28114)
-in draft until the controller and guest images roll out. Check that no live or saved
-launch command uses the old argument. Verify a managed HarnessStore starts with
-[the binary UID](../env/runtime/docs/config.md) and no sidecar, then restarts on the same volume
-before removing the readers.
+**RUNTIME_LAUNCH_VERIFY** — check the [staging inventory](migration_census.md) against
+the [template rollout checks](../controlplane/environments/README.md#rolling-out-environmenttemplate-fields).
+Verify the saved Pod specs and the actual KubeVirt and Firecracker guest units use
+`launch.pb` and mount a writable `/runtime`. Check live workloads for the retired argument.
+Confirm a managed HarnessStore starts with [the binary UID](../env/runtime/docs/config.md)
+and no sidecar, then restarts on the same volume with that UID.
 
 ### Existing Go layout work
 

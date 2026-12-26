@@ -5,20 +5,23 @@ the time and active staging images with the results. Treat a timeout or a
 missing result as unknown. Recheck after a rollback or a change of writer. See
 [cutover tasks](task_dag.md#stored-data-cutovers).
 
-Current staging baseline, 2026-12-26 03:28 UTC (`postgres-3`): Environments Goose 32,
-Dispatcher Goose 59, Actions Goose 29, App migration 15 and Policy Goose 41. The Environment
-`sandbox_record.object` and `environment_template.spec` columns and the Policy `object` and
-`binding_projection_supplied` columns are gone. App has no null draft bodies and no legacy replay
-table. At 04:05 UTC, Dispatcher had reached Goose 60 on Sessions image `831b2e2`,
-with 355/355 mailboxes and zero Environments. Two Pod templates now use `launch.pb`; all four
-templates use `runner-disk` `831b2e2`, while the VM image remains `251c063`. The runtime rollout is
-incomplete. Use the remaining checks below before another conversion; the old pre-cutover checks
-are no longer valid for retired columns.
+At 05:15 UTC on 2026-12-26 the staging primary (`postgres-1`) ran Environments Goose 33
+and Dispatcher Goose 61. Sessions and Actions each had two ready replicas on `ab127cb`.
+Actions started with `orchestration_v1` and no `hidden_actions` entry after
+[the validator cleanup](https://github.com/agentydragon/ducktape/pull/28138).
+The [Action result storage decision](#actions-actions) remains paused.
+
+All four EnvironmentTemplates were Ready and Synced at their current generations. Saved
+UIDs and image references matched the declarations. Both Pod specs passed `launch.pb`
+and mounted `/runtime`. The four runner disks and Firecracker launcher were on `ac47fcd`,
+but both guest images were still on `251c063`. Those units pass `launch.json` and lack
+the writable Runtime mount. No Environment was active. Check the
+[launch rollout](task_dag.md#runtime-launch-compatibility) before relying on guest startup.
 
 ## Environments and Dispatcher (session_dispatcher)
 
-Check schema versions first. For [typed records](../controlplane/environments/README.md#typed-environment-fields)
-at Goose 24 or later, include binary details. Expect full coverage after the verification at 26.
+Check schema versions first. Expect [typed records](../controlplane/environments/README.md#typed-environment-fields)
+for every Environment, including binary details.
 A receipt count alone cannot show whether every retryable create has a matching receipt.
 
 ```sql
@@ -45,26 +48,13 @@ LEFT JOIN environment_records.environment_create_receipt c ON c.environment_uid 
 ROLLBACK;
 ```
 
-**Only for Goose 20–27.** Check remaining create annotations while the old column exists.
-Expect none after 23. At 27 typed-only writes can leave JSON null. Verify receipts separately.
-Goose 28 drops the column.
-
-```sql
-BEGIN READ ONLY;
-SET LOCAL statement_timeout = '10s';
-SELECT count(*) AS remaining_annotations,
-       count(*) FILTER (WHERE c.environment_uid IS NULL) AS annotation_only
-FROM environment_records.sandbox_record r
-LEFT JOIN environment_records.environment_create_receipt c ON c.environment_uid = r.uid
-WHERE r.object #> '{metadata,annotations,agentplane.allegedly.works/create-intent}' IS NOT NULL;
-ROLLBACK;
-```
-
-The 03:28 staging snapshot had 69,949 Dispatcher `dispatch` rows, each with a matching Session,
-zero `dispatch_tombstone` rows and a durable dispatch-watch cursor floor of 96,822. Deploy every
-reader against the durable coverage-floor contract first. Run this preflight on Goose 60 after that
-reader rollout and before Goose 61 removes `dispatch_tombstone`; an empty table alone is not enough
-to remove the old reader's data source.
+[Goose 61](https://github.com/agentydragon/ducktape/pull/28126) removed the empty
+`dispatch_tombstone` table and both legacy triggers and functions. Comparing the 04:54
+and 05:15 UTC primary snapshots, all 69,949 commands matched their Sessions. The checksum
+over positions, command IDs, Session IDs, Sandbox names and UIDs, and command bytes was
+unchanged. The dispatch-watch cursor floor stayed at 96,822. The separate Environment
+deletion fence remains in use. The [integration tests](https://app.buildbuddy.io/invocation/2b059454-7617-4bb1-b97c-7e4565c09ffd)
+checked migration safety and stale cursor rejection on active and resumed watches.
 
 ```sql
 BEGIN READ ONLY;
@@ -72,7 +62,7 @@ SET LOCAL statement_timeout = '10s';
 SELECT count(*) AS dispatch_rows,
        count(*) FILTER (WHERE s.session_id IS NOT NULL) AS matching_sessions,
        count(*) FILTER (WHERE s.session_id IS NULL) AS missing_sessions,
-       (SELECT count(*) FROM public.dispatch_tombstone) AS tombstones,
+       to_regclass('public.dispatch_tombstone') IS NULL AS tombstones_retired,
        (SELECT pruned_through FROM public.dispatch_watch_retention WHERE singleton) AS cursor_floor
 FROM public.dispatch d
 LEFT JOIN public.session s USING (session_id, sandbox_name, sandbox_uid);
