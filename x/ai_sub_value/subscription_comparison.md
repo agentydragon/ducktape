@@ -1,14 +1,18 @@
-# AI Subscription Comparison
+# AI subscription comparison
 
-## Current refresh (2026-10-31)
+| Evidence                                                    | Question                                                                                 |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| [October update](#october-update)                           | Which plans and benchmark results changed by October 31?                                 |
+| [Weekly estimates](weekly_capacity_estimates_2026-10-31.md) | How much recorded usage could consume a weekly gauge, conditional on model and workload? |
+| [August comparison](#august-comparison)                     | What constrained 5–10 coding agents?                                                     |
+| [Proxy traffic](#proxy-traffic)                             | Which calls and cached tokens did Langfuse see?                                          |
+| [Break-even](#break-even)                                   | How much of the claimed plan capacity would the workload have to use?                    |
 
-This refresh updates model scores, API benchmark costs, and subscription terms. The
-dated analysis below remains an August 2026 snapshot. Artificial Analysis v5.0
-changed the evaluation mix, so its scores and costs are not directly comparable to
-v4.3.2 or earlier; a change between snapshots is not evidence that a model improved
-or regressed. The selected v5 rows and provenance are in
-<../../docs/artificial_analysis/cited_models_2026_10_31.csv> and
-<../../docs/artificial_analysis/README.md>.
+## October update
+
+Historical terms and [18 model rows](../../docs/artificial_analysis/cited_models_2026_10_31.csv)
+as of 2026-10-31. [Artificial Analysis changed the suite](../../docs/artificial_analysis/README.md#methodology-breaks).
+Scores and costs across index versions cannot establish a change in model quality or efficiency.
 
 ### OpenAI and Anthropic models
 
@@ -111,30 +115,13 @@ Primary plan details: [Anthropic Ultra](https://support.claude.com/en/articles/1
 the [Claude Haiku 5.5 launch](https://www.anthropic.com/claude-haiku-5-5), and
 [Google's Carbon announcement](https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-carbon/).
 
-The current v5 scores also invalidate several ranking statements in the August
-analysis if read as present-day conclusions. For example, GPT-6 Luna (max) is now
-28/$0.15, while GLM-5.3 and DeepSeek V4.1 Flash score 32; GLM-5.3's v5 task cost
-is $5.01. These are not like-for-like changes against the older index. The earlier
-claim that Luna owns the full cheap half of the frontier and the old GLM score of
-59.5 belong to earlier v4.x methodologies and are retained below only as history.
+## August comparison
 
-## Historical analysis (2026-08-23)
-
-The following sections preserve the original August analysis and its calculations.
-Its scores, API costs, measured quota observations, and plan terms describe that
-retrieval period. Use the refresh above for current model rankings and plan changes.
-
-### Goal
-
-Find AI capacity that complements an existing **Claude Max 20x + ChatGPT Pro** loadout for heavy agentic coding. That loadout is already at the ceiling of what either frontier vendor sells one person: Max 20x is the top individual Claude tier and ChatGPT Pro $200 the top consumer OpenAI tier, with nothing above either short of per-seat Team/Enterprise plans.
-
-Three axes decide what to add, and they are independent:
-
-1. **Cost per unit of intelligence** — how much useful complex work per dollar, at API list rates.
-2. **Subsidy multiple** — how far below API list a subscription sells that work. This is why the loadout exists at all: the pair displaced a four-figure monthly API bill.
-3. **Quota shape and failure mode** — how fast a parallel fleet drains the plan's windows, and what happens at the wall. A 429 that clears in a minute and a five-hour lockout are not the same constraint.
-
-Optimizing any one alone gives the wrong answer. Axis 1 alone recommends list-price API, which is the bill being escaped. Axis 2 alone recommends the cheapest coding plan on offer, which is how the GLM Coding Plan looked good on paper and disappointed in practice.
+Benchmark data from 2026-08-23, with proxy and quota observations dated below.
+The workload already used Claude Max 20x and ChatGPT Pro. Compare additional
+capacity on three axes — price per useful result, API value of the included
+quota relative to the fee, and downtime or overflow cost at exhaustion.
+The October update supersedes the plan terms and rankings here.
 
 ### The landscape
 
@@ -149,8 +136,6 @@ Five structurally different ways to buy AI capacity. The category predicts the f
 | **Aggregators**                | Perplexity, Poe, Kagi                                                                | Chat-shaped; not agent-shaped              |
 
 **Jurisdiction splits the table before price does.** Every vendor in the second row is PRC-hosted. Where the work is already public that is a non-issue and they are simply the cheapest capacity available; where it is not, the row is unavailable at any price and the comparison reduces to the frontier labs and the US inference hosts. Decide that first — it changes which half of this document applies.
-
-Only the inference hosts sell anything other than a windowed quota, and they serve open weights only. That is the structural reason a fleet has no good subscription answer: the vendors with frontier models all meter in windows, and the vendors that do not have no frontier models.
 
 #### Concurrency pricing — a fourth meter, and why it does not help here
 
@@ -174,7 +159,7 @@ No standard unit exists. Four published approaches, and what each cannot see:
 Quality-adjusted tokens per dollar is the strongest single number available, and its appeal is real: it puts a GPU, a $20/mo plan and a $0.07/M API on one axis. Five things defeat it:
 
 1. **Units do not convert.** Tokens, prompts, credits, premium-requests-with-multipliers, concurrency units. No conversion exists without vendor disclosure.
-2. **The frontier subs are opaque.** Anthropic and OpenAI publish no token quotas, so every tokens-per-dollar figure for them — including the one in this document — is back-solved from a bill.
+2. **Unknown allowances.** The usage gauges lacked token denominators. A displaced bill cannot establish either plan's capacity.
 3. **Quality is multiplied linearly when it is not linear.** A model that fails costs a retry plus the attention to notice. Index 34 is not half as useful as index 63.
 4. **Realized usage is not purchased usage.** A quota you are afraid to spend is not capacity. No published method models this, and it is the largest term for a plan with a harsh failure mode.
 5. **Workload shape swings the answer by multiples.** Concurrency, burstiness, cache-hit rate and input/output ratio all move effective cost several-fold. Featherless above is the clean demonstration: same plan, opposite verdict depending on parallelism.
@@ -532,7 +517,7 @@ What the limit does when reached matters as much as where it sits:
 | Failure mode                      | Plans                         | Cost when hit                                                        |
 | --------------------------------- | ----------------------------- | -------------------------------------------------------------------- |
 | **429, clears within the minute** | Cerebras TPM/RPS ceilings     | Retry-with-backoff absorbs it; the session continues.                |
-| **No limit at all**               | Pay-per-token APIs            | Nothing stops; only the bill grows.                                  |
+| **Metered overflow**              | Pay-per-token APIs            | Usage adds cost and may hit separate API limits.                     |
 | **Daily reset at a fixed hour**   | Cerebras token/day cap        | Predictable and plannable; you know when it returns.                 |
 | **Weekly rolling cap**            | Claude, ChatGPT               | Bad, but visible in advance and amortized over days.                 |
 | **5h rolling lockout**            | Z.ai GLM, MiniMax, Kimi, Qwen | Worst. Arrives mid-flow, unannounced, and parks the fleet for hours. |
@@ -600,13 +585,9 @@ a launch announcement will not tell you. GLM-5.3's weights are due roughly two w
 
 Two pools are easy to confuse: interactive sessions draw subscription first, then extra usage; unattended Agent SDK work draws its own monthly pool that does not roll over.
 
-### Converting between API prices and subscriptions
+### Cost of one Claude Code session
 
-The two are only comparable through one number: **tokens consumed per month.** With it, API cost is arithmetic and a subscription's worth is the API price of the tokens it covers, divided by its fee. Without it, the comparison cannot be made at all — which is why most published analyses quietly compare models instead of plans.
-
-**Estimating it here — and the naive estimate is wrong by an order of magnitude.** A loadout of Claude Max 20x plus top-tier ChatGPT Pro, both regularly exhausted, displaced a four-figure monthly API bill. Dividing that by an Opus-5-class blended rate of ~$9/M (80/20 input/output, no cache) gives ~100M tokens/month. **That rate does not describe agentic traffic at all.** An agent loop re-sends its whole context every turn, and those re-sends are cache reads billed at a tenth of input price, so they dominate the token count while contributing little to the bill.
-
-Measured on one real Claude Code session (788 assistant turns, this document's own):
+One 788-assistant-turn session in the August study.
 
 |                |          Tokens |
 | -------------- | --------------: |
@@ -616,27 +597,12 @@ Measured on one real Claude Code session (788 assistant turns, this document's o
 | Uncached input |           1,576 |
 | **Total**      | **318,576,587** |
 
-**Cache reads outnumber output 326 to 1.** At Opus 5 list — $0.50/M cache read, $10/M
-cache write at the 1-hour TTL, $5/$25 in-out — that session costs **$241**, an
-effective **$0.76/M**. Twelve times under the $9/M the estimate assumed. So the same
-four-figure bill corresponds to **1.3-2.6B tokens/month**, not 100M.
-
-Two consequences worth carrying forward. Any capacity figure quoted in tokens is
-meaningless without the cache-hit ratio behind it — which is why third-party estimates
-like "220,000 tokens per 5-hour session on Max 20x" are off by orders of magnitude
-against a single session's 318M. (The Langfuse measurement below shows even the 1.3-2.6B
-figure derived here is a floor: the proxied traffic alone measures ~6B/month, and two
-surfaces are missing from it.) And a long single-threaded conversation is the
-best case for caching; a fleet of short-lived agents re-warms more often, so $0.76/M
-is a floor and $9/M a ceiling, with real fleet traffic somewhere in $1-3/M.
-
-**AA's benchmark runs and this session are cached to a similar degree**, which makes
-the two comparable in a way an earlier draft of this document denied. AA measures Opus
-5 (max) at 95.9% cache reads and an effective $1.2544/M; the session above ran 98.0%
-cache reads at $0.76/M. The remaining gap is that a single long thread reuses one
-growing prefix while benchmark tasks start fresh, plus a different output share — a
-factor under two, not the order of magnitude implied by comparing against an uncached
-blend.
+At the study's Opus 5 rates ($0.50/M reads, $10/M one-hour writes,
+$5/M fresh input, $25/M output), replaying that mix cost $241.35 at list,
+or $0.76/M. Reads accounted for 97.8% of all tokens, about 326 per output
+token. The AA Opus 5 max run reported 95.9% of **input** cached and
+$1.2544/M effective. A long thread reusing one prefix cannot establish a
+monthly token budget for short-lived agents.
 
 #### What 100M tokens/month costs at API rates
 
@@ -699,105 +665,51 @@ Every plan below is agent-usable; chat-only products are omitted. Blank cells ar
 | Cursor      | Ultra                 |        200 | multi-frontier routing                 | 10k requests/month                  | 8 agents                | Cursor-bound         | US     |
 | GitHub      | Copilot Pro+          |         39 | multi-frontier routing                 | 1.5k premium req/month              | —                       | Copilot-bound        | US     |
 
-#### What running many agents at once actually changes
+#### Parallelism and quota
 
-Almost nothing, on most of these plans — and it is worth being precise about that,
-because "sized for a fleet" is easy to say and mostly means nothing.
+Ten similar agents can spend the same allowance in a tenth of the time.
+Window length determines the interruption. The August workload hit GLM
+Max's five-hour limit repeatedly, while Claude Max 20x usually ran out
+on the weekly limit. Check independent request and concurrency constraints
+even if monthly volume fits.
 
-**A parallel fleet is not a distinct thing a plan can be built for.** Ten agents
-consume roughly ten times the tokens per wall-clock hour that one does. Against a
-plan metered in tokens, credits, or requests over a period, that is the whole
-effect: the same quota, reached ten times sooner. Total capacity per period versus
-monthly volume is the number that decides whether a plan works, and it is the same
-number whether the volume arrives from one agent or ten.
+- Featherless Scale's eight units covered two simultaneous four-unit models.
+  Synthetic allowed one concurrent request per model per pack.
+- Qwen Pro (~$68) advertised 6–8 agents and routed Qwen3.8-Max,
+  DeepSeek-V4-Pro and GLM. The advertised count alone establishes
+  neither quota size nor a hard concurrency cap.
 
-**Window length is the second-order term, and it is the one that bit.** A quota
-reached ten times sooner is only a problem if reaching it stops you, and how long it
-stops you for is set by the window. On a weekly cap, burning ten times faster means
-hitting Friday's wall on Tuesday — visible days in advance and amortisable. On a
-5-hour rolling window, it means hitting a wall you had no reason to expect,
-mid-flow, and losing hours. Same arithmetic, entirely different cost. That is the
-real content of the GLM Max experience, and it is a fact about window length rather
-than about fleets.
+### Estimating plan value
 
-**Hard concurrency caps are a separate, rarer thing, and only three vendors have
-one:** Featherless prices in-flight request slots (a 70B-class model consumes 4 of
-Scale's 8 units, so two simultaneous large requests), Synthetic allows one
-concurrent request per model per pack, and Qwen states a supported agent count (6-8
-on Pro). On those three, the eleventh agent is refused regardless of remaining
-quota. Everywhere else there is no concurrency limit to speak of and the only
-ceiling is per-minute request and token rates, which a fleet of this size does not
-approach.
+The API list value of one full allowance divided by the fee depends on
+model, cache mix and whether the plan counts replayed tokens. The former
+$400/month Claude and ChatGPT pair displaced a four-figure bill. That
+observed spending change cannot establish how much either allowance buys.
 
-So a published agent count is **a convenience for prediction, not a merit.** Qwen
-saying "6-8 agents" is more useful than Anthropic saying nothing, because it can be
-checked against the intended workload without a trial — but it does not make the
-plan larger, and a plan with a bigger unpublished quota can still be the better buy.
-Cerebras publishing RPM/TPM/day is the same kind of usefulness: numbers to size
-against, not extra capacity.
+| Plan              | Fee/month | Assumption         | Implied volume/month |
+| ----------------- | --------: | ------------------ | -------------------: |
+| Cerebras Code Max |      $200 | 120M/day × 30      |                 3.6B |
+| Cerebras Code Pro |       $50 | 24M/day × 30       |                 720M |
+| Z.ai GLM Max      |      $168 | 15–30× fee at $2/M |           1.26–2.52B |
+| Z.ai GLM Pro      |       $80 | 15–30× fee at $2/M |            600M–1.2B |
 
-Two readings the table supports:
-
-- **Qwen Pro is the closest published match to a 5-10 agent workload** at roughly $68, and it routes Qwen3.8-Max, DeepSeek-V4-Pro _and_ GLM behind one plan — vendor diversity inside a single subscription.
-- **Z.ai is unremarkable on this table.** Comparable price, comparable models, no published concurrency, and the only plan that charges a 3x peak multiplier. Its distinguishing feature was an Anthropic-compatible endpoint, which Kimi and Synthetic also have.
-
-### What a subscription is actually worth
-
-Subscriptions beat the API because they are sold below API cost. The size of that discount is the whole game, and it varies by an order of magnitude between vendors.
-
-| Plan                                |   $/mo | Published included capacity |           Value at API rates | Subsidy |
-| ----------------------------------- | -----: | --------------------------- | ---------------------------: | ------: |
-| Cerebras Code Max                   |    200 | 120M tok/day (~3.6B/mo)     |                      ~$3,300 |    ~17x |
-| Z.ai GLM (any tier)                 | 18-168 | credits                     |     vendor states 15-30x fee |  15-30x |
-| Cerebras Code Pro                   |     50 | 24M tok/day (~720M/mo)      |                        ~$660 |    ~13x |
-| Claude Max 20x + ChatGPT Pro (pair) |    400 | opaque                      | displaced 4-figure API spend |  >=2.5x |
-
-Cerebras figures use GLM-4.7 at Z.ai list ($0.60/$2.20) blended 80/20 input/output; Z.ai's multiple is [its own published figure](https://docs.z.ai/devpack/notice/usage-revision) ("approximately 15-30x the monthly subscription fee").
-
-Restated as raw capacity, which is what a weekly ceiling actually rations. This is the
-intermediate step — tokens are not comparable across models, so the section below
-converts these into tasks, which are:
-
-| Plan              | $/mo | Tokens/month (approx) | Tokens per $ |
-| ----------------- | ---: | --------------------: | -----------: |
-| Cerebras Code Max |  200 |                 ~3.6B |         ~18M |
-| Cerebras Code Pro |   50 |                 ~720M |       ~14.4M |
-| Z.ai GLM Max      |  168 |            ~1.3B-2.5B |      ~8M-15M |
-| Z.ai GLM Pro      |   80 |            ~600M-1.2B |      ~8M-15M |
-| Claude Max 20x    |  200 |                 ~110M |        ~0.6M |
-
-Cerebras's multiple buys index-34 tokens while Z.ai's buys index-60 ones, so these rows are not comparable at face value. Z.ai rows convert its published 15-30x multiple at GLM-5.3 blended $2.00/M. The Claude row back-solves from a four-figure API bill displaced at Opus 5 blended ~$9/M, so it is an estimate with wide error bars. The spread is still roughly **30x between the cheapest and most expensive token pools** — and they are not interchangeable tokens.
-
-**The frontier vendors subsidize least — unverified, because the comparison needs a quota nobody publishes.** The intuition is that serving Opus 5 and GPT-5.6 costs more so the plans must price accordingly, and a marginal capacity dollar therefore buys more tokens at Cerebras or Z.ai. The subsidy it appeals to is well-posed — API list value of a quota's worth of work, over the fee — but computing it needs the quota, and Anthropic and OpenAI publish none. Measurement gets partway: ChatGPT Pro absorbs 13.7B tokens in 30 days at a flat $200 (below), which is the right shape for a deep subsidy without fixing the multiple, since usage is bounded by what was sent rather than by what the plan allows. Treat the ranking as unresolved rather than settled either way.
-
-**Extra-usage credits are not a discount.** Anthropic's overflow bills at list API rates, which is a 1x subsidy — precisely the pricing a subscription exists to avoid. It buys availability, never economy. For a workload large enough to justify Max 20x, leaving it enabled without a hard cap reproduces the four-figure API bill that the subscriptions replaced. Treat it as an emergency valve with a cap set low enough to hurt, not as a capacity plan.
+Z.ai's [15–30× claim](https://docs.z.ai/devpack/notice/usage-revision)
+uses API value. The conversion above assumes GLM-5.3 with 80% fresh input
+and 20% output. At that mix GLM-4.7 cost $0.92/M, implying ~$3,312 and
+~$662/month for the two Cerebras tiers. The cached workload below gives
+very different values.
 
 #### How many tasks does a plan actually buy
 
-Tokens per dollar is still the wrong unit, because a token buys different amounts of
-work at different models. The AA dataset closes that gap: it publishes **tokens
-consumed per task** per model, so a plan's capacity converts into tasks, and the fee
-divided by tasks gives **cost per delivered task** — directly comparable to the API
-column and to every other plan.
-
-Tokens per task for the models these plans actually serve (input including cached
-replay, plus output):
-
-**Provenance.** Tokens per task are not published directly. They are derived by
-inverting AA's own cost model: each of `cost.nonCacheInput`, `cost.cacheRead`,
-`cost.cacheWrite` and `cost.output` divided by its matching price
-(`price1mInputTokens`, `cacheHitPrice`, `cacheWritePrice`, `price1mOutputTokens`).
-The derivation validates exactly — the output leg reproduces AA's separately published
-`intelligenceIndexOutputTokensPerTask` to the token for every model checked. All four
-cost legs, the derived totals, the cache-read share and the effective rate are columns
-in <../../docs/artificial_analysis/cited_models_2026_08_23.csv>
-(`cost_noncache_input_usd` … `effective_usd_per_m_tokens`), so nothing below rests on a
-scratch calculation.
+The [August CSV](../../docs/artificial_analysis/cited_models_2026_08_23.csv)
+derives tokens per benchmark attempt from the four cost and price pairs
+(fresh input, cache reads, cache writes, output). Its output estimate
+matched AA's published output count on every checked model. These averages
+exclude retries for failed tasks.
 
 | Model                   | Tokens/task | Cache reads | API $/task | Effective $/M | Agentic |
 | ----------------------- | ----------: | ----------: | ---------: | ------------: | ------: |
 | Claude Opus 5 (medium)  |     454,754 |       92.0% |     0.7243 |        1.5927 |    50.4 |
-| GLM-4.7 (reasoning)     |     532,428 |    **0.0%** |     0.3586 |        0.6734 |    26.2 |
 | GPT-5.6 Luna (max)      |     805,382 |       95.7% |     0.0471 |        0.0585 |    46.9 |
 | Kimi K3 (max)           |     934,054 |       92.5% |     0.8375 |        0.8966 |    54.3 |
 | MiniMax-M3              |   1,427,640 |       94.4% |     0.1387 |        0.0972 |    36.1 |
@@ -805,37 +717,17 @@ scratch calculation.
 | GLM-5.3 (max)           |   1,696,267 |       96.2% |     0.6829 |        0.4026 |    59.1 |
 | Claude Opus 5 (max)     |   1,862,866 |       95.9% |     2.3369 |        1.2544 |    59.2 |
 
-**Cache reads are 86-96% of input tokens, and input is most of everything.** An agent
-loop re-sends its whole context every turn, so total input grows roughly with the
-square of the turn count. Whether those re-sends bill at input price or at the ~10%
-cache-read price therefore swings the bill by nearly an order of magnitude, and it
-swings the _token count_ not at all — which is exactly why a capacity quoted in tokens
-means nothing without the cache behaviour alongside it. AA models this properly:
-non-cached input, cache reads and cache writes are separate cost lines against separate
-published prices, and they reconcile to the total exactly.
+These rows report 86–96% of input as cache reads. Replayed context can
+consume a token allowance even at a steep API discount. GLM-4.7 and 38
+other models in the full snapshot had [inconsistent cache accounting](../../docs/artificial_analysis/snapshot_2026_08_23.md).
+GLM-4.7 recorded no read cost and 98.8% of input cost as writes.
+Its aggregate $0.3586/attempt survives, but the CSV omits the split.
 
-**GLM-4.7 is missing from that table because AA's cache accounting for it is
-self-contradictory, not because it is uncached.** Its `cost.cacheRead` is exactly zero
-while `cost.cacheWrite` is 98.8% of its input cost — a loop that writes a cache and
-never reads it is not a thing that happens. Its `cacheHitDiscountPercent` says 80% off
-while its `cacheHitPrice` equals its input price, so the discount was recorded but not
-applied. AA books the replayed context as writes for these models, which leaves the
-token split unusable even though the total cost is fine.
+In a [June GLM-4.7 probe](../../openai_utils/zai/README.md#prompt-caching-and-rate-limits)
+`cached_tokens` rose from 0 to 12,544 on the second call. The broken split
+cannot support a per-token cost for this model.
 
-Thirty-nine of the 169 models are affected. The CSV marks them
-`cache_accounting_coherent=no` and leaves `tokens_per_task` blank rather than
-publishing a number derived from a contradiction.
-
-**Independent evidence that GLM-4.7 does cache:** <zai*api.md> records a direct
-measurement on the coding endpoint (June 2026) — `cached_tokens` goes from `0` on a
-cold call to `12544` on a follow-up sharing a ~12.5k-token prefix. An earlier revision
-of this document read the 0.0% as a property of the model and concluded its effective
-rate was the worst of any cheap model here, at $0.6734/M. That conclusion is withdrawn:
-imputing the split from its siblings (below) puts GLM-4.7 nearer **$0.16-$0.28/M**,
-which makes it \_cheaper* per token than GLM-5.3's $0.4026/M — the opposite of what the
-artifact suggested, and the ordering one would expect from the sticker prices.
-
-##### Where capacity is published or measured
+##### Vendor claims and estimates
 
 | Plan              | $/mo | Capacity      |    Tasks/mo |        **$/task** | API $/task | Subsidy |
 | ----------------- | ---: | ------------- | ----------: | ----------------: | ---------: | ------: |
@@ -843,129 +735,43 @@ artifact suggested, and the ordering one would expect from the sticker prices.
 | Cerebras Code Max |  200 | 120M tok/day  |     ~2,100² |        **~0.095** |     0.3586 |     ~4x |
 | Cerebras Code Pro |   50 | 24M tok/day   |       ~420² |        **~0.118** |     0.3586 |     ~3x |
 
-¹ **This row is Z.ai's own published claim, not a measurement.** An earlier revision
-derived 2,940 tasks and a 12x subsidy by extrapolating a 4-day usage sample from
-<../../openai_utils/zai/README.md>. That derivation is withdrawn — the sample cannot carry it, for six
-separate reasons:
+¹ Z.ai's 15–30× claim at $0.6829/attempt. An earlier estimate used the
+[May 7–10 sample](../../openai_utils/zai/README.md#account-and-usage-endpoints).
+Only 333,868,066 of 665,031,733 tokens belonged to GLM-5.1. The sample
+predates the June cache observations, July 30 switch to credits and
+August 18 GLM-5.3 release. The models' AA cache shares differ (73.6%
+vs 96.2%). Whether `tokensUsage` included replayed prefixes was unknown.
 
-- **Wrong model generation.** The sample is GLM-5.1 (released 2026-04-07); it was
-  divided by GLM-5.3's tokens per task, and GLM-5.3 did not exist until 2026-08-18.
-- **Mixed workload.** `modelSummaryList` attributes only 333,868,066 of the sample's
-  665,031,733 tokens to GLM-5.1. Half the traffic is some other model, so any
-  per-call average spans a mixture.
-- **Different cache composition.** AA measures GLM-5.1 at 73.6% cache reads against
-  GLM-5.3's 96.2% — the two generations do not spend tokens alike.
-- **Possibly pre-caching.** Every prompt-caching observation in <../../openai_utils/zai/README.md> dates from
-  2026-06 onward; the sample is 2026-05-07 to 05-10.
-- **Different metering regime.** The 2026-07-30 revision switched Coding Plans from
-  prompt counts to credits. The sample predates it.
-- **Unknown counting convention.** Whether `tokensUsage` includes cached prefix reads
-  is undocumented, and at 96.2% cache reads that alone is a ~26x swing.
-
-Z.ai's published "approximately 15-30x the monthly subscription fee" is independent of
-all six, because it is a claim about API value per fee rather than about token
-counting. Converted at GLM-5.3's $0.6829/task it gives the range above. **It is the
-vendor's own marketing figure**, so read it as their upper bound on generosity, not as
-a measurement either.
-
-² **The Cerebras rows are imputed, not derived**, because Cerebras serves GLM-4.7 only
-and AA's token split for GLM-4.7 is the incoherent one. Two independent routes agree,
-which is why a number is given at all rather than a blank:
-
-- **From the sibling model.** Tokens per task is mostly a property of the task and the
-  harness rather than the model — the loop replays the same context either way. GLM-5.3
-  on the same suite needs 1,696,267. A weaker model takes more turns, not fewer, so
-  that is a floor.
-- **From GLM-4.7's own cost.** Its aggregate input cost, $0.3048/task, is reliable even
-  though the read/write split is not. Applying Z.ai's standard ~80% cache discount
-  ($0.12/M against $0.60/M input) and a cache-read share taken from its siblings —
-  GLM-5.1 73.6%, GLM-5.2 87.9%, GLM-5.3 96.2% — brackets it at **1.26M-2.23M tokens per
-  task**, centre ~1.65M, effective **$0.16-$0.28/M**.
-
-Both land near **1.7M tokens/task**, which is what the table uses. The subsidy is
-therefore roughly **3-5x**, nowhere near the 81x an earlier revision published. **Cerebras's headline 120M tokens/day is only about 2,100 agentic
-tasks a month**, because an agent loop spends most of its tokens replaying context and
-a token cap counts every replayed token whether or not the provider charges for it.
-
-That last point is the one to carry: **caching changes what you pay per token, not how
-many tokens the loop sends.** For a dollar-metered API it is a 5-10x saving; for a
-token-capped plan it may be worth nothing at all, depending on whether the vendor
-counts cached reads against the cap. Cerebras does not document which it does, and the
-answer moves the rows above by several times. Worth asking before buying.
-
-**No subscription in this survey has a measured cost per task.** Z.ai's is a vendor
-claim, Cerebras's is imputed from a sibling model, the request-metered plans have no
-defined conversion, and Claude and ChatGPT publish no denominator at all. That is worth
-stating plainly rather than leaving implicit in footnotes: **the only options here whose
-cost per task is actually known are the pay-per-token ones**, and they are known because
-AA computes them from published list prices rather than because anyone measured a plan.
-
-The measurement that would fix the Z.ai row is small and local: run a week of real work
-through the plan, count tasks completed, divide. Everything else about that row is
-inference stacked on inference.
+² The Cerebras estimate assumes a cap counting all replayed tokens and
+~1.7M tokens/attempt. GLM-5.3 used 1,696,267. As a sensitivity check,
+apply $0.12/M reads and $0.60/M fresh input to GLM-4.7's $0.3048 input
+cost, using sibling cache shares of 73.6–96.2%. Adding output gives
+1.26M–2.23M tokens/attempt or $0.16–0.28/M. Actual cache accounting
+could move the estimate severalfold.
 
 ##### Where only requests are published
 
-These meter calls, not tokens. Converting that into tasks needs a calls-per-task
-figure, and **no such figure exists for the unit this document costs in.**
+| Plan                |   $/mo | Requests/mo |
+| ------------------- | -----: | ----------: |
+| Synthetic Pack      |     30 |      72,000 |
+| MiniMax Max         |     50 |     144,000 |
+| Kimi Vivace         |    199 |     172,800 |
+| Google AI Ultra     | 199.99 |      60,000 |
+| Cursor Ultra        |    200 |      10,000 |
+| GitHub Copilot Pro+ |     39 |       1,500 |
 
-| Plan                |   $/mo | Requests/mo | Tasks/mo | $/task |
-| ------------------- | -----: | ----------: | -------- | ------ |
-| Synthetic Pack      |     30 |      72,000 | —        | —      |
-| MiniMax Max         |     50 |     144,000 | —        | —      |
-| Kimi Vivace         |    199 |     172,800 | —        | —      |
-| Google AI Ultra     | 199.99 |      60,000 | —        | —      |
-| Cursor Ultra        |    200 |      10,000 | —        | —      |
-| GitHub Copilot Pro+ |     39 |       1,500 | —        | —      |
+To convert these caps, measure calls per completed task and check the
+tokens allowed per call. The benchmark mixes single-call questions
+with multi-turn GDPval-AA, Terminal-Bench and τ³-Banking episodes.
+Assuming a uniform 10–30 calls per task would distort the comparison.
 
-An earlier revision filled those columns from a 10-30 calls-per-task band. That was
-wrong, and not merely imprecise — **an AA task has no characteristic call count.** Six
-of the nine evals are single-call items: GPQA Diamond, HLE, CritPt, AA-Omniscience and
-AA-LCR ask one question and take one answer. The other three — GDPval-AA,
-Terminal-Bench and τ³-Banking — are multi-turn agentic episodes, and they carry 82-95%
-of the cost. So the AA task is single-call by count and agentic by cost, and no single
-multiplier describes it. A `$/task` produced by dividing through one would not
-denominate the same thing as the API `$/task` beside it, which is the whole point of
-the column.
+#### Proxy traffic
 
-Two unknowns have to close before these plans can be compared at all: **how many tokens
-a request may carry** on each plan, and **how many calls your real tasks take**. The
-first is a vendor fact nobody publishes; the second is measurable locally from the same
-session logs used elsewhere in this document — but it would measure _your_ tasks, not
-AA's, so it converts these plans against your own workload rather than against this
-document's tables.
-
-What survives without either number is only the shape: a request allowance is a hard
-ceiling independent of how much work each request does, so a plan like Copilot Pro+ at
-1,500 requests a month runs out on call count long before token volume becomes the
-constraint.
-
-##### Measured: what a ChatGPT Pro subscription actually delivers
-
-**This is the only measured subscription figure in the document**, and it comes from
-this cluster's own Langfuse instance rather than from any vendor. The LiteLLM proxy at
-<../../cluster/k8s/litellm/app/> routes `gpt-5.6-luna`, `-sol` and `-terra` through
-`cli-proxy-api`, a credential-substitution proxy backed by the ChatGPT subscription —
-so its traces record subscription consumption, priced at nothing, with real token
-counts on real work.
-
-**What that instrument can and cannot see** decides how to read every number below. It
-sees exactly the traffic that goes through LiteLLM: the `codex-claude` wrapper (Claude
-Code driving ChatGPT models), the in-cluster Codex runners, `public-coder-agent`, and
-Haku's Codex runtime. It does not see the workstation `codex` CLI, which sets no
-`model_provider` and talks straight to `chatgpt.com/backend-api/codex` on its own OAuth
-token. So this is a measurement of the _proxied fleet_, not of the subscription.
-
-**The cache split is recorded, and it dominates everything else.** Langfuse's
-`usage_details` carries `input_cached_tokens` alongside `input`, `output` and `total`,
-and the four reconcile: fresh input plus cached input plus output equals total. **93% of
-the fleet's token flow is cache reads.** That single fact governs how to read every
-figure below, because cached input bills at a fraction of fresh — an order of magnitude
-on most vendors — so a conversion driven off the `total` column overstates an API-rate
-equivalent roughly tenfold, while one driven off fresh input alone understates the work
-actually done.
-
-Thirty days, complete — 2026-07-29 to 2026-08-28, of which 26 carried traffic:
+Langfuse observations for the 30-day window reported as 2026-07-29 to
+2026-08-28, with traffic on 26 days. The [LiteLLM proxy](../../cluster/k8s/litellm/app/)
+saw `codex-claude`, in-cluster Codex runners, `public-coder-agent` and Haku.
+It missed the workstation Codex CLI and direct Claude Code traffic.
+The three GPT-5.6 routes used `cli-proxy-api`.
 
 |                           |                    30-day window |
 | ------------------------- | -------------------------------: |
@@ -992,202 +798,39 @@ Which models, by volume:
 ¹ Gemini 3.5/3.7 Flash, Claude Sonnet 5 and 4.6, Haiku 4.5, embeddings, local
 `gpt-oss:20b` — each under 0.3% of the total.
 
-**The window is not flat, and the trend matters more than the mean.** The last seven
-active days average **1.44B tokens/day** against the 30-day mean of 528M — load nearly
-tripled over the window, peaking at 2.47B on 2026-08-20. Then proxied traffic stops
-almost entirely after 2026-08-24 (170 tokens on the 27th, 324 on the 28th) while other
-models keep logging, so the fleet went quiet rather than the instrument breaking. Size a
-plan against the busy-period rate, not the average: a month of 1.44B/day is 43B tokens.
+The three GPT-5.6 rows total **~12.81B tokens (93.4%)**. The full 13.72B
+includes other providers. GLM-5.2 traffic stopped August 12. The last seven
+active days averaged 1.44B tokens/day, but by August 27 and 28 the reported
+counts had fallen to 170 and 324. Projecting either period to a month
+would give a poor estimate.
 
-**The ChatGPT-routed models are the fleet**, at 93.4% of all tokens across three effort
-tiers of one model family. `glm-5.2` is the only other line that registers, and it
-stopped on 2026-08-12. Nothing else reaches half a percent — so "which model dominates"
-has a one-word answer, and the diversity visible in the model list is noise against the
-volume.
+- **Counting tokens.** Per-observation ClickHouse `usageDetails` supplied
+  `input_cached_tokens`, missing from the aggregate API. The recorded
+  identity was fresh input + cached input + output = total. Use each
+  component's own rate for hypothetical API spend. The earlier 12–111×
+  savings estimate assumed users would buy the same volume at list prices.
+  Keep hypothetical spend separate from Langfuse's actual `totalCost`.
+- **Comparing sources.** Match account, dates, time zone, models and token
+  definitions before subtracting proxy usage from
+  [Codex daily totals](../../dashboard/aiquota/README.md#history-endpoints).
+  A negative difference calls for checking coverage and double counting.
+  Claude Code's `~/.claude/projects/<project>/<session>.jsonl` covers one
+  machine. Check [telemetry](../../devinfra/claude/README.md#claude-code-telemetry)
+  or [archived sessions](../../devinfra/claude/session_export/README.md)
+  for web usage.
 
-Two things follow, and both correct figures elsewhere in this document.
+#### Weekly quota calibration
 
-**Consumption was underestimated by roughly an order of magnitude.** The back-solved
-figure above puts the whole Claude-plus-ChatGPT loadout at 1.3-2.6B tokens/month. The
-proxied traffic alone measures **13.7B tokens/month**, with two whole surfaces excluded:
-Claude Code does not route through this proxy, and neither does the workstation `codex`
-CLI, whose usage bills to the same ChatGPT subscription. 13.7B is therefore a floor on
-the pair and a floor on the ChatGPT side by itself. Read as fresh input only it is
-955M/month, which is the figure to compare against a per-token API bill; read as total
-throughput it is what the subscription's quota actually meters. Both are floors.
+[August–September polls](../../dashboard/aiquota/README.md#gauge-resolution)
+had whole-point resolution. A rise of X points for N tokens gives a crude
+linear estimate of 100N/X tokens per week at the same mix. Resets, paid
+usage and changing cache, model and effort mix can invalidate it.
 
-**The gap is now measurable, and it was not when this was written.** `aiquota` reads
-Codex's own `wham/profiles/me`, which reports account-wide daily token totals from the
-provider's side, independent of how the traffic was routed. `cli-proxy-api`'s Codex
-session and the workstation login are the same ChatGPT account, so the two figures
-share one quota and one $200 fee, and subtract: account-wide tokens minus the Langfuse
-proxied total is the unproxied remainder. The difference must come out non-negative —
-if it ever does not, the daily buckets are scoped more narrowly than account-wide, and
-that is worth knowing before anything else is built on them.
-
-**The weekly gauge now supports conditional model-capacity estimates.** The dated
-[2026-10-31 snapshot](weekly_capacity_estimates_2026-10-31.md) fits provider-specific
-usage aggregates to their matching weekly gauges. OpenAI still publishes no token
-quota: these are measured conversions, not vendor-published entitlements. Each row
-estimates what one model could use if it consumed the full 100-point weekly gauge; the
-subscription budget is shared across models, so the rows cannot be added. Source
-coverage, payment attribution, cache and effort mix, and possible cross-source overlap
-remain material uncertainties described in the report.
-
-**Agent traffic is essentially all input — but the extreme is cache reuse, not ratio.**
-Counting cache reads as input gives 632:1, which looks like a far outlier against AA's
-benchmark tasks (39:1 for Luna at max effort) or a single long Claude Code session
-(326:1). On fresh input the fleet sits at **44:1**, close to AA's 39:1 and unremarkable.
-The apparent outlier was an artifact of the cache column. What is genuinely extreme is
-that 93% of what the fleet sends is context it has sent before — 235k tokens per call
-for Sol, of which 95% is a re-read. That is the number to design against: the lever is
-cache-hit rate and context churn, not output length.
-
-**What this does not establish is a cost, or a subsidy — though a subsidy does exist,
-constructed differently.** These models sit behind a flat subscription with a quota.
-Their marginal cost per token is **zero**, and their marginal cost per request is zero,
-right up until the quota binds and it becomes infinite. There is no per-token price to
-record, so `totalCost` reading `0` throughout is not a gap in the data — it is the
-correct value.
-
-The subsidy that _is_ real is a property of the plan rather than of anyone's usage:
-
-    subsidy  =  API list value of one quota's worth of work  ÷  the fee
-
-That is a well-posed quantity, and it is what Z.ai's "15-30x the monthly fee" claims to
-be. It is not what measuring your own traffic produces, because your traffic is bounded
-by what you happened to send rather than by what the plan entitles you to — under a
-quota those differ in both directions, and the gap is not an error term but the thing
-being asked about.
-
-Two properties make it hard to use even so. It is **rarely computable from outside**:
-the frontier plans publish no quota, and a quota denominated in credits, prompts or
-requests needs a conversion the vendor also does not publish. And it is
-**non-stationary**: the API value of a fixed quota moves whenever the vendor changes
-the model menu, the prices, or the quota — Cerebras swapping GLM-4.6 for 4.7, Z.ai's
-2026-07-30 credits migration and 3x peak multiplier, OpenAI's 80% Luna cut. A subsidy
-multiple is a snapshot of a moving quantity, which is worth remembering before treating
-any of them, vendor-published or derived, as a durable property of a plan.
-
-Multiplying the volume by API list rates gives $2,400-$22,100/month against a $200 fee,
-and an earlier revision reported that as a "12x-111x subsidy, 12x floor". That framing
-is withdrawn, for two reasons beyond the width of the range:
-
-- **The counterfactual is not the same work at API prices.** A flat plan with a quota
-  makes each token free at the margin, and free-at-the-margin traffic is not the
-  traffic you would buy when metered. Much of that 13.7B exists _because_ nothing was
-  counting it. Pricing induced volume at list and calling the product "value delivered"
-  inflates it by however much of the volume the meter would have suppressed — an
-  unknown fraction, plausibly a large one at 93% cache reuse.
-- **The cache rate is measured, and it is 93%.** Langfuse's aggregate metrics API
-  cannot supply it — valid measures are `count`, `latency`, `inputTokens`,
-  `outputTokens`, `totalTokens`, cost and latency variants, `toolCalls` — but the split
-  is recorded per observation in `usageDetails` as `input_cached_tokens`, and querying
-  the backing ClickHouse directly returns it. This removes the largest of the spans
-  that made an API-rate equivalent unquotable: the remaining unknowns are induced
-  volume and the unproxied surfaces, not the cache rate.
-
-**Configuring model prices in Langfuse would not fix this**, which an earlier revision
-also proposed. It would populate `totalCost` with a counterfactual list price for
-traffic that costs nothing at the margin — a fabricated number in a field whose name
-claims it is real. The right treatment for a flat plan is to leave cost empty and track
-volume, which is what the deployment already does.
-
-**What the measurement does establish** is volume, and volume is the thing this
-document was previously guessing at: 13.7B tokens over 30 days through one
-proxy, against a back-solved estimate of 1.3-2.6B/month for the _whole_ loadout.
-The estimate was low by more than an order of magnitude, and that correction stands on
-counted tokens alone.
-
-**The unit a flat plan is actually denominated in is quota, and nothing here measures
-it.** Tokens are not quota; the vendor's percentage gauge is quota with no denominator.
-Until one is pinned to the other, "how much of what I bought am I using" stays
-unanswered for ChatGPT exactly as it does for Claude — the difference being that for
-ChatGPT the numerator is now known.
-
-##### Where it still cannot be derived: Claude
-
-ChatGPT is measured above; Claude is not, because Claude Code talks to Anthropic
-directly rather than through the instrumented proxy. Both expose a usage API, and both
-report the _included_ quota as a whole-number percentage with no denominator — the same limitation
-Z.ai's quota endpoint has. So the honest entry for the largest single line item in this
-loadout remains **unknown**, and any figure quoted for it is an assumption wearing a
-number's clothes. Back-solving from a displaced API bill shows how wide that is — and
-note that the ChatGPT measurement above suggests every row here is far too low:
-
-| Assumed monthly tokens | On Opus 5 (max)                  | On Opus 5 (medium)               |
-| ---------------------- | -------------------------------- | -------------------------------- |
-| 55M                    | 74 tasks, $2.72/task — **0.9x**  | 309 tasks, $0.65/task — **1.1x** |
-| 110M                   | 147 tasks, $1.36/task — **1.7x** | 619 tasks, $0.32/task — **2.2x** |
-
-The subsidy ranges from _worse than API_ to 2.2x depending entirely on an input that
-was guessed, and the effort setting moves it as much as the volume does. **Both rows
-are almost certainly far too low**, because the 55-110M anchor came from dividing a
-displaced bill by an uncached blended rate — the error corrected above. Against a
-realistic 0.7-1.3B tokens/month for Claude's share, the same arithmetic gives thousands
-of tasks and a subsidy in the same 2.5-5x range the dollar-denominated estimate
-implies. The table is kept to show how wide the uncertainty is, not as a range to plan
-against.
-
-**The token half of the calibration is per machine.** Claude Code writes a `usage`
-object on every assistant message into `~/.claude/projects/<project>/<session>.jsonl`,
-with the full four-way split — cache reads, cache writes, uncached input, output — and
-off-the-shelf tools (`ccusage` and friends) parse it. That ledger covers only sessions
-run on that machine: Claude Code on the web keeps its transcript in the cloud
-container, so a workstation's files undercount, and a complete total needs the OTel
-pipeline (<../../devinfra/claude/README.md> § Claude Code Telemetry) or archived sessions
-(<../../devinfra/claude/session_export/README.md>). The measurement above came straight out
-of one such file.
-
-**The gauge half is coarse, and narrower than the endpoints' schemas suggest.** Read
-from aiquota's stored history (5-minute polls, 2026-08-28 to 2026-09-30; method and
-recheck query in <../../dashboard/aiquota/README.md> § Gauge resolution):
-
-- **Both providers report whole percentage points.** No stored reading of Claude's
-  `five_hour`/`seven_day` `utilization` or Codex's `used_percent` was fractional, and
-  neither were the upstream bodies of the last 30 days. Whether upstream floors or
-  rounds is not established.
-- **There is no per-model weekly window.** No Claude usage body in the last 30 days
-  carried a `seven_day_opus` or `seven_day_sonnet` object, so the gauge cannot
-  attribute burn per model family.
-- **Codex has one window, weekly.** The per-feature windows in `additional_rate_limits`
-  (`GPT-5.3-Codex-Spark`) read 0 throughout and stopped appearing on 2026-09-17.
-- **Anthropic reports extra-usage spend in absolute money** (`limit`, `used`, currency
-  and exponent), and extra usage bills at list API rates. That is the one
-  dollar-denominated meter on real work, at known prices, and it only moves once the
-  plan quota is spent.
-
-Put the two together and the conversion is arithmetic at whole-point resolution: if N
-tokens (summed across every machine that used the account) move `seven_day` by X
-points, the window's capacity is `N / (X/100)`, with X known to within one point. Span
-at least 20 points for a 5% error; a fully spent week is 100. The result is a
-mixed-model figure — a per-model capacity needs runs that isolate one model, since no
-per-model gauge exists — and it assumes the gauge is linear in raw tokens, which is not
-established (cache reads, output and models may weigh differently). The extra-usage
-meter gives an independent cross-check in dollars once the quota is spent.
-
-**Anthropic publishes nothing to check this against.** Its Max plan pages state only
-"5x or 20x more usage than Pro" — a multiple of an unstated base — while documenting
-that Opus has its own weekly window separate from other models, a limit the usage
-endpoint did not report as of 2026-09-30. Third-party token figures circulating for these plans are
-not derived from any published number and, where checkable, are wrong by orders of
-magnitude. Until the calibration is actually run, the two rows here stay blank rather
-than estimated.
-
-##### What the table is not
-
-**Every figure above is a ceiling that assumes saturation, and no one saturates.** The
-constraint that stops you is window shape, not monthly capacity: Cerebras Code Max's
-45,400 tasks/month is 1,500 a day, unreachable in practice, and Z.ai's 11,300 assumes
-never hitting the 5-hour wall — which is precisely what did happen. Realized cost per
-task is the fee divided by tasks _actually completed_, so a plan used at a quarter of
-its ceiling costs four times the number shown.
-
-That is the number worth acting on, and it is the one a subscription's marketing never
-states. It also means the ranking here does not change what to buy on its own — a 46x
-subsidy realized at 25% is still 11x, and better than a 2x subsidy realized in full.
-Pair it with the failure-mode table: capacity says how much is theoretically bought,
-window shape says how much survives contact with a fleet.
+The [October 31 run](weekly_capacity_estimates_2026-10-31.md) fit Claude
+and Codex gauges separately, including a separate Fable gauge. Each row
+assumes a single model consumes a full gauge. Never add rows sharing a
+budget. See [fit, coverage and sensitivity](usage_quota.md#interpretation).
+No observed call count here identifies completed tasks per subscription.
 
 ### API pricing (per 1M tokens, 2026-08)
 
@@ -1239,11 +882,11 @@ Throughput figures are order-of-magnitude. Treat them as ±2× ranges.
 
 ³ Claude's own windows are 5h + weekly. Extra-usage credits remove the ceiling on demand, but at list API rates — availability, not capacity. Rated ●●○ on that basis, not ●●●.
 
-### Bottom line: what actually measures up
+### August comparison by agentic score
 
-Everything above, reduced to one table. Cost per delivered task, ranked by agentic
-capability per dollar, because agentic is the column that decides whether a loop
-finishes.
+Costs below are per benchmark attempt. Subscription rows assume full
+utilization and the conversion assumptions above. “None” indicates no
+subscription lockout in this comparison. API rate limits still apply.
 
 | Option                      |       $/task | Agentic | Coding |   Agentic/$ | Failure mode         |
 | --------------------------- | -----------: | ------: | -----: | ----------: | -------------------- |
@@ -1258,219 +901,60 @@ finishes.
 | Opus 5 (medium), API        |       0.7243 |    50.4 |   74.3 |          70 | none                 |
 | Opus 5 (max), API           |       2.3369 |    59.2 |   78.0 |          25 | none                 |
 
-**The top three are 4-8x better than everything else, and one of them is not a
-subscription.** That is the finding the whole exercise converges on.
+¹ Vendor claim at full utilization. The request-based plans lack a comparable
+calls-per-task estimate. Even the API rows omit retries after failures, supervision
+and any change in task mix when prices change.
 
-¹ **The Z.ai row is the vendor's published 15-30x claim, not a measurement** — the
-derived figure that stood here was withdrawn once its underlying sample turned out to
-be a mixed-model, GLM-5.1-era, pre-metering-change extract. Read it as the vendor's
-upper bound on their own generosity.
+#### Break-even
 
-**Every plan here except Z.ai is beaten outright by paying per token for a cheaper
-model**, and that comparison needs no contested numbers. Z.ai is the one that might
-not be: on its own claim it costs $0.023-$0.046/task against Luna (max)'s $0.0471,
-while delivering agentic 59.1 against 46.9 — **essentially Opus-5-at-max agentic
-capability (59.1 vs 59.2) for a fraction of Opus 5's API cost**. Nothing else in the
-survey does that.
+At August prices, a $168 GLM Max month would have to cover at least
+`ceil(168 / API cost per attempt)` equivalent attempts to match metered cost.
 
-**But the plan's figures are ceilings and Luna's are not.** At the volume estimated
-here the plan runs well under saturation and its realised rate lands at $0.11-0.22/task
-— several times Luna's — because the 5-hour window stops the fleet before the quota
-does. So the buy question has two parts, not one: is agentic ~47 enough, and if not,
-would you actually consume enough of the plan for its ceiling rate to mean anything?
+| API alternative | Cost per attempt | Attempts/month to break even |
+| --------------- | ---------------: | ---------------------------: |
+| GLM-5.3 max     |          $0.6829 |                          247 |
+| Luna max        |          $0.0471 |                        3,567 |
+| Luna high       |          $0.0216 |                        7,778 |
 
-#### Does the plan ever beat pay-per-token?
+Z.ai's claimed 15–30× value implies ~3,690–7,380 attempts at GLM-5.3
+prices. Matching Luna max would require **48–97%** of that capacity.
+Luna high would require more than the claimed range. At 25% utilization
+the plan's implied rate quadruples. The five-hour limit interrupted the
+fleet for up to 3.7 hours in the recorded example. Actual usable volume,
+retry rate and task quality remain unknown.
 
-**Undetermined — and the honest answer spans the decision boundary.** An earlier
-revision answered "never", from a break-even against a 2,940-task ceiling that has
-since been withdrawn. Recomputed against Z.ai's own published 15-30x claim, the plan
-lands at **$0.0228-$0.0455 per task**, which brackets Luna:
+### August routing options
 
-| Option                     | $/task | Agentic |
-| -------------------------- | -----: | ------: |
-| Luna (high), API           | 0.0216 |    41.0 |
-| Z.ai GLM Max, at 30x claim | 0.0228 |    59.1 |
-| Z.ai GLM Max, at 15x claim | 0.0455 |    59.1 |
-| Luna (max), API            | 0.0471 |    46.9 |
+These options reflect the August model menu. Recheck terms, prices,
+data boundaries and [binding windows](../../dashboard/aiquota/README.md)
+before testing on current work.
 
-At the generous end the plan is **half** Luna (max)'s cost with 12 more agentic points;
-at the conservative end it ties Luna (max) and still carries those 12 points. On the
-vendor's own numbers, Z.ai dominates. That is exactly why the vendor's own numbers are
-not enough to decide on.
-
-**Utilisation is what actually decides it, and it is the thing that failed before.**
-Every figure above is a saturation ceiling. At the 1.3-2.6B tokens/month estimated
-earlier — roughly 766-1,533 tasks — the plan runs at 10-40% of even its conservative
-capacity, and its realised rate is $0.11-0.22/task against Luna (max)'s $0.047. The
-5-hour wall is precisely the mechanism that keeps realisation low, and it is why the
-last GLM plan disappointed. **Pay-per-token takes no such haircut**, which is the
-durable argument in Luna's favour and does not depend on any contested number.
-
-So the comparison reduces to one empirical question that no published figure answers:
-**what fraction of the plan would you actually consume before the window stops you?**
-Above roughly half, the plan wins on both price and capability. Below a quarter, Luna
-wins on price and the plan is buying capability only.
-
-**Cerebras is not competitive on delivered work**, despite selling the most tokens per
-dollar by a wide margin. Its ~4x subsidy and index-26 agentic put it an order of
-magnitude behind the top three. It remains defensible only for mechanical bulk where a
-cheap correctness check exists.
-
-**The agent-product and request-metered plans cannot be ranked here at all** —
-Synthetic, Kimi, MiniMax, Google AI Ultra, Cursor, Copilot. Two things block it: a
-request cap says nothing about how many tokens a request may carry, and an AA task has
-no characteristic call count to divide by, since six of its nine evals are single-call
-while the three agentic ones carry most of the cost. Any number in those rows would be
-an assumption wearing a measurement's clothes, so they are left empty. What survives is
-only the shape: a request allowance is a hard ceiling independent of how much work each
-request does, so Copilot Pro+ at 1,500 requests a month runs out on call count long
-before token volume becomes the constraint.
-
-**ChatGPT Pro's volume is now measured; its cost per task is not, and cannot be.**
-Langfuse traces from this cluster record **13.7B tokens over 30 days** — 93% of them
-cache reads, at 44:1 fresh-input-to-output — on a flat $200 plan. That is a real number and it corrects this
-document's consumption estimate by more than an order of magnitude. It is not a cost:
-a flat plan with a quota prices the marginal token at zero until the quota binds, so
-there is no per-task figure to put in the table above, and an earlier revision's
-"12x floor subsidy" is withdrawn — see the measured section for why multiplying
-free-at-the-margin volume by list rates overstates it.
-
-**Which means the table's asymmetry is sharper than it looks.** The pay-per-token rows
-have a cost per task because someone is metering them. The flat plans do not have one
-_in principle_, not merely for want of data — Claude, ChatGPT and any quota-metered
-plan included. Comparing a metered rate against a flat plan is a category error the
-whole document has been quietly performing, and the honest form of the comparison is
-capacity against volume, not dollars against dollars.
-
-#### Two caveats that could move the ranking
-
-**Saturation.** Every plan figure is a ceiling; every pay-per-token figure is what you
-actually pay. Z.ai's $0.023-$0.046 assumes the plan is consumed to its claimed capacity,
-and the 5-hour wall is precisely what stopped that happening last time — at the volume
-estimated here it realises $0.11-0.22/task instead. **The pay-per-token options take no
-equivalent haircut**, which is the one argument in their favour that survives every
-correction in this document.
-
-**Index 47 versus index 59 is not a small gap.** Agentic capability decides whether a
-long tool-use loop completes, and the retry correction bites hardest exactly where
-capability is lowest. A model that needs supervision on long autonomous runs may cost
-more in attention than it saves in dollars — and attention is the resource this whole
-document is nominally optimising. The table ranks dollars; it cannot rank that.
-
-### Recommendation
-
-The loadout is at the ceiling of subsidized frontier capacity. Max 20x is the top individual Claude tier — nothing above it short of per-seat Team/Enterprise — and ChatGPT Pro $200 is likewise OpenAI's top consumer tier. Neither vendor sells more subsidized capacity to one person.
-
-Two facts set the buying criteria:
-
-- **The workload runs 5-10 agents in parallel.** Short rolling windows drain 5-10x faster than a serial workload implies, and per-minute request ceilings stop being theoretical — though RPM and daily token caps bind well before RPS does.
-- **Claude Max 20x binds weekly, not at 5h.** Its 5h window absorbs the fleet. Z.ai GLM Max — the top Z.ai tier — did not.
-
-So the target is a big pool whose _failure mode_ is a 429 or a predictable daily reset, never a multi-hour rolling lockout. Between two plans of similar cost that criterion decides, but it does not decide the first question — because the frontier data says the cheapest adequate capacity has no window at all.
-
-**Consumer subscriptions are priced for one human at a keyboard.** A 5-10 agent fleet is an order of magnitude outside that design point, which is why every plan surveyed binds _somewhere_ — 5h window, weekly cap, RPM ceiling, or daily quota. No amount of tier shopping escapes that; the tiers are all drawn against single-operator assumptions. The realistic shape is a **base plus a metered layer**: keep the frontier subscriptions for interactive work, and put fleet-scale bulk on pay-per-token capacity where the only ceiling is the bill. Expect the metered layer to be a real line item rather than a rounding error, and size the cheap-model routing to keep it small.
-
-#### The subsidy is real — a window is only fatal without an overflow path
-
-Subscriptions are sold well below API cost, and that holds even when badly utilized. A GLM Max plan at $168 delivering only a quarter of its nominal quota before the walls deter you still works out near $0.42/M against GLM-5.3's $2.00/M blended list — roughly 5x cheaper per _delivered_ token than the API, despite three quarters of the plan going unspent. Giving up a 15-30x subsidy to escape a window is an expensive way to solve a scheduling problem.
-
-What actually failed was not the subscription. It was the subscription **with nothing to spill into**. "Everything pauses, come back in 3.7 hours" is the behavior of a plan whose quota exhaustion has no fallback — and Anthropic's extra-usage credits exist precisely to be that fallback, just at a price that makes them unusable at scale.
-
-Z.ai supports the pattern natively, on one key, with two independent meters — confirmed in <../../openai_utils/zai/README.md>:
-
-| Base URL                              | Meter                                       |
-| ------------------------------------- | ------------------------------------------- |
-| `https://api.z.ai/api/coding/paas/v4` | Coding Plan quota (5h + weekly)             |
-| `https://api.z.ai/api/paas/v4`        | Pay-per-token; does **not** draw plan quota |
-
-Burn the subsidized quota first; on exhaustion, spill to per-token at $1.40/$4.40. The 5h wall stops being a wall the moment there is somewhere to go, and the blended cost stays near the plan's rate for as long as the plan lasts each window.
-
-**Why not Google, given it has frontier models and no jurisdiction problem.** Because it fails the binding constraint harder than anyone. [AI Ultra](https://gemini.google/subscriptions/) ($99.99 for 5x Pro, $199.99 for 20x) caps Gemini CLI at **2,000 requests/day and 120 RPM** — at 10-20 RPM per agent a ten-agent fleet exceeds the rate limit outright and burns the daily allowance inside an hour, and Google's own docs note agent mode turns one prompt into several requests while Code Assist and the CLI share the pool. [Issue #12859](https://github.com/google-gemini/gemini-cli/issues/12859) has been open since the quota was raised and still reports single developers exhausting Ultra in 2-3 hours. Google also retired the free CLI login path on 2026-06-18, routing consumer terminal use through Antigravity. Gemini is worth buying **as API** — Gemini 3.7 Flash is index 56 at $0.40/task, the cheapest non-PRC point on the frontier — but the subscription is the wrong instrument for a fleet. Ultra's bundled $100/mo of Google Cloud credit is the one unexplored angle, if it turns out to buy Vertex inference outside the CLI quota.
-
-#### Where to buy more, ranked
-
-The committed frontier data reorders this. The cheapest useful capacity is not a
-subscription at all, and it is testable this week for the price of a coffee.
-
-1. **Route bulk to GPT-5.6 Luna on the API, before buying anything.** Index 52 at
-   $0.20/$1.20 — **$40 per 100M tokens**, against $900 for the same volume on Opus 5.
-   It is the best capability-per-dollar on the board — roughly 2-3x under the nearest
-   DeepSeek at the same index, and far more than that against anything above index 53
-   — it needs no plan, it has no window and therefore no lockout, and it is a US
-   vendor already in the loadout. Point the bulk agents at it and measure. Every other option below
-   costs more and answers a question this one may close.
-
-   **The open question is quality, and only a week of real work settles it.** Index
-   52 is eleven points under Opus 5 (max). Where that clears the bar it is nearly
-   free capacity; where it does not, retries eat the ratio and the cliff above
-   applies.
-
-2. **If index 52 is not enough, the next real step up is index ~59, and it costs 14x
-   per task.** (Index 53-57 is available for 2-8x, but see the frontier section: the
-   whole band buys 1-4 index points for multiples of Luna's cost.) Two options are indistinguishable on capability per dollar — **Grok
-   4.6 (medium)** at $0.6679 and **GLM-5.3 (max)** at $0.6829 — so pick on
-   jurisdiction and endpoint, not on the numbers. Grok is US-hosted and works for any
-   workload; GLM is PRC-hosted, so it is available for ducktape and non-sensitive
-   service logs and unavailable for anything else. Both are pay-per-token first;
-   neither needs a subscription to try.
-
-   Nothing between index 53 and 57 is worth stopping at. Gemini 3.7 Flash (medium),
-   Grok 4.5 (high) and Muse Spark 1.2 sit on the frontier there, but the whole band
-   costs 5-8x Luna for 1-4 index points.
-
-3. **A Z.ai GLM Max plan ($168) only if step 2 lands on GLM, the frontier
-   subscriptions are actually exhausted, and you would genuinely saturate it.** On the
-   vendor's own 15-30x claim the plan beats Luna on both price and capability; at the
-   realisation the 5-hour window actually permits, it does not. Which of those holds is
-   the whole decision, and no published number settles it.
-
-   Two comparisons are worth keeping straight. Against **Luna** the plan is contested —
-   $0.023-$0.046/task claimed against $0.0471, but $0.11-0.22 realised. Against
-   **GLM-5.3 on pay-per-token** it is unambiguous: $168 against $523-1,047 at this
-   workload's volume. So the plan is a reliable 3-6x discount on the agentic-59 tier
-   and an unreliable one on capacity generally. Since Opus 5 already delivers agentic
-   59.2, even that discount only matters in the weeks Claude's cap binds first.
-
-   What makes it usable at fleet scale is the spill path: Z.ai's two base URLs meter
-   separately on one key, so quota exhaustion becomes a base-URL switch rather than a
-   3.7-hour stop.
-
-   **The work is in the harness, not the purchase.** Something has to detect
-   exhaustion and switch mid-flight. Scope that before buying — without failover this
-   degrades to exactly the experience already rejected.
-
-4. **Anthropic Batch API for anything async.** 50% off list — Opus 5 at $2.50/$12.50 —
-   and it draws from neither the 5h nor the weekly window. Frontier quality, off the
-   constraint that actually binds. Independent of everything above, and worth doing
-   regardless.
-
-5. **Cerebras Code — only for mechanical bulk.** Best failure mode in the survey (no
-   rolling window at all), worst model in it. GLM-4.7 is not merely weak, it is
-   dominated: $0.3586/task at index 34.5, where Gemini 3.7 Flash (medium) is 19 points
-   better for less. Reconsider only if GLM-5.3 weights land there.
-
-6. **Synthetic ($30) if the fleet ever shrinks.** Kimi K3 and GLM-5.2, no per-token
-   billing, Anthropic-compatible. Its 500 requests/5h caps it near one agent, so it
-   answers a different workload — recorded so it is not re-investigated.
-
-7. **Kimi and Qwen plans inherit the same 5h structure** and should be assumed to fail
-   the same way until their short-window ceilings are checked against a fleet. Kimi K3
-   matches GLM-5.3 on quality (index 59.7); verify the ceiling before the model.
-
-#### Stretching what is already bought
-
-Routing traffic to cheaper models is the other half and is free. Since Max is metered in tokens, cutting tokens per task raises tasks per weekly window one-for-one: Opus 5 at `medium` costs 69% less than at `max` for 4 index points, and prompt caching bills reads at ~0.1x, so a silently invalidated cache is a multiple on weekly burn rather than only on money. Parallelism makes both levers worth more, since every agent in the fleet pays the same multiplier. <../../dashboard/aiquota/README.md> already polls Claude, Codex, and Z.ai and reports which window binds — worth reading before and after any purchase.
-
-**Do not enable Claude extra usage as a capacity strategy.** It is list API pricing wearing a subscription's clothes, and it is the mechanism that produces four-figure months.
-
-### Skip
-
-- **A 5h-rolling-window plan with no overflow path** — that combination, not the window itself, is what produced the GLM Max result. Paired with per-token spill on the same key the subsidy is worth having; unpaired, a fleet drains the window several times faster than tier sizing assumes and the lockout suppresses use well beyond the hours it blocks.
-- **SuperGrok Heavy ($300)** — Grok 4.6 is a strong model (index 61) but at $2/$6 the API is the sane way to buy it.
-- **Cursor Ultra / Copilot Pro+** — monthly pools are the right shape, but the value is in their IDE surfaces; from Claude Code the routing is redundant.
-- **Perplexity Max** — search-optimized, wrong tool.
-- **Claude extra usage as a capacity plan** — list API pricing by another name; see above. Cap it and treat it as an emergency valve.
-- **Discounted-credit resale marketplaces** — both Anthropic and OpenAI prohibit reselling API access, so credits bought at "40–60% off" carry termination risk on an account that matters.
+- **Bulk coding.** Trial Luna first on tasks with cheap correctness checks.
+  For harder work the next candidates were Grok 4.6 medium and GLM-5.3
+  max at roughly 14× Luna max's attempt cost. Restrict GLM trials to
+  public code and non-sensitive inputs. Compare completed work and
+  review time over a representative week.
+- **GLM overflow.** [The two Z.ai endpoints](../../openai_utils/zai/README.md#endpoints)
+  used separate meters on one key. A fallback from the Coding Plan
+  (`https://api.z.ai/api/coding/paas/v4`) to metered traffic
+  (`https://api.z.ai/api/paas/v4`) needs exhaustion detection, safe
+  resumption and a spending cap. The study priced the fallback at $1.40/$4.40
+  per million input/output tokens.
+- **Claude.** For asynchronous work the Batch rate was half list ($2.50/$12.50
+  for Opus 5). Extra usage at list rates needed a hard cap. Dropping
+  Opus 5 from max to medium cut modeled API cost by 69%. Measure its effect
+  on weekly burn separately.
+- **Burst limits.** [Google AI Ultra](https://gemini.google/subscriptions/)
+  offered 2,000 CLI requests/day and 120 RPM in this survey
+  ([user reports](https://github.com/google-gemini/gemini-cli/issues/12859)).
+  At the planning assumption of 10–20 RPM per agent, ten agents would
+  request 100–200 RPM. Whether the $100 Cloud credit covered Vertex usage
+  independently remained open. Synthetic's 500 requests/5h fit roughly one
+  agent in the original estimate. Check Kimi and Qwen's short windows too.
+- **Other options.** Cerebras Code's GLM-4.7 suited mechanically checked work.
+  SuperGrok Heavy ($300) competed against a $2/$6 API. Cursor Ultra and
+  Copilot Pro+ added IDE integration outside this workflow, Perplexity Max
+  targeted search. Exclude resale offers where account access is at risk.
 
 ### TOS notes
 
