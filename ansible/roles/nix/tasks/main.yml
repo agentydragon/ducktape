@@ -6,7 +6,7 @@
       - xz-utils
     state: present
   become: true
-  when: ansible_os_family == "Debian"
+  when: ansible_facts["os_family"] == "Debian"
 
 - name: Check if Nix is already installed
   ansible.builtin.stat:
@@ -43,7 +43,7 @@
     backup: true
   loop:
     - { key: "experimental-features", value: "nix-command flakes" }
-    - { key: "trusted-users", value: "root {{ nix_trusted_users | default(ansible_user_id) }}" }
+    - { key: "trusted-users", value: "root {{ nix_trusted_users }}" }
   become: true
   notify: Restart nix-daemon
 
