@@ -76,7 +76,7 @@ remain HTTP at their owning components. They are protocol endpoints, not alterna
   retained events and projections.
 - **[Environments](../controlplane/environments/README.md):** owns Sandbox records, reconciles workloads and
   volumes, observes the current Runtime, and serves the [Runtime proxy](../controlplane/environments/runtimeproxy/SPEC.md).
-  The controller owns suspension and deletion; the [Firecracker backend](firecracker_sandboxes.md)
+  The controller owns suspension and deletion; the [Firecracker backend](../controlplane/environments/docs/firecracker_sandboxes.md)
   preserves live processes during RAM suspension.
 - **[Session Dispatcher](../controlplane/session_dispatcher/README.md):** owns Session records, command admission,
   delivery leases and automatic wake budgets. It requests wake through EnvironmentService and calls

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed (accepted in discussion with the operator on 2026-10-12)
 - **Date:** 2026-10-12
-- **Scope:** the `sandbox__*` Actions ([`action_service/sandbox/`](../action_service/sandbox/README.md)),
+- **Scope:** the `sandbox__*` Actions ([`action_service/sandbox/`](../sandbox/README.md)),
   the Session Sandbox resource and the templates both stamp from
 
 ## Context
@@ -10,7 +10,7 @@
 The app requests agent-sandbox `Sandbox` objects for Session workloads; the Sandbox Controller
 reconciles them. The Action Service's `sandbox__*` Actions give a caller a shell. They share
 the CRD, the namespace and its quota, and the Pod shape in
-[`cluster/cdk8s/agentplane/sandbox_pod.py`](../../cluster/cdk8s/agentplane/sandbox_pod.py) (egress
+[`cluster/cdk8s/agentplane/sandbox_pod.py`](../../../cluster/cdk8s/agentplane/sandbox_pod.py) (egress
 sidecar, tokens only the sidecar mounts, the interception CA, the proxy environment). Staging even
 offers the runner templates to the Action Service.
 

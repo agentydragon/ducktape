@@ -17,7 +17,7 @@ a ranked proposal menu. Read-only until the operator picks items.
 
 Read these docs rather than relying on summaries; the constraints in them decide which proposals are valid.
 
-- [Action policies](../../docs/action_policies.md): model, evaluate-once semantics, Identity-only
+- [Action policies](../../action_service/docs/action_policies.md): model, evaluate-once semantics, Identity-only
   callers, and § Rejected (no DSL, no deny form).
 - [Action Service SPEC § Action policies](../../action_service/SPEC.md#action-policies): current
   policy kinds and matching rules. Code: `action_service/internal/admission/policies/`.

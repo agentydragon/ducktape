@@ -2,14 +2,14 @@
 
 Runner implements isolated Codex execution through a supervised exec-server. Pods use a separate
 container; VMs use a systemd service in a sibling slice. Configuration, lifecycle, and the limits of that
-boundary are documented in [Codex executor isolation](../env/runtime/execution/docs/codex_executor.md).
+boundary are documented in [Codex executor isolation](../execution/docs/codex_executor.md).
 
 The research below covers additional interception and enforcement options, principally for Claude.
 It was based on Claude Code 2.1.252 and Codex `rust-v0.144.1`; it is not a statement of the current
 Codex integration. The Sandbox remains the security boundary. Claude and Codex's local operating
 mode still share a resource budget with their tool children.
 
-The [observed VM OOM incident](vm_sandboxes.md#guest-resource-controls) demonstrates why a
+The [observed VM OOM incident](../../../controlplane/environments/docs/vm_sandboxes.md#guest-resource-controls) demonstrates why a
 per-harness budget alone cannot keep tool memory from killing its harness. Pod workloads run as
 uid 1000 without capabilities or privilege escalation and with RuntimeDefault seccomp; their
 cgroup filesystem is read-only. The VM systemd manager enforces sibling slice and per-service budgets.

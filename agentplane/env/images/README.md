@@ -50,7 +50,7 @@ thaw service updates time and TLS material without restarting Runtime or its har
 The guest declares `/state/workspaces` in NixOS `fileSystems` as ext4 with `autoFormat`:
 `systemd-makefs` creates the filesystem when `blkid` finds no signature and skips any disk that
 has one, so a disk holding data but no recognized signature is formatted too
-([why that is accepted](../../docs/vm_sandboxes.md#guest-and-storage)).
+([why that is accepted](../../controlplane/environments/docs/vm_sandboxes.md#guest-and-storage)).
 
 `systemd.tmpfiles` owns the mounted workspace directory's `agent:agent` ownership, setgid mode and
 default ACL. Before Environment Runtime starts, a separate service runs as `agent` and moves an
@@ -77,4 +77,4 @@ builds, not a local Bazel client with remote actions. Local Bazel execution is d
 VM-backed environments; package availability does not imply permission to run it. Adding tools
 does not itself establish a tool memory boundary. Isolated Codex execution is configured separately
 ([executor lifecycle and scope](../runtime/execution/docs/codex_executor.md)). See the
-[BuildBuddy execution policy and validation](../../docs/buildbuddy_remote_auth.md#validation-and-execution-policy).
+[BuildBuddy execution policy and validation](../../egress/docs/buildbuddy_remote_auth.md#validation-and-execution-policy).

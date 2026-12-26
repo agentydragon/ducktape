@@ -13,8 +13,8 @@ speaks, or the debundled `cli.js` chunks
 ([gaffer-private `claude/re`](https://github.com/agentydragon/gaffer-private/tree/devel/claude/re)).
 Capture-only timings are observations from their probe runs, not protocol guarantees.
 Codex source findings use the 0.157.0 baseline; current scripted coverage is listed in the
-[native protocol roster](../env/native/docs/protocol_roster.md).
-Background work is a separate page: [background_work.md](background_work.md).
+[native protocol roster](protocol_roster.md).
+Background work is a separate page: [background_work.md](../../../docs/background_work.md).
 
 Two axes run through this page and are easy to conflate. **What the model sees on a turn** is
 dynamic on both harnesses, driven by the model itself through a tool-search tool. **What the
@@ -71,7 +71,7 @@ tool call actually produces: a list of MCP content blocks, distinct from a built
 dict/string. This is native-driver evidence, not a runner capability; the active v2 `tools/call`
 path in 2.1.252 also does not wire the task/input-request helper scaffolding present elsewhere in
 the MCP runtime, so driver-hosted MCP task semantics must remain unsupported. The scripted call
-boundary is described in [`env/native/claude/test_driver_tools.py`](../env/native/claude/test_driver_tools.py).
+boundary is described in [`env/native/claude/test_driver_tools.py`](../claude/test_driver_tools.py).
 
 ### Changing the tool set mid-session
 

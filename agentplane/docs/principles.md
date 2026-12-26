@@ -39,13 +39,13 @@ network reach and approvals together. Each concern is its own visible object, an
 is a combination of them:
 
 - identity: an `Identity`, which Sandboxes and Sessions name;
-- what may run without a human: `PolicySet`/`PolicyBinding` ([action policies](action_policies.md));
+- what may run without a human: `PolicySet`/`PolicyBinding` ([action policies](../action_service/docs/action_policies.md));
 - network reach and credentials: `PolicySet`/`PolicyBinding` rules of type `egress` ([egress](../egress/SPEC.md));
 - cluster permissions: ordinary RBAC bindings;
 - execution environment: `SandboxTemplate`; harness and model per session.
 
 A launch preset pre-fills these choices and carries no authority of its own: runtime services
-receive the resolved concrete configuration and never see a preset name ([launch presets](launch_presets.md)).
+receive the resolved concrete configuration and never see a preset name ([launch presets](../app/docs/launch_presets.md)).
 
 Bundles are welcome as applications on top of this base. Launching a coder agent with hundreds of
 preconfigured choices in one click is a feature, and so would be named access levels or profiles.
@@ -133,7 +133,7 @@ Restarting or breaking one service affects only the work that actually needs it 
 
 - Each service owns its durable state and recovers from it: the runner reopens its journal on the
   sandbox's volume; the Action Service resumes dispatches by lease and marks lost work
-  `execution_unknown` rather than guessing ([executor liveness](executor_liveness.md)).
+  `execution_unknown` rather than guessing ([executor liveness](../action_service/docs/executor_liveness.md)).
 - A running agent keeps working while the app, or a service it is not currently calling, restarts.
   When the notification service has crashed, agents saw its errors, noted that it was having
   trouble, and carried on with their work.
@@ -167,7 +167,7 @@ Agents do not hold real credentials. Inside their sandbox they are otherwise unr
 
 - The sandbox receives placeholders (`agentplane-credential-<name>`); the egress proxy authenticates
   the Pod-bound workload token and substitutes the real credential per request
-  ([ADR](adr_sandbox_proxy_gateway.md), [workload authentication](workload_authentication.md)). The
+  ([ADR](../egress/docs/adr_sandbox_proxy_gateway.md), [workload authentication](workload_authentication.md)). The
   LLM ingress holds the model-provider key.
 - Within the sandbox the harness runs without per-command approval: Claude Code's `can_use_tool`
   is answered allow, Codex runs with `approval_policy: never`.

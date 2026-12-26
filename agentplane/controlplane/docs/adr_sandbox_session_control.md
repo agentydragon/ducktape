@@ -8,7 +8,7 @@ Former logical `OpenSession`/opening APIs have no compatibility path. The distin
 `Executor.OpenSession` remains an execution-connection handshake. References to the old logical
 name below preserve this ADR's historical decisions and examples.
 
-Current routing, observation and fencing are specified in [runner control](runner_control.md). The
+Current routing, observation and fencing are specified in [runner control](../../docs/runner_control.md). The
 per-Sandbox route design in D1 and the dated decisions below are historical. Sandbox records now live
 in the Environments database, and Dispatcher reaches them through EnvironmentService.
 
@@ -37,10 +37,10 @@ not redesign storage, the History Service, or policy.
 
 ## Current state
 
-Current contracts are maintained in [runner control](runner_control.md) for observation, fencing and
-proxy routes; the [Sandbox Controller](../controlplane/environments/SPEC.md) for lifecycle ownership; the
-[Session Dispatcher](../controlplane/session_dispatcher/README.md) for delivery; and
-[service boundaries](service_boundaries.md) for caller authorization. This ADR records the durable
+Current contracts are maintained in [runner control](../../docs/runner_control.md) for observation, fencing and
+proxy routes; the [Sandbox Controller](../environments/SPEC.md) for lifecycle ownership; the
+[Session Dispatcher](../session_dispatcher/README.md) for delivery; and
+[service boundaries](../../docs/service_boundaries.md) for caller authorization. This ADR records the durable
 ownership decisions and rejected approaches behind them.
 
 ## Session admission and Sandbox availability
@@ -49,13 +49,13 @@ Dispatcher owns durable Session admission independently of Sandbox availability.
 freezes new commands and mailbox appends, holds queued work, and interrupts a visible active turn;
 `ReopenSession` reopens admission and resumes held work. Pausing a Sandbox does not close its
 Sessions. The implemented behavior and authorization are in the
-[Dispatcher contract](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-admission-state).
+[Dispatcher contract](../session_dispatcher/dispatcher/SPEC.md#session-admission-state).
 
 ### Dispatcher-owned Session mailboxes
 
 Dispatcher creates a mailbox with each Session and owns its entries, cursors, acknowledgements and
 retention. Dispatcher also owns subscriptions; providers such as GitHub Observer process their sources. See the
-[mailbox contract](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes).
+[mailbox contract](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes).
 
 ## Where the lines could fall
 
@@ -76,14 +76,14 @@ The controller may later split into a generic workload layer and a runner-aware 
 "Session Dispatcher" names the queue service; it is not a controller. Idle is a Sandbox-level fact (every Session in
 the Sandbox idle), which is why its policy sits on the Sandbox. The 2026-10-14 decision that there is no Sandbox Service is superseded: Environments serves
 `EnvironmentService`, through which the app creates and manages Sandboxes
-([environments README](../controlplane/environments/README.md)); the controller writes `status` (D4).
+([environments README](../environments/README.md)); the controller writes `status` (D4).
 
 ## Decisions
 
 ### D1. Who owns the per-Sandbox control Service
 
-This decision is superseded by [state observation and fencing](runner_control.md#state-observation-and-fencing)
-and [Runtime proxy routing](../controlplane/environments/runtimeproxy/SPEC.md#runtime-observation-and-independent-replica-connections). Dispatcher delivery Leases remain independent.
+This decision is superseded by [state observation and fencing](../../docs/runner_control.md#state-observation-and-fencing)
+and [Runtime proxy routing](../environments/runtimeproxy/SPEC.md#runtime-observation-and-independent-replica-connections). Dispatcher delivery Leases remain independent.
 
 ### D2. How readiness and runner health reach the Sandbox's conditions
 
@@ -99,7 +99,7 @@ Facts have different truth sources, so each gets its own condition and `Ready` i
 | `Quiesced`                    | controller, from the runner's directly observed quiesce stage | False with reason `Draining`, then `Flushing`; True once every final cursor is acknowledged                                             |
 
 The Sandbox's bootstrap runs once, at runner start and before any Session opens, and
-`Ready` includes `Bootstrapped`. Its outcome lives on the [Runtime volume](sandbox_storage.md#roles-layouts-and-attachments), so each incarnation's runner republishes
+`Ready` includes `Bootstrapped`. Its outcome lives on the [Runtime volume](../environments/docs/sandbox_storage.md#roles-layouts-and-attachments), so each incarnation's runner republishes
 it when it connects; `Bootstrapped` is the one condition that is a Sandbox-lifetime fact rather than an
 incarnation's. A failed or interrupted bootstrap never runs again (the runner raises `BootstrapFailedError`), so
 `Ready` reads False with the terminal reason `BootstrapFailed`: the controller does not retry it and the
@@ -114,7 +114,7 @@ one actor: the controller writes them all; every other layer publishes a fact th
 changes and periodically. Facts stay in memory, fenced by Sandbox UID, Pod UID, boot ID and local
 stream generation. Leadership takeover and reconnect start fresh observation and idle timers.
 Stale facts cannot establish connectivity, idleness or quiescence; persisted quiesce attempts and
-terminal bootstrap failures survive leader changes. See [runner control](runner_control.md) for the
+terminal bootstrap failures survive leader changes. See [runner control](../../docs/runner_control.md) for the
 current Controller and Environments proxy observation contract.
 
 ## D3. Quiescing is one operation; names say which stage a Sandbox is in
@@ -366,7 +366,7 @@ passes runner codes through. The first row is already true on `devel`, where the
 redelivered `command_id` with its existing admission, even after the harness stopped or the journal was sealed. A
 call whose reply was lost across an incarnation boundary is therefore resolved by redelivering to the next
 incarnation. A terminal reply without proven non-admission, or deletion without established effects, remains `UNKNOWN`. A
-refusal code proves non-admission only on the first attempt ([`harness_host.proto`](../harness_host/harness_host.proto)). For `OpenSession` this holds
+refusal code proves non-admission only on the first attempt ([`harness_host.proto`](../../harness_host/harness_host.proto)). For `OpenSession` this holds
 within one runner build only (D4).
 
 ### D4. The queue service: required or optional, one door or two, separate or merged
@@ -378,7 +378,7 @@ Sandbox's identity, EnvironmentService and the Runtime proxy. Idle policy is the
 **Required or optional.** Decided (operator, 2026-10-14): _required for senders, not for the platform._ Production
 senders use the Dispatcher's command RPCs, so ordinary message delivery has one set of semantics:
 accepted, then delivered, or failed with a reason. The current Runtime proxy path is described in
-[the Runtime proxy contract](../controlplane/environments/runtimeproxy/SPEC.md). Dispatcher owns ordinary work submissions (`OpenSession`, `SubmitInput`,
+[the Runtime proxy contract](../environments/runtimeproxy/SPEC.md). Dispatcher owns ordinary work submissions (`OpenSession`, `SubmitInput`,
 `ChangeModel`, `ChangeReasoningEffort`, `InterruptTurn`); the runner owns native preparation after
 admission. The controller calls `Quiesce`; reads remain separately authorized.
 
@@ -602,7 +602,7 @@ sequenceDiagram
 **Names.** Names already taken, so not used for the queue service: `inbox` is the Notification Service's (`inbox_id`,
 `InboxView`), `outbox` is the Action Service's (`action_outbox`), "mailbox" is the task DAG's word for an agent's
 receiving side, `relay` is the egress sidecar, `queue` names the runner's and Claude's input queue
-([Claude queue tests](../env/native/claude/test_active_turn.py)), and `hold` is the History Service's retention hold. The Action Service also
+([Claude queue tests](../../env/native/claude/test_active_turn.py)), and `hold` is the History Service's retention hold. The Action Service also
 has an Execution lifecycle with `pending_dispatch` and a per-replica dispatcher, so `GetDispatch` and `ListDispatches`
 share a word with it; the name stands. "Delivery Service" is the runner-up but collides with the last hop the queue
 service makes.

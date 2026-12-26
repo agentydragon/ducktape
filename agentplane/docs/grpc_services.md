@@ -193,7 +193,7 @@ current value.
   bearer branch that the current History listener refuses. Runtime tests use a plaintext peer.
 - See [Runtime test transport](runner_control.md#authentication-and-incarnation-binding),
   [Sampler's loopback-only test executor](../sampler/README.md#running) and
-  [CLI endpoint configuration](agent_cli.md#configuration-and-credentials) for their explicit
+  [CLI endpoint configuration](../cli/SPEC.md#configuration-and-credentials) for their explicit
   transport choices. The executor companion uses a [Unix socket](../env/runtime/execution/companion/control/control.go).
   Firecracker management uses [vsock](../firecracker/SPEC.md).
 

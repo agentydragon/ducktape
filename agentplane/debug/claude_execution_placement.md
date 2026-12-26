@@ -42,7 +42,7 @@ The 2.1.252 bundle's `--tools <tools...>` description explicitly allows `""` to 
 That permits a central CLI with driver-hosted remote tools, subject to testing that combined setup.
 It retains Claude's sampling and transcript machinery but requires Agentplane to supply the desired
 tool semantics. `CLAUDE_CODE_SHELL{,_PREFIX}` interception alone leaves filesystem tools and direct
-helpers local ([shell and memory isolation evidence](../docs/harness_tool_memory_isolation.md)).
+helpers local ([shell and memory isolation evidence](../env/runtime/docs/harness_tool_memory_isolation.md)).
 
 ## Native remote tools: the version matters
 

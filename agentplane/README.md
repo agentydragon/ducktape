@@ -87,7 +87,7 @@ worker launches and guide use across Sessions.
 - [Action Service spec](action_service/SPEC.md) and [README](action_service/README.md): catalog,
   Decisions, events, bounded waits, cancellation, generic MCP, configured Identities, Connection
   grants, OAuth/consent.
-- [Agent CLI](docs/agent_cli.md): the `agentplane` command ([`cli/`](cli/)) over the Action,
+- [Agent CLI](cli/SPEC.md): the `agentplane` command ([`cli/`](cli/)) over the Action,
   Session Dispatcher, EnvironmentService, History and Egress rules APIs; output, errors, exit codes, submitting and waiting.
 - [App README](app/README.md): consent and Action-review presentation.
 - [Sandbox Actions](action_service/sandbox/README.md): exec targets for agents hosted outside the
@@ -96,6 +96,6 @@ worker launches and guide use across Sessions.
   Thread identity continuity, native recovery, optional app-first acceptance.
 - [Thread view synchronization](docs/thread_view_sync.md): conversation model, History's view reads,
   the browser's window, fold and cache, on-demand Raw.
-- [Executor liveness](docs/executor_liveness.md), [operator federation](docs/operator_federation.md),
-  [workload authentication](docs/workload_authentication.md), [launch presets](docs/launch_presets.md),
-  [action policies](docs/action_policies.md); the rest under [`docs/`](docs/).
+- [Executor liveness](action_service/docs/executor_liveness.md), [operator federation](docs/operator_federation.md),
+  [workload authentication](docs/workload_authentication.md), [launch presets](app/docs/launch_presets.md),
+  [action policies](action_service/docs/action_policies.md); the rest under [`docs/`](docs/) and each component's `docs/`.
