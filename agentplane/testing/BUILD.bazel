@@ -114,12 +114,12 @@ py_library(
     srcs = ["claude_model.py"],
     deps = [
         ":scripted_model",
-        "//agentplane/native/claude:blocks",
-        "//agentplane/native/claude/testing:anthropic_sse",
-        "//agentplane/native/claude/testing:messages",
-        "//agentplane/native/claude/testing:model",
-        "//agentplane/native/claude/testing:requests",
-        "//agentplane/native/testing:model_endpoint",
+        "//agentplane/env/native/claude:blocks",
+        "//agentplane/env/native/claude/testing:anthropic_sse",
+        "//agentplane/env/native/claude/testing:messages",
+        "//agentplane/env/native/claude/testing:model",
+        "//agentplane/env/native/claude/testing:requests",
+        "//agentplane/env/native/testing:model_endpoint",
     ],
 )
 
@@ -128,11 +128,11 @@ py_library(
     srcs = ["codex_model.py"],
     deps = [
         ":scripted_model",
-        "//agentplane/native/codex/testing:model",
-        "//agentplane/native/codex/testing:requests",
-        "//agentplane/native/codex/testing:responses",
-        "//agentplane/native/codex/testing:responses_sse",
-        "//agentplane/native/testing:model_endpoint",
+        "//agentplane/env/native/codex/testing:model",
+        "//agentplane/env/native/codex/testing:requests",
+        "//agentplane/env/native/codex/testing:responses",
+        "//agentplane/env/native/codex/testing:responses_sse",
+        "//agentplane/env/native/testing:model_endpoint",
     ],
 )
 
@@ -140,7 +140,7 @@ py_library(
     name = "scripted_model",
     srcs = ["scripted_model.py"],
     visibility = _TEST_VISIBILITY + ["//agentplane/x/native_contracts:__pkg__"],
-    deps = ["//agentplane/native/testing:model_endpoint"],
+    deps = ["//agentplane/env/native/testing:model_endpoint"],
 )
 
 py_library(
@@ -149,7 +149,7 @@ py_library(
     visibility = [
         "//agentplane/egress/testing:__pkg__",
         "//agentplane/env/e2e/testing:__pkg__",
-        "//agentplane/native/claude/x/remote_io:__pkg__",
+        "//agentplane/env/native/claude/x/remote_io:__pkg__",
     ],
 )
 
@@ -168,7 +168,7 @@ py_test(
 py_library(
     name = "tls",
     srcs = ["tls.py"],
-    visibility = _TEST_VISIBILITY + ["//agentplane/native/claude/x/remote_io:__pkg__"],
+    visibility = _TEST_VISIBILITY + ["//agentplane/env/native/claude/x/remote_io:__pkg__"],
     deps = ["@pypi//cryptography"],
 )
 
@@ -301,7 +301,7 @@ py_library(
     name = "retry",
     srcs = ["retry.py"],
     visibility = _TEST_VISIBILITY + [
-        "//agentplane/native/claude:__pkg__",
+        "//agentplane/env/native/claude:__pkg__",
         "//agentplane/x/native_contracts:__pkg__",
     ],
     deps = ["@pypi//tenacity"],

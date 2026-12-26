@@ -13,7 +13,7 @@ speaks, or the debundled `cli.js` chunks
 ([gaffer-private `claude/re`](https://github.com/agentydragon/gaffer-private/tree/devel/claude/re)).
 Capture-only timings are observations from their probe runs, not protocol guarantees.
 Codex source findings use the 0.157.0 baseline; current scripted coverage is listed in the
-[native protocol roster](../native/docs/protocol_roster.md).
+[native protocol roster](../env/native/docs/protocol_roster.md).
 Background work is a separate page: [background_work.md](background_work.md).
 
 Two axes run through this page and are easy to conflate. **What the model sees on a turn** is
@@ -64,14 +64,14 @@ The current Agentplane runner does not yet implement this host role: its initial
 declare `sdkMcpServers`/configs and its adapter rejects `mcp_message` as its own typed control
 request kind that gets no answer path here, the same as a hook callback or a dialog. The full round
 trip above is now scripted-test-pinned against the pinned binary and a mocked model endpoint —
-`native/claude/testing/mcp.py`'s `DriverMcpServer` (a real `fastmcp.FastMCP` server reached over an
+`env/native/claude/testing/mcp.py`'s `DriverMcpServer` (a real `fastmcp.FastMCP` server reached over an
 in-memory `fastmcp` client, not a hand-rolled tool dispatch) and
-`native/claude/test_driver_tools.py` — including the `tool_use_result` shape a driver-hosted
+`env/native/claude/test_driver_tools.py` — including the `tool_use_result` shape a driver-hosted
 tool call actually produces: a list of MCP content blocks, distinct from a built-in tool's
 dict/string. This is native-driver evidence, not a runner capability; the active v2 `tools/call`
 path in 2.1.252 also does not wire the task/input-request helper scaffolding present elsewhere in
 the MCP runtime, so driver-hosted MCP task semantics must remain unsupported. The scripted call
-boundary is described in [`native/claude/test_driver_tools.py`](../native/claude/test_driver_tools.py).
+boundary is described in [`env/native/claude/test_driver_tools.py`](../env/native/claude/test_driver_tools.py).
 
 ### Changing the tool set mid-session
 
@@ -146,8 +146,8 @@ none of this is reachable — while leaving driver-hosted servers working. The s
 ## Codex: `dynamicTools` on `thread/start`
 
 The declare/call round trip below is scripted-test-pinned against the pinned binary and a mocked
-model endpoint: `native/codex/testing/dynamic_tools.py`'s `DynamicToolServer` and
-`native/codex/test_dynamic_tools.py`. This is native-driver evidence, not a runner
+model endpoint: `env/native/codex/testing/dynamic_tools.py`'s `DynamicToolServer` and
+`env/native/codex/test_dynamic_tools.py`. This is native-driver evidence, not a runner
 capability — nothing in `env/runtime/internal/harnesses/codex/adapter.go` declares `dynamicTools` or answers `item/tool/call` today.
 
 "Dynamic" here means **client-supplied**: definitions the driver hands the app-server at

@@ -34,7 +34,7 @@ The inbound `control_request` handler answers with
 `stop_task`. `initialize` replies with `{commands, agents, output_style, available_output_styles,
 models, account, pid}` plus `pending_permission_requests` / `pending_user_dialog_requests`.
 
-**This is a readable source for control surfaces [the roster](../native/docs/protocol_roster.md)
+**This is a readable source for control surfaces [the roster](../env/native/docs/protocol_roster.md)
 marks "(inferred)"** from `strings` — the handshake response shape, the runtime-knob subtypes,
 `request_user_dialog`, `stop_task`. Claude Code ships no source, but this path is unminified enough
 to read, so those rows can be promoted from inferred to observed without a live probe.

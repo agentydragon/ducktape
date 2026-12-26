@@ -184,7 +184,7 @@ native creation. Persist the native ID before claiming it.
 remains deferred.** Before exposing one, register the harness-chosen ID with
 its store, parent and a stable Runtime-assigned public UUID. Reuse that mapping
 on replay. Visibility cannot confer independent control or a parent's grants.
-See [child evidence](../native/docs/child_sessions.md).
+See [child evidence](../env/native/docs/child_sessions.md).
 
 ## Runtime lifecycle
 
@@ -279,7 +279,7 @@ or Sandbox replacement is implicit in this rollout.
 
 ## Harness capability boundary
 
-The [test capability index](../native/README.md#behavioral-coverage) and its linked modules
+The [test capability index](../env/native/README.md#behavioral-coverage) and its linked modules
 record what the pinned binaries do in scripted scenarios. Codex's test demonstrates two root
 threads over one app-server. The pinned Claude Code 2.1.252 test shows that a candidate `session_id`
 on an inbound `user` frame does not route to a concurrent second root: its lifecycle receipt names

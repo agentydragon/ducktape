@@ -10,10 +10,10 @@ import pytest_bazel
 from agentplane.env.e2e.testing import events
 from agentplane.env.e2e.testing.driver import RunnerDriver
 from agentplane.env.e2e.testing.fixtures import ModelEndpoint
-from agentplane.native.claude.testing import anthropic_sse
-from agentplane.native.claude.testing.messages import AnthropicMessages
-from agentplane.native.codex.testing import responses_sse
-from agentplane.native.codex.testing.responses import OpenAIResponses
+from agentplane.env.native.claude.testing import anthropic_sse
+from agentplane.env.native.claude.testing.messages import AnthropicMessages
+from agentplane.env.native.codex.testing import responses_sse
+from agentplane.env.native.codex.testing.responses import OpenAIResponses
 from agentplane.proto import event_pb2, session_pb2
 
 # gazelle:include_dep @pypi//protobuf

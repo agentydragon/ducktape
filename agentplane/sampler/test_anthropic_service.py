@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 import pytest_bazel
 
-from agentplane.native.testing.model_endpoint import SseEvent
+from agentplane.env.native.testing.model_endpoint import SseEvent
 from agentplane.proto import event_pb2
 from agentplane.sampler import config_pb2
 from agentplane.sampler.api import sampler_admin_pb2, sampler_pb2

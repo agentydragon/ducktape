@@ -324,7 +324,7 @@ runtime_integration_test(
         "--log-file-format=%(asctime)s.%(msecs)03d|%(levelname)-8s|%(name)s:%(filename)s:%(lineno)d|%(message)s",
         "--log-file-date-format=%Y-%m-%dT%H:%M:%S",
     ],
-    data = ["//agentplane/native:pinned_clis"],  # keep
+    data = ["//agentplane/env/native:pinned_clis"],  # keep
     env = {"OTEL_SDK_DISABLED": "true"},
     exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
     # The recovery cases run serially within a shard. Measured 2026-11-03: four shards cut the
@@ -472,7 +472,7 @@ runtime_integration_test(
     name = "test_history_gateway",
     size = "medium",
     srcs = ["test_history_gateway.py"],
-    data = ["//agentplane/native:pinned_clis"],  # keep
+    data = ["//agentplane/env/native:pinned_clis"],  # keep
     deps = [
         "//:conftest",
         "//agentplane/app/testing:client",
@@ -503,7 +503,7 @@ runtime_integration_test(
     name = "test_thread_routes",
     size = "medium",
     srcs = ["test_thread_routes.py"],
-    data = ["//agentplane/native:pinned_clis"],  # keep
+    data = ["//agentplane/env/native:pinned_clis"],  # keep
     env = {"OTEL_SDK_DISABLED": "true"},
     exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
     deps = [

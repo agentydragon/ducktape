@@ -55,7 +55,7 @@ Only HTTP generations carry step and attempt IDs.
 
 ### Codex and OpenAI reference
 
-Codex `rust-v0.171.0` ([test pin](../../native/docs/protocol_roster.md#codex-app-server-test-pin-01710)):
+Codex `rust-v0.171.0` ([test pin](../../env/native/docs/protocol_roster.md#codex-app-server-test-pin-01710)):
 
 - `core/src/client.rs` (`build_responses_request`, `build_websocket_headers`) sets
   `store: false` and negotiates `OpenAI-Beta: responses_websockets=2026-02-06` on

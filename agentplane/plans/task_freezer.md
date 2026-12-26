@@ -306,7 +306,7 @@ When selecting questions/permissions UI. Config isolation first; explicit durabl
 parked/answered/recovered states, not fabricated replies. Claude's pinned-source findings
 distinguish transient `request_id` from durable semantic `tool_use_id`; persist the latter and
 reconstruct pending controls rather than storing resolver callbacks
-([native evidence](../native/docs/claude_source_findings.md#interactive-control-identity-static-inspection-of-21252)).
+([native evidence](../env/native/docs/claude_source_findings.md#interactive-control-identity-static-inspection-of-21252)).
 
 ### `HARNESS_PROJECT_HOOKS` — bounded execution and control replies
 
@@ -324,7 +324,7 @@ Only if measured UX value justifies it. Optional and not a dependency for core m
 
 Deferred until the operator selects child transcript browsing or independent child addressability.
 The 2026-10-16 selection is native delegation with root-only normalized output, not child Sessions.
-[Completed native evidence](../native/docs/child_sessions.md) establishes visibility and recovery
+[Completed native evidence](../env/native/docs/child_sessions.md) establishes visibility and recovery
 boundaries; it does not settle child authorization or independent control. Event ingress can
 index runner-declared children if selected, but does not itself implement discovery, durable identity,
 or access policy. Multiagent authority decisions can use the evidence without requiring child ingestion.
@@ -575,7 +575,7 @@ that a reap must not end a turn, a background process or a Session another calle
 idle RAM per harness first.
 Claude runs one process per Session; Codex runs one app-server per Runner for all of its Codex
 Sessions, so reaping that process touches every one of them. Reaping must account for native children and
-background work ([child evidence](../native/docs/child_sessions.md),
+background work ([child evidence](../env/native/docs/child_sessions.md),
 [background work](../docs/background_work.md)), which the current busy signal does not track.
 
 ## Frontend

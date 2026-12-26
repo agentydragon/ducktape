@@ -152,6 +152,6 @@ Compare two approaches to continuation on idle (2026-12-23 observations).
   budget-limited and complete states.
 
 Check whether native `create_goal` can start turns outside Dispatcher ordering. Trace
-`get_goal`, `update_goal` and [`thread/goal/{set,get,clear}`](../native/docs/protocol_roster.md).
+`get_goal`, `update_goal` and [`thread/goal/{set,get,clear}`](../env/native/docs/protocol_roster.md).
 Keep [sampler parity](../sampler/plans/codex_parity.md#selected-workflow-work) and the shared
 Session contract aligned.

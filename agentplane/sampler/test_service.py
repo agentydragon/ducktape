@@ -16,15 +16,15 @@ import pytest
 import pytest_bazel
 from PIL import Image
 
-from agentplane.harness_host import harness_host_pb2
-from agentplane.native.codex.testing.responses_sse import (
+from agentplane.env.native.codex.testing.responses_sse import (
     CustomToolCall,
     FunctionCall,
     Message,
     Reasoning,
     response_stream,
 )
-from agentplane.native.testing.model_endpoint import JsonResponse, SseEvent
+from agentplane.env.native.testing.model_endpoint import JsonResponse, SseEvent
+from agentplane.harness_host import harness_host_pb2
 from agentplane.proto import event_pb2
 from agentplane.sampler import config_pb2
 from agentplane.sampler.api import sampler_admin_pb2, sampler_pb2

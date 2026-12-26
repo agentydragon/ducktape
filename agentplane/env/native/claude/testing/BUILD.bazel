@@ -1,0 +1,103 @@
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
+
+package(
+    default_testonly = True,
+    default_visibility = ["//agentplane:__subpackages__"],
+)
+
+py_library(
+    name = "async_run",
+    srcs = ["async_run.py"],
+    deps = [
+        "//agentplane/env/native/claude:blocks",
+        "//agentplane/env/native/claude:driver",
+        "//agentplane/env/native/claude:scenarios",
+        "//agentplane/env/native/claude:wire",
+        "//agentplane/env/native/testing:async_process",
+    ],
+)
+
+py_library(
+    name = "mcp",
+    srcs = ["mcp.py"],
+    deps = [
+        "//agentplane/env/native/claude:driver",
+        "//agentplane/env/native/claude:wire",
+        "@pypi//fastmcp_slim",
+        "@pypi//mcp",
+        "@pypi//mcp_types",
+    ],
+)
+
+py_library(
+    name = "anthropic_sse",
+    srcs = ["anthropic_sse.py"],
+    deps = ["//agentplane/env/native/testing:model_endpoint"],
+)
+
+py_library(
+    name = "frames",
+    srcs = ["frames.py"],
+    deps = [
+        "//agentplane/env/native/claude:blocks",
+        "//agentplane/env/native/claude:wire",
+    ],
+)
+
+py_library(
+    name = "harness",
+    srcs = ["harness.py"],
+    deps = [
+        ":async_run",
+        ":mcp",
+        ":messages",
+        ":model",
+        "//agentplane/env/native/claude:driver",
+        "//agentplane/env/native/claude:scenarios",
+        "//agentplane/env/native/claude:wire",
+    ],
+)
+
+py_library(
+    name = "messages",
+    srcs = ["messages.py"],
+    deps = [
+        ":requests",
+        "//agentplane/env/native/testing:model_endpoint",
+    ],
+)
+
+py_library(
+    name = "model",
+    srcs = ["model.py"],
+)
+
+py_library(
+    name = "requests",
+    srcs = ["requests.py"],
+    deps = [
+        "//agentplane/env/native/claude:blocks",
+        "@pypi//pydantic",
+    ],
+)
+
+py_library(
+    name = "control_reply_peer",
+    srcs = ["control_reply_peer.py"],
+)
+
+py_test(
+    name = "test_async_run",
+    srcs = ["test_async_run.py"],
+    data = [":control_reply_peer"],
+    deps = [
+        ":async_run",
+        "//:conftest",
+        "//agentplane/env/native:conftest",
+        "//agentplane/env/native/claude:conftest",
+        "//agentplane/env/native/testing:async_process",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
+    ],
+)

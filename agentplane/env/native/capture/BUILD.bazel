@@ -1,0 +1,57 @@
+load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+
+package(default_visibility = ["//visibility:public"])
+
+py_binary(
+    name = "demo_live_capture_bin",
+    testonly = True,
+    main_module = "agentplane.env.native.capture.demo_live_capture",
+    deps = [":demo_live_capture"],
+)
+
+py_library(
+    name = "llm_recording_proxy",
+    srcs = ["llm_recording_proxy.py"],
+    deps = [":records"],
+)
+
+py_library(
+    name = "demo_live_capture",
+    testonly = True,
+    srcs = ["demo_live_capture.py"],
+    deps = [
+        ":codex_hook",
+        ":llm_recording_proxy",
+        ":records",
+        "//agentplane/env/native/claude:scenarios",
+        "//agentplane/env/native/claude:wire",
+        "//agentplane/env/native/claude/testing:async_run",
+        "//agentplane/env/native/codex:scenarios",
+        "//agentplane/env/native/codex/testing:async_run",
+        "//agentplane/env/native/testing:async_process",
+        "//testing:threaded_http",
+    ],
+)
+
+py_library(
+    name = "records",
+    srcs = ["records.py"],
+    deps = ["@pypi//pydantic"],
+)
+
+py_test(
+    name = "test_llm_recording_proxy",
+    srcs = ["test_llm_recording_proxy.py"],
+    deps = [
+        ":llm_recording_proxy",
+        "//:conftest",
+        "//agentplane/env/native:conftest",
+        "//testing:threaded_http",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "codex_hook",
+    srcs = ["codex_hook.py"],
+)

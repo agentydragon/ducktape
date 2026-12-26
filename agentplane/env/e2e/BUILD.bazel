@@ -29,7 +29,7 @@ runtime_integration_test(
     name = "test_attach",
     size = "large",
     srcs = ["test_attach.py"],
-    data = ["//agentplane/native:pinned_clis"],  # keep
+    data = ["//agentplane/env/native:pinned_clis"],  # keep
     deps = [
         ":conftest",
         "//:conftest",
@@ -51,7 +51,7 @@ runtime_integration_test(
     name = "test_native_resources",
     size = "medium",
     srcs = ["test_native_resources.py"],
-    data = ["//agentplane/native:pinned_clis"],  # keep
+    data = ["//agentplane/env/native:pinned_clis"],  # keep
     shard_count = 2,
     tags = ["manual"],
     deps = [
@@ -77,8 +77,8 @@ runtime_integration_test(
     size = "large",
     srcs = ["test_restart.py"],
     data = [
+        "//agentplane/env/native:pinned_clis",  # keep
         "//agentplane/env/runtime/cmd:agentplane-environment-runtime",
-        "//agentplane/native:pinned_clis",  # keep
     ],
     deps = [
         ":conftest",
@@ -89,10 +89,10 @@ runtime_integration_test(
         "//agentplane/env/e2e/testing:failure_journal",
         "//agentplane/env/e2e/testing:gateway",
         "//agentplane/env/e2e/testing:process_fixtures",
+        "//agentplane/env/native/codex/testing:model_catalog",
+        "//agentplane/env/native/codex/testing:responses",
         "//agentplane/harness_host:harness_host_pb2",
         "//agentplane/history_service/testing:go_service",
-        "//agentplane/native/codex/testing:model_catalog",
-        "//agentplane/native/codex/testing:responses",
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/testing:scripted_model",
@@ -107,7 +107,7 @@ runtime_integration_test(
     # Cold RBE setup for real History's Postgres DB and TokenReview API server exceeds the small budget.
     size = "medium",
     srcs = ["test_codex_shared_process.py"],
-    data = ["//agentplane/native/codex:pinned_cli"],  # keep
+    data = ["//agentplane/env/native/codex:pinned_cli"],  # keep
     deps = [
         ":conftest",
         "//:conftest",
@@ -128,7 +128,7 @@ runtime_integration_test(
     name = "test_turns",
     size = "large",
     srcs = ["test_turns.py"],
-    data = ["//agentplane/native:pinned_clis"],  # keep
+    data = ["//agentplane/env/native:pinned_clis"],  # keep
     deps = [
         ":conftest",
         "//:conftest",
@@ -148,15 +148,15 @@ runtime_integration_test(
     name = "test_codex_code_mode",
     size = "medium",
     srcs = ["test_codex_code_mode.py"],
-    data = ["//agentplane/native/codex:pinned_cli"],  # keep
+    data = ["//agentplane/env/native/codex:pinned_cli"],  # keep
     deps = [
         ":conftest",
         "//:conftest",
         "//agentplane/env/e2e/testing:driver",
         "//agentplane/env/e2e/testing:events",
-        "//agentplane/native/codex/testing:model",
-        "//agentplane/native/codex/testing:model_catalog",
-        "//agentplane/native/codex/testing:responses",
+        "//agentplane/env/native/codex/testing:model",
+        "//agentplane/env/native/codex/testing:model_catalog",
+        "//agentplane/env/native/codex/testing:responses",
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/testing:scripted_model",
@@ -170,16 +170,16 @@ runtime_integration_test(
     name = "test_codex_catalog",
     size = "medium",
     srcs = ["test_codex_catalog.py"],
-    data = ["//agentplane/native/codex:pinned_cli"],  # keep
+    data = ["//agentplane/env/native/codex:pinned_cli"],  # keep
     deps = [
         ":conftest",
         "//:conftest",
         "//agentplane/env/e2e/testing:driver",
         "//agentplane/env/e2e/testing:events",
         "//agentplane/env/e2e/testing:launches",
-        "//agentplane/native/codex/testing:model",
-        "//agentplane/native/codex/testing:model_catalog",
-        "//agentplane/native/codex/testing:responses",
+        "//agentplane/env/native/codex/testing:model",
+        "//agentplane/env/native/codex/testing:model_catalog",
+        "//agentplane/env/native/codex/testing:responses",
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/testing:scripted_model",
@@ -194,7 +194,7 @@ runtime_integration_test(
     # Cold RBE runs load the real History test's Postgres image before the 8-case suite.
     size = "medium",
     srcs = ["test_initialize.py"],
-    data = ["//agentplane/native:pinned_clis"],  # keep
+    data = ["//agentplane/env/native:pinned_clis"],  # keep
     deps = [
         ":conftest",
         "//:conftest",
@@ -214,7 +214,7 @@ runtime_integration_test(
     # Two launches per agent harness; 16s on an idle worker.
     size = "medium",
     srcs = ["test_instructions.py"],
-    data = ["//agentplane/native:pinned_clis"],  # keep
+    data = ["//agentplane/env/native:pinned_clis"],  # keep
     deps = [
         ":conftest",
         "//:conftest",
@@ -222,8 +222,8 @@ runtime_integration_test(
         "//agentplane/env/e2e/testing:events",
         "//agentplane/env/e2e/testing:launches",
         "//agentplane/env/e2e/testing:process",
-        "//agentplane/native/codex/testing:responses",
-        "//agentplane/native/codex/testing:responses_sse",
+        "//agentplane/env/native/codex/testing:responses",
+        "//agentplane/env/native/codex/testing:responses_sse",
         "//agentplane/proto:session_pb2",
         "//agentplane/testing:scripted_model",
         "//devinfra/testing:undeclared_outputs",
@@ -238,17 +238,17 @@ runtime_integration_test(
     name = "test_subagents",
     size = "medium",
     srcs = ["test_subagents.py"],
-    data = ["//agentplane/native:pinned_clis"],  # keep
+    data = ["//agentplane/env/native:pinned_clis"],  # keep
     deps = [
         ":conftest",
         "//:conftest",
         "//agentplane/env/e2e/testing:driver",
         "//agentplane/env/e2e/testing:events",
         "//agentplane/env/e2e/testing:fixtures",
-        "//agentplane/native/claude/testing:anthropic_sse",
-        "//agentplane/native/claude/testing:messages",
-        "//agentplane/native/codex/testing:responses",
-        "//agentplane/native/codex/testing:responses_sse",
+        "//agentplane/env/native/claude/testing:anthropic_sse",
+        "//agentplane/env/native/claude/testing:messages",
+        "//agentplane/env/native/codex/testing:responses",
+        "//agentplane/env/native/codex/testing:responses_sse",
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:session_pb2",
         "@pypi//protobuf",
@@ -342,7 +342,7 @@ runtime_integration_test(
     name = "test_live_instructions",
     size = "large",
     srcs = ["test_live_instructions.py"],
-    data = ["//agentplane/native:pinned_clis"],  # keep
+    data = ["//agentplane/env/native:pinned_clis"],  # keep
     exec_properties = {"test.env-secrets": "OPENAI_API_KEY"},
     tags = ["live_openai_api"],
     deps = [

@@ -1,0 +1,73 @@
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
+
+package(default_testonly = True)
+
+py_library(
+    name = "server",
+    srcs = ["server.py"],
+    deps = ["@pypi//aiohttp"],
+)
+
+py_test(
+    name = "test_interop",
+    size = "medium",
+    srcs = ["test_interop.py"],
+    data = ["@claude_remote_io_cli_linux_x64//:claude"],  # keep: pinned real CLI under test
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",  # keep: native CLI platform
+        "@platforms//os:linux",  # keep: native CLI platform
+    ],
+    deps = [
+        ":server",
+        "//:conftest",
+        "//agentplane/env/native:conftest",
+        "//agentplane/env/native/claude:conftest",
+        "//agentplane/env/native/claude/testing:anthropic_sse",
+        "//agentplane/env/native/claude/testing:messages",
+        "//agentplane/testing:connect_proxy",
+        "//agentplane/testing:tls",
+        "//devinfra/testing:undeclared_outputs",
+        "@pypi//aiohttp",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_test(
+    name = "test_stream_json",
+    size = "medium",
+    srcs = ["test_stream_json.py"],
+    data = ["@claude_remote_io_cli_linux_x64//:claude"],  # keep: same-version native control
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",  # keep: native CLI platform
+        "@platforms//os:linux",  # keep: native CLI platform
+    ],
+    deps = [
+        "//:conftest",
+        "//agentplane/env/native:conftest",
+        "//agentplane/env/native/claude:conftest",
+        "//agentplane/env/native/claude/testing:anthropic_sse",
+        "//agentplane/env/native/claude/testing:harness",
+        "//agentplane/env/native/claude/testing:messages",
+        "//agentplane/env/native/claude/testing:model",
+        "//devinfra/testing:undeclared_outputs",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_test(
+    name = "test_server",
+    srcs = ["test_server.py"],
+    deps = [
+        ":server",
+        "//:conftest",
+        "//agentplane/env/native:conftest",
+        "//agentplane/env/native/claude:conftest",
+        "@pypi//aiohttp",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)

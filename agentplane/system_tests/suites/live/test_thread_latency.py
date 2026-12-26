@@ -39,9 +39,9 @@ from agentplane.app.testing.client import REQUEST_SECONDS, Client
 from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.connect_stream import data_frames, rpc_stream
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
+from agentplane.env.native.claude import wire as claude_wire  # Both harnesses name their frame module `wire`.
+from agentplane.env.native.codex import wire as codex_wire
 from agentplane.history_service.api.history import history_service_pb2
-from agentplane.native.claude import wire as claude_wire  # Both harnesses name their frame module `wire`.
-from agentplane.native.codex import wire as codex_wire
 from agentplane.proto import event_log_pb2, event_pb2, session_pb2
 from agentplane.system_tests.driver.agent import Agent
 from agentplane.system_tests.driver.sandbox import Sandboxes

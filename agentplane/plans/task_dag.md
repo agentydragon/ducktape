@@ -647,7 +647,7 @@ view, are selected in the [lifecycle contract](../docs/runner_delivery_and_harne
 kill/restart API is introduced. Decide placement/store policy separately; expose a store API only if
 its public need is selected.
 Use the merged Codex multi-thread test and Claude's separate-store single-root characterization
-alongside `HARNESS_IDENTITY_DESIGN` and the [pinned child evidence](../native/docs/child_sessions.md); do
+alongside `HARNESS_IDENTITY_DESIGN` and the [pinned child evidence](../env/native/docs/child_sessions.md); do
 not assume one Agentplane Session is one process, one persisted store, or one native conversation, or
 that every discovered child is independently controllable. Native delegation with root-only output is
 merged; child Session projection remains
@@ -1106,7 +1106,7 @@ own. The sampler's [Codex parity plan](../sampler/plans/codex_parity.md#selected
 lists it as needing a design across the sampler, History and the executor binding.
 
 Hosted harnesses already have the primitive, and Agentplane uses neither
-([protocol roster](../native/docs/protocol_roster.md)): Claude Code's `--fork-session`, and Codex's
+([protocol roster](../env/native/docs/protocol_roster.md)): Claude Code's `--fork-session`, and Codex's
 `thread/fork` (`lastTurnId`, `beforeTurnId`). A Codex fork keeps the original thread's dynamic
 tools ([driver tools](../docs/driver_tools.md)). The Thread view contract leaves forks out
 ([Thread view sync](../docs/thread_view_sync.md)). `SAMPLER_RESPONSES_WS_LANES` forks a provider

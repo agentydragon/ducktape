@@ -4,14 +4,14 @@ What each harness offers a driver of its JSON protocol when a hook fires, how fa
 has to answer, and what that fixes about a hook capability on the runner protocol. The findings
 come from reading the pinned Claude Code (2.1.252) and Codex at the runner-matched
 `rust-v0.157.0` tag, and from the capture probe's `hooks` and `hooks_deny` scenarios
-([capture README](../native/capture/README.md)) run against LiteLLM on the cheap-experiments key
+([capture README](../env/native/capture/README.md)) run against LiteLLM on the cheap-experiments key
 (Haiku 4.5 through the Anthropic messages route, `gpt-5.6-luna` through the responses route):
 one shell tool call per turn, every registered hook answered by the probe as it arrived. Live
 callback timings are probe observations, not protocol guarantees. The
-ordinary scripted tests run with hooks off ([roster § Deliberately unsupported](../native/docs/protocol_roster.md)),
+ordinary scripted tests run with hooks off ([roster § Deliberately unsupported](../env/native/docs/protocol_roster.md)),
 but `PreToolUse` allow/deny is now also pinned by scripted tests against a mocked model endpoint —
-`native/claude/test_hooks.py` and `native/codex/test_hooks.py` — reusing
-[`capture/codex_hook.py`](../native/capture/codex_hook.py) verbatim as Codex's spawned hook command. This
+`env/native/claude/test_hooks.py` and `env/native/codex/test_hooks.py` — reusing
+[`capture/codex_hook.py`](../env/native/capture/codex_hook.py) verbatim as Codex's spawned hook command. This
 confirms live capture's finding in CI: a `PreToolUse` decision, allow or deny, supersedes Claude's
 `can_use_tool` permission prompt entirely. The runner itself still refuses the one callback it
 receives ([Runtime session protocol](../env/runtime/docs/session_protocol.md#what-the-harnesses-do-not-promise)); these tests pin native
@@ -49,7 +49,7 @@ harness behavior, not a runner capability.
 - **`SessionStart` fires on compaction** (measured 2.1.233), with `source: "compact"`: for an
   `initialize` registration that is its only firing, mid-session, just after the context was
   discarded. `PreCompact` precedes it
-  ([older auto-compaction capture](../native/docs/claude_source_findings.md#auto-compaction-frames-live-capture-of-21233)).
+  ([older auto-compaction capture](../env/native/docs/claude_source_findings.md#auto-compaction-frames-live-capture-of-21233)).
 - **Deny, observed.** `permissionDecision: deny` with a reason: no `can_use_tool` followed, the
   model received a `tool_result` with `is_error: true` whose content is the reason verbatim,
   the turn continued, and the assistant reported the reason. Allow: no `can_use_tool` either,

@@ -18,9 +18,9 @@ from agentplane.app.testing.client import Client
 from agentplane.controlplane.environments.v1 import environment_service_pb2
 from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
+from agentplane.env.native.codex import wire
+from agentplane.env.native.codex.testing import frames, responses_sse
 from agentplane.harness_host import harness_host_pb2
-from agentplane.native.codex import wire
-from agentplane.native.codex.testing import frames, responses_sse
 from agentplane.proto import identity_pb2, session_pb2
 from agentplane.sandbox_resource import SANDBOX_LABEL, SANDBOX_UID_LABEL
 from agentplane.system_tests.driver.agent import TURN_SECONDS, Agent, Turn

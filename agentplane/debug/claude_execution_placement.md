@@ -24,16 +24,16 @@ in the incident VM.
 
 ## Local built-ins and the driver seam
 
-[`test_tools.py`](../native/claude/test_tools.py) drives the real CLI against a scripted Anthropic
+[`test_tools.py`](../env/native/claude/test_tools.py) drives the real CLI against a scripted Anthropic
 endpoint. `test_file_edit_round_trip_changes_the_workspace` creates a file in the CLI's local
 workspace, emits `Read`, `Edit`, `Read` model calls, and checks the changed file and returned content.
 `test_parallel_shell_tools_report_both_streams_and_exit_codes` exercises real shell commands.
-The [launcher](../native/claude/testing/harness.py) starts the CLI with that workspace as its cwd.
+The [launcher](../env/native/claude/testing/harness.py) starts the CLI with that workspace as its cwd.
 
-The driver's [`allow_tool`](../native/claude/driver.py) answers a permission request with
+The driver's [`allow_tool`](../env/native/claude/driver.py) answers a permission request with
 `behavior: allow` and `updatedInput`; this does not supply an alternate executor or a tool result.
 The separate `mcp_response` control does carry driver-hosted tool results.
-[`test_driver_hosted_tool_is_declared_and_called`](../native/claude/test_driver_tools.py) declares
+[`test_driver_hosted_tool_is_declared_and_called`](../env/native/claude/test_driver_tools.py) declares
 `mcp__driver__echo` at initialization, handles its `mcp_message` JSON-RPC calls in the driver, and
 asserts that the next model request contains `ECHO: hi`. This demonstrates the custom-tool seam,
 without proving a remote Sandbox implementation or replacement of built-ins.
@@ -135,7 +135,7 @@ function names and offsets are version-specific. Do not publish the whole binary
 
 [Remote Control inspection](claude_remote_control.md) covers 2.1.245: conversation SDK frames travel
 between the UI/controller and a worker CLI. The
-[2.1.292 RemoteIO spike](../native/claude/x/remote_io/README.md) similarly moves user/control ingress
+[2.1.292 RemoteIO spike](../env/native/claude/x/remote_io/README.md) similarly moves user/control ingress
 and SDK-output transport. Its crash probes retain native files and use `--resume`. Neither proves
 that sampling, built-in tool execution and persistence can be placed independently. Do not reuse the
 older Remote Control endpoint conclusions for 2.1.296's separate remote-tools bridge.

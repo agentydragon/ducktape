@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
-from agentplane.native.testing.model_endpoint import JsonResponse, ModelExchange, SseEvent, StreamableRequest
+from agentplane.env.native.testing.model_endpoint import JsonResponse, ModelExchange, SseEvent, StreamableRequest
 
 
 @dataclass(frozen=True)

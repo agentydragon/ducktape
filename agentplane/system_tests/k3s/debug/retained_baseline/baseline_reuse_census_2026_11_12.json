@@ -412,7 +412,7 @@
       "role": null,
       "success": true,
       "invocationStatus": "COMPLETE_INVOCATION_STATUS",
-      "pattern": ["//agentplane/native/capture:codex_hook and 6 more"]
+      "pattern": ["//agentplane/env/native/capture:codex_hook and 6 more"]
     },
     {
       "pr": 15920,

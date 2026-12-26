@@ -36,7 +36,7 @@ def select_native_profile(objects: list[dict[str, Any]], *, enabled: bool, profi
         return
     if enabled:
         boot = _oom_vm(objects)["template"]["spec"]["domain"]["firmware"]["kernelBoot"]
-        boot["kernelArgs"] += " agentplane.native-profile=1"
+        boot["kernelArgs"] += " agentplane.env.native-profile=1"
     if profile_root:
         for vm in _vms(objects):
             spec = vm["template"]["spec"]
