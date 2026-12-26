@@ -11,7 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
-	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	policyrpc "github.com/agentydragon/ducktape/agentplane/policy/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"

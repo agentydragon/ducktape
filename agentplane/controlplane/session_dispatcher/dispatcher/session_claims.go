@@ -9,7 +9,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/identityclaims"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"golang.org/x/sync/semaphore"
 	"google.golang.org/grpc/codes"

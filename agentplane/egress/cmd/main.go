@@ -34,7 +34,7 @@ import (
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
-	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"

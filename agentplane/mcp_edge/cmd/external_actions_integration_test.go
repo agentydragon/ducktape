@@ -34,7 +34,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"

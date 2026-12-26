@@ -277,14 +277,14 @@ The Go implementation is split into public boundary packages and `internal/` run
   subject is the policy subject.
 - `internal/policy`: the pure decision over an in-memory `Index` — the matching egress rule the request's
   placeholder directs it to, and substitution. The bindings and their egress rules are a
-  `../policy/reader` index. No I/O.
+  `../policy/client/reader` index. No I/O.
 - `internal/presentation`: one parse per declared target, shared by detection and substitution — where a
   credential's placeholder sits in a request, and how to put the real value there.
 - `resources`: the boundary types of `EgressCredential`, the egress rules of a `PolicySet`, and Secrets
   as read off the API server; the derivation of a credential's placeholder from its name.
 - `internal/upstream`: the admitted host resolved by the proxy, refused when it points anywhere not globally
   reachable, and pinned so the dial goes to the address checked.
-- `internal/informer`: list-and-watch of those kinds into each replica's `Index`. `../policy/reader` watches
+- `internal/informer`: list-and-watch of those kinds into each replica's `Index`. `../policy/client/reader` watches
   the PolicySets, PolicyBindings and Identities through PolicyService and bounds watch periods
   for every kind; this package adds EgressCredentials and Secrets through
   Kubernetes-generated clients and shared informers from `client/`.

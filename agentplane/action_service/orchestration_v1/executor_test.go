@@ -23,7 +23,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"

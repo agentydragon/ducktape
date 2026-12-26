@@ -442,7 +442,7 @@ remains open for communication. Transport, app auth replacement and content clas
 Revisit the [ServiceAccount proposal](scoped_session_reads.md) with `SESSION_ACCESS_GROUPING_DESIGN`.
 Decide caller replacement, listing-only access, grant scope and membership after deletion.
 Should `allSandboxes` reach histories with a namespace but no recorded Sandbox UID?
-Preserve [Identity reads](../policy/sessionaccess/README.md) independently of Sandbox and send access.
+Preserve [Identity reads](../policy/client/sessionaccess/README.md) independently of Sandbox and send access.
 
 ### `THREAD_READ_POLICY` — authorized retained-history access
 
@@ -2209,7 +2209,7 @@ binding and recovery. Preserve presets and show the scope of shared grants.
 ### `SESSION_ACCESS_GROUPING_DESIGN` — access groups across independent Sessions and Environments
 
 **Direct target selected (operator, 2026-12-19).** Use recorded execution
-Identity for [Session access](../policy/sessionaccess/README.md) and
+Identity for [Session access](../policy/client/sessionaccess/README.md) and
 [mailbox sends](session_send_authority.md#inbox-sends-after-the-required-environment-is-gone).
 Should direct grants retain a distinct inbox rule? Prefer a separate
 [`send_message` operation](permissions.md#session-permissions). Decide launcher lifetime

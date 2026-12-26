@@ -11,8 +11,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	"github.com/agentydragon/ducktape/agentplane/policy/reader"
-	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 )
 

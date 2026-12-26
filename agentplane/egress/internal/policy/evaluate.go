@@ -12,7 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/github_api"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/presentation"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
-	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 )
 
 // Request is one admission as the proxy sees it: the connection target, never the Host header.

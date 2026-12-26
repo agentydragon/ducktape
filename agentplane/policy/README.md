@@ -12,10 +12,11 @@ The other directories are PolicyService's API and the client libraries other ser
 
 - `api/`: the PolicyService API, and the PolicySet and PolicyBinding messages (`policy_types.proto`) that API, the
   store and the Crossplane provider share.
-- `identitycache/`: a watched view of Identities for name lookups.
-- `identityclaims/`: claims that keep an Identity from being deleted while something uses it.
-- `reader/`, `resolution/`: binding lookups by Subject and resolution of the PolicySets a binding names.
-- `inboxaccess/`, `sessionaccess/`: Session inbox and Session permission checks.
+- `client/`: the libraries other services link.
+  - `identitycache/`: a watched view of Identities for name lookups.
+  - `identityclaims/`: claims that keep an Identity from being deleted while something uses it.
+  - `reader/`, `resolution/`: binding lookups by Subject and resolution of the PolicySets a binding names.
+  - `inboxaccess/`, `sessionaccess/`: Session inbox and Session permission checks.
 - `workloadclient/policyservice/`: resolution of workload certificates through PolicyService.
 
 ## PolicyBinding storage follow-up

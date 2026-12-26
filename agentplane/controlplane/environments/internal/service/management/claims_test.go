@@ -13,7 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	claimstesting "github.com/agentydragon/ducktape/agentplane/policy/identityclaims/testing"
+	claimstesting "github.com/agentydragon/ducktape/agentplane/policy/client/identityclaims/testing"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"k8s.io/apimachinery/pkg/types"

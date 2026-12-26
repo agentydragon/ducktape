@@ -7,7 +7,7 @@ SVIDs and explicitly scoped typed service delegation. Its health reports NOT_SER
 PolicyService Identity view has completed its first snapshot, so a caller authenticated earlier is not
 refused as UNAVAILABLE; a later PolicyService outage does not change it.
 
-An Identity can read and control its own Sessions. A [session_access](../../policy/sessionaccess/README.md)
+An Identity can read and control its own Sessions. A [session_access](../../policy/client/sessionaccess/README.md)
 grant can extend that scope to another exact execution Identity. Control includes closing admission;
 only the app can reopen or archive. The Dispatcher filters by execution Identity before pagination,
 rechecks watch scope before each send, and checks cross-Identity control before wake and delivery.

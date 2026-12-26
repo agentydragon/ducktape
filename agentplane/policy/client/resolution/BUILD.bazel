@@ -6,7 +6,7 @@ go_library(
         "catalog.go",
         "records.go",
     ],
-    importpath = "github.com/agentydragon/ducktape/agentplane/policy/resolution",
+    importpath = "github.com/agentydragon/ducktape/agentplane/policy/client/resolution",
     visibility = ["//agentplane:__subpackages__"],
     deps = [
         "//agentplane/policy/api:policy_service_go_proto",

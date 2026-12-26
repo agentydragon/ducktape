@@ -13,7 +13,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
-	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/sessionaccess"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/access"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
@@ -24,8 +24,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/observability"
-	"github.com/agentydragon/ducktape/agentplane/policy/inboxaccess"
-	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/inboxaccess"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"

@@ -10,8 +10,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/serving"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
-	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/identityclaims"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"google.golang.org/protobuf/proto"
 )

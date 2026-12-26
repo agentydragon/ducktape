@@ -16,8 +16,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	"github.com/agentydragon/ducktape/agentplane/policy/reader"
-	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"google.golang.org/protobuf/proto"
 )
 

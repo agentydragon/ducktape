@@ -6,7 +6,7 @@ in ordinary use. Fresh provisioning is [deferred](#deferred-provisioning-when-no
 Use the [agent guide](../action_service/docs/agents/session_delegation.md),
 [Session CLI](../docs/agent_cli.md) and [Actions](../action_service/session_delegation/README.md).
 Verify [creation and placement](../controlplane/session_dispatcher/dispatcher/SPEC.md) separately from
-[Session control](../policy/sessionaccess/README.md), [retained History](../history_service/README.md)
+[Session control](../policy/client/sessionaccess/README.md), [retained History](../history_service/README.md)
 and [delegated authority](../docs/delegated_authorization.md). A receipt grants no control.
 
 ## Workflow acceptance

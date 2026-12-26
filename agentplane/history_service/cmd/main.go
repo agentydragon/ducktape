@@ -20,8 +20,8 @@ import (
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 
-	"github.com/agentydragon/ducktape/agentplane/policy/reader"
-	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/sessionaccess"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 
 	"github.com/agentydragon/ducktape/agentplane/journal/stats"
@@ -44,7 +44,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
-	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/background"

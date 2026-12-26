@@ -13,7 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/llm_ingress/api/modelconfigpb"
 	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
 	"github.com/agentydragon/ducktape/agentplane/observability"
-	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"

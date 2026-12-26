@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/policy/reader"
-	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/sessionaccess"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"

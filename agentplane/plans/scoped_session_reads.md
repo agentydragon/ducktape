@@ -8,7 +8,7 @@ against [Identity grants](../policy/SPEC.md#grants) and independent Sessions.
 
 ## What is protected
 
-[History](../history_service/README.md) already supports [Identity-scoped reads](../policy/sessionaccess/README.md)
+[History](../history_service/README.md) already supports [Identity-scoped reads](../policy/client/sessionaccess/README.md)
 by retained execution Identity. Preserve them even when a Session lacks a Sandbox UID.
 Keep configured service readers separate. An unrestricted reader sees every Session.
 

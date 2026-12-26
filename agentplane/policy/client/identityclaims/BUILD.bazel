@@ -3,7 +3,7 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "identityclaims",
     srcs = ["client.go"],
-    importpath = "github.com/agentydragon/ducktape/agentplane/policy/identityclaims",
+    importpath = "github.com/agentydragon/ducktape/agentplane/policy/client/identityclaims",
     visibility = ["//agentplane:__subpackages__"],
     deps = [
         "//agentplane/identity/auth",

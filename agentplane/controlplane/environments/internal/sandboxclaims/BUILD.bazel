@@ -8,7 +8,7 @@ go_library(
     deps = [
         "//agentplane/controlplane/environments/sandboxapi",
         "//agentplane/identity/auth",
-        "//agentplane/policy/identityclaims",
+        "//agentplane/policy/client/identityclaims",
         "@io_k8s_apimachinery//pkg/types",
         "@org_golang_x_sync//semaphore",
     ],
@@ -21,8 +21,8 @@ go_test(
     deps = [
         "//agentplane/controlplane/environments/sandboxapi",
         "//agentplane/identity/auth",
-        "//agentplane/policy/identityclaims",
-        "//agentplane/policy/identityclaims/testing",
+        "//agentplane/policy/client/identityclaims",
+        "//agentplane/policy/client/identityclaims/testing",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@io_k8s_apimachinery//pkg/types",
     ],
@@ -39,7 +39,7 @@ go_test(
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/policy/api:policy_service_go_proto",
-        "//agentplane/policy/identityclaims",
+        "//agentplane/policy/client/identityclaims",
         "//agentplane/policy/testing/policyservice",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@io_k8s_apimachinery//pkg/types",

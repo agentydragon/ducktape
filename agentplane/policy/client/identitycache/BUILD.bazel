@@ -7,7 +7,7 @@ go_library(
         "health.go",
         "peer.go",
     ],
-    importpath = "github.com/agentydragon/ducktape/agentplane/policy/identitycache",
+    importpath = "github.com/agentydragon/ducktape/agentplane/policy/client/identitycache",
     visibility = ["//agentplane:__subpackages__"],
     deps = [
         "//agentplane/grpc/streaming",

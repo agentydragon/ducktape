@@ -6,7 +6,7 @@ import (
 
 	egressadminpb "github.com/agentydragon/ducktape/agentplane/egress/api/egress_adminpb"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
-	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"

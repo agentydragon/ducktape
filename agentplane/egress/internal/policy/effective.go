@@ -2,7 +2,7 @@ package policy
 
 import (
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
-	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 )
 
 // EffectivePolicy is an egress policy some binding grants the caller.

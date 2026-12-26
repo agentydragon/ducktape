@@ -11,8 +11,8 @@ import (
 	"maps"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/policy/reader"
-	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/sessionaccess"
 	"google.golang.org/grpc"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"

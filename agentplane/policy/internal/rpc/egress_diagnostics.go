@@ -3,8 +3,8 @@ package rpc
 import (
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
-	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 )
 
 // egressDiagnostics builds the same parsed set index as enforcement, over one catalog
