@@ -112,3 +112,22 @@ test("a check for an absent global can pass a statement that writes elsewhere", 
     certifyEquivalence([...flags, entry, operation, out], status);
   }
 });
+
+test("a read of an absent Window property can pass a statement that writes elsewhere", () => {
+  const source = `let calls = 0;
+    function start() { calls = 1; }
+    start();
+    const inNode = window.process !== undefined;
+    export { calls, inNode };`;
+  for (const [builtins, status] of [
+    [["ecmascript", "window"], 0],
+    [["ecmascript"], 1],
+  ]) {
+    const { entry, operation, out } = stageMove(source, [3], {
+      target: "moved.mjs",
+      importOrder: [],
+      imports: { "entry.mjs": ["moved.mjs"] },
+    });
+    certifyEquivalence([...hostFlags({ builtins, globals: { process: "absent" } }), entry, operation, out], status);
+  }
+});

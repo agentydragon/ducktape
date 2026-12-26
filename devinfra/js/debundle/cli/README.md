@@ -1241,6 +1241,7 @@ host:
 | Line                                        | Fact                                                                                                                     |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `builtins: [ecmascript]`                    | The standard built-ins are untouched: `ecmascript`, `ecmascript-global` and `native-object-freeze` in the [promise list] |
+| `builtins: [ecmascript, window]`            | The program also starts in a page whose Window is untouched: `window-startup` replaces `ecmascript-global`               |
 | `globals.X: absent`                         | `typeof X` is `"undefined"`; with `builtins`, reading `globalThis.X` also gives `undefined`                              |
 | `import_meta.K: absent`                     | [No module's `import.meta` has `K`](#importmeta-facts)                                                                   |
 | `import_meta.require: same_in_every_module` | [`import.meta.require` of an absolute path does not depend on the caller](#importmeta-facts)                             |
