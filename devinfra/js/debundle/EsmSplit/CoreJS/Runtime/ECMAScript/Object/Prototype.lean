@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.RealmLayout
+public import EsmSplit.CoreJS.Runtime.ECMAScript.SpecRealm.Heap
 
 @[expose] public section
 
@@ -30,17 +30,8 @@ def Object.prototypeToStringHandle : String := "%Object.prototype.toString%"
 
 def Object.prototypeHasOwnPropertyHandle : String := IntrinsicName.objectHasOwnProperty
 
-/-- The string-keyed members of `Object.prototype`. A program reads one from any object that has no property of that name. -/
-def objectProtoMethods : List String :=
-  ["__defineGetter__", "__defineSetter__", "hasOwnProperty", "__lookupGetter__",
-    "__lookupSetter__", "isPrototypeOf", "propertyIsEnumerable", "toString", "valueOf",
-    "toLocaleString"]
-
 def objectPrototype : Obj :=
-  { proto := none,
-    props :=
-      [intrinsicLink "constructor" .object] ++ hostMembers "Object.prototype" objectProtoMethods ++
-        [hostAccessor "Object.prototype" "__proto__"] }
+  { proto := none, props := SpecRealm.properties Object.prototypeHandle }
 
 end CoreJS
 

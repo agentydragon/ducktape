@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.ObjectModel
+public import EsmSplit.CoreJS.Runtime.ECMAScript.SpecRealm.Heap
 
 @[expose] public section
 
@@ -23,12 +23,7 @@ in the same native registry as Promise construction. Not a global binding. -/
 Its constructor and methods can use the synchronous setup protocol. -/
 def Promise.prototype (objectPrototype : Addr) : Obj :=
   { proto := some objectPrototype,
-    props :=
-      (PropertyKey.str "constructor", Property.data (.host Promise.identity) true false true) ::
-        [intrinsicLink "then" ⟨Promise.prototypeThen⟩,
-         intrinsicLink "catch" ⟨Promise.prototypeCatch⟩,
-         intrinsicLink "finally" ⟨Promise.prototypeFinally⟩,
-         stringTag "Promise"] }
+    props := SpecRealm.properties "%Promise.prototype%" }
 
 /-- Modeled Promises start pending and inherit from the realm's Promise prototype. -/
 def Promise.pendingObject (prototype : Addr) : Obj :=

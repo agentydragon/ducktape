@@ -133,6 +133,22 @@ def materialize (id : Id) : Obj :=
   | some row => row.toObj
   | none => panic! s!"no spec object {id}"
 
+/-- The own properties in the row of an aliased object, for its hand-written object. An intrinsic that has a
+hand-written object too is a reference to it. Any other function or constructor is its opaque host identity, which
+calls dispatch on. -/
+def properties (id : Id) : List (PropertyKey × CoreJS.Property) :=
+  let ref := fun id => match aliases.lookup id with | some a => Val.obj a | none => .host id
+  match objects.find? (·.id == id) with
+  | none => panic! s!"no spec object {id}"
+  | some row => row.properties.map fun
+    | .data key (.intrinsic f) w e c => (key.toPropertyKey, .data (ref f) w e c)
+    | .accessor key get set e c => (key.toPropertyKey, .accessor (get.elim .undef ref) (set.elim .undef ref) e c)
+    | other => other.toEntry
+
+/-- The string keys in the row of `id`. -/
+def memberNames (id : Id) : List String :=
+  (properties id).filterMap fun (key, _) => key.string?
+
 /-- The objects at `freshBase` onward. -/
 def freshObjects : Array Obj :=
   (fresh.map Object.toObj).toArray

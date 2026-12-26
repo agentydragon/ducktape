@@ -526,10 +526,9 @@ def main (args : List String) : IO UInt32 := do
         (Json.mkObj
             [("prototypes",
                 Json.mkObj
-                  [("Object.prototype", strings ("__proto__" :: "constructor" :: objectProtoMethods)),
-                    ("Function.prototype",
-                      strings ["length", "name", "arguments", "caller", "apply", "bind", "call", "constructor", "toString"]),
-                    ("Array.prototype", strings ("length" :: "constructor" :: arrayProtoMethods)),
+                  [("Object.prototype", ownStringNames objectPrototype),
+                    ("Function.prototype", ownStringNames functionPrototype),
+                    ("Array.prototype", ownStringNames arrayPrototype),
                     ("ArrayIterator.prototype", ownStringNames arrayIteratorPrototype),
                     ("Iterator.prototype", ownStringNames iteratorPrototype),
                     ("Generator.prototype", ownStringNames generatorPrototype),
@@ -540,9 +539,9 @@ def main (args : List String) : IO UInt32 := do
                     ("GeneratorFunction.prototype", ownStringNames generatorFunctionPrototype),
                     ("RegExp.prototype", ownStringNames regexpPrototype),
                     ("AsyncFunction.prototype", ownStringNames asyncFunctionPrototype),
-                    ("String.prototype", strings stringProtoNames),
-                    ("Number.prototype", strings numberProtoNames),
-                    ("Boolean.prototype", strings booleanProtoNames)]),
+                    ("String.prototype", ownStringNames (SpecRealm.materialize "%String.prototype%")),
+                    ("Number.prototype", strings (SpecRealm.memberNames "%Number.prototype%")),
+                    ("Boolean.prototype", strings (SpecRealm.memberNames "%Boolean.prototype%"))]),
               ("wellKnownSymbols", strings (WellKnownSymbol.all.map (·.member))),
               ("methods", strings (paths worldMethodNames)),
               ("functions", strings (hostFunctions ++ paths hostNamespaces))]).compress

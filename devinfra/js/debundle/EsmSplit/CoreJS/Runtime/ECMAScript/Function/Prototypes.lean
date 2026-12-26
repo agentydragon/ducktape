@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.RealmLayout
+public import EsmSplit.CoreJS.Runtime.ECMAScript.SpecRealm.Heap
 
 @[expose] public section
 
@@ -31,71 +31,32 @@ def Func.intrinsicProto (f : Func) : Addr :=
 
 def functionPrototype : Obj :=
   { proto := some objectProto, code := some (.host Function.prototypeHandle),
-    props :=
-      [(PropertyKey.str "length", Property.data (.num 0) false false true),
-          ("name", .data (.str "") false false true),
-          (.symbol (.wellKnown .hasInstance),
-            .data (.host "%Function.prototype[%Symbol.hasInstance%]%") false false false),
-          hostAccessor "Function.prototype" "arguments",
-          hostAccessor "Function.prototype" "caller"] ++
-        [intrinsicLink "apply" ⟨Function.prototypeApplyHandle⟩,
-          intrinsicLink "bind" ⟨Function.prototypeBindHandle⟩,
-          intrinsicLink "call" ⟨Function.prototypeCallHandle⟩,
-          intrinsicLink "constructor" .function,
-          (PropertyKey.str "toString", Property.data (.obj functionToString) true false true)] }
+    props := nativeFunctionProperties "" 0 ++ SpecRealm.properties Function.prototypeHandle }
 
 def functionToStringObject : Obj :=
   { proto := some functionProto, code := some (.host IntrinsicName.functionPrototypeToString),
     props := nativeFunctionProperties "toString" 0 }
 
-/-- Own properties of %AsyncFunction.prototype%. -/
 def asyncFunctionPrototype : Obj :=
-  { proto := some functionProto,
-    props :=
-      [("constructor", .data (.host "%AsyncFunction%") false false true), stringTag "AsyncFunction"] }
+  { proto := some functionProto, props := SpecRealm.properties "%AsyncFunction.prototype%" }
 
-def hostTagAccessor : PropertyKey × Property :=
-  (.symbol (.wellKnown .toStringTag),
-    .accessor (.host "get %Iterator.prototype[%Symbol.toStringTag%]%")
-      (.host "set %Iterator.prototype[%Symbol.toStringTag%]%") false true)
-
-/-- The modeled properties on the synchronous generator prototype chain. -/
 def iteratorPrototype : Obj :=
-  { proto := some objectProto,
-    props :=
-      [hostAccessor "Iterator.prototype" "constructor"] ++
-        hostMembers "Iterator.prototype"
-          ["reduce", "toArray", "forEach", "some", "every", "find", "map", "filter", "take", "drop",
-            "flatMap"] ++
-        [hostIterator Iterator.prototypeIteratorHandle, hostTagAccessor] }
+  { proto := some objectProto, props := SpecRealm.properties "%Iterator.prototype%" }
 
-def generatorBase (parent fn : Addr) (owner brand : String) : Obj :=
-  { proto := some parent,
-    props :=
-      [(PropertyKey.str "constructor", Property.data (.obj fn) false false true)] ++
-        hostMembers owner ["next", "return", "throw"] ++
-        [stringTag brand] }
+def generatorPrototype : Obj :=
+  { proto := some iteratorProto, props := SpecRealm.properties "%GeneratorFunction.prototype.prototype%" }
 
-def generatorFunctionBase (parent : Addr) (name : String) : Obj :=
-  { proto := some functionProto,
-    props :=
-      [("prototype", .data (.obj parent) false false true),
-        ("constructor", .data (.host (IntrinsicName.ofPath name)) false false true), stringTag name] }
-
-def generatorPrototype :=
-  generatorBase iteratorProto generatorFunctionProto "GeneratorFunction.prototype.prototype" "Generator"
-
-def generatorFunctionPrototype :=
-  generatorFunctionBase generatorProto "GeneratorFunction"
+def generatorFunctionPrototype : Obj :=
+  { proto := some functionProto, props := SpecRealm.properties "%GeneratorFunction.prototype%" }
 
 def asyncIteratorPrototype : Obj :=
-  { proto := some objectProto, props := [] }
+  { proto := some objectProto, props := SpecRealm.properties "%AsyncIteratorPrototype%" }
 
-def asyncGeneratorPrototype :=
-  generatorBase asyncIteratorProto asyncGeneratorFunctionProto "AsyncGeneratorFunction.prototype.prototype" "AsyncGenerator"
+def asyncGeneratorPrototype : Obj :=
+  { proto := some asyncIteratorProto, props := SpecRealm.properties "%AsyncGeneratorFunction.prototype.prototype%" }
 
-def asyncGeneratorFunctionPrototype :=
-  generatorFunctionBase asyncGeneratorProto "AsyncGeneratorFunction"
+def asyncGeneratorFunctionPrototype : Obj :=
+  { proto := some functionProto, props := SpecRealm.properties "%AsyncGeneratorFunction.prototype%" }
 
 end CoreJS
 

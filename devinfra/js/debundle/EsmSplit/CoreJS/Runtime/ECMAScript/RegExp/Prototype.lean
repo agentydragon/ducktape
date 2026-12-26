@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.RealmLayout
+public import EsmSplit.CoreJS.Runtime.ECMAScript.SpecRealm.Heap
 
 @[expose] public section
 
@@ -11,19 +11,7 @@ namespace CoreJS
 def regexpSplitHandle : String := "%RegExp.prototype[%Symbol.split%]%"
 
 def regexpPrototype : Obj :=
-  let getters :=
-    regexpGetters.zipIdx.map fun ((name, _), i) =>
-      (PropertyKey.str name,
-        Property.accessor (.obj ⟨0, regexpProto.index + 1 + i⟩) .undef false true)
-  { proto := some objectProto,
-    props :=
-      [intrinsicLink "constructor" .regExp] ++ hostMembers "RegExp.prototype" ["exec"] ++ getters ++
-        hostMembers "RegExp.prototype" ["compile", "toString", "test"] ++
-        [(.symbol (.wellKnown .matchSymbol),
-            .data (.host "%RegExp.prototype[%Symbol.match%]%") true false true),
-         (.symbol (.wellKnown .replace),
-            .data (.host "%RegExp.prototype[%Symbol.replace%]%") true false true),
-         (.symbol (.wellKnown .split), .data (.host regexpSplitHandle) true false true)] }
+  { proto := some objectProto, props := SpecRealm.properties "%RegExp.prototype%" }
 
 def regexpGetterObject (name : String) (getter : RegExpGetter) : Obj :=
   let label := "get " ++ name

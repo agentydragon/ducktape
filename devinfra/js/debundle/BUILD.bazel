@@ -2920,7 +2920,7 @@ lean_library(
     name = "corejs_runtime_ecmascript_promise_intrinsics",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Promise/Intrinsics.lean"],
     module_system = True,
-    deps = [":corejs_object_model"],
+    deps = [":corejs_runtime_ecmascript_spec_realm_heap"],
 )
 
 lean_library(
@@ -2959,17 +2959,14 @@ lean_library(
     name = "corejs_runtime_ecmascript_array_prototype",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Array/Prototype.lean"],
     module_system = True,
-    deps = [
-        ":corejs_realm_layout",
-        ":corejs_runtime_ecmascript_spec_realm_heap",
-    ],
+    deps = [":corejs_runtime_ecmascript_spec_realm_heap"],
 )
 
 lean_library(
     name = "corejs_runtime_ecmascript_collections",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Collections/Intrinsics.lean"],
     module_system = True,
-    deps = [":corejs_realm_layout"],
+    deps = [":corejs_runtime_ecmascript_spec_realm_heap"],
 )
 
 lean_library(
@@ -3003,21 +3000,21 @@ lean_library(
     name = "corejs_runtime_ecmascript_function_prototypes",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Function/Prototypes.lean"],
     module_system = True,
-    deps = [":corejs_realm_layout"],
+    deps = [":corejs_runtime_ecmascript_spec_realm_heap"],
 )
 
 lean_library(
     name = "corejs_runtime_ecmascript_object_prototype",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Object/Prototype.lean"],
     module_system = True,
-    deps = [":corejs_realm_layout"],
+    deps = [":corejs_runtime_ecmascript_spec_realm_heap"],
 )
 
 lean_library(
     name = "corejs_runtime_ecmascript_reg_exp_prototype",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/RegExp/Prototype.lean"],
     module_system = True,
-    deps = [":corejs_realm_layout"],
+    deps = [":corejs_runtime_ecmascript_spec_realm_heap"],
 )
 
 lean_library(
