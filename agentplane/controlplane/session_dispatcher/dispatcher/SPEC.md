@@ -176,6 +176,8 @@ the same cursor sequence.
 Closing a Session freezes the mailbox: appends and acknowledgements are refused until reopening, and
 providers retry their appends. Reads stay available.
 
+### Placement and creation
+
 - Dispatcher preserves the original creation request for retries. The
   `session_placement` row records the current Environment name, UID and generation.
   `Session.placement` and `Session.placement_generation` expose this snapshot
@@ -184,18 +186,21 @@ providers retry their appends. Reads stay available.
 - Central sampler V1 keeps today's Sandbox-backed identity, admission, notification and wake
   semantics. Its executor environment is required and fixed for the Session. This is not an optional
   attachment API, and it does not permit a central Session to open without an environment.
-- `CreateSession` requires `identity` (name and UID, the exact incarnation; `INVALID_ARGUMENT` otherwise) and checks it
-  against the Identity the Session will run as, the one the placement's Sandbox names now: a different one fails
-  `FAILED_PRECONDITION` and records nothing. Naming the Identity grants nothing: the caller still needs authority to
-  create a Session as it.
+- `CreateSession` requires `identity.uid` (`INVALID_ARGUMENT` if absent).
+  [Dispatcher](api.go) fills an omitted Identity name from the placement's live
+  Sandbox binding, or from the retained execution Identity on an authorized retry.
+  A mismatch fails fresh creation with `FAILED_PRECONDITION` and an authorized
+  retry with `ALREADY_EXISTS`. Naming the Identity grants no authority.
+  [Creation and retry cases](create_session_identity_integration_test.go).
 - `CreateSession` requires `session_id` to be a canonical lowercase UUID before reading Sandbox state or recording a
   Session. Exact retries and authorized reads still find the record after its required Environment disappears.
   Explicit Session deletion is separate and not yet implemented; callers must not deliberately reuse a Session UUID
   after explicit deletion, and retained History can reject conflicting reuse.
-- A configured service caller keeps its privileged `CreateSession` path. An Identity caller may
-  create an `environment_hosted` or `central_sampler_v1` Session and must have a current `bind_session` grant for the exact live
-  Sandbox named in the placement. An unbound Sandbox and a target with a pending deletion or
-  operator-requested stop remain refused for Identity creation.
+- A configured service caller keeps its privileged `CreateSession` path.
+  An Identity caller needs [both grants](api.go) for either placement —
+  `create` on the execution Identity and `bind_session` on the exact live
+  Sandbox. Refuse unbound Sandboxes, pending deletion and operator-requested
+  stops. [Admission tests](environment_grants_integration_test.go).
 - An existing `CreateSession` request is a read-only idempotent retry. Before comparing its immutable request,
   Dispatcher checks the same retained owner UID or configured service-caller authority as receipt reads; an
   Identity creator can recover its receipt only when the retained creator Identity name and UID match. An

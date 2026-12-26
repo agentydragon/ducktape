@@ -3452,9 +3452,9 @@ yet need to exist: `SESSION_ENV_ATTACHMENTS` must integrate and test this gate b
 **Blocked on `SESSION_IDENTITY_CONTRACT`, `CENTRAL_SESSION_CREATION_CONTRACT`,
 `SESSION_ATTACHMENT_CONTRACT`, `SESSION_ENVIRONMENT_SETUP_DESIGN` and
 `SESSION_AND_INBOX_LIFETIME`.** The central principal is the Session's `Identity`, named at
-`CreateSession`; Dispatcher currently derives a central Session's Identity from its executor
-Sandbox, and an environment-free Session needs a different authorized creation path. An SA-keyed
-principal here would undo the completed workload cutover. Whether the named Identity must exist or may be minted for the Session is
+`CreateSession`. [Dispatcher](../controlplane/session_dispatcher/dispatcher/SPEC.md#placement-and-creation)
+checks the requested Identity against the fixed executor’s live binding.
+Define how to authorize creation without that executor. Whether the named Identity must exist or may be minted for the Session is
 `SESSION_IDENTITY_PROVISIONING_DESIGN`. Before implementation, settle who can create,
 read or send to a central Session without an Environment; Dispatcher logical admission and owner materialization when no
 executor exists; whether optional zero-to-many attachments ship in this cutover or later; notification
