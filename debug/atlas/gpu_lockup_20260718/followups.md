@@ -138,18 +138,18 @@ So there is no clean rate to compute — treat it as one long-standing flaky-GPU
 
 **Instrument forward (the durable fix):**
 
-1. **[DONE — formal metrics in Mimir] Replaced the local CSV poller with a Prometheus path.**
-   **DCGM exporter** landed in `cluster/cdk8s/dcgm_exporter/` — an nvidia-runtime DaemonSet on
-   wyrm2 → Alloy PodMonitor auto-discovery → **Mimir (365 d)**, with the gnetId 12239 Grafana
-   dashboard. DCGM gives power/temp/clocks, **PCIe replay counters**, and **XID-as-a-metric**
-   (`DCGM_FI_DEV_XID_ERRORS`) — graphable and correlatable, unlike the local CSV.
-   **[TODO]** retire `nix/nixos/modules/gpu-monitor.nix` + `ducktape.gpuMonitor.enable` on
-   wyrm2 once Mimir coverage is confirmed (don't lose the local CSV before then).
-2. **[DONE for k8s nodes] Ship the node journals/logs to Loki** (see `cluster/k8s/TODO.md`):
-   NixOS nodes via the `alloy-nixos` DaemonSet (journal);
-   Talos nodes via `machine.logging` → the `alloy-talos` DaemonSet. So `Xid`/`fallen off
-the bus` on wyrm2 now lands in Loki with cluster retention. **[TODO]** atlas host journal
-   (off-cluster PVE host — host-level shipper over Nebula; see `cluster/k8s/TODO.md`).
+1. **DCGM exporter is deployed on wyrm2.** Its metrics reach Mimir with the gnetId 12239
+   dashboard: power, temperature, clocks, PCIe replay counters, ECC, and thermal/power
+   violations. The configured `DCGM_FI_DEV_XID_ERRORS` field 230 is not exported on these
+   GeForce RTX 5090s (no value; unsupported), so there is no XID-as-a-metric. Do not rely
+   on it. The optional DCGM 4.x experimental XID collector still needs testing on GeForce.
+   **[TODO]** Keep the local CSV poller until DCGM and other telemetry cover a full
+   fall-off cycle; it remains the only local before archive.
+2. **Kubernetes node logs reach Loki.** NixOS journals use `alloy-nixos`; Talos logs use
+   `machine.logging` and `alloy-talos`. The wyrm2 guest journal is the authoritative XID
+   source. **[TODO]** Ship the atlas Proxmox host journal using a host-level Alloy unit over
+   Nebula; an in-cluster DaemonSet cannot read it and `*.svc.cluster.local` does not resolve
+   off-cluster (see `cluster/k8s/TODO.md`).
 3. Xid watchdog (section A) also appends every Xid 79/154 to an **append-only log** in the
    `code` virtiofs share — survives rotation _and_ the guest dying.
 4. **[TODO] Scrape per-GPU AER correctable-error counts.** AER is _already active on the GPU

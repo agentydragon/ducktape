@@ -13,7 +13,7 @@ setup, the same way every other device already does: see
 for how that works today (one central `aw-server-rust`, each device runs a small
 importer — `@ducktape_activitywatch//importer` — that pushes into it over a
 bearer-gated write route, deduped and idempotent), and
-`cluster/k8s/TODO.md`'s "Wire the phone into ActivityWatch" item, which this whole
+the ActivityWatch task in `nix/droid/TODO.md`, which this whole
 effort is in service of.
 
 nix-on-droid was chosen (over Tasker, forking the aw-android app, or Android's
