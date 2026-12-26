@@ -166,8 +166,51 @@ large pushes and streams the pack after checking the complete command section. F
 server must advertise and enforce atomic updates.
 
 GitHub uses an Authorization Bearer target and defaults to `https://api.github.com`.
-For PR edits and closures, set the rule's `credentialPrincipalId` to the credential's GitHub
-account ID and configure a lookup timeout. See the [policy examples](../plans/gaffer_private_push.md#proposed-configuration).
+Set `apiBaseUrl` for another HTTPS API root. Git and API rules are independent.
+Review all rules referencing the same credential when adding a destination.
+
+### Git and PR permissions
+
+[Policy schema](../policy/api/resourcev1/policy_types.proto) ·
+[Staging rule builder](../../cluster/cdk8s/agentplane/egress_staging_credentials.py)
+· [Rendered examples](../../cluster/cdk8s/agentplane/test_egress_staging_credentials.py)
+
+- [Git](internal/git_smart_http/receive_pack.go) uses the HTTPS clone URL
+  (`repositoryUrl`). Grant `fetch` separately. Each push rule matches a
+  [fully qualified branch](internal/gitref/refs.go) with at most one `*`,
+  including across slashes. `refs/heads/agent/*` covers both `agent/fix`
+  and `agent/finance/fix`. Exclude the source and `+` from the
+  [push refspec](https://git-scm.com/docs/git-push) when defining the pattern.
+  [Policy operations](resources/resources.go) are `create`, `forcePush`
+  (any update to an existing branch) and `delete`. There is no
+  fast-forward-only grant. One denied command rejects the entire request.
+- [REST](internal/github_api/pull_requests.go) uses `repository`.
+  Grant PR reads separately. Creation requires a same-repo head matching
+  `headRefs`. The base may be any valid branch, including a previous PR's
+  head. Opening or retargeting a PR confers no push or merge rights.
+- For `edit` (title, body, base) or `close` (`state: closed`), grant each
+  operation with `author: credentialPrincipal`. No reopen. Set
+  `credentialPrincipalId` to the numeric GitHub account ID (the bot user
+  ID for an App) and configure the lookup timeout. Missing or mismatched
+  authors fail closed. All callers sharing the credential act as that
+  principal. An author check on metadata leaves the PR's branch subject
+  to its own ref rules.
+
+### Staging contributors
+
+[`gaffer-private-contribute`](../../cluster/cdk8s/agentplane/egress_staging_credentials.py)
+covers **both** `agentydragon/gaffer-private` and `agentydragon/ducktape`.
+[Separate installation tokens](../../cluster/cdk8s/agentplane/gaffer_archive.py)
+share the [automation App](../../secrets/ducktape_automation.README.md).
+The archive grant is read-only. Check [preset defaults](../../cluster/cdk8s/agentplane/staging_config.py)
+and effective bindings separately.
+
+Each repository allows fetch, create/update/delete under `refs/heads/agent/*`,
+PR reads, PR creation from that namespace, App-authored edits and closures,
+and [native stacks](#github-native-stacks). The namespace is shared.
+Change only branches you own or have permission to change.
+[Client setup](../../cluster/cdk8s/agentplane/native_stacks.md) ·
+[Why GitHub rules alone were insufficient](../debug/2026_12_05_gaffer_access.md).
 
 ### GitHub CLI draft operations
 
