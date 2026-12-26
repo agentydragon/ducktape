@@ -134,6 +134,7 @@ def _chrome(
         "--window-size=1260,760",
         "--no-default-browser-check",
         "--disable-dev-shm-usage",
+        "--disable-gpu",
         *CHROME_FEATURE_ARGS,
         *([] if sandbox else ["--no-sandbox"]),
         "about:blank",

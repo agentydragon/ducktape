@@ -156,7 +156,7 @@ Each profile had one address-bar renderer and one extension worker.
 
 ### Graphics
 
-The live pod exposes no `/dev/dri`. Chrome already passed
+Before the change, the pod exposed no `/dev/dri`. Chrome already passed
 `--disable-gpu-compositing` to most renderers, yet the GPU process still
 used about 119 MiB PSS. The manual trial now runs separate Chrome instances,
 shared Chrome, then shared Chrome with `--disable-gpu`, and repeats in
@@ -164,8 +164,11 @@ reverse order. Compare the two shared cases in `trial.txt` using
 `median_kib` and the per-sample `gpu` field. The [six-start trial](https://app.buildbuddy.io/invocation/6b0e0550-d875-4f54-8de2-194e61d8e158)
 averaged 717 MiB shared with default graphics and 652 MiB with
 `--disable-gpu`. The GPU process alone fell from 112 to 39 MiB. The
-synthetic pages exercise desktop setup and provider reads. Check rendering
-and interaction on real sites before changing the production graphics mode.
+synthetic pages exercise desktop setup and provider reads.
+
+Attendant now passes `--disable-gpu` during enrollment and shared browsing.
+Chrome still starts a GPU process. Compare its PSS and the whole pod's PSS
+when measuring savings. The trial keeps both graphics modes for comparison.
 
 ### Speech and predictions
 

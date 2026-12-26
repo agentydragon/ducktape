@@ -83,8 +83,9 @@ own directory. Only Attendant may launch Chrome with these profiles.
 At startup, Attendant takes the directory lock and removes a leftover Chrome
 lock symlink if the linked socket disappeared with the previous pod.
 
-The [Chrome launch settings](browser.py) disable page speech synthesis and
-recognition, automatic speech model downloads and Optimization Guide
+The [Chrome launch settings](browser.py) disable [GPU acceleration](PLAN.md#graphics),
+page speech synthesis and recognition, automatic speech model downloads
+and Optimization Guide
 predictions. Component security updates stay on. See the
 [storage measurements](PLAN.md#speech-and-predictions) for existing profiles.
 
