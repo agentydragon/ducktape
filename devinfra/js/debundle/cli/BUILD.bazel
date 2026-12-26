@@ -116,11 +116,33 @@ js_library(
     ],
 )
 
-# Fixtures that a test reads beside those that share its name.
-_FIXTURES = {
-    "batch_move_test": ["batch_moves"],
-    "capture_group_test": ["prefix_and_crossed_capture"],
-    "closure_test": [
+cli_test(
+    name = "binding_rename_witnesses_test",
+    src = "tests/bindings/binding_rename_witnesses_test.mjs",
+    fixtures = ["binding_rename_witnesses"],
+)
+
+cli_test(
+    name = "capture_group_test",
+    src = "tests/bindings/capture_group_test.mjs",
+    fixtures = ["prefix_and_crossed_capture"],
+)
+
+cli_test(
+    name = "class_definitions_test",
+    src = "tests/bindings/class_definitions_test.mjs",
+)
+
+cli_test(
+    name = "classes_test",
+    src = "tests/bindings/classes_test.mjs",
+    fixtures = ["classes"],
+)
+
+cli_test(
+    name = "closure_test",
+    src = "tests/bindings/closure_test.mjs",
+    fixtures = [
         "arrow_closure",
         "crossed_capture",
         "deferred_capture",
@@ -128,37 +150,84 @@ _FIXTURES = {
         "reentrant_loader",
         "retained_function",
     ],
-    "computed_initializer_test": ["initializer_exchange"],
-    "computed_keys_test": ["computed_initializer"],
-    "const_initializer_test": ["const_member_read"],
-    "cyclic_entry_rows_test": ["cli/realizability_init"],
-    "expression_statement_test": [
-        "expression_statements",
-        "factory_registration",
+)
+
+cli_test(
+    name = "destructuring_test",
+    src = "tests/bindings/destructuring_test.mjs",
+    fixtures = ["destructuring"],
+)
+
+cli_test(
+    name = "fresh_symbol_test",
+    src = "tests/bindings/fresh_symbol_test.mjs",
+    fixtures = ["fresh_symbol"],
+)
+
+cli_test(
+    name = "lexical_block_test",
+    src = "tests/bindings/lexical_block_test.mjs",
+)
+
+cli_test(
+    name = "lexical_production_test",
+    src = "tests/bindings/lexical_production_test.mjs",
+)
+
+cli_test(
+    name = "new_target_test",
+    src = "tests/bindings/new_target_test.mjs",
+    fixtures = ["new_target"],
+)
+
+cli_test(
+    name = "object_super_test",
+    src = "tests/bindings/object_super_test.mjs",
+    fixtures = ["object_super"],
+)
+
+cli_test(
+    name = "opaque_var_blocks_test",
+    src = "tests/bindings/opaque_var_blocks_test.mjs",
+    fixtures = ["opaque_var_blocks"],
+)
+
+cli_test(
+    name = "private_names_test",
+    src = "tests/bindings/private_names_test.mjs",
+    fixtures = ["private_names"],
+)
+
+cli_test(
+    name = "private_super_test",
+    src = "tests/bindings/private_super_test.mjs",
+    fixtures = ["private_super"],
+)
+
+cli_test(
+    name = "rename_binding_test",
+    src = "tests/bindings/rename_binding_test.mjs",
+    fixtures = [
+        "rename_binding",
+        "rename_named",
     ],
-    "initializer_effects_test": ["array_spread"],
-    "module_control_flow_lowering_test": ["module_control_flow"],
-    "move_bundle_test": [
-        "ordered_calls",
-        "simple_move",
-        "two_moves",
-    ],
-    "named_exports_test": ["default_expression"],
-    "native_pipeline_test": [
-        "full_dependency",
-        "stand_in",
-    ],
-    "nested_member_read_test": [
-        "computed_initializer",
-        "deep_member_read",
-        "two_hop_member_read",
-    ],
-    "rename_binding_test": ["rename_named"],
-    "repl_test": [
-        "cli/bindings_class_relay",
-        "cli/captures_after_host",
-    ],
-    "retained_entry_test": [
+)
+
+cli_test(
+    name = "retained_alias_test",
+    src = "tests/bindings/retained_alias_test.mjs",
+    fixtures = ["retained_alias"],
+)
+
+cli_test(
+    name = "retained_declaration_test",
+    src = "tests/bindings/retained_declaration_test.mjs",
+)
+
+cli_test(
+    name = "retained_entry_test",
+    src = "tests/bindings/retained_entry_test.mjs",
+    fixtures = [
         "ambient_call",
         "computed_call",
         "hoisted_throw",
@@ -166,47 +235,734 @@ _FIXTURES = {
         "retained_entry_import",
         "retained_log",
     ],
-    "stable_member_read_test": ["computed_initializer"],
-    "stack_frame_contract_test": ["stack_presentation"],
-    "static_graph_test": [
-        "js_graph",
-        "stand_in",
-    ],
-    "super_members_test": [
+)
+
+cli_test(
+    name = "retained_requests_test",
+    src = "tests/bindings/retained_requests_test.mjs",
+    fixtures = ["retained_requests"],
+)
+
+cli_test(
+    name = "retained_statement_test",
+    src = "tests/bindings/retained_statement_test.mjs",
+)
+
+cli_test(
+    name = "retained_var_loop_test",
+    src = "tests/bindings/retained_var_loop_test.mjs",
+    fixtures = ["retained_var_loop"],
+)
+
+cli_test(
+    name = "strict_arguments_test",
+    src = "tests/bindings/strict_arguments_test.mjs",
+)
+
+cli_test(
+    name = "super_members_test",
+    src = "tests/bindings/super_members_test.mjs",
+    fixtures = [
         "rest_constructor",
+        "super_members",
         "super_prefix",
         "wrapped_classes",
     ],
-}
-
-[
-    cli_test(
-        src,
-        fixtures = _FIXTURES.get(
-            src.split("/")[-1].removesuffix(".mjs"),
-            [],
-        ),
-    )
-    for src in glob(
-        ["tests/**/*_test.mjs"],
-        exclude = [
-            # Registered below.
-            "tests/*/authored_spec_test.mjs",
-            "tests/*/class_parent_replacement_test.mjs",
-            "tests/*/d1_native_reentry_test.mjs",
-            "tests/*/exchanged_export_read_test.mjs",
-            "tests/*/fresh_global_test.mjs",
-            "tests/*/icon_jsx_footprint_test.mjs",
-            "tests/*/materialize_action_test.mjs",
-            "tests/*/selector_refusal_test.mjs",
-            "tests/*/spec_comments_test.mjs",
-            "tests/*/writable_intrinsic_test.mjs",
-        ],
-    )
-]
+)
 
 cli_test(
-    "tests/selectors/authored_spec_test.mjs",
+    name = "var_binding_test",
+    src = "tests/bindings/var_binding_test.mjs",
+    fixtures = ["var_binding"],
+)
+
+cli_test(
+    name = "var_call_sequence_test",
+    src = "tests/bindings/var_call_sequence_test.mjs",
+)
+
+cli_test(
+    name = "var_exchange_test",
+    src = "tests/bindings/var_exchange_test.mjs",
+    fixtures = ["var_exchange"],
+)
+
+cli_test(
+    name = "corpus_abrupt_test",
+    src = "tests/corpus/corpus_abrupt_test.mjs",
+    fixtures = ["cli/abrupt*"],
+)
+
+cli_test(
+    name = "corpus_admission_test",
+    src = "tests/corpus/corpus_admission_test.mjs",
+    fixtures = ["cli/admission*"],
+)
+
+cli_test(
+    name = "corpus_aggregates_test",
+    src = "tests/corpus/corpus_aggregates_test.mjs",
+    fixtures = ["cli/aggregates*"],
+)
+
+cli_test(
+    name = "corpus_arithmetic_test",
+    src = "tests/corpus/corpus_arithmetic_test.mjs",
+    fixtures = ["cli/arithmetic*"],
+)
+
+cli_test(
+    name = "corpus_bindings_test",
+    src = "tests/corpus/corpus_bindings_test.mjs",
+    fixtures = ["cli/bindings*"],
+)
+
+cli_test(
+    name = "corpus_captures_test",
+    src = "tests/corpus/corpus_captures_test.mjs",
+    fixtures = ["cli/captures*"],
+)
+
+cli_test(
+    name = "corpus_combinations_test",
+    src = "tests/corpus/corpus_combinations_test.mjs",
+    fixtures = ["cli/combinations*"],
+)
+
+cli_test(
+    name = "corpus_declarations_test",
+    src = "tests/corpus/corpus_declarations_test.mjs",
+    fixtures = ["cli/declarations*"],
+)
+
+cli_test(
+    name = "corpus_emission_test",
+    src = "tests/corpus/corpus_emission_test.mjs",
+    fixtures = ["cli/emission*"],
+)
+
+cli_test(
+    name = "corpus_exports_test",
+    src = "tests/corpus/corpus_exports_test.mjs",
+    fixtures = ["cli/exports*"],
+)
+
+cli_test(
+    name = "corpus_functions_test",
+    src = "tests/corpus/corpus_functions_test.mjs",
+    fixtures = ["cli/functions*"],
+)
+
+cli_test(
+    name = "corpus_initialization_test",
+    src = "tests/corpus/corpus_initialization_test.mjs",
+    fixtures = ["cli/initialization*"],
+)
+
+cli_test(
+    name = "corpus_literals_test",
+    src = "tests/corpus/corpus_literals_test.mjs",
+    fixtures = ["cli/literals*"],
+)
+
+cli_test(
+    name = "corpus_loaders_test",
+    src = "tests/corpus/corpus_loaders_test.mjs",
+    fixtures = ["cli/loaders*"],
+)
+
+cli_test(
+    name = "corpus_member_test",
+    src = "tests/corpus/corpus_member_test.mjs",
+    fixtures = ["cli/member*"],
+)
+
+cli_test(
+    name = "corpus_proxy_test",
+    src = "tests/corpus/corpus_proxy_test.mjs",
+    fixtures = ["cli/proxy*"],
+)
+
+cli_test(
+    name = "corpus_realizability_test",
+    src = "tests/corpus/corpus_realizability_test.mjs",
+    fixtures = ["cli/realizability*"],
+)
+
+cli_test(
+    name = "corpus_scopes_test",
+    src = "tests/corpus/corpus_scopes_test.mjs",
+    fixtures = ["cli/scopes*"],
+)
+
+cli_test(
+    name = "static_import_meta_resolve_test",
+    src = "tests/corpus/corpus_static_import_meta_resolve_test.mjs",
+    fixtures = ["cli/static_import_meta_resolve*"],
+)
+
+cli_test(
+    name = "corpus_syntax_test",
+    src = "tests/corpus/corpus_syntax_test.mjs",
+    fixtures = ["cli/syntax*"],
+)
+
+cli_test(
+    name = "alias_local_test",
+    src = "tests/publication/alias_local_test.mjs",
+    fixtures = ["cli/alias_local"],
+)
+
+cli_test(
+    name = "alias_pair_test",
+    src = "tests/publication/alias_pair_test.mjs",
+    fixtures = ["cli/alias_pair"],
+)
+
+cli_test(
+    name = "base_url_test",
+    src = "tests/publication/base_url_test.mjs",
+)
+
+cli_test(
+    name = "cyclic_entry_rows_test",
+    src = "tests/publication/cyclic_entry_rows_test.mjs",
+    fixtures = ["cli/realizability_init"],
+)
+
+cli_test(
+    name = "deployment_test",
+    src = "tests/publication/deployment_test.mjs",
+)
+
+cli_test(
+    name = "dynamic_import_request_test",
+    src = "tests/publication/dynamic_import_request_test.mjs",
+    fixtures = ["dynamic_import_request"],
+)
+
+cli_test(
+    name = "dynamic_import_test",
+    src = "tests/publication/dynamic_import_test.mjs",
+    fixtures = ["dynamic_import"],
+)
+
+cli_test(
+    name = "graph_root_test",
+    src = "tests/publication/graph_root_test.mjs",
+)
+
+cli_test(
+    name = "host_modules_test",
+    src = "tests/publication/host_modules_test.mjs",
+)
+
+cli_test(
+    name = "import_cycles_test",
+    src = "tests/publication/import_cycles_test.mjs",
+    fixtures = ["import_cycles"],
+)
+
+cli_test(
+    name = "import_meta_env_test",
+    src = "tests/publication/import_meta_env_test.mjs",
+    fixtures = ["import_meta_env"],
+)
+
+cli_test(
+    name = "import_meta_require_test",
+    src = "tests/publication/import_meta_require_test.mjs",
+    fixtures = ["import_meta_require"],
+)
+
+cli_test(
+    name = "module_control_flow_lowering_test",
+    src = "tests/publication/module_control_flow_lowering_test.mjs",
+    fixtures = ["module_control_flow"],
+)
+
+cli_test(
+    name = "module_url_test",
+    src = "tests/publication/module_url_test.mjs",
+    fixtures = ["module_url"],
+)
+
+cli_test(
+    name = "move_bundle_test",
+    src = "tests/publication/move_bundle_test.mjs",
+    fixtures = [
+        "ordered_calls",
+        "simple_move",
+        "two_moves",
+    ],
+)
+
+cli_test(
+    name = "static_graph_test",
+    src = "tests/publication/static_graph_test.mjs",
+    fixtures = [
+        "js_graph",
+        "stand_in",
+        "static_graph",
+    ],
+)
+
+cli_test(
+    name = "unresolved_dynamic_import_test",
+    src = "tests/publication/unresolved_dynamic_import_test.mjs",
+)
+
+cli_test(
+    name = "keep_going_test",
+    src = "tests/reporting/keep_going_test.mjs",
+    fixtures = ["keep_going"],
+)
+
+cli_test(
+    name = "operation_receipt_test",
+    src = "tests/reporting/operation_receipt_test.mjs",
+)
+
+cli_test(
+    name = "reporter_parser_test",
+    src = "tests/reporting/reporter_parser_test.mjs",
+)
+
+cli_test(
+    name = "resource_limits_test",
+    src = "tests/reporting/resource_limits_test.mjs",
+)
+
+cli_test(
+    name = "source_presentation_node_test",
+    src = "tests/reporting/source_presentation_test.mjs",
+)
+
+cli_test(
+    name = "stack_frame_contract_test",
+    src = "tests/reporting/stack_frame_contract_test.mjs",
+    fixtures = ["stack_presentation"],
+)
+
+cli_test(
+    name = "stack_presentation_test",
+    src = "tests/reporting/stack_presentation_test.mjs",
+    fixtures = ["stack_presentation"],
+)
+
+cli_test(
+    name = "bit_masks_test",
+    src = "tests/runtime/bit_masks_test.mjs",
+    fixtures = ["cli/bit_masks"],
+)
+
+cli_test(
+    name = "certified_startup_test",
+    src = "tests/runtime/certified_startup_test.mjs",
+)
+
+cli_test(
+    name = "collection_heritage_test",
+    src = "tests/runtime/collection_heritage_test.mjs",
+)
+
+cli_test(
+    name = "computed_keys_test",
+    src = "tests/runtime/computed_keys_test.mjs",
+    fixtures = [
+        "computed_initializer",
+        "computed_keys",
+    ],
+)
+
+cli_test(
+    name = "constructor_identity_test",
+    src = "tests/runtime/constructor_identity_test.mjs",
+    fixtures = ["constructor_identity"],
+)
+
+cli_test(
+    name = "control_flow_move_test",
+    src = "tests/runtime/control_flow_move_test.mjs",
+)
+
+cli_test(
+    name = "data_tables_test",
+    src = "tests/runtime/data_tables_test.mjs",
+    fixtures = ["data_tables"],
+)
+
+cli_test(
+    name = "data_view_identity_test",
+    src = "tests/runtime/data_view_identity_test.mjs",
+)
+
+cli_test(
+    name = "division_pair_test",
+    src = "tests/runtime/division_pair_test.mjs",
+    fixtures = ["cli/division_pair"],
+)
+
+cli_test(
+    name = "dynamic_function_test",
+    src = "tests/runtime/dynamic_function_test.mjs",
+)
+
+cli_test(
+    name = "exported_values_test",
+    src = "tests/runtime/exported_values_test.mjs",
+    fixtures = ["exported_values"],
+)
+
+cli_test(
+    name = "expression_statement_test",
+    src = "tests/runtime/expression_statement_test.mjs",
+    fixtures = [
+        "expression_statements",
+        "factory_registration",
+    ],
+)
+
+cli_test(
+    name = "factory_order_test",
+    src = "tests/runtime/factory_order_test.mjs",
+)
+
+cli_test(
+    name = "getter_order_test",
+    src = "tests/runtime/getter_order_test.mjs",
+    fixtures = ["getter_order"],
+)
+
+cli_test(
+    name = "host_profile_test",
+    src = "tests/runtime/host_profile_test.mjs",
+    fixtures = ["host_profile"],
+)
+
+cli_test(
+    name = "intrinsic_move_test",
+    src = "tests/runtime/intrinsic_move_test.mjs",
+)
+
+cli_test(
+    name = "lone_surrogate_test",
+    src = "tests/runtime/lone_surrogate_test.mjs",
+    fixtures = ["lone_surrogate"],
+)
+
+cli_test(
+    name = "math_member_test",
+    src = "tests/runtime/math_member_test.mjs",
+    fixtures = ["math_member"],
+)
+
+cli_test(
+    name = "mutable_state_test",
+    src = "tests/runtime/mutable_state_test.mjs",
+    fixtures = ["mutable_state"],
+)
+
+cli_test(
+    name = "named_exports_test",
+    src = "tests/runtime/named_exports_test.mjs",
+    fixtures = [
+        "default_expression",
+        "named_exports",
+    ],
+)
+
+cli_test(
+    name = "native_pipeline_test",
+    src = "tests/runtime/native_pipeline_test.mjs",
+    fixtures = [
+        "full_dependency",
+        "stand_in",
+    ],
+)
+
+cli_test(
+    name = "nested_member_read_test",
+    src = "tests/runtime/nested_member_read_test.mjs",
+    fixtures = [
+        "computed_initializer",
+        "deep_member_read",
+        "two_hop_member_read",
+    ],
+)
+
+cli_test(
+    name = "object_freeze_test",
+    src = "tests/runtime/object_freeze_test.mjs",
+)
+
+cli_test(
+    name = "object_has_own_test",
+    src = "tests/runtime/object_has_own_test.mjs",
+)
+
+cli_test(
+    name = "object_identity_test",
+    src = "tests/runtime/object_identity_test.mjs",
+)
+
+cli_test(
+    name = "opaque_function_test",
+    src = "tests/runtime/opaque_function_test.mjs",
+    fixtures = ["opaque_function"],
+)
+
+cli_test(
+    name = "ordinary_matrix_test",
+    src = "tests/runtime/ordinary_matrix_test.mjs",
+)
+
+cli_test(
+    name = "primitive_conversion_test",
+    src = "tests/runtime/primitive_conversion_test.mjs",
+)
+
+cli_test(
+    name = "promise_resolve_test",
+    src = "tests/runtime/promise_resolve_test.mjs",
+)
+
+cli_test(
+    name = "record_read_window_test",
+    src = "tests/runtime/record_read_window_test.mjs",
+    fixtures = ["cli/record_read_window"],
+)
+
+cli_test(
+    name = "reference_object_test",
+    src = "tests/runtime/reference_object_test.mjs",
+)
+
+cli_test(
+    name = "reference_stop_test",
+    src = "tests/runtime/reference_stop_test.mjs",
+)
+
+cli_test(
+    name = "regexp_exec_test",
+    src = "tests/runtime/regexp_exec_test.mjs",
+)
+
+cli_test(
+    name = "regexp_literal_test",
+    src = "tests/runtime/regexp_literal_test.mjs",
+)
+
+cli_test(
+    name = "stable_member_read_test",
+    src = "tests/runtime/stable_member_read_test.mjs",
+    fixtures = ["computed_initializer"],
+)
+
+cli_test(
+    name = "standalone_builtins_test",
+    src = "tests/runtime/standalone_builtins_test.mjs",
+)
+
+cli_test(
+    name = "statement_forms_test",
+    src = "tests/runtime/statement_forms_test.mjs",
+)
+
+cli_test(
+    name = "string_call_test",
+    src = "tests/runtime/string_call_test.mjs",
+)
+
+cli_test(
+    name = "symbol_keys_test",
+    src = "tests/runtime/symbol_keys_test.mjs",
+    fixtures = ["symbol_keys"],
+)
+
+cli_test(
+    name = "tagged_templates_test",
+    src = "tests/runtime/tagged_templates_test.mjs",
+    fixtures = ["tagged_templates"],
+)
+
+cli_test(
+    name = "template_provider_first_test",
+    src = "tests/runtime/template_provider_first_test.mjs",
+    fixtures = ["template_provider_first"],
+)
+
+cli_test(
+    name = "adjacent_exchange_test",
+    src = "tests/scheduling/adjacent_exchange_test.mjs",
+)
+
+cli_test(
+    name = "all_outcomes_crossing_test",
+    src = "tests/scheduling/all_outcomes_crossing_test.mjs",
+)
+
+cli_test(
+    name = "allocation_exchange_test",
+    src = "tests/scheduling/allocation_exchange_test.mjs",
+)
+
+cli_test(
+    name = "batch_move_test",
+    src = "tests/scheduling/batch_move_test.mjs",
+    fixtures = ["batch_moves"],
+)
+
+cli_test(
+    name = "callback_registration_test",
+    src = "tests/scheduling/callback_registration_test.mjs",
+    fixtures = ["callback_registration"],
+)
+
+cli_test(
+    name = "computed_initializer_test",
+    src = "tests/scheduling/computed_initializer_test.mjs",
+    fixtures = [
+        "computed_initializer",
+        "initializer_exchange",
+    ],
+)
+
+cli_test(
+    name = "const_initializer_test",
+    src = "tests/scheduling/const_initializer_test.mjs",
+    fixtures = [
+        "const_initializer",
+        "const_member_read",
+    ],
+)
+
+cli_test(
+    name = "d1_denial_test",
+    src = "tests/scheduling/d1_denial_test.mjs",
+    fixtures = ["d1_denial"],
+)
+
+cli_test(
+    name = "early_initializer_test",
+    src = "tests/scheduling/early_initializer_test.mjs",
+)
+
+cli_test(
+    name = "effect_exchange_test",
+    src = "tests/scheduling/effect_exchange_test.mjs",
+)
+
+cli_test(
+    name = "graph_exchange_test",
+    src = "tests/scheduling/graph_exchange_test.mjs",
+    fixtures = ["graph_exchange"],
+)
+
+cli_test(
+    name = "icon_exception_order_test",
+    src = "tests/scheduling/icon_exception_order_test.mjs",
+)
+
+cli_test(
+    name = "icon_same_site_initializer_test",
+    src = "tests/scheduling/icon_same_site_initializer_test.mjs",
+)
+
+cli_test(
+    name = "initializer_effects_test",
+    src = "tests/scheduling/initializer_effects_test.mjs",
+    fixtures = ["array_spread"],
+)
+
+cli_test(
+    name = "initializer_phases_test",
+    src = "tests/scheduling/initializer_phases_test.mjs",
+    fixtures = ["initializer_phases"],
+)
+
+cli_test(
+    name = "known_throws_test",
+    src = "tests/scheduling/known_throws_test.mjs",
+)
+
+cli_test(
+    name = "lazy_cycles_test",
+    src = "tests/scheduling/lazy_cycles_test.mjs",
+    fixtures = ["lazy_cycles"],
+)
+
+cli_test(
+    name = "lazy_factory_test",
+    src = "tests/scheduling/lazy_factory_test.mjs",
+    fixtures = ["lazy_factory"],
+)
+
+cli_test(
+    name = "machine_exchange_test",
+    src = "tests/scheduling/machine_exchange_test.mjs",
+)
+
+cli_test(
+    name = "opaque_initializer_test",
+    src = "tests/scheduling/opaque_initializer_test.mjs",
+    fixtures = ["opaque_initializer"],
+)
+
+cli_test(
+    name = "prefix_outcomes_node_test",
+    src = "tests/scheduling/prefix_outcomes_test.mjs",
+)
+
+cli_test(
+    name = "promise_warning_test",
+    src = "tests/scheduling/promise_warning_test.mjs",
+)
+
+cli_test(
+    name = "staged_registration_test",
+    src = "tests/scheduling/staged_registration_test.mjs",
+    fixtures = ["staged_registration"],
+)
+
+cli_test(
+    name = "standard_builtins_test",
+    src = "tests/scheduling/standard_builtins_test.mjs",
+)
+
+cli_test(
+    name = "host_section_test",
+    src = "tests/selectors/host_section_test.mjs",
+)
+
+cli_test(
+    name = "repl_test",
+    src = "tests/selectors/repl_test.mjs",
+    fixtures = [
+        "cli/bindings_class_relay",
+        "cli/captures_after_host",
+    ],
+)
+
+cli_test(
+    name = "selector_gate_test",
+    src = "tests/selectors/selector_gate_test.mjs",
+    fixtures = ["cli/selector_gate"],
+)
+
+cli_test(
+    name = "selector_registration_test",
+    src = "tests/selectors/selector_registration_test.mjs",
+)
+
+cli_test(
+    name = "selector_resolution_test",
+    src = "tests/selectors/selector_resolution_test.mjs",
+)
+
+cli_test(
+    name = "authored_spec_test",
+    src = "tests/selectors/authored_spec_test.mjs",
     data = ["//devinfra/js/debundle/checker:checker_resolved_test"],
     fixtures = [
         "cli/bindings_class_relay",
@@ -216,34 +972,43 @@ cli_test(
 )
 
 cli_test(
-    "tests/bindings/class_parent_replacement_test.mjs",
+    name = "class_parent_replacement_test",
     size = "medium",
+    src = "tests/bindings/class_parent_replacement_test.mjs",
 )
 
-[
-    cli_test(
-        src,
-        env = {"NODE_OPTIONS": "--experimental-vm-modules"},
-    )
-    for src in [
-        "tests/bindings/fresh_global_test.mjs",
-        "tests/scheduling/d1_native_reentry_test.mjs",
-    ]
-]
+cli_test(
+    name = "fresh_global_test",
+    src = "tests/bindings/fresh_global_test.mjs",
+    env = {"NODE_OPTIONS": "--experimental-vm-modules"},
+)
 
 cli_test(
-    "tests/scheduling/exchanged_export_read_test.mjs",
+    name = "d1_native_reentry_test",
+    src = "tests/scheduling/d1_native_reentry_test.mjs",
+    env = {"NODE_OPTIONS": "--experimental-vm-modules"},
+    fixtures = ["d1_native_reentry"],
+)
+
+cli_test(
+    name = "exchanged_export_read_test",
+    src = "tests/scheduling/exchanged_export_read_test.mjs",
     data = ["tests/scheduling/exchanged_export_read_test.mjs"],
-    fixtures = ["certified_exchanged_export_read"],
+    fixtures = [
+        "certified_exchanged_export_read",
+        "exchanged_export_read",
+    ],
 )
 
 cli_test(
-    "tests/scheduling/icon_jsx_footprint_test.mjs",
+    name = "icon_jsx_footprint_test",
+    src = "tests/scheduling/icon_jsx_footprint_test.mjs",
     data = ["tests/scheduling/icon_jsx_fixture.mjs"],
 )
 
 cli_test(
-    "tests/publication/materialize_action_test.mjs",
+    name = "materialize_action_test",
+    src = "tests/publication/materialize_action_test.mjs",
     data = [
         ":equivalent_split",
         ":equivalent_split.json",
@@ -254,33 +1019,39 @@ cli_test(
 )
 
 cli_test(
-    "tests/selectors/selector_refusal_test.mjs",
+    name = "selector_refusal_test",
+    src = "tests/selectors/selector_refusal_test.mjs",
     env = {
         "AMBIGUOUS_SOURCE": "$(rootpath fixtures/selector_refusal/ambiguous/main.js)",
         "CONFIG": "$(rootpath fixtures/selector_refusal/config.yaml)",
         "NO_MATCH_SOURCE": "$(rootpath fixtures/selector_refusal/no_match/main.js)",
     },
+    fixtures = ["selector_refusal"],
 )
 
 cli_test(
-    "tests/selectors/spec_comments_test.mjs",
+    name = "spec_comments_test",
+    src = "tests/selectors/spec_comments_test.mjs",
     data = [
         ":spec_comments_split",
         ":spec_comments_split.json",
     ],
+    fixtures = ["spec_comments"],
 )
 
-[
-    cli_test(
-        "tests/runtime/writable_intrinsic_test.mjs",
-        name = "writable_intrinsic_{}_test".format(name),
-        env = {"FIXTURES": cases},
-    )
-    for name, cases in {
-        "direct": "direct",
-        "snapshot": "snapshot,alias,opaque",
-    }.items()
-]
+cli_test(
+    name = "writable_intrinsic_direct_test",
+    src = "tests/runtime/writable_intrinsic_test.mjs",
+    env = {"FIXTURES": "direct"},
+    fixtures = ["writable_intrinsic"],
+)
+
+cli_test(
+    name = "writable_intrinsic_snapshot_test",
+    src = "tests/runtime/writable_intrinsic_test.mjs",
+    env = {"FIXTURES": "snapshot,alias,opaque"},
+    fixtures = ["writable_intrinsic"],
+)
 
 js_library(
     name = "check_move",
@@ -332,9 +1103,9 @@ js_library(
 # compare the two sizes. `perf stat` on the same input gives steadier numbers.
 [
     cli_test(
-        "tests/bench/statement_budgets_bench.mjs",
         name = "statement_budgets_%d_bench" % (6 * groups),
         size = "medium",
+        src = "tests/bench/statement_budgets_bench.mjs",
         args = [str(groups)],
         tags = [
             "bench",
