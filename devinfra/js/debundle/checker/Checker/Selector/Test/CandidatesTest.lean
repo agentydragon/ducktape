@@ -84,7 +84,7 @@ public def main : IO Unit := do
       afterSplitRows[0]!.places[0]!.binding == some "third")
     "the unchanged statement after the split export should match at unit 2"
 
-  -- Rust keeps using the per-declarator matcher when a grouped selector also
+  -- The per-declarator matcher still applies when a grouped selector also
   -- targets a free reference declared by a sibling in the same var statement.
   let groupedFreeInput ← mkInput "main"
     "var approximate = (a, b) => lineHeight(a, b) + scale * 2, lineHeight = (a, b) => a * b;"
@@ -171,7 +171,7 @@ public def main : IO Unit := do
     ]
   let sortedReferences ← onlyChunk sortedReferencesInput
   check (sortedReferences.entities[2]!.entity.references.map (·.name) == #["alpha", "consume", "zeta"])
-    "template references should follow Rust's sorted free-name order"
+    "template references should follow the sorted free-name order"
 
   -- Top-level sequence enumeration must retain all claim sites so the later
   -- ambiguity decision sees both units.
@@ -212,7 +212,7 @@ public def main : IO Unit := do
   check (renamedClaimChunk.entities[0]!.entity.rows.size == 1)
     "anonymous statement claim did not alpha-match renamed identifiers"
 
-  -- Rust reports anonymous claims by their index among claim selectors, not
+  -- Anonymous claims are reported by their index among claim selectors, not
   -- by their position among all source_matches entries.
   let afterBindingInput ← mkInput "main" "const x = 1; initialize();" #[moduleSpec "mixed-claims" {
     sourceMatches := #[

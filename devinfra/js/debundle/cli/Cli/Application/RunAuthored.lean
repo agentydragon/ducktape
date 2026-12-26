@@ -30,8 +30,7 @@ namespace Debundle.Cli
 /-- Inline policies and empty priorities alone are no-ops on untouched
 dependencies. Every loaded module and import row requires resolution. -/
 private def declaredChunks (tree : AuthoredSpec.Tree) : List String :=
-  (tree.modules.toList.map (·.chunk) ++ tree.config.chunkImports.toList.map (·.1) ++
-    tree.config.routingChunks.toList ++ [tree.config.mainChunkId]).eraseDups
+  (tree.modules.toList.map (·.chunk) ++ tree.config.routedChunks.toList ++ [tree.config.mainChunkId]).eraseDups
 
 private def moduleSpec (m : AuthoredSpec.TreeModule) : SelectorCandidates.ModuleSpec :=
   { path := m.path, canonicalPath := some m.canonicalPath, spec := m.contents }
@@ -57,9 +56,9 @@ private structure CertifiedChunk (loaded : AuthoredSpec.Tree) (files : GraphInpu
   file : String
   spec : SelectorCandidates.ChunkProgram
   modules : spec.modules = (((groupModules loaded.modules.toList)[spec.chunk]?).getD []).toArray
-  imports : spec.chunkImports = (loaded.config.chunkImports.find? (·.1 == spec.chunk)).map (·.2)
-  priority : spec.importOrder = ((loaded.config.importOrder.find? (·.1 == spec.chunk)).map (·.2)).getD #[]
-  routing : spec.mode = (Std.HashMap.ofList loaded.config.unassignedMode.toList).getD spec.chunk .inlineInEntry
+  imports : spec.chunkImports = (loaded.config.chunk spec.chunk).imports
+  priority : spec.importOrder = (loaded.config.chunk spec.chunk).importOrder.getD #[]
+  routing : spec.mode = (loaded.config.chunk spec.chunk).mode
   origin : SelectorResolution.WithOrigins files file spec
 
 private def CertifiedChunk.declaration {loaded files} (c : CertifiedChunk loaded files) : SelectorRealization.Declaration :=
@@ -73,7 +72,7 @@ private theorem modulesConsumed {files loaded} {sources : List (CertifiedChunk l
     ∃ c ∈ sources, c.spec.chunk = m.chunk ∧ moduleSpec m ∈ c.spec.modules.toList := by
   have mem : m.chunk ∈ sources.map (·.spec.chunk) := by
     rw [consumed, declaredChunks, List.mem_eraseDups]
-    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_map.mpr ⟨m, present, rfl⟩)))
+    exact List.mem_append_left _ (List.mem_append_left _ ((List.mem_map.mpr ⟨m, present, rfl⟩)))
   obtain ⟨c, found, chunk⟩ := List.mem_map.mp mem
   refine ⟨c, found, chunk, ?_⟩
   rw [c.modules, chunk, List.toList_toArray, groupModules_lookup]
@@ -88,8 +87,6 @@ private def CertifiedChunk.decisions {loaded files} (c : CertifiedChunk loaded f
   let mode := match c.spec.mode with
     | .inlineInEntry => "inline_in_entry"
     | .catchallFile _ => "catchall_file"
-    | .perAtomicGroup => "per_atomic_group"
-    | .coarseAtomicGroups _ => "coarse_atomic_groups"
   let helpers := (SelectorResolution.pins checked.modules).filterMap fun pin => do
     let [unit] := checked.index.getD pin.binding [] | none
     guard (!c.origin.taken.contains unit)
@@ -99,15 +96,15 @@ private def CertifiedChunk.decisions {loaded files} (c : CertifiedChunk loaded f
     Json.mkObj [("owner", .str owner), ("emitted", .bool (owners.contains owner)),
       ("privateHelpers", .bool m.spec.privateHelpers)]
   Json.mkObj [("chunk", .str chunk), ("file", .str c.file), ("mode", .str mode),
-    ("defaultMode", .bool (!loaded.config.unassignedMode.any (·.1 == chunk))),
+    ("defaultMode", .bool (loaded.config.chunk chunk).unassignedMode.isNone),
     ("catchall", Lean.toJson c.spec.mode.catchall), ("residualUnits", Lean.toJson checked.remaining),
     ("privateHelpers", Lean.toJson helpers), ("modules", Lean.toJson modules),
     ("priority", Lean.toJson c.spec.importOrder), ("owners", Lean.toJson owners)]
 
 private def layoutDecisions {loaded files} (sources : List (CertifiedChunk loaded files)) : Json :=
   let active := Std.HashSet.ofList (sources.map (·.spec.chunk))
-  let inactive := (loaded.config.unassignedMode.toList.map (·.1) ++
-    loaded.config.importOrder.toList.map (·.1)).eraseDups.filter (!active.contains ·)
+  let inactive := loaded.config.chunks.toList.filterMap fun chunk =>
+    if (chunk.unassignedMode.isSome || chunk.importOrder.isSome) && !active.contains chunk.id then some chunk.id else none
   Json.mkObj [("chunks", Lean.toJson (sources.map CertifiedChunk.decisions)),
     ("unchangedChunks", Lean.toJson inactive)]
 
@@ -329,16 +326,10 @@ def runAuthored (host : AuthoredSpec.HostSpec) (source : EntryFile) (out work : 
   -- Resolution filters import priority to owners with claims. Check the
   -- roster first, including chunks missing from the loaded tree entirely.
   let loaded := Std.HashSet.ofList (tree.modules.toList.map fun m => (m.chunk, m.canonicalPath))
-  let modes := Std.HashMap.ofList tree.config.unassignedMode.toList
-  for (chunk, mode) in tree.config.unassignedMode do
-    if let .coarseAtomicGroups owners := mode then
-      for owner in owners do
-        unless loaded.contains (chunk, owner) do
-          throw (IO.userError s!"{chunk}::{owner}: complete_partial_atomic_groups_for names a missing selector module (.yaml)")
-  for (chunk, owners) in tree.config.importOrder do
-    for owner in owners do
-      unless loaded.contains (chunk, owner) || (modes[chunk]?.bind (·.catchall)) == some owner do
-        throw (IO.userError s!"{chunk}::{owner}: import_order names a missing selector module (.yaml)")
+  for chunk in tree.config.chunks do
+    for owner in chunk.importOrder.getD #[] do
+      unless loaded.contains (chunk.id, owner) || chunk.mode.catchall == some owner do
+        throw (IO.userError s!"{chunk.id}::{owner}: import_order names a missing selector module (.yaml)")
   let sources := declaredChunks tree
   -- First binding wins, as in ChunkModule.lookup.
   let bindings := chunkModules.foldr (fun c index => index.insert c.chunk c.module)
@@ -373,18 +364,17 @@ def runAuthored (host : AuthoredSpec.HostSpec) (source : EntryFile) (out work : 
     if files.standIns.contains file then throw (IO.userError s!"chunk {chunk}: module {file} is an opaque stand-in")
     let modules := ((byChunk[chunk]?).getD []).toArray
     let digest := item.digest.get
-    let priority := (tree.config.importOrder.find? fun (id, _) => id == chunk).map (·.2) |>.getD #[]
-    let chunkImports := (tree.config.chunkImports.find? (·.1 == chunk)).map (·.2)
+    let config := tree.config.chunk chunk
     let input : SelectorCandidates.ChunkProgram := {
       chunk
       program := source.ast
       modules
       sourceSha256 := some digest
-      importOrder := priority
-      chunkImports
-      mode := modes.getD chunk .inlineInEntry
+      importOrder := config.importOrder.getD #[]
+      chunkImports := config.imports
+      mode := config.mode
     }
-    if modules.isEmpty && chunkImports.isNone && input.mode.isInline then
+    if modules.isEmpty && config.imports.isNone && input.mode.isInline then
       throw (IO.userError s!"missing chunks.{chunk}.imports; write [] for no requests")
     let origin ← timedStage "select" fun _ => fromSelector chunk (SelectorResolution.certifyWithOriginsDetailed files file input)
     certified := ⟨file, input, rfl, rfl, rfl, rfl, origin⟩ :: certified

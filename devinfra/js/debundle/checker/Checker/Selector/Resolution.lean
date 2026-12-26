@@ -365,13 +365,6 @@ def certify (input : GraphInput) (modules : Array SelectorCandidates.ModuleSpec)
       if placedAll : hits.all (hitOwner chunk) = true then
         if observed : hits.all (witnessed input chunk.file) = true then
           let remaining := unclaimed input chunk.file index direct hits
-          if let i :: _ := remaining then
-            let unsupported := fun (kind : String) =>
-              s!"{chunk.chunk}: {kind} is unsupported for unclaimed executable unit {i}; claim all units or use inline_in_entry"
-            match receipt.mode with
-            | .perAtomicGroup => throw (unsupported "per_atomic_group")
-            | .coarseAtomicGroups _ => throw (unsupported "coarse_atomic_groups")
-            | _ => pure ()
           if assigned : remaining.all (routed chunk receipt.mode.catchall) = true then
             let ⟨members⟩ ← checkMembers chunk index direct hits
             have valid := inclusions h placedAll observed members

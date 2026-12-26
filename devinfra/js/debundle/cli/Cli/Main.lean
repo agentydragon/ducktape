@@ -217,7 +217,8 @@ private def runOne (flagged : Flags) (args : List String)
       let { options, entry, out, tree } := authoredInput
       if deployment.startup?.isSome && standIns then
         throw (IO.userError "deployment startup requires --lower-all and an atomic authored placement")
-      let mut bound : Std.HashMap String String := .ofList tree.config.chunkFiles.toList
+      let mut bound : Std.HashMap String String := .ofList
+        (tree.config.chunks.toList.filterMap fun chunk => chunk.file.map (chunk.id, ·))
       for pair in options.chunks do
         let [id, file] := pair.splitOn "=" | throw (IO.userError s!"expected --chunk ID=MODULE, got {pair}")
         if bound.contains id then throw (IO.userError s!"chunk {id} is bound twice")

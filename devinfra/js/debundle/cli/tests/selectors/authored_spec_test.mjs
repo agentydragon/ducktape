@@ -141,41 +141,6 @@ members: ${JSON.stringify(names.map((name) => ({ selector: { binding: { name, ki
   assert.equal(existsSync(missing.out), false);
 });
 
-test("split_intervals cannot create undeclared owners", () => {
-  const root = path.join(tmp, "interleaved-intervals");
-  const entry = path.join(root, "main.js");
-  const owners = path.join(root, "modules");
-  const spec = path.join(root, "config.yaml");
-  mkdirSync(path.join(owners, "main"), { recursive: true });
-  const split = (name) => run(name, { entry, owners, spec });
-  const config = `main_chunk_id: main
-inputs: {root: ., js_list_path: js-files.txt}
-chunks:
-  main:
-    module_roots: [main]
-    unassigned_mode: {kind: catchall_file, target: rest, split_intervals: true}
-    import_order: [rest, left, right]
-`;
-  for (const name of ["left", "right"]) {
-    writeFileSync(
-      path.join(owners, "main", name + ".yaml"),
-      `members: [{selector: {binding: {name: ${name}, kind: variable_declarator}}}]`
-    );
-  }
-  writeFileSync(entry, "const a = 7; const left = 7; const right = 7; export const end = 7;");
-  writeFileSync(spec, config + "    imports: []\n");
-  const explicit = split("explicit-interval-imports");
-  assert.equal(explicit.status, 1);
-  assert.match(explicit.verdict.reason, /replace split_intervals/);
-  assert.equal(existsSync(explicit.out), false);
-
-  writeFileSync(spec, config);
-  const omitted = split("implicit-interval-imports");
-  assert.equal(omitted.status, 1);
-  assert.match(omitted.verdict.reason, /replace split_intervals/);
-  assert.equal(existsSync(omitted.out), false);
-});
-
 test("explicit helper and public owners retain their own annotations", async () => {
   const root = path.join(tmp, "private-helper-runs");
   const entry = path.join(root, "main.js");

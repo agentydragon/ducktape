@@ -115,9 +115,9 @@ def main : IO Unit := do
     ("outcomes", Json.mkObj [
       ("counts", Json.mkObj [("resolved", Lean.toJson (1 : Nat))]),
       ("outcomes", .arr #[expectedOutcome])])]
-  check (output.toJson == expected) "export JSON differs from the Rust resolver report shape"
+  check (output.toJson == expected) "export JSON differs from the report shape"
   check (output.outcomes.toRowsJson == .arr #[expectedOutcome])
-    "outcome rows differ from the Rust --outcomes-out array shape"
+    "outcome rows differ from the outcome array shape"
 
   let ambiguousEntity : Selector.Resolution.Entity := {
     exports := #["Ambiguous"]
@@ -183,7 +183,7 @@ def main : IO Unit := do
   check (diagnosticRows.all fun row =>
     (row.getObjValAs? String "severity").toOption == some "error" &&
       !(row.getObjVal? "target_binding").isOk)
-    "Rust outcome rows must include severity and omit absent target bindings"
+    "outcome rows must include severity and omit absent target bindings"
   let anonymousReport : OutcomeReport := { outcomes := #[{
     chunk := "editor"
     logicalModule := "packages/demo"
@@ -198,7 +198,7 @@ def main : IO Unit := do
   let anonymousRow := anonymousRows[0]!
   check (!(anonymousRow.getObjVal? "target_binding").isOk &&
     !(anonymousRow.getObjVal? "selector_preview").isOk)
-    "Rust outcome rows must omit absent selector identity fields"
+    "outcome rows must omit absent selector identity fields"
   let canonical ← pure <| buildPlacement "editor" "0123456789abcdef" #["packages/demo"]
     owners source #[ambiguousEntity] #[ambiguousInfo] #[ambiguousResult]
   let .error ambiguity := canonical
@@ -251,11 +251,11 @@ def main : IO Unit := do
     | _ => #[]
   check (sharedSiteHints.map (·.candidateBodyIndex) == #[3, 5] &&
     sharedSiteHints.map (·.anchorBodyIndex) == #[2, 4])
-    "Rust differentiators must skip shared candidate sites and use the nearest preceding statements"
+    "differentiators must skip shared candidate sites and use the nearest preceding statements"
   check (sharedSiteHints.map (·.anchor) == #[
     Json.mkObj [("kind", .str "string_literal"), ("value", .str "beta")],
     Json.mkObj [("kind", .str "string_literal"), ("value", .str "gamma")]])
-    "preceding-statement differentiators must use Rust's serialized feature shape"
+    "preceding-statement differentiators must use the serialized feature shape"
 
   let neighborHints ← IO.ofExcept <| Selector.Diagnostics.differentiators (diagnosticProgram #[
     callStatement "before" "common", callStatement "render" "only",
@@ -293,7 +293,7 @@ def main : IO Unit := do
     followingHints.map (·.anchorBodyIndex) == #[2, 4] &&
     followingHints[0]?.map (·.anchor) == some
       (Json.mkObj [("kind", .str "string_literal"), ("value", .str "neighbor")]))
-    "Rust differentiators must fall through to following statements after preceding features tie"
+    "differentiators must fall through to following statements after preceding features tie"
 
   let rankedProgram := diagnosticProgram #[
     memberCallStatement "left" "a long stable semantic payload",
@@ -320,7 +320,7 @@ def main : IO Unit := do
   check (rankedHints.map (·.anchor) == #[
     Json.mkObj [("kind", .str "string_literal"), ("value", .str "a long stable semantic payload")],
     Json.mkObj [("kind", .str "string_literal"), ("value", .str "another stable semantic payload")]])
-    "Rust ranking must prefer semantic literal values over unique member and callee names"
+    "ranking must prefer semantic literal values over unique member and callee names"
 
   let repeatedHints ← IO.ofExcept <| Selector.Diagnostics.differentiators (diagnosticProgram #[
     callWithStrings "render" #["x", "zz", "aa", "aa"],
@@ -343,14 +343,14 @@ def main : IO Unit := do
   check (volatileHints.map (·.anchor) == #[
     Json.mkObj [("kind", .str "member_property"), ("value", .str "left")],
     Json.mkObj [("kind", .str "member_property"), ("value", .str "right")]])
-    "Rust ranking must discard volatile literal suffixes and prefer the cheaper stable member name"
+    "ranking must discard volatile literal suffixes and prefer the cheaper stable member name"
 
   let structuralHints ← IO.ofExcept <| Selector.Diagnostics.differentiators
     (diagnosticProgram #[functionStatement, constStatement]) #[0, 1]
   check (structuralHints.map (·.anchor) == #[
     Json.mkObj [("kind", .str "top_level_kind"), ("value", .str "function_declaration")],
     Json.mkObj [("kind", .str "top_level_kind"), ("value", .str "variable_declaration")]])
-    "Rust feature enum ordering must prefer top-level kind over arity and variable kind on ties"
+    "feature ordering must prefer top-level kind over arity and variable kind on ties"
 
   let unsupportedProgram := diagnosticProgram #[
     { span := none, item := .statement (.unknown "FutureStatement" none #[]) },

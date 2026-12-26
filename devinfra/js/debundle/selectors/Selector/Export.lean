@@ -10,7 +10,7 @@ public import Selector.Source
 /-!
 # Selector outcome and placement export
 
-Project settled selector decisions into the Rust resolver's public JSON shapes.
+Project settled selector decisions into the public JSON shapes.
 The in-memory records are also available to Operations callers, which should
 consume `Output.placement` directly instead of round-tripping through JSON.
 -/
@@ -60,7 +60,7 @@ structure Target where
 readable export, sharing the parsed-template preview and references. -/
 structure EntityInfo where
   chunk : String
-  /-- Authored spelling used by Rust's outcome diagnostics. -/
+  /-- Authored spelling used by outcome diagnostics. -/
   logicalModule : String
   /-- Canonical path used for ownership and placement identity. -/
   placementModule : String
@@ -300,7 +300,7 @@ def orderedOutcomes (report : OutcomeReport) : Array OutcomeRow :=
   report.outcomes.toList.mergeSort (fun left right =>
     compare (outcomeIdentity left) (outcomeIdentity right) == .lt) |>.toArray
 
-/-- The sorted JSON array written by Rust `resolve-placement --outcomes-out`.
+/-- The sorted JSON array of outcomes.
 Optional selector identity fields are omitted, and each row includes severity. -/
 def OutcomeReport.toRowsJson (report : OutcomeReport) : Json :=
   .arr ((orderedOutcomes report).map fun row => outcomeRowJson row)
@@ -315,8 +315,7 @@ def OutcomeReport.toJson (report : OutcomeReport) : Json := Id.run do
     ("outcomes", .arr <| ordered.map outcomeRowJson)]
 
 /-- Error outcomes with their original authored selector indices. This is the
-diagnostic payload attached to a rejected `--spec-config` operation run; the
-Rust-compatible outcome export remains unchanged. -/
+diagnostic payload attached to a rejected `--spec-config` operation run. -/
 def OutcomeReport.failureDiagnosticsJson? (report : OutcomeReport) : Option Json := Id.run do
   let failures := (orderedOutcomes report).filter fun row => outcomeSeverity row.outcome == "error"
   if failures.isEmpty then return none
@@ -566,7 +565,7 @@ def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array String)
   placementFrom chunkId sourceSha256 importOrder owners source (← Resolution.decide entities results)
     infos chunkImports catchall
 
-/-- Project settled decisions into Rust-compatible source-match outcomes and
+/-- Project settled decisions into source-match outcomes and
 canonical placement. `source.units` maps every split ordinal back to its
 original ESTree top-level statement index. -/
 def buildOutput (program : ESTree.Program) (chunkId sourceSha256 : String)

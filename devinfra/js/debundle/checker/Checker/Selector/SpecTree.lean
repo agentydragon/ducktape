@@ -6,7 +6,7 @@ import Lean.Data.Json
 public section
 
 /-! Load authored module files by their configured chunk roots. The returned
-order is deterministic and matches the Rust spec tree's chunk/module ordering. -/
+order is deterministic: by chunk, then by module path. -/
 namespace Debundle.Checker.AuthoredSpec
 
 structure TreeModule where
@@ -75,7 +75,7 @@ private def moduleFiles (config : AuthoringConfig) (modulesRoot : System.FilePat
   if let some path := manifest then
     let json ← IO.ofExcept (Lean.Json.parse (← IO.FS.readFile path))
     let files : Array String ← IO.ofExcept (Lean.fromJson? json)
-    if files.isEmpty && config.chunkImports.isEmpty && config.routingChunks.isEmpty then
+    if files.isEmpty && config.routedChunks.isEmpty then
       throw (IO.userError "no declared selector modules or chunk imports")
     let base := if modulesRoot.toString == "." then "" else modulesRoot.toString ++ "/"
     return ← files.mapM fun file => do

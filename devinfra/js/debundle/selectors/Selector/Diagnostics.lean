@@ -9,16 +9,12 @@ public import Selector.Project
 /-!
 # Selector ambiguity repair hints
 
-Reproduce the selector-feature part of Rust's `add_differentiators`: compare
-the ambiguous candidate statements, then their preceding and following
-statements, and emit each candidate's best individually unique feature. The
-Rust shape index also ranks structural skeletons, but it skips them when
-choosing an emitted differentiator, so they cannot change the relative order
-of selector features.
+Compare the ambiguous candidate statements, then their preceding and following
+statements, and emit each candidate's best individually unique feature.
 
 This deliberately uses `Project.subject` as the supported-AST boundary. If a
 candidate or neighbor cannot be projected, diagnostics fail closed with the
-same projection error instead of claiming Rust-equivalent hints.
+same projection error instead of guessing hints.
 -/
 
 open Lean (Json)
@@ -330,7 +326,7 @@ def hintJson (hint : RankedHint) : Hint := {
   anchor := featureJson hint.feature
 }
 
-/-- Compute Rust-compatible hints for a non-truncated ambiguity. Candidate body
+/-- Compute hints for a non-truncated ambiguity. Candidate body
 indices are retained with duplicates so two places in one statement suppress a
 hint for that shared site. -/
 def differentiators (program : ESTree.Program) (candidateBodyIndices : Array Nat) :

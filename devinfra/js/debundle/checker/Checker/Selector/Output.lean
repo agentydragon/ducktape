@@ -149,7 +149,7 @@ private def owner (module : ModuleMetadata) : Selector.Export.Owner := {
 }
 
 private structure BindingClaim where
-  /-- Rust seeds import pins, then visits direct pins before projected selectors. -/
+  /-- Import pins come first, then direct pins, then source matches. -/
   priority : Nat
   modulePath : String
   selectorIndex : Nat
@@ -270,7 +270,7 @@ private def declarationForBinding (program : ESTree.Program) (source : Selector.
 /-- Reject a second owner of the same resolved binding. Distinct source-unit
 ordinals can still declare one `var` binding, so ownership is keyed by the
 binding name rather than its matched unit. Import pins are considered first,
-then direct pins, then source matches, matching Rust's member target order. -/
+then direct pins, then source matches. -/
 private def duplicateClaims (settled : SettledChunk) : Except String (Array Selector.Export.OutcomeRow) := do
   let claims := bindingClaims settled
   let mut owners : Std.HashMap String BindingClaim := {}
@@ -381,7 +381,7 @@ private def conflictingClaims (settled : SettledChunk) : Array (Array Selector.E
     claims.any fun claim => claim.owner != claims[0]!.owner
 
 /-- Build selector diagnostics independently from canonical placement. A
-duplicate binding claim is included as a Rust-shaped outcome row here; callers
+duplicate binding claim is included as an outcome row here; callers
 that need executable placement must use `resolveOutput` or `resolveChunk`,
 which reject that same report before returning placement. -/
 def resolveReport (input : ChunkProgram) : Except String Selector.Export.OutcomeReport := do

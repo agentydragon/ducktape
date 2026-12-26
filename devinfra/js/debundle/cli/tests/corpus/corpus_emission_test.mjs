@@ -76,21 +76,6 @@ test("a use-site match keeps the decorator helper with its selected class layout
   }
 });
 
-test("per_atomic_group remains a strict refusal until its ownership model is supported", async () => {
-  // The legacy corpus accepts this leading-import layout. Keep that success as
-  // a TODO until selector resolution can prove the generated atomic groups.
-  const { entry, verdict } = runSpec("emission_per_atomic_group", {
-    entry: "write.mjs",
-    chunks: ["baseline=baseline.mjs"],
-    ecmascript: true,
-    expected: 1,
-  });
-  const source = await import(entry);
-
-  assert.equal(source.result, 41);
-  assert.match(verdict.reason, /per_atomic_group/);
-});
-
 // An accepted split alone does not show that a rename ran. Observe the
 // chosen spelling in the report and in the generated module.
 for (const [entry, result] of [
