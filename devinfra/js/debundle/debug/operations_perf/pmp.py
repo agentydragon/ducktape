@@ -1,12 +1,9 @@
-"""Stack sampler for the Lean operations binary.
+"""Launch debundle_core under GDB. Every PMP_IV seconds, capture the innermost
+30 and outermost 40 frames of each thread in PMP_OUT.
 
-`perf --call-graph` yields no Lean frames (no frame pointers; DWARF unwinding
-failed) and Yama ptrace_scope=1 blocks attaching, so gdb launches the binary,
-stops it with SIGSTOP from a detached shell every PMP_IV seconds, and appends
-`bt 30` plus the outermost 40 frames of every thread to PMP_OUT.
-
-  PMP_OUT=samples.txt PMP_IV=0.5 \
-    gdb -q -batch -x pmp.py --args operations_core SOURCE.js OPS.json OUT
+  MIMALLOC_ALLOW_THP=0 PMP_OUT="$scratch/samples.txt" PMP_IV=0.5 \
+    gdb -q -batch -x devinfra/js/debundle/debug/operations_perf/pmp.py \
+    --args "$scratch/debundle_core" SOURCE.js OPS.json OUT
 """
 
 import os

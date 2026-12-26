@@ -47,6 +47,7 @@ shows where each check lives.
    and live objects independently. Include a late refusal. Measure time and
    peak memory on [complete entries](integration/library_splits/PLAIN_COST.md#repeating-the-measurement).
    Optimize the dominant stage with identical verdicts and output.
+   [CLI experiments to try](cli/plans/performance.md) · [Profiling](debug/operations_perf/README.md)
 6. **Check later loads in the deployed app.** Pick a public
    app that loads a chunk on demand (the [Kanban client](integration/kanban/README.md)
    does not). Trigger one such load. Compare the resolved URL, loaded module and
