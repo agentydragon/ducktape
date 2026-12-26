@@ -1,77 +1,58 @@
 # GitHub Branch Protection
 
-This Terraform module manages branch protection for
-`agentydragon/ducktape` through a `github_repository_ruleset` on
-`refs/heads/devel` and `refs/heads/main`.
+[Ruleset](main.tf) for `agentydragon/ducktape` only. Active on
+`refs/heads/{devel,main}`. Require a PR, linear history and all checks.
+Zero required approvals. Block deletion and force pushes.
 
 ## Current Rules
 
-- Enforcement is `active`.
-- Required checks are exact GitHub check-run names:
-  - `bazel-ci / Test & Build`
-  - `Lint and syntax checks`
-  - `Build artifacts + imports check`
-- Deletion, force-push, and non-linear history are blocked.
-- Pull requests are required so required checks can run, but the solo-repo
-  review count is zero.
+Required check names must match GitHub exactly.
 
-Crossplane runs this root from the `github-branch-protection` PostgreSQL schema
-and the default workspace. CDK generates a separate
-`crossplane-github-branch-protection` Flux Kustomization for the Workspace; it
-uses the shared `github-tf` `ExternalArtifact` and enables Flux pruning. The
-Workspace has Crossplane `deletionPolicy: Orphan`. It authenticates with
-`flux-system/github-secrets-sync-pat`. That PAT needs GitHub Administration
-read/write because GitHub exposes rulesets under the repository-administration
-API.
+- `bazel-ci / Test & Build`
+- `Lint and syntax checks` includes Gazelle drift.
+- [`Build artifacts + imports check`](../../../.github/workflows/nix-wheel-check.yml)
+  checks Nix artifacts and imports.
+
+[Crossplane Workspace](../../../cluster/cdk8s/github_branch_protection.py)
+uses [PostgreSQL schema `github_branch_protection`](../../../cluster/generated/github-tf/crossplane-github-branch-protection/crossplane-github-branch-protection.k8s.yaml), default workspace,
+`deletionPolicy: Orphan`. Flux prunes resources in
+`crossplane-github-branch-protection` from the shared `github-tf`
+`ExternalArtifact`. `flux-system/github-secrets-sync-pat` needs
+Administration read/write for rulesets.
 
 ## Bypass Actors
 
-- `RepositoryRole=admin` (`actor_id = 5`): owner pushes and in-cluster
-  automations that still push as the owner via PAT.
-- `Integration=ducktape-automation` (`actor_id = 3590331`): workflows and Flux
-  GitRepository writers that mint installation tokens for the
-  `ducktape-automation` GitHub App.
+- `RepositoryRole` 5 — admin, including automations acting as the owner.
+- `Integration` 3590331 — [`ducktape-automation`](../../../secrets/ducktape_automation.README.md)
+  for workflow and Flux automation writes. Built-in `github-actions`
+  was unavailable as a bypass actor on the personal repository.
 
-Use the App bypass for automation that must push directly to protected
-branches. The built-in `github-actions` integration is not available as a
-bypass actor on personal-account repositories, which is why the dedicated App
-exists. App identifiers, permissions, and key rotation live in
-`secrets/ducktape_automation.README.md`.
+The [bootstrap source](../../../cluster/docs/bootstrap_dependencies.md#git-source-authentication-boundary)
+reads anonymously. It cannot depend on the App Secret that Flux decrypts.
 
 ## GitHub Plan Limits
 
-`enforcement = "evaluate"` is GitHub Enterprise-only for this account. Applying
-that dry-run mode returned:
+The `evaluate` trial returned the following error. Before activating,
+verify check names on a real PR head and review bypass actors.
 
 ```text
 422 "Enforcement evaluate option is not supported on this plan. Please upgrade to Enterprise"
 ```
 
-The ruleset therefore went straight to `active` after verifying the exact
-required-check contexts against a real PR head and reusing bypass actors from
-the previously active main-only ruleset.
-
-`agentydragon/gaffer-private` is not protected by this module. On GitHub Free,
-branch protection for private repositories is unavailable for both modern
-rulesets and classic branch protection; both APIs returned:
+For private `agentydragon/gaffer-private`, both rulesets and classic
+protection returned this error on the former Free plan.
 
 ```text
 403 Upgrade to GitHub Pro or make this repository public to enable this feature.
 ```
 
-Protecting `gaffer-private/main` requires upgrading the account to GitHub Pro
-or making the repository public. Until then, it relies on repository write
-access control plus the `ducktape-automation` App for GitOps writes.
+Keep Gaffer private. [Protection and merge decisions](../../../agentplane/plans/gaffer_private_push.md#main-branch-merge-policy)
+remain separate from Ducktape's ruleset.
 
 ## Remaining Cleanup
 
-- `Lint and syntax checks` includes Gazelle generated BUILD-file drift checking.
-  `Build artifacts + imports check`
-  (the `Nix wheel check` workflow's job name; see
-  <../../../.github/workflows/nix-wheel-check.yml>) catches Nix artifact and
-  import drift.
-- Verify whether GitHub Secret Protection covers push protection on private
-  personal-account repos now, then enable or explicitly reject it for
-  `gaffer-private`.
-- Retire the Flux bootstrap git secret/deploy key for `agentydragon/ducktape`
-  if the root GitRepository moves to GitHub App auth.
+- Owner — remove Ducktape deploy key `147499513` after confirming no
+  remaining users. [#24897](https://github.com/agentydragon/ducktape/pull/24897)
+  retired the files. GitHub still listed write access on 2026-12-25.
+- Verify private personal-repo push protection availability. Enable or
+  explicitly decline it for Gaffer.
