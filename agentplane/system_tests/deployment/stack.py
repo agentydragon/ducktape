@@ -37,7 +37,7 @@ from agentplane.system_tests.deployment.virtualization import (
 )
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment_records import records_command
-from agentplane.system_tests.driver.fixture_database import POSTGRES
+from agentplane.system_tests.driver.fixture_database import POSTGRES, POSTGRES_NAME
 from agentplane.system_tests.driver.native_platform import template_writer_client
 from agentplane.system_tests.driver.policy_service import policy_manager_client
 from agentplane.system_tests.driver.tracing import tracer
@@ -172,6 +172,30 @@ def _deployment_images(objects: list[dict[str, Any]]) -> set[str]:
         if doc["kind"] == "Deployment"
         for image in _pod_images(doc["spec"]["template"]["spec"])
     }
+
+
+def _pod_bootstrap(objects: list[dict[str, Any]], namespace: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Split off the database and its prerequisites. Unknown workloads wait for all service images."""
+    early, later = [], []
+    for doc in objects:
+        database = (
+            doc["kind"] == "Deployment"
+            and doc["metadata"].get("namespace") == namespace
+            and doc["metadata"]["name"] == POSTGRES_NAME
+        )
+        if database or doc["kind"] in {
+            "ConfigMap",
+            "Secret",
+            "Service",
+            "ServiceAccount",
+            "Certificate",
+            "Issuer",
+            "ClusterIssuer",
+        }:
+            early.append(doc)
+        else:
+            later.append(doc)
+    return early, later
 
 
 def _runtime_images(objects: list[dict[str, Any]]) -> set[str]:
@@ -684,6 +708,23 @@ def running_stack(
             startup_guest_images = {
                 image: layout for image, layout in guest_images.items() if image not in deferred_images
             }
+            # Namespaces first, then CRD-backed and the rest; one apply tolerates ordering within a kind only.
+            namespaces = [d for d in fixture.objects if d["kind"] == "Namespace"]
+            # Records the Crossplane provider would write; the fixture seeds them through the services.
+            policy_kinds = {"EgressCredential", "PolicySet", "PolicyBinding"}
+            policies = [d for d in fixture.objects if d["kind"] in policy_kinds]
+            templates = [d for d in fixture.objects if d["kind"] == "EnvironmentTemplate"]
+            bundles = [d for d in fixture.objects if d["kind"] == "Bundle"]
+            rest = [
+                d
+                for d in fixture.objects
+                if d["kind"] not in {"Namespace", "EnvironmentTemplate", "Bundle", *policy_kinds}
+            ]
+            # PostgreSQL can initialize during service imports. Derive its images from the
+            # rendered Pod, including init containers and image volumes. Guest stacks retain
+            # their existing deployment and disk unpack order.
+            early, later = _pod_bootstrap(rest, fixture.namespace) if runtime is None else ([], rest)
+            bootstrap_images = {image: startup_images.pop(image) for image in sorted(_deployment_images(early))}
             # A later group may already have an ID alias while CRI is still publishing its tag.
             # Register every current runfile image before any of the import-group sweeps.
             declared_images = pki_images | infrastructure_images | fixture_images | guest_images
@@ -739,26 +780,34 @@ def running_stack(
                 # Applying a workload before its image is imported would pull it from the registry.
                 if pki_import is not None:
                     pki_import.result()
+                bootstrap_import = (
+                    importing.submit(contextvars.copy_context().run, k3s.import_images, bootstrap_images)
+                    if bootstrap_images
+                    else None
+                )
                 fixture_import = importing.submit(contextvars.copy_context().run, k3s.import_images, startup_images)
                 pki_infrastructure.prepare(k3s.kubectl, cert_manager, trust_manager, warm=baseline_warm)
                 setup.add_event("cert-manager and trust-manager ready")
-                fixture_import.result()
+                if bootstrap_import is not None:
+                    bootstrap_import.result()
+                guest_import = None
                 if guest_images:
+                    fixture_import.result()
                     setup.add_event("fixture images imported")
-                elif deferred_images:
-                    setup.add_event("service images imported")
-                else:
-                    setup.add_event("images imported")
-                if guest_images and not install_baseline:
-                    # Opt-in sampling overlaps the VM root image import and joins at fixture teardown.
-                    _start_containerd_import_profiles(k3s, cleanup, enabled=profile_image_imports, cold_baseline=False)
-                guest_import = importing.submit(contextvars.copy_context().run, k3s.import_images, startup_guest_images)
+                    if not install_baseline:
+                        # Sampling overlaps the VM root image import and joins at fixture teardown.
+                        _start_containerd_import_profiles(
+                            k3s, cleanup, enabled=profile_image_imports, cold_baseline=False
+                        )
+                    guest_import = importing.submit(
+                        contextvars.copy_context().run, k3s.import_images, startup_guest_images
+                    )
                 deferred_import = (
                     importing.submit(contextvars.copy_context().run, k3s.import_images, deferred_images)
                     if deferred_images
                     else None
                 )
-                if fixture.runtime is rendered_fixture.SandboxRuntime.FIRECRACKER:
+                if guest_import is not None and fixture.runtime is rendered_fixture.SandboxRuntime.FIRECRACKER:
                     # The raw boot disk's cold unpack competes with PostgreSQL initialization and
                     # k3s SQLite writes on the KVM worker. Finish it before starting app workloads.
                     guest_import.result()
@@ -767,25 +816,26 @@ def running_stack(
                 if runtime_setup is not None:
                     runtime_setup.wait_for_apis(k3s)
                 setup.add_event("APIs ready")
-                # Namespaces first, then CRD-backed and the rest; one apply tolerates ordering within a kind only.
-                namespaces = [d for d in fixture.objects if d["kind"] == "Namespace"]
-                # Records the Crossplane provider would write; the fixture seeds them through the services.
-                policy_kinds = {"EgressCredential", "PolicySet", "PolicyBinding"}
-                policies = [d for d in fixture.objects if d["kind"] in policy_kinds]
-                templates = [d for d in fixture.objects if d["kind"] == "EnvironmentTemplate"]
-                bundles = [d for d in fixture.objects if d["kind"] == "Bundle"]
-                rest = [
-                    d
-                    for d in fixture.objects
-                    if d["kind"] not in {"Namespace", "EnvironmentTemplate", "Bundle", *policy_kinds}
-                ]
                 with tracer.start_as_current_span("system_test.manifests.apply"):
                     k3s.kubectl("apply", "-f", "-", input_text=yaml.safe_dump_all(namespaces))
                     if workspace_storage is not None:
                         cleanup.enter_context(workspace_storage.provisioning(cluster))
                         setup.add_event("workspace provisioner ready")
                     pki_infrastructure.apply_bundles(k3s.kubectl, bundles)
-                    print("apply:", k3s.kubectl("apply", "-f", "-", input_text=yaml.safe_dump_all(rest)))
+                    workloads = rest
+                    if not guest_images:
+                        # On a cache hit avoid a second kubectl invocation. Always join the
+                        # importer before submitting any remaining image consumers.
+                        if bootstrap_images and not fixture_import.done():
+                            with tracer.start_as_current_span("system_test.manifests.bootstrap"):
+                                print(
+                                    "bootstrap:", k3s.kubectl("apply", "-f", "-", input_text=yaml.safe_dump_all(early))
+                                )
+                            workloads = later
+                        fixture_import.result()
+                        setup.add_event("service images imported" if deferred_images else "images imported")
+                    if workloads:
+                        print("apply:", k3s.kubectl("apply", "-f", "-", input_text=yaml.safe_dump_all(workloads)))
                     logger.info("applied %s objects", len(rest))
                     setup.add_event("manifests applied")
                 certificates.wait_for_issuance(
@@ -793,9 +843,10 @@ def running_stack(
                 )
                 setup.add_event("workload CA issued and trust distributed")
                 # Guest images serve Sandboxes created after stack readiness, so they can import during apply.
-                guest_import.result()
-                if guest_images and deferred_import is None:
-                    setup.add_event("images imported")
+                if guest_import is not None:
+                    guest_import.result()
+                    if deferred_import is None:
+                        setup.add_event("images imported")
                 deployments = [f"deployment/{d['metadata']['name']}" for d in rest if d["kind"] == "Deployment"]
                 with tracer.start_as_current_span("system_test.deployment.ready"):
                     # One kubectl startup for the whole fixture, with a wall-clock

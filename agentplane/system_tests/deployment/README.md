@@ -101,6 +101,13 @@ reused. A namespace timeout reports controller conditions, remaining common obje
 their finalizers as notes on the original error.
 See the [persistence evidence](../k3s/debug/retained_baseline/k3s_persistence.md).
 
+Pod stacks import the disposable PostgreSQL Deployment's images first. If the remaining
+service images are still loading after namespace and Bundle setup, the fixture applies
+the database, its configuration and certificate resources early. The
+`system_test.manifests.bootstrap` span records this separate apply. Every other workload
+waits for the service imports to succeed. A fully imported stack uses a single apply
+after namespace and Bundle setup. All stacks still wait for every Deployment.
+
 Setup, each image import and teardown use the same OpenTelemetry tracer as the scenarios,
 writing completed spans immediately to `test-spans.jsonl` in undeclared outputs. The test log prints
 a summary derived from these spans. See [trace artifacts](../README.md) for stage coverage.
