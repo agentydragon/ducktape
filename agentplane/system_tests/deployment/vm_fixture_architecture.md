@@ -23,6 +23,11 @@ revival gates.
   finished 50 seconds later than its control; one resident reuse finished 73.7 seconds sooner.
   Building the 836 MB archive took 164.9 seconds. This single-worker result does not establish a
   net required-CI saving.
+- The [December 26 stopped-API trial](../k3s/debug/retained_baseline/stopped_control_plane_2026_12_26.md#cross-action-comparison-with-both-guests)
+  ran both guest cases on a recycled Docker runner. With warm images, the restarted
+  API reached the first case 53.8 seconds earlier than a fresh API. The test process
+  finished 39.9 seconds sooner. The restart reclaimed to 457 MiB. An earlier
+  attempt failed the controller readiness check. Required CI still uses a fresh API.
 
 These trials use different controls and answer different questions. Their raw receipts,
 measurements and reproduction details remain in the linked reports.
