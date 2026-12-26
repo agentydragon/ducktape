@@ -119,18 +119,15 @@ function isApiProvider(providerId) {
   return providerId === "openai_platform" || providerId === "anthropic_platform";
 }
 
-function formatExpiry(expiry, details = false) {
-  if (expiry == null) return "expiry unknown";
-  return `expires ${formatDeadline(expiry, new Date(nowMs()), details) ?? "expiry unknown"}`;
-}
-
 function grantDetails(grant) {
   const facts = [];
-  if (!grant.original_repeats_remaining) facts.push(`original ${grant.original}`);
-  if (grant.exact_remaining) facts.push(`exact remaining ${grant.exact_remaining}`);
-  if (grant.expires_at) facts.push(formatExpiry(grant.expires_at, true));
-  if (grant.scope_detail && grant.scope_detail !== grant.scope) facts.push(`scope: ${grant.scope_detail}`);
-  return facts.length ? [facts.join(" · ")] : [];
+  if (!grant.original_repeats_remaining) facts.push({ field: "Original", value: grant.original });
+  if (grant.exact_remaining) facts.push({ field: "Remaining", value: grant.exact_remaining });
+  const expiry = grant.expires_at && formatDeadline(grant.expires_at, new Date(nowMs()), true);
+  if (expiry) facts.push({ field: "Expires", value: expiry });
+  if (grant.scope_detail && grant.scope_detail !== grant.scope)
+    facts.push({ field: "Scope", value: grant.scope_detail });
+  return facts;
 }
 
 function readingGroups(state) {
@@ -528,6 +525,7 @@ export const QuotaIndicator = GObject.registerClass(
           name: group.name,
           header: groups.length > 1 && group.name ? this._makeHeader() : null,
           balanceRow: this._makeSummaryRow(),
+          grantHeader: group.grants.length ? this._makeGrantRow({ header: true }) : null,
           grantRows: group.grants.map(() => this._makeGrantRow()),
         }));
         p.resetRow = this._makeSummaryRow();
@@ -544,6 +542,7 @@ export const QuotaIndicator = GObject.registerClass(
         for (const section of p.readingSections) {
           if (section.header) this.menu.addMenuItem(section.header);
           this.menu.addMenuItem(section.balanceRow);
+          if (section.grantHeader) this.menu.addMenuItem(section.grantHeader);
           for (const row of section.grantRows) this.menu.addMenuItem(row);
         }
         this.menu.addMenuItem(p.resetRow);
@@ -585,7 +584,7 @@ export const QuotaIndicator = GObject.registerClass(
     }
 
     _renderDetails(item, details) {
-      const next = details.filter(Boolean);
+      const next = details.filter(Boolean).map((detail) => (typeof detail === "string" ? { value: detail } : detail));
       const expandable = next.length > 0;
       // GNOME hides the arrow, drops keyboard focus and closes an open submenu
       // when its last detail disappears. The summary itself stays visible.
@@ -594,12 +593,25 @@ export const QuotaIndicator = GObject.registerClass(
       else item.remove_accessible_state(Atk.StateType.EXPANDABLE);
       if (
         item._detailRows.length === next.length &&
-        item._detailRows.every((row, i) => row.label.get_text() === next[i])
+        item._detailRows.every(
+          (row, i) => row.label.get_text() === next[i].value && row._field?.get_text() === next[i].field
+        )
       )
         return;
       item.menu.removeAll();
-      item._detailRows = next.map((detail) => {
-        const row = new PopupMenu.PopupMenuItem(detail, { reactive: false, can_focus: false });
+      item._detailRows = next.map(({ field, value }) => {
+        const row = new PopupMenu.PopupMenuItem(value, { reactive: false, can_focus: false });
+        if (field) {
+          row.add_style_class_name("quota-popup-grant-detail");
+          row._field = new St.Label({
+            text: field,
+            style_class: "quota-popup-detail-field",
+            y_align: Clutter.ActorAlign.START,
+          });
+          row.insert_child_below(row._field, row.label);
+          row.label.x_expand = true;
+          row.accessible_name = `${field}: ${value}`;
+        }
         row.add_style_class_name("quota-popup-read-only");
         row.label.clutter_text.line_wrap = true;
         row.label.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
@@ -621,8 +633,15 @@ export const QuotaIndicator = GObject.registerClass(
       return item;
     }
 
-    _makeGrantRow() {
-      const item = this._makeContentRow(Clutter.Orientation.HORIZONTAL);
+    _makeGrantRow({ header = false } = {}) {
+      const item = header
+        ? new PopupMenu.PopupBaseMenuItem({ reactive: false, can_focus: false })
+        : this._makeContentRow(Clutter.Orientation.HORIZONTAL);
+      if (header) {
+        item._box = new St.BoxLayout({ x_expand: true });
+        item.add_child(item._box);
+        item.add_style_class_name("quota-popup-grant-header");
+      }
       item.add_style_class_name("quota-popup-grant-row");
       item._box.add_style_class_name("quota-popup-grant-columns");
       const column = (expand = false) => {
@@ -637,6 +656,11 @@ export const QuotaIndicator = GObject.registerClass(
       item._amount = column();
       item._amount.add_style_class_name("quota-popup-grant-amount");
       item._context = column(true);
+      if (header) {
+        item._grantLabel.set_text("Type");
+        item._amount.set_text("Left");
+        item._context.set_text("Expires");
+      }
       return item;
     }
 
@@ -981,7 +1005,9 @@ export const QuotaIndicator = GObject.registerClass(
         ["_usageLabel", 55],
         ["_resetLabel", 90],
       ]);
-      const grants = this._providers.flatMap((p) => p.readingSections.flatMap((section) => section.grantRows));
+      const grants = this._providers.flatMap((p) =>
+        p.readingSections.flatMap(({ grantHeader, grantRows }) => (grantHeader ? [grantHeader, ...grantRows] : []))
+      );
       this._alignColumns(grants, [
         ["_grantLabel", 110],
         ["_amount", 80],
@@ -1023,13 +1049,15 @@ export const QuotaIndicator = GObject.registerClass(
     }
 
     _renderGrantRow(item, grant) {
-      const context = [formatExpiry(grant.expires_at)];
+      const expiry = grant.expires_at && formatDeadline(grant.expires_at, new Date(nowMs()));
+      const context = [expiry || "Unknown"];
       if (grant.scope) context.push(`scope: ${grant.scope}`);
       if (grant.status) context.push(grant.status);
       item._grantLabel.set_text(grant.label);
-      item._amount.set_text(`${grant.remaining} left`);
+      item._amount.set_text(grant.remaining);
       item._context.set_text(context.join(" · "));
-      item.accessible_name = `${grant.label}: ${item._amount.get_text()} · ${item._context.get_text()}`;
+      // Keep the column meanings explicit when a screen reader focuses one row.
+      item.accessible_name = `${grant.label}: ${grant.remaining} left · expires ${item._context.get_text()}`;
       this._renderDetails(item, grantDetails(grant));
     }
 

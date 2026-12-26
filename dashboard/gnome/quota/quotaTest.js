@@ -116,7 +116,9 @@ export function exportQuotaShellTest(indicator, { setNow, tintClasses, quotaRowT
     GetDetailsOpen: (provider, row) => detailRow(provider, row)?.menu.isOpen ?? false,
     GetDetailsText: (provider, row) =>
       detailRow(provider, row)
-        ?._detailRows.map((detail) => detail.label.get_text())
+        ?._detailRows.map((detail) =>
+          detail._field ? `${detail._field.get_text()}: ${detail.label.get_text()}` : detail.label.get_text()
+        )
         .join("\n") ?? "",
     GetConnectionDetails: () =>
       indicator._connectionErrorRow.visible ? indicator._connectionErrorRow._summaryLabel.get_text() : "",
@@ -149,8 +151,9 @@ export function exportQuotaShellTest(indicator, { setNow, tintClasses, quotaRowT
       const sections = indicator._providers.find(({ id }) => id === provider)?.readingSections ?? [];
       return JSON.stringify(
         sections
-          .flatMap((section) => section.grantRows)
+          .flatMap(({ grantHeader, grantRows }) => (grantHeader ? [grantHeader, ...grantRows] : []))
           .map((row) => ({
+            cells: [row._grantLabel, row._amount, row._context].map((cell) => cell.get_text()),
             amountEnd: row._amount.get_transformed_position()[0] + row._amount.clutter_text.position_to_coords(-1)[1],
             context: row._context.get_transformed_position()[0],
           }))

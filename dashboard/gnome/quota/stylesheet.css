@@ -176,6 +176,22 @@
   spacing: 12px;
 }
 
+.quota-popup-grant-header {
+  font-weight: bold;
+  padding-bottom: 1px;
+}
+
+.quota-popup-grant-detail {
+  font-size: 0.9em;
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+
+.quota-popup-detail-field {
+  width: 6em;
+  color: #bebebe;
+}
+
 .quota-popup-grant-amount {
   text-align: right;
 }

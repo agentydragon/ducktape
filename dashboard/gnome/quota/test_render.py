@@ -355,6 +355,7 @@ def test_balance_disclosure_tracks_precision(session: GnomeSession, fixture_json
         assert session.call("GetDetailsOpen", popup.provider, "header") == b"(false,)\n"
         assert session.call("SetDetailsOpen", popup.provider, "header", "true") == b"(false,)\n"
         assert "Details" not in string_reply(session.call("GetMenuText"))
+        assert not session.actor_tree().with_style_class("quota-popup-grant-header")
         assert not any(arrow.visible for arrow in session.actor_tree().with_style_class("popup-menu-arrow"))
     finally:
         session.close_menu()
@@ -425,9 +426,14 @@ def test_claude_reset_grants(session: GnomeSession) -> None:
     session.open_menu()
     try:
         rows = json.loads(string_reply(session.call("GetGrantColumnPositions", "claude")))
-        assert len(rows) == 2
+        assert [row["cells"] for row in rows] == [
+            ["Type", "Left", "Expires"],
+            ["Fable resets", "2", "Jan 29, 12:00"],
+            ["Full resets", "1", "Feb 15 · paused"],
+        ]
         for column in ("amountEnd", "context"):
-            assert abs(rows[0][column] - rows[1][column]) <= 1
+            positions = [row[column] for row in rows]
+            assert max(positions) - min(positions) <= 1, rows
     finally:
         session.close_menu()
 
@@ -567,15 +573,17 @@ def test_grant_disclosures_follow_individual_rows(session: GnomeSession, fixture
     popup = _ProviderPopup(session, "openai_platform")
     session.open_menu()
     try:
+        rows = json.loads(string_reply(session.call("GetGrantColumnPositions", popup.provider)))
+        assert rows[1]["cells"] == ["Grant", "$100", "Unknown"]
         assert not popup.details("grant:0")
         assert session.call("SetDetailsOpen", popup.provider, "grant:0", "true") == b"(false,)\n"
         assert session.call("SetDetailsOpen", popup.provider, "grant:1", "true") == b"(true,)\n"
         assert session.call("GetDetailsOpen", popup.provider, "grant:0") == b"(false,)\n"
-        assert "exact remaining $25.75" in popup.details("grant:1")
+        assert "Remaining: $25.75" in popup.details("grant:1")
         provider["grants"] = [second]
         session.call("SetViewForTest", json.dumps(data))
         assert len(popup.grants.splitlines()) == 1
-        assert "exact remaining $25.75" in popup.details("grant:0")
+        assert "Remaining: $25.75" in popup.details("grant:0")
         assert not popup.details("grant:1")
     finally:
         session.close_menu()
@@ -590,9 +598,9 @@ def test_openai_platform_credits(session: GnomeSession) -> None:
     assert "Grant: $100 left" in grants
     assert "Grant: $26 left" in grants
     assert "expires" in grants
-    assert "original $100.00" not in popup.details("grant:0")
-    assert "original $30.00" not in popup.details("grant:0")
-    assert "original $30.00" in popup.details("grant:1")
+    assert "Original: $100.00" not in popup.details("grant:0")
+    assert "Original: $30.00" not in popup.details("grant:0")
+    assert "Original: $30.00" in popup.details("grant:1")
     assert string_reply(session.call("GetEmptyLabelText")) == "AI quota"
 
 
@@ -836,13 +844,15 @@ def test_observed_account_2026_11_04(session: GnomeSession, capture_menu: GnomeM
     assert "scope:" not in grants
     ordinary = anthropic.details("grant:0")
     promo = anthropic.details("grant:1")
-    assert "exact remaining $21.75" in ordinary
+    assert "Remaining: $21.75" in ordinary
     assert "managed-agents-onprem" not in ordinary
-    assert "exact remaining $21.75" not in promo
-    assert "managed-agents-onprem" in promo
-    assert "$198 left" not in promo
-    assert "original $200.00" in promo
-    assert "exact remaining $197.93" in promo
+    assert "Remaining: $21.75" not in promo
+    assert promo.splitlines() == [
+        "Original: $200.00",
+        "Remaining: $197.93",
+        "Expires: 2026-11-25 00:00 UTC",
+        "Scope: agent_sdk, api, batch, console, managed-agents, managed-agents-onprem",
+    ]
 
     geometry = session.open_menu()
     try:
