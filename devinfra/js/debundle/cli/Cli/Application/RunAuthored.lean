@@ -259,7 +259,7 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
 the entry and its dependencies before it receives the first proposal. -/
 def prepareAuthoredInput (source : EntryFile)
     (host : AuthoredSpec.HostSpec) (profile : CoreJS.HostProfile)
-    (renameMembers : Bool) (emptyMap := false)
+    (renameMembers : Bool)
     (standIns := false) (collectConstructorOffsets := false) :
     IO (List String → IO TrialInput) := do
   let { path, name, root } := source
@@ -274,7 +274,7 @@ def prepareAuthoredInput (source : EntryFile)
   IO.ofExcept (EsmSplit.validateModulePaths [name])
   return fun boundSources => do
     let files ← timedStage "discover" fun _ => discover entry deps root standIns boundSources
-      (CoreJS.HostPromise.sharedMeta promises) host.modules host.rootUrl emptyMap staticResolve collectConstructorOffsets
+      (CoreJS.HostPromise.sharedMeta promises) host.modules host.rootUrl staticResolve collectConstructorOffsets
       profile
     let files := { files with repeatSelections := true }
     let input : TrialInput := {
@@ -288,7 +288,7 @@ def prepareAuthoredInput (source : EntryFile)
 
 /-- Resolve authored selectors against the very same ASTs used by Operations.
 The resulting placements stay in memory throughout the matching and move path. -/
-def runAuthored (host : AuthoredSpec.HostSpec) (emptyMap : Bool) (source : EntryFile) (out work : System.FilePath)
+def runAuthored (host : AuthoredSpec.HostSpec) (source : EntryFile) (out work : System.FilePath)
     (tree : AuthoredSpec.Tree) (chunkModules : List Resolved.ChunkModule)
     (standIns : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (report : IO.Ref Receipt.History) (refusal : IO.Ref (Option LogRefusal))
@@ -309,7 +309,7 @@ def runAuthored (host : AuthoredSpec.HostSpec) (emptyMap : Bool) (source : Entry
           throw (IO.userError "the graph was loaded under another `host` section; all trials on one graph must have the same")
         pure input
     let load ← prepareAuthoredInput source host guarantees.deployment.profile
-      renameMembers emptyMap standIns guarantees.frameMap.isSome
+      renameMembers standIns guarantees.frameMap.isSome
     return fun boundSources => do
       let input ← load boundSources
       if let some cache := trial then cache.set (some input)

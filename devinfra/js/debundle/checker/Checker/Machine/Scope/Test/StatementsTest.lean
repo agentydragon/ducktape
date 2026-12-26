@@ -75,7 +75,7 @@ private def checkGetter : IO Unit := do
       throw (IO.userError s!"getter, call and handlers recorded {actual}, expected {expected}")
 
   -- A refusal cuts off the argument, catch and finally. The getter already wrote 1.
-  let refuse := protectedCall [.expr (.prim (.unresolvedImport (some "main") "../missing.mjs") [])]
+  let refuse := protectedCall [.expr (.prim (.unresolvedImport "main" "../missing.mjs") [])]
   unless supported refuse do throw (IO.userError "refusing getter failed scope check")
   let .unknown (.model _) stopped := Machine.execStmt 256 env refuse start
     | throw (IO.userError "a handler intercepted a model refusal")

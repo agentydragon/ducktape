@@ -297,8 +297,7 @@ A replacement such as `String.prototype.constructor = 7` remains observable.
 This profile assumes a private global record with no global object aliases.
 It supplies no Window, replay inputs or other host promises. An unanswered
 read such as `globalThis` stops startup. The CLI refuses extra fields,
-`--host-promise` (including stable ECMAScript reads), `--browser-empty-import-map`
-and `--placement-only` with this profile. Publication requires the usual
+`--host-promise` (including stable ECMAScript reads) and `--placement-only` with this profile. Publication requires the usual
 all-outcomes proof and a normal startup certificate.
 
 ## Pinned Node function source
@@ -1360,23 +1359,17 @@ That line asserts a deployment contract, recorded as
 The checker verifies paths within the tree. It cannot check the server's
 mapping of paths to URLs or the runtime's resolver implementation.
 
-`--browser-empty-import-map` lets a unit move with an option-free literal bare
-request such as `import("@fixture/diagram")`. Use it for a native browser whose
-effective import map has no entries, including scoped entries, whenever the
-request runs. The checker admits ASCII letters, digits and `@` at the start of
-the specifier and also `-`, `_`, `.`, and `/` after the first character. The
-emitter keeps the literal. Lean lowers the request to a referrer-independent
-stop, and the verdict records `browserEmptyImportMap: true`. That stop marks
-the end of modeled execution if initialization reaches the request. Chromium
-exercises the rejected promise and a scoped map that instead resolves only
-the relocated call. Browser-specific error stacks remain outside the model.
-
 Under `import_meta: { env: absent }`, an `import.meta.env` read does not pin its
 unit either. Under `import_meta: { require: same_in_every_module }`, nor does
 calling `import.meta.require` with a literal absolute path
 ([facts](#importmeta-facts)).
 
-Nor does [`import()` of a host module](#host-modules).
+Nor does [`import()` of a host module](#host-modules). In a browser without an
+import map, list a bare name that the browser rejects, such as
+`@fixture/diagram`: the rejection is the same in every file. Do not list a name
+that a scoped import map resolves for only some files. Browser-specific error
+stacks remain outside the model.
+[Test](tests/publication/unresolved_dynamic_import_test.mjs)
 
 Any other unit that contains `import()` or `import.meta` is pinned: it stays
 in its original module, and a move that selects it is refused. This holds for
@@ -1397,7 +1390,7 @@ The proof does not model module loading. Lean checks these facts:
 - Every pinned unit is in the module with its original path, and the reparsed
   output has the same syntax and captures.
 - Every moved `import()` requests the same module path or uses an unchanged
-  bare specifier under `--browser-empty-import-map`.
+  specifier of a [host module](#host-modules).
 - Every original module's public names resolve to the same live cells, as for
   any move.
 - Each move preserves the run of the static graph, including its final state

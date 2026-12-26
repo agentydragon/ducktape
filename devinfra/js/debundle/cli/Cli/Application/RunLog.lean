@@ -70,7 +70,7 @@ def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String) (input
 
 /-- `record` receives the refused operations once all are checked, before
 anything is published. Without `keepGoing`, `refusal` receives the refusal. -/
-def runSource (host : AuthoredSpec.HostSpec) (emptyMap : Bool) (source : EntryFile) (out work : System.FilePath)
+def runSource (host : AuthoredSpec.HostSpec) (source : EntryFile) (out work : System.FilePath)
     (requests : List Operation) (standIns keepGoing : Bool) (maxImportDepth : Option Nat)
     (refusal : IO.Ref (Option LogRefusal)) (guarantees : ReportSink)
     (record : List LogRefusal → IO Unit) : IO (Completion guarantees.toCheckContext true) := do
@@ -91,7 +91,7 @@ def runSource (host : AuthoredSpec.HostSpec) (emptyMap : Bool) (source : EntryFi
   let entry := { entry with name }
   IO.ofExcept (EsmSplit.validateModulePaths [name])
   let files ← timedStage "discover" fun _ => discover entry deps root standIns (requests.flatMap (·.modules))
-    sharedMeta host.modules host.rootUrl emptyMap staticResolve guarantees.frameMap.isSome profile
+    sharedMeta host.modules host.rootUrl staticResolve guarantees.frameMap.isSome profile
   let ⟨initial, graph, refused, initialized, applied⟩ ←
     timedStage "log" fun _ => checkedGraphLog promises name files requests existing keepGoing refusal guarantees record
   let accepted := if keepGoing then acceptedOperations requests refused else requests

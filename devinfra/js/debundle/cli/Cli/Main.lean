@@ -85,7 +85,7 @@ private def runOne (flagged : Flags) (args : List String)
     return 1
   -- Use the non-startup checker, but require full physical readback and
   -- exact machine evidence before the staging directory can be promoted.
-  if (flagged.goal == .equivalence) && (flagged.emptyMap || flagged.keepGoing ||
+  if (flagged.goal == .equivalence) && (flagged.keepGoing ||
       flagged.deployment.isSome ||
       flagged.errorRealm.isSome || flagged.allowCompilation || !flagged.freshGlobals.isEmpty ||
       !flagged.absentGlobals.isEmpty || (!authored && args.length != 3)) then
@@ -124,7 +124,7 @@ private def runOne (flagged : Flags) (args : List String)
         promises (flagged.freshGlobals ++ flagged.absentGlobals) flagged.allowCompilation then
       emit (verdict "rejected" [("reason", .str "global observations require an isolated reference world")])
       return 1
-  let { keepGoing, emptyMap, .. } := flagged
+  let { keepGoing, .. } := flagged
   let standIns := flagged.goal == .preview && flagged.standIns
   let frameMap ← IO.mkRef (none : Option Json)
   let warnings ← IO.mkRef ([] : List Json)
@@ -149,7 +149,6 @@ private def runOne (flagged : Flags) (args : List String)
       ("referenceErrorRealm", Json.str (match snapshot with
         | .node => "node" | .standard => "standard" | .chromium => "chromium"))
     let fields := fields ++ deployment.json?.toList.map fun json => ("deployment", json)
-    let fields := if emptyMap then fields ++ [("browserEmptyImportMap", .bool true)] else fields
     let fields := if host.resolveByPath then fields ++ [("staticImportMetaResolve", .bool true)] else fields
     let fields := if host.modules.isEmpty then fields else fields ++ [("hostModules", Lean.toJson host.modules)]
     let fields := fields ++ host.rootUrl.toList.map fun url => ("baseUrl", .str url)
@@ -198,8 +197,8 @@ private def runOne (flagged : Flags) (args : List String)
     if let .nodeVm _ := deployment then
       unless promises.contains .ecmascript && promises.contains .ecmascriptGlobal do
         throw (IO.userError "node-isolated-vm requires ecmascript and ecmascript-global")
-      if flagged.allowCompilation || promises.contains .windowStartup || emptyMap then
-        throw (IO.userError "node-isolated-vm conflicts with --reference-string-compilation and browser settings")
+      if flagged.allowCompilation || promises.contains .windowStartup then
+        throw (IO.userError "node-isolated-vm conflicts with --reference-string-compilation and window-startup")
     if let .nodeNativeSource _ := deployment then
       if promises.contains .ecmascriptGlobal then
         throw (IO.userError "node-native-source conflicts with the isolated ecmascript-global realm")
@@ -208,7 +207,6 @@ private def runOne (flagged : Flags) (args : List String)
     if let .standalone := deployment then
       unless promises.isEmpty do
         throw (IO.userError "standalone-ecmascript has writable globals and does not accept host promises")
-      if emptyMap then throw (IO.userError "standalone-ecmascript does not assume a browser import map")
       if flagged.goal.skipStartup then throw (IO.userError "standalone-ecmascript requires certified startup")
     unless (CoreJS.HostPromise.globalAbsentRootKeys promises).isEmpty || promises.contains .ecmascriptGlobal do
       throw (IO.userError "global-property-undefined requires --host-promise ecmascript-global")
@@ -233,7 +231,7 @@ private def runOne (flagged : Flags) (args : List String)
       let renameMembers := flagged.renames.getD false
       let done ← IO.FS.withTempDir fun work => do
         let source ← if session then EntryFile.locate entry flagged.graphRoot else authoredInput.locate chunkModules
-        runAuthored host emptyMap source (outDir.getD work) work tree chunkModules standIns
+        runAuthored host source (outDir.getD work) work tree chunkModules standIns
           flagged.maxImportDepth renameMembers kept refusal selectorFailure selectorSelection guarantees trial selectorsOnly
       match done with
       | some result => return ← finish result []
@@ -271,7 +269,6 @@ private def runOne (flagged : Flags) (args : List String)
         let file ← IO.ofExcept (GraphModule.fromAST module ast)
         let graph : GraphInput := {
           sharedMeta := CoreJS.HostPromise.sharedMeta promises ++ host.modules.map .hostImport
-          emptyMap
           profile := deployment.profile }
         let input ← IO.ofExcept (graph.push file)
         let ⟨_, graph, _, _, _⟩ ← checkedGraphLog promises module input requests [] false refusal guarantees record
@@ -279,7 +276,7 @@ private def runOne (flagged : Flags) (args : List String)
           ⟨guarantees.toCheckContext.normalStartup, .ast graph (graph.property strict)⟩⟩
       | some path => do
         let out ← IO.ofExcept (outputDirectory path)
-        runSource host emptyMap (← EntryFile.locate sourcePath flagged.graphRoot) out work requests standIns keepGoing
+        runSource host (← EntryFile.locate sourcePath flagged.graphRoot) out work requests standIns keepGoing
           flagged.maxImportDepth refusal guarantees record
     let single := match requests with
       | [.move request] => [("source", Json.str request.source), ("target", Json.str request.target)]
@@ -321,7 +318,7 @@ private def replSettingsAllowed (flagged : Flags) : Bool :=
   flagged.goal != .preview && !flagged.frameMap && !flagged.keepGoing &&
     flagged.deployment.isNone &&
     flagged.freshGlobals.isEmpty && flagged.absentGlobals.isEmpty && flagged.errorRealm.isNone &&
-    !flagged.allowCompilation && !flagged.emptyMap && flagged.maxImportDepth.isNone
+    !flagged.allowCompilation && flagged.maxImportDepth.isNone
 
 private def executeReplTry (flagged : Flags) (entry snapshot : String)
     (cache : IO.Ref (Option TrialInput)) (request : ReplTry) : IO Json := do

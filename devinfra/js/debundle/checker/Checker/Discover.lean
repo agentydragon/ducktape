@@ -21,10 +21,10 @@ is summarized and uses a stand-in, with concrete rows for a recognized field hel
 and it exports every name the graph imports from it. `baseUrl` is the absolute URL path that `root` is served at. -/
 def discover (entry : GraphModule) (deps : List String) (root : System.FilePath)
     (standIns : Bool) (sources : List String) (promised : List CoreJS.SharedMeta) (hostModules : List String := []) (baseUrl : Option String := none)
-    (emptyMap := false) (staticResolve := false) (collectConstructorOffsets := false)
+    (staticResolve := false) (collectConstructorOffsets := false)
     (profile : CoreJS.HostProfile := .openWorldReferences) : IO GraphInput := do
   let sharedMeta := promised ++ hostModules.map .hostImport
-  let mut result : GraphInput := { sharedMeta, emptyMap, staticResolve, baseUrl, profile }
+  let mut result : GraphInput := { sharedMeta, staticResolve, baseUrl, profile }
   let mut seen := ({} : Std.HashSet String).insert entry.name
   let mut layer := #[entry]
   let mut pending := deps

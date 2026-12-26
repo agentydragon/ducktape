@@ -57,7 +57,7 @@ def usage : String :=
     "or use --trial-batch FILE.json ENTRY.js (use --selector-batch to stop after selection); " ++
     "for interactive equivalence trials use --repl ENTRY.js; " ++
     "FLAGS are --placement-only, --equivalence-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), " ++
-      "--host FILE.yaml (its `host` section, for an input without a spec), --graph-root DIR (without a spec), --browser-empty-import-map, " ++
+      "--host FILE.yaml (its `host` section, for an input without a spec), --graph-root DIR (without a spec), " ++
       "--deployment FILE.json, --reference-fresh-global KEY, " ++
       "--reference-absent-global NAME, --reference-error-realm node|standard, --reference-string-compilation, " ++
       "--max-import-depth N and --reference-budget-ms N"
@@ -93,8 +93,6 @@ structure Flags where
   absentGlobals : List String := []
   errorRealm : Option CoreJS.ErrorRealmSnapshot := none
   allowCompilation : Bool := false
-  /-- `--browser-empty-import-map`: require a native browser without effective import mappings. -/
-  emptyMap : Bool := false
   /-- `--graph-root DIR`: the directory module names are relative to, if not the entry's (`EntryFile.locate`). -/
   graphRoot : Option System.FilePath := none
   /-- `--max-import-depth N`: refuse to emit an output deeper than `N` nested modules. -/
@@ -103,7 +101,7 @@ structure Flags where
   referenceBudgetMs : UInt32 := 20000
 
 /-- Leading `--lower-all`, `--keep-going`, `--renames=on|off`, `--host-promise ID` (repeatable),
-`--host FILE.yaml`, `--graph-root DIR`, `--browser-empty-import-map`, `--deployment FILE.json`, `--max-import-depth N` and
+`--host FILE.yaml`, `--graph-root DIR`, `--deployment FILE.json`, `--max-import-depth N` and
 `--reference-budget-ms N`, in any order. -/
 partial def flags (acc : Flags) : List String → Except String (Flags × List String)
   | "--equivalence-only" :: rest => do
@@ -115,7 +113,6 @@ partial def flags (acc : Flags) : List String → Except String (Flags × List S
   | "--frame-map" :: rest => flags { acc with frameMap := true } rest
   | "--lower-all" :: rest => flags { acc with standIns := false } rest
   | "--keep-going" :: rest => flags { acc with keepGoing := true } rest
-  | "--browser-empty-import-map" :: rest => flags { acc with emptyMap := true } rest
   | "--renames=on" :: rest => flags { acc with renames := some true } rest
   | "--renames=off" :: rest => flags { acc with renames := some false } rest
   | "--host-promise" :: id :: rest => do

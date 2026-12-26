@@ -38,8 +38,7 @@ def resolve (importer request : String) : Except String String := do
   return "/".intercalate dir.reverse
 
 /-- Conservative ASCII subset of bare module names. No URL scheme delimiter,
-relative path prefix, absolute path, or URL parser whitespace/control. A native
-browser with an empty import map cannot resolve such a name. -/
+relative path prefix, absolute path, or URL parser whitespace/control. -/
 def packageSpecifier (request : String) : Bool :=
   let start := fun (c : Char) => c.toNat < 128 && (c.isAlphanum || c == '@')
   request.toList.head?.any start &&
@@ -71,17 +70,12 @@ def namespaceExport : Name := "*"
 def requestSpecifier (importer target : String) : String :=
   (hostSpecifier? target).getD (EsmSplit.relativeUrlSpecifier importer target)
 
-/-- The module location used for concrete lowering. `emptyMap` is an explicit deployment premise:
-a native browser resolves module requests without any global or scoped import map entries. -/
+/-- The module location used for concrete lowering. -/
 structure Location where
   path : String
-  emptyMap : Bool := false
   /-- The deployment promises native, synchronous, total and effect-free `import.meta.resolve`
   for canonical relative requests within its static module tree. -/
   staticResolve : Bool := false
-
-def Location.rejects (location : Location) (request : String) : Bool :=
-  location.emptyMap && packageSpecifier request
 
 /-- The string supplied to a literal `import()` expression without import options. -/
 def literalImportSpecifier : ESTree.Expr → Option String

@@ -64,16 +64,18 @@ def bare_import_routes(runfiles: Runfiles, tmp_path: Path) -> list[Route | Mount
             ]
         )
     )
+    host = tmp_path / "host.yaml"
+    host.write_text(json.dumps({"host": {"modules": ["@fixture/diagram"]}}))
     out = tmp_path / "split"
     refused = subprocess.run([operations, entry, log, out], capture_output=True, text=True, check=False)
     assert refused.returncode == 1, (refused.stdout, refused.stderr)
     assert "must stay in its original module" in json.loads(refused.stdout)["reason"]
     assert not out.exists()
     accepted = subprocess.run(
-        [operations, "--browser-empty-import-map", entry, log, out], capture_output=True, text=True, check=False
+        [operations, "--host", host, entry, log, out], capture_output=True, text=True, check=False
     )
     assert accepted.returncode == 0, (accepted.stdout, accepted.stderr)
-    assert json.loads(accepted.stdout)["browserEmptyImportMap"] is True
+    assert json.loads(accepted.stdout)["hostModules"] == ["@fixture/diagram"]
 
     return [
         *(serve_file(file.name, file) for file in [html, entry, target]),
