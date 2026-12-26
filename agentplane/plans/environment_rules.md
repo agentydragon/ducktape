@@ -2,28 +2,30 @@
 
 The rule type, its selectors and the `read`, `resume` and `bind_session` operations are built; their
 decisions are in [environment rules](../docs/adr_environment_rules.md). This plan holds the selected
-operations not built yet, Session creation without an environment, and the positions on #15436.
+operations still under review and the placement questions from #15436.
 Creating environments is `AGENT_LAUNCH_POLICY_DESIGN`'s. Action boxes are not targets: a box is not a
 Sandbox and has no `spec.identity`, and creating or disposing one stays with the Action Service's
 `sandbox` group under `action_auto_approve`.
 
 ## Bound Identity pins
 
-Deploy updated Environment and Dispatcher readers before relying on named Identity pins.
-Older readers compare names only. New readers refuse Environment rules with unpinned named
-selectors. Review affected PolicySets and explicitly supply the intended UID before reuse;
-do not infer it from a replacement of the same name. `self: true` needs no migration.
-See [selector semantics](../docs/adr_environment_rules.md#decisions).
+The [shared parser and evaluator](../controlplane/environments/access/policy.go) require
+an exact UID for a Sandbox target and either an Identity UID or `self: true` for a
+`boundIdentity` selector. An optional name must also match. A named Sandbox used for
+`bind_session` requires both selectors. Repair unpinned grants only with the intended
+incarnation's UID. A replacement with the same name supplies no evidence of that intent.
 
 ## Remaining operations
 
 | Operation | Intended authority             | Current code                                                                         |
 | --------- | ------------------------------ | ------------------------------------------------------------------------------------ |
 | `read`    | `GetEnvironmentIdentityRecord` | Inventory permits self or explicit read; identity-record lookup remains service-only |
-| `suspend` | `SuspendEnvironment`           | ServiceAccount manager path                                                          |
-| `delete`  | `DeleteEnvironment`            | ServiceAccount manager path                                                          |
+| `suspend` | `SuspendEnvironment`           | Exact service SVID on the manager list                                               |
+| `delete`  | `DeleteEnvironment`            | Exact service SVID on the manager list                                               |
 
-The operation enum grows to these, and the schema adds:
+Keep [manager admission](../controlplane/environments/internal/service/SPEC.md#caller-and-object-authorization)
+until the service checks caller grants for these operations. Extend the operation enum for
+`suspend` and `delete` and add these constraints to the schema.
 
 ```text
 # environment operations never include the inbox vocabulary
@@ -33,9 +35,9 @@ self.type != 'environment' || !self.operations.exists(o, o == 'delete')
   || self.environments.all(e, has(e.sandbox))
 ```
 
-`delete` only by name is settled (operator, 2026-11-11): a `boundIdentity` target covers
-environments that do not exist yet, and deletion loses their workspace and state volumes; naming
-them, optionally by UID, makes each grant say what may be lost.
+Limit `delete` to explicit Sandbox targets (operator, 2026-11-11). A `boundIdentity`
+selector alone would also grant deletion of future Sandboxes. Pin the UID of each
+target and account for its storage retention policy before approval.
 
 Each refusal keeps the built rule: `NotFound` where the caller cannot read the target, else
 `PermissionDenied`, so `read` also decides which refusals reveal a target.
@@ -53,42 +55,23 @@ Binding a Session to an Environment running as a different Identity remains
 
 ## Creating a Session with no environment
 
-Settled (operator, 2026-11-11): an explicit grant, not implied even for a caller creating a Session
-as its own Identity. The smallest shape is a `session` rule type whose only operation is `create`,
-targeted by Identity:
+[Dispatcher creation](../controlplane/session_dispatcher/dispatcher/SPEC.md#placement-and-creation)
+requires an Environment for both native and central placement. An Identity caller needs
+`session_access.create` on the execution Identity, including its own, and
+`environment.bind_session` on the exact Sandbox. The Sandbox must act as that Identity.
+Configured service callers have a separate admission path.
 
-```yaml
-- type: session
-  operations: [create]
-  identities:
-    - self: true # the binding's own subject, as boundIdentity: {self: true}
-```
+For [Sandbox-free central Sessions](task_dag.md#sandbox-free-central-sessions), keep
+the explicit creation grant (operator, 2026-11-11). Without a binding there is no
+Environment target to authorize. Decide whether to restrict initial creation to the
+caller's own Identity and how to authorize subsequent attachment and detachment.
 
-Only `self` is accepted at first; creating a Session as another Identity with no environment waits
-for the deferred cross-Identity node. A native placement needs no `session` rule: its `bind_session`
-on the target is the grant. The rule type is built under `SESSION_SUBAGENT_DELEGATION`; until it
-exists, only privileged callers create a Session with no binding.
+## Scope of #15436
 
-## Positions on #15436
-
-- **One operation is the attach grant and the native placement grant: agree, named `bind_session`.**
-  Both create a Session–environment binding. Attaching adds no authority and wakes nothing, and one
-  operation keeps the two from diverging.
-- **`boundIdentity: I` read as "run as I": disagree.** A Session with no environment has no
-  binding, so creating one is not an operation on an environment. It is a `session` rule's `create`
-  instead.
-- **No Session target.** The rule's nouns are environments; a Session is addressed by UUID and by its
-  Identity, and policy cannot name a Session before it exists. Whether an Identity may delete its own
-  Sessions is Session authority, decided with reads and inboxes under `SESSION_IDENTITY_AUTHZ`,
-  alongside who may create them. Until then `DeleteSession` stays privileged, as #15436 proposes.
-
-Under #15436, `ci-daily`'s own Session calls `CreateSession(identity: ci-daily, placement:
-central_sampler)`: no binding, so no `environment` rule applies, and it passes only with the `session`
-rule above. A future `AttachEnvironment(S, target: ci-build)` (no RPC today) passes when the caller's
-Identity is S's, a `bind_session` rule matches `ci-build`, and `ci-build` is bound to S's Identity;
-`DetachEnvironment` needs only authority over S.
-
-## Question for the operator
-
-**Session target.** Recommendation above: none; Identity-initiated Session deletion is decided under
-`SESSION_IDENTITY_AUTHZ`.
+- Keep `bind_session` for operations that establish an Environment binding. Authorize
+  control of the Session separately. [Native reattachment](../controlplane/session_dispatcher/README.md#reattaching-a-native-session)
+  already restores a retained placement under generation and store checks. Attaching
+  a new target to a central Session is still a proposal.
+- Keep Session targets out of Environment rules. Dispatcher already checks Session
+  control for Identity-initiated closure. [Deleting a Session](service_and_storage_boundaries.md#delete-one-session-by-id)
+  needs a separate decision about authority and retained data.

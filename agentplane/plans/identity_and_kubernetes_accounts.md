@@ -75,7 +75,8 @@ the operator end them (operator, 2026-11-05):
   Connections), bindings with expiry, the accounts it may present, last activity, and an
   unreferenced filter so a leak is visible.
 - **Delete:** refused while referenced, naming the references; git-origin identities are
-  read-only. The check is advisory; a concurrent launch naming a deleted identity fails closed.
+  read-only. The UI preview can go stale. [PolicyService checks claims](../policy/SPEC.md#identity-claims)
+  in the delete transaction. A concurrent launch that loses the race cannot register a claim.
 - **Finish an agent:** the Thread's finish and a Sandbox delete offer to take the identity along when
   nothing else names it, selected by default only for an identity the app minted for that launch
   (an annotation records it at creation).

@@ -45,7 +45,7 @@ Identity UID; names remain as projections where their contracts need them.
 | Sandbox `WorkloadCredential`                                       | Policy Controller PostgreSQL; owned by the Sandbox UID and optionally bound to its accepted Pod or VMI                                       | Sandbox stop and owner cleanup, through PolicyService.                                                                          |
 | Standing `WorkloadCredential` (`haku-ui`, `haku-gitlab-ci-egress`) | Policy Controller PostgreSQL; Identity name with a UID pin, resolved for a new registration                                                  | Its author, through the Crossplane `StandingWorkloadRegistration` declaration.                                                  |
 | Dispatcher Session                                                 | Dispatcher database; name and UID ([`Session.identity`](../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher.proto)) | Nothing: explicit deletion not implemented.                                                                                     |
-| App archive flag                                                   | App database; via the Session                                                                                                                | App; refuses unknown activity.                                                                                                  |
+| Session archive                                                    | Dispatcher database, via the Session                                                                                                         | Archive closes admission. Unarchive leaves it closed.                                                                           |
 | Mailbox                                                            | Dispatcher database; keyed by the Session (`session_mailbox`), whose row holds the Identity; subscriptions cascade from it                   | Nothing until Session deletion.                                                                                                 |
 | History                                                            | History database; writer and execution Identity name and UID (`session_history.*_identity_*`)                                                | Retained by design.                                                                                                             |
 
@@ -68,13 +68,14 @@ successor inherits none of them. None of them blocks `DeleteIdentity`.
 
 ### Three delete checks that disagree
 
-| Check              | Policy Controller | Identity page, list row | Sandbox dialog "delete identity too"      |
-| ------------------ | ----------------- | ----------------------- | ----------------------------------------- |
-| Flux label         | refuses           | dry-run refusal         | blocks                                    |
-| Unowned binding    | refuses           | dry-run refusal         | blocks                                    |
-| WorkloadCredential | refuses           | dry-run refusal         | **cannot see**                            |
-| Sandbox naming it  | —                 | —                       | blocks (except the one being deleted)     |
-| Session naming it  | —                 | —                       | UID exact; missing UID is unknown by name |
+| Check              | Policy Controller | Identity page, list row | Sandbox dialog "delete identity too"          |
+| ------------------ | ----------------- | ----------------------- | --------------------------------------------- |
+| Flux label         | refuses           | dry-run refusal         | blocks                                        |
+| Unowned binding    | refuses           | dry-run refusal         | blocks                                        |
+| WorkloadCredential | refuses           | dry-run refusal         | **cannot see**                                |
+| Sandbox claim      | refuses           | dry-run refusal         | blocks (except the one being deleted)         |
+| Session claim      | refuses           | dry-run refusal         | scans retained Sessions, even without a claim |
+| Connection claim   | refuses           | dry-run refusal         | outside this scan                             |
 
 The Identity page and list row dry-run `DeleteIdentity` and show the controller's refusal
 ([`delete.tsx`](../app/frontend/identities/delete.tsx)). The Sandbox dialog still scans locally; the
@@ -304,13 +305,16 @@ Database writes and `WatchIdentities` carry monotonic catalog revisions, so a do
 
 ## 3. Deleting an Identity
 
-**Decided, operator 2026-11-30:** deleting an Identity is blocked if any Sandbox, open (not stopped)
+**Target rule (operator, 2026-11-30)** — deleting an Identity is blocked if any Sandbox, open (not stopped)
 Session, or Connection is bound to that Identity UID. An unowned binding pinned to it and a
 WorkloadCredential acting as it keep blocking, as today. This amends the settled "deleting an Identity leaves an environment naming it
 unable to start" only as far as a Sandbox naming it now blocks the delete; the Sandbox dialog deletes
 the Sandbox first.
 
-Does not block: a stopped Session; History; owned bindings; a Session pinned to another incarnation.
+Under that rule a settled stop releases the claim. Today [closing admission](../controlplane/session_dispatcher/dispatcher/SPEC.md#reachable-states)
+retains a claim while the required Environment exists. After Environment deletion only
+an open Session with retained input admission keeps its claim. History, owned bindings
+and Sessions pinned to another incarnation do not block deletion.
 
 **Direction for separate storage and compute (2026-12-14).** Keeping a workspace or
 harness storage alone should never block Identity deletion. The Environment acts as the
@@ -324,13 +328,12 @@ configured Identity's name and UID. This reference alone should not block Identi
 On resume, reuse that Identity if it still exists and is authorized. If it was deleted,
 require explicit selection of another Identity, even if one now has the same name.
 
-Connections live in the MCP edge database (`bound_identity`, grant `original_identity`, enrollment
-`caller_identity`). Until the Agentplane database holds these claims transactionally, the Connection
-check at delete time is an **advisory lookup and may race** with a Connection created concurrently.
-
-Every enforcement must cover: already referenced, a reference created concurrently with the delete, a
-reference removed, same-name replacement, failure and recovery. A UID/resourceVersion precondition on
-the Identity alone does not serialize references held in Kubernetes and Dispatcher.
+[PolicyService](../policy/SPEC.md#identity-claims) serializes claim registration and
+deletion on the Identity row. The Sandbox controller, Dispatcher and
+[MCP edge](../mcp_edge/internal/connections/claims.go) register claims for the exact UID
+before committing a reference. If deletion wins, registration fails. If registration
+wins, PolicyService refuses deletion until release or reconciliation clears the claim.
+MCP edge keeps Connection data in its own database and syncs bound Connection claims.
 
 ### Dry-run check
 
@@ -341,9 +344,9 @@ delete dialog still makes a fresh client-side reference scan before issuing its 
 the delete itself is rechecked by PolicyService, but the dialog does not request `validate_only`
 first. Its Session scan uses exact UIDs and keeps a conservative, labeled name fallback only when a
 retained Session has no UID. Decide whether that legacy warning should continue to block the cleanup
-choice; do not infer a UID from the current name. The concurrent-reference race stays advisory until
-the database holds the claims, as the [operator UI plan](identity_and_kubernetes_accounts.md#operator-ui)
-accepts. The `orchestration_v1` rollback check moves into the same rule.
+choice; do not infer a UID from the current name. The preview can go stale.
+[Launch rollback](../action_service/orchestration_v1/launch.go) still prechecks Sandbox
+names before the authoritative UID-targeted delete.
 
 ## 4. Agent teardown
 
@@ -351,10 +354,10 @@ accepts. The `orchestration_v1` rollback check moves into the same rule.
 is released one of two ways: **retire** the object, or **release** the Identity from it and keep the
 object.
 
-1. **Sessions.** Stop them (a stopped Session drops its claim on the Identity); History and inbox stay
+1. **Sessions.** Settle work and release claims under the proposed stop contract. History and inbox stay
    readable.
 2. **Sandbox.** Suspend it (revokes its WorkloadCredential), then delete it, or unbind / rebind it
-   while suspended (bind and unbind are section 1's open operations).
+   while suspended with `SetEnvironmentIdentity`.
 3. **Identity.** Delete; owned bindings go with it. Refused while a Sandbox, open Session or Connection
    names it.
 
@@ -383,14 +386,14 @@ that relationship, or which existing grant and revoke RPCs the Actions use.
 
 ### Settled, operator 2026-11-30
 
-| Decision            | Choice                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Still open                                                                                   |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| 2. Store            | Identity record in Policy Controller PostgreSQL; the old native storage CR is retired, and the Crossplane provider reconciles its declaration through PolicyService ([section 2](#2-where-the-identity-record-lives)).                                                                                                                                                                                                                                                                                                                                                                                                                                                | Remaining staging consumer checks.                                                           |
-| 1. Binding          | Hosting and attachment relations, the same-Identity invariant, bind/unbind on both sides, use-time check where possible, state rules for hosted Sessions, stopped-Session reference ([section 1](#1-binding-sessions-and-sandboxes-to-an-identity)).                                                                                                                                                                                                                                                                                                                                                                                                                  | A Session's own Identity change; hosted extra attachments; Sandbox incarnation field.        |
-| 3. Delete rule      | Blocked while any Sandbox, open Session or Connection names the Identity ([section 3](#3-deleting-an-identity)).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | The Connection check is advisory (may race) until the database holds the claims.             |
-| 4. Finished Session | Stopping a Session drops its claim on its Identity. Resuming a stopped Session whose Identity was deleted is refused until it is rebound to a live Identity. Stop is not the app archive flag.                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Rebind is decision 1's Session bind. Past turns keep their Identity; History stays readable. |
-| 5. CreateSession    | `CreateSession` names the Identity the Session is created with (operator, 2026-11-30; they had said either was fine, with a slight preference for naming it). Dispatcher checks it equals the Identity the Session will run as: the host Sandbox's live execution Identity for a hosted Session, the executor Sandbox's for central V1. A mismatch is refused, so a caller cannot believe it created a Session as P when the Sandbox is Q, and bind is one operation for both placements. Implemented ([#21009](https://github.com/agentydragon/ducktape/pull/21009)). A caller still needs the existing grant to create a Session as an Identity other than its own. | Nothing.                                                                                     |
-| Stale view          | Every verifier stays fail-closed after the grace; the Sandbox Controller gates only starts on a stale view (#20889).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Nothing.                                                                                     |
+| Decision            | Choice                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Still open                                                                                        |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| 2. Store            | Identity record in Policy Controller PostgreSQL; the old native storage CR is retired, and the Crossplane provider reconciles its declaration through PolicyService ([section 2](#2-where-the-identity-record-lives)).                                                                                                                                                                                                                                                                                                                                                                                                                                                | Remaining staging consumer checks.                                                                |
+| 1. Binding          | Hosting and attachment relations, the same-Identity invariant, bind/unbind on both sides, use-time check where possible, state rules for hosted Sessions, stopped-Session reference ([section 1](#1-binding-sessions-and-sandboxes-to-an-identity)).                                                                                                                                                                                                                                                                                                                                                                                                                  | A Session's own Identity change; hosted extra attachments; Sandbox incarnation field.             |
+| 3. Delete rule      | Blocked while any Sandbox, open Session or Connection names the Identity ([section 3](#3-deleting-an-identity)).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | PolicyService enforces claims. Closing admission alone still retains a claim on a live placement. |
+| 4. Finished Session | Stopping a Session drops its claim on its Identity. Resuming a stopped Session whose Identity was deleted is refused until it is rebound to a live Identity. Archiving closes admission without settling work.                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Rebind is decision 1's Session bind. Past turns keep their Identity; History stays readable.      |
+| 5. CreateSession    | `CreateSession` names the Identity the Session is created with (operator, 2026-11-30; they had said either was fine, with a slight preference for naming it). Dispatcher checks it equals the Identity the Session will run as: the host Sandbox's live execution Identity for a hosted Session, the executor Sandbox's for central V1. A mismatch is refused, so a caller cannot believe it created a Session as P when the Sandbox is Q, and bind is one operation for both placements. Implemented ([#21009](https://github.com/agentydragon/ducktape/pull/21009)). A caller still needs the existing grant to create a Session as an Identity other than its own. | Nothing.                                                                                          |
+| Stale view          | Every verifier stays fail-closed after the grace; the Sandbox Controller gates only starts on a stale view (#20889).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Nothing.                                                                                          |
 
 ### Open
 
