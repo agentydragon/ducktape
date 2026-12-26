@@ -27,7 +27,7 @@ func (c *Client) OpenSession(ctx context.Context, request *executorpb.OpenSessio
 		sessionID = "fake-execution-session"
 	}
 	return &Stream{Ctx: ctx, Initial: &executorpb.OpenSessionResponse{
-		Status: CompletedStatus(), ExecutionSessionId: sessionID,
+		Status: CompletedStatus(), IncarnationUid: request.GetScope().GetExpectedIncarnationUid(), ExecutionSessionId: sessionID,
 	}}, nil
 }
 

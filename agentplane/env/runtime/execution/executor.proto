@@ -80,7 +80,7 @@ message OpenSessionResponse {
   string execution_session_id = 2;
   ExecutionShell shell = 3;
   // Environments supplies the verified incarnation on the first response. Subsequent calls
-  // must fence on it. Absent on older peers; callers with an existing fence keep that fence.
+  // must fence on it. A successful resume must also return the expected incarnation.
   string incarnation_uid = 4;
   // Coalesced wakeup: clients read process cursors for authoritative state.
   bool process_changed = 5;

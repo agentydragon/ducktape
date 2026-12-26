@@ -70,7 +70,7 @@ func TestExecutorContinuesAfterSameSandboxResumes(t *testing.T) {
 					if bound.ExpectedIncarnationUid != "replacement" {
 						t.Fatal("fresh open preceded durable rebind")
 					}
-					return &execfake.Stream{Ctx: ctx, Initial: &executorpb.OpenSessionResponse{Status: execfake.CompletedStatus(), ExecutionSessionId: "replacement-executor", Shell: &executorpb.ExecutionShell{Name: "bash", Path: "/bin/bash"}}}, nil
+					return &execfake.Stream{Ctx: ctx, Initial: &executorpb.OpenSessionResponse{Status: execfake.CompletedStatus(), IncarnationUid: r.GetScope().GetExpectedIncarnationUid(), ExecutionSessionId: "replacement-executor", Shell: &executorpb.ExecutionShell{Name: "bash", Path: "/bin/bash"}}}, nil
 				}
 				client.OnStartProcess = func(_ context.Context, r *executorpb.StartProcessRequest) (*executorpb.StartProcessResponse, error) {
 					if r.Scope.ExpectedIncarnationUid != "replacement" || r.ExecutionSessionId != "replacement-executor" {
@@ -275,10 +275,10 @@ func TestExecCommandExpectedIncarnationKeepsMatchingRetainedSession(t *testing.T
 	client := &execfake.Client{}
 	opens, starts := 0, 0
 	ready := false
-	client.OnOpenSession = func(ctx context.Context, _ *executorpb.OpenSessionRequest) (grpc.ServerStreamingClient[executorpb.OpenSessionResponse], error) {
+	client.OnOpenSession = func(ctx context.Context, r *executorpb.OpenSessionRequest) (grpc.ServerStreamingClient[executorpb.OpenSessionResponse], error) {
 		if !ready {
 			return &execfake.Stream{Ctx: ctx, Initial: &executorpb.OpenSessionResponse{
-				Status: execfake.CompletedStatus(), ExecutionSessionId: "retained-executor",
+				Status: execfake.CompletedStatus(), IncarnationUid: r.GetScope().GetExpectedIncarnationUid(), ExecutionSessionId: "retained-executor",
 				Shell: &executorpb.ExecutionShell{Name: "bash", Path: "/bin/bash"},
 			}}, nil
 		}
@@ -412,7 +412,7 @@ func TestExecCommandExpectedIncarnationRebindsOnlyAfterAuthenticatedOpen(t *test
 			t.Fatalf("candidate OpenSession scope=%+v resume=%v", r.Scope, r.ResumeSessionId)
 		}
 		return &execfake.Stream{Ctx: ctx, Initial: &executorpb.OpenSessionResponse{
-			Status: execfake.CompletedStatus(), ExecutionSessionId: "new-executor",
+			Status: execfake.CompletedStatus(), IncarnationUid: r.GetScope().GetExpectedIncarnationUid(), ExecutionSessionId: "new-executor",
 			Shell: &executorpb.ExecutionShell{Name: "bash", Path: "/bin/bash"},
 		}}, nil
 	}
@@ -527,7 +527,7 @@ func TestExecCommandExpectedIncarnationCrashBeforeRebindKeepsOldBinding(t *testi
 			t.Fatalf("candidate open used wrong scope: %+v", r)
 		}
 		return &execfake.Stream{Ctx: ctx, Initial: &executorpb.OpenSessionResponse{
-			Status: execfake.CompletedStatus(), ExecutionSessionId: "candidate-session",
+			Status: execfake.CompletedStatus(), IncarnationUid: r.GetScope().GetExpectedIncarnationUid(), ExecutionSessionId: "candidate-session",
 		}}, nil
 	}
 	firstClient.OnStartProcess = func(context.Context, *executorpb.StartProcessRequest) (*executorpb.StartProcessResponse, error) {
@@ -592,7 +592,7 @@ func TestExecCommandExpectedIncarnationCrashBeforeRebindKeepsOldBinding(t *testi
 			t.Fatalf("restart reused the orphaned session or old identity: %+v", r)
 		}
 		return &execfake.Stream{Ctx: ctx, Initial: &executorpb.OpenSessionResponse{
-			Status: execfake.CompletedStatus(), ExecutionSessionId: "restarted-session",
+			Status: execfake.CompletedStatus(), IncarnationUid: r.GetScope().GetExpectedIncarnationUid(), ExecutionSessionId: "restarted-session",
 		}}, nil
 	}
 	secondClient.OnStartProcess = func(_ context.Context, r *executorpb.StartProcessRequest) (*executorpb.StartProcessResponse, error) {

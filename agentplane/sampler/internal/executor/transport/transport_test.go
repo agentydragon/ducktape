@@ -853,6 +853,7 @@ func TestFirstOpenBindsReturnedIncarnationAndFencesResume(t *testing.T) {
 func TestOpenRejectsMissingOrMismatchedIncarnation(t *testing.T) {
 	for _, tc := range []struct{ name, expected, returned string }{
 		{name: "unbound without response incarnation"},
+		{name: "bound without response incarnation", expected: "established"},
 		{name: "bound with another response incarnation", expected: "established", returned: "other"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
