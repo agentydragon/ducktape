@@ -30,10 +30,6 @@ bbr test --test_tag_filters= --nocache_test_results --flaky_test_attempts=2 \
   //agentplane/system_tests/suites:test_vm //agentplane/system_tests/suites:test_vm_tcg
 ```
 
-The completed devel experiment recorded pairs in `vm-pair-<run_id>-<run_attempt>` Actions artifacts.
-Version 2 of `pair.json` identifies the executor directories with `required_route` and `shadow_route`.
-Earlier artifacts stored the required managed results under `managed/` and the hosted KVM results under `shadow/`.
-
 ## PR visual review
 
 The publisher moved with its code to <../pr_visuals/README.md>.
@@ -72,114 +68,16 @@ releases:
 ```
 
 All pins assigned to a release ship together. [Release identity](docs/publish_planning.md#which-bytes-count)
-uses unstamped bytes. The uploaded files can differ after stamping.
+uses unstamped bytes. The uploaded files can differ after stamping. The
+`dashboard-desktop` and `dashboard-extension` assets share one release group;
+`nix/packages/dashboard-desktop.nix` consumes both.
 
 The PR gate supplies source-built paths
 through `DUCKTAPE_ARTIFACT_OVERRIDES` and also builds the pinned public bootstrap closures shared
 with the Attic publisher (`atticPushTargets.x86_64-linux.public`). Binary drops such as `bbapi`
 and `claude-hook` still publish with `nixPackage: false`.
 
-### Automatic pin selection
-
-`sync-pins.yml` runs every 30 minutes. It selects the newest completed push CI
-source on `devel`'s first-parent history. A commit whose only run is an initial
-pending or cancelled attempt has never been eligible, so sync can use its
-ancestor's evidence. Explicit `[skip ci]` commits likewise remain unbuilt.
-A missing ordinary run, a pending or cancelled replacement run, or the
-32-commit scan limit retains the pins. A replacement run may supersede CI
-that already selected the pins, including a source that produced a no-op.
-A completed failure is still the authority for its source, and cancelled Bazel
-jobs supply no normal-build evidence.
-
-The selected immutable SHA supplies the artifact registry, skills registry and
-RBE image pin through GitHub's read API. When it precedes the current branch
-tip, only release groups with identical build definitions and pin ownership at
-both revisions can update. The workflow reads the existing pins at that tip.
-Partial reruns use each record in GitHub's latest-job view and that job's own
-attempt. A newer release matrix invalidates an older package job it omitted;
-historical job lists are never stitched together to recover omitted rows.
-Release creation dates never order promotions: an A → B → A revert selects the
-existing A release again. Old or feature-branch CI runs cannot select pins,
-including after a newer CI source requested A without changing any pins.
-
-| Artifact category                   | Evidence for the desired release tag                                                                                                                    |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Normal workspace targets and skills | Deterministic normal-build invocation, exact source, full-sweep patterns, Bazel options and RBE image                                                   |
-| Manual and external targets         | Same run/attempt's successful package release job and successful deterministic unstamped build, with exact source, targets and observable Bazel options |
-| Multiple assets on one release      | Complete target/filename/digest set from one invocation; all pins in the group update together                                                          |
-| Stamped assets                      | Tag identity comes from the unstamped build; downloaded bytes must match GitHub's published asset SHA-256                                               |
-
-A terminal failed workspace build can identify complete outputs already present
-in a published release, just as the release planner skips unchanged content.
-This is not a per-target passing-build verdict: the export does not expose that
-bit. New content still goes through the existing per-release publication gate.
-Custom Starlark options are not exposed in Bazel's explicit command line; their
-provenance comes from the successful package job and its registered configuration.
-
-Pin selection trusts the repository publisher's immutable content-tag contract.
-GitHub's asset digest verifies the downloaded asset bytes, not equality between
-stamped bytes and the unstamped tag hash. A matching complete release originally
-created on a feature branch is reusable when exact devel evidence independently
-selects its content; unrelated feature releases cannot enter the selection.
-
-Before promoting that content, sync checks the selected Bazel job's terminal
-test invocation, following verified cache retries. A recorded failure, timeout,
-or failure to build in a configured test holds that release group's current
-pins. This applies to explicit labels and recursive package patterns such as
-`//pkg/...`. Named external repositories must match the recorded spelling.
-Selectors that require Bazel expansion to map a failure to the release, such as
-test suites and repository aliases, can only hold a pin when the mapping is
-explicit in the selector itself. Missing, unverified, or ambiguous test evidence
-leaves build-based selection in effect. Skills without configured release tests
-keep their existing pin selection. Sync reuses CI and launches no tests.
-
-Missing/expired BuildBuddy build evidence, missing assets or asset digests, and failed
-verification retain the affected pins. An unrelated CI failure does not block
-successful package jobs. Pending first attempts can remain in flight as pins
-advance to the last eligible source. API failures before the final write leave
-the pin file untouched. GitHub appends the pin commit only if `devel` is still at
-the expected tip. A stale-head response restarts selection from the new tip,
-up to four attempts per run.
-
-Automatic convergence is conditional on retained, readable CI evidence; no
-hosted BuildBuddy retention duration is assumed. A service outage retries on
-the next sync. If pruning removes an older, unpinned release after the planner
-has skipped republishing it, pin sync keeps the current pin. A later CI run
-can republish the missing release if the source still produces that content.
-Permanent evidence loss or a pruned release requires rerunning the selected
-**push CI run** or letting a newer ordinary devel push finish CI.
-Standalone `workflow_dispatch` does not replace that recovery path because the
-main CI release job requires a push event. Sync does not launch builds on an
-unclassified read failure.
-
-No-op syncs write neither pins nor provenance metadata, avoiding a commit/CI
-loop. A pin-only sync commit runs CI normally and settles without another pin
-commit when the artifact content is unchanged. Sync reads one normal build,
-only necessary package builds (four concurrent reads), and the selected test
-invocation and any cache-retry lineage (45 seconds per BuildBuddy read).
-Source discovery makes at most two API calls per examined commit, plus three
-registry/image reads and one exact-tag lookup per release group. Unchanged pins need no asset downloads.
-The workflow retains its 10-minute budget; a timeout leaves the remote pins
-unchanged and the next cycle retries.
-
-To inspect a checked-out source without writing pins:
-
-```bash
-uv run devinfra/ci/sync_pins.py --source-commit "$(git rev-parse HEAD)" --dry-run
-```
-
-This needs `GH_TOKEN`, `BUILDBUDDY_API_KEY`, and the devshell's pinned `bbapi`.
-Dry runs may inspect a historical devel snapshot. The selected CI source
-supplies its own registries and image pin; the plan compares against the
-checked-out pin file.
-
-### Notes on specific entries
-
-**`dashboard-desktop` and `dashboard-extension`**
-
-The dashboard wheel and GNOME Shell ZIP share one release tag. Changing
-either publishes both. `nix/packages/dashboard-desktop.nix` consumes both
-assets. Pin sync updates them together.
+See [pin selection and its evidence requirements](docs/publish_planning.md#pin-selection).
 
 ## Release refs
 
