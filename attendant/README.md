@@ -83,6 +83,11 @@ own directory. Only Attendant may launch Chrome with these profiles.
 At startup, Attendant takes the directory lock and removes a leftover Chrome
 lock symlink if the linked socket disappeared with the previous pod.
 
+The [Chrome launch settings](browser.py) disable page speech synthesis and
+recognition, automatic speech model downloads and Optimization Guide
+predictions. Component security updates stay on. See the
+[storage measurements](PLAN.md#speech-and-predictions) for existing profiles.
+
 Keep profile names stable. The extension [remembers its name](webauthn/README.md#how-it-works)
 and refuses to change it when a directory moves. If you renamed a profile,
 restore its original name and directory before restarting.

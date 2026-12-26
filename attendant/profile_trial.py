@@ -11,7 +11,7 @@ from statistics import median
 
 import psutil
 
-from attendant.browser import Profile, _process
+from attendant.browser import CHROME_FEATURE_ARGS, Profile, _process
 from attendant.config import load_config
 from attendant.connection import Connection
 from attendant.metrics import Metrics
@@ -32,8 +32,7 @@ def sample(expected_browsers: int | None = None) -> dict[str, int]:
                 continue
             if name == "chrome":
                 command = " ".join(proc.cmdline())
-                if "--type=" not in command:
-                    browsers += 1
+                if "--type=" not in command and "--user-data-dir=" in command:
                     name = "browser"
                 elif "--type=renderer" in command:
                     name = "renderer"
@@ -41,6 +40,9 @@ def sample(expected_browsers: int | None = None) -> dict[str, int]:
                     name = "gpu"
             for line in Path(f"/proc/{proc.pid}/smaps_rollup").read_text().splitlines():
                 if line.startswith("Pss:"):
+                    # An exited process can still have a PID but no command line or memory.
+                    if name == "browser":
+                        browsers += 1
                     result[name] += int(line.split()[1])
         except FileNotFoundError, ProcessLookupError, psutil.NoSuchProcess:
             continue
@@ -84,7 +86,7 @@ async def check(profile: TrialProfile) -> None:
         assert base64.b64decode(response["body"]).decode() == profile.name
 
 
-async def exercise(*, shared: bool, reverse: bool) -> None:
+async def exercise(*, shared: bool, reverse: bool, disable_gpu: bool = False) -> None:
     metrics = Metrics()
     profiles = {name: TrialProfile(name, metrics) for name in CONFIG.profiles}
     async with AsyncExitStack() as stack:
@@ -121,6 +123,8 @@ async def exercise(*, shared: bool, reverse: bool) -> None:
                     "--no-default-browser-check",
                     "--disable-dev-shm-usage",
                     "--no-sandbox",
+                    *CHROME_FEATURE_ARGS,
+                    *(["--disable-gpu"] if disable_gpu else []),
                     "about:blank",
                     display=screen_id,
                     key_socket=socket,
@@ -162,6 +166,7 @@ async def exercise(*, shared: bool, reverse: bool) -> None:
             json.dumps(
                 {
                     "shared": shared,
+                    "disable_gpu": disable_gpu,
                     "reverse": reverse,
                     "median_kib": median(sum(s.values()) for s in samples),
                     "pss_kib": samples,
@@ -206,8 +211,11 @@ async def main() -> None:
         shutil.copytree(isolated / name / "Default", shared / (f"Profile {i}" if i else "Default"), symlinks=True)
     # Counterbalance launch order and re-open the original directories last.
     for reverse in (False, True):
-        for combined in (True, False) if reverse else (False, True):
-            await exercise(shared=combined, reverse=reverse)
+        modes = [(False, False), (True, False), (True, True)]
+        if reverse:
+            modes.reverse()
+        for shared_browser, disable_gpu in modes:
+            await exercise(shared=shared_browser, reverse=reverse, disable_gpu=disable_gpu)
     # Leave the four closed, independent roots as enrollment inputs. Keep
     # the previous browser offline so it cannot satisfy the final reads.
     (ROOT / ".chrome").rename(ROOT / "original")

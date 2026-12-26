@@ -54,6 +54,9 @@ def _config(directory: Path, port: int) -> str:
     (directory / "unbound.js").write_text("""
 module.exports.default = async () => ({
   async *observeSession() {
+    if ("speechSynthesis" in window || "webkitSpeechRecognition" in window || "SpeechRecognition" in window) {
+      throw new Error("Speech APIs still enabled");
+    }
     yield {state: "ready", metadata: {game: {level: 7, achievements: ["Orchard".repeat(12)]}}};
     await new Promise(() => {});
   }
