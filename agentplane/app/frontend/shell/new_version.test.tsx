@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { CHUNK_LOAD_FAILED } from "../../../../util/frontend/chunk_load";
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
+import { STREAM_FRAME_REJECTED } from "../transport/stream_reader";
 import { NewVersionNotice, newerBuildServed } from "./new_version";
 
 function page(build: string | null): string {
@@ -54,6 +55,7 @@ it("reports a failed check instead of answering no", async () => {
 it.each([
   { trigger: "returning to the foreground", fire: () => document.dispatchEvent(new Event("visibilitychange")) },
   { trigger: "a chunk failing to load", fire: () => window.dispatchEvent(new Event(CHUNK_LOAD_FAILED)) },
+  { trigger: "a stream frame it cannot handle", fire: () => window.dispatchEvent(new Event(STREAM_FRAME_REJECTED)) },
 ])("offers a reload after $trigger once a newer build is served", async ({ fire }) => {
   serve(new Response(page("served-build")));
   const container = await renderWithMantine(<NewVersionNotice />);

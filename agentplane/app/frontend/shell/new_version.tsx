@@ -1,13 +1,15 @@
 /**
  * Offers a reload once the server holds a newer build than this tab runs. index.html, main.js and
  * main.css keep their names across rollouts and are revalidated on each load, so a reload is all a
- * tab needs. The check runs when the tab returns to the foreground and when a lazy chunk fails to
- * load (a rollout removes old chunk names), never on a timer.
+ * tab needs. The check runs when the tab returns to the foreground, when a lazy chunk fails to load
+ * (a rollout removes old chunk names) and when a stream's frame handler throws (a newer server may
+ * send frames this build cannot read), never on a timer.
  */
 import { Button, Text } from "@mantine/core";
 import { type JSX, useEffect, useState } from "react";
 
 import { CHUNK_LOAD_FAILED } from "../../../../util/frontend/chunk_load";
+import { STREAM_FRAME_REJECTED } from "../transport/stream_reader";
 
 // serving/static_site.py stamps this tag into the served index.html from every other served file.
 const BUILD_META = 'meta[name="agentplane-build"]';
@@ -51,9 +53,11 @@ export function NewVersionNotice(): JSX.Element | null {
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener(CHUNK_LOAD_FAILED, check);
+    window.addEventListener(STREAM_FRAME_REJECTED, check);
     return () => {
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener(CHUNK_LOAD_FAILED, check);
+      window.removeEventListener(STREAM_FRAME_REJECTED, check);
     };
   }, [available]);
 

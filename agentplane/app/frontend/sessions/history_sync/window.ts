@@ -7,10 +7,11 @@
  * `ReadEventBodies`, a running item's by following the item whole.
  */
 import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
+import type { IBackoff } from "cockatiel";
 
 import { displayableError } from "../../transport/client";
 import { Listeners } from "../../transport/listeners";
-import { backoff, type FrameHandlers, type StreamConnection } from "../../transport/stream_reader";
+import { RETRY_BACKOFF, type FrameHandlers, type StreamConnection } from "../../transport/stream_reader";
 import {
   BodyCutSchema,
   EventKind,
@@ -172,7 +173,7 @@ export class HistoryWindow extends Listeners {
   // Body reads by cut key: queued, reading, and failed with how many failures in a row.
   readonly #bodyQueue = new Map<string, BodyCut>();
   readonly #bodyReading = new Set<string>();
-  readonly #bodyFailures = new Map<string, { error: string; attempts: number; retry: number }>();
+  readonly #bodyFailures = new Map<string, { error: string; delay: IBackoff<unknown>; retry: number }>();
   #aborts: AbortController = new AbortController();
   #suspended = false;
   #closed = false;
@@ -523,15 +524,12 @@ export class HistoryWindow extends Listeners {
       if (this.#closed) return;
       for (const cut of cuts) {
         const key = cutKey(cut);
-        const attempts = (this.#bodyFailures.get(key)?.attempts ?? 0) + 1;
-        const retry = window.setTimeout(
-          () => {
-            this.#bodyFailures.delete(key);
-            this.#queueBody(cut);
-          },
-          backoff(attempts - 1)
-        );
-        this.#bodyFailures.set(key, { error: displayableError(error), attempts, retry });
+        const delay = this.#bodyFailures.get(key)?.delay.next(undefined) ?? RETRY_BACKOFF.next();
+        const retry = window.setTimeout(() => {
+          this.#bodyFailures.delete(key);
+          this.#queueBody(cut);
+        }, delay.duration);
+        this.#bodyFailures.set(key, { error: displayableError(error), delay, retry });
       }
       this.#publish();
     }

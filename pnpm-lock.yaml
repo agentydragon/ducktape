@@ -100,6 +100,9 @@ importers:
       chart.js:
         specifier: ^4.6.2
         version: 4.6.2
+      cockatiel:
+        specifier: ^4.0.0
+        version: 4.0.0
       date-fns:
         specifier: ^4.4.0
         version: 4.4.0
@@ -1788,6 +1791,10 @@ packages:
   clsx@2.1.1:
     resolution: {integrity: sha512-eYm0QWBtUrBWZWG0d386OGAw16Z995PiOVo2B7bjWSbHedGl5e0ZWaq65kOGgUSNesEIDkB9ISbTg/JK9dhCZA==}
     engines: {node: '>=6'}
+
+  cockatiel@4.0.0:
+    resolution: {integrity: sha512-XpUZJnogsd03BGB19T9sv7Xb8SwvD8JddZV2Tlp0LNspopZ6Idv24ZwCl8vAGJ6JwODZ0zLRYVj3NWvmRcUDqA==}
+    engines: {node: '>=22'}
 
   codemaker@1.143.0:
     resolution: {integrity: sha512-4wt2JJLtIMDN6Pfp2N1vAe0l1aJ90k2UxwrBIyN7uBwSfTeTkKcu/hmmPa3ruH+LiSE+oZpX0Lpleih0Gmalqw==}
@@ -5532,6 +5539,8 @@ snapshots:
   clone@2.1.2: {}
 
   clsx@2.1.1: {}
+
+  cockatiel@4.0.0: {}
 
   codemaker@1.143.0:
     dependencies:

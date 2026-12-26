@@ -31,6 +31,7 @@ ts_library(
     deps = [
         ":view",
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/cockatiel",
         "//agentplane/app/frontend/sessions:thread_cache",
         "//agentplane/app/frontend/sessions/fold:thread_fold",
         "//agentplane/app/frontend/transport:client",
@@ -61,6 +62,7 @@ ts_library(
         ":window",
         "//:node_modules/@connectrpc/connect",
         "//:node_modules/@types/react",
+        "//:node_modules/cockatiel",
         "//:node_modules/react",
         "//agentplane/app/frontend/sessions:thread_cache",
         "//agentplane/app/frontend/sessions:thread_sync",

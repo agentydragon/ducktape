@@ -8,6 +8,8 @@
  * browser is back online or the page is back in view. Callers with resumable protocols can provide
  * a request factory to choose a position for each connection.
  */
+import { ExponentialBackoff, halfJitterGenerator, type IBackoff } from "cockatiel";
+
 import { displayableError, fetchWithLogin, HttpError } from "./client";
 
 /** `since` is when the stream entered the phase; `reconnecting` covers every failure since it was
@@ -18,15 +20,18 @@ export type StreamConnection =
   | { phase: "live"; since: number }
   | { phase: "reconnecting"; since: number; attempt: number; lastError: string | null };
 
-const FIRST_RETRY_MS = 1_000;
-const LAST_RETRY_MS = 30_000;
+/** Retry delays: each between half and all of a ceiling that doubles from 1 s to 30 s, so the pages
+ * that lost one server do not all come back to it at once. `next()` gives the first delay, and each
+ * delay's `next()` the one after it. */
+export const RETRY_BACKOFF: ExponentialBackoff<number> = new ExponentialBackoff({
+  initialDelay: 1_000,
+  maxDelay: 30_000,
+  generator: halfJitterGenerator,
+});
 
-/** Between half and all of a delay that doubles with each retry, so the pages that lost one server
- * do not all come back to it at once. */
-export function backoff(retries: number): number {
-  const ceiling = Math.min(LAST_RETRY_MS, FIRST_RETRY_MS * 2 ** retries);
-  return ceiling / 2 + (Math.random() * ceiling) / 2;
-}
+/** Window event fired when a frame handler throws. A newer server may send frames this build cannot
+ * read, so an app may take the event as a cue to check for a newer build. */
+export const STREAM_FRAME_REJECTED = "stream-frame-rejected";
 
 export interface ReaderHandlers<F> extends FrameHandlers<F> {
   /** The `Accept` header of each request. */
@@ -44,7 +49,8 @@ export interface FrameHandlers<F> {
   initialFrameReady?: (frame: F) => boolean;
   /** Abort and retry if an established stream stops delivering frames. */
   idleTimeoutMs?: number;
-  /** Await each handler before reading another frame. Throwing or rejecting ends the connection. */
+  /** Await each handler before reading another frame. Throwing or rejecting ends the connection, and
+   * the next one waits longer than the last, however many frames arrived before. */
   onFrame: (frame: F) => unknown;
   /** Called with the opening `connecting` at once, then on every change. */
   onConnection: (connection: StreamConnection) => void;
@@ -83,7 +89,10 @@ export function followFrames<F>(
     ? "stream did not reach its initial checkpoint"
     : "stream did not send an initial frame";
   let connection: StreamConnection = { phase: "connecting", since: Date.now() };
-  let retries = 0;
+  // The delay before the last reconnect, null before the first.
+  let delay: IBackoff<unknown> | null = null;
+  // A frame handler threw in the current connection.
+  let rejected = false;
   let retry: number | undefined;
   let closed = false;
   // The request in flight, null while a backoff runs.
@@ -102,11 +111,14 @@ export function followFrames<F>(
     let idleTimeout: number | undefined;
     try {
       await readFrames(attempt.signal, async (value) => {
-        if (connection.phase !== "live") {
-          retries = 0;
-          report({ phase: "live", since: Date.now() });
+        if (connection.phase !== "live") report({ phase: "live", since: Date.now() });
+        try {
+          await onFrame(value);
+        } catch (reason) {
+          rejected = true;
+          window.dispatchEvent(new Event(STREAM_FRAME_REJECTED));
+          throw reason;
         }
-        await onFrame(value);
         if (initialTimeout !== undefined && (initialFrameReady?.(value) ?? true)) {
           window.clearTimeout(initialTimeout);
           initialTimeout = undefined;
@@ -127,6 +139,7 @@ export function followFrames<F>(
   async function connect(): Promise<void> {
     window.clearTimeout(retry);
     const attempt = (current = new AbortController());
+    rejected = false;
     let lastError: string | null = null;
     try {
       await read(attempt);
@@ -141,13 +154,16 @@ export function followFrames<F>(
     }
     if (closed) return;
     current = null;
+    // A connection that went live starts the backoff over, unless its frames could not be handled:
+    // retrying those every second would not help.
+    delay = delay === null || (connection.phase === "live" && !rejected) ? RETRY_BACKOFF.next() : delay.next(undefined);
     report({
       phase: "reconnecting",
       since: connection.phase === "live" ? Date.now() : connection.since,
       attempt: connection.phase === "reconnecting" ? connection.attempt + 1 : 1,
       lastError,
     });
-    retry = window.setTimeout(() => void connect(), backoff(retries++));
+    retry = window.setTimeout(() => void connect(), delay.duration);
   }
 
   function resume(): void {
