@@ -1,4 +1,4 @@
-export const host = { mode: "later", saved: [] };
+export const host = { saved: [] };
 
 export function save(callback) {
   host.saved.push(callback);
@@ -6,14 +6,15 @@ export function save(callback) {
 
 export function register(callback) {
   host.retained = callback;
-  if (host.mode === "now") host.immediate = callback();
-  if (host.mode === "catch") {
+  const mode = globalThis.registrationMode;
+  if (mode === "now") host.immediate = callback();
+  if (mode === "catch") {
     try {
       host.immediate = callback();
     } catch (error) {
       host.immediate = error.name;
     }
   }
-  if (host.mode === "write") host.immediate = callback(7);
-  if (host.mode === "throw") throw new Error("registration failed");
+  if (mode === "write") host.immediate = callback(7);
+  if (mode === "throw") throw new Error("registration failed");
 }

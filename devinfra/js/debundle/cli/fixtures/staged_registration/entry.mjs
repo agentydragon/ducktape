@@ -6,9 +6,9 @@ export function write(next) {
   return live;
 }
 function reader(next) {
-  return write(next);
+  return write(flag === undefined && next);
 }
 const saved = register;
-var flag = undefined;
+export var flag = undefined;
 export const result = saved(reader);
 export const seen = flag === undefined && live;

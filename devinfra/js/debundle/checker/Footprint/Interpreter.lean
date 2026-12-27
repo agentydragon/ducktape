@@ -309,12 +309,15 @@ private def enterLiteral? (n : Nat) (c : Control) (s : Probe) :
         fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
     | _ => failure
 
-/-- [[Get]] on an own property, or on a host object. -/
+/-- [[Get]] on an ordinary property, or on a host object. -/
 private def get? (answers : Answers) (n : Nat) (call : Calls n) (base key : Val) :
     Search (Symbolic s (fun w _ => (getProp (Machine.call n) base key : M w Val))) :=
   match base with
   | .host name => do (← getHost? answers n name key).lift?
-  | base => getOwn? n base key fun g a => call s (.obj g) (.obj a) []
+  | .obj a =>
+    getOwn? n (.obj a) key (fun g a => call s (.obj g) (.obj a) []) fun _ => do
+      (← readProperty? n call a key).lift?
+  | _ => failure
 
 private def storeOpen? (env : Env) (kind : DeclKind) (x : Name) (v : Val) : Search (Symbolic s (fun w σ =>
     (if kind == .var then writeVar env x (fill σ v) else initVar env x (fill σ v) : M w Unit))) :=
@@ -366,7 +369,7 @@ private def load? (answers : Answers) (n : Nat) (call : Calls n) (env : Env) : (
 private def store? (n : Nat) (env : Env) (v : Val) : (ref : Ref) →
     Search (Run s (fun w => (putRef (Machine.call n) env ref v : M w Unit)))
   | .name x => do return (← writeLiteral? env x v).cast fun _ _ _ _ => rfl
-  | .prop base key => do return (← setOwn? n base key v).cast fun _ _ _ _ => rfl
+  | .prop base key => do return (← setProperty? n base key v).cast fun _ _ _ _ => rfl
   | _ => failure
 
 /-- The rest of an update expression, once the old value is read. -/
@@ -485,7 +488,7 @@ private def resumeLiteral? (answers : Answers) (n : Nat) (call : Calls n) (eval 
     | .propProto a, .val .null => do
       return (← done? .unit (← initialize? a fun o => { o with proto := none })).cast fun _ _ _ _ => rfl
     | .assignPut _ (.prop base key), .val v => do
-      return (← done? (.val v) (← setOwn? n base key v)).cast fun _ _ _ _ => rfl
+      return (← done? (.val v) (← setProperty? n base key v)).cast fun _ _ _ _ => rfl
     | .bindPropKey env kind field rest value, .val key => do
       return (← (← get? answers n call value key).run.then_
         (g := fun w v => (pure (.bind env kind field v, [.bindPropsRest env kind rest value]) : M w Next))
@@ -507,7 +510,7 @@ private def resumeLiteral? (answers : Answers) (n : Nat) (call : Calls n) (eval 
         let value : Run s (fun w => (applyBinary (Machine.call n) op old y : M w Val)) ←
           Run.ofBlind fun _ => blind_binary ok _ _
         return (← value.bind (g := fun w v => (do setProp (Machine.call n) base key v; give (.val v) : M w Next)) fun v => do
-          done? (.val v) (← setOwn? n base key v)).cast fun _ _ _ _ => rfl
+          done? (.val v) (← setProperty? n base key v)).cast fun _ _ _ _ => rfl
       else failure
     | .assignOpTarget env op rhs, .ref (.name x) => do
       return (← (← readVar? env x).run.then_
