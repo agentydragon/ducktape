@@ -144,7 +144,7 @@ func TestEnvironmentSpecWriterCutover(t *testing.T) {
 	if postgres.Count(t, db, `SELECT count(*) FROM pg_attribute WHERE attrelid='environment_spec'::regclass AND attname='bootstrap_utf8' AND NOT attisdropped`) != 0 {
 		t.Fatal("retired script column still present")
 	}
-	if got := get(t, store, first); got.ResourceVersion != s.ResourceVersion || got.Spec.Running {
+	if got := get(t, store, first); got.Revision != s.Revision || got.Spec.Running {
 		t.Fatalf("column drop changed the record: %+v", got)
 	}
 	s.Spec.Running = true
