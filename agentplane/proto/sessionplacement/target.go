@@ -62,3 +62,24 @@ func TargetUID(p *sessionpb.SessionPlacement) string {
 	central := p.GetCentralSamplerV1()
 	return DestinationUID(central.GetExecutorEnvironment(), central.GetExecutorEnvironmentUid())
 }
+
+// NormalizeForComparison converts a private copy for receipt comparison only.
+// Never discard unknown nested data or use the result to deliver queued work.
+func NormalizeForComparison(p *sessionpb.SessionPlacement) bool {
+	uid := TargetUID(p)
+	if uid == "" {
+		return false
+	}
+	if legacy := Target(p); legacy != nil && len(legacy.ProtoReflect().GetUnknown()) != 0 {
+		return false
+	}
+	if hosted := p.GetEnvironmentHosted(); hosted != nil {
+		hosted.Environment = nil
+		hosted.EnvironmentUid = uid
+	} else {
+		central := p.GetCentralSamplerV1()
+		central.ExecutorEnvironment = nil
+		central.ExecutorEnvironmentUid = uid
+	}
+	return true
+}
