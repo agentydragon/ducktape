@@ -163,7 +163,7 @@ func (s *Service) ListVolumes(ctx context.Context, r *pb.ListVolumesRequest) (*p
 	return out, nil
 }
 
-func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (*emptypb.Empty, error) {
+func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (*pb.DeleteVolumeResponse, error) {
 	if err := s.volumeManager(ctx); err != nil {
 		return nil, err
 	}
@@ -173,7 +173,7 @@ func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (
 	}
 	v, pin, err := s.records.Volume(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return &emptypb.Empty{}, nil
+		return &pb.DeleteVolumeResponse{}, nil
 	}
 	if err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Internal, "reading volume failed", err)
@@ -250,7 +250,7 @@ func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (
 	if err := s.records.RetireVolume(ctx, id); err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Internal, "retiring volume failed", err)
 	}
-	return &emptypb.Empty{}, nil
+	return &pb.DeleteVolumeResponse{}, nil
 }
 
 // WatchVolumes subscribes before listing. Both sources are hints: always

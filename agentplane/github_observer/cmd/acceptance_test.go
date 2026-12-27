@@ -74,8 +74,9 @@ func (d *mailboxDispatcher) WatchProviderSubscriptions(r *dispatcherpb.WatchProv
 	}
 }
 
-func (d *mailboxDispatcher) ReportProviderStatus(_ context.Context, sub *notificationspb.Subscription) (*dispatcherpb.ReportProviderStatusResponse, error) {
-	d.reports.Store(sub.Id, sub)
+func (d *mailboxDispatcher) ReportProviderStatus(_ context.Context, request *dispatcherpb.ReportProviderStatusRequest) (*dispatcherpb.ReportProviderStatusResponse, error) {
+	sub := request.GetSubscription()
+	d.reports.Store(sub.GetId(), sub)
 	return &dispatcherpb.ReportProviderStatusResponse{}, nil
 }
 

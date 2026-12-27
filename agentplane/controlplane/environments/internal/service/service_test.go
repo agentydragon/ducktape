@@ -382,12 +382,12 @@ func TestIdentityRecordIsOnlyTheCurrentEnvironmentsRegistration(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(serviceContext(t, peertls.ActionsURI), 15*time.Second)
 			defer cancel()
-			stream, err := rpc.WatchEnvironmentIdentityRecord(ctx, request)
+			stream, err := rpc.WatchEnvironmentIdentityRecord(ctx, &environmentpb.WatchEnvironmentIdentityRecordRequest{EnvironmentUid: request.GetEnvironmentUid()})
 			if err != nil {
 				t.Fatal(err)
 			}
 			current, err := stream.Recv()
-			if err != nil || !proto.Equal(current, got) {
+			if err != nil || !proto.Equal(current.GetIdentity(), got.GetIdentity()) {
 				t.Fatalf("watched subject %v, want %v: %v", current, got, err)
 			}
 			if test.expected != "" {

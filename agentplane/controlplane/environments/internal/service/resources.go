@@ -36,7 +36,7 @@ func checkResourceCaller(ctx context.Context) error {
 	return nil
 }
 
-func (s *Service) environmentResources(ctx context.Context, request *environmentpb.GetEnvironmentResourcesRequest) (*environmentpb.GetEnvironmentResourcesResponse, error) {
+func (s *Service) environmentResources(ctx context.Context, request *environmentpb.WatchEnvironmentResourcesRequest) (*environmentpb.WatchEnvironmentResourcesResponse, error) {
 	if err := checkResourceCaller(ctx); err != nil {
 		return nil, err
 	}
@@ -49,7 +49,7 @@ func (s *Service) environmentResources(ctx context.Context, request *environment
 		return nil, err
 	}
 	if s.hostResources == nil {
-		return &environmentpb.GetEnvironmentResourcesResponse{EnvironmentUid: target.GetUid(), Status: notConfigured}, nil
+		return &environmentpb.WatchEnvironmentResourcesResponse{EnvironmentUid: target.GetUid(), Status: notConfigured}, nil
 	}
 	results, err := s.hostResources.ReadBatch(ctx, []hostresources.Target{hostResourceTarget(target, snapshot.status)})
 	if err != nil || len(results) != 1 {
@@ -61,7 +61,7 @@ func (s *Service) environmentResources(ctx context.Context, request *environment
 	return s.finishEnvironmentResources(ctx, target, snapshot, results[0])
 }
 
-func (s *Service) environmentResourceSummaries(ctx context.Context, request *environmentpb.BatchGetEnvironmentResourceSummariesRequest) (*environmentpb.BatchGetEnvironmentResourceSummariesResponse, error) {
+func (s *Service) environmentResourceSummaries(ctx context.Context, request *environmentpb.WatchEnvironmentResourceSummariesRequest) (*environmentpb.WatchEnvironmentResourceSummariesResponse, error) {
 	if err := checkResourceCaller(ctx); err != nil {
 		return nil, err
 	}
@@ -117,7 +117,7 @@ func (s *Service) environmentResourceSummaries(ctx context.Context, request *env
 		}
 	}
 
-	response := &environmentpb.BatchGetEnvironmentResourceSummariesResponse{}
+	response := &environmentpb.WatchEnvironmentResourceSummariesResponse{}
 	for i, uid := range uids {
 		if ctx.Err() != nil {
 			return nil, status.FromContextError(ctx.Err()).Err()
@@ -184,8 +184,8 @@ func hostResourceTarget(target *identitypb.EnvironmentTarget, observed environme
 	return hostTarget
 }
 
-func (s *Service) finishEnvironmentResources(ctx context.Context, target *identitypb.EnvironmentTarget, snapshot resourceSnapshot, host hostresources.Result) (*environmentpb.GetEnvironmentResourcesResponse, error) {
-	result := &environmentpb.GetEnvironmentResourcesResponse{EnvironmentUid: target.GetUid(), Status: unavailableResources}
+func (s *Service) finishEnvironmentResources(ctx context.Context, target *identitypb.EnvironmentTarget, snapshot resourceSnapshot, host hostresources.Result) (*environmentpb.WatchEnvironmentResourcesResponse, error) {
+	result := &environmentpb.WatchEnvironmentResourcesResponse{EnvironmentUid: target.GetUid(), Status: unavailableResources}
 	result.Readings = append(result.Readings, host.Readings...)
 	observed := snapshot.status
 	credential := observed.RunnerCredential
@@ -251,10 +251,10 @@ func watchResources[Request, Response any](request *Request, stream grpc.ServerS
 	}
 }
 
-func (s *Service) WatchEnvironmentResources(request *environmentpb.GetEnvironmentResourcesRequest, stream grpc.ServerStreamingServer[environmentpb.GetEnvironmentResourcesResponse]) error {
+func (s *Service) WatchEnvironmentResources(request *environmentpb.WatchEnvironmentResourcesRequest, stream grpc.ServerStreamingServer[environmentpb.WatchEnvironmentResourcesResponse]) error {
 	return watchResources(request, stream, s.environmentResources)
 }
 
-func (s *Service) WatchEnvironmentResourceSummaries(request *environmentpb.BatchGetEnvironmentResourceSummariesRequest, stream grpc.ServerStreamingServer[environmentpb.BatchGetEnvironmentResourceSummariesResponse]) error {
+func (s *Service) WatchEnvironmentResourceSummaries(request *environmentpb.WatchEnvironmentResourceSummariesRequest, stream grpc.ServerStreamingServer[environmentpb.WatchEnvironmentResourceSummariesResponse]) error {
 	return watchResources(request, stream, s.environmentResourceSummaries)
 }

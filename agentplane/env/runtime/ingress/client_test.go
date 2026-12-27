@@ -144,13 +144,13 @@ type testIngress struct {
 }
 
 type pushCall struct {
-	grpc.BidiStreamingServer[ingresspb.PushRequest, ingresspb.Acknowledgement]
+	grpc.BidiStreamingServer[ingresspb.PushRequest, ingresspb.PushResponse]
 	finish chan error
 }
 
 // Keep Push alive while the test drives the server side of the RPC. Only an
 // accepted call waits for finish. The test also releases it on early failure.
-func (s *testIngress) Push(stream grpc.BidiStreamingServer[ingresspb.PushRequest, ingresspb.Acknowledgement]) error {
+func (s *testIngress) Push(stream grpc.BidiStreamingServer[ingresspb.PushRequest, ingresspb.PushResponse]) error {
 	call := &pushCall{BidiStreamingServer: stream, finish: make(chan error)}
 	select {
 	case s.calls <- call:
@@ -176,7 +176,7 @@ func (s *testIngress) accept(t *testing.T, ctx context.Context, tail uint64) *pu
 
 func (c *pushCall) acknowledge(t *testing.T, cursor uint64, sealed bool) {
 	t.Helper()
-	if err := c.Send(&ingresspb.Acknowledgement{Cursor: cursor, Sealed: sealed}); err != nil {
+	if err := c.Send(&ingresspb.PushResponse{Cursor: cursor, Sealed: sealed}); err != nil {
 		t.Fatalf("acknowledge cursor %d: %v", cursor, err)
 	}
 }
@@ -231,7 +231,7 @@ func (s ingressTestStore) checkAcknowledgement(t *testing.T, id string, cursor u
 
 type unavailableIngress struct{}
 
-func (unavailableIngress) Push(ctx context.Context, _ ...grpc.CallOption) (grpc.BidiStreamingClient[ingresspb.PushRequest, ingresspb.Acknowledgement], error) {
+func (unavailableIngress) Push(ctx context.Context, _ ...grpc.CallOption) (grpc.BidiStreamingClient[ingresspb.PushRequest, ingresspb.PushResponse], error) {
 	<-ctx.Done()
 	return nil, ctx.Err()
 }

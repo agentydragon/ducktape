@@ -26,7 +26,7 @@ import {
   EnvironmentRuntimeLifecycleStage,
   ProcessState,
   type EnvironmentRuntimeLifecycleStatus,
-  type EnvironmentRuntimeStatus,
+  type GetStatusResponse,
 } from "../../proto/session_pb";
 import { HelpTooltip } from "../../../util/frontend/help_tooltip";
 import { IdleSuspendInput } from "./idle_suspend";
@@ -501,7 +501,7 @@ function EnvironmentRuntimeLifecycleCard({ lifecycle }: { lifecycle: Environment
   );
 }
 
-type Observation = { value: EnvironmentRuntimeStatus; observedAt: Date };
+type Observation = { value: GetStatusResponse; observedAt: Date };
 
 function EnvironmentRuntimeDiagnostics({
   sandbox,
@@ -522,16 +522,16 @@ function EnvironmentRuntimeDiagnostics({
             followConnect((options) => environments.watchRuntimeDiagnostics({ environmentUid: uid }, options), {
               onOpen: handlers.onOpen,
               onConnection: handlers.onConnection,
-              onFrame: (response) => {
+              onFrame: ({ diagnostics }) => {
                 if (
-                  response.environmentUid !== uid ||
-                  !response.incarnationUid ||
-                  (incarnation && incarnation !== response.incarnationUid) ||
-                  !response.observedAt ||
-                  !response.status?.environmentRuntimeBootId
+                  diagnostics?.environmentUid !== uid ||
+                  !diagnostics.incarnationUid ||
+                  (incarnation && incarnation !== diagnostics.incarnationUid) ||
+                  !diagnostics.observedAt ||
+                  !diagnostics.status?.environmentRuntimeBootId
                 )
                   throw new Error("EnvironmentService returned incomplete or mismatched Runtime evidence");
-                handlers.onValue({ value: response.status, observedAt: timestampDate(response.observedAt) });
+                handlers.onValue({ value: diagnostics.status, observedAt: timestampDate(diagnostics.observedAt) });
               },
             })
         : null,

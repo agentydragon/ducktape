@@ -25,7 +25,7 @@ func (s *SamplerAdmin) Compact(ctx context.Context, r *sampleradminpb.CompactReq
 	return &sampleradminpb.CompactResponse{Admission: entry}, err
 }
 
-func (s *SamplerAdmin) RecoverSession(ctx context.Context, r *sampleradminpb.RecoverSessionRequest) (*sampleradminpb.SessionDescription, error) {
+func (s *SamplerAdmin) RecoverSession(ctx context.Context, r *sampleradminpb.RecoverSessionRequest) (*sampleradminpb.RecoverSessionResponse, error) {
 	ctx, cancel, principal, err := s.admitted(ctx)
 	defer cancel()
 	if err != nil {
@@ -36,7 +36,10 @@ func (s *SamplerAdmin) RecoverSession(ctx context.Context, r *sampleradminpb.Rec
 		return nil, samplerError(ctx, err)
 	}
 	description, err := sessionstore.Describe(session)
-	return description, samplerError(ctx, err)
+	if err != nil {
+		return nil, samplerError(ctx, err)
+	}
+	return &sampleradminpb.RecoverSessionResponse{Session: description}, nil
 }
 
 var _ sampleradminpb.SamplerAdminServer = (*SamplerAdmin)(nil)

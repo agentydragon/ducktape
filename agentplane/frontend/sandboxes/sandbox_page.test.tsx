@@ -357,7 +357,7 @@ async function render({
         const uid = watch.request.environmentUid;
         readRuntime(uid);
         void runtimeDiagnostics(uid).then(
-          (frame) => watch.send(frame),
+          (frame) => watch.send({ diagnostics: frame }),
           (error: ConnectError) => watch.refuse(error.code, error.rawMessage)
         );
       }).route,
@@ -796,7 +796,7 @@ it("follows the runner watch and replaces old process and Session details", asyn
       },
     ],
   });
-  await act(async () => diagnostics.send(status));
+  await act(async () => diagnostics.send({ diagnostics: status }));
   await vi.waitFor(() => expect(container.textContent).toContain("boot-after-refresh"));
   expect(container.textContent).toContain("Progress · Closed");
   expect(container.textContent).not.toContain("Blocked at History acknowledgement");

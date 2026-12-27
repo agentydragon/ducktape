@@ -27,9 +27,9 @@ async def test_runner_proxy_names_the_environment_uid(monkeypatch: pytest.Monkey
     async def fake_dial(_target: str, **_kwargs: object) -> AsyncIterator[grpc.aio.Channel]:
         yield cast(grpc.aio.Channel, object())
 
-    async def get_status(_request: Message, **kwargs: object) -> session_pb2.EnvironmentRuntimeStatus:
+    async def get_status(_request: Message, **kwargs: object) -> session_pb2.GetStatusResponse:
         observed.append(cast(tuple[tuple[str, str], ...], kwargs["metadata"]))
-        return session_pb2.EnvironmentRuntimeStatus()
+        return session_pb2.GetStatusResponse()
 
     monkeypatch.setattr(gateway_client, "dial", fake_dial)
     monkeypatch.setattr(

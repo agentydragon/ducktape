@@ -34,7 +34,9 @@ beforeEach(() => {
       rpcRoute(AppService.method.renameThread, (body) => {
         renameRequests.push(body);
         if (refusal) throw refusal;
-        return create(ThreadMetadataSchema, { ...THREAD.metadata, threadId: body.threadId, name: body.name });
+        return {
+          metadata: create(ThreadMetadataSchema, { ...THREAD.metadata, threadId: body.threadId, name: body.name }),
+        };
       }),
     ])
   );

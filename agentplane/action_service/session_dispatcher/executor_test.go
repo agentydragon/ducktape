@@ -387,17 +387,17 @@ type observationClient struct {
 	calls int
 }
 
-func (c *observationClient) GetPullRequest(_ context.Context, w *readspb.Watch, _ ...grpc.CallOption) (*readspb.PullRequestSnapshot, error) {
+func (c *observationClient) GetPullRequest(_ context.Context, w *readspb.GetPullRequestRequest, _ ...grpc.CallOption) (*readspb.GetPullRequestResponse, error) {
 	c.calls++
 	if w.SubscriptionId != serviceexectest.CommandID {
 		return nil, status.Error(codes.NotFound, "unknown watch")
 	}
-	return &readspb.PullRequestSnapshot{Repository: "org/repo", Number: 7, HeadSha: "abc", Checks: []*readspb.Check{{Conclusion: "failure"}}, Reviews: []*readspb.Review{{State: "APPROVED"}}, ReviewList: &readspb.Freshness{CheckedAtUnixMillis: new(int64(123))}}, nil
+	return &readspb.GetPullRequestResponse{PullRequest: &readspb.PullRequestSnapshot{Repository: "org/repo", Number: 7, HeadSha: "abc", Checks: []*readspb.Check{{Conclusion: "failure"}}, Reviews: []*readspb.Review{{State: "APPROVED"}}, ReviewList: &readspb.Freshness{CheckedAtUnixMillis: new(int64(123))}}}, nil
 }
 
-func (c *observationClient) GetBranch(_ context.Context, _ *readspb.Watch, _ ...grpc.CallOption) (*readspb.BranchSnapshot, error) {
+func (c *observationClient) GetBranch(_ context.Context, _ *readspb.GetBranchRequest, _ ...grpc.CallOption) (*readspb.GetBranchResponse, error) {
 	c.calls++
-	return &readspb.BranchSnapshot{Repository: "org/repo", Branch: "main", HeadSha: new("def")}, nil
+	return &readspb.GetBranchResponse{Branch: &readspb.BranchSnapshot{Repository: "org/repo", Branch: "main", HeadSha: new("def")}}, nil
 }
 
 func TestGitHubWatchUsesDelegatedSubscription(t *testing.T) {

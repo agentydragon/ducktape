@@ -12,7 +12,7 @@ import { LastSeen } from "../ui/last_seen";
 import { Placeholder } from "../ui/placeholder";
 import type {
   EnvironmentDescriptor,
-  GetEnvironmentIdentityRecordResponse,
+  WatchEnvironmentIdentityRecordResponse,
 } from "../../controlplane/environments/api/environment_service_pb";
 import type { Identity } from "../../proto/identity_pb";
 import { displayableError } from "../transport/client";
@@ -80,7 +80,7 @@ export function EnvironmentIdentity({
   const follow = useMemo(
     () =>
       target
-        ? (handlers: ValueWatchHandlers<GetEnvironmentIdentityRecordResponse>) =>
+        ? (handlers: ValueWatchHandlers<WatchEnvironmentIdentityRecordResponse>) =>
             followConnect(
               (options) => environments.watchEnvironmentIdentityRecord({ environmentUid: target.uid }, options),
               {

@@ -468,7 +468,7 @@ async def test_metadata_first_write_without_history(http: httpx.AsyncClient) -> 
     assert (await rpc(http, "app", "GetThreadMetadata", thread)).status_code == 404
     response = await rpc(http, "app", "RenameThread", {**thread, "name": "Test unrecorded Session"})
     assert response.status_code == 200, response.text
-    assert (await rpc(http, "app", "GetThreadMetadata", thread)).json()["name"] == "Test unrecorded Session"
+    assert (await rpc(http, "app", "GetThreadMetadata", thread)).json()["metadata"]["name"] == "Test unrecorded Session"
 
 
 if __name__ == "__main__":

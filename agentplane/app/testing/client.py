@@ -155,14 +155,14 @@ class Client:
         )
         return environment_service_pb2.EnvironmentDescriptor.FromString(response)
 
-    async def runtime_diagnostics(self, target: EnvironmentRef) -> session_pb2.EnvironmentRuntimeStatus:
+    async def runtime_diagnostics(self, target: EnvironmentRef) -> session_pb2.GetStatusResponse:
         response = environment_service_pb2.GetRuntimeDiagnosticsResponse.FromString(
             await self._rpc(
                 "environments",
                 "GetRuntimeDiagnostics",
                 environment_service_pb2.GetRuntimeDiagnosticsRequest(environment_uid=self._environment_uid(target)),
             )
-        )
+        ).diagnostics
         if (
             response.environment_uid != target.uid
             or not response.incarnation_uid
@@ -405,11 +405,11 @@ class Client:
         )
         try:
             metadata = MessageToDict(
-                app_service_pb2.ThreadMetadata.FromString(
+                app_service_pb2.GetThreadMetadataResponse.FromString(
                     await self._rpc(
                         "app", "GetThreadMetadata", app_service_pb2.GetThreadMetadataRequest(thread_id=str(thread_id))
                     )
-                )
+                ).metadata
             )
         except httpx.HTTPStatusError as error:
             if error.response.status_code != HTTPStatus.NOT_FOUND:

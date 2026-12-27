@@ -12,7 +12,7 @@ import "agentplane/proto/identity.proto";
 service SessionJournalIngress {
   // Each call carries one Session; concurrent calls may copy the same immutable journal.
   // The first response answers `announce`.
-  rpc Push(stream PushRequest) returns (stream Acknowledgement);
+  rpc Push(stream PushRequest) returns (stream PushResponse);
 }
 
 // The Dispatcher alone may commit a native writer handoff after validating
@@ -65,7 +65,7 @@ message BatchLimits {
 }
 
 // Sent after each commit, and in answer to every heartbeat.
-message Acknowledgement {
+message PushResponse {
   // Every entry of the Session through this cursor is committed, including entries supplied by
   // another call. May exceed this call's sent prefix; never decreases within a call.
   uint64 cursor = 1;
@@ -88,8 +88,16 @@ message Heartbeat {}
 // Direct Sampler service SVID only. Neither operation binds a writer, reopens a
 // seal, grants Push authority or requires a live execution Identity.
 service SamplerJournalRetention {
-  rpc GetProtection(SamplerJournalBinding) returns (SamplerJournalProtection);
+  rpc GetProtection(GetProtectionRequest) returns (GetProtectionResponse);
   rpc ProtectPrefix(ProtectPrefixRequest) returns (ProtectPrefixResponse);
+}
+
+message GetProtectionRequest {
+  SamplerJournalBinding binding = 1;
+}
+
+message GetProtectionResponse {
+  SamplerJournalProtection protection = 1;
 }
 
 message SamplerJournalBinding {

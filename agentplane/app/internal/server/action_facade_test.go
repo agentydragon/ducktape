@@ -31,7 +31,6 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
-	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -58,20 +57,20 @@ func (s *generatedEnvironmentService) CreateEnvironment(ctx context.Context, req
 	return &environmentpb.CreateEnvironmentResponse{Name: request.GetName(), Uid: "sandbox-uid"}, nil
 }
 
-func (s *generatedEnvironmentService) DeleteEnvironment(ctx context.Context, request *environmentpb.DeleteEnvironmentRequest) (*emptypb.Empty, error) {
+func (s *generatedEnvironmentService) DeleteEnvironment(ctx context.Context, request *environmentpb.DeleteEnvironmentRequest) (*environmentpb.DeleteEnvironmentResponse, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	s.authorization = append(s.authorization, md.Get("authorization")...)
 	s.deleted = request.GetEnvironmentUid()
-	return &emptypb.Empty{}, nil
+	return &environmentpb.DeleteEnvironmentResponse{}, nil
 }
 
-func (s *generatedEnvironmentService) DeleteVolume(ctx context.Context, request *environmentpb.DeleteVolumeRequest) (*emptypb.Empty, error) {
+func (s *generatedEnvironmentService) DeleteVolume(ctx context.Context, request *environmentpb.DeleteVolumeRequest) (*environmentpb.DeleteVolumeResponse, error) {
 	peer, err := peertls.PeerIdentity(ctx)
 	if err != nil || peer != peertls.AppURI {
 		return nil, status.Error(codes.Unauthenticated, "App SVID is required")
 	}
 	s.deletedVolume = request.GetUid()
-	return &emptypb.Empty{}, nil
+	return &environmentpb.DeleteVolumeResponse{}, nil
 }
 
 func (s *generatedEnvironmentService) GetEnvironmentIdentityRecord(ctx context.Context, request *environmentpb.GetEnvironmentIdentityRecordRequest) (*environmentpb.GetEnvironmentIdentityRecordResponse, error) {
@@ -132,13 +131,13 @@ func TestGeneratedEnvironmentFacadeRoutesManagementWithAppSVID(t *testing.T) {
 func TestGeneratedEnvironmentFacadeReturnsRuntimeDiagnosticsEnvelopeAndErrors(t *testing.T) {
 	observedAt := time.Date(2026, time.November, 16, 12, 34, 56, 0, time.UTC)
 	const environmentUID = "sandbox-uid"
-	service := &generatedEnvironmentService{diagnosticsResponse: &environmentpb.GetRuntimeDiagnosticsResponse{
+	service := &generatedEnvironmentService{diagnosticsResponse: &environmentpb.GetRuntimeDiagnosticsResponse{Diagnostics: &environmentpb.RuntimeDiagnostics{
 		EnvironmentUid: environmentUID, IncarnationUid: "pod-uid", ObservedAt: timestamppb.New(observedAt),
-		Status: &sessionpb.EnvironmentRuntimeStatus{
+		Status: &sessionpb.GetStatusResponse{
 			EnvironmentRuntimeBootId: "boot-id",
 			Processes:                []*sessionpb.HarnessProcessStatus{{ProcessId: "process-1", AssignedSessionIds: []string{"session-1"}}},
 		},
-	}}
+	}}}
 	address, tls := appMTLSPeer(t, peertls.SandboxControllerURI, func(server *grpc.Server) {
 		environmentpb.RegisterEnvironmentServiceServer(server, service)
 	})

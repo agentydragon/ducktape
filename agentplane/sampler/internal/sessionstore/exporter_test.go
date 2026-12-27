@@ -50,7 +50,7 @@ type fixtureHistory struct {
 	received            chan uint64
 }
 
-func (h *fixtureHistory) Push(stream grpc.BidiStreamingServer[ingresspb.PushRequest, ingresspb.Acknowledgement]) error {
+func (h *fixtureHistory) Push(stream grpc.BidiStreamingServer[ingresspb.PushRequest, ingresspb.PushResponse]) error {
 	md, _ := metadata.FromIncomingContext(stream.Context())
 	first, err := stream.Recv()
 	if err != nil {
@@ -87,7 +87,7 @@ func (h *fixtureHistory) Push(stream grpc.BidiStreamingServer[ingresspb.PushRequ
 		cursor = *h.initialACK
 	}
 	h.mu.Unlock()
-	if err := stream.Send(&ingresspb.Acknowledgement{Cursor: cursor, BatchLimits: &ingresspb.BatchLimits{MaxEntries: 100, MaxEntryBytes: 1 << 20}}); err != nil {
+	if err := stream.Send(&ingresspb.PushResponse{Cursor: cursor, BatchLimits: &ingresspb.BatchLimits{MaxEntries: 100, MaxEntryBytes: 1 << 20}}); err != nil {
 		return err
 	}
 	for {
@@ -144,7 +144,7 @@ func (h *fixtureHistory) Push(stream grpc.BidiStreamingServer[ingresspb.PushRequ
 			if lose {
 				return status.Error(codes.Unavailable, "fixture lost acknowledgement")
 			}
-			if err := stream.Send(&ingresspb.Acknowledgement{Cursor: cursor}); err != nil {
+			if err := stream.Send(&ingresspb.PushResponse{Cursor: cursor}); err != nil {
 				return err
 			}
 		}

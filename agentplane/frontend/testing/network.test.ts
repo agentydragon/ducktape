@@ -4,7 +4,11 @@ import { WireType } from "@bufbuild/protobuf/wire";
 import { Code, createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 import { EnvironmentService } from "../../controlplane/environments/api/environment_service_pb";
-import { AppService, GetThreadMetadataRequestSchema, ThreadMetadataSchema } from "../../app/api/app_service_pb";
+import {
+  AppService,
+  GetThreadMetadataRequestSchema,
+  GetThreadMetadataResponseSchema,
+} from "../../app/api/app_service_pb";
 import { rpcRoute } from "./connect_fetch";
 import { expect, it, vi } from "vitest";
 import { liveRpcWatch, publishStreams, rpcWatch } from "./network";
@@ -98,9 +102,9 @@ it("clears a pending disconnect timer on cancellation and abort", async () => {
 
 it("preserves unknown protobuf fields through a visual RPC in both directions", async () => {
   const route = rpcRoute(AppService.method.getThreadMetadata, (request) => {
-    const metadata = create(ThreadMetadataSchema, { threadId: request.threadId });
-    metadata.$unknown = request.$unknown;
-    return metadata;
+    const response = create(GetThreadMetadataResponseSchema, { metadata: { threadId: request.threadId } });
+    response.$unknown = request.$unknown;
+    return response;
   });
   const client = createClient(
     AppService,
@@ -112,9 +116,9 @@ it("preserves unknown protobuf fields through a visual RPC in both directions", 
   );
   const request = create(GetThreadMetadataRequestSchema, { threadId: "test-thread" });
   request.$unknown = [{ no: 100, wireType: WireType.Varint, data: new Uint8Array([42]) }];
-  const metadata = await client.getThreadMetadata(request);
-  expect(metadata.threadId).toBe("test-thread");
-  expect(metadata.$unknown).toEqual(request.$unknown);
+  const response = await client.getThreadMetadata(request);
+  expect(response.metadata?.threadId).toBe("test-thread");
+  expect(response.$unknown).toEqual(request.$unknown);
 });
 
 it("serves the selected method’s typed watch frames", async () => {

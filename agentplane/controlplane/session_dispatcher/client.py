@@ -163,7 +163,7 @@ class EnvironmentRunner:
         control = self.control if self.host_control is None else self.host_control
         return await control.list_sessions(self.destination, expected_incarnation_uid=expected_incarnation_uid)
 
-    async def status(self) -> session_pb2.EnvironmentRuntimeStatus:
+    async def status(self) -> session_pb2.GetStatusResponse:
         return await self.control.runner_unary(
             self.destination, lambda stub: stub.GetStatus, session_pb2.GetStatusRequest()
         )

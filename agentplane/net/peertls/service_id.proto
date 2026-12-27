@@ -5,8 +5,6 @@ package agentplane.net.peertls;
 
 import "buf/validate/validate.proto";
 
-option go_package = "github.com/agentydragon/ducktape/agentplane/net/peertls/serviceid";
-
 extend buf.validate.StringRules {
   // The string is a service SPIFFE ID; service IDs never use the agent Identity workload grammar.
   // Keep the list in sync with the service URIs in credentials.go.

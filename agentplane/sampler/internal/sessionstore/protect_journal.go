@@ -102,10 +102,11 @@ func (s *Store) protectJournalPage(ctx context.Context, client ingresspb.Sampler
 		return result, nil
 	}
 
-	protection, err := client.GetProtection(ctx, state.binding)
+	response, err := client.GetProtection(ctx, &ingresspb.GetProtectionRequest{Binding: state.binding})
 	if err != nil {
 		return result, fmt.Errorf("read History journal protection: %w", err)
 	}
+	protection := response.GetProtection()
 	storeID, err := validateHistoryProtection(protection, state, state.storeID.UUID)
 	if err != nil {
 		return result, err

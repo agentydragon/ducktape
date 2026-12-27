@@ -34,6 +34,8 @@ service HistoryService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Newest first by `first_event_at`, Sessions with nothing folded yet ahead of the rest.
+  // The agentplane CLI in running Sandboxes decodes the bare SessionSummary.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   rpc GetSessionSummary(GetSessionSummaryRequest) returns (SessionSummary) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }

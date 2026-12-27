@@ -20,10 +20,10 @@ import (
 
 type diagnosticRuntime struct {
 	observedRuntime
-	read func() (*sessionpb.EnvironmentRuntimeStatus, error)
+	read func() (*sessionpb.GetStatusResponse, error)
 }
 
-func (r *diagnosticRuntime) GetStatus(ctx context.Context, _ *sessionpb.GetStatusRequest) (*sessionpb.EnvironmentRuntimeStatus, error) {
+func (r *diagnosticRuntime) GetStatus(ctx context.Context, _ *sessionpb.GetStatusRequest) (*sessionpb.GetStatusResponse, error) {
 	if err := r.validateFence(ctx); err != nil {
 		return nil, err
 	}
@@ -46,13 +46,13 @@ func TestRuntimeDiagnosticsUsesFencedLiveConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot := &sessionpb.EnvironmentRuntimeStatus{EnvironmentRuntimeBootId: "diagnostic-boot", Processes: []*sessionpb.HarnessProcessStatus{{ProcessId: "process-1", AssignedSessionIds: []string{"session-a"}}}}
+	snapshot := &sessionpb.GetStatusResponse{EnvironmentRuntimeBootId: "diagnostic-boot", Processes: []*sessionpb.HarnessProcessStatus{{ProcessId: "process-1", AssignedSessionIds: []string{"session-a"}}}}
 	expected := proto.CloneOf(snapshot)
 	legacyRow := protowire.AppendString(protowire.AppendTag(nil, 1, protowire.BytesType), "legacy-session")
 	legacyRow = protowire.AppendVarint(protowire.AppendTag(legacyRow, 7, protowire.VarintType), 1)
 	// An old Runtime still returns field 2 after Environments contracts its descriptor.
 	snapshot.ProtoReflect().SetUnknown(protowire.AppendBytes(protowire.AppendTag(nil, 2, protowire.BytesType), legacyRow))
-	runtime := &diagnosticRuntime{observedRuntime: observedRuntime{environmentUID: string(f.environment.UID), incarnationUID: string(f.pod.UID), bootID: "diagnostic-boot"}, read: func() (*sessionpb.EnvironmentRuntimeStatus, error) { return snapshot, nil }}
+	runtime := &diagnosticRuntime{observedRuntime: observedRuntime{environmentUID: string(f.environment.UID), incarnationUID: string(f.pod.UID), bootID: "diagnostic-boot"}, read: func() (*sessionpb.GetStatusResponse, error) { return snapshot, nil }}
 	server := grpc.NewServer(grpc.Creds(credentials))
 	environmentruntimepb.RegisterEnvironmentRuntimeServer(server, runtime)
 	destination.target = grpcserver.Serve(t, server)
@@ -80,13 +80,13 @@ func TestRuntimeDiagnosticsUsesFencedLiveConnection(t *testing.T) {
 	if runtime.calls.Load() != 1 {
 		t.Fatal("stale identity reached Runtime")
 	}
-	runtime.read = func() (*sessionpb.EnvironmentRuntimeStatus, error) {
-		return &sessionpb.EnvironmentRuntimeStatus{EnvironmentRuntimeBootId: "new-boot"}, nil
+	runtime.read = func() (*sessionpb.GetStatusResponse, error) {
+		return &sessionpb.GetStatusResponse{EnvironmentRuntimeBootId: "new-boot"}, nil
 	}
 	if _, err := proxy.RuntimeStatus(ctx, destination.identity, destination.podUID); status.Code(err) != codes.Unavailable {
 		t.Fatalf("boot mismatch = %v", err)
 	}
-	runtime.read = func() (*sessionpb.EnvironmentRuntimeStatus, error) {
+	runtime.read = func() (*sessionpb.GetStatusResponse, error) {
 		proxy.connections.remove(connection, status.Error(codes.Unavailable, "watch lost"))
 		return snapshot, nil
 	}

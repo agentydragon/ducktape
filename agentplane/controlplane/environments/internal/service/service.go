@@ -662,7 +662,7 @@ func (s *Service) requestTarget(ctx context.Context, request environmentRequest)
 }
 
 // WatchEnvironmentIdentityRecord projects only the subject owned by this exact Environment.
-func (s *Service) WatchEnvironmentIdentityRecord(request *environmentpb.GetEnvironmentIdentityRecordRequest, stream grpc.ServerStreamingServer[environmentpb.GetEnvironmentIdentityRecordResponse]) error {
+func (s *Service) WatchEnvironmentIdentityRecord(request *environmentpb.WatchEnvironmentIdentityRecordRequest, stream grpc.ServerStreamingServer[environmentpb.WatchEnvironmentIdentityRecordResponse]) error {
 	ctx := stream.Context()
 	target := &environmentpb.GetEnvironmentRequest{EnvironmentUid: request.GetEnvironmentUid()}
 	environment, err := s.GetEnvironment(ctx, target)
@@ -673,7 +673,7 @@ func (s *Service) WatchEnvironmentIdentityRecord(request *environmentpb.GetEnvir
 		return status.Error(codes.Unavailable, "Environment credentials are not served here")
 	}
 	owner := &policypb.WorkloadRegistrationOwner{Namespace: s.namespace, Name: environment.Name, EnvironmentUid: environment.Uid}
-	records, err := s.registrationWatch.WatchSandboxWorkloadIdentity(ctx, &policypb.InspectWorkloadRegistrationRequest{Owner: owner})
+	records, err := s.registrationWatch.WatchSandboxWorkloadIdentity(ctx, &policypb.WatchSandboxWorkloadIdentityRequest{Owner: owner})
 	if err != nil {
 		return watchFailure(ctx, err)
 	}
@@ -685,7 +685,7 @@ func (s *Service) WatchEnvironmentIdentityRecord(request *environmentpb.GetEnvir
 		if _, err := s.GetEnvironment(ctx, target); err != nil {
 			return err
 		}
-		if err := sendEnvironmentWatch(ctx, stream.Send, &environmentpb.GetEnvironmentIdentityRecordResponse{Identity: record.Subject}); err != nil {
+		if err := sendEnvironmentWatch(ctx, stream.Send, &environmentpb.WatchEnvironmentIdentityRecordResponse{Identity: record.Subject}); err != nil {
 			return err
 		}
 	}
