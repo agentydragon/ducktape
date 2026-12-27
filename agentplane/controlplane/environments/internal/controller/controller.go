@@ -168,7 +168,7 @@ func (r *Reconciler) reconcileOwned(ctx context.Context, sandbox *sandboxapi.San
 	}
 	r.trackRuntime(sandbox, w)
 	if !sandbox.DeletionTimestamp.IsZero() {
-		r.idle.forget(client.ObjectKeyFromObject(sandbox))
+		r.idle.forget(sandbox.Key())
 		w, blocked, err := r.finalize(ctx, sandbox, w)
 		if err != nil || blocked == nil {
 			return ctrl.Result{}, err
@@ -932,7 +932,7 @@ func enqueueSandboxes(ctx context.Context, rows sandboxLister, namespace, templa
 		for i := range sandboxes {
 			sb := &sandboxes[i]
 			if template == "" || sb.Spec.Template == template {
-				add(reconcile.Request{NamespacedName: types.NamespacedName{Namespace: sb.Namespace, Name: sb.Name}})
+				add(reconcile.Request{NamespacedName: sb.Key()})
 			}
 		}
 		return nil

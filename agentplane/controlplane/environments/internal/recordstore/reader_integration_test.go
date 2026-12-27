@@ -32,7 +32,7 @@ func TestRecordPagesAndExactReadsAreNamespaceScoped(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, item := range page {
-			names = append(names, item.Name+"@"+item.ResourceVersion)
+			names = append(names, item.Name+"@"+item.Revision)
 		}
 		after = next
 		if next == "" {
@@ -47,11 +47,11 @@ func TestRecordPagesAndExactReadsAreNamespaceScoped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sandbox.UID != thirdUID || sandbox.ResourceVersion != "7" || sandbox.Spec.Template != "test-template" {
+	if sandbox.UID != thirdUID || sandbox.Revision != "7" || sandbox.Spec.Template != "test-template" {
 		t.Fatalf("got %+v", sandbox)
 	}
 	byUID, err := store.GetByUID(t.Context(), testNamespace, string(sandbox.UID))
-	if err != nil || byUID.Name != sandbox.Name || byUID.ResourceVersion != sandbox.ResourceVersion {
+	if err != nil || byUID.Name != sandbox.Name || byUID.Revision != sandbox.Revision {
 		t.Fatalf("by UID = %+v, %v", byUID, err)
 	}
 	for _, uid := range []string{string(elsewhere.UID), "invalid", "", "{" + string(sandbox.UID) + "}"} {

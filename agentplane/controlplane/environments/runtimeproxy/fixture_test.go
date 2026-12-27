@@ -100,8 +100,8 @@ func newSandboxFixture(t *testing.T) *sandboxFixture {
 	}
 	f.rows, f.db = recordstoretesting.Listening(t)
 	f.sandbox = &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Name: testSandbox, Namespace: f.namespace},
-		Spec:       sandboxapi.SandboxSpec{Template: "test-template"},
+		Name: testSandbox, Namespace: f.namespace,
+		Spec: sandboxapi.SandboxSpec{Template: "test-template"},
 	}
 	if err := f.rows.Create(ctx, f.sandbox); err != nil {
 		t.Fatal(err)

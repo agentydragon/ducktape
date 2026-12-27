@@ -18,8 +18,6 @@ import (
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/service/view"
-
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -30,7 +28,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const namespace = "test-sandboxes"
@@ -63,7 +60,7 @@ func newSandboxRows(t *testing.T, sandboxes ...*sandboxapi.Sandbox) sandboxRows 
 func (r sandboxRows) record(t *testing.T, sandbox *sandboxapi.Sandbox) {
 	t.Helper()
 	recorded := sandbox.DeepCopy()
-	recorded.ResourceVersion = ""
+	recorded.Revision = ""
 	recordstoretesting.Record(t, r.db, recorded)
 }
 
@@ -143,12 +140,10 @@ func accessOver(t *testing.T, rows sandboxRows, records Records, actor Actor) *A
 
 func testSandbox(name, uid string, mode sandboxapi.OperatingMode) *sandboxapi.Sandbox {
 	return &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace: namespace, Name: name, UID: types.UID(uid),
-			CreationTimestamp: metav1.NewTime(time.Date(2026, 10, 20, 1, 2, 3, 0, time.UTC)),
-		},
-		Spec:   sandboxapi.SandboxSpec{Template: "pod", Running: mode == sandboxapi.OperatingModeRunning},
-		Status: sandboxapi.SandboxStatus{OperatingMode: mode},
+		Namespace: namespace, Name: name, UID: types.UID(uid),
+		CreationTimestamp: metav1.NewTime(time.Date(2026, 10, 20, 1, 2, 3, 0, time.UTC)),
+		Spec:              sandboxapi.SandboxSpec{Template: "pod", Running: mode == sandboxapi.OperatingModeRunning},
+		Status:            sandboxapi.SandboxStatus{OperatingMode: mode},
 	}
 }
 
@@ -178,8 +173,8 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 		fmt.Sprint(stored.Spec.InboxTags) != "[team-a team-b]" || stored.Spec.IdleSuspendAfter.Duration != time.Minute {
 		t.Fatalf("stored create spec = %#v", stored.Spec)
 	}
-	if stored.Labels[view.PresetLabel] != preset || stored.Annotations[sandboxapi.CreateIntentAnnotation] != "" {
-		t.Fatalf("stored metadata = %#v", stored.ObjectMeta)
+	if stored.Preset == nil || *stored.Preset != preset || len(stored.Labels) != 0 || stored.Annotations[sandboxapi.CreateIntentAnnotation] != "" {
+		t.Fatalf("stored metadata = %#v", stored)
 	}
 	if err := rows.store.DeleteTemplate(t.Context(), template.Name, template.UID); err != nil {
 		t.Fatal(err)
@@ -566,7 +561,7 @@ func TestCreateReturnsPersistedIdentityAcrossUncertainWritesAndReplacement(t *te
 func TestCreateDoesNotInferPersistenceFromAnUncertainWrite(t *testing.T) {
 	rows := newSandboxRows(t)
 	access := accessOver(t, rows, faultyRecords{Records: rows.records(), afterCreate: func(_ context.Context, sandbox *sandboxapi.Sandbox) error {
-		recordstoretesting.Forget(t, rows.db, client.ObjectKeyFromObject(sandbox))
+		recordstoretesting.Forget(t, rows.db, sandbox.Key())
 		return context.DeadlineExceeded
 	}}, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	request := &environmentpb.CreateEnvironmentRequest{Name: "created", Template: "pod"}

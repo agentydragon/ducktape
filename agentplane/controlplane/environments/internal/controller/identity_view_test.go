@@ -17,7 +17,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
 
@@ -154,7 +153,7 @@ func testSandboxes(t *testing.T, names ...string) sandboxLister {
 	t.Helper()
 	rows, _ := recordstoretesting.Listening(t)
 	for _, name := range names {
-		if err := rows.Create(t.Context(), &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}); err != nil {
+		if err := rows.Create(t.Context(), &sandboxapi.Sandbox{Namespace: namespace, Name: name}); err != nil {
 			t.Fatal(err)
 		}
 	}

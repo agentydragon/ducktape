@@ -44,7 +44,7 @@ func (r *Reconciler) rowChanges() source.Source {
 						return retry.RetryableError(err)
 					}
 					for i := range recorded {
-						queue.Add(reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&recorded[i])})
+						queue.Add(reconcile.Request{NamespacedName: recorded[i].Key()})
 					}
 					return nil
 				}); err != nil {

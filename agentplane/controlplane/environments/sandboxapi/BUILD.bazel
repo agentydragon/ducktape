@@ -6,7 +6,6 @@ go_library(
     srcs = [
         "constants.go",
         "doc.go",
-        "scheme.go",
         "types.go",
         ":deepcopy",
     ],
@@ -15,12 +14,9 @@ go_library(
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/environments/client/observedstate",
-        "//agentplane/controlplane/environments/client/reference",
         "//agentplane/controlplane/environments/templatespec",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
-        "@io_k8s_apimachinery//pkg/runtime",
-        "@io_k8s_apimachinery//pkg/runtime/schema",
-        "@io_k8s_sigs_controller_runtime//pkg/scheme",
+        "@io_k8s_apimachinery//pkg/types",
     ],
 )
 
@@ -37,6 +33,7 @@ go_library(
         "//agentplane/controlplane/environments/client/observedstate",
         "//agentplane/controlplane/environments/templatespec",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_k8s_apimachinery//pkg/types",
     ],
 )
 

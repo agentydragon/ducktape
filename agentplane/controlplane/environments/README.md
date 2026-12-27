@@ -106,6 +106,13 @@ scripts already cleared from Environment records.
 ## Sandbox records
 
 [Sandbox records](sandboxapi/types.go) live in the Environments database.
+The [record store](internal/recordstore/store.go) reads by namespace and name or exact UID,
+and lists pages in name order. The UID identifies one incarnation of a reusable name.
+The revision fences writes and ownership changes. The generation tracks desired state.
+The optional launch preset maps directly to the database column. Only the legacy JSON
+decoder reads it from a label. Kubernetes clients and schemes handle the actual workload objects.
+The database retains the existing metadata encoding for labels and annotations, and
+[migrations](internal/recordstore/environment_migration.go) decode older JSON records.
 The Sandbox Controller reconciles desired state and owns status. EnvironmentService reads
 [exact Sandbox incarnations and Identity bindings](internal/sandboxreader/reader.go)
 and serves the canonical `EnvironmentDescriptor` through get, list and watch.
@@ -195,10 +202,10 @@ In staging, [Sessions](../session_dispatcher/README.md#deployment) runs the cont
 Environments keeps its records in the Sessions database: startup
 checks publication and opens `environment_records`. Standalone fixtures can use a separate
 database. Each replica applies Environment migrations before the manager starts.
-Each `sandbox_record` row holds the Sandbox UID, namespace, name, pins and resource version.
+Each `sandbox_record` row holds the Sandbox UID, namespace, name, pins and revision.
 [Typed child records](internal/sqlcdb/store.sql) supply the rest of the snapshot.
 EnvironmentService enforces admission, including requiring a stop before an Identity change.
-Writers check name availability or the observed resource version. Each change notifies
+Writers check name availability or the observed revision. Each change notifies
 `sandbox_record_changes` with `namespace/name` in the same transaction. The controller updates
 status, removes records after teardown and relists on LISTEN reconnect.
 

@@ -12,7 +12,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sqlcdb"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
@@ -207,10 +206,8 @@ func key(namespace, name string) string { return namespace + "/" + name }
 // record normalizes the values for equality checks, excluding separately compared fields.
 func record(sandbox *sandboxapi.Sandbox) ([]byte, error) {
 	stored := sandbox.DeepCopy()
-	stored.ResourceVersion = ""
-	stored.ManagedFields = nil
+	stored.Revision = ""
 	stored.Status.RuntimeAssignment = nil
-	stored.SetGroupVersionKind(sandboxapi.GroupVersion.WithKind(reference.SandboxKind))
 	return json.Marshal(stored)
 }
 

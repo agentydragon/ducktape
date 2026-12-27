@@ -75,9 +75,6 @@ func run(ctx context.Context, _ *sql.DB, _ *component.Policy, ready chan<- servi
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
 		return err
 	}
-	if err := sandboxapi.AddToScheme(scheme); err != nil {
-		return err
-	}
 	namespace := os.Getenv("ENVIRONMENTS_TEST_NAMESPACE")
 	callers := split(os.Getenv("ENVIRONMENTS_TEST_CALLERS"))
 	var runtimeProxy *environmentsconfig.RuntimeProxy

@@ -12,7 +12,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
@@ -24,13 +23,13 @@ func TestSandboxRunsFromItsRow(t *testing.T) {
 	f := startController(t, ns)
 	ctx, rows := f.ctx, f.rows
 	agent := f.policy.CreateIdentityAndWait(t, "rows-agent")
-	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: "row-only", Namespace: ns}, Spec: sandboxapi.SandboxSpec{
+	sandbox := &sandboxapi.Sandbox{Name: "row-only", Namespace: ns, Spec: sandboxapi.SandboxSpec{
 		Template: f.template.Name, Running: true, Identity: &sandboxapi.IdentityRef{Name: agent.Name, UID: agent.UID},
 	}}
 	if err := rows.Create(ctx, sandbox); err != nil {
 		t.Fatal(err)
 	}
-	key := client.ObjectKeyFromObject(sandbox)
+	key := sandbox.Key()
 	var pod corev1.Pod
 	eventually.Eventually(t, "the row to bind its Pod's credential", func() bool {
 		row, err := rows.Get(ctx, key)

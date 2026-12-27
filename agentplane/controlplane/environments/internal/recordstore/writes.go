@@ -15,13 +15,12 @@ import (
 	"github.com/google/uuid"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // A Sandbox's record goes through Create, any number of WriteSpec and WriteStatus calls, RequestDeletion and, once its
 // teardown ended, Remove. Every write but Create takes the Sandbox as its caller read it, and applies only while the
-// record is still that incarnation at that resource version. A write that changes the row takes the next resource
-// version and notifies Channel in its transaction. Callers validate the content. The store requires an exact acting
+// record is still that incarnation at that revision. A write that changes the row takes the next
+// revision and notifies Channel in its transaction. Callers validate the content. The store requires an exact acting
 // Identity on create and spec writes.
 
 var (
@@ -54,11 +53,9 @@ func (s *Store) create(ctx context.Context, sandbox *sandboxapi.Sandbox, default
 			return err
 		}
 		created := &sandboxapi.Sandbox{
-			ObjectMeta: metav1.ObjectMeta{
-				Namespace: sandbox.Namespace, Name: sandbox.Name, UID: types.UID(uuid.NewString()), Generation: 1,
-				CreationTimestamp: metav1.NewTime(now).Rfc3339Copy(),
-				Labels:            sandbox.Labels, Annotations: sandbox.Annotations,
-			},
+			Namespace: sandbox.Namespace, Name: sandbox.Name, UID: types.UID(uuid.NewString()), Generation: 1,
+			CreationTimestamp: metav1.NewTime(now).Rfc3339Copy(),
+			Preset:            sandbox.Preset, Labels: sandbox.Labels, Annotations: sandbox.Annotations,
 			Spec: *sandbox.Spec.DeepCopy(),
 		}
 		var templateUID string
@@ -71,7 +68,7 @@ func (s *Store) create(ctx context.Context, sandbox *sandboxapi.Sandbox, default
 			IdentityName: identityName,
 			IdentityUID:  identityUID,
 		})
-		created.ResourceVersion, templateUID = insertSandboxRow.ResourceVersion, insertSandboxRow.TemplateUID
+		created.Revision, templateUID = insertSandboxRow.ResourceVersion, insertSandboxRow.TemplateUID
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("create Sandbox %s/%s: %w", created.Namespace, created.Name, ErrNameTaken)
 		}
@@ -173,7 +170,7 @@ func (s *Store) write(
 		}
 		if next.Spec.Template != current.Spec.Template || next.Spec.TemplateUID != current.Spec.TemplateUID {
 			return fmt.Errorf("write Sandbox %s changes its template reference: %w",
-				client.ObjectKeyFromObject(current), ErrTemplateReferenceChanged)
+				current.Key(), ErrTemplateReferenceChanged)
 		}
 		if err := s.syncRuntimeAssignment(ctx, q, current, next); err != nil {
 			return err
@@ -190,7 +187,7 @@ func (s *Store) write(
 			next.Generation++
 		}
 		identityName, identityUID := identityColumns(next)
-		next.ResourceVersion, err = q.UpdateSandbox(ctx, identityName, identityUID, string(next.UID))
+		next.Revision, err = q.UpdateSandbox(ctx, identityName, identityUID, string(next.UID))
 		if err != nil {
 			return err
 		}
@@ -205,7 +202,7 @@ func (s *Store) write(
 // lockRead reads sandbox's record for update, with the transaction's time. It fails with ErrChanged unless the record
 // is the incarnation and resource version sandbox was read at.
 func (s *Store) lockRead(ctx context.Context, q *sqlcdb.Queries, sandbox *sandboxapi.Sandbox) (*sandboxapi.Sandbox, time.Time, error) {
-	name := client.ObjectKeyFromObject(sandbox)
+	name := sandbox.Key()
 	now, err := q.LockSandbox(ctx, name.Namespace, name.Name)
 
 	if errors.Is(err, sql.ErrNoRows) {
@@ -218,9 +215,9 @@ func (s *Store) lockRead(ctx context.Context, q *sqlcdb.Queries, sandbox *sandbo
 	if err != nil {
 		return nil, now, err
 	}
-	if current.UID != sandbox.UID || current.ResourceVersion != sandbox.ResourceVersion {
+	if current.UID != sandbox.UID || current.Revision != sandbox.Revision {
 		return nil, now, fmt.Errorf("Sandbox %s read as UID %s at version %s is recorded as UID %s at version %s: %w",
-			name, sandbox.UID, sandbox.ResourceVersion, current.UID, current.ResourceVersion, ErrChanged)
+			name, sandbox.UID, sandbox.Revision, current.UID, current.Revision, ErrChanged)
 	}
 	var columns runtimeAssignmentColumns
 	if err := scanExistingRuntimeAssignment(ctx, q, string(current.UID), &columns); err != nil {
@@ -239,7 +236,7 @@ func sameRecord(a, b *sandboxapi.Sandbox) (bool, error) {
 	if aUID != bUID {
 		return false, nil
 	}
-	// An assignment-only change must advance the resource version and notify watchers.
+	// An assignment-only change must advance the revision and notify watchers.
 	if equal, err := runtimeAssignmentsEqual(a.Status.RuntimeAssignment, b.Status.RuntimeAssignment); err != nil || !equal {
 		return false, err
 	}

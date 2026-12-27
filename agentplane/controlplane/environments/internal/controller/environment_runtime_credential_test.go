@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/testscheme"
 
@@ -96,46 +97,34 @@ func requestIssued(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox, bin
 		if _, ok := credential.(requester.Pending); !ok {
 			t.Fatalf("unexpected credential %T", credential)
 		}
-		issueCredential(t, r, client.ObjectKeyFromObject(sandbox))
+		issueCredential(t, r, sandbox.Key())
 	}
 	t.Fatal("the credential stayed pending after issuance")
 	return requester.Issued{}
 }
 
-// newCredentialReconciler is a controller over objects: each Sandbox among them is recorded as its row and set to
-// what the row reads back, the rest are the API server's.
-func newCredentialReconciler(t *testing.T, objects ...client.Object) (*Reconciler, client.WithWatch) {
+// newCredentialReconciler records the Sandbox in PostgreSQL and seeds its Kubernetes children.
+func newCredentialReconciler(t *testing.T, sandbox *sandboxapi.Sandbox, objects ...client.Object) (*Reconciler, client.WithWatch) {
 	t.Helper()
 	scheme := testscheme.New(t)
 	addCertificateKind(scheme)
 	rows, db := recordstoretesting.Listening(t)
 	rememberRecordDatabase(t, rows, db)
-	var others []client.Object
-	var sandboxes []*sandboxapi.Sandbox
-	for _, object := range objects {
-		if sandbox, ok := object.(*sandboxapi.Sandbox); ok {
-			sandboxes = append(sandboxes, sandbox)
-		} else {
-			others = append(others, object)
-		}
-	}
 	// A tracker without managed fields: the fake client's default one cannot convert KubeVirt's
 	// uint64 fields.
 	tracker := clienttesting.NewObjectTracker(scheme, serializer.NewCodecFactory(scheme).UniversalDecoder())
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjectTracker(tracker).
-		WithObjects(others...).
+		WithObjects(objects...).
 		WithInterceptorFuncs(interceptor.Funcs{Create: fakeCertManagerCreate}).Build()
 	policy := policyservicetesting.New(t, credentialTestNamespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, defaultTestIdentity)
-	for _, sandbox := range sandboxes {
-		recorded := sandbox.DeepCopy()
-		recorded.Generation, recorded.ResourceVersion = 1, "1"
-		if ref := recorded.Spec.Identity; ref != nil && ref.Name == identity.Name {
-			ref.UID = identity.UID
-		}
-		recordstoretesting.Record(t, db, recorded)
-		*sandbox = *recorded
+	recorded := sandbox.DeepCopy()
+	recorded.Generation, recorded.Revision = 1, "1"
+	if ref := recorded.Spec.Identity; ref != nil && ref.Name == identity.Name {
+		ref.UID = identity.UID
 	}
+	recordstoretesting.Record(t, db, recorded)
+	*sandbox = *recorded
 	r := &Reconciler{Ownership: Ownership{Holder: "first", Duration: 3 * time.Minute}, Claims: sandboxclaims.Disabled(), Kube: NewKubernetesBackend(c, c, false, rows), Credentials: policy.WorkloadLifecycle(t), Identities: policy.View(), States: NewRuntimeStates(nil, time.Now), Now: time.Now, Rows: rows, Namespace: credentialTestNamespace, Templates: testTemplates{}}
 	registerIdentities(t, r, policy, identity)
 	return r, c
@@ -144,7 +133,7 @@ func newCredentialReconciler(t *testing.T, objects ...client.Object) (*Reconcile
 const credentialTestNamespace = "sandboxes"
 
 func credentialTestSandbox() *sandboxapi.Sandbox {
-	return &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: credentialTestNamespace, Name: "test", UID: sandboxUID}, Spec: sandboxapi.SandboxSpec{Running: true, Identity: &sandboxapi.IdentityRef{Name: defaultTestIdentity}}}
+	return &sandboxapi.Sandbox{Namespace: credentialTestNamespace, Name: "test", UID: sandboxUID, Spec: sandboxapi.SandboxSpec{Running: true, Identity: &sandboxapi.IdentityRef{Name: defaultTestIdentity}}}
 }
 
 // readRecord is the Sandbox's registration in r's PolicyService.
@@ -271,7 +260,7 @@ func credentialTestVM(sandbox *sandboxapi.Sandbox, id, acceptedVMI string, strat
 			Namespace: sandbox.Namespace, Name: sandbox.Name, UID: "vm-uid",
 			Annotations: map[string]string{sandboxapi.EnvironmentRuntimeCredentialMetadataKey: id, runtimecredentials.VMIUIDAnnotation: acceptedVMI},
 			OwnerReferences: []metav1.OwnerReference{{
-				APIVersion: sandboxapi.GroupVersion.String(), Kind: "Sandbox", Name: sandbox.Name, UID: sandbox.UID, Controller: new(true),
+				APIVersion: reference.SandboxAPIVersion, Kind: "Sandbox", Name: sandbox.Name, UID: sandbox.UID, Controller: new(true),
 			}},
 		},
 		Spec: kubevirtv1.VirtualMachineSpec{RunStrategy: &strategy},
@@ -317,7 +306,7 @@ func TestAcceptedVMRunnerCredentialPublishesIncarnation(t *testing.T) {
 	if _, pending, err := r.ensureRuntimeCredential(ctx, sandbox, w, true); err != nil || pending == nil {
 		t.Fatalf("naming the launcher should wait for the issuer: pending=%v err=%v", pending, err)
 	}
-	issueCredential(t, r, client.ObjectKeyFromObject(sandbox))
+	issueCredential(t, r, sandbox.Key())
 	w, pending, err := r.ensureRuntimeCredential(ctx, sandbox, w, true)
 	if err != nil || pending != nil {
 		t.Fatalf("accepted VMI: pending=%v err=%v", pending, err)
@@ -389,7 +378,7 @@ func TestUnexpectedVMReplacementRotatesCredentialAndHaltsVM(t *testing.T) {
 	if record := readRecord(t, r, sandbox); record.Binding != nil {
 		t.Fatalf("the record still binds %+v", record.Binding)
 	}
-	issueCredential(t, r, client.ObjectKeyFromObject(sandbox))
+	issueCredential(t, r, sandbox.Key())
 	if record := readRecord(t, r, sandbox); record.Status.CredentialID == issued.ID || record.Status.Accepted != nil {
 		t.Fatalf("the replaced VMI's credential was not rotated: %+v", record.Status)
 	}
@@ -422,7 +411,7 @@ func TestFinalizerRotatesStoppedVMRunnerCredentialBeforeRestart(t *testing.T) {
 		t.Fatal("VM started while its replacement credential was pending")
 	}
 
-	issueCredential(t, r, client.ObjectKeyFromObject(sandbox))
+	issueCredential(t, r, sandbox.Key())
 	w, pending, err = r.ensureRuntimeCredential(ctx, sandbox, workload{vm: &gotVM}, true)
 	if err != nil || pending != nil {
 		t.Fatalf("issued VM credential: pending=%v err=%v", pending, err)
@@ -467,7 +456,7 @@ func TestDeletingVMRetainsOnlyPreviouslyPublishedLauncher(t *testing.T) {
 			if w.runtimeIncarnationPublished != tc.wantLive {
 				t.Fatalf("published replacement launcher = %v, want %v", w.runtimeIncarnationPublished, tc.wantLive)
 			}
-			if registered(t, r, client.ObjectKeyFromObject(sandbox)) {
+			if registered(t, r, sandbox.Key()) {
 				t.Fatal("a deleting VM requested a credential")
 			}
 		})
@@ -507,7 +496,7 @@ func TestPodWithARotatedCredentialIsReplaced(t *testing.T) {
 	}
 	w, pending, err := r.ensureRuntimeCredential(ctx, getSandboxObject(t, r, sandbox), workload{pod: first}, true)
 	if err == nil && pending != nil {
-		issueCredential(t, r, client.ObjectKeyFromObject(sandbox))
+		issueCredential(t, r, sandbox.Key())
 		w, pending, err = r.ensureRuntimeCredential(ctx, getSandboxObject(t, r, sandbox), workload{pod: first}, true)
 	}
 	if err != nil || pending != nil || !w.runtimeIncarnationPublished || w.credential.ID != started.ID {
@@ -527,7 +516,7 @@ func TestPodWithARotatedCredentialIsReplaced(t *testing.T) {
 	if _, _, err := r.ensureRuntimeCredential(ctx, getSandboxObject(t, r, sandbox), workload{}, true); err != nil {
 		t.Fatal(err)
 	}
-	issueCredential(t, r, client.ObjectKeyFromObject(sandbox))
+	issueCredential(t, r, sandbox.Key())
 	stale := runtimeCredentialTestPod("pod-stale", started.ID)
 	if err := c.Create(ctx, stale); err != nil {
 		t.Fatal(err)
@@ -549,7 +538,7 @@ func runtimeCredentialTestPod(uid types.UID, id string) *corev1.Pod {
 
 func getSandboxObject(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox) *sandboxapi.Sandbox {
 	t.Helper()
-	current, err := r.Rows.Get(context.Background(), client.ObjectKeyFromObject(sandbox))
+	current, err := r.Rows.Get(context.Background(), sandbox.Key())
 	if err != nil {
 		t.Fatal(err)
 	}

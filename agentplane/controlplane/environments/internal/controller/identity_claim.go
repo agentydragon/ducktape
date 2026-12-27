@@ -13,7 +13,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identityclaims"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const (
@@ -100,7 +99,7 @@ func (r *Reconciler) listBindings(ctx context.Context) ([]sandboxclaims.Binding,
 			return nil, err
 		}
 		if found && identity.UID == uid {
-			bindings = append(bindings, sandboxclaims.Binding{Sandbox: client.ObjectKeyFromObject(sandbox), Key: sandboxclaims.Key(sandbox), Identity: identity})
+			bindings = append(bindings, sandboxclaims.Binding{Sandbox: sandbox.Key(), Key: sandboxclaims.Key(sandbox), Identity: identity})
 		}
 	}
 	return bindings, nil

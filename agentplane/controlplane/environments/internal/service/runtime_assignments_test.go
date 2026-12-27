@@ -26,7 +26,7 @@ func TestWatchRuntimeAssignmentsMapsRecordsForAppAndProxyOnly(t *testing.T) {
 	second := sandboxObject("00000000-0000-4000-8000-000000000002")
 	second.Name = "workspace-2"
 	second.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 8, Admission: sandboxapi.RuntimeDraining}
-	objects := readerWithObjects(t, first, second)
+	objects := readerWithSandboxes(t, first, second)
 	rpc := serveDiscovery(t, objects, runtimeconfig.Catalog{})
 	ctx, cancel := context.WithTimeout(serviceContext(t, peertls.AppURI), 15*time.Second)
 	defer cancel()
@@ -60,7 +60,7 @@ func TestWatchRuntimeAssignmentsMapsRecordsForAppAndProxyOnly(t *testing.T) {
 func TestWatchRuntimeAssignmentsSendsChangesAfterTheOpening(t *testing.T) {
 	sandbox := sandboxObject(sandboxUID)
 	sandbox.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 1, IncarnationUID: "pod-1", Admission: sandboxapi.RuntimeServing}
-	objects := readerWithObjects(t, sandbox)
+	objects := readerWithSandboxes(t, sandbox)
 	rpc := serveDiscovery(t, objects, runtimeconfig.Catalog{})
 	ctx, cancel := context.WithTimeout(serviceContext(t, peertls.AppURI), 15*time.Second)
 	defer cancel()
@@ -100,7 +100,7 @@ func nextRuntimeAssignmentChange(t *testing.T, stream grpc.ServerStreamingClient
 func TestWatchRuntimeAssignmentsRefreshesQuietProxyInventory(t *testing.T) {
 	sandbox := sandboxObject(sandboxUID)
 	sandbox.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 1, IncarnationUID: "pod-1", Admission: sandboxapi.RuntimeServing}
-	objects := readerWithObjects(t, sandbox)
+	objects := readerWithSandboxes(t, sandbox)
 	policy := newPolicy(t)
 	service := newService(t, policy, objects, runtimeconfig.Catalog{}, Options{
 		Claims:             sandboxclaims.Disabled(),

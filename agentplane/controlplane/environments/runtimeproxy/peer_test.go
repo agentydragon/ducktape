@@ -53,8 +53,8 @@ func testVMRuntimeOwnership(t *testing.T, mode peertls.SecurityMode) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			sandbox := &sandboxapi.Sandbox{
-				ObjectMeta: metav1.ObjectMeta{Name: "runner", Namespace: "test-vm", UID: "00000000-0000-4000-8000-00000000000d"},
-				Status:     sandboxapi.SandboxStatus{Incarnation: &sandboxapi.Incarnation{Name: "launcher", UID: "launcher-uid"}},
+				Name: "runner", Namespace: "test-vm", UID: "00000000-0000-4000-8000-00000000000d",
+				Status: sandboxapi.SandboxStatus{Incarnation: &sandboxapi.Incarnation{Name: "launcher", UID: "launcher-uid"}},
 			}
 			vm := &kubevirtv1.VirtualMachine{ObjectMeta: metav1.ObjectMeta{
 				Name: sandbox.Name, Namespace: sandbox.Namespace, UID: "vm-uid",

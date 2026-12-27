@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func TestControllerCountsSeparateLocalAndFleetState(t *testing.T) {
@@ -53,12 +52,12 @@ func TestRecordsRefuseTakenNamesAndStaleWrites(t *testing.T) {
 		t.Fatalf("a deletion request at a stale version returned %v, want Conflict", err)
 	}
 
-	read, err := records.Get(ctx, client.ObjectKeyFromObject(sandbox))
+	read, err := records.Get(ctx, sandbox.Key())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if read.Spec.Running || read.Spec.WakeOnSend || read.ResourceVersion != sandbox.ResourceVersion {
-		t.Fatalf("read %+v, want the first spec write's record %s", read, sandbox.ResourceVersion)
+	if read.Spec.Running || read.Spec.WakeOnSend || read.Revision != sandbox.Revision {
+		t.Fatalf("read %+v, want the first spec write's record %s", read, sandbox.Revision)
 	}
 	if err := records.RequestDeletion(ctx, read); err != nil {
 		t.Fatal(err)

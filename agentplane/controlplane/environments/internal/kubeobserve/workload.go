@@ -54,7 +54,7 @@ func Read(ctx context.Context, r client.Reader, sandbox *sandboxapi.Sandbox, kub
 
 func readPod(ctx context.Context, r client.Reader, sandbox *sandboxapi.Sandbox) (*corev1.Pod, error) {
 	var pod corev1.Pod
-	if err := r.Get(ctx, client.ObjectKeyFromObject(sandbox), &pod); err != nil {
+	if err := r.Get(ctx, sandbox.Key(), &pod); err != nil {
 		return nil, client.IgnoreNotFound(err)
 	}
 	if !OwnedBy(&pod, sandbox) {
@@ -65,7 +65,7 @@ func readPod(ctx context.Context, r client.Reader, sandbox *sandboxapi.Sandbox) 
 
 func readVM(ctx context.Context, r client.Reader, sandbox *sandboxapi.Sandbox) (*kubevirtv1.VirtualMachine, error) {
 	var vm kubevirtv1.VirtualMachine
-	if err := r.Get(ctx, client.ObjectKeyFromObject(sandbox), &vm); err != nil {
+	if err := r.Get(ctx, sandbox.Key(), &vm); err != nil {
 		return nil, client.IgnoreNotFound(err)
 	}
 	if !OwnedBy(&vm, sandbox) {
@@ -76,7 +76,7 @@ func readVM(ctx context.Context, r client.Reader, sandbox *sandboxapi.Sandbox) (
 
 func readVMI(ctx context.Context, r client.Reader, sandbox *sandboxapi.Sandbox) (*kubevirtv1.VirtualMachineInstance, error) {
 	var vmi kubevirtv1.VirtualMachineInstance
-	if err := r.Get(ctx, client.ObjectKeyFromObject(sandbox), &vmi); err != nil {
+	if err := r.Get(ctx, sandbox.Key(), &vmi); err != nil {
 		return nil, client.IgnoreNotFound(err)
 	}
 	owner := metav1.GetControllerOf(&vmi)

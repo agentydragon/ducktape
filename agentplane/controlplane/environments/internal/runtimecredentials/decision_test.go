@@ -37,8 +37,8 @@ func (r *recordingRequester) Revoke(_ context.Context, owner requester.Owner) er
 // publishing the incarnation and persisting its binding remain the controller's responsibility.
 func TestAcceptPodLeavesSnapshotsUnchanged(t *testing.T) {
 	sandbox := &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Name: "sandbox", Namespace: "test", UID: "sandbox-uid", ResourceVersion: "7"},
-		Spec:       sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent", UID: "identity-uid"}},
+		Name: "sandbox", Namespace: "test", UID: "sandbox-uid", Revision: "7",
+		Spec: sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent", UID: "identity-uid"}},
 	}
 	identity := registration.Identity{Name: "agent", UID: "identity-uid"}
 	record := registration.Registration{
@@ -70,8 +70,8 @@ func TestAcceptPodLeavesSnapshotsUnchanged(t *testing.T) {
 
 func TestSubjectSnapshotsPreserveIdentityAndOwnerUIDFences(t *testing.T) {
 	sandbox := &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Name: "sandbox", Namespace: "test", UID: "sandbox-uid"},
-		Spec:       sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent", UID: "old-identity-uid"}},
+		Name: "sandbox", Namespace: "test", UID: "sandbox-uid",
+		Spec: sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent", UID: "old-identity-uid"}},
 	}
 	oldIdentity := registration.Identity{Name: "agent", UID: "old-identity-uid"}
 	recreatedIdentity := LiveIdentity{Identity: registration.Identity{Name: "agent", UID: "new-identity-uid"}}
@@ -133,8 +133,8 @@ func TestSubjectSnapshotsPreserveIdentityAndOwnerUIDFences(t *testing.T) {
 // incarnation and never revokes, and only a start waits for the view.
 func TestUnknownIdentityNeverReplacesOrRevokesButBlocksAStart(t *testing.T) {
 	sandbox := &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Name: "sandbox", Namespace: "test", UID: "sandbox-uid"},
-		Spec:       sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent", UID: "recorded-uid"}},
+		Name: "sandbox", Namespace: "test", UID: "sandbox-uid",
+		Spec: sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent", UID: "recorded-uid"}},
 	}
 	recorded := registration.Identity{Name: "agent", UID: "recorded-uid"}
 	record := registration.Registration{
@@ -178,8 +178,8 @@ func TestUnknownIdentityNeverReplacesOrRevokesButBlocksAStart(t *testing.T) {
 // asking again would fail forever.
 func TestIncarnationWithoutItsRegistrationIsReplaced(t *testing.T) {
 	sandbox := &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Name: "sandbox", Namespace: "test", UID: "sandbox-uid"},
-		Spec:       sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent", UID: "identity-uid"}},
+		Name: "sandbox", Namespace: "test", UID: "sandbox-uid",
+		Spec: sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent", UID: "identity-uid"}},
 	}
 	labels := map[string]string{sandboxapi.EnvironmentRuntimeCredentialMetadataKey: "0123456789abcdef0123456789abcdef"}
 	vm := &kubevirtv1.VirtualMachine{ObjectMeta: metav1.ObjectMeta{Name: sandbox.Name, Annotations: labels}}

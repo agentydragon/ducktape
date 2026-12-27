@@ -2,13 +2,11 @@ package recordstore
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -94,8 +92,8 @@ func TestRenewalBlockedAcrossExpiryFencesOldObservation(t *testing.T) {
 
 func testSandbox(name string, uid types.UID, template, resourceVersion string) *sandboxapi.Sandbox {
 	return &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: name, UID: uid, ResourceVersion: resourceVersion},
-		Spec:       sandboxapi.SandboxSpec{Template: template, Running: true},
+		Namespace: testNamespace, Name: name, UID: uid, Revision: resourceVersion,
+		Spec: sandboxapi.SandboxSpec{Template: template, Running: true},
 	}
 }
 
@@ -111,7 +109,7 @@ func recorded(t *testing.T, db *sql.DB, uid types.UID) *sandboxapi.Sandbox {
 		t.Fatal(err)
 	}
 	var sandbox sandboxapi.Sandbox
-	if err := json.Unmarshal(object, &sandbox); err != nil {
+	if err := decodeLegacySandbox(object, &sandbox); err != nil {
 		t.Fatal(err)
 	}
 	return &sandbox
@@ -126,7 +124,7 @@ func put(t *testing.T, store *Store, sandbox *sandboxapi.Sandbox) {
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(t.Context(), `INSERT INTO sandbox_record (uid, namespace, name, resource_version)
-		VALUES ($1, $2, $3, $4)`, sandbox.UID, sandbox.Namespace, sandbox.Name, sandbox.ResourceVersion); err != nil {
+		VALUES ($1, $2, $3, $4)`, sandbox.UID, sandbox.Namespace, sandbox.Name, sandbox.Revision); err != nil {
 		t.Fatal(err)
 	}
 	if err := ReplaceFields(t.Context(), tx, sandbox); err != nil {

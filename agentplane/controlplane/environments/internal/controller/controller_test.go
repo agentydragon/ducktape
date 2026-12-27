@@ -160,8 +160,8 @@ func newReconciler(t *testing.T, running bool, template *recordstore.Template, o
 	identity := policy.CreateIdentityAndWait(t, defaultTestIdentity)
 	// The fixture Sandbox stores the exact Identity created through PolicyService.
 	sandbox := &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: sandboxName, UID: sandboxUID, Generation: 1, ResourceVersion: "1"},
-		Spec:       sandboxapi.SandboxSpec{Template: templateName, Running: running, Identity: &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID}},
+		Namespace: namespace, Name: sandboxName, UID: sandboxUID, Generation: 1, Revision: "1",
+		Spec: sandboxapi.SandboxSpec{Template: templateName, Running: running, Identity: &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID}},
 	}
 	if template != nil {
 		sandbox.Spec.TemplateUID = template.UID.String()
@@ -445,10 +445,10 @@ func TestAutosuspendBlockersRequireTheCurrentConnectedIncarnationAndDoNotChurn(t
 	if len(sandbox.Status.IdleSuspendBlockers) != 1 || sandbox.Status.IdleSuspendBlockers[0].Reason != sandboxapi.AutosuspendBlockerAdmission {
 		t.Fatalf("blockers = %+v while the current Environment Runtime is connected during admission", sandbox.Status.IdleSuspendBlockers)
 	}
-	resourceVersion := sandbox.ResourceVersion
+	resourceVersion := sandbox.Revision
 	reconcileOnce(t, r)
-	if unchanged := getSandbox(t, r); unchanged.ResourceVersion != resourceVersion {
-		t.Fatalf("identical blockers caused status churn: resourceVersion %q -> %q", resourceVersion, unchanged.ResourceVersion)
+	if unchanged := getSandbox(t, r); unchanged.Revision != resourceVersion {
+		t.Fatalf("identical blockers caused status churn: resourceVersion %q -> %q", resourceVersion, unchanged.Revision)
 	}
 
 	publishSnapshot(t, r, "uid-earlier-incarnation", facts)
@@ -477,12 +477,12 @@ func TestAutosuspendBlockersRequireTheCurrentConnectedIncarnationAndDoNotChurn(t
 	if got := getSandbox(t, r).Status.IdleSuspendBlockers; len(got) != 0 {
 		t.Fatalf("disabled autosuspend published blockers: %+v", got)
 	}
-	resourceVersion = getSandbox(t, r).ResourceVersion
+	resourceVersion = getSandbox(t, r).Revision
 	r.Now = func() time.Time { return testNow }
 	facts.AutosuspendBlockers = []sandboxapi.AutosuspendBlocker{{Reason: sandboxapi.AutosuspendBlockerAdmission}}
 	publishSnapshot(t, r, "uid-pod", facts)
 	reconcileOnce(t, r)
-	if written := getSandbox(t, r).ResourceVersion; written != resourceVersion {
+	if written := getSandbox(t, r).Revision; written != resourceVersion {
 		t.Fatalf("a blocker-only change wrote the Sandbox record while autosuspend was disabled: resourceVersion %q -> %q", resourceVersion, written)
 	}
 }
@@ -1051,7 +1051,7 @@ func publishSnapshot(t *testing.T, r *Reconciler, runtimeUID string, facts Envir
 		pod = &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: sandbox.Namespace, Name: sandbox.Name}}
 	}
 	pod.UID = types.UID(runtimeUID)
-	key := client.ObjectKeyFromObject(sandbox)
+	key := sandbox.Key()
 	r.States.mu.Lock()
 	current := r.States.active[key]
 	generation := uint64(0)

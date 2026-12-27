@@ -20,7 +20,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -64,8 +63,8 @@ func (f fixture) identities() auth.IdentityUIDReader {
 func (f fixture) sandbox(name string) *sandboxapi.Sandbox {
 	f.t.Helper()
 	resource := &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: name},
-		Spec:       sandboxapi.SandboxSpec{Template: "test-template"},
+		Namespace: f.namespace, Name: name,
+		Spec: sandboxapi.SandboxSpec{Template: "test-template"},
 	}
 	recordstoretesting.Record(f.t, f.db, resource)
 	return resource
@@ -158,16 +157,16 @@ func TestNewRequiresANamespaceRecordsAndAnIdentityReader(t *testing.T) {
 func TestExecutionIdentityReadsTheNamedIdentityOfTheExactLiveSandbox(t *testing.T) {
 	f := newFixture(t)
 	named := &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: "names-identity"},
-		Spec:       sandboxapi.SandboxSpec{Template: "test-template", Identity: &sandboxapi.IdentityRef{Name: "present-identity"}},
+		Namespace: f.namespace, Name: "names-identity",
+		Spec: sandboxapi.SandboxSpec{Template: "test-template", Identity: &sandboxapi.IdentityRef{Name: "present-identity"}},
 	}
 	nameOnly := &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: "name-only-identity"},
-		Spec:       sandboxapi.SandboxSpec{Template: "test-template", Identity: &sandboxapi.IdentityRef{Name: "present-identity"}},
+		Namespace: f.namespace, Name: "name-only-identity",
+		Spec: sandboxapi.SandboxSpec{Template: "test-template", Identity: &sandboxapi.IdentityRef{Name: "present-identity"}},
 	}
 	dangling := &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: "names-missing-identity"},
-		Spec:       sandboxapi.SandboxSpec{Template: "test-template", Identity: &sandboxapi.IdentityRef{Name: "missing-identity"}},
+		Namespace: f.namespace, Name: "names-missing-identity",
+		Spec: sandboxapi.SandboxSpec{Template: "test-template", Identity: &sandboxapi.IdentityRef{Name: "missing-identity"}},
 	}
 	identity := f.policy.CreateIdentityAndWait(f.t, "present-identity")
 	named.Spec.Identity.UID = identity.UID

@@ -36,7 +36,7 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 	idle := observedstate.SuspendedByIdle
 	sandbox.Status.SuspendedBy = &idle
 	sandbox.Status.SuspendedAtWakeGeneration = proto.Int64(3)
-	objects := readerWithObjects(t, sandbox)
+	objects := readerWithSandboxes(t, sandbox)
 	policy := newPolicy(t)
 	agent := policy.CreateIdentityAndWait(t, "agent")
 	identities := policy.View()
@@ -132,7 +132,7 @@ func TestEnvironmentServiceActionDelegationKeepsIdentityScopeAndNoLifecycleAutho
 	other := sandboxObject(otherSandboxUID)
 	other.Name = "other-workspace"
 	other.Spec.Identity = &sandboxapi.IdentityRef{Name: otherName}
-	objects := readerWithObjects(t, current, other)
+	objects := readerWithSandboxes(t, current, other)
 	policy := newPolicy(t)
 	identity := policy.CreateIdentityAndWait(t, identityName)
 	otherIdentity := policy.CreateIdentityAndWait(t, otherName)

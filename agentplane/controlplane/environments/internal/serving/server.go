@@ -344,7 +344,7 @@ func (a *lifecycleAuthority) Check(ctx context.Context, f *environmentruntimepb.
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "cannot read lifecycle attempt", err)
 	}
 	route := sb.Status.RuntimeAssignment
-	if string(sb.UID) != f.EnvironmentUid || sb.ResourceVersion != f.ResourceVersion || route == nil ||
+	if string(sb.UID) != f.EnvironmentUid || sb.Revision != f.ResourceVersion || route == nil ||
 		route.Admission != sandboxapi.RuntimeDraining || route.AcceptedBootID == "" || uint64(route.Generation) != f.AssignmentGeneration {
 		return nil, status.Error(codes.FailedPrecondition, "lifecycle assignment superseded")
 	}
