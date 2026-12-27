@@ -197,10 +197,13 @@ For a single top-level `STMT_LIST`, `gap.template_index` counts the gap as one t
 The half-open interval `[gap.body_start, gap.body_end)` identifies the source statements skipped
 by this comparison. A gap can skip zero statements. Identifier bindings carry across it.
 
+For a deferred `AST_CONTAINS_BINDING` predicate, the hint uses the exact bindings from the replay
+that found no matches. An unresolved anchor or a replay error leaves that selector without a hint.
+
 The hint compares at most 32 complete windows using the first two fixed statements as anchors. It favors the
 longest matching prefix, then the earliest start, then the shortest gap. An internal gap can skip up to
 seven statements in a probe; a leading or trailing gap takes width zero. If the first fixed statement
-differs, the second must match. A refusal probes at most one direct template of up to 16 items with
+differs, the second must match. A refusal probes at most one template of up to 16 items with
 at least two fixed statements and at most one gap, with a separate limit of
 4,096 matching steps. A missing range, an exhausted probe or no nearby match leaves the hint absent.
 The window is a suggestion for inspection and makes no ownership claim.

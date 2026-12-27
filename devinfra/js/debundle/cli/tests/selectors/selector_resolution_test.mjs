@@ -454,18 +454,33 @@ test("anonymous claims require a whole statement after matching the source", asy
   - match: '${pattern}'
     bindings: [read]
 `;
-  const owners = [
+  const owners = (anchor) => [
     first,
     ["pair", pair],
-    ["effect", "imports: [{module: left}]\n" + claim(pattern + " void AST_CONTAINS_BINDING(first);")],
+    ["effect", "imports: [{module: left}]\n" + claim(pattern + ` void AST_CONTAINS_BINDING(${anchor});`)],
   ];
-  const attempt = (label, callback) =>
-    runSpec(label, packed + `void (${callback}); ` + result, owners, [], {
+  const source = (callback) => packed + `void (${callback}); ` + result;
+  const attempt = (label, callback, anchor = "first") =>
+    runSpec(label, source(callback), owners(anchor), [], {
       chunkImports: modulesOf("left", "pair", "effect"),
     });
-  rejected(await attempt("anonymous-shadow", "a=>a"), /anonymous_statement.*noMatch/);
+  const shadow = await attempt("anonymous-shadow", "a=>a");
+  rejected(shadow, /anonymous_statement.*noMatch/);
+  const failure = shadow.verdict.selectorFailure;
+  assert.deepEqual(failure.counts, { no_match: 1 });
+  assert.equal(failure.first_conflicting_capture, undefined);
+  const hint = failure.first_mismatch;
+  assert.equal(hint.logical_module, "effect");
+  assert.equal(hint.template_index, 1);
+  assert.equal(hint.body_index, 2);
+  assert.equal(source("a=>a").slice(hint.source_span.start, hint.source_span.end), "void (a=>a);");
+  const unresolved = await attempt("anonymous-unresolved", "()=>a", "missing");
+  rejected(unresolved, /missing/);
+  assert.equal(unresolved.verdict.selectorFailure.counts.invalid, 1);
+  assert.equal(unresolved.verdict.selectorFailure.first_mismatch, undefined);
   const { status, verdict, out } = await attempt("anonymous-capture", "()=>a");
   assert.equal(status, 0, verdict.reason);
+  assert.equal(verdict.selectorFailure, undefined);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.deepEqual(
     verdict.moves.map(({ owner, units, members }) => [owner, units, members]),

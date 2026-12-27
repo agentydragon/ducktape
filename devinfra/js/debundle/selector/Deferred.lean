@@ -71,11 +71,12 @@ def refresh (edges : Array (Array Nat)) (entities : Array Entity)
 /-- Settle ordinary entities and replay deferred entities as their anchors
 become available. `resolveAnchor` classifies a name in the deferred entity's
 context once. A projected export watches its target entity. `replay` binds
-the exact saved pattern and returns its candidate rows. -/
-def settleWithEntities (initial : Array Entity) (deferred : Array Entry)
+the exact saved pattern and can return evidence for an empty replay.
+Keep that evidence separate from every narrowing step. -/
+def settleWithEvidence (initial : Array Entity) (deferred : Array Entry)
     (resolveAnchor : Nat → String → Referent)
-    (replay : Nat → List (String × String) → Except String (Array Row)) :
-    Except String (Array Entity × Array Result) := do
+    (replay : Nat → List (String × String) → Except String (Array Row × Option α)) :
+    Except String ((Array Entity × Array Result) × Std.HashMap Nat α) := do
   let mut seen : Std.HashSet Nat := {}
   for entry in deferred do
     if entry.entityIndex >= initial.size then
@@ -87,6 +88,7 @@ def settleWithEntities (initial : Array Entity) (deferred : Array Entry)
       throw s!"deferred selector entity {entry.entityIndex} has no anchors or repeats an anchor"
 
   let mut entities := initial
+  let mut misses := ({} : Std.HashMap Nat α)
   let edges := Thunk.mk fun _ => neighbors initial
   let mut results := Resolution.settle entities
   let mut failures : Array (Nat × String) := #[]
@@ -116,7 +118,9 @@ def settleWithEntities (initial : Array Entity) (deferred : Array Entry)
       if bindings.size != entry.anchors.size then continue
       remaining := remaining.erase entry.entityIndex
       match replay entry.entityIndex bindings.toList with
-      | .ok rows =>
+      | .ok (rows, evidence) =>
+        if rows.isEmpty then
+          if let some miss := evidence then misses := misses.insert entry.entityIndex miss
         changed := changed.push entry.entityIndex
         entities := entities.modify entry.entityIndex fun e => { e with rows }
       | .error why =>
@@ -138,7 +142,14 @@ def settleWithEntities (initial : Array Entity) (deferred : Array Entry)
         s!"AST_CONTAINS_BINDING anchors {reprStr entry.anchors} did not settle")
   for (entityIndex, why) in failures do
     results := results.set! entityIndex (.error (.invalid why))
-  return (entities, results)
+  return ((entities, results), misses)
+
+def settleWithEntities (initial : Array Entity) (deferred : Array Entry)
+    (resolveAnchor : Nat → String → Referent)
+    (replay : Nat → List (String × String) → Except String (Array Row)) :
+    Except String (Array Entity × Array Result) :=
+  (settleWithEvidence initial deferred resolveAnchor fun i bindings => do
+    return (← replay i bindings, (none : Option Unit))).map Prod.fst
 
 def settle (initial : Array Entity) (deferred : Array Entry)
     (resolveAnchor : Nat → String → Referent)
