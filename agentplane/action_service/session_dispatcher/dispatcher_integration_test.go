@@ -46,9 +46,13 @@ type identityEnvironment struct {
 
 type identityEnvironments map[string]identityEnvironment
 
-func (s identityEnvironments) GetEnvironmentSnapshot(_ context.Context, name string) (dispatcher.EnvironmentSnapshot, bool, error) {
-	target, found := s[name]
-	return target.snapshot, found, nil
+func (s identityEnvironments) GetEnvironmentSnapshot(_ context.Context, uid string) (dispatcher.EnvironmentSnapshot, bool, error) {
+	for _, item := range s {
+		if item.snapshot.UID == uid {
+			return item.snapshot, true, nil
+		}
+	}
+	return dispatcher.EnvironmentSnapshot{}, false, nil
 }
 
 func (s identityEnvironments) GetEnvironment(_ context.Context, target dispatcher.EnvironmentSnapshot) (*environmentpb.EnvironmentDescriptor, bool, error) {
@@ -161,7 +165,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 		t.Helper()
 		sessionID := uuid.NewString()
 		spec := &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
-			Environment: &sessionpb.ExactEnvironment{Name: target.Name, Uid: target.UID}, Harness: sessionpb.Harness_HARNESS_CODEX,
+			EnvironmentUid: target.UID, Harness: sessionpb.Harness_HARNESS_CODEX,
 		}}}}
 		created, err := app.CreateSession(t.Context(), &dispatcherpb.CreateSessionRequest{SessionId: sessionID, Spec: spec, Identity: inventory[target.Name].identity})
 		if err != nil {

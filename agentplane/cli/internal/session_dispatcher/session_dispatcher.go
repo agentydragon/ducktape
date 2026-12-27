@@ -101,23 +101,18 @@ The command prints the Session resource and materialization status reported by D
 				SessionId: args[0], Spec: spec,
 				Identity: &identitypb.Identity{Name: identity, Uid: identityUID},
 			}
-			target, err := createPlacementTarget(spec.GetPlacement())
-			if err != nil {
-				return err
+			placement := spec.GetPlacement()
+			if placement.GetEnvironmentHosted() == nil && placement.GetCentralSamplerV1() == nil {
+				return invocation.UsageFailure("--spec must select a placement kind")
 			}
-			if name := target.GetName(); environment != "" && name != "" && name != environment {
-				return invocation.UsageFailure("--spec placement name must match --sandbox")
-			}
-			if uid := target.GetUid(); uid != "" && environmentUID != "" && uid != environmentUID {
+			uid := sessionplacement.TargetUID(placement)
+			if uid != "" && environmentUID != "" && uid != environmentUID {
 				return invocation.UsageFailure("--spec placement UID must match --sandbox-uid")
 			}
-			if environment != "" {
-				target.Name = environment
+			if uid == "" {
+				uid = environmentUID
 			}
-			if environmentUID != "" {
-				target.Uid = environmentUID
-			}
-			if target.Name == "" && target.Uid == "" {
+			if environment == "" && uid == "" {
 				return invocation.UsageFailure("sandbox UID or name is required")
 			}
 			if setupScriptSet {
@@ -127,18 +122,24 @@ The command prints the Session resource and materialization status reported by D
 				}
 				request.SetupScript = new(string(contents))
 			}
-			discovered := target.GetUid() == ""
+			discovered := uid == ""
 			if discovered {
-				if err := a.resolveCreateTarget(ctx, target, request.Identity); err != nil {
+				uid, err = a.resolveCreateTarget(ctx, environment, request.Identity)
+				if err != nil {
 					return err
 				}
+			}
+			if hosted := placement.GetEnvironmentHosted(); hosted != nil {
+				hosted.EnvironmentUid = uid
+			} else {
+				placement.GetCentralSamplerV1().ExecutorEnvironmentUid = uid
 			}
 			response, err := client.CreateSession(ctx, request)
 			if err != nil {
 				failure := invocation.GRPCFailure(ctx, err)
 				if details, ok := failure.(*invocation.Failure); ok && discovered {
 					details.Message += fmt.Sprintf(" (Sandbox %s UID %s, Identity %s UID %s)",
-						target.GetName(), target.GetUid(), request.GetIdentity().GetName(), request.GetIdentity().GetUid())
+						environment, uid, request.GetIdentity().GetName(), request.GetIdentity().GetUid())
 				}
 				return failure
 			}
@@ -164,48 +165,30 @@ The command prints the Session resource and materialization status reported by D
 	return command
 }
 
-func createPlacementTarget(placement *sessionpb.SessionPlacement) (*sessionpb.ExactEnvironment, error) {
-	if target := sessionplacement.Target(placement); target != nil {
-		return target, nil
-	}
-	target := &sessionpb.ExactEnvironment{}
-	switch {
-	case placement.GetEnvironmentHosted() != nil:
-		placement.GetEnvironmentHosted().Environment = target
-	case placement.GetCentralSamplerV1() != nil:
-		placement.GetCentralSamplerV1().ExecutorEnvironment = target
-	default:
-		return nil, invocation.UsageFailure("--spec must select a placement kind")
-	}
-	return target, nil
-}
-
-func (a *commands) resolveCreateTarget(ctx context.Context, target *sessionpb.ExactEnvironment, identity *identitypb.Identity) error {
+func (a *commands) resolveCreateTarget(ctx context.Context, environment string, identity *identitypb.Identity) (string, error) {
 	connection, err := a.ConnectGRPC("ENVIRONMENTS")
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer connection.Close()
 	client := environmentpb.NewEnvironmentServiceClient(connection)
-	descriptor, err := environments.LookupByName(ctx, client, target.GetName())
+	descriptor, err := environments.LookupByName(ctx, client, environment)
 	if err != nil {
-		return err
+		return "", err
 	}
-	target.Name = descriptor.GetName()
-	target.Uid = descriptor.GetUid()
 	name, uid := descriptor.GetIdentityName(), descriptor.GetIdentityUid()
 	if name != "" && identity.GetName() != "" && identity.GetName() != name {
-		return invocation.ClientFailure(invocation.ExitRefused, "FAILED_PRECONDITION",
-			"Sandbox %s UID %s acts as Identity %s, expected %s", target.GetName(), target.GetUid(), name, identity.GetName())
+		return "", invocation.ClientFailure(invocation.ExitRefused, "FAILED_PRECONDITION",
+			"Sandbox %s UID %s acts as Identity %s, expected %s", environment, descriptor.GetUid(), name, identity.GetName())
 	}
 	if uid != "" && identity.GetUid() != uid {
-		return invocation.ClientFailure(invocation.ExitRefused, "FAILED_PRECONDITION",
-			"Sandbox %s UID %s acts as Identity UID %s, expected %s", target.GetName(), target.GetUid(), uid, identity.GetUid())
+		return "", invocation.ClientFailure(invocation.ExitRefused, "FAILED_PRECONDITION",
+			"Sandbox %s UID %s acts as Identity UID %s, expected %s", environment, descriptor.GetUid(), uid, identity.GetUid())
 	}
 	if identity.Name == "" && uid == identity.Uid {
 		identity.Name = name
 	}
-	return nil
+	return descriptor.GetUid(), nil
 }
 
 func (a *commands) submitInputCommand() *cobra.Command {
@@ -384,15 +367,14 @@ func sessionLine(session *dispatcherpb.Session) (string, error) {
 	if session.GetStatus() == nil {
 		return "", invocation.InvalidResponse("no materialization status in the Session")
 	}
-	target := sessionplacement.Target(session.GetPlacement())
-	if target.GetName() == "" || target.GetUid() == "" {
+	uid := sessionplacement.TargetUID(session.GetPlacement())
+	if uid == "" {
 		return "", invocation.InvalidResponse("no exact environment target in the Session")
 	}
 	line := invocation.Fields(
 		session.GetSessionId(),
 		invocation.EnumSuffix(session.GetStatus().GetMaterialization().String(), "MATERIALIZATION_"),
-		target.GetName(),
-		"Kubernetes Sandbox UID "+target.GetUid(),
+		"Environment UID "+uid,
 	)
 	if session.GetStatus().GetDetached() {
 		line += invocation.Fields("detached", "previous Environment")

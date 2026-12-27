@@ -471,7 +471,7 @@ async def deployed_session_command_cannot_cross_deletion(
                     == session_dispatcher_pb2.SessionStatus.REQUIRED_ENVIRONMENT_DELETED
                 )
         assert retained.session.status.materialization == session_dispatcher_pb2.SessionStatus.MATERIALIZATION_ACCEPTED
-        assert retained.session.placement.environment_hosted.environment.uid == uid
+        assert retained.session.placement.environment_hosted.environment_uid == uid
         retry = await dispatcher.CreateSession(
             session_dispatcher_pb2.CreateSessionRequest(session_id=session, spec=spec, identity=identity), timeout=15
         )
@@ -494,7 +494,7 @@ async def deployed_session_command_cannot_cross_deletion(
         replacement_session = str(uuid4())
         replacement_spec = session_pb2.SessionSpec()
         replacement_spec.CopyFrom(spec)
-        replacement_spec.placement.environment_hosted.environment.uid = replacement
+        replacement_spec.placement.environment_hosted.environment_uid = replacement
         # A replacement Environment can host a new Session, but cannot adopt the old one.
         await dispatcher.CreateSession(
             session_dispatcher_pb2.CreateSessionRequest(
@@ -567,9 +567,7 @@ async def deployed_session_command_cannot_cross_deletion(
                         await asyncio.sleep(1)
             assert restored.session.session_id == session
             assert restored.session.placement_generation == attach.expected_generation + 1
-            assert restored.session.placement.environment_hosted.environment == session_pb2.ExactEnvironment(
-                name=destination.name, uid=destination.uid
-            )
+            assert restored.session.placement.environment_hosted.environment_uid == destination.uid
         async with asyncio.timeout(120):
             while True:
                 receipt = await dispatcher.GetDispatch(

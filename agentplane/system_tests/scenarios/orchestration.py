@@ -113,7 +113,7 @@ async def launcher_drives_only_the_sandbox_it_launched(
             "placement": {
                 "environment_hosted": {
                     "harness": session_pb2.Harness.Name(harness),
-                    "environment": json_format.MessageToDict(environment_target),
+                    "environment_uid": environment_target.uid,
                 }
             },
             "model": offered_model,

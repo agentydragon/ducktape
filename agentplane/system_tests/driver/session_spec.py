@@ -10,9 +10,7 @@ def environment_session_spec(
 ) -> session_pb2.SessionSpec:
     return session_pb2.SessionSpec(
         placement=session_pb2.SessionPlacement(
-            environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                environment=session_pb2.ExactEnvironment(name=sandbox, uid=sandbox_uid), harness=harness
-            )
+            environment_hosted=session_pb2.EnvironmentHostedPlacement(environment_uid=sandbox_uid, harness=harness)
         ),
         model=model,
         cwd=cwd,

@@ -131,10 +131,7 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	if setupScript != nil && utf8.RuneCountInString(*setupScript) > MaxSetupScriptCharacters {
 		return nil, status.Error(codes.InvalidArgument, "setup script exceeds maximum length")
 	}
-	if exact := sessionplacement.Target(spec.GetPlacement()); exact != nil && exact.GetName() == "" {
-		exact.Name = environment.GetName()
-	}
-	if !matchesEnvironment(environment.GetName(), environment.GetUid(), spec.GetPlacement()) {
+	if !matchesEnvironment(environment.GetUid(), spec.GetPlacement()) {
 		return nil, status.Error(codes.InvalidArgument, "Session placement does not match requested Sandbox")
 	}
 	spec.Cwd = replaceSessionID(spec.GetCwd(), id.String())
@@ -153,16 +150,15 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 		return nil, sessionRPCError(err, "Session Dispatcher could not confirm Thread creation; check this attempt before retrying")
 	}
 	session := response.GetSession()
-	if session.GetSessionId() != id.String() || !matchesEnvironment(environment.GetName(), environment.GetUid(), session.GetPlacement()) {
+	if session.GetSessionId() != id.String() || !matchesEnvironment(environment.GetUid(), session.GetPlacement()) {
 		slog.ErrorContext(ctx, "Dispatcher session response did not confirm requested identity", "session_id", id)
 		return nil, status.Errorf(codes.Unknown, "Dispatcher result for session %s was not confirmed; reconcile this identity", id)
 	}
 	return &apppb.CreateSessionResponse{Session: session}, nil
 }
 
-func matchesEnvironment(name, uid string, placement *sessionpb.SessionPlacement) bool {
-	target := sessionplacement.Target(placement)
-	return target.GetName() == name && target.GetUid() == uid
+func matchesEnvironment(uid string, placement *sessionpb.SessionPlacement) bool {
+	return uid != "" && sessionplacement.TargetUID(placement) == uid
 }
 
 func sessionRPCError(err error, operation string) error {
@@ -203,8 +199,7 @@ func sessionDefaults(environmentPresets map[string]*publicconfig.SandboxPreset, 
 		if !ok {
 			return nil, nil, errors.New("Sandbox preset " + quote(presetName) + " names an unknown ThreadPreset")
 		}
-		exact := &sessionpb.ExactEnvironment{Name: environment.GetName(), Uid: environment.GetUid()}
-		defaults.Placement = sessionplacement.ForHarness(thread.GetHarness(), exact)
+		defaults.Placement = sessionplacement.ForHarness(thread.GetHarness(), environment.GetUid())
 		defaults.Model = thread.GetModel()
 		defaults.Cwd = thread.GetCwd()
 		defaults.ReasoningEffort = thread.GetReasoningEffort()

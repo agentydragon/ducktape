@@ -37,7 +37,7 @@ import (
 func createRequest() store.ExecutionRequest {
 	return requestFor("create", map[string]any{
 		"session_id": serviceexectest.SessionID, "identity": map[string]string{"uid": "test-identity-uid"},
-		"spec": map[string]any{"cwd": "/workspace", "instructions": "Investigate the child task.", "placement": map[string]any{"environment_hosted": map[string]any{"harness": "HARNESS_CLAUDE", "environment": map[string]string{"uid": "sandbox-uid-1"}}}},
+		"spec": map[string]any{"cwd": "/workspace", "instructions": "Investigate the child task.", "placement": map[string]any{"environment_hosted": map[string]any{"harness": "HARNESS_CLAUDE", "environment_uid": "sandbox-uid-1"}}},
 	})
 }
 
@@ -52,7 +52,7 @@ func TestOpenForwardsRecordedCallerAndReturnsTypedSession(t *testing.T) {
 	if outcome.State != store.ExecutionSucceeded {
 		t.Fatalf("outcome state = %s, want succeeded (%s)", outcome.State, outcome.Error)
 	}
-	if backend.GotOpen == nil || backend.GotOpen.GetSessionId() != serviceexectest.SessionID || backend.GotOpen.GetIdentity().GetName() != "" || backend.GotOpen.GetIdentity().GetUid() != "test-identity-uid" || backend.GotOpen.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment().GetUid() != "sandbox-uid-1" ||
+	if backend.GotOpen == nil || backend.GotOpen.GetSessionId() != serviceexectest.SessionID || backend.GotOpen.GetIdentity().GetName() != "" || backend.GotOpen.GetIdentity().GetUid() != "test-identity-uid" || backend.GotOpen.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironmentUid() != "sandbox-uid-1" ||
 		backend.GotOpen.GetSpec().GetInstructions() != "Investigate the child task." || backend.GotOpen.GetSpec().GetCwd() != "/workspace" {
 		t.Fatalf("CreateSession request = %v", backend.GotOpen)
 	}
@@ -61,9 +61,7 @@ func TestOpenForwardsRecordedCallerAndReturnsTypedSession(t *testing.T) {
 			SessionID string `json:"session_id"`
 			Placement struct {
 				EnvironmentHosted struct {
-					Environment struct {
-						UID string `json:"uid"`
-					} `json:"environment"`
+					EnvironmentUID string `json:"environment_uid"`
 				} `json:"environment_hosted"`
 			} `json:"placement"`
 			Status struct {
@@ -74,7 +72,7 @@ func TestOpenForwardsRecordedCallerAndReturnsTypedSession(t *testing.T) {
 	if err := json.Unmarshal(outcome.Result, &result); err != nil {
 		t.Fatal(err)
 	}
-	if result.Session.SessionID != serviceexectest.SessionID || result.Session.Placement.EnvironmentHosted.Environment.UID != "sandbox-uid-1" || result.Session.Status.Materialization != "MATERIALIZATION_WAITING" {
+	if result.Session.SessionID != serviceexectest.SessionID || result.Session.Placement.EnvironmentHosted.EnvironmentUID != "sandbox-uid-1" || result.Session.Status.Materialization != "MATERIALIZATION_WAITING" {
 		t.Fatalf("opening result = %+v", result.Session)
 	}
 }

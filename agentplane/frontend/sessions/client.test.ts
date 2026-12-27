@@ -53,7 +53,7 @@ function watchedSession(id = "thread-id", name = "sandbox", uid = "sandbox-uid")
   return create(SessionSchema, {
     sessionId: id,
     createdAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
-    placement: { kind: { case: "environmentHosted", value: { environment: { name, uid }, harness: Harness.CLAUDE } } },
+    placement: { kind: { case: "environmentHosted", value: { environmentUid: uid, harness: Harness.CLAUDE } } },
   });
 }
 
@@ -80,7 +80,7 @@ it("keeps app metadata and History SessionSummary in their generated message sha
         placement: {
           kind: {
             case: "environmentHosted",
-            value: { environment: { name: "sandbox", uid: "sandbox-uid" }, harness: Harness.CLAUDE },
+            value: { environmentUid: "sandbox-uid", harness: Harness.CLAUDE },
           },
         },
         model: "model",

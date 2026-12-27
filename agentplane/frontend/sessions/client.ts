@@ -7,7 +7,7 @@ import { historyServiceClient } from "../transport/history_service_client";
 import { required } from "../transport/response_fields";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
 import { TurnStatusSchema } from "../../proto/event_pb";
-import { type ExactEnvironment, Harness, HarnessSchema } from "../../proto/session_pb";
+import { Harness, HarnessSchema } from "../../proto/session_pb";
 import { ThreadMetadataSchema, type ThreadMetadata } from "../../app/api/app_service_pb";
 import {
   SessionSummarySchema,
@@ -268,7 +268,7 @@ export async function attachSession(sessionId: string, expectedGeneration: bigin
   if (
     session?.sessionId !== sessionId ||
     session.placementGeneration !== expectedGeneration + 1n ||
-    sessionEnvironment(session)?.uid !== uid
+    sessionEnvironmentUid(session) !== uid
   )
     throw new Error("Attachment unconfirmed. Check this Session before retrying.");
 }
@@ -416,13 +416,15 @@ export function selectThreadWindow(
     });
   const candidates = [...liveCandidates, ...historicalCandidates].filter((thread) => {
     const id = thread.metadata.threadId;
-    const environment = sessionEnvironment(thread.session);
-    if (listing.sandboxUID && environment?.uid !== listing.sandboxUID) return false;
+    const environment = sessionEnvironmentUid(thread.session);
+    if (listing.sandboxUID && environment !== listing.sandboxUID) return false;
     return (
       search === null ||
       id.toLowerCase().startsWith(search) ||
       thread.metadata.name?.toLowerCase().includes(search) ||
-      environment?.name.toLowerCase().includes(search)
+      (environment &&
+        thread.summary.environmentUid === environment &&
+        thread.summary.environmentName?.toLowerCase().includes(search))
     );
   });
   candidates.sort((left, right) => {
@@ -472,13 +474,13 @@ export function summaryEnvironment(
     : { name: summary.environmentName, uid: summary.environmentUid };
 }
 
-export function sessionEnvironment(session: Session | undefined): ExactEnvironment | undefined {
+export function sessionEnvironmentUid(session: Session | undefined): string | undefined {
   const placement = session?.placement?.kind;
   switch (placement?.case) {
     case "environmentHosted":
-      return placement.value.environment;
+      return placement.value.environmentUid;
     case "centralSamplerV1":
-      return placement.value.executorEnvironment;
+      return placement.value.executorEnvironmentUid;
     default:
       return undefined;
   }

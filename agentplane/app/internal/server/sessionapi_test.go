@@ -231,10 +231,10 @@ func TestSessionConnectAcceptsCentralPlacementWithoutPreset(t *testing.T) {
 	peer.environment.Configuration = nil
 	handler, fixture := sessionTestHandler(t, peer)
 	body := `{"environmentUid":"uid","session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_uid":"identity-uid",
- "spec":{"placement":{"centralSamplerV1":{"executorEnvironment":{"uid":"uid"}}}}}`
+ "spec":{"placement":{"centralSamplerV1":{"executorEnvironmentUid":"uid"}}}}`
 	response := sessionTestRequest(fixture, handler, sessionProcedure, body)
-	target := peer.opening.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment()
-	if response.Code != http.StatusOK || target.GetName() != "demo" || target.GetUid() != "uid" {
+	target := peer.opening.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironmentUid()
+	if response.Code != http.StatusOK || target != "uid" {
 		t.Fatalf("HTTP %d, opening %v: %s", response.Code, peer.opening, response.Body.String())
 	}
 }
@@ -251,8 +251,8 @@ func TestSessionConnectRejectsStaleIdentityUID(t *testing.T) {
 func TestSessionConnectRejectsMismatchedPlacementBeforeEffects(t *testing.T) {
 	for _, placement := range []string{
 		`{"environment_hosted":{"environment":{"name":"demo"},"harness":"HARNESS_CODEX"}}`,
-		`{"environment_hosted":{"environment":{"name":"other","uid":"uid"},"harness":"HARNESS_CODEX"}}`,
-		`{"central_sampler_v1":{"executor_environment":{"name":"demo","uid":"stale"}}}`,
+		`{"environment_hosted":{"environmentUid":"stale","harness":"HARNESS_CODEX"}}`,
+		`{"central_sampler_v1":{"executor_environment_uid":"stale"}}`,
 		`null`,
 	} {
 		peer := &sessionTestPeer{environment: sessionTestEnvironment()}
@@ -294,8 +294,8 @@ func TestSessionConnectRequiresDispatcherConfirmation(t *testing.T) {
 	const id = "b351b316-fdc4-4f50-a642-758992ae3323"
 	for _, session := range []*dispatcherpb.Session{
 		nil,
-		{SessionId: uuid.NewString(), Placement: sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CODEX, &sessionpb.ExactEnvironment{Name: "demo", Uid: "uid"})},
-		{SessionId: id, Placement: sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CODEX, &sessionpb.ExactEnvironment{Name: "demo", Uid: "other"})},
+		{SessionId: uuid.NewString(), Placement: sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CODEX, "uid")},
+		{SessionId: id, Placement: sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CODEX, "other")},
 	} {
 		peer := &sessionTestPeer{environment: sessionTestEnvironment(), reply: &dispatcherpb.CreateSessionResponse{Session: session}}
 		handler, fixture := sessionTestHandler(t, peer)

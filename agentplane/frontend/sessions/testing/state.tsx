@@ -128,7 +128,7 @@ export function threadView({ metadata = {}, summary = {}, historical, ...init }:
       kind: {
         case: "environmentHosted" as const,
         value: {
-          environment: { name: sandboxInit?.name ?? sandbox.name, uid: sandboxInit?.uid ?? sandbox.uid },
+          environmentUid: sandboxInit?.uid ?? sandbox.uid,
           harness: Harness.CLAUDE,
         },
       },

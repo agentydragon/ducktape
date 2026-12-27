@@ -132,7 +132,7 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 		SessionId: controlID, Identity: foreignIdentity,
 		Spec: &sessionpb.SessionSpec{Model: "test-model", Cwd: "/workspace", Placement: &sessionpb.SessionPlacement{
 			Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
-				Environment: &sessionpb.ExactEnvironment{Name: created.Name, Uid: created.Uid}, Harness: sessionpb.Harness_HARNESS_CODEX,
+				EnvironmentUid: created.Uid, Harness: sessionpb.Harness_HARNESS_CODEX,
 			}},
 		}},
 	})

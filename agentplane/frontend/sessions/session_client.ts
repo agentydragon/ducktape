@@ -32,11 +32,11 @@ export async function createSession(
   const placement = session.placement?.kind;
   const exactTarget =
     placement?.case === "environmentHosted"
-      ? placement.value.environment
+      ? placement.value.environmentUid
       : placement?.case === "centralSamplerV1"
-        ? placement.value.executorEnvironment
+        ? placement.value.executorEnvironmentUid
         : undefined;
-  if (exactTarget?.name !== target.name || exactTarget?.uid !== target.uid) {
+  if (exactTarget !== target.uid) {
     throw new Error("App acknowledged a different Environment identity");
   }
   return session;

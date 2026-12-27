@@ -24,7 +24,10 @@ class TestActionPresentations(ActionPresentationCases):
                 "session_id": EXAMPLE_SESSION,
                 "spec": {
                     "placement": {
-                        "environment_hosted": {"environment": EXAMPLE_ENVIRONMENT, "harness": "HARNESS_CODEX"}
+                        "environment_hosted": {
+                            "environment_uid": EXAMPLE_ENVIRONMENT["uid"],
+                            "harness": "HARNESS_CODEX",
+                        }
                     },
                     "model": "gpt-5.4",
                     "cwd": "/workspace",

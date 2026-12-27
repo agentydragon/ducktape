@@ -64,7 +64,7 @@ async def test_agent_create_retries_unavailable_without_creating_another_session
     assert isinstance(first.args[0], UUID)
     assert first.kwargs["overrides"]["model"] == "test-model"
     assert first.kwargs["overrides"]["placement"]["environmentHosted"] == {
-        "environment": {"name": "test-sandbox", "uid": "00000000-0000-4000-8000-000000000001"},
+        "environmentUid": "00000000-0000-4000-8000-000000000001",
         "harness": "HARNESS_CODEX",
     }
     client.wait_for_thread_projection.assert_awaited_once_with(first.args[0], timeout_s=RUNNER_ANSWERS_SECONDS)

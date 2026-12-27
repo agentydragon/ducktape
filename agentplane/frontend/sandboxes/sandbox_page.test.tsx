@@ -1299,7 +1299,7 @@ it("resolves an accepted Session from the live matching Thread projection exactl
           kind: {
             case: "environmentHosted",
             value: {
-              environment: { name: "startup-test", uid: readySandbox.uid },
+              environmentUid: readySandbox.uid,
               harness: Harness.CODEX,
             },
           },
@@ -1388,7 +1388,7 @@ it("opens the client-minted Session ID returned by CreateSession", async () => {
           kind: {
             case: "environmentHosted",
             value: {
-              environment: { name: "startup-test", uid: readySandbox.uid },
+              environmentUid: readySandbox.uid,
               harness: Harness.CODEX,
             },
           },
@@ -1497,7 +1497,7 @@ it("defaults new threads to an offered harness while retaining existing Claude t
   const body = createdSession(sessions);
   expect(body.spec.placement).toEqual({
     environmentHosted: {
-      environment: { name: readySandbox.name, uid: readySandbox.uid },
+      environmentUid: readySandbox.uid,
       harness: "HARNESS_CODEX",
     },
   });
@@ -1712,7 +1712,7 @@ it("launches a configured central sampler while preserving the native offerings"
   const body = createdSession(sessions);
   expect(body.spec.placement).toEqual({
     centralSamplerV1: {
-      executorEnvironment: { name: readySandbox.name, uid: readySandbox.uid },
+      executorEnvironmentUid: readySandbox.uid,
     },
   });
   expect(body.setupScript?.kind.value).toBe("echo executor-setup");

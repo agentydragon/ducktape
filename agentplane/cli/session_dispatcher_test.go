@@ -81,7 +81,7 @@ type sessionListFixture struct {
 func (f *sessionListFixture) ListSessions(_ context.Context, _ *dispatcherpb.ListSessionsRequest) (*dispatcherpb.ListSessionsResponse, error) {
 	return &dispatcherpb.ListSessionsResponse{
 		Sessions: []*dispatcherpb.Session{{
-			SessionId: "58cae82c-453d-4de7-ae5b-17a8f7596077", Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: "queued-sandbox", Uid: "queued-sandbox-uid"}}}},
+			SessionId: "58cae82c-453d-4de7-ae5b-17a8f7596077", Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{EnvironmentUid: "queued-sandbox-uid"}}},
 			Status: &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_MATERIALIZATION_WAITING},
 		}},
 		NextPageToken: "next-page",
@@ -115,7 +115,7 @@ func sessionCreateEndpoint(t *testing.T, fixture *createSessionFixture) string {
 func TestCreateSessionSendsTheNamedIdentity(t *testing.T) {
 	fixture := &createSessionFixture{}
 	env := map[string]string{"AGENTPLANE_SESSIONS_URL": sessionCreateEndpoint(t, fixture)}
-	spec := `{"placement":{"environmentHosted":{"environment":{"name":"test-sandbox","uid":"test-sandbox-uid"}}}}`
+	spec := `{"placement":{"environmentHosted":{"environmentUid":"test-sandbox-uid"}}}`
 	code, stdout, stderr := invoke(env, "session-dispatcher", "create", "58cae82c-453d-4de7-ae5b-17a8f7596077",
 		"--sandbox", "test-sandbox", "--sandbox-uid", "test-sandbox-uid",
 		"--identity", "test-agent", "--identity-uid", "test-identity-uid", "--spec", spec)
@@ -127,7 +127,7 @@ func TestCreateSessionSendsTheNamedIdentity(t *testing.T) {
 	}
 }
 
-func TestCreateSessionFromEnvironmentNamePinsExactEnvironmentAndIdentity(t *testing.T) {
+func TestCreateSessionFromEnvironmentNamePinsEnvironmentUIDAndIdentity(t *testing.T) {
 	environments := &environmentFixture{actingIdentity: &identitypb.Identity{Name: "workspace-agent", Uid: "acting-uid"}}
 	sessions := &createSessionFixture{}
 	env := environmentVars(environmentEndpoint(t, environments))
@@ -141,7 +141,7 @@ func TestCreateSessionFromEnvironmentNamePinsExactEnvironmentAndIdentity(t *test
 		t.Fatalf("lookup = %v; want sandbox-one", lookup)
 	}
 	request := onlyRequest[*dispatcherpb.CreateSessionRequest](t, &sessions.unaryLog)
-	if target := request.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment(); target.GetName() != "sandbox-one" || target.GetUid() != "sandbox-uid-1" {
+	if target := request.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironmentUid(); target != "sandbox-uid-1" {
 		t.Fatalf("Session placement target = %v; want the resolved Sandbox", target)
 	}
 	if identity := request.GetIdentity(); identity.GetName() != "workspace-agent" || identity.GetUid() != "acting-uid" {
@@ -153,12 +153,12 @@ func TestCreateSessionNeverFollowsNameForAPinnedPlacement(t *testing.T) {
 	sessions := &createSessionFixture{createErr: status.Error(codes.NotFound, "environment not found")}
 	env := map[string]string{"AGENTPLANE_SESSIONS_URL": sessionCreateEndpoint(t, sessions)}
 	code, stdout, stderr := invoke(env, "session-dispatcher", "create", "58cae82c-453d-4de7-ae5b-17a8f7596077",
-		"--sandbox", "sandbox-one", "--identity-uid", "acting-uid", "--spec", `{"placement":{"centralSamplerV1":{"executorEnvironment":{"name":"sandbox-one","uid":"old-uid"}}}}`)
+		"--sandbox", "sandbox-one", "--identity-uid", "acting-uid", "--spec", `{"placement":{"centralSamplerV1":{"executorEnvironmentUid":"old-uid"}}}`)
 	if code != invocation.ExitNotFound || stdout != "" {
 		t.Fatalf("create with stale placement: exit %d, stdout %q, stderr %q; want NotFound", code, stdout, stderr)
 	}
-	target := onlyRequest[*dispatcherpb.CreateSessionRequest](t, &sessions.unaryLog).GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment()
-	if target.GetUid() != "old-uid" {
+	target := onlyRequest[*dispatcherpb.CreateSessionRequest](t, &sessions.unaryLog).GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironmentUid()
+	if target != "old-uid" {
 		t.Fatalf("pinned placement = %v; want old-uid", target)
 	}
 }
@@ -190,7 +190,7 @@ func TestCreateSessionReportsOriginalPinsWhenDispatcherRefuses(t *testing.T) {
 	}
 	onlyRequest[*environmentpb.GetEnvironmentByNameRequest](t, &environments.unaryLog)
 	request := onlyRequest[*dispatcherpb.CreateSessionRequest](t, &sessions.unaryLog)
-	if target := request.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment(); target.GetUid() != "sandbox-uid-1" {
+	if target := request.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironmentUid(); target != "sandbox-uid-1" {
 		t.Fatalf("central Session target = %v; want the original UID", target)
 	}
 }
