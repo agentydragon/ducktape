@@ -125,7 +125,7 @@ The app neither reconciles Sandboxes nor connects directly to runners.
 Dispatcher can accept a command and deliver it without a browser session or app process.
 Providers can append to its mailbox while the Session is offline. An append, a wake request,
 command admission and harness execution are separate outcomes. Keep one owner for each.
-Runtime journals reach History independently of the app; the archive outlives the Runtime volume.
+Runtime journals reach History independently of the app; the archive outlives the Sandbox.
 
 ## Existing staging data
 

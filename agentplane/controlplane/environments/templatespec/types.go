@@ -49,10 +49,8 @@ type WorkspaceVolume struct {
 
 // SandboxTemplateSpec sets the Sandbox's kind: exactly one of Pod or VM.
 // +kubebuilder:validation:ExactlyOneOf=pod;vm
+// +kubebuilder:validation:XValidation:rule="self.stateVolume.layout.type == 'DirectoryTree' && !has(self.stateVolume.layout.filesystem)",message="state volume requires DirectoryTree without a filesystem"
 // +kubebuilder:validation:XValidation:rule="!has(self.workspaceVolume) || !has(self.pod) || self.workspaceVolume.layout.type == 'DirectoryTree'",message="Pod workspaces require DirectoryTree layout"
-// +kubebuilder:validation:XValidation:rule="has(self.pod) || has(self.runtimeVolume)",message="VM templates require a Runtime volume"
-// +kubebuilder:validation:XValidation:rule="(self.stateVolume.layout.type == 'DirectoryTree' && (!has(self.runtimeVolume) || self.runtimeVolume.layout.type == 'DirectoryTree'))",message="Pod and VM state and Runtime volumes require DirectoryTree without a filesystem"
-// +kubebuilder:validation:XValidation:rule="!has(self.runtimeVolume) || (self.runtimeVolume.name != self.stateVolume.name && (!has(self.workspaceVolume) || self.workspaceVolume.name != self.runtimeVolume.name))",message="Runtime volume name must differ from state and workspace"
 // +kubebuilder:validation:XValidation:rule="!has(self.workspaceVolume) || self.workspaceVolume.name != self.stateVolume.name",message="state and workspace volumes need distinct names"
 type SandboxTemplateSpec struct {
 	// +kubebuilder:validation:Schemaless
@@ -66,8 +64,6 @@ type SandboxTemplateSpec struct {
 	VM *kubevirtv1.VirtualMachineSpec `json:"vm,omitempty"`
 	// StateVolume holds Session journals, harness homes and Session records. A Sandbox may attach an
 	// independent HarnessStore Volume here, which can move to another Sandbox.
-	StateVolume StateVolume `json:"stateVolume"`
-	// RuntimeVolume is a Sandbox-owned claim deleted with the Sandbox. Native Pods may omit it.
-	RuntimeVolume   *StateVolume     `json:"runtimeVolume,omitempty"`
+	StateVolume     StateVolume      `json:"stateVolume"`
 	WorkspaceVolume *WorkspaceVolume `json:"workspaceVolume,omitempty"`
 }

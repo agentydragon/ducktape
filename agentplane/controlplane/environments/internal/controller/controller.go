@@ -93,9 +93,6 @@ type Reconciler struct {
 // StateVolumeName is the Sandbox's state PVC.
 func StateVolumeName(sandbox string) string { return sandbox + "-state" }
 
-// RuntimeVolumeName is the Sandbox's Runtime PVC.
-func RuntimeVolumeName(sandbox string) string { return sandbox + "-runtime" }
-
 // WorkspaceVolumeName is the Sandbox's retained workspace PVC.
 func WorkspaceVolumeName(sandbox string) string { return sandbox + "-workspace" }
 
@@ -192,11 +189,6 @@ func (r *Reconciler) reconcileOwned(ctx context.Context, sandbox *sandboxapi.San
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	if blocked == nil {
-		if blocked, err = r.ensureRuntimeVolume(ctx, sandbox, &w); err != nil {
-			return ctrl.Result{}, err
-		}
-	}
 	gate := credentialGate
 	if identityGate != nil {
 		gate = identityGate
@@ -271,9 +263,6 @@ func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 			if blocked, err := r.ensureStateVolume(ctx, sandbox, &w); blocked != nil || err != nil {
 				return w, blocked, err
 			}
-		}
-		if blocked, err := r.ensureRuntimeVolume(ctx, sandbox, &w); blocked != nil || err != nil {
-			return w, blocked, err
 		}
 		// Only a running Environment Runtime seals, so a stopped Sandbox runs once more; the Session Dispatcher
 		// refuses every new Session and command for a deleting Sandbox.
@@ -584,9 +573,6 @@ func render(sandbox *sandboxapi.Sandbox, template *recordstore.Template, credent
 	spec := podTemplate.Spec.DeepCopy()
 	type managedVolume struct{ name, claim string }
 	managed := []managedVolume{{template.Spec.StateVolume.Name, stateClaimName(sandbox)}}
-	if runtime := template.Spec.RuntimeVolume; runtime != nil {
-		managed = append(managed, managedVolume{runtime.Name, RuntimeVolumeName(sandbox.Name)})
-	}
 	if workspace := template.Spec.WorkspaceVolume; workspace != nil {
 		managed = append(managed, managedVolume{workspace.Name, workspaceClaimName(sandbox)})
 	}

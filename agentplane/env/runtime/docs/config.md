@@ -50,7 +50,6 @@ Environment Runtime environment changes or state ownership begins.
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `session_reconcile_concurrency`   | Optional positive count of concurrent Session COSI reconciliations; defaults to `16` and does not limit Session admission.                                                                                                                  |
 | `state_dir`                       | Required absolute path of the state volume: Session journals, harness homes and Session records; deployed as `/state`.                                                                                                                      |
-| `runtime_dir`                     | Required absolute path of the Runtime volume, distinct from `state_dir`. Deployed as `/runtime`.                                                                                                                                            |
 | `initialization_cwd`              | Ignored. Templates still supply the absolute path for older Runtimes that require it on restart.                                                                                                                                            |
 | `workspace_root`                  | Optional absolute directory constraining Session working directories. Omission permits requested absolute paths directly.                                                                                                                   |
 | `control`                         | Required Environment Runtime listener with `listen_address` (`host:port`) and explicit `security` (`mtls` or `insecure`).                                                                                                                   |
@@ -199,7 +198,6 @@ The paths consumed by Runtime and tools are identical.
 | `/run/agentplane/environment/bin/agentplane-environment-runtime` | Environment, Session and Execution owner; Pod PID 1. |
 | `/run/agentplane/environment/bin/agentplane-execution-service`   | Pod execution companion entrypoint.                  |
 | `/state`                                                         | Durable Session journals and native persistence.     |
-| `/runtime`                                                       | Environment-owned Runtime volume.                    |
 | `/state/workspaces`                                              | Sandbox-owned workspace storage.                     |
 
 The Pod also mounts the CA at the system trust location for clients which do not read CA environment

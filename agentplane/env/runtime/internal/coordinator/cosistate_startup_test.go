@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/cosistate"
@@ -78,17 +76,5 @@ func TestRuntimeReleasesDatabaseWhenSupervisionPreparationFails(t *testing.T) {
 	}
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestRuntimeLeavesRetiredStoreUntouched(t *testing.T) {
-	config := lifecycleConfig(t, t.TempDir(), "/bin/false")
-	path := filepath.Join(config.RuntimeDir, "runtime-resources.db")
-	if err := os.WriteFile(path, []byte("unreadable legacy store"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	newLifecycleRuntime(t, config)
-	if data, err := os.ReadFile(path); err != nil || string(data) != "unreadable legacy store" {
-		t.Fatalf("legacy store changed: %q, %v", data, err)
 	}
 }

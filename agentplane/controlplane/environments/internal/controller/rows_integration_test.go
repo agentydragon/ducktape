@@ -53,7 +53,6 @@ func TestSandboxRunsFromItsRow(t *testing.T) {
 	})
 	claims := []client.ObjectKey{
 		{Namespace: ns, Name: StateVolumeName(sandbox.Name)},
-		{Namespace: ns, Name: RuntimeVolumeName(sandbox.Name)},
 	}
 	eventually.Eventually(t, "the row, its Pod, its PVCs and its registration to go", func() bool {
 		for _, claim := range claims {
