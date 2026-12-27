@@ -77,6 +77,7 @@ reports them and the Goose schema version to the App only.
 
 Goose 78 retires the completed placement and response summary jobs. Goose 79
 creates an empty [executor selection](migrations/00079_executor_selection.sql).
+Goose 80 registers the initial empty pass so the App can report its status.
 Deployment alone selects no Sessions and starts no executor rewrites.
 **Before selecting Sessions**, drain writers of named executors and their open execution
 streams. Runtime compares the full scope of a live connection when resuming it.

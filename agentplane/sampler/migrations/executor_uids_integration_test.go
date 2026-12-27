@@ -390,16 +390,13 @@ func TestExecutorUIDsOnlyMigrateReviewedSessions(t *testing.T) {
 			t.Fatalf("unexpected executor or pin change for %s", id)
 		}
 	}
-	if postgres.Count(t, db, "SELECT count(*) FROM central_sampler_background_migration WHERE name=$1", executorUIDsName) != 0 {
-		t.Fatal("enqueued before any selection")
-	}
-	step := runBatch(t, db, func(ctx context.Context, tx *sql.Tx) (background.Step[string], error) {
-		return executorUIDs(4)(ctx, tx, nil)
-	})
-	if step.Next != nil || step.Skipped != 0 || step.Rows != 0 {
-		t.Fatalf("empty selection: %+v", step)
-	}
 	finish := Background.RequireFinished(executorUIDsName, testOptions)
+	if err := finish(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"a", "b", "c"} {
+		unchanged(id)
+	}
 	selectExecutor(t, db, oldExecutor("c"))
 	if err := finish(ctx, db); err != nil {
 		t.Fatal(err)

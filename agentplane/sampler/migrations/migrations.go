@@ -26,6 +26,8 @@ var schema = migrate.Schema{
 			[]string{"sampler_session", "sampler_intent", "sampler_event", "sampler_event_block"},
 			"response_summary_events", "response_summary_blocks", "response_summary_intents", "session_placement_uids",
 		)}, nil),
+		// Report the empty initial pass to the App. Only reviewed selections can supply work.
+		goose.NewGoMigration(80, &goose.GoFunc{RunTx: Background.Enqueue(executorUIDsName)}, nil),
 	},
 	Files: migrationFiles, Table: "central_sampler_goose_version", LockID: 7241821,
 }

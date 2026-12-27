@@ -17,10 +17,11 @@ CREATE TABLE sampler_executor_selection (
 CREATE FUNCTION enqueue_executor_selection() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF EXISTS (SELECT FROM added) THEN
-        INSERT INTO central_sampler_background_migration AS progress (name)
-        VALUES ('session_executor_uids')
-        ON CONFLICT (name) DO UPDATE SET cursor=NULL, pass_skipped=0,
-            pass=progress.pass+1, finished_at=NULL;
+        UPDATE central_sampler_background_migration SET cursor=NULL, pass_skipped=0,
+            pass=pass+1, finished_at=NULL WHERE name='session_executor_uids';
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'executor selection requires sampler migration 80';
+        END IF;
     END IF;
     RETURN NULL;
 END;
