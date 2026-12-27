@@ -410,6 +410,8 @@ def _token_provisioner(scope: Construct) -> None:
         "token-provisioner-cronjob",
         metadata=k8s.ObjectMeta(name=_TOKEN_PROVISIONER, namespace=NAMESPACE, labels=labels),
         spec=k8s.CronJobSpec(
+            # Let any in-flight run finish before Crossplane takes over ha-mcp-cluster.
+            suspend=True,
             # A valid token costs one request, so the interval is what bounds how long a missing or
             # refused one lasts.
             schedule="*/15 * * * *",
