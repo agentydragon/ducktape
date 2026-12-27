@@ -34,7 +34,7 @@ structure Config where
 inductive SortPlan where
   | distinctStringRecords
   | numericTuples
-  | permutation (property : String) (keys : List (List Nat)) (order : List Nat)
+  | permutation (observation : ArraySortObservation)
 
 /-- The embedding supplies implementation-defined choices and external inputs.
 Its state is independent of the ECMAScript heap and native continuations. -/
@@ -375,11 +375,12 @@ def start (config : Config) (services : Services Input) (platformCallable : Host
       | some (ms, next) => ⟨.done (.prim (.num ms)), ({s with calls := s.calls.push "Date.now"}, next), none⟩
     | some .arraySort, receiver, (compareFn :: _), false =>
       let (plan, next) := services.sortPlan input
-      let prim := match plan with
-        | .distinctStringRecords => Prim.sortDistinctStringRecords
-        | .numericTuples => Prim.sortNumericTuples
-        | .permutation property keys order => Prim.replayArraySort property keys order
-      some ((request s (.prim prim [receiver, compareFn])).map (·, next) id)
+      match plan with
+      | .permutation observation =>
+        some ⟨.arraySortReplay observation receiver compareFn, (s, next), none⟩
+      | .distinctStringRecords | .numericTuples =>
+        let prim := if plan matches .numericTuples then Prim.sortNumericTuples else Prim.sortDistinctStringRecords
+        some ((request s (.prim prim [receiver, compareFn])).map (·, next) id)
     | _, _, _, _ => startOther ()
   | _ => startOther ()
 

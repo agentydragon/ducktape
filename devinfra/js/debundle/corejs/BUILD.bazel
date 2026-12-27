@@ -2303,6 +2303,7 @@ lean_library(
     deps = [
         ":machine_iterator",
         ":runtime_ecmascript_error_calls",
+        ":runtime_ecmascript_startup_array_sort",
         ":runtime_function_ops",
     ],
 )

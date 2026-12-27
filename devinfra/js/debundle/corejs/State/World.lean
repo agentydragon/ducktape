@@ -17,6 +17,14 @@ inductive WVal where
   | error (kind : ErrorKind) (msg : String)
   | host (name : HostIdentity)
 
+/-- The host's recorded comparison keys and selected permutation for a
+guarded Array.sort replay. The model rechecks both against its live heap. -/
+structure ArraySortObservation where
+  property : String
+  keys : List (List Nat)
+  order : List Nat
+  deriving DecidableEq, Repr
+
 /-- The values the evaluator can store on a host object. Only a previously
 handed object can cross by reference. Keep its callability with the handle
 so a later write cannot leave stale metadata behind. -/
@@ -116,6 +124,9 @@ inductive Request where
   | newIntegerView (kind : IntegerViewKind) (backing : HostIdentity) (length : Nat) (target : WVal)
   /-- A function whose body is part `part` of the code that runs; it keeps the bindings that code was handed. -/
   | newFunction (part : Nat) (name : String) (length : Nat) (constructor : Bool)
+  /-- Apply a recorded Array.sort observation to these handed values. The
+  evaluator validates the comparator, keys and permutation before writing. -/
+  | arraySortReplay (observation : ArraySortObservation) (receiver comparator : WVal)
   | prim (p : Prim) (args : List WVal)
 
 /-- How a call of a host function ends. The world can also report an unrepresentable result. -/

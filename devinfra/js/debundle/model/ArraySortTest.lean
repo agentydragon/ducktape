@@ -16,7 +16,7 @@ private def sortWorld (keys : List (List Nat)) (order : List Nat) : World where
   step := fun _ _ _ state => (.ret .undef, state)
   talk := fun
     | .host (.intrinsic .«%Array.prototype.sort%») receiver [comparator] false, state =>
-      (.prim (.replayArraySort "rank" keys order) [receiver, comparator], state)
+      (.arraySortReplay ⟨"rank", keys, order⟩ receiver comparator, state)
     | .host (.intrinsic .«%Array.prototype.sort%») _ _ false, state =>
       (.unknown "Array.sort has no supported observation", state)
     | .value value, state => (.done value, state)
@@ -72,7 +72,9 @@ private def expectUnknown (result : Res w α) (needle : String) : IO Unit := do
 private def checkFallbacks (order : List Nat) : IO Unit := do
   expectUnknown (runSort pinnedKeyUnits order pinnedKeys unsupportedComparator) "pure two-parameter"
   expectUnknown (runSort pinnedKeyUnits [0, 1, 2] pinnedKeys comparator) "ascending UTF-16 permutation"
+  expectUnknown (runSort pinnedKeyUnits [0, 0, 2] pinnedKeys comparator) "ascending UTF-16 permutation"
   expectUnknown (runSort pinnedKeyUnits order pinnedKeys comparator true) "dense array"
+  expectUnknown (runSort [[0x61], [0x62], [0x63]] order pinnedKeys comparator) "input keys differ"
   let repeated := [pinnedKeys[0]!, pinnedKeys[0]!, pinnedKeys[2]!]
   let repeatedUnits := [pinnedKeyUnits[0]!, pinnedKeyUnits[0]!, pinnedKeyUnits[2]!]
   expectUnknown (runSort repeatedUnits order repeated comparator) "comparison keys are repeated"

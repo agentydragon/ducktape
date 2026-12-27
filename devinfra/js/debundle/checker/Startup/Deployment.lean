@@ -24,10 +24,7 @@ structure NumberFormatting where
   radix : Nat
   text : String
 
-structure ArraySortObservation where
-  property : String
-  keys : List (List Nat)
-  order : List Nat
+abbrev ArraySortObservation := CoreJS.ArraySortObservation
 
 /-- Captures and consumption belong to the deployment, not to the ECMAScript realm. -/
 structure StartupReplay where
@@ -55,7 +52,7 @@ def StartupReplay.services (tape : StartupReplay) : ECMAScriptStartup.Services S
   sortPlan := fun s =>
     match tape.arraySorts[s.arraySortsConsumed]? with
     | some sample =>
-      (.permutation sample.property sample.keys sample.order, {s with arraySortsConsumed := s.arraySortsConsumed + 1})
+      (.permutation sample, {s with arraySortsConsumed := s.arraySortsConsumed + 1})
     | none => ((if tape.numericTupleSort then .numericTuples else .distinctStringRecords), s)
 
 def StartupReplay.checkConsumed (tape : StartupReplay) (s : StartupReplay.State) : Except String Unit := do
