@@ -502,7 +502,8 @@ says. A thread shows two green chevrons moving left to right in the page while a
 light blue dot when its harness is live and waiting, a red warning triangle instead of that dot while
 the last turn to complete failed, was lost or ended without a status (an interrupt does not count; the
 next turn to complete without an error brings the dot back), a gray power icon when its harness is
-down, a red dot when its runner feed failed, and a gray dot when nothing else is live. A Sandbox shows a light blue
+down, a red dot when its runner feed failed, and a gray dot when nothing else is live. An amber
+question mark means activity is unknown; an amber dot means pending work or setup. A Sandbox shows a light blue
 play icon when its Pod is ready, a yellow clock while it comes up, a gray pause when suspended, a red
 cross when failed, and a gray cross once deleted or ended.
 
