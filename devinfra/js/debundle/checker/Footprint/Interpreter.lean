@@ -33,6 +33,7 @@ def quietEnter : Control → Bool
     | .unary op a => !(op matches .typeof) || !(a matches .var _)
     | _ => false
   | .args .. | .target .. | .props .. | .members .. | .stmts .. => true
+  | .loop .. => true
   | .chain _ (.guard :: _) _ _ false => false
   | .chain .. => true
   | .stmt _ s =>
@@ -49,6 +50,7 @@ theorem blind_enter {w : World} {c : Control} (ok : quietEnter c = true) (h₀ :
     cases e with
     | unary op a => cases op <;> cases a <;> first | (cases ok; done) | exact blind_pure _
     | _ => first | (cases ok; done) | exact blind_pure _
+  | loop _ _ _ _ _ post => cases post <;> exact blind_pure _
   | args _ es => cases es <;> exact blind_pure _
   | target _ t => cases t <;> exact blind_pure _
   | props _ _ ps =>
@@ -87,7 +89,8 @@ def quietResume (r : Ret) : Frame → Bool
   | .seqLeft .. | .argTail _ | .targetBase .. | .targetKey _ | .propsRest .. | .exprStmt | .retStmt | .breakScope
   | .membersCons _ | .labelScope _ | .labelContinue _ | .throwStmt | .catch .. | .finally .. | .afterFinally _ | .stmtsRest .. => true
   | .propKey _ _ (.init ..) => true
-  | .condTest .. | .iteTest .. | .logicalLeft .. => hostless r
+  | .loopUpdate .. => true
+  | .condTest .. | .iteTest .. | .loopTest .. | .logicalLeft .. => hostless r
   | .unaryOperand op => match r with | .val v => plainOperand op v | _ => false
   | .binaryRight op x => match r with | .val y => plainOperands op x y | _ => false
   | .argHead _ spread _ => !spread
@@ -137,7 +140,7 @@ theorem blind_resume {w : World} {r : Ret} {f : Frame} (ok : quietResume r f = t
       toBoolean v w.hostObject = toBoolean v World.probe.hostObject :=
     toBoolean_local (by simpa [hostless] using hv) _ _
   cases f with
-  | condTest | iteTest =>
+  | condTest | iteTest | loopTest =>
     cases r with
     | val v =>
       simp only [resume, Ret.val?, pure_bind, test ok]
@@ -173,7 +176,7 @@ theorem blind_resume {w : World} {r : Ret} {f : Frame} (ok : quietResume r f = t
     cases p <;> first
       | (cases ok; done)
       | (cases r <;> (simp only [resume, Ret.val?, mismatch, toKey]; blind))
-  | objectDone | getBase | chainBase | assignTarget | callCallee | newCallee | methodBase | binaryLeft | seqLeft | argTail
+  | loopUpdate | objectDone | getBase | chainBase | assignTarget | callCallee | newCallee | methodBase | binaryLeft | seqLeft | argTail
   | targetBase | targetKey | propsRest | membersCons | exprStmt | retStmt | breakScope | labelScope | labelContinue | throwStmt
   | «catch» | «finally» | afterFinally | stmtsRest =>
     cases r <;> (simp only [resume, Ret.val?, Ret.vals?, Ret.ref?, Ret.unit?, Ret.flow?, Ret.keys?, mismatch, give]; blind)
@@ -276,6 +279,10 @@ private def enterLiteral? (n : Nat) (c : Control) (s : Probe) :
       return (← (← selfScope? env self name.spelling).then_
         (g := fun w env => (pure (.expr env parent, [.derivedParent env name self members ctor]) : M w Next))
         fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
+    | .stmt env (.loop init test update body post) => do
+      return (← (← enterBlock? env init).then_
+        (g := fun w env => (pure (.stmts env init, [.loopInit env init test update body post]) : M w Next))
+        fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
     | .stmt env (.block ss) => do
       return (← (← enterBlock? env ss).then_ (g := fun w env => (pure (.stmts env ss, []) : M w Next))
         fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
@@ -356,11 +363,39 @@ private def updated? (n : Nat) (env : Env) (ref : Ref) (inc pre : Bool) (v : Val
         done? _ (← store? n env (.num (if inc then old + 1.0 else old - 1.0)) ref)).cast fun _ _ _ _ => rfl
   | _ => failure
 
+private def advance? (env : Env) (fresh : List Name) (test update : Expr) (body : Stmt) (post : Bool) :
+    Search (Run s (fun w => (loopAdvance env fresh test update body post : M w Next))) := do
+  (← copyBindings? env fresh).then_ fun _ _ => blind_pure _
+
+private def afterBody? (n : Nat) (env : Env) (fresh : List Name) (test update : Expr) (body : Stmt) (post : Bool) :
+    (flow : Flow) → Search (Run s (fun w => resume (Machine.hooks w n) (.flow flow)
+      (.loopBody env fresh test update body post)))
+  | .brk | .ret _ | .breakTo _ | .continueTo _ => Run.ofBlind fun _ => blind_pure _
+  | .normal | .cont => do
+    return (← Run.branch (c := post = true)
+      (m := fun w => (pure (.expr env test, [.loopPostTest env fresh test update body post]) : M w Next))
+      (fun _ => Run.ofBlind fun _ => blind_pure _) (fun _ => advance? env fresh test update body post)).cast fun _ _ _ _ => rfl
+
 private def resumeLiteral? (answers : Answers) (n : Nat) (eval : Evals n) (r : Ret) (f : Frame) (s : Probe) :
     Search (Run s (fun w => resume (Machine.hooks w n) r f)) :=
   if ok : quietResume r f then Run.ofBlind fun w => blind_resume ok _ (Machine.hooks w n)
   else
     match f, r with
+    | .loopInit env init test update body post, .flow _ => do
+      let fresh := perIterationBindings init
+      return (← (← copyBindings? env fresh).then_
+        (g := fun w env => (pure (.loop env fresh test update body post, []) : M w Next))
+        fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
+    | .loopBody env fresh test update body post, .flow flow => afterBody? n env fresh test update body post flow
+    | .loopPostTest env fresh test update body post, .val v =>
+      if plain : Val.isHost v = false then do
+        let cond : Run s (fun w => (lift (toBoolean v w.hostObject) : M w Bool)) ←
+          Run.ofBlind fun w => by rw [toBoolean_local plain w.hostObject World.probe.hostObject]; exact blind_lift _
+        return (← cond.bind (g := fun w again =>
+          (if again then loopAdvance env fresh test update body post else give (.flow .normal) : M w Next))
+          fun _ => Run.branch (fun _ => advance? env fresh test update body post)
+            (fun _ => Run.ofBlind fun _ => blind_pure _)).cast fun _ _ _ _ => rfl
+      else failure
     | .baseClassMembers env name self ctor members c closed, .keys keys => do
       return (← give? (← baseClassFinish? n eval env name self ctor members c closed keys)).cast fun _ _ _ _ => rfl
     | .derivedParent env name self members ctor, .val base => do

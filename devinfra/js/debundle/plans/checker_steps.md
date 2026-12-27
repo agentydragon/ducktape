@@ -53,7 +53,6 @@ On 2026-12-27 each construct below was put between a local constant and `const m
 
 | Kind         | Constructs                                                                          |
 | ------------ | ----------------------------------------------------------------------------------- |
-| Loops        | `for (let i = 0; …)`, also inside a called function                                 |
 | Patterns     | `const { a: r } = src`, `const [r] = [1]`                                           |
 | Spread       | `{ ...src }`, `[...[1]]`                                                            |
 | Operators    | `"a" in src`, `delete src.a`, `r ??= 1`, `src instanceof K`                         |

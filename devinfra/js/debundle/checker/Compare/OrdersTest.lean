@@ -68,6 +68,15 @@ public def main : IO Unit := do
   let loop := Stmt.loop [.expr (.assign (.var "i") (.num 0))] (.binary .lt (.var "i") (.var "n"))
     (.assignOp (.var "i") .add (.num 1)) (.block []) false
   check "loop over two bindings" .equal [index, bound, loop] [1, 0, 2]
+  let moved := const "moved" (.arr [.num 1])
+  let countLoop := Stmt.loop [.decl .let_ "i" (.num 0)] (.binary .lt (.var "i") (.num 2))
+    (.update (.var "i") true false) (.block [set "calls" (.binary .add (.var "calls") (.num 1))]) false
+  let seen := const "seen" (.var "calls")
+  check "cross a for-let loop" .equal [counter, countLoop, moved] [0, 2, 1]
+  check "read before loop increments" .memory [counter, countLoop, seen] [0, 2, 1]
+  let repeatCall := const "repeatCall" (arrow [] [countLoop])
+  check "cross a loop in a call" .equal [counter, repeatCall, run (call "repeatCall"), moved] [0, 1, 3, 2]
+  check "read before loop in a call" .memory [counter, repeatCall, run (call "repeatCall"), seen] [0, 1, 3, 2]
   -- Stage 2: every statement the interpreter follows, by its effect alone.
   let box := const "box" (record 1)
   let count := const "count" (arrow [] [set "calls" (.binary .add (.var "calls") (.num 1)), .ret (.num 7)])
