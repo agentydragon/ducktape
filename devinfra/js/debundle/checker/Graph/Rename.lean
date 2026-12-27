@@ -5,7 +5,7 @@ public import CoreJS.Modules.ModuleInput
 public import ESTree.ClassSelf
 public import ESTree.Map
 public import ESTree.Node
-public import ESTree.StandInSummary
+public import ESTree.PatternBindings
 public import SplitPlan.Emit
 public import Std.Data.HashMap
 public import Std.Data.HashSet
@@ -254,15 +254,16 @@ theorem scan_module_use (self : Option ClassSelf.Binding) (unit : Nat) (exported
 
 /-- A `var` declares in the variable environment but ResolveBinding for its
 write starts in the lexical environment. ForIn/OfBodyEvaluation writes even
-without an initializer. Only module declarations survive `bindingNames`, so a
-function or static block inside the catch cannot contribute its own `var`. -/
+without an initializer. `declares` excludes locals in functions and static blocks. -/
 def RenameFacts.recordCatchWrites (facts : RenameFacts) (params : List String)
     (d : VariableDeclaration) (iteration : Bool) : RenameFacts :=
   if params.isEmpty || d.kind != .var then facts else
   d.declarations.foldl (init := facts) fun facts v =>
     if !iteration && v.init.isNone then facts else
-    (StandInSummary.bindingNames v.id).foldl (init := facts) fun facts x =>
-      if params.contains x then { facts with catchWrites := facts.catchWrites.insert x } else facts
+    v.id.bindingIds.foldl (init := facts) fun facts id =>
+      if id.declares && params.contains id.name then
+        { facts with catchWrites := facts.catchWrites.insert id.name }
+      else facts
 
 partial def scan (self : Option ClassSelf.Binding) (outer : Option String) (unit : Nat) (exported inBody : Bool)
     (catchParams : List String)

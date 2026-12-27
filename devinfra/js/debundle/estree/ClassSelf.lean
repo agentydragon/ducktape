@@ -1,6 +1,7 @@
 module
 
 public import ESTree.Node
+public import ESTree.PatternBindings
 public import Std.Data.HashSet
 
 @[expose] public section
@@ -19,23 +20,13 @@ binders are those of the name's references there, less those of its declarations
 
 namespace ESTree.ClassSelf
 
-partial def patternIds : Pattern → Array Identifier
-  | .identifier id => #[id]
-  | .object properties => properties.flatMap fun
-    | .property _ value _ => patternIds value
-    | .rest argument => patternIds argument
-  | .array elements => elements.flatMap fun e => (e.map patternIds).getD #[]
-  | .rest argument => patternIds argument
-  | .assign left _ => patternIds left
-  | .member _ => #[]
-
 /-- The identifiers that declare a binding at `node` itself. -/
 def declaredAt : Node → Array Identifier
-  | .declarator d => patternIds d.id
+  | .declarator d => d.id.bindingIds
   | .stmt (.declaration (.function_ f)) | .expr (.function_ f) | .expr (.arrow f) =>
-    f.id.toArray ++ f.params.flatMap patternIds
+    f.id.toArray ++ f.params.flatMap Pattern.bindingIds
   | .stmt (.declaration (.class_ c)) | .expr (.class_ c) => c.id.toArray
-  | .catchClause c => (c.param.map patternIds).getD #[]
+  | .catchClause c => c.param.elim #[] Pattern.bindingIds
   | _ => #[]
 
 /-- Add the nested binders that references and declarations of `name` below `node` use. -/
