@@ -18,7 +18,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
 
 // watchServer serves each WatchIdentities call from the next session the test opens; closing a session breaks
@@ -200,20 +200,21 @@ func (r *failingLists) ListPage(ctx context.Context, namespace, after string, li
 
 // startIdentityChangeSource runs the source until the test ends and returns the Sandboxes it enqueues, after the
 // round the source runs on start.
-func startIdentityChangeSource(t *testing.T, view *controllableView, objects sandboxLister) <-chan event.GenericEvent {
+func startIdentityChangeSource(t *testing.T, view *controllableView, objects sandboxLister) <-chan reconcile.Request {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	changes := make(chan event.GenericEvent)
-	done := make(chan error)
+	changes := make(chan reconcile.Request)
+	done := make(chan struct{})
 	go func() {
-		done <- identityChangeSource{view: view.Cache, rows: objects, namespace: namespace, changes: changes}.Start(ctx)
+		defer close(done)
+		watchIdentities(ctx, view.Cache, objects, namespace, func(req reconcile.Request) {
+			select {
+			case changes <- req:
+			case <-ctx.Done():
+			}
+		})
 	}()
-	t.Cleanup(func() {
-		cancel()
-		if err := <-done; err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { cancel(); <-done })
 	sandboxes, _, err := objects.ListPage(ctx, namespace, "", 0)
 	if err != nil {
 		t.Fatal(err)
@@ -224,11 +225,14 @@ func startIdentityChangeSource(t *testing.T, view *controllableView, objects san
 	return changes
 }
 
-func receive(t *testing.T, changes <-chan event.GenericEvent) string {
+func receive(t *testing.T, changes <-chan reconcile.Request) string {
 	t.Helper()
 	select {
 	case e := <-changes:
-		return e.Object.GetName()
+		if e.Namespace != namespace {
+			t.Fatalf("wrong namespace %q", e.Namespace)
+		}
+		return e.Name
 	case <-time.After(10 * time.Second):
 		t.Fatal("no Sandbox enqueued")
 		return ""
