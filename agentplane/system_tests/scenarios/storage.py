@@ -279,10 +279,10 @@ async def _volumes(
 ) -> dict:
     name, uid = target.name, target.uid
     state = await cluster.get_object("pvc", f"{name}-state")
-    runtime = await cluster.get_object("pvc", f"{name}-runtime")
+    assert not await cluster.kubectl("get", "pvc", f"{name}-runtime", "--ignore-not-found", "-o", "name")
     workspace = await cluster.get_object("pvc", f"{name}-workspace")
-    assert state["status"]["phase"] == runtime["status"]["phase"] == workspace["status"]["phase"] == "Bound"
-    assert state["metadata"]["labels"][SANDBOX_UID_LABEL] == runtime["metadata"]["labels"][SANDBOX_UID_LABEL] == uid
+    assert state["status"]["phase"] == workspace["status"]["phase"] == "Bound"
+    assert state["metadata"]["labels"][SANDBOX_UID_LABEL] == uid
     record = workspace["metadata"].get("annotations", {}).get(RECORD)
     assert workspace["metadata"]["labels"][SANDBOX_UID_LABEL] == uid
     assert record is not None
@@ -301,7 +301,6 @@ async def _volumes(
             "storage_class": state["spec"]["storageClassName"],
             "volume_mode": state["spec"].get("volumeMode", "Filesystem"),
         },
-        "runtime": {"name": runtime["metadata"]["name"], "uid": runtime["metadata"]["uid"]},
         "workspace": {
             "name": workspace["metadata"]["name"],
             "uid": workspace["metadata"]["uid"],
@@ -437,11 +436,7 @@ async def fresh_workspace_storage_survives_replacement(storage: StorageStack, ex
         async def cleanup_sandbox() -> None:
             with stage("cleanup_sandbox"):
                 await _cleanup(
-                    cluster,
-                    environment,
-                    target,
-                    [f"{name}-{claim}" for claim in ("state", "runtime", "workspace")],
-                    case=case,
+                    cluster, environment, target, [f"{name}-{claim}" for claim in ("state", "workspace")], case=case
                 )
 
         stack.push_async_callback(cleanup_sandbox)
@@ -566,9 +561,12 @@ async def fresh_workspace_storage_survives_replacement(storage: StorageStack, ex
 
 
 async def _check_managed_launch(
-    cluster: Cluster, target: identity_pb2.EnvironmentTarget, store: environment_service_pb2.Volume
-) -> str:
-    """Read the mounted launch file and return the Environment-owned Runtime PVC UID."""
+    cluster: Cluster,
+    target: identity_pb2.EnvironmentTarget,
+    store: environment_service_pb2.Volume,
+    workspace: environment_service_pb2.Volume,
+) -> None:
+    """Check the two retained claims and the HarnessStore pin in the mounted launch file."""
     pod = await cluster.get_object("pod", target.name)
     spec = pod["spec"]
     runner = next(c for c in spec["containers"] if c["name"] == ENVIRONMENT_RUNTIME_CONTAINER)
@@ -576,19 +574,13 @@ async def _check_managed_launch(
     claims = {
         v["name"]: v["persistentVolumeClaim"]["claimName"] for v in spec["volumes"] if "persistentVolumeClaim" in v
     }
-    assert claims[mounts["/state"]] == store.claim_name
-    runtime = await cluster.get_object("pvc", claims[mounts["/runtime"]])
-    assert runtime["metadata"]["labels"][SANDBOX_UID_LABEL] == target.uid
-    runtime_uid = str(runtime["metadata"]["uid"])
-    assert runtime_uid != store.claim_uid
+    assert claims == {mounts["/state"]: store.claim_name, mounts[WORKSPACE_DIR]: workspace.claim_name}
 
     encoded = await cluster.exec(
         target.name,
         "sh",
         "-ec",
         """
-        test -w /runtime
-        test ! -e /runtime/runtime-resources.db
         cd /run/agentplane/sandbox
         test ! -e launch.json.harness-store-uid
         base64 launch.pb
@@ -598,7 +590,6 @@ async def _check_managed_launch(
     launch = config_pb2.Launch.FromString(base64.b64decode(encoded))
     assert launch.sandbox.uid == target.uid
     assert launch.harness_store_uid == store.request.uid
-    return runtime_uid
 
 
 async def retained_volumes_survive_environment_deletion(storage: StorageStack, template: str) -> None:
@@ -688,7 +679,7 @@ async def retained_volumes_survive_environment_deletion(storage: StorageStack, t
                 first_uid = target.uid
                 await _condition(environment, target, "Ready", check_boot=None)
                 await check_reservation(target.uid)
-                runtime_uid = await _check_managed_launch(cluster, target, state)
+                await _check_managed_launch(cluster, target, state, workspace)
                 if suffix == "original":
                     old_pod = await _incarnation(environment, target)
                     await _suspend(environment, target)
@@ -697,7 +688,7 @@ async def retained_volumes_survive_environment_deletion(storage: StorageStack, t
                     await _condition(environment, target, "Ready", check_boot=None)
                     assert (await _incarnation(environment, target))["uid"] != old_pod["uid"]
                     await check_reservation(target.uid)
-                    assert await _check_managed_launch(cluster, target, state) == runtime_uid
+                    await _check_managed_launch(cluster, target, state, workspace)
                 await _probe(
                     platform,
                     target.name,
@@ -708,8 +699,7 @@ async def retained_volumes_survive_environment_deletion(storage: StorageStack, t
                     initialize=suffix == "original",
                 )
             finally:
-                # The Environment's own Runtime claim goes with it; the retained Volumes stay.
-                await _cleanup(cluster, environment, target, [f"{target.name}-runtime"], case="retained")
+                await _cleanup(cluster, environment, target, [], case="retained")
             await check_reservation("")
 
         # The probes created durable Sessions. Even detached Sessions must keep their HarnessStore.

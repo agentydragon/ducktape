@@ -112,8 +112,7 @@ func (r *KubernetesBackend) startVM(ctx context.Context, environment *environmen
 	return w, nil, nil
 }
 
-// renderVM is the template's VM for this Sandbox, running, with the state and Runtime PVCs as virtiofs
-// filesystems of their volumes' names and, where the template has a workspace volume, the
+// renderVM is the template's VM for this Environment, running, with the state PVC over virtiofs and, where the template has a workspace volume, the
 // workspace PVC as the volume of its name. The launcher's ServiceAccount is not set here: KubeVirt
 // sets it only from a serviceAccount volume, which would hand the guest the token, so the
 // namespace's launcher admission sets the Sandbox's.
@@ -126,17 +125,15 @@ func renderVM(environment *environmentapi.Environment, template *recordstore.Tem
 		return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s has no VM template", template.Name)}
 	}
 	instance := &spec.Template.Spec
-	volume, runtimeVolume := template.Spec.StateVolume.Name, template.Spec.RuntimeVolume.Name
-	for _, name := range []string{volume, runtimeVolume} {
-		if slices.ContainsFunc(instance.Volumes, func(v kubevirtv1.Volume) bool { return v.Name == name }) ||
-			slices.ContainsFunc(instance.Domain.Devices.Filesystems, func(f kubevirtv1.Filesystem) bool { return f.Name == name }) {
-			return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the managed volume %s itself", template.Name, name)}
-		}
+	volume := template.Spec.StateVolume.Name
+	if slices.ContainsFunc(instance.Volumes, func(v kubevirtv1.Volume) bool { return v.Name == volume }) ||
+		slices.ContainsFunc(instance.Domain.Devices.Filesystems, func(f kubevirtv1.Filesystem) bool { return f.Name == volume }) {
+		return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the managed volume %s itself", template.Name, volume)}
 	}
 	workspace := template.Spec.WorkspaceVolume
-	if workspace != nil && (workspace.Name == volume || workspace.Name == runtimeVolume ||
+	if workspace != nil && (workspace.Name == volume ||
 		slices.ContainsFunc(instance.Volumes, func(v kubevirtv1.Volume) bool { return v.Name == workspace.Name })) {
-		return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the workspace volume %s itself, or as the state or Runtime volume", template.Name, workspace.Name)}
+		return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the workspace volume %s itself, or as the state volume", template.Name, workspace.Name)}
 	}
 	if blocked := withLaunchDisk(environment, template, instance); blocked != nil {
 		return nil, blocked
@@ -159,7 +156,7 @@ func renderVM(environment *environmentapi.Environment, template *recordstore.Tem
 			}
 		}
 	}
-	instance.Volumes = append(instance.Volumes, pvcVolume(volume, stateClaimName(environment)), pvcVolume(runtimeVolume, RuntimeVolumeName(environment.Name)))
+	instance.Volumes = append(instance.Volumes, pvcVolume(volume, stateClaimName(environment)))
 	if workspace != nil {
 		instance.Volumes = append(instance.Volumes, pvcVolume(workspace.Name, workspaceClaimName(environment)))
 		if workspace.Layout.Type == templatespec.DirectoryTree {
@@ -170,7 +167,6 @@ func renderVM(environment *environmentapi.Environment, template *recordstore.Tem
 	}
 	instance.Domain.Devices.Filesystems = append(instance.Domain.Devices.Filesystems,
 		kubevirtv1.Filesystem{Name: volume, Virtiofs: &kubevirtv1.FilesystemVirtiofs{}},
-		kubevirtv1.Filesystem{Name: runtimeVolume, Virtiofs: &kubevirtv1.FilesystemVirtiofs{}},
 	)
 	if blocked := invalidVirtiofsTag(template.Name, instance.Domain.Devices.Filesystems); blocked != nil {
 		return nil, blocked

@@ -814,29 +814,28 @@ But really we should probably not require following a template)". Today managers
 HarnessStore Volumes ([independent Volumes](../controlplane/environments/internal/service/SPEC.md#independent-volumes)).
 `CreateEnvironment` requires a template and may attach a `workspace_volume_uid` and
 `harness_store_uid`, each matching its template slot; staging allocates a new retained Volume for
-each omitted slot. The Runtime volume is always a template-owned claim. A template-free create
-needs the request to carry what a template supplies: the Pod or VM workload, the
-Runtime volume and each slot's layout. Volumes outlive their Environment. The operator, 2026-12-26:
+each omitted slot. A template-free create would need the request to carry the Pod or VM
+workload and each slot's layout. Volumes outlive their Environment. The operator, 2026-12-26:
 "I think I might want at this point to not have agents deleting volumes they create or own
 automatically since there might be, say, info I might care about in there". So disposing of a
 box-style Environment leaves its Volumes, and they accumulate until an operator deletes them. A box
 that needs no retained data can avoid this by creating no Volumes.
 
 The operator decided the split on 2026-12-26: "let's split it. we can do it incompatibly ... cause
-we wanted the harness stuff to be movable between environments". Every template now has two
+we wanted the harness stuff to be movable between environments". Each staging template has two
 retained volumes ([template schema](../controlplane/environments/templatespec/types.go),
 [durable state](../env/runtime/SPEC.md#durable-state-and-recovery)):
 
-- **Runtime volume:** always the Environment's own claim, deleted with it.
 - **State volume:** `session-resources.db` (Session admission records, History ingress
   acknowledgements and the Environment seal, under `environments/<environment>/` when scoped);
   `sessions/<session>/journal.sqlite` and `sessions/<session>/claude/` (`CLAUDE_CONFIG_DIR`);
   `codex/` (`CODEX_HOME`); in a VM, the harness `HOME` at `/state/home`. A HarnessStore Volume
   fills this slot and can move to another Environment.
+- **Workspace volume:** working files under `/state/workspaces`. The isolated Pod executor
+  mounts only this claim ([Pod template](../../cluster/cdk8s/agentplane/environment_sandbox.py)).
 
-`execution/` and `commands/` under the state directory are not stored data: the Runtime hashes
-those paths into its systemd scope names. The workspace volume is separate; the executor mounts it
-and neither retained volume ([Pod template](../../cluster/cdk8s/agentplane/environment_sandbox.py)).
+Runtime hashes the paths `execution/` and `commands/` under the state directory into systemd
+scope names. Neither path holds stored data.
 
 **Operator direction, clarified 2026-12-14.** Action boxes and Session hosts should use
 the same type of compute resource and the same mechanism for binding that resource to
@@ -861,7 +860,7 @@ migration are still open.
   `sandbox/exec` provides the last two today.
 - **Runtime state without a harness volume.** Every Environment template still requires a state
   volume, and the Runtime opens its Session store there before it starts supervision. Could a box
-  run with only its Runtime volume?
+  run without persistent storage?
 - **Suspend and resume.** Do they apply to a box?
 - **Lifecycle authorization.** The operator: "We would just need to think a bit about how the rbac
   for them would work - how would we know whether a identity is allowed to delete an environment".
@@ -875,7 +874,7 @@ migration are still open.
   The operator's alternative: "a grant like "you may only delete environments bound to your own
   identity"". The existing `boundIdentity: {self: true}` selector expresses it once `delete` is an
   operation, but it replaces the exact-UID rule. Retained Volumes now hold the workspace and
-  harness data that rule protected, so Environment deletion loses only the Runtime volume. For MCP
+  harness data that rule protected and survive Environment deletion. For MCP
   clients the operator would "bind the new boxes to the calling identity and that would be the
   most common case", so there the creator and the bound Identity coincide. Deferred: binding a new
   box to an Identity with deliberately fewer permissions than the caller's is useful, but "difficult

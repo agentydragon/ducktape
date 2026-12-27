@@ -1,11 +1,8 @@
-"""Retained state, Runtime and workspace claims for Pod and KubeVirt templates."""
+"""Retained state and workspace claims for Pod and KubeVirt templates."""
 
 from typing import Any
 
 from agentplane_m_environmenttemplate_crds.works.allegedly.m.agentplane import (
-    EnvironmentTemplateSpecForProviderRuntimeVolume,
-    EnvironmentTemplateSpecForProviderRuntimeVolumeLayout,
-    EnvironmentTemplateSpecForProviderRuntimeVolumeLayoutType,
     EnvironmentTemplateSpecForProviderStateVolume,
     EnvironmentTemplateSpecForProviderStateVolumeLayout,
     EnvironmentTemplateSpecForProviderStateVolumeLayoutType,
@@ -17,7 +14,6 @@ from agentplane_m_environmenttemplate_crds.works.allegedly.m.agentplane import (
 from cdk8s_plus_34 import k8s
 
 STATE = "state"
-RUNTIME = "runtime"
 WORKSPACE = "workspace"
 
 
@@ -43,18 +39,6 @@ def state_volume(
         claim=_claim(storage_class, "5Gi", volume_mode),
         layout=EnvironmentTemplateSpecForProviderStateVolumeLayout(
             type=EnvironmentTemplateSpecForProviderStateVolumeLayoutType.DIRECTORY_TREE
-        ),
-    )
-
-
-def runtime_volume(
-    storage_class: str, *, volume_mode: str | None = None
-) -> EnvironmentTemplateSpecForProviderRuntimeVolume:
-    return EnvironmentTemplateSpecForProviderRuntimeVolume(
-        name=RUNTIME,
-        claim=_claim(storage_class, "1Gi", volume_mode),
-        layout=EnvironmentTemplateSpecForProviderRuntimeVolumeLayout(
-            type=EnvironmentTemplateSpecForProviderRuntimeVolumeLayoutType.DIRECTORY_TREE
         ),
     )
 
