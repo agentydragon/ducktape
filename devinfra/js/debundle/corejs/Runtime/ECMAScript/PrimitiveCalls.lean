@@ -26,21 +26,21 @@ inductive NumericOperation where
   deriving BEq
 
 def numericOperation? : HostIdentity → Option NumericOperation
-  | (.intrinsic ⟨"%Math.max%"⟩) => some .max
-  | (.intrinsic ⟨"%Math.min%"⟩) => some .min
-  | (.intrinsic ⟨"%parseFloat%"⟩) => some .parseFloat
-  | (.intrinsic ⟨"%Math.atan2%"⟩) => some .atan2
-  | (.intrinsic ⟨"%Math.cos%"⟩) => some .cos
-  | (.intrinsic ⟨"%Math.sin%"⟩) => some .sin
-  | (.intrinsic ⟨"%Math.sqrt%"⟩) => some .sqrt
-  | (.intrinsic ⟨"%Math.abs%"⟩) => some .abs
-  | (.intrinsic ⟨"%Math.sign%"⟩) => some .sign
-  | (.intrinsic ⟨"%Math.floor%"⟩) => some .floor
-  | (.intrinsic ⟨"%Math.ceil%"⟩) => some .ceil
-  | (.intrinsic ⟨"%Math.trunc%"⟩) => some .trunc
-  | (.intrinsic ⟨"%Math.imul%"⟩) => some .imul
-  | (.intrinsic ⟨"%Number%"⟩) => some .number
-  | (.intrinsic ⟨"%Math.clz32%"⟩) => some .clz32
+  | (.intrinsic .«%Math.max%») => some .max
+  | (.intrinsic .«%Math.min%») => some .min
+  | (.intrinsic .«%parseFloat%») => some .parseFloat
+  | (.intrinsic .«%Math.atan2%») => some .atan2
+  | (.intrinsic .«%Math.cos%») => some .cos
+  | (.intrinsic .«%Math.sin%») => some .sin
+  | (.intrinsic .«%Math.sqrt%») => some .sqrt
+  | (.intrinsic .«%Math.abs%») => some .abs
+  | (.intrinsic .«%Math.sign%») => some .sign
+  | (.intrinsic .«%Math.floor%») => some .floor
+  | (.intrinsic .«%Math.ceil%») => some .ceil
+  | (.intrinsic .«%Math.trunc%») => some .trunc
+  | (.intrinsic .«%Math.imul%») => some .imul
+  | (.intrinsic .«%Number%») => some .number
+  | (.intrinsic .«%Math.clz32%») => some .clz32
   | _ => none
 
 /-- Writable methods provided by the reference realm itself. A different
@@ -115,14 +115,14 @@ def stringSearch (fn : HostIdentity) (receiver : Primitive) (args : List Primiti
   let needle := query.units
   let position := rest.headD .undef
   let offset ← match fn, position with
-    | (.intrinsic ⟨"%String.prototype.endsWith%"⟩), .undef => some source.length
+    | (.intrinsic .«%String.prototype.endsWith%»), .undef => some source.length
     | _, _ => (stringBound source.length position).toOption
   match fn with
-  | (.intrinsic ⟨"%String.prototype.startsWith%"⟩) => return .ret (.bool (needle.isPrefixOf (source.drop offset)))
-  | (.intrinsic ⟨"%String.prototype.endsWith%"⟩) =>
+  | (.intrinsic .«%String.prototype.startsWith%») => return .ret (.bool (needle.isPrefixOf (source.drop offset)))
+  | (.intrinsic .«%String.prototype.endsWith%») =>
     return .ret (.bool (needle.length ≤ offset && needle.isPrefixOf (source.drop (offset - needle.length))))
-  | (.intrinsic ⟨"%String.prototype.includes%"⟩) => return .ret (.bool (stringIndexOf source needle offset).isSome)
-  | (.intrinsic ⟨"%String.prototype.indexOf%"⟩) =>
+  | (.intrinsic .«%String.prototype.includes%») => return .ret (.bool (stringIndexOf source needle offset).isSome)
+  | (.intrinsic .«%String.prototype.indexOf%») =>
     match stringIndexOf source needle offset with
     | some i => return .ret (.num (Float.ofNat i))
     | none => return .ret (.num (-1))
@@ -130,11 +130,11 @@ def stringSearch (fn : HostIdentity) (receiver : Primitive) (args : List Primiti
 
 /-- ASCII case conversion needs only simple one-to-one mappings. -/
 def asciiCase (fn : HostIdentity) (receiver : Primitive) (args : List Primitive) : Option HostResult := do
-  guard (args.isEmpty && (fn == (.intrinsic ⟨"%String.prototype.toLowerCase%"⟩) || fn == (.intrinsic ⟨"%String.prototype.toUpperCase%"⟩)))
+  guard (args.isEmpty && (fn == (.intrinsic .«%String.prototype.toLowerCase%») || fn == (.intrinsic .«%String.prototype.toUpperCase%»)))
   let .str input := receiver | none
   guard (input.units.all (fun unit => unit.toNat < 128))
   let text ← input.toString?
-  let converted := if fn == (.intrinsic ⟨"%String.prototype.toUpperCase%"⟩) then text.toUpper else text.toLower
+  let converted := if fn == (.intrinsic .«%String.prototype.toUpperCase%») then text.toUpper else text.toLower
   return .ret (.str converted)
 
 /-- Encode the UTF-8 octets of a well-formed JavaScript string, preserving the
@@ -167,20 +167,20 @@ def primitiveCall (fn : HostIdentity) (self : Primitive) (args : List Primitive)
     | .error (.unknown why) => .unknown why
   match fn, self, args with
   | IntrinsicName.stringFromCharCode, _, args => some (stringResult (stringFromCharCode args))
-  | (.intrinsic ⟨"%String.prototype.charAt%"⟩), .str text, args
-  | (.intrinsic ⟨"%String.prototype.charCodeAt%"⟩), .str text, args =>
+  | (.intrinsic .«%String.prototype.charAt%»), .str text, args
+  | (.intrinsic .«%String.prototype.charCodeAt%»), .str text, args =>
     match toNumber (args.headD .undef).val with
     | .ok n =>
       let i := Num.truncInt n
       let unit := if n.isInf || i < 0 then none else text.units[i.toNat]?
-      if fn == (.intrinsic ⟨"%String.prototype.charAt%"⟩) then
+      if fn == (.intrinsic .«%String.prototype.charAt%») then
         some (.ret (.str (JSString.ofUnits unit.toList)))
       else
         some (.ret (.num (unit.map (fun c => Float.ofNat c.toNat) |>.getD Num.nan)))
     | .error (.error k msg) => some (.error k msg)
     | .error (.resource bound) => some (.resource bound)
     | .error (.unknown why) => some (.unknown why)
-  | (.intrinsic ⟨"%String.prototype.codePointAt%"⟩), .str text, args =>
+  | (.intrinsic .«%String.prototype.codePointAt%»), .str text, args =>
     match stringCodePointAt text args with
     | .ok (some codePoint) => some (.ret (.num (Float.ofNat codePoint)))
     | .ok none => some (.ret .undef)
@@ -188,13 +188,13 @@ def primitiveCall (fn : HostIdentity) (self : Primitive) (args : List Primitive)
     | .error (.resource bound) => some (.resource bound)
     | .error (.unknown why) => some (.unknown why)
   | IntrinsicName.stringPrototypeSubstring, .str text, args => some (stringResult (stringSubstring text args))
-  | (.intrinsic ⟨"%String.prototype.trim%"⟩), .str text, [] =>
+  | (.intrinsic .«%String.prototype.trim%»), .str text, [] =>
     -- All WhiteSpace and LineTerminator characters are BMP code points.
     -- Keep the remaining UTF-16 units intact, including lone surrogates.
     let space := fun u : UInt16 => Num.isSpace (Char.ofNat u.toNat)
     let units := ((text.units.dropWhile space).reverse.dropWhile space).reverse
     some (.ret (.str (JSString.ofUnits units)))
-  | (.intrinsic ⟨"%String.prototype.slice%"⟩), .str text, args => some (stringResult (stringSlice text args))
+  | (.intrinsic .«%String.prototype.slice%»), .str text, args => some (stringResult (stringSlice text args))
   | _, _, _ =>
     ((numericCall fn args).orElse fun _ => stringSearch fn self args).orElse fun _ => asciiCase fn self args
 

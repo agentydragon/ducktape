@@ -89,7 +89,7 @@ def dispatchHost {α : Type} (state : State W) (name : HostIdentity) (this : Val
   else if name == IntrinsicName.symbolFor then run (symbolFor first)
   else if name == IntrinsicName.symbolKeyFor then run (symbolKeyFor first)
   -- Only an absent argument defaults to the empty string.
-  else if name == (.intrinsic ⟨"%String%"⟩) then run do
+  else if name == (.intrinsic .«%String%») then run do
     let text ← lift (stringCallText (args.headD (.str "")))
     pure (.str text)
   else if name == IntrinsicName.array then run (constructArray args)
@@ -141,7 +141,7 @@ def constructHost (other : M W Val) (name : HostIdentity) (newTarget : Val) (arg
     constructArray args
   else if name == IntrinsicName.regExp && newTarget == .host IntrinsicName.regExp then
     constructRegExp args
-  else if name == (.intrinsic ⟨"%Proxy%"⟩) && newTarget == .host (.intrinsic ⟨"%Proxy%"⟩) then
+  else if name == (.intrinsic .«%Proxy%») && newTarget == .host (.intrinsic .«%Proxy%») then
     constructProxy args
   else
     match CollectionKind.ofHostHandle? name, newTarget, args with

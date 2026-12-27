@@ -11,8 +11,8 @@ open CoreJS
 private def host (observedApply : Option HostValue) : World :=
   { World.probe with
     hostRef := fun
-      | .property (.intrinsic ⟨"%Object.assign%"⟩) "apply", state
-      | .property (.intrinsic ⟨"%String.fromCharCode%"⟩) "apply", state => observedApply.map (·, state)
+      | .property (.intrinsic .«%Object.assign%») "apply", state
+      | .property (.intrinsic .«%String.fromCharCode%») "apply", state => observedApply.map (·, state)
       | ref, state => (HostPremises.ecmascript.refs.lookup ref).map (·, state) }
 
 private def read (binding member : String) : Expr :=
@@ -49,8 +49,8 @@ private def remove {w : World} (prototype : Val) : M w Unit :=
   discard (deleteProp prototype (.str "apply"))
 
 def main : IO Unit := do
-  let native := host (some (.identity (.intrinsic ⟨"%Function.prototype.apply%"⟩)))
-  checkReads (initial native) (fun _ => .ok (.host (.intrinsic ⟨"%Function.prototype.apply%"⟩)))
+  let native := host (some (.identity (.intrinsic .«%Function.prototype.apply%»)))
+  checkReads (initial native) (fun _ => .ok (.host (.intrinsic .«%Function.prototype.apply%»)))
   let changed (owner : HostIdentity) : Except UnknownReason Val :=
     .error (.model s!"cannot verify {owner}.apply after Function.prototype.apply changed")
   checkReads (← afterUpdate native remove) changed

@@ -32,9 +32,9 @@ private def errorWorld (snapshot : Option ErrorRealmSnapshot) (error domExceptio
       | .binding "DOMException", state => some (domException, state)
       | .binding "window", state => some (.identity (.embedder "window"), state)
       | .property (.embedder "window") "Error", state => some (error, state)
-      | .property (.intrinsic ⟨"%Error%"⟩) "stackTraceLimit", state => some (.number 0x4031000000000000, state)
-      | .property (.intrinsic ⟨"%Error%"⟩) "captureStackTrace", state => some (.identity (.embedder "HostStackCapture"), state)
-      | .property (.intrinsic ⟨"%Error%"⟩) "isError", state => some (.identity (.embedder "HostErrorCheck"), state)
+      | .property (.intrinsic .«%Error%») "stackTraceLimit", state => some (.number 0x4031000000000000, state)
+      | .property (.intrinsic .«%Error%») "captureStackTrace", state => some (.identity (.embedder "HostStackCapture"), state)
+      | .property (.intrinsic .«%Error%») "isError", state => some (.identity (.embedder "HostErrorCheck"), state)
       | _, _ => none
     hostGetValue := fun
       | .embedder "window", "DOMException", state =>
@@ -44,7 +44,7 @@ private def errorWorld (snapshot : Option ErrorRealmSnapshot) (error domExceptio
         | .undef => some (.prim .undef, state)
       | _, _, _ => none }
 
-private def realm : World := errorWorld (.some .chromium) (.identity (.intrinsic ⟨"%Error%"⟩)) (.identity (.embedder "DOMException"))
+private def realm : World := errorWorld (.some .chromium) (.identity (.intrinsic .«%Error%»)) (.identity (.embedder "DOMException"))
 
 private abbrev errorInstanceWorld : World :=
   HostPremises.ecmascript.specialize (ECMAScriptStartup.world {errorRealm := some .chromium})
@@ -125,8 +125,8 @@ private def checkBoundaries : IO Unit := do
       unless called == s!"host function {identity} is called" && constructed == s!"host value {identity} is constructed" do
         throw (IO.userError "error call or construction reached the wrong host identity")
     | _, _ => throw (IO.userError "error call and construction must remain host operations")
-  let optedOut := errorWorld none (.identity (.intrinsic ⟨"%Error%"⟩)) (.identity (.embedder "DOMException"))
-  for (expr, expected) in [(binding "Error", .host (.intrinsic ⟨"%Error%"⟩)), (windowMember "Error", .host (.intrinsic ⟨"%Error%"⟩)),
+  let optedOut := errorWorld none (.identity (.intrinsic .«%Error%»)) (.identity (.embedder "DOMException"))
+  for (expr, expected) in [(binding "Error", .host (.intrinsic .«%Error%»)), (windowMember "Error", .host (.intrinsic .«%Error%»)),
       (binding "DOMException", .host (.embedder "DOMException")), (windowMember "DOMException", .host (.embedder "DOMException")),
       (.get (binding "Error") (.str "stackTraceLimit"), .num 17),
       (.get (windowMember "Error") (.str "captureStackTrace"), .host (.embedder "HostStackCapture")),
@@ -190,9 +190,9 @@ private def checkECMAScriptPrototype : IO Unit := do
   match runExpr world (.call create [.null, .obj []]) with
   | .unknown (.model "Object.create with properties") _ => pure ()
   | _ => throw (IO.userError "Object.create did not stop at the descriptor overload")
-  let unobserved := errorWorld none (.identity (.intrinsic ⟨"%Error%"⟩)) .undef
+  let unobserved := errorWorld none (.identity (.intrinsic .«%Error%»)) .undef
   match runExpr unobserved proto with
-  | .unknown (.unansweredHostRef (.property (.intrinsic ⟨"%Error%"⟩) "prototype")) _ => pure ()
+  | .unknown (.unansweredHostRef (.property (.intrinsic .«%Error%») "prototype")) _ => pure ()
   | _ => throw (IO.userError "an unobserved Error prototype became an intrinsic")
 
 private def checkMessage (error : Val) (expected : Option JSString) : M errorInstanceWorld Bool := do
@@ -408,7 +408,7 @@ def main : IO Unit := do
       dataIs ctor "name" (.str "Error") false false true,
       dataIs ctor "length" (.num 1) false false true,
       dataIs ctor "prototype" (.obj errorProto) false false false,
-      dataIs proto "constructor" (.host (.intrinsic ⟨"%Error%"⟩)) true false true,
+      dataIs proto "constructor" (.host (.intrinsic .«%Error%»)) true false true,
       dataIs proto "name" (.str "Error") true false true,
       dataIs proto "message" (.str "") true false true, methodAttributes proto "toString"]
   unless

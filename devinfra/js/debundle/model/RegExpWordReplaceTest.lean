@@ -24,7 +24,7 @@ private def scenario : M World.probe (List Val) := do
   let label ← replaceWith "\\bCtrlOrCmd\\b" "gi"
     "ctrlorcmd+CtrlOrCmd+CtrlOrCmd_+xCtrlOrCmd" "Ctrl"
   let names ← replaceWith "\\b(Enter|Return)\\b" "i" "return ENTER" "Enter"
-  let regexp ← Machine.construct 80 (.host (.intrinsic ⟨"%RegExp%"⟩)) (.host (.intrinsic ⟨"%RegExp%"⟩)) [.str "\\bcat\\b", .str "g"]
+  let regexp ← Machine.construct 80 (.host (.intrinsic .«%RegExp%»)) (.host (.intrinsic .«%RegExp%»)) [.str "\\bcat\\b", .str "g"]
   let input := Val.str "cat catapult cat"
   let method ← getProp call input (.str "replace")
   let constructed ← call method input [regexp, .str "x"]
@@ -58,7 +58,7 @@ private def replacementFallbackWorld : World :=
   { World.probe with
     talk := fun told state =>
       match told with
-      | .host (.intrinsic ⟨"%String.prototype.replace%"⟩) _ _ false => (.done (.prim (.str "world-fallback")), state)
+      | .host (.intrinsic .«%String.prototype.replace%») _ _ false => (.done (.prim (.str "world-fallback")), state)
       | _ => (.unknown "unexpected host fallback", state) }
 
 private def shadowedSymbolReplace : M replacementFallbackWorld Val := do

@@ -9,10 +9,10 @@ open CoreJS
 private def call : Call World.probe := Machine.call 30
 
 private def newMap (args : List Val) : M World.probe Val :=
-  Machine.construct 30 (.host (.intrinsic ⟨"%Map%"⟩)) (.host (.intrinsic ⟨"%Map%"⟩)) args
+  Machine.construct 30 (.host (.intrinsic .«%Map%»)) (.host (.intrinsic .«%Map%»)) args
 
 private def newArray (args : List Val) : M World.probe Val :=
-  Machine.construct 30 (.host (.intrinsic ⟨"%Array%"⟩)) (.host (.intrinsic ⟨"%Array%"⟩)) args
+  Machine.construct 30 (.host (.intrinsic .«%Array%»)) (.host (.intrinsic .«%Array%»)) args
 
 private def lookupMap (map key : Val) : M World.probe Val := do
   let method ← getProp call map (.str "get")
@@ -89,7 +89,7 @@ private def scenario : M World.probe (List Bool) := do
   setProp call rerouted (.str "get") (← getProp call rerouted (.str "has"))
   pure [shortcut != empty,
     (← prim call .getPrototypeOf [shortcut]) == prototype,
-    (← getProp call prototype (.str "constructor")) == .host (.intrinsic ⟨"%Map%"⟩),
+    (← getProp call prototype (.str "constructor")) == .host (.intrinsic .«%Map%»),
     (← lookupMap shortcut (.str "z")) == .str "last",
     (← lookupMap shortcut (.str "y")) == .str "KeyY",
     (← lookupMap shortcut (.str "x")) == .undef,

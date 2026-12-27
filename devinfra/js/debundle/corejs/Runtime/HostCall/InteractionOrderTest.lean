@@ -125,10 +125,37 @@ private def checkIdentity : IO Unit := do
     | throw (IO.userError "embedder handle selected the intrinsic")
   unless (intrinsicType? impostor).isNone && !isIntrinsicFunction impostor &&
       (integerViewGetterKey? (.embedder "get %TypedArray.prototype.length%")).isNone &&
-      (integerViewGetterKey? (.intrinsic ⟨"get %TypedArray.prototype.lengthExtra%"⟩)).isNone do
+      (integerViewGetterKey? (.intrinsic (.unlisted "get %TypedArray.prototype.lengthExtra%"))).isNone do
     throw (IO.userError "classification depended on the handle spelling")
 
+/-- A reference saved through a live realm lookup keeps the original code
+after the property is replaced by an embedder function with the same spelling. -/
+private def checkRealmReplacement : IO Unit := do
+  let world : World := {
+    World.probe with
+    hostRef := fun
+      | .binding "original", s => some (.identity IntrinsicName.functionPrototypeToString, s)
+      | _, _ => none
+    talk := fun
+      | .host IntrinsicName.functionPrototypeToString _ [] false, s => (.done (.prim (.str "native")), s)
+      | .host (.embedder "%Function.prototype.toString%") _ [] false, s => (.done (.prim (.str "replacement")), s)
+      | _, s => (.unknown "unexpected conversation", s) }
+  let run : M world (List Val) := do
+    let call := Machine.call (W := world) 32
+    let base := Val.obj functionProto
+    let key := Val.str "toString"
+    let saved ← getProp call base key
+    let alias ← readObservedRef (.binding "original")
+    setProp call base key (.host (.embedder "%Function.prototype.toString%"))
+    let fresh ← getProp call base key
+    return [saved, alias, ← call saved base [], ← call fresh base []]
+  let .ok values _ := run (initialState world 0 [])
+    | throw (IO.userError "realm lookup, replacement or invocation stopped")
+  unless values == [.obj functionToString, .obj functionToString, .str "native", .str "replacement"] do
+    throw (IO.userError "saved and replaced realm methods lost their identities")
+
 def main : IO Unit := do
+  checkRealmReplacement
   checkIdentity
   checkFallback
   checkReentry

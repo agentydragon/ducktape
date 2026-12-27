@@ -34,29 +34,29 @@ namespace StableIntrinsic
 ECMAScript semantics (`intrinsicConstant?`); only the binding is a premise. In a
 browser `window.Math` is this global, so no separate browser descriptor exists. -/
 def standardMathPI : StableIntrinsic :=
-  ⟨"unreplaced_Math", ⟨"Math", .ofPath "Math"⟩, ⟨"PI", mathPI⟩⟩
+  ⟨"unreplaced_Math", ⟨"Math", .«%Math%»⟩, ⟨"PI", mathPI⟩⟩
 
 /-- The deployment explicitly promises both the Math binding and its writable method
 ([Math.min](https://tc39.es/ecma262/#sec-math.min)). -/
 def mathMin : StableIntrinsic :=
-  ⟨"native_math_min", ⟨"Math", .ofPath "Math"⟩, ⟨"min", .identity (.intrinsic (.member "Math" "min"))⟩⟩
+  ⟨"native_math_min", ⟨"Math", .«%Math%»⟩, ⟨"min", .identity (.intrinsic .«%Math.min%»)⟩⟩
 
 /-- `Symbol.for` read through the unreplaced global `Symbol`. ECMAScript makes `%Symbol%.for` writable, so both reads
 are premised; what a call of the intrinsic returns is ECMAScript semantics (`symbolFor`). -/
 def unreplacedSymbol : StableIntrinsic :=
-  ⟨"unreplaced_Symbol", ⟨"Symbol", .ofPath "Symbol"⟩, ⟨"for", .identity IntrinsicName.symbolFor⟩⟩
+  ⟨"unreplaced_Symbol", ⟨"Symbol", .«%Symbol%»⟩, ⟨"for", .identity IntrinsicName.symbolFor⟩⟩
 
 /-- The writable Object.freeze method and the ambient Object binding both
 retain their intrinsic identities throughout initialization. -/
 def objectFreeze : StableIntrinsic :=
-  ⟨"native_object_freeze", ⟨"Object", .ofPath "Object"⟩, ⟨"freeze", .identity Object.freezeHandle⟩⟩
+  ⟨"native_object_freeze", ⟨"Object", .«%Object%»⟩, ⟨"freeze", .identity Object.freezeHandle⟩⟩
 
 def objectDefineProperty : StableIntrinsic :=
-  ⟨"Object.defineProperty", ⟨"Object", .ofPath "Object"⟩,
+  ⟨"Object.defineProperty", ⟨"Object", .«%Object%»⟩,
     ⟨"defineProperty", .identity Object.definePropertyHandle⟩⟩
 
 def objectDefineProperties : StableIntrinsic :=
-  ⟨"Object.defineProperties", ⟨"Object", .ofPath "Object"⟩,
+  ⟨"Object.defineProperties", ⟨"Object", .«%Object%»⟩,
     ⟨"defineProperties", .identity Object.definePropertiesHandle⟩⟩
 
 /-- Whether the descriptor's property value follows from ECMAScript rather

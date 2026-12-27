@@ -1219,11 +1219,27 @@ lean_library(
     deps = [":syntax"],
 )
 
+genrule(
+    name = "value_intrinsic_catalog_source",
+    srcs = ["@ecma262_spec//:spec.html"],
+    outs = ["Value/IntrinsicCatalog.lean"],
+    cmd = "BAZEL_BINDIR=$(BINDIR) $(execpath //devinfra/js/debundle/intrinsics:lean) \"$$PWD/$<\" --catalog > $@",
+    tools = ["//devinfra/js/debundle/intrinsics:lean"],
+)
+
+lean_library(
+    name = "value_intrinsic_catalog",
+    srcs = [":value_intrinsic_catalog_source"],
+    import_prefix = "CoreJS",
+    module_system = True,
+)
+
 lean_library(
     name = "value_intrinsic_name",
     srcs = ["Value/IntrinsicName.lean"],
     import_prefix = "CoreJS",
     module_system = True,
+    deps = [":value_intrinsic_catalog"],
 )
 
 lean_library(

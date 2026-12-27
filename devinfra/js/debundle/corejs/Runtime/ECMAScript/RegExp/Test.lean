@@ -116,7 +116,7 @@ inductive Pending where
 
 abbrev Next := Request × Option Pending
 
-@[match_pattern] abbrev identity : HostIdentity := .intrinsic ⟨"%RegExp.prototype.test%"⟩
+@[match_pattern] abbrev identity : HostIdentity := .intrinsic .«%RegExp.prototype.test%»
 
 private def key (name : String) : WVal := .prim (.str name)
 

@@ -8,10 +8,10 @@ public import CoreJS.Runtime.ECMAScript.SpecRealm.Heap
 
 namespace CoreJS
 
-@[match_pattern] abbrev Iterator.prototypeIteratorHandle : HostIdentity := .intrinsic ⟨"%Iterator.prototype[%Symbol.iterator%]%"⟩
-@[match_pattern] abbrev Function.prototypeHandle : HostIdentity := .intrinsic ⟨"%Function.prototype%"⟩
-@[match_pattern] abbrev Function.prototypeApplyHandle : HostIdentity := .intrinsic ⟨"%Function.prototype.apply%"⟩
-@[match_pattern] abbrev Function.prototypeBindHandle : HostIdentity := .intrinsic ⟨"%Function.prototype.bind%"⟩
+@[match_pattern] abbrev Iterator.prototypeIteratorHandle : HostIdentity := .intrinsic .«%Iterator.prototype[%Symbol.iterator%]%»
+@[match_pattern] abbrev Function.prototypeHandle : HostIdentity := .intrinsic .«%Function.prototype%»
+@[match_pattern] abbrev Function.prototypeApplyHandle : HostIdentity := .intrinsic .«%Function.prototype.apply%»
+@[match_pattern] abbrev Function.prototypeBindHandle : HostIdentity := .intrinsic .«%Function.prototype.bind%»
 @[match_pattern] abbrev Function.prototypeCallHandle : HostIdentity := IntrinsicName.functionCall
 
 def FuncKind.hasOwnPrototype : FuncKind → Bool

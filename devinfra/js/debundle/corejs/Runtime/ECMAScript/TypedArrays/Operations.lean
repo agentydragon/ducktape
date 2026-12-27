@@ -241,10 +241,10 @@ def integerViewBrand : Val → M W (Option IntegerView)
 
 /-- Only the accessors installed by the spec realm can read internal view metadata. -/
 def integerViewGetterKey? : HostIdentity → Option String
-  | .intrinsic ⟨"get %TypedArray.prototype.buffer%"⟩ => some "buffer"
-  | .intrinsic ⟨"get %TypedArray.prototype.byteLength%"⟩ => some "byteLength"
-  | .intrinsic ⟨"get %TypedArray.prototype.byteOffset%"⟩ => some "byteOffset"
-  | .intrinsic ⟨"get %TypedArray.prototype.length%"⟩ => some "length"
+  | .intrinsic .«get %TypedArray.prototype.buffer%» => some "buffer"
+  | .intrinsic .«get %TypedArray.prototype.byteLength%» => some "byteLength"
+  | .intrinsic .«get %TypedArray.prototype.byteOffset%» => some "byteOffset"
+  | .intrinsic .«get %TypedArray.prototype.length%» => some "length"
   | _ => none
 
 def integerViewGetter (key : String) (receiver : Val) : M W Val := do

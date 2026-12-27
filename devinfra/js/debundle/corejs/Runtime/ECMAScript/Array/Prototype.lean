@@ -8,10 +8,10 @@ public import CoreJS.Runtime.ECMAScript.SpecRealm.Heap
 
 namespace CoreJS
 
-@[match_pattern] abbrev Array.isArrayHandle : HostIdentity := .intrinsic ⟨"%Array.isArray%"⟩
-@[match_pattern] abbrev Array.prototypeHandle : HostIdentity := .intrinsic ⟨"%Array.prototype%"⟩
+@[match_pattern] abbrev Array.isArrayHandle : HostIdentity := .intrinsic .«%Array.isArray%»
+@[match_pattern] abbrev Array.prototypeHandle : HostIdentity := .intrinsic .«%Array.prototype%»
 
-def Array.prototypeAtHandle : HostIdentity := .intrinsic ⟨"%Array.prototype.at%"⟩
+def Array.prototypeAtHandle : HostIdentity := .intrinsic .«%Array.prototype.at%»
 
 def arrayPrototype : Obj :=
   { proto := some objectProto, kind := .array,

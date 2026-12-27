@@ -14,12 +14,14 @@ def isIntrinsic (name : String) : Bool :=
 intrinsic, or else the path itself. -/
 def hostName (path : String) : HostIdentity :=
   -- Recordings can supply the table ID directly as well as a JavaScript path.
-  if isIntrinsic path then .intrinsic ⟨path⟩ else
-  let name := match path.splitOn "." with
-    | [owner, "prototype", key] => (IntrinsicIdentity.member (owner ++ ".prototype") key).handle
-    | [owner, key] => (IntrinsicIdentity.member owner key).handle
-    | _ => (IntrinsicIdentity.ofPath path).handle
-  if isIntrinsic name then .intrinsic ⟨name⟩ else .embedder path
+  if let .row i := IntrinsicIdentity.ofHandle path then .intrinsic (.row i) else
+  let id := match path.splitOn "." with
+    | [owner, "prototype", key] => IntrinsicIdentity.member (owner ++ ".prototype") key
+    | [owner, key] => IntrinsicIdentity.member owner key
+    | _ => IntrinsicIdentity.ofPath path
+  match id with
+  | .row _ => .intrinsic id
+  | .unlisted _ => .embedder path
 
 end CoreJS.SpecRealm
 

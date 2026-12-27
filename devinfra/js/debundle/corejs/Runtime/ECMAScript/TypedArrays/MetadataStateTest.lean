@@ -22,7 +22,7 @@ private def metadataWorld (answered : Bool) : World where
 
 private def readViewLength (answered : Bool) : M (metadataWorld answered) Val := do
   let view ← alloc { proto := none, props := [], kind := .integerView ⟨.embedder "backing", 2, .uint8⟩ }
-  Machine.call 8 (.host (.intrinsic ⟨"get %TypedArray.prototype.length%"⟩)) (.obj view) []
+  Machine.call 8 (.host (.intrinsic .«get %TypedArray.prototype.length%»)) (.obj view) []
 
 private def answerCommitsHostState : Bool :=
   let world := metadataWorld true
