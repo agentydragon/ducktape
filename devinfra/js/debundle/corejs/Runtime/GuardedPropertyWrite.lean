@@ -39,9 +39,10 @@ theorem setProp_ownWritable {s : State W} {a : Addr} {o : Obj} {old : Val} {e c 
     simp [getNonProxyObj, record, plain]
   simp only [setProp, M.bind_apply, show toKey (.str key) s = .ok (.str key) s from rfl,
     direct, get, noView]
-  rw [setFromWith, setFromWithFuel.eq_1, setFromWithOutcomeFuel.eq_1]
-  simp only [M.bind_apply, inspect, direct, ordinarySetOutcome, lookup, setOnReceiverOutcome,
-    get, field, ordinarySetWithOwnDescriptorReceiver, defineOwnForSet, defineOwnWith, ordinary, ownIndexWrite, noView,
+  rw [setFromWith, setFromWithOutcome, setFromWithOutcomeFuel.eq_1]
+  simp only [M.bind_apply, inspect, direct, ordinarySetOutcome, lookup, setOnReceiverWithOutcome,
+    setOnReceiverOutcome, get, field, ordinarySetWithOwnDescriptorReceiver, defineOwnForSet,
+    defineOwnWith, ordinary, ownIndexWrite, noView,
     Option.isSome_none, Option.isNone_some, Option.getD_some, Bool.and_false, Bool.false_and,
     Bool.false_eq_true, ↓reduceIte]
   suffices put : ((writeObj a (Obj.replaceData key v e c) >>= fun _ => pure SetOutcome.applied) >>=

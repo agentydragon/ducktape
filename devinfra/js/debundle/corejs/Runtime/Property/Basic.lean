@@ -558,9 +558,10 @@ def inspectMissingIntegerIndex (a : Addr) (k : PropertyKey) : M W (Option Addr) 
 
 /-- OrdinarySet and OrdinarySetWithOwnDescriptor on an ordinary property path.
 The first inherited descriptor determines whether to call a setter with the
-original receiver or define an own data property on that receiver. -/
-def ordinarySetOutcome (call : Call W) (a : Addr) (receiver : Val) (k : PropertyKey) (v : Val) :
-    M W SetOutcome := do
+original receiver or run `writeReceiver`. Only the latter can trigger the
+receiver's own descriptor and definition traps. -/
+def ordinarySetOutcome (call : Call W) (a : Addr) (receiver : Val) (k : PropertyKey) (v : Val)
+    (writeReceiver : M W SetOutcome) : M W SetOutcome := do
   match ← lookupProp a k with
   | some (.accessor _ .undef ..) =>
     return .rejected s!"cannot set property {k}, which has only a getter"
@@ -571,19 +572,18 @@ def ordinarySetOutcome (call : Call W) (a : Addr) (receiver : Val) (k : Property
     return .rejected s!"cannot assign to read only property {k}"
   | none =>
     match ← inspectMissingIntegerIndex a k with
-    | none => setOnReceiverOutcome receiver k v
+    | none => writeReceiver
     | some owner =>
       -- TypedArray [[Set]] returns true without creating a receiver property
       -- for an invalid index. Only the view itself converts the incoming value.
       if receiver == .obj owner then
         let _ ← lift (toNumber v)
-        return .applied
-      else return .applied
-  | some _ => setOnReceiverOutcome receiver k v
+      return .applied
+  | some _ => writeReceiver
 
 def setFromResult (call : Call W) (a : Addr) (receiver : Val) (k : PropertyKey) (v : Val) :
     M W Bool := do
-  return (← ordinarySetOutcome call a receiver k v).toBool
+  return (← ordinarySetOutcome call a receiver k v (setOnReceiverOutcome receiver k v)).toBool
 
 def checkProxySetInvariant (found : Property) (shown value : Val) : Except Abort Bool :=
   match found with
@@ -632,36 +632,6 @@ def setOnReceiverWithOutcome (call : Call W) (receiver : Val) (key : PropertyKey
       | _ => unknown "unsupported Proxy getOwnPropertyDescriptor trap"
   | _ => setOnReceiverOutcome receiver key value
 
-def setOnReceiverWith (call : Call W) (receiver : Val) (key : PropertyKey) (value : Val) :
-    M W Unit := do
-  (← setOnReceiverWithOutcome call receiver key value).requireSuccess
-
-/-- OrdinarySet for a receiver whose own-property operations may dispatch to a
-Proxy. An inherited setter still receives the original receiver. Missing typed-array
-indices keep the existing integer-indexed no-op behavior. -/
-def ordinarySetWithOutcome (call : Call W) (a : Addr) (receiver : Val) (key : PropertyKey)
-    (value : Val) : M W SetOutcome := do
-  match ← lookupProp a key with
-  | some (.accessor _ .undef ..) =>
-    return .rejected s!"cannot set property {key}, which has only a getter"
-  | some (.accessor _ setter ..) =>
-    let _ ← call setter receiver [value]
-    return .applied
-  | some (.data _ false ..) | some (.named _ false ..) =>
-    return .rejected s!"cannot assign to read only property {key}"
-  | none =>
-    match ← inspectMissingIntegerIndex a key with
-    | none => setOnReceiverWithOutcome call receiver key value
-    | some owner =>
-      if receiver == .obj owner then
-        let _ ← lift (toNumber value)
-      return .applied
-  | some _ => setOnReceiverWithOutcome call receiver key value
-
-def ordinarySetWith (call : Call W) (a : Addr) (receiver : Val) (key : PropertyKey)
-    (value : Val) : M W Unit := do
-  (← ordinarySetWithOutcome call a receiver key value).requireSuccess
-
 /- The bound counts nested Proxy `[[Set]]` dispatches only. Ordinary prototype
 walks retain their heap-sized bound. -/
 def proxySetDispatchLimit : Nat := 32
@@ -674,9 +644,7 @@ def setFromWithOutcomeFuel (fuel : Nat) (call : Call W) (a : Addr) (receiver : V
     (key : PropertyKey) (value : Val) : M W SetOutcome := do
   match ← inspectProxyLookup a key with
   | none =>
-    match ← inspectProxy receiver with
-    | none => ordinarySetOutcome call a receiver key value
-    | some _ => ordinarySetWithOutcome call a receiver key value
+    ordinarySetOutcome call a receiver key value (setOnReceiverWithOutcome call receiver key value)
   | some proxy =>
     match fuel with
     | 0 => unknown "Proxy set dispatch limit exceeded"
@@ -693,10 +661,6 @@ def setFromWithOutcomeFuel (fuel : Nat) (call : Call W) (a : Addr) (receiver : V
         else
           return .rejected s!"Proxy set trap returned false for property {key}"
 
-def setFromWithFuel (fuel : Nat) (call : Call W) (a : Addr) (receiver : Val)
-    (key : PropertyKey) (value : Val) : M W Unit := do
-  (← setFromWithOutcomeFuel fuel call a receiver key value).requireSuccess
-
 def setFromWithOutcome (call : Call W) (a : Addr) (receiver : Val)
     (key : PropertyKey) (value : Val) : M W SetOutcome :=
   setFromWithOutcomeFuel proxySetDispatchLimit call a receiver key value
@@ -706,8 +670,8 @@ def setFromWithResult (call : Call W) (a : Addr) (receiver : Val)
   return (← setFromWithOutcome call a receiver key value).toBool
 
 def setFromWith (call : Call W) (a : Addr) (receiver : Val) (key : PropertyKey) (value : Val) :
-    M W Unit :=
-  setFromWithFuel proxySetDispatchLimit call a receiver key value
+    M W Unit := do
+  (← setFromWithOutcome call a receiver key value).requireSuccess
 
 /-- `delete base[key]` in strict code. -/
 def deleteProp (base key : Val) : M W Val := do
