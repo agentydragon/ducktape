@@ -330,7 +330,7 @@ function AcknowledgedIssues({ delivery }: { delivery: ThreadDeliveryState }) {
   );
 }
 
-interface ArchivedExecutionFailure {
+interface ArchivedExecutionNotice {
   notice: CommandNoticeRevision;
   acknowledgedAt: CommandNoticeAcknowledgement["acknowledgedAt"];
   command?: ThreadEntity;
@@ -340,7 +340,7 @@ async function dismissedExecutions(
   sessionId: string,
   pageToken: string,
   signal: AbortSignal
-): Promise<Page<ArchivedExecutionFailure>> {
+): Promise<Page<ArchivedExecutionNotice>> {
   const { acknowledgements, nextPageToken } = await listCommandNoticeAcknowledgements(
     sessionId,
     pageToken,
@@ -370,10 +370,11 @@ async function historyObservation(sessionId: string, cursor: bigint, signal: Abo
     }),
     signal
   );
-  return response.entries[0]?.event?.observation;
+  const entry = response.entries[0];
+  return entry?.cursor === cursor ? entry.event?.observation : undefined;
 }
 
-function ReadFailureEvidence({ label, read }: { label: string; read: (signal: AbortSignal) => Promise<string> }) {
+function ReadExecutionEvidence({ label, read }: { label: string; read: (signal: AbortSignal) => Promise<string> }) {
   const [result, setResult] = useState<{ text?: string; error?: string }>({});
   const [loading, setLoading] = useState(false);
   const current = useRef<AbortController | null>(null);
@@ -415,7 +416,7 @@ function ReadFailureEvidence({ label, read }: { label: string; read: (signal: Ab
   );
 }
 
-function DismissedExecutionFailures({ sessionId }: { sessionId: string }): JSX.Element {
+function DismissedExecutions({ sessionId }: { sessionId: string }): JSX.Element {
   return (
     <PagedHistory
       sessionId={sessionId}
@@ -423,19 +424,24 @@ function DismissedExecutionFailures({ sessionId }: { sessionId: string }): JSX.E
       renderRows={(rows) =>
         rows.length === 0 ? (
           <Text size="sm" c="dimmed">
-            No dismissed execution failures.
+            No dismissed outcomes.
           </Text>
         ) : (
           rows.map(({ notice, acknowledgedAt, command }) => {
             const result = command?.entity.case === "command" ? command.entity.value : undefined;
-            const exactFailure =
-              result?.outcome === ThreadCommandOutcome.FAILED && result.outcomeCursor === notice.outcomeCursor;
+            const exact = result && result.outcomeCursor === notice.outcomeCursor ? result : undefined;
+            const label =
+              exact?.outcome === ThreadCommandOutcome.NOOP
+                ? "No-op"
+                : exact?.outcome === ThreadCommandOutcome.FAILED
+                  ? "Execution failed"
+                  : "Dismissed outcome";
             const stamp = timestampLabel(acknowledgedAt);
             return (
               <Stack key={`${notice.commandId}:${notice.outcomeCursor}`} gap={2} style={{ overflowWrap: "anywhere" }}>
                 <Divider />
                 <Text size="sm" fw={500}>
-                  {result ? deliveryOperationLabel(result.operation) : notice.commandId} · Execution failed
+                  {result ? deliveryOperationLabel(result.operation) : notice.commandId} · {label}
                 </Text>
                 {stamp && (
                   <Text size="xs" c="dimmed">
@@ -443,24 +449,27 @@ function DismissedExecutionFailures({ sessionId }: { sessionId: string }): JSX.E
                   </Text>
                 )}
                 {result?.requestedValue && <Text size="sm">{result.requestedValue}</Text>}
-                {exactFailure ? (
+                {exact ? (
                   <Text size="xs" style={{ whiteSpace: "pre-wrap" }}>
-                    {result.outcomeReason || "No failure reason was recorded."}
+                    {exact.outcomeReason || "No reason was recorded."}
                   </Text>
                 ) : (
-                  <ReadFailureEvidence
-                    label="Show failure reason"
+                  <ReadExecutionEvidence
+                    label="Show outcome"
                     read={async (signal) => {
                       const outcome = await historyObservation(sessionId, notice.outcomeCursor!, signal);
-                      if (outcome?.case !== "commandFailed" || outcome.value.commandId !== notice.commandId) {
-                        throw new Error("History no longer has the exact failure.");
+                      if (
+                        (outcome?.case !== "commandFailed" && outcome?.case !== "commandNoop") ||
+                        outcome.value.commandId !== notice.commandId
+                      ) {
+                        throw new Error("History no longer has the exact outcome.");
                       }
-                      return outcome.value.reason || "No failure reason was recorded.";
+                      return `${outcome.case === "commandNoop" ? "No-op" : "Execution failed"}: ${outcome.value.reason || "No reason was recorded."}`;
                     }}
                   />
                 )}
                 {result?.inputRef && command && (
-                  <ReadFailureEvidence
+                  <ReadExecutionEvidence
                     label="Show original command"
                     read={async (signal) => {
                       const admission = await historyObservation(sessionId, command.cursor, signal);
@@ -514,7 +523,7 @@ export function CommandDeliveryHistory({
           <Tabs.List mb="sm">
             <Tabs.Tab value="receipts">Retained receipts</Tabs.Tab>
             <Tabs.Tab value="acknowledged">Acknowledged</Tabs.Tab>
-            <Tabs.Tab value="executions">Dismissed execution failures</Tabs.Tab>
+            <Tabs.Tab value="executions">Dismissed outcomes</Tabs.Tab>
           </Tabs.List>
           <Tabs.Panel value="receipts">
             <RetainedDispatches delivery={delivery} />
@@ -523,7 +532,7 @@ export function CommandDeliveryHistory({
             <AcknowledgedIssues delivery={delivery} />
           </Tabs.Panel>
           <Tabs.Panel value="executions">
-            <DismissedExecutionFailures sessionId={delivery.sessionId} />
+            <DismissedExecutions sessionId={delivery.sessionId} />
           </Tabs.Panel>
         </Tabs>
       )}

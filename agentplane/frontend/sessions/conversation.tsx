@@ -44,7 +44,7 @@ import {
   PendingInputMessages,
   LocalControlCommands,
   OutstandingDispatchCommands,
-  executionFailureProgress,
+  executionNoticeProgress,
   inlineDispatches,
   receiptProgress,
   selectedHistoryCommands,
@@ -449,10 +449,10 @@ function ConversationBody({
   const projectedCommands = new Map(
     [...localSendRows, ...entities].filter((row) => row.entity.case === "command").map((row) => [row.entityId, row])
   );
-  const executionFailures = Array.from(projectedCommands.values()).flatMap((row) => executionNotice(row) ?? []);
-  const executionAttention = useNoticeAcknowledgements(threadId, executionFailures);
+  const executionNotices = Array.from(projectedCommands.values()).flatMap((row) => executionNotice(row) ?? []);
+  const executionAttention = useNoticeAcknowledgements(threadId, executionNotices);
   const dismissedExecutionIds = new Set(
-    executionFailures.filter((notice) => executionAttention.acknowledged(notice)).map((notice) => notice.commandId)
+    executionNotices.filter((notice) => executionAttention.acknowledged(notice)).map((notice) => notice.commandId)
   );
   const rows = historyRows(
     entities
@@ -485,7 +485,7 @@ function ConversationBody({
   );
   const executionProgress = new Map(
     Array.from(projectedCommands.values()).flatMap((row) => {
-      const progress = executionFailureProgress(row, executionAttention);
+      const progress = executionNoticeProgress(row, executionAttention);
       return progress ? [[row.entityId, progress] as const] : [];
     })
   );

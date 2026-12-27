@@ -2873,13 +2873,17 @@ it.each([
   expect(bubble?.parentElement?.querySelector(".agentplane-command-progress-hit")?.getAttribute("aria-label")).toBe(
     outcome === "effected" ? status : undefined
   );
-  expect(buttonIn(bubble!.parentElement!, "Dismiss") !== undefined).toBe(outcome === "failed");
+  expect(buttonIn(bubble!.parentElement!, "Dismiss") !== undefined).toBe(outcome !== "effected");
   expect(container.querySelector(`.transcript-user-bubble[data-message-phase="${phase}"]`)).not.toBeNull();
 });
 
-it.each([Operation.SUBMIT_INPUT, Operation.CHANGE_MODEL])(
-  "hides the exact dismissed History failure for %s across reloads",
-  async (operation) => {
+it.each([
+  [Operation.SUBMIT_INPUT, ThreadCommandOutcome.FAILED],
+  [Operation.SUBMIT_INPUT, ThreadCommandOutcome.NOOP],
+  [Operation.CHANGE_MODEL, ThreadCommandOutcome.FAILED],
+] as const)(
+  "hides the exact dismissed History outcome for operation %s and outcome %s across reloads",
+  async (operation, outcome) => {
     const stored: BatchGetAcknowledgementsRequest["notices"] = [];
     batchGetAcknowledgements = () => ({ acknowledgements: stored.map((notice) => ({ notice })) });
     acknowledgeNotice = ({ notice }) => {
@@ -2893,7 +2897,7 @@ it.each([Operation.SUBMIT_INPUT, Operation.CHANGE_MODEL])(
           viewState(),
           entity({
             case: "command",
-            value: { operation, outcome: ThreadCommandOutcome.FAILED, outcomeCursor, outcomeReason: "Harness stopped" },
+            value: { operation, outcome, outcomeCursor, outcomeReason: "Harness stopped" },
           }),
         ],
       });

@@ -159,7 +159,7 @@ export class HistoryWindow extends Listeners {
   #loadingOlderSince: number | null = null;
   // A failed read, and what tries it again.
   #error: string | null = null;
-  #failed: (() => void) | null = null;
+  readonly #failedReads: (() => Promise<void>)[] = [];
   #connection: StreamConnection = { phase: "connecting", since: Date.now() };
   // What a live stream stands as until it catches up: rows read before then (saved, or held while the window was
   // suspended) are not current.
@@ -240,14 +240,13 @@ export class HistoryWindow extends Listeners {
     });
   };
 
-  /** Tries the failed read again at once. */
+  /** Retry all failed reads. Any that fail again belong to the next retry. */
   retry = (): void => {
-    const failed = this.#failed;
-    if (failed === null || this.#closed) return;
+    if (!this.#failedReads.length || this.#closed) return;
+    const failed = this.#failedReads.splice(0);
     this.#error = null;
-    this.#failed = null;
     this.#publish();
-    failed();
+    for (const read of failed) void this.#attempt(read);
   };
 
   /** Reads the commands among `ids` the window does not hold, however old. */
@@ -536,14 +535,14 @@ export class HistoryWindow extends Listeners {
     void this.#readBodies();
   }
 
-  // Runs a read; a failure stops the window's reads until `retry` runs it again.
+  // Command batches and older pages can fail independently before the user retries.
   async #attempt(read: () => Promise<void>): Promise<void> {
     try {
       await read();
     } catch (error) {
       if (this.#closed || this.#suspended) return;
       this.#error = displayableError(error);
-      this.#failed = () => void this.#attempt(read);
+      this.#failedReads.push(read);
       this.#publish();
     }
   }
