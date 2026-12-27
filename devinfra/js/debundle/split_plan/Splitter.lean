@@ -98,7 +98,7 @@ def addOrphanImports (plan : ModulePlan) (rank : ModName → Nat) : ModulePlan :
       else md }
 
 /-- Derive name imports and export glue for a placement. -/
-private def buildPlan (B : UnitSummaries) (S : ModuleAssignment) (entryExports : List (Name × Name))
+def buildPlan (B : UnitSummaries) (S : ModuleAssignment) (entryExports : List (Name × Name))
     (complete : ModulePlan → (ModName → Nat) → ModulePlan) :
     ModulePlan :=
   let arr := B.toArray
