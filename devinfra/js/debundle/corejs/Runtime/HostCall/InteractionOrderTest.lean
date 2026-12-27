@@ -11,6 +11,7 @@ private inductive HostEvent where
   | call (name : HostIdentity) (this : Primitive) (args : List Primitive)
   | enter
   | write (value : Primitive)
+  | objectWrite (handle : Nat) (callable : Bool)
   | threw (value : Primitive)
   deriving DecidableEq
 
@@ -99,6 +100,47 @@ private def checkReentry : IO Unit := do
     unless (show List HostEvent from s.world.state) == [.enter] && s.world.handed.size == 1 do
       throw (IO.userError "a forged callback ran or erased the host's entry effect")
   | _ => throw (IO.userError "the host called a function it was never handed")
+
+/-- A callback writes a handed object to its host receiver, then throws.
+The host catches that callback throw and resumes the outer JavaScript, which
+reads the property and compares it with the original object. -/
+private def checkObjectReentry : IO Unit := do
+  let sink := HostIdentity.embedder "sink"
+  let world : World := {
+    σ := List HostEvent
+    init := []
+    step := fun _ _ _ events => (.unknown "unexpected primitive host call", events)
+    talk := fun
+      | .host (.embedder "invoke") (.prim .undef) [.handle callback, .handle value] false, events =>
+        (.call (.handle callback) (.host sink) [.handle value], events ++ [.enter])
+      | .threw (.prim (.str "callback failed")), events => (.done (.prim .undef), events)
+      | _, events => (.unknown "unexpected callback result", events)
+    hostSet := fun
+      | .embedder "sink", "seen", .handle handle callable, events =>
+        some (.ret .undef, events ++ [.objectWrite handle callable])
+      | _, _, _, _ => none
+    hostGetValue := fun
+      | .embedder "sink", "seen", events => do
+        let handle ← events.findSome? fun
+          | .objectWrite handle _ => some handle
+          | _ => none
+        some (.handle handle, events)
+      | _, _, _ => none }
+  let callback := Expr.func (.mk (.fixed "callback") .normal false ["value"] [
+    .expr (.assign (.member .this (.str "seen")) (.var "value")),
+    .throw (.str "callback failed")])
+  let value := Expr.obj []
+  match Machine.runProgram world [] 100 (.single [
+      .decl .const "value" value,
+      .decl .const "callback" callback,
+      .expr (.call (.host (.embedder "invoke")) [.var "callback", .var "value"]),
+      .ite (.binary .strictEq (.var "value") (.get (.host sink) (.str "seen")))
+        (.block []) (.throw (.str "object identity changed"))]) with
+  | .ok _ s =>
+    unless (show List HostEvent from s.world.state) == [.enter, .objectWrite 1 false] &&
+        s.world.handed.size == 2 do
+      throw (IO.userError "object identity or callback write state changed across reentry")
+  | _ => throw (IO.userError "resumed JavaScript did not observe the callback's object write")
 
 /-- The setter accepts only the exact receiver, key and handed function.
 Missing replies preserve the new slot. A retry reuses that slot, and
@@ -199,6 +241,7 @@ def main : IO Unit := do
   checkIdentity
   checkFallback
   checkReentry
+  checkObjectReentry
   unless preservesInteractionOrder do
     throw (IO.userError "the evaluator did not preserve property, host-call, and throw order")
 
