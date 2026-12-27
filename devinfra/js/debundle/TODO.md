@@ -39,7 +39,7 @@ shows where each check lives.
    input. [Lodash](integration/library_splits/lodash/README.md) still
    needs implementation-defined function text for strict startup.
 3. **Make selector failures actionable.** Extend the bounded
-   [first mismatch hint](SPEC.md#outcomes) to windows with top-level
+   [first mismatch hint](SPEC.md#outcomes) to windows with multiple top-level
    statement gaps or deferred binding predicates. Keep the interactive budget.
 4. **Identify exhausted resources.** Carry the source site, operation and
    limit through the [verdict](cli/STARTUP.md).
