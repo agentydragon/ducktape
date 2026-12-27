@@ -15,7 +15,7 @@ private def earlyRefusals : IO Unit := do
     let .error why := GraphState.applyLayout s { moves := earlyMoves, imports := rows } []
       | throw (IO.userError "early refusal exposed a pair")
     if declared then
-      unless why.reason.contains "startup order" do throw (IO.userError why.reason)
+      unless why.kind == .publicExports && why.backEdges.any (·.binding == "seed") do throw (IO.userError why.reason)
     else unless why.reason.contains "counter-entry.mjs: missing declared imports" do
       throw (IO.userError why.reason)
 

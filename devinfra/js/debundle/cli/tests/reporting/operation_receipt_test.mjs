@@ -4,6 +4,28 @@ import path from "node:path";
 import { test } from "node:test";
 import { debundle } from "../../check_move.mjs";
 
+test("positional operation logs cannot publish even a valid single move", () => {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "legacy-"));
+  const entry = path.join(root, "entry.mjs");
+  const log = path.join(root, "layout.json");
+  writeFileSync(entry, "export const value = 1;");
+  writeFileSync(
+    log,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "value.mjs",
+        units: [0],
+        importOrder: [],
+        imports: { "entry.mjs": ["value.mjs"] },
+      },
+    ])
+  );
+  const verdict = debundle([entry, log, path.join(root, "out")], 1);
+  assert.match(verdict.reason, /--spec-config/);
+  assert.equal(verdict.checks, undefined);
+});
+
 function fixture(source) {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "receipt-"));
   function write(name, text) {

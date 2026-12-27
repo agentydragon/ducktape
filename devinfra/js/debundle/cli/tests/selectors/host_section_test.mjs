@@ -103,8 +103,8 @@ test("a fact that the section leaves out is not assumed", () => {
 test("flags for an input without a spec are refused beside one", () => {
   const { source, spec, root, out } = stage();
   for (const [flags, reason] of [
-    [hostFlags(section), /--host is for an input without a spec/],
-    [["--graph-root", path.join(root, "graph")], /--graph-root is for an input without a spec/],
+    [hostFlags(section), /--host is only for --repl/],
+    [["--graph-root", path.join(root, "graph")], /--graph-root is only for --repl/],
   ]) {
     assert.match(strictRefusal([...flags, ...spec("spec.yaml", section), source, out]).reason, reason);
   }
