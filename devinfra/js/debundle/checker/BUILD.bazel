@@ -712,6 +712,7 @@ lean_library(
     srcs = ["Footprint/Objects.lean"],
     import_prefix = "Checker",
     module_system = True,
+    private_deps = ["//devinfra/js/debundle/corejs:runtime_guarded_property_write"],
     deps = [
         ":footprint_prototype",
         ":footprint_symbolic",
