@@ -486,6 +486,32 @@ message EnvironmentObservedState {
   repeated agentplane.proto.AutosuspendBlocker autosuspend_blockers = 10;
   // When deletion was requested; set from then until the Environment is gone.
   google.protobuf.Timestamp deletion_requested_at = 11;
+  repeated EnvironmentCondition conditions = 12;
+  string runtime_incarnation_name = 13;
+  optional string quiesced_incarnation_uid = 14;
+  // Presence distinguishes an initial suspension at generation zero from no suspension.
+  optional int64 suspended_at_wake_generation = 15;
+  // Kind accepted by the controller (Pod or VM). Absent until bound.
+  optional string runner_credential_kind = 16;
+  WorkspaceBinding workspace_binding = 17;
+}
+
+message EnvironmentCondition {
+  string type = 1;
+  // True, False or Unknown.
+  string status = 2;
+  string reason = 3;
+  string message = 4;
+  int64 observed_generation = 5;
+  google.protobuf.Timestamp last_transition_time = 6;
+}
+
+// The exact workspace claim and its durable layout.
+message WorkspaceBinding {
+  string name = 1;
+  string uid = 2;
+  string layout_type = 3;
+  string filesystem = 4;
 }
 
 // Caller-specific capabilities and preconditions for actions on this environment.
@@ -499,10 +525,10 @@ message EnvironmentActions {
   string resume_token = 4;
 }
 
-// Raw projections retained for diagnosis and exact live-incarnation inspection.
+// Live Kubernetes facts for the exact reported incarnation.
 message KubernetesDiagnostics {
-  // The Environment record's status, as the Environments database holds it.
-  google.protobuf.Struct record_status = 1;
+  reserved 1;
+  reserved "record_status";
   EnvironmentPod pod = 2;
 }
 
@@ -600,7 +626,7 @@ enum EnvironmentPhase {
 message EnvironmentTemplate {
   string name = 1;
   string uid = 2;
-  // A `SandboxTemplateSpec` (agentplane/controlplane/environments/templatespec) as JSON: exactly one of `pod` or `vm`, its
+  // A `EnvironmentTemplateSpec` (agentplane/controlplane/environments/templatespec) as JSON: exactly one of `pod` or `vm`, its
   // `stateVolume`, a `runtimeVolume` (optional only for `pod`) and an optional `workspaceVolume`. Unknown fields are refused.
   google.protobuf.Struct spec = 3;
 }

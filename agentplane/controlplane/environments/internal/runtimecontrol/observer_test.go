@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	sandboxcontroller "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/controller"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -68,7 +68,7 @@ func TestRuntimeWatcherBindsDirectlyAndForwardsOnlyGatewayFacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(sandboxapi.EnvironmentRuntimeServicePort)))
+	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(environmentapi.EnvironmentRuntimeServicePort)))
 	if err != nil {
 		t.Fatalf("listen on Runtime test port: %v", err)
 	}

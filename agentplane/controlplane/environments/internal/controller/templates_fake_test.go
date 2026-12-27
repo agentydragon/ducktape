@@ -5,8 +5,8 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"k8s.io/client-go/util/workqueue"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
@@ -53,10 +53,10 @@ func (t *templateNotices) SubscribeTemplateNames(changed func(string)) (<-chan s
 
 type templateRows struct{}
 
-func (templateRows) ListPage(_ context.Context, namespace, _ string, _ int64) ([]sandboxapi.Sandbox, string, error) {
-	var records []sandboxapi.Sandbox
+func (templateRows) ListPage(_ context.Context, namespace, _ string, _ int64) ([]environmentapi.Environment, string, error) {
+	var records []environmentapi.Environment
 	for _, name := range []string{"first", "second"} {
-		var sb sandboxapi.Sandbox
+		var sb environmentapi.Environment
 		sb.Namespace, sb.Name, sb.Spec.Template = namespace, name, name+"-template"
 		records = append(records, sb)
 	}

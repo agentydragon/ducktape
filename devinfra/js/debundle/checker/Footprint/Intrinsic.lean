@@ -83,32 +83,10 @@ private def symbolKeyFor? (v : Val) : Search (Run s (fun w => (symbolKeyFor v : 
   | .symbol (.fresh _) => return .ret Val.undef
   | _ => failure
 
-/-- The array that ArrayCreate or the element list of `Array(...)` gives, unless the length is invalid. -/
-private def constructedArray? : List Val → Option Obj
-  | [.num n] =>
-    let length := (Num.truncInt n).toNat
-    if n == Float.ofNat length && length ≤ 4294967295 then some (constructedArrayObject length []) else none
-  | args => if args.length ≤ 4294967295 then some (constructedArrayObject args.length args) else none
-
-private theorem constructArray_object {w : World} {args : List Val} {o : Obj} (h : constructedArray? args = some o) :
-    (constructArray args : M w Val) = .obj <$> alloc o := by
-  unfold constructArray
-  unfold constructedArray? at h
-  split at h
-  · dsimp only at h ⊢
-    split at h <;> cases h
-    rename_i valid
-    rw [ite_eq_left valid]
-  · split at h <;> cases h
-    rename_i valid
-    split
-    · simp_all
-    · rw [ite_eq_left valid]
-
 def constructArray? (args : List Val) : Search (Run s (fun w => (constructArray args : M w Val))) :=
   match made : constructedArray? args with
   | none => failure
-  | some o => do return (← allocate? o .obj).cast fun _ _ _ _ => by rw [constructArray_object made]
+  | some o => do return (← allocate? o .obj).cast fun _ _ _ _ => by simp only [constructArray, made]
 
 def constructRegExp? (args : List Val) : Search (Run s (fun w => (constructRegExp args : M w Val))) :=
   match parsed : regexpConstructorData args with

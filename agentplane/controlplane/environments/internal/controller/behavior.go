@@ -2,29 +2,29 @@ package sandboxcontroller
 
 import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"k8s.io/apimachinery/pkg/api/meta"
 )
 
-// sandboxRunning reports whether the controller runs the Sandbox: `spec.running` holds and the Sandbox is not
+// environmentRunning reports whether the controller runs the Sandbox: `spec.running` holds and the Sandbox is not
 // idle-suspended at the current wake generation.
-func sandboxRunning(s *sandboxapi.Sandbox) bool {
+func environmentRunning(s *environmentapi.Environment) bool {
 	return s.Spec.Running && !s.IdleAtCurrentGeneration()
 }
 
-func sandboxOperatingMode(s *sandboxapi.Sandbox) sandboxapi.OperatingMode {
-	if sandboxRunning(s) {
-		return sandboxapi.OperatingModeRunning
+func environmentOperatingMode(s *environmentapi.Environment) environmentapi.OperatingMode {
+	if environmentRunning(s) {
+		return environmentapi.OperatingModeRunning
 	}
-	return sandboxapi.OperatingModeSuspended
+	return environmentapi.OperatingModeSuspended
 }
 
-// sandboxSuspension is why the Sandbox is suspended and, for an idle suspension, the wake generation it holds
+// environmentSuspension is why the Sandbox is suspended and, for an idle suspension, the wake generation it holds
 // at: neither while the Sandbox runs. A requester that clears `spec.running` of an idle-suspended Sandbox
 // takes over the reason.
-func sandboxSuspension(s *sandboxapi.Sandbox) (*observedstate.SuspendedBy, *int64) {
+func environmentSuspension(s *environmentapi.Environment) (*observedstate.SuspendedBy, *int64) {
 	switch {
-	case sandboxRunning(s):
+	case environmentRunning(s):
 		return nil, nil
 	case !s.Spec.Running:
 		requested := observedstate.SuspendedByRequested
@@ -34,20 +34,20 @@ func sandboxSuspension(s *sandboxapi.Sandbox) (*observedstate.SuspendedBy, *int6
 	}
 }
 
-// sandboxSessionsQuiesced reports whether every Session was sealed.
-func sandboxSessionsQuiesced(s *sandboxapi.Sandbox) bool {
-	return meta.IsStatusConditionTrue(s.Status.Conditions, sandboxapi.ConditionQuiesced)
+// environmentSessionsQuiesced reports whether every Session was sealed.
+func environmentSessionsQuiesced(s *environmentapi.Environment) bool {
+	return meta.IsStatusConditionTrue(s.Status.Conditions, environmentapi.ConditionQuiesced)
 }
 
-// sandboxQuiescedIncarnation reports whether uid is the incarnation whose Environment Runtime sealed
+// environmentQuiescedIncarnation reports whether uid is the incarnation whose Environment Runtime sealed
 // every Session.
-func sandboxQuiescedIncarnation(s *sandboxapi.Sandbox, uid string) bool {
+func environmentQuiescedIncarnation(s *environmentapi.Environment, uid string) bool {
 	return s.Status.QuiescedIncarnation != nil && *s.Status.QuiescedIncarnation == uid
 }
 
-// sandboxQuiescing reports whether the controller has begun quiescing the current incarnation's Runtime.
+// environmentQuiescing reports whether the controller has begun quiescing the current incarnation's Runtime.
 // A Runtime that has entered lameduck refuses every Session for good, so a Sandbox resumed meanwhile
 // still waits for the quiesce to finish and replaces the incarnation, as for one resumed after it.
-func sandboxQuiescing(s *sandboxapi.Sandbox) bool {
+func environmentQuiescing(s *environmentapi.Environment) bool {
 	return s.Status.StopStage == observedstate.StopStageQuiescing
 }

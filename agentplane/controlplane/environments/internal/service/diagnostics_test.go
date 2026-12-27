@@ -5,11 +5,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -39,13 +39,13 @@ func (r *diagnosticRuntime) RuntimeStatus(_ context.Context, target *identitypb.
 }
 
 func TestRuntimeDiagnosticsPeerAndIncarnation(t *testing.T) {
-	sandbox := sandboxObject(sandboxUID)
-	sandbox.Status.Incarnation = &sandboxapi.Incarnation{Name: "pod", UID: "pod-uid"}
-	objects := readerWithSandboxes(t, sandbox)
-	target := &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID}
+	environment := environmentObject(environmentUID)
+	environment.Status.Incarnation = &environmentapi.Incarnation{Name: "pod", UID: "pod-uid"}
+	objects := readerWithEnvironments(t, environment)
+	target := &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: environmentName, Uid: environmentUID}
 	snapshot := &sessionpb.EnvironmentRuntimeStatus{EnvironmentRuntimeBootId: "boot-id", Processes: []*sessionpb.HarnessProcessStatus{{ProcessId: "process-1", AssignedSessionIds: []string{"session-a"}}}}
 	runtime := &diagnosticRuntime{t: t, target: target, read: func() (*sessionpb.EnvironmentRuntimeStatus, error) { return snapshot, nil }}
-	rpc := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{Claims: sandboxclaims.Disabled(), RuntimeDiagnostics: runtime})
+	rpc := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{Claims: environmentclaims.Disabled(), RuntimeDiagnostics: runtime})
 	// Even granting every other role to Notifications cannot grant diagnostics.
 	methods, err := Callers{Readers: []string{peertls.GitHubObserverURI}, Managers: []string{peertls.GitHubObserverURI}}.Methods(nil)
 	if err != nil {
@@ -96,8 +96,8 @@ func TestRuntimeDiagnosticsPeerAndIncarnation(t *testing.T) {
 		code   codes.Code
 	}{
 		{nil, codes.InvalidArgument},
-		{&identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName}, codes.InvalidArgument},
-		{&identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: "00000000-0000-4000-8000-000000000099"}, codes.NotFound},
+		{&identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: environmentName}, codes.InvalidArgument},
+		{&identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: environmentName, Uid: "00000000-0000-4000-8000-000000000099"}, codes.NotFound},
 	} {
 		if _, err := rpcClient.GetRuntimeDiagnostics(serviceContext(t, peertls.AppURI), &environmentpb.GetRuntimeDiagnosticsRequest{EnvironmentUid: test.target.GetUid()}); status.Code(err) != test.code {
 			t.Fatalf("target %v = %v", test.target, err)
@@ -110,7 +110,7 @@ func TestRuntimeDiagnosticsPeerAndIncarnation(t *testing.T) {
 		t.Fatalf("offline Runtime = %v", err)
 	}
 	runtime.read = func() (*sessionpb.EnvironmentRuntimeStatus, error) {
-		current := objects.sandbox(t, sandbox.Name)
+		current := objects.environment(t, environment.Name)
 		current.Status.Incarnation.UID = "replaced-pod"
 		objects.record(t, current)
 		return snapshot, nil
@@ -121,20 +121,20 @@ func TestRuntimeDiagnosticsPeerAndIncarnation(t *testing.T) {
 }
 
 func TestRuntimeDiagnosticsUnavailableDoesNotResume(t *testing.T) {
-	sandbox := sandboxObject(sandboxUID)
-	sandbox.Spec.Running = false
-	sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
-	objects := readerWithSandboxes(t, sandbox)
-	rpc := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{Claims: sandboxclaims.Disabled()})
+	environment := environmentObject(environmentUID)
+	environment.Spec.Running = false
+	environment.Status.OperatingMode = environmentapi.OperatingModeSuspended
+	objects := readerWithEnvironments(t, environment)
+	rpc := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{Claims: environmentclaims.Disabled()})
 	methods, err := Callers{}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	rpcClient := environmentpb.NewEnvironmentServiceClient(serveFixture(t, methods, func(server *grpc.Server) { environmentpb.RegisterEnvironmentServiceServer(server, rpc) }))
-	if _, err := rpcClient.GetRuntimeDiagnostics(serviceContext(t, peertls.AppURI), &environmentpb.GetRuntimeDiagnosticsRequest{EnvironmentUid: sandboxUID}); status.Code(err) != codes.Unavailable {
+	if _, err := rpcClient.GetRuntimeDiagnostics(serviceContext(t, peertls.AppURI), &environmentpb.GetRuntimeDiagnosticsRequest{EnvironmentUid: environmentUID}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("no Runtime = %v", err)
 	}
-	if objects.sandbox(t, sandbox.Name).Spec.Running {
+	if objects.environment(t, environment.Name).Spec.Running {
 		t.Fatal("diagnostics resumed the environment")
 	}
 }

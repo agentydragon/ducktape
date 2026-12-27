@@ -1,5 +1,6 @@
 module
 
+public import Init.Data.Queue
 public import CoreJS.State.RealmLayout
 public import CoreJS.State.World
 
@@ -37,6 +38,42 @@ inductive Job where
   | microtask (callback : Val)
   deriving DecidableEq
 
+/-- Keep the next job visible to the machine and its proofs. The remaining
+jobs use the standard amortized FIFO; its internal split is not observable. -/
+inductive JobQueue where
+  | empty
+  | next (job : Job) (later : Std.Queue Job)
+
+namespace JobQueue
+
+def enqueue (q : JobQueue) (job : Job) : JobQueue :=
+  match q with
+  | .empty => .next job ∅
+  | .next first later => .next first (later.enqueue job)
+
+def enqueueAll (q : JobQueue) (jobs : List Job) : JobQueue := jobs.foldl enqueue q
+
+def advance (later : Std.Queue Job) : JobQueue :=
+  match later.dequeue? with
+  | none => .empty
+  | some (job, rest) => .next job rest
+
+def isEmpty : JobQueue → Bool
+  | .empty => true
+  | .next .. => false
+
+theorem isEmpty_iff {q : JobQueue} : q.isEmpty = true ↔ q = .empty := by cases q <;> simp [isEmpty]
+
+def toList : JobQueue → List Job
+  | .empty => []
+  | .next job later => job :: later.toArray.toList
+
+def size (q : JobQueue) := q.toList.length
+
+instance : BEq JobQueue := ⟨fun a b => a.toList == b.toList⟩
+
+end JobQueue
+
 structure State (W : World) where
   heap : Array (Array Obj)
   cells : Array (Array Binding)
@@ -45,7 +82,7 @@ structure State (W : World) where
   /-- One entry for each `console.log`. -/
   out : Array String
   /-- The realm's job queue, oldest first. A synchronous run only enqueues: nothing here runs a job. -/
-  jobs : Array Job := #[]
+  jobs : JobQueue := .empty
   /-- Uncaught host callback exceptions, in report order. -/
   microtaskErrors : Array Val := #[]
   /-- The state of the world. -/
@@ -129,10 +166,10 @@ def modifyState (f : State W → State W) : M W Unit := fun s => .ok () (f s)
 def throwVal {α : Type} (v : Val) : M W α := fun s => .throw v s
 
 /-- HostEnqueuePromiseJob (§ 9.5.5): the job runs after every earlier one. -/
-def enqueueJob (job : Job) : M W Unit := fun s => .ok () { s with jobs := s.jobs.push job }
+def enqueueJob (job : Job) : M W Unit := fun s => .ok () { s with jobs := s.jobs.enqueue job }
 
 /-- HostEnqueuePromiseJob for each of `jobs`, in order. -/
-def enqueueJobs (jobs : List Job) : M W Unit := fun s => .ok () { s with jobs := s.jobs ++ jobs.toArray }
+def enqueueJobs (jobs : List Job) : M W Unit := fun s => .ok () { s with jobs := s.jobs.enqueueAll jobs }
 
 /-- The NewPromiseReactionJob (§ 27.2.2.1) for the `type` side of `reaction`. -/
 def PromiseReaction.job (reaction : PromiseReaction) (type : ReactionType) (argument : Val) : Job :=

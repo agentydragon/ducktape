@@ -1,6 +1,7 @@
 import { clone, create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
+  EnvironmentConditionSchema,
   EnvironmentPhase,
   EnvironmentPodSchema,
   EnvironmentDescriptorSchema,
@@ -34,7 +35,7 @@ export function readySandbox(name: string, uid: string): EnvironmentDescriptor {
   sandbox.observedState!.operatingMode = OperatingMode.RUNNING;
   sandbox.observedState!.readiness = create(ReadinessSchema, { state: ReadinessState.READY });
   sandbox.observedState!.phase = EnvironmentPhase.RUNNING;
-  sandbox.kubernetesDiagnostics!.recordStatus = { conditions: [{ type: "Ready", status: "True" }] };
+  sandbox.observedState!.conditions = [create(EnvironmentConditionSchema, { type: "Ready", status: "True" })];
   sandbox.kubernetesDiagnostics!.pod = create(EnvironmentPodSchema, {
     name,
     namespace: "agentplane-test",
@@ -54,7 +55,6 @@ export function suspendedSandbox(name: string, uid: string): EnvironmentDescript
   sandbox.observedState!.operatingMode = OperatingMode.SUSPENDED;
   sandbox.observedState!.readiness = create(ReadinessSchema, { state: ReadinessState.NOT_READY, reason: "Suspended" });
   sandbox.observedState!.phase = EnvironmentPhase.SUSPENDED;
-  sandbox.kubernetesDiagnostics!.recordStatus = {};
   return sandbox;
 }
 

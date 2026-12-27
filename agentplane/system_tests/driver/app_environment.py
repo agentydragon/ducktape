@@ -195,16 +195,13 @@ def record_launch_transitions(span: trace.Span, view: environment_service_pb2.En
         if view.kubernetes_diagnostics.HasField("pod") and view.kubernetes_diagnostics.pod.HasField("status")
         else None
     )
-    record_status = (
-        MessageToDict(view.kubernetes_diagnostics.record_status)
-        if view.kubernetes_diagnostics.HasField("record_status")
-        else None
-    )
-    for source, status in (("sandbox", record_status), ("pod", pod_status)):
-        for condition in _dicts((status or {}).get("conditions")):
-            at = condition.get("lastTransitionTime")
-            if condition.get("status") == "True" and isinstance(at, str):
-                span.add_event(f"{source}.{condition.get('type')}", timestamp=_nanoseconds(at))
+    for fact in view.observed_state.conditions:
+        if fact.status == "True" and fact.HasField("last_transition_time"):
+            span.add_event(f"sandbox.{fact.type}", timestamp=fact.last_transition_time.ToNanoseconds())
+    for condition in _dicts((pod_status or {}).get("conditions")):
+        at = condition.get("lastTransitionTime")
+        if condition.get("status") == "True" and isinstance(at, str):
+            span.add_event(f"pod.{condition.get('type')}", timestamp=_nanoseconds(at))
     for container in _dicts((pod_status or {}).get("containerStatuses")):
         state = container.get("state")
         running = state.get("running") if isinstance(state, dict) else None
@@ -257,11 +254,7 @@ async def wait_until_running(client: Client, target: EnvironmentRef) -> environm
                         continue
                     view = observed
                     last_view = view
-                    last_status = (
-                        MessageToDict(view.kubernetes_diagnostics.record_status)
-                        if view.kubernetes_diagnostics.HasField("record_status")
-                        else {}
-                    )
+                    last_status = MessageToDict(view.observed_state)
                     if (
                         view.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_RUNNING
                         and view.observed_state.HasField("readiness")

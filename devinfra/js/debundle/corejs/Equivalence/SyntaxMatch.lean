@@ -89,6 +89,10 @@ partial def exprEq : MatchEq Expr
     let ⟨target⟩ ← targetEq t t'
     let ⟨value⟩ ← exprEq rhs rhs'
     return ⟨target ▸ value ▸ rfl⟩
+  | .assignArray ts rhs, .assignArray ts' rhs' => do
+    let ⟨targets⟩ ← listEq (optionEq targetEq) ts ts'
+    let ⟨value⟩ ← exprEq rhs rhs'
+    return ⟨targets ▸ value ▸ rfl⟩
   | .assignOp t op rhs, .assignOp t' op' rhs' => do
     let ⟨target⟩ ← targetEq t t'
     let ⟨operator⟩ ← scalarEq op op'

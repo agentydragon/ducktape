@@ -16,7 +16,7 @@ import (
 )
 
 func TestAssignmentObserverAdmitsOnlyFreshAuthenticatedAssignments(t *testing.T) {
-	f := newSandboxFixture(t)
+	f := newEnvironmentFixture(t)
 	server := f.newServer(t)
 	destination, _ := startProductionRuntime(t, f, server)
 	host, portText, err := net.SplitHostPort(destination.target)
@@ -28,7 +28,7 @@ func TestAssignmentObserverAdmitsOnlyFreshAuthenticatedAssignments(t *testing.T)
 		t.Fatal(err)
 	}
 	assignment := &environmentpb.RuntimeAssignment{
-		EnvironmentUid: string(f.sandbox.UID), EnvironmentName: f.sandbox.Name, Generation: 9,
+		EnvironmentUid: string(f.environment.UID), EnvironmentName: f.environment.Name, Generation: 9,
 		IncarnationUid: destination.podUID, Host: host, Port: uint32(port), ExpectedPeerUri: destination.peerURI,
 		Admission: environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_SERVING, AcceptedBootId: "shared-runtime-boot",
 	}
@@ -134,7 +134,7 @@ func TestAssignmentObserverAdmitsOnlyFreshAuthenticatedAssignments(t *testing.T)
 }
 
 func TestAssignmentObserverDoesNotApplyTruncatedSnapshot(t *testing.T) {
-	f := newSandboxFixture(t)
+	f := newEnvironmentFixture(t)
 	observer, err := NewAssignmentObserver(AssignmentObserverConfig{
 		RunnerSecurity:    peertls.Security{Mode: peertls.MutualTLS, TLS: &f.serverTLS},
 		AssignmentTimeout: 5 * time.Second, LivenessTimeout: time.Second, MaxReconnectDelay: time.Second,

@@ -47,8 +47,9 @@ export function attachedID(s: MailboxSubscription): string | undefined {
   return provider?.case === "threads" ? provider.value.threadId : undefined;
 }
 
+export const THREAD_PAGE_SIZE = 10;
 export async function listThreads(after: string): Promise<Thread[]> {
-  return (await threads.listThreads({ afterThreadId: after, limit: 10 })).threads;
+  return (await threads.listThreads({ afterThreadId: after, limit: THREAD_PAGE_SIZE })).threads;
 }
 export function readThread(threadId: string, before?: bigint, limit = 50): Promise<ReadThreadResponse> {
   return threads.readThread({

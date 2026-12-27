@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/workqueue"
@@ -33,14 +33,14 @@ type RuntimeWatcher interface {
 
 // RuntimeSnapshot is immutable after publication. LastSeen uses the controller's clock.
 type RuntimeSnapshot struct {
-	Target     RuntimeTarget
-	SandboxUID types.UID
-	PodUID     string
-	BootID     string
-	LastSeen   time.Time
-	Connected  bool
-	Generation uint64
-	Facts      EnvironmentRuntimeFacts
+	Target         RuntimeTarget
+	EnvironmentUID types.UID
+	PodUID         string
+	BootID         string
+	LastSeen       time.Time
+	Connected      bool
+	Generation     uint64
+	Facts          EnvironmentRuntimeFacts
 }
 
 func (s RuntimeSnapshot) fresh(now time.Time) bool {
@@ -137,11 +137,11 @@ func (s *RuntimeStates) Forget(key types.NamespacedName) {
 	}
 }
 
-func (s *RuntimeStates) Snapshot(sandbox *sandboxapi.Sandbox, podUID string) RuntimeSnapshot {
+func (s *RuntimeStates) Snapshot(environment *environmentapi.Environment, podUID string) RuntimeSnapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	current := s.active[sandbox.Key()]
-	if current == nil || current.snapshot.SandboxUID != sandbox.UID || current.snapshot.PodUID != podUID {
+	current := s.active[environment.Key()]
+	if current == nil || current.snapshot.EnvironmentUID != environment.UID || current.snapshot.PodUID != podUID {
 		return RuntimeSnapshot{}
 	}
 	return current.snapshot
@@ -195,8 +195,8 @@ func (s *RuntimeStates) observe(ctx context.Context, key types.NamespacedName, o
 			}
 			previous := observation.snapshot
 			observation.snapshot = RuntimeSnapshot{
-				Target:     observation.target,
-				SandboxUID: types.UID(observation.target.EnvironmentUID), PodUID: observation.target.IncarnationUID,
+				Target:         observation.target,
+				EnvironmentUID: types.UID(observation.target.EnvironmentUID), PodUID: observation.target.IncarnationUID,
 				BootID: response.EnvironmentRuntimeBootId, LastSeen: s.Now(), Connected: true, Facts: facts, Generation: generation,
 			}
 			changed := !previous.Connected || previous.BootID != response.EnvironmentRuntimeBootId || !reflect.DeepEqual(previous.Facts, facts)

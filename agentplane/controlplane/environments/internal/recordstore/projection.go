@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sqlcdb"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -28,14 +28,14 @@ func nonemptyText(v string) *string {
 }
 
 // projectEnvironment is the historical object backfill used by Goose 21-23.
-func projectEnvironment(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sandbox) error {
+func projectEnvironment(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.Environment) error {
 	if err := q.ProjectLegacySpec(ctx, specFields(s)); err != nil {
 		return err
 	}
 	return projectChildren(ctx, q, s)
 }
 
-func specFields(s *sandboxapi.Sandbox) sqlcdb.ProjectSpecParams {
+func specFields(s *environmentapi.Environment) sqlcdb.ProjectSpecParams {
 	spec := s.Spec
 	fields := sqlcdb.ProjectSpecParams{
 		EnvironmentUID: string(s.UID), CreatedAt: instant(&s.CreationTimestamp), DeleteRequestedAt: instant(s.DeletionTimestamp),
@@ -53,7 +53,7 @@ func specFields(s *sandboxapi.Sandbox) sqlcdb.ProjectSpecParams {
 }
 
 // The parent row stays locked through the spec and dependent inserts.
-func projectChildren(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sandbox) error {
+func projectChildren(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.Environment) error {
 	uid := string(s.UID)
 	spec, status := s.Spec, s.Status
 	for _, tag := range spec.InboxTags {
@@ -66,7 +66,7 @@ func projectChildren(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sandb
 		StopAcknowledged: status.SuspendedBy != nil && *status.SuspendedBy == observedstate.SuspendedByRequested,
 		Quiescing:        status.StopStage == observedstate.StopStageQuiescing, TeardownStarted: status.StopStage == observedstate.StopStageDeleting,
 		StoppedConfirmed:       status.StopStage == observedstate.StopStageStopped,
-		DeletionSessionsSealed: meta.IsStatusConditionTrue(status.Conditions, sandboxapi.ConditionQuiesced),
+		DeletionSessionsSealed: meta.IsStatusConditionTrue(status.Conditions, environmentapi.ConditionQuiesced),
 	}
 	if g := status.SuspendedAtWakeGeneration; g != nil {
 		l.IdleHoldGeneration = sql.NullInt64{Int64: *g, Valid: true}
@@ -82,7 +82,7 @@ func projectChildren(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sandb
 	}
 	if c := status.RunnerCredential; c != nil {
 		if err := q.ProjectRunnerCredential(ctx, sqlcdb.ProjectRunnerCredentialParams{
-			EnvironmentUID: uid, PodUID: nonemptyText(c.PodUID), LastVmiUID: nonemptyText(c.LastVMIUID), IsVm: c.Kind == sandboxapi.RunnerCredentialKindVM,
+			EnvironmentUID: uid, PodUID: nonemptyText(c.PodUID), LastVmiUID: nonemptyText(c.LastVMIUID), IsVm: c.Kind == environmentapi.RunnerCredentialKindVM,
 		}); err != nil {
 			return err
 		}

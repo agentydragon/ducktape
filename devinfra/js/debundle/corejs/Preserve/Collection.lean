@@ -71,6 +71,11 @@ private theorem visible_bigintArith {op : BinOp} {a b : Int} : Visible V (bigint
 
 attribute [local grind =] constructedArrayObject
 
+@[grind ←] theorem visible_constructedArray {args : List Val} (zero : V 0) (h : Visible V args) :
+    Visible V (constructedArray? args) := by
+  unfold constructedArray?
+  grind (gen := 16)
+
 keeps_rule constructArray
 keeps_rule arrayBrand induction depth
 keeps_rule arrayIsArray

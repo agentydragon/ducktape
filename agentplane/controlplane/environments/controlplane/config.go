@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentsconfig"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/serving"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
@@ -91,9 +91,9 @@ func validateConfig(c Config) error {
 // connection dial returns.
 func identityClaimsOwner(
 	settings *environmentsconfig.IdentityClaims, dial func() (identityclaims.Claims, error),
-) (*sandboxclaims.Owner, error) {
+) (*environmentclaims.Owner, error) {
 	if settings.GetDisabled() != nil {
-		return sandboxclaims.Disabled(), nil
+		return environmentclaims.Disabled(), nil
 	}
 	enabled := settings.GetEnabled()
 	if enabled == nil {
@@ -103,7 +103,7 @@ func identityClaimsOwner(
 	if err != nil {
 		return nil, err
 	}
-	return sandboxclaims.New(claims, enabled.GetRequestTimeout().AsDuration(), enabled.GetSyncInterval().AsDuration())
+	return environmentclaims.New(claims, enabled.GetRequestTimeout().AsDuration(), enabled.GetSyncInterval().AsDuration())
 }
 
 // ValidateControlPlane prevents starting a second controller without environment_service

@@ -129,7 +129,7 @@ func identitySubject(workload Workload) auth.IdentityPrincipal {
 	return auth.IdentityPrincipal{
 		Identity: workload.Identity,
 		Workload: auth.Workload{Namespace: workload.Record.Namespace, Name: workload.Record.Name, Owner: auth.ControllerOwner{
-			APIVersion: reference.SandboxAPIVersion, Kind: reference.SandboxKind,
+			APIVersion: reference.EnvironmentAPIVersion, Kind: reference.SandboxKind,
 			Name: workload.Environment.Name, UID: string(workload.Environment.UID),
 		}},
 		PodName: workload.Principal.PodName, PodUID: workload.Principal.PodUID,

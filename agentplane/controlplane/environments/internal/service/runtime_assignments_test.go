@@ -5,11 +5,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"google.golang.org/grpc"
@@ -18,15 +18,15 @@ import (
 )
 
 func TestWatchRuntimeAssignmentsMapsRecordsForAppAndProxyOnly(t *testing.T) {
-	first := sandboxObject(sandboxUID)
-	first.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{
+	first := environmentObject(environmentUID)
+	first.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{
 		Generation: 7, IncarnationUID: "pod-uid", Host: "10.0.0.1", Port: 9191, ExpectedPeerURI: "spiffe://runner",
-		Admission: sandboxapi.RuntimeServing, AcceptedBootID: "boot-1",
+		Admission: environmentapi.RuntimeServing, AcceptedBootID: "boot-1",
 	}
-	second := sandboxObject("00000000-0000-4000-8000-000000000002")
+	second := environmentObject("00000000-0000-4000-8000-000000000002")
 	second.Name = "workspace-2"
-	second.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 8, Admission: sandboxapi.RuntimeDraining}
-	objects := readerWithSandboxes(t, first, second)
+	second.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 8, Admission: environmentapi.RuntimeDraining}
+	objects := readerWithEnvironments(t, first, second)
 	rpc := serveDiscovery(t, objects, runtimeconfig.Catalog{})
 	ctx, cancel := context.WithTimeout(serviceContext(t, peertls.AppURI), 15*time.Second)
 	defer cancel()
@@ -45,7 +45,7 @@ func TestWatchRuntimeAssignmentsMapsRecordsForAppAndProxyOnly(t *testing.T) {
 		assignment.GetAdmission() != environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_SERVING || assignment.GetAcceptedBootId() != "boot-1" {
 		t.Fatalf("mapped assignments = %v", byUID)
 	}
-	if withdrawn := byUID[string(second.UID)]; withdrawn.GetAdmission() != sandboxapi.RuntimeDraining || withdrawn.GetIncarnationUid() != "" {
+	if withdrawn := byUID[string(second.UID)]; withdrawn.GetAdmission() != environmentapi.RuntimeDraining || withdrawn.GetIncarnationUid() != "" {
 		t.Fatalf("withdrawn assignment = %v", withdrawn)
 	}
 	denied, err := rpc.WatchRuntimeAssignments(serviceContext(t, peertls.ActionsURI), &environmentpb.WatchRuntimeAssignmentsRequest{})
@@ -58,9 +58,9 @@ func TestWatchRuntimeAssignmentsMapsRecordsForAppAndProxyOnly(t *testing.T) {
 }
 
 func TestWatchRuntimeAssignmentsSendsChangesAfterTheOpening(t *testing.T) {
-	sandbox := sandboxObject(sandboxUID)
-	sandbox.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 1, IncarnationUID: "pod-1", Admission: sandboxapi.RuntimeServing}
-	objects := readerWithSandboxes(t, sandbox)
+	environment := environmentObject(environmentUID)
+	environment.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 1, IncarnationUID: "pod-1", Admission: environmentapi.RuntimeServing}
+	objects := readerWithEnvironments(t, environment)
 	rpc := serveDiscovery(t, objects, runtimeconfig.Catalog{})
 	ctx, cancel := context.WithTimeout(serviceContext(t, peertls.AppURI), 15*time.Second)
 	defer cancel()
@@ -72,17 +72,17 @@ func TestWatchRuntimeAssignmentsSendsChangesAfterTheOpening(t *testing.T) {
 	if len(initial) != 1 || initial[0].GetGeneration() != 1 || initial[0].GetIncarnationUid() != "pod-1" {
 		t.Fatalf("opening = %v", initial)
 	}
-	changed := objects.sandbox(t, sandboxName)
-	changed.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 2, Admission: sandboxapi.RuntimeDraining}
+	changed := objects.environment(t, environmentName)
+	changed.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 2, Admission: environmentapi.RuntimeDraining}
 	objects.record(t, changed)
 	updated := nextRuntimeAssignmentChange(t, stream).GetUpsert()
-	if updated.GetGeneration() != 2 || updated.GetIncarnationUid() != "" || updated.GetAdmission() != sandboxapi.RuntimeDraining {
+	if updated.GetGeneration() != 2 || updated.GetIncarnationUid() != "" || updated.GetAdmission() != environmentapi.RuntimeDraining {
 		t.Fatalf("change = %v, want the draining assignment", updated)
 	}
-	cleared := objects.sandbox(t, sandboxName)
+	cleared := objects.environment(t, environmentName)
 	cleared.Status.RuntimeAssignment = nil
 	objects.record(t, cleared)
-	if removed := nextRuntimeAssignmentChange(t, stream).GetRemoved(); removed.GetEnvironmentUid() != sandboxUID {
+	if removed := nextRuntimeAssignmentChange(t, stream).GetRemoved(); removed.GetEnvironmentUid() != environmentUID {
 		t.Fatalf("change = %v, want the assignment's removal", removed)
 	}
 }
@@ -98,12 +98,12 @@ func nextRuntimeAssignmentChange(t *testing.T, stream grpc.ServerStreamingClient
 }
 
 func TestWatchRuntimeAssignmentsRefreshesQuietProxyInventory(t *testing.T) {
-	sandbox := sandboxObject(sandboxUID)
-	sandbox.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 1, IncarnationUID: "pod-1", Admission: sandboxapi.RuntimeServing}
-	objects := readerWithSandboxes(t, sandbox)
+	environment := environmentObject(environmentUID)
+	environment.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 1, IncarnationUID: "pod-1", Admission: environmentapi.RuntimeServing}
+	objects := readerWithEnvironments(t, environment)
 	policy := newPolicy(t)
 	service := newService(t, policy, objects, runtimeconfig.Catalog{}, Options{
-		Claims:             sandboxclaims.Disabled(),
+		Claims:             environmentclaims.Disabled(),
 		assignmentInterval: 20 * time.Millisecond,
 	})
 	rpc := environmentpb.NewEnvironmentServiceClient(serveFixture(t, fixtureMethods(t), func(server *grpc.Server) {
@@ -115,7 +115,7 @@ func TestWatchRuntimeAssignmentsRefreshesQuietProxyInventory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if items := grpcstream.Opening(t, stream); len(items) != 1 || items[0].GetEnvironmentUid() != sandboxUID || items[0].GetGeneration() != 1 {
+	if items := grpcstream.Opening(t, stream); len(items) != 1 || items[0].GetEnvironmentUid() != environmentUID || items[0].GetGeneration() != 1 {
 		t.Fatalf("opening = %v", items)
 	}
 	// Each quiet read sends caught_up alone: the proxy's proof that its view is still current.

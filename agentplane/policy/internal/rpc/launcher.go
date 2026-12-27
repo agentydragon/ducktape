@@ -76,7 +76,7 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 
 	name := environment.name + ".launcher"
 	owners := []*kubernetespb.OwnerReference{{
-		ApiVersion: reference.SandboxAPIVersion, Kind: reference.SandboxKind, Name: environment.name, Uid: ownerUID.String(),
+		ApiVersion: reference.EnvironmentAPIVersion, Kind: reference.SandboxKind, Name: environment.name, Uid: ownerUID.String(),
 	}}
 	set := &recordspb.PolicySet{Generation: 1, OwnerReferences: owners, Spec: spec}
 	binding := &recordspb.PolicyBinding{
@@ -127,7 +127,7 @@ func launcherPolicySpec(uid uuid.UUID, target *resourcepb.SessionIdentity, grant
 
 func launcherOwned(owners []*kubernetespb.OwnerReference, ownerUID uuid.UUID) bool {
 	return slices.ContainsFunc(owners, func(ref *kubernetespb.OwnerReference) bool {
-		return ref.GetKind() == reference.SandboxKind && ref.GetApiVersion() == reference.SandboxAPIVersion && ref.GetUid() == ownerUID.String()
+		return ref.GetKind() == reference.SandboxKind && ref.GetApiVersion() == reference.EnvironmentAPIVersion && ref.GetUid() == ownerUID.String()
 	})
 }
 

@@ -133,7 +133,7 @@ func (r *Resolver) ResolveID(ctx context.Context, workload workloadid.ID) (Peer,
 	environment, owned := record.Holder.(registration.Environment)
 	if owned {
 		peer.Owner = &metav1.OwnerReference{
-			APIVersion: reference.SandboxAPIVersion, Kind: reference.SandboxKind, Name: environment.Name, UID: environment.UID, Controller: new(true),
+			APIVersion: reference.EnvironmentAPIVersion, Kind: reference.SandboxKind, Name: environment.Name, UID: environment.UID, Controller: new(true),
 		}
 	}
 	// An owned incarnation is proven only through its accepted binding, and clearing or replacing

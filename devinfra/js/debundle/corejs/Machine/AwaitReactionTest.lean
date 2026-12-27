@@ -44,7 +44,7 @@ private def start (body : List Stmt) (kind : ReactionType) (argument observed : 
   -- Changing only the job's kind cannot change the saved handler code.
   let wrong := if kind == .reject then ReactionType.fulfill else .reject
   let swapped := Job.reaction wrong none (some (.obj handler)) value
-  if (resume 128 { p.state with jobs := #[swapped] }).isSome then
+  if (resume 128 { p.state with jobs := JobQueue.empty.enqueueAll [swapped] }).isSome then
     throw (IO.userError "resumed a mismatched handler")
   let some (_, .fuel) := resume 0 p.state | throw (IO.userError "zero fuel finished the body")
   let .fuel := Machine.stepJob 1 p.state | throw (IO.userError "dispatch supplied extra body fuel")
@@ -106,7 +106,7 @@ def main : IO Unit := do
   let some (_, .ok (.paused (.num 41) _) _) := resume 128 twice.state
     | throw (IO.userError "catch did not suspend a second time")
   let [old] := twice.state.jobs.toList | throw (IO.userError "missing control job")
-  let queued := { twice.state with jobs := twice.state.jobs.push old }
+  let queued := { twice.state with jobs := twice.state.jobs.enqueue old }
   let mid ← checkStep { twice with state := queued } (.pending []) (.num 2)
   let [first, .reaction .fulfill none (some (.obj _)) (.num 41)] := mid.jobs.toList
     | throw (IO.userError "second await did not append its own reaction")

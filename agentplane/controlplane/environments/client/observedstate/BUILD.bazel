@@ -6,7 +6,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate",
     visibility = [
         "//agentplane/controlplane/environments:__subpackages__",
-        "//agentplane/controlplane/environments/sandboxapi:__pkg__",
+        "//agentplane/controlplane/environments/environmentapi:__pkg__",
         "//agentplane/controlplane/session_dispatcher:__subpackages__",
     ],
 )

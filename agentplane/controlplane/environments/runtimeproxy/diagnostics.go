@@ -17,7 +17,7 @@ func (g *Server) RuntimeStatus(ctx context.Context, target *identitypb.Environme
 	if target.GetNamespace() == "" || target.GetName() == "" || target.GetUid() == "" || incarnationUID == "" {
 		return nil, status.Error(codes.InvalidArgument, "exact environment and incarnation are required")
 	}
-	view, err := g.sandboxes.destination(ctx, target.Uid, false, false)
+	view, err := g.environments.destination(ctx, target.Uid, false, false)
 	if err != nil {
 		return nil, unavailable(err)
 	}

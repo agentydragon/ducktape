@@ -26,7 +26,7 @@ private def padded : CheckedLink terminalPadded World.probe [] :=
 
 private theorem finish {p : Program} {w : World} (link : CheckedLink p w []) (n : Nat) {t : State w}
     (run : Machine.runUnits n (unitsOf link.linked) link.ready = .ok () t)
-    (jobs : t.jobs = #[]) (clean : t.microtaskErrors = #[]) :
+    (jobs : t.jobs = .empty) (clean : t.microtaskErrors = #[]) :
     Machine.runProgram w [] n p = .ok () t := by
   simp only [Machine.runProgram, M.bind_apply, link.equation, run]
   rw [Machine.drainJobs_of_empty jobs]

@@ -1,4 +1,4 @@
-/** Presentation of Kubernetes' raw Sandbox and Pod status objects. */
+/** Presentation of controller observations and raw Kubernetes Pod status. */
 import { durationMs } from "@bufbuild/protobuf/wkt";
 import type { OwnerReference } from "../../proto/kubernetes_pb";
 import {
@@ -52,14 +52,14 @@ export function sandboxIdleSuspendAfterSeconds(sandbox: EnvironmentDescriptor): 
   return duration === undefined ? null : durationMs(duration) / 1000;
 }
 
-export interface RawCondition {
+export interface ConditionRow {
   type: string;
   status: string;
   reason: string | null;
   message: string | null;
   lastTransitionTime: string | null;
   lastProbeTime: string | null;
-  observedGeneration: number | null;
+  observedGeneration: number | string | null;
 }
 
 export interface ContainerStatus {
@@ -87,7 +87,7 @@ function rawNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-export function rawConditions(status: RawObject | null | undefined): RawCondition[] {
+export function rawConditions(status: RawObject | null | undefined): ConditionRow[] {
   const values = status?.conditions;
   if (!Array.isArray(values)) return [];
   return values.flatMap((value) => {

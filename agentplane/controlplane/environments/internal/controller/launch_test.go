@@ -25,17 +25,17 @@ func getLaunch(t *testing.T, c client.Client) (*corev1.ConfigMap, *envconfig.Lau
 	return configMap, parsed
 }
 
-func TestRuntimeContainerMountsTheSandboxsLaunchFile(t *testing.T) {
+func TestRuntimeContainerMountsTheEnvironmentsLaunchFile(t *testing.T) {
 	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
 
 	configMap, parsed := getLaunch(t, c)
-	if configMap == nil || !ownedBy(configMap, getSandbox(t, r)) {
+	if configMap == nil || !ownedBy(configMap, getEnvironment(t, r)) {
 		t.Fatalf("launch ConfigMap = %v, want one the Sandbox controls", configMap)
 	}
 	want := &envconfig.Launch{
-		Sandbox: &envconfig.Sandbox{Namespace: proto.String(namespace), Name: proto.String(sandboxName), Uid: proto.String(sandboxUID)},
+		Sandbox: &envconfig.Sandbox{Namespace: proto.String(namespace), Name: proto.String(sandboxName), Uid: proto.String(environmentUID)},
 	}
 	if !proto.Equal(parsed, want) {
 		t.Errorf("launch = %+v, want %+v", parsed, want)
@@ -87,7 +87,7 @@ func TestVMGetsTheLaunchFileAsADisk(t *testing.T) {
 func TestLaunchPublishesHarnessStorePin(t *testing.T) {
 	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
-	box := getSandbox(t, r)
+	box := getEnvironment(t, r)
 	box.Spec.HarnessStoreUID = "00000000-0000-4000-8000-000000000001"
 	if waiting, err := r.Kube.ensureLaunch(t.Context(), box); err != nil || waiting != nil {
 		t.Fatalf("launch: %v, %v", waiting, err)

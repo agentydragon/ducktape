@@ -20,6 +20,7 @@ import {
 } from "../../proto/session_pb";
 import {
   EnvironmentDescriptorSchema,
+  EnvironmentConditionSchema,
   EnvironmentPhase,
   EnvironmentResourceWarning_Reason,
   GetEnvironmentResourcesResponseSchema,
@@ -211,8 +212,9 @@ export async function autosuspendStarting(
         phase: EnvironmentPhase.CREATING,
         idleSuspendAt: undefined,
         autosuspendBlockers: [],
+        conditions: [],
       },
-      kubernetesDiagnostics: { ...ready.kubernetesDiagnostics, pod: undefined, recordStatus: {} },
+      kubernetesDiagnostics: { ...ready.kubernetesDiagnostics, pod: undefined },
     })
   );
   const countdownThread = state.mapThread;
@@ -265,7 +267,8 @@ export function asVmSandbox(name: string): void {
 }
 
 export function setRunningSandboxConditions(name: string): void {
-  const diagnostics = sandboxNamed(name)?.kubernetesDiagnostics;
+  const sandbox = requiredSandbox(name);
+  const diagnostics = sandbox.kubernetesDiagnostics;
   if (!diagnostics?.pod?.status) throw new Error("Expected running Pod");
   const conditions = [
     ["Running", "PodRunning", `Pod ${name} is running`, 240],
@@ -273,15 +276,15 @@ export function setRunningSandboxConditions(name: string): void {
     ["EnvironmentRuntimeConnected", "Connected", "The controller recently observed this incarnation", 45],
     ["Ready", "Connected", "The controller recently observed this incarnation", 45],
   ] as const;
-  diagnostics.recordStatus = {
-    conditions: conditions.map(([type, reason, message, seconds]) => ({
+  sandbox.observedState!.conditions = conditions.map(([type, reason, message, seconds]) =>
+    create(EnvironmentConditionSchema, {
       type,
       reason,
       message,
       status: "True",
-      lastTransitionTime: ago(seconds * 1000),
-    })),
-  };
+      lastTransitionTime: timestampAgo(seconds * 1000),
+    })
+  );
   diagnostics.pod.status.conditions = [
     "PodReadyToStartContainers",
     "Initialized",

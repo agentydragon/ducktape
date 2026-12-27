@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sqlcdb"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
@@ -20,11 +20,11 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
-func legacyJSON(s *sandboxapi.Sandbox) ([]byte, error) {
+func legacyJSON(s *environmentapi.Environment) ([]byte, error) {
 	return json.Marshal(struct {
-		Metadata metav1.ObjectMeta        `json:"metadata"`
-		Spec     sandboxapi.SandboxSpec   `json:"spec"`
-		Status   sandboxapi.SandboxStatus `json:"status"`
+		Metadata metav1.ObjectMeta                `json:"metadata"`
+		Spec     environmentapi.EnvironmentSpec   `json:"spec"`
+		Status   environmentapi.EnvironmentStatus `json:"status"`
 	}{
 		Metadata: metav1.ObjectMeta{
 			Namespace: s.Namespace, Name: s.Name, UID: s.UID,
@@ -35,14 +35,14 @@ func legacyJSON(s *sandboxapi.Sandbox) ([]byte, error) {
 	})
 }
 
-func TestLegacySandboxMetadataAndDeepCopy(t *testing.T) {
+func TestLegacyEnvironmentMetadataAndDeepCopy(t *testing.T) {
 	raw := []byte(`{"apiVersion":"agentplane.allegedly.works/v1alpha1","kind":"Sandbox",
  "metadata":{"namespace":"placement","name":"worker","uid":"first","resourceVersion":"13","generation":7,
  "creationTimestamp":"2026-01-01T00:00:00Z","deletionTimestamp":"2026-01-02T00:00:00Z",
  "labels":{"agentplane.allegedly.works/preset":"legacy","other":"test"},"annotations":{"note":"keep"}},
  "spec":{"template":"pod","inboxTags":["first"]},"status":{"incarnation":{"name":"runner","uid":"pod-uid"}}}`)
-	var sb sandboxapi.Sandbox
-	if err := decodeLegacySandbox(raw, &sb); err != nil {
+	var sb environmentapi.Environment
+	if err := decodeLegacyEnvironment(raw, &sb); err != nil {
 		t.Fatal(err)
 	}
 	if sb.Namespace != "placement" || sb.Name != "worker" || sb.UID != "first" || sb.Revision != "13" || sb.Generation != 7 || sb.CreationTimestamp.IsZero() || sb.DeletionTimestamp.IsZero() || sb.Status.Incarnation == nil || len(sb.Spec.InboxTags) != 1 {
@@ -144,10 +144,10 @@ func TestEnvironmentCatchUp(t *testing.T) {
 	migratetest.UpTo(t, db, schema, 21)
 	// Open would migrate to the latest schema before the mixed-version writes.
 	store := &Store{db: db, queries: sqlcdb.New(db)}
-	legacyCreate := func(name, receipt string) *sandboxapi.Sandbox {
+	legacyCreate := func(name, receipt string) *environmentapi.Environment {
 		t.Helper()
-		s := testSandbox(name, types.UID(uuid.NewString()), "template", "")
-		s.Annotations = map[string]string{sandboxapi.CreateIntentAnnotation: receipt}
+		s := testEnvironment(name, types.UID(uuid.NewString()), "template", "")
+		s.Annotations = map[string]string{environmentapi.CreateIntentAnnotation: receipt}
 		raw, err := legacyJSON(s)
 		if err != nil {
 			t.Fatal(err)
@@ -191,7 +191,7 @@ func TestEnvironmentCatchUp(t *testing.T) {
 	if err := Up(ctx, db); err == nil || !strings.Contains(err.Error(), "cannot retire create annotation") {
 		t.Fatalf("unexpected result with missing receipt: %v", err)
 	}
-	if got := recorded(t, db, unknown.UID).Annotations[sandboxapi.CreateIntentAnnotation]; got != "not a receipt" {
+	if got := recorded(t, db, unknown.UID).Annotations[environmentapi.CreateIntentAnnotation]; got != "not a receipt" {
 		t.Fatalf("lost unmatched annotation: %q", got)
 	}
 	postgres.Exec(t, db, "DELETE FROM sandbox_record WHERE uid=$1", unknown.UID)
@@ -208,7 +208,7 @@ func TestEnvironmentCatchUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := get(t, store, mixed)
-	if _, ok := after.Annotations[sandboxapi.CreateIntentAnnotation]; ok || before == after.Revision {
+	if _, ok := after.Annotations[environmentapi.CreateIntentAnnotation]; ok || before == after.Revision {
 		t.Fatal("annotation retirement did not advance the record")
 	}
 	req.ActingIdentityUid = string(secondUID)
@@ -217,13 +217,13 @@ func TestEnvironmentCatchUp(t *testing.T) {
 	}
 }
 
-func seedLegacyInventory(t *testing.T, db *sql.DB, count int) *sandboxapi.Sandbox {
+func seedLegacyInventory(t *testing.T, db *sql.DB, count int) *environmentapi.Environment {
 	t.Helper()
-	var first *sandboxapi.Sandbox
+	var first *environmentapi.Environment
 	for i := range count {
-		s := testSandbox(fmt.Sprintf("env-%d", i), types.UID(uuid.NewString()), "template", "")
+		s := testEnvironment(fmt.Sprintf("env-%d", i), types.UID(uuid.NewString()), "template", "")
 		s.Spec.InboxTags = []string{"one", "two"}
-		s.Annotations = map[string]string{sandboxapi.CreateIntentAnnotation: fmt.Sprintf(`{"actor":{"kind":"service","service_spiffe_id":"spiffe://example.org/service"},"identity_uid":"%s","request":{"name":"%s","identity":"old","wake_on_send":true,"bootstrap":":"}}`, secondUID, s.Name)}
+		s.Annotations = map[string]string{environmentapi.CreateIntentAnnotation: fmt.Sprintf(`{"actor":{"kind":"service","service_spiffe_id":"spiffe://example.org/service"},"identity_uid":"%s","request":{"name":"%s","identity":"old","wake_on_send":true,"bootstrap":":"}}`, secondUID, s.Name)}
 		raw, err := legacyJSON(s)
 		if err != nil {
 			t.Fatal(err)
@@ -312,24 +312,24 @@ func TestTypedWriteUpgradeRejectsDrift(t *testing.T) {
 func TestTypedReadsAfterObjectRemoval(t *testing.T) {
 	ctx := t.Context()
 	store := openMigrated(t)
-	s := testSandbox("typed", "", "template", "")
+	s := testEnvironment("typed", "", "template", "")
 	s.Preset = proto.String("preset")
 	s.Labels = map[string]string{"other": "keep"}
-	s.Spec.Identity = &sandboxapi.IdentityRef{Name: "agent", UID: uuid.NewString(), ClaimID: "claim"}
+	s.Spec.Identity = &environmentapi.IdentityRef{Name: "agent", UID: uuid.NewString(), ClaimID: "claim"}
 	s.Spec.InboxTags = []string{"z", "a"}
-	s.Spec.ResumePolicy = &sandboxapi.ResumePolicy{}
+	s.Spec.ResumePolicy = &environmentapi.ResumePolicy{}
 	if err := store.Create(ctx, s); err != nil {
 		t.Fatal(err)
 	}
 	s.Status.Conditions = []metav1.Condition{{Type: "Ready", Status: metav1.ConditionTrue, Reason: "Fixture", Message: "ok\x00", LastTransitionTime: metav1.Now().Rfc3339Copy()}}
-	s.Status.Incarnation = &sandboxapi.Incarnation{Name: "runtime", UID: "incarnation"}
+	s.Status.Incarnation = &environmentapi.Incarnation{Name: "runtime", UID: "incarnation"}
 	if err := store.WriteStatus(ctx, s); err != nil {
 		t.Fatal(err)
 	}
 	if got := postgres.Count(t, store.db, `SELECT count(*) FROM pg_attribute WHERE attrelid='sandbox_record'::regclass AND attname='object' AND NOT attisdropped`); got != 0 {
 		t.Fatal("legacy object column still present")
 	}
-	check := func(got *sandboxapi.Sandbox) {
+	check := func(got *environmentapi.Environment) {
 		t.Helper()
 		if got.Preset == nil || *got.Preset != "preset" || len(got.Labels) != 1 || got.Labels["other"] != "keep" {
 			t.Fatalf("preset and labels: %+v", got)

@@ -37,12 +37,7 @@ from agentplane.system_tests.driver.environment_diagnostics import (
     capture_cleanup_diagnostics,
     container_mount_sources,
 )
-from agentplane.system_tests.driver.environment_transport import (
-    EnvironmentServiceClient,
-    is_ready,
-    is_stopped,
-    record_status,
-)
+from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient, is_ready, is_stopped
 from agentplane.system_tests.driver.fixture_database import psql_command
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, identity_ref, scenario_identity
 from agentplane.system_tests.driver.native_auth import NATIVE_CLIENT_NAME, NATIVE_CLIENT_SVID_SECRET
@@ -697,7 +692,8 @@ async def _wakes_only_opted_in_sandbox(
             timeout_s=BOUND_SECONDS,
         )
         assert stopped.configuration.running
-        assert record_status(stopped)["suspendedAtWakeGeneration"] == stopped.actions.wake_generation == 0
+        assert stopped.observed_state.HasField("suspended_at_wake_generation")
+        assert stopped.observed_state.suspended_at_wake_generation == stopped.actions.wake_generation == 0
         assert (await cluster.get_object("service", WORKLOAD))["spec"]["selector"] == {
             "app.kubernetes.io/name": WORKLOAD
         }

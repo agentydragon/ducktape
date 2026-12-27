@@ -27,7 +27,7 @@ func TestStateVolumeCreationRecordsLayoutAndBindsIdentity(t *testing.T) {
 	if !equality.Semantic.DeepEqual(record.Layout, want) {
 		t.Fatalf("recorded layout = %#v, want %#v", record.Layout, want)
 	}
-	if got := getSandbox(t, r).Status.Volumes.State; got.Name != pvc.Name || got.UID != string(pvc.UID) || got.Layout != want {
+	if got := getEnvironment(t, r).Status.Volumes.State; got.Name != pvc.Name || got.UID != string(pvc.UID) || got.Layout != want {
 		t.Fatalf("state binding = %#v, want PVC identity and %#v", got, want)
 	}
 	if getPod(t, c) == nil {
@@ -39,12 +39,12 @@ func TestStateVolumeRejectsUnrecordedOwnedClaimWithoutReplacingData(t *testing.T
 	t.Parallel()
 	template := testTemplate("test-image:v1")
 	r, c := newReconciler(t, true, template)
-	sandbox := getSandbox(t, r)
+	environment := getEnvironment(t, r)
 	legacy := &corev1.PersistentVolumeClaim{
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: namespace,
-			Name:      StateVolumeName(sandbox.Name),
-			Labels:    sandboxLabels(sandbox),
+			Name:      StateVolumeName(environment.Name),
+			Labels:    environmentLabels(environment),
 		},
 		Spec: *template.Spec.StateVolume.Claim.DeepCopy(),
 	}
@@ -60,8 +60,8 @@ func TestStateVolumeRejectsUnrecordedOwnedClaimWithoutReplacingData(t *testing.T
 	if _, recorded := retained.Annotations[StateVolumeRecordAnnotation]; recorded {
 		t.Fatal("unrecorded retained state was silently adopted")
 	}
-	if getSandbox(t, r).Status.Volumes != nil || getPod(t, c) != nil || runningReason(t, r) != "VolumeLayoutMismatch" {
-		t.Fatalf("unrecorded state was attached: status=%#v pod=%v", getSandbox(t, r).Status.Volumes, getPod(t, c))
+	if getEnvironment(t, r).Status.Volumes != nil || getPod(t, c) != nil || runningReason(t, r) != "VolumeLayoutMismatch" {
+		t.Fatalf("unrecorded state was attached: status=%#v pod=%v", getEnvironment(t, r).Status.Volumes, getPod(t, c))
 	}
 }
 
@@ -74,12 +74,12 @@ func TestStateVolumeRestartRecoversCreationRecordBeforeStarting(t *testing.T) {
 		t.Fatalf("error = %v, want the refused binding write", err)
 	}
 	pvc := getPVC(t, c)
-	if pvc == nil || pvc.Annotations[StateVolumeRecordAnnotation] == "" || getPod(t, c) != nil || getSandbox(t, r).Status.Volumes != nil {
+	if pvc == nil || pvc.Annotations[StateVolumeRecordAnnotation] == "" || getPod(t, c) != nil || getEnvironment(t, r).Status.Volumes != nil {
 		t.Fatal("PVC record and binding-before-workload ordering was not preserved")
 	}
 	allow()
 	reconcileOnce(t, r)
-	if got := getSandbox(t, r).Status.Volumes.State; got.UID != string(pvc.UID) || got.Layout.Type != templatespec.DirectoryTree {
+	if got := getEnvironment(t, r).Status.Volumes.State; got.UID != string(pvc.UID) || got.Layout.Type != templatespec.DirectoryTree {
 		t.Fatalf("recovered state binding = %#v", got)
 	}
 	if getPod(t, c) == nil {

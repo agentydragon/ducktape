@@ -2,47 +2,47 @@ package management
 
 import "fmt"
 
-// SandboxConflictError means a name is already owned by a different Create intent.
-type SandboxConflictError struct{ Name string }
+// EnvironmentConflictError means a name is already owned by a different Create intent.
+type EnvironmentConflictError struct{ Name string }
 
-func (e *SandboxConflictError) Error() string { return e.Name }
+func (e *EnvironmentConflictError) Error() string { return e.Name }
 
-// InvalidSandboxError is a rejected create request.
-type InvalidSandboxError struct{ Reason string }
+// InvalidEnvironmentError is a rejected create request.
+type InvalidEnvironmentError struct{ Reason string }
 
-func (e *InvalidSandboxError) Error() string { return e.Reason }
+func (e *InvalidEnvironmentError) Error() string { return e.Reason }
 
-// SandboxRunningError means teardown is refused until the operator suspends the Sandbox.
-type SandboxRunningError struct{ Name string }
+// EnvironmentRunningError means teardown is refused until the operator suspends the Sandbox.
+type EnvironmentRunningError struct{ Name string }
 
-func (e *SandboxRunningError) Error() string {
+func (e *EnvironmentRunningError) Error() string {
 	return fmt.Sprintf("sandbox %s is running; suspend it before deleting it", e.Name)
 }
 
-// SandboxNotStoppedError means the Sandbox's Identity changes only once nothing runs as it.
-type SandboxNotStoppedError struct{ Name string }
+// EnvironmentNotStoppedError means the Sandbox's Identity changes only once nothing runs as it.
+type EnvironmentNotStoppedError struct{ Name string }
 
-func (e *SandboxNotStoppedError) Error() string {
+func (e *EnvironmentNotStoppedError) Error() string {
 	return fmt.Sprintf("sandbox %s is not stopped; suspend it before changing its Identity", e.Name)
 }
 
-// SandboxModeUnknownError means the controller has not reported a usable operating mode.
-type SandboxModeUnknownError struct{ Name string }
+// EnvironmentModeUnknownError means the controller has not reported a usable operating mode.
+type EnvironmentModeUnknownError struct{ Name string }
 
-func (e *SandboxModeUnknownError) Error() string {
+func (e *EnvironmentModeUnknownError) Error() string {
 	return fmt.Sprintf("sandbox %s has no controller-reported operating mode yet", e.Name)
 }
 
-// SandboxTearingDownError means deletion has started and the Sandbox no longer accepts changes.
-type SandboxTearingDownError struct{ Name string }
+// EnvironmentTearingDownError means deletion has started and the Sandbox no longer accepts changes.
+type EnvironmentTearingDownError struct{ Name string }
 
-func (e *SandboxTearingDownError) Error() string {
+func (e *EnvironmentTearingDownError) Error() string {
 	return fmt.Sprintf("sandbox %s is being deleted", e.Name)
 }
 
-// SandboxNotFoundError means the requested name is absent or now belongs to another UID.
-type SandboxNotFoundError struct{ Name string }
+// EnvironmentNotFoundError means the requested name is absent or now belongs to another UID.
+type EnvironmentNotFoundError struct{ Name string }
 
-func (e *SandboxNotFoundError) Error() string {
+func (e *EnvironmentNotFoundError) Error() string {
 	return fmt.Sprintf("no Agentplane sandbox name='%s'", e.Name)
 }
