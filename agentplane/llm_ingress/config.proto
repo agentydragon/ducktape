@@ -171,6 +171,8 @@ enum VerifiedClaim {
   VERIFIED_CLAIM_STEP_ID = 8;
   VERIFIED_CLAIM_ATTEMPT_ID = 9;
   VERIFIED_CLAIM_ATTEMPT_NO = 10;
+  // Only a direct credential held by an Environment carries this UID.
+  VERIFIED_CLAIM_ENVIRONMENT_UID = 11;
 }
 
 message Field {

@@ -36,14 +36,14 @@ async def test_case_scopes_isolate_unanswered_requests_and_release_their_queues(
     with listen_tcp() as listener:
         async with asyncio.timeout(5), upstream.serving(listener=listener.socket), httpx.AsyncClient() as client:
 
-            async def exchange(pod: str, *, answer: bool) -> None:
+            async def exchange(route_id: str, *, answer: bool) -> None:
                 async with upstream.case_scope():
                     if central:
-                        model = upstream.session_model(pod, session_pb2.HARNESS_CLAUDE)
-                        attribution = {"agentplane.session_id": pod, "agentplane.identity": "test-identity"}
+                        model = upstream.session_model(route_id, session_pb2.HARNESS_CLAUDE)
+                        attribution = {"agentplane.session_id": route_id, "agentplane.identity": "test-identity"}
                     else:
-                        model = upstream.model(pod, session_pb2.HARNESS_CLAUDE)
-                        attribution = {"agentplane.pod_name": pod}
+                        model = upstream.model(route_id, session_pb2.HARNESS_CLAUDE)
+                        attribution = {"agentplane.environment_uid": route_id}
                     async with asyncio.TaskGroup() as requests:
                         posting = requests.create_task(
                             client.post(
@@ -76,7 +76,7 @@ async def test_case_scopes_isolate_unanswered_requests_and_release_their_queues(
             await exchange("bad", answer=True)
 
 
-async def test_responses_route_central_sessions_separately_from_each_other_and_pods() -> None:
+async def test_responses_route_central_sessions_separately_from_each_other_and_environments() -> None:
     upstream = ScriptedUpstream()
     with listen_tcp() as listener:
         async with (
@@ -96,8 +96,8 @@ async def test_responses_route_central_sessions_separately_from_each_other_and_p
                     }
                 else:
                     model = upstream.model(name, session_pb2.HARNESS_CODEX)
-                    attribution = {"agentplane.pod_name": name}
-                prompt = f"{'session' if central else 'pod'}-{name}"
+                    attribution = {"agentplane.environment_uid": name}
+                prompt = f"{'session' if central else 'environment'}-{name}"
                 async with asyncio.TaskGroup() as requests:
                     posting = requests.create_task(
                         client.post(

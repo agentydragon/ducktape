@@ -326,7 +326,7 @@ async def two_harness_threads_keep_their_context_after_sandbox_suspend_resume(
     run = await _ResumeRun.start(cluster, client, dispatcher, control, sandbox, template=template)
     instructions = {session_pb2.HARNESS_CLAUDE: "", session_pb2.HARNESS_CODEX: STANDING_INSTRUCTIONS}
     markers = {harness: _marker(harness) for harness in instructions}
-    models = {harness: scripted.model(run.pod_name, harness) for harness in markers}
+    models = {harness: scripted.model(run.view.uid, harness) for harness in markers}
     seeds: dict[session_pb2.Harness, ModelRequest[Any]] = {}
     for harness, marker in markers.items():
         agent = await run.create(harness, cwd=cwd, instructions=instructions[harness])
@@ -339,8 +339,6 @@ async def two_harness_threads_keep_their_context_after_sandbox_suspend_resume(
 
     await run.suspend_and_resume()
 
-    # A VM's new launcher Pod has a name of its own.
-    models = {harness: scripted.model(run.pod_name, harness) for harness in markers}
     recalls: dict[session_pb2.Harness, ModelRequest[Any]] = {}
     for harness, agent in run.agents.items():
         async with asyncio.TaskGroup() as turns:

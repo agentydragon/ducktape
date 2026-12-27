@@ -187,6 +187,7 @@ func TestFieldClaim(t *testing.T) {
 		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_POD_UID:         "pod_uid",
 		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_IDENTITY:        "identity",
 		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_IDENTITY_UID:    "identity_uid",
+		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_ENVIRONMENT_UID: "environment_uid",
 		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_SESSION_ID:      "session_id",
 		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_STEP_ID:         "step_id",
 		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_ATTEMPT_ID:      "attempt_id",

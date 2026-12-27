@@ -62,7 +62,7 @@ async def vm_sandbox_turn(
                 assert systemd_supervision_passed(view.kubernetes_diagnostics.pod.uid), (
                     "Missing this VM's supervisor check receipt"
                 )
-    model = scripted.model(view.kubernetes_diagnostics.pod.name, harness)
+    model = scripted.model(view.uid, harness)
     execution_identity = await environment_identity(cluster, view)
     session = await session_setup_is_supervised(platform, view.name, view.uid, execution_identity, harness, model_id)
     with (

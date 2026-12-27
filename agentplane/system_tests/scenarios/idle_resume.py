@@ -71,7 +71,7 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
     agent = await Agent.create(
         client, dispatcher, sandbox=view, harness=harness, model=model_name, cwd=WORKING_DIRECTORY
     )
-    model = scripted.model(old_pod.name, harness)
+    model = scripted.model(view.uid, harness)
     # A token is a generation precondition, not authority. Even the operator's current token
     # cannot give this authenticated Identity permission to control the Environment lifecycle.
     assert view.actions.resume_token
@@ -123,7 +123,7 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
     assert resumed.kubernetes_diagnostics.pod.uid != old_pod.uid
     assert resumed.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_RUNNING
 
-    resumed_model = scripted.model(resumed.kubernetes_diagnostics.pod.name, harness)
+    resumed_model = scripted.model(resumed.uid, harness)
     fresh_turn = await resumed_model.run_shell(agent.run, "printf 'EXPLICIT_RESUME_EXEC_OK\\n'")
     assert fresh_turn.input_confirmed
     assert fresh_turn.resumed

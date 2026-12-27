@@ -21,14 +21,13 @@ object is:
 {
   "agentplane.identity": "...",
   "agentplane.identity_uid": "...",
-  "agentplane.pod_name": "...",
-  "agentplane.pod_uid": "..."
+  "agentplane.environment_uid": "..."
 }
 ```
 
 `attribution` maps literal output keys to verified caller fields, each a `claim` (`VERIFIED_CLAIM_` + `NAMESPACE`, `SERVICE_ACCOUNT`,
-`POD_NAME`, `POD_UID`, `IDENTITY`, `IDENTITY_UID`, `SESSION_ID`, `STEP_ID`, `ATTEMPT_ID` or `ATTEMPT_NO`). Identity callers have no `namespace` or
-`service_account` claims; only a delegated central-sampler call has a `session_id`, `step_id`, `attempt_id` or `attempt_no`. A field the caller lacks is omitted, never sent empty. The default sends all seven as `agentplane.*` JSON members in
+`POD_NAME`, `POD_UID`, `IDENTITY`, `IDENTITY_UID`, `ENVIRONMENT_UID`, `SESSION_ID`, `STEP_ID`, `ATTEMPT_ID` or `ATTEMPT_NO`). Identity callers have no `namespace` or
+`service_account` claims; only a delegated central-sampler call has a `session_id`, `step_id`, `attempt_id` or `attempt_no`. A field the caller lacks is omitted, never sent empty. The default includes a verified `environment_uid` for an Environment runner, independent of its Pod or VM. It sends available caller and Session fields as `agentplane.*` JSON members in
 `x-litellm-spend-logs-metadata`. Staging also configures
 the `litellm.metadata.spend_logs_metadata.agentplane.*` W3C baggage members, which
 LiteLLM places on its normal request span before the upstream call. For example, a custom

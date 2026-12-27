@@ -194,7 +194,7 @@ async def codex_tool_oom(
 ) -> None:
     view = await sandbox("systest-vm-codex-oom", template=OOM_TEMPLATE)
     assert view.kubernetes_diagnostics.HasField("pod")
-    model = scripted.model(view.kubernetes_diagnostics.pod.name, session_pb2.HARNESS_CODEX)
+    model = scripted.model(view.uid, session_pb2.HARNESS_CODEX)
     assert isinstance(model, CodexModel)
     evidence: dict[str, Any] = {}
     try:

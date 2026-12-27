@@ -70,7 +70,7 @@ async def a_live_session_continues_through_a_dispatcher_roll(
     view = await sandboxes(f"systest-dispatcher-roll-{uuid4().hex[:8]}", template=POD_TEMPLATE)
     pod = view.kubernetes_diagnostics.pod
     agent = await Agent.create(client, dispatcher, sandbox=view, harness=harness, model=offered_model)
-    model = scripted.model(pod.name, harness)
+    model = scripted.model(view.uid, harness)
     _, before_roll, _ = await scripted_turn_with_admission_and_history(
         client,
         agent,

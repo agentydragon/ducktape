@@ -141,7 +141,7 @@ async def launcher_drives_only_the_sandbox_it_launched(
 
         # The child can read its own Session.
         own = await play_cli_turn(
-            scripted.model(view.kubernetes_diagnostics.pod.name, harness),
+            scripted.model(view.uid, harness),
             *submission(
                 "history", "list_session_turns", {**session, "limit": 1}, title="List a test Session's turns", wait=True
             ),
