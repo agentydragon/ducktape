@@ -34,11 +34,31 @@ func Target(placement *sessionpb.SessionPlacement) *sessionpb.ExactEnvironment {
 // A Runtime additionally checks the old scope against its own credential.
 func ValidExecutor(destination *identitypb.SandboxDestination) bool {
 	target, owner := destination.GetTarget(), destination.GetOwner()
-	if target.GetName() == "" || target.GetUid() == "" {
+	if target.GetUid() == "" {
 		return false
 	}
 	if target.GetNamespace() == "" {
 		return owner == nil
 	}
-	return owner.GetNamespace() == target.GetNamespace() && owner.GetName() == target.GetName()
+	return target.GetName() != "" && owner.GetNamespace() == target.GetNamespace() && owner.GetName() == target.GetName()
+}
+
+// DestinationUID rejects mixed encodings, even when the two UIDs agree.
+func DestinationUID(legacy *sessionpb.ExactEnvironment, uid string) string {
+	if legacy == nil {
+		return uid
+	}
+	if uid != "" {
+		return ""
+	}
+	return legacy.GetUid()
+}
+
+// TargetUID accepts either placement encoding without changing retained bytes.
+func TargetUID(p *sessionpb.SessionPlacement) string {
+	if hosted := p.GetEnvironmentHosted(); hosted != nil {
+		return DestinationUID(hosted.GetEnvironment(), hosted.GetEnvironmentUid())
+	}
+	central := p.GetCentralSamplerV1()
+	return DestinationUID(central.GetExecutorEnvironment(), central.GetExecutorEnvironmentUid())
 }
