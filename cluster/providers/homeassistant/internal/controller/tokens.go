@@ -5,26 +5,18 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
-	"strings"
+
+	"github.com/crossplane/crossplane-runtime/v2/pkg/reconciler/managed"
+	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
 
 	"github.com/agentydragon/ducktape/cluster/providers/homeassistant/apis/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
-
-const readOnly = "system-read-only"
-
-type account struct {
-	ID, Name, Username string
-	Groups             []string `json:"group_ids"`
-	Owner              bool     `json:"is_owner"`
-	System             bool     `json:"system_generated"`
-	Active             bool     `json:"is_active"`
-	Local              bool     `json:"local_only"`
-	Credentials        []object
-}
 
 type refreshToken struct {
 	ID, Type   string
@@ -32,77 +24,104 @@ type refreshToken struct {
 	Current    bool   `json:"is_current"`
 }
 
-// Only adopt the requested local login. An interrupted create can also leave
-// a user without credentials; never attach a login to an unrelated account.
-func readerAccount(accounts []account, name string) (account, error) {
-	var user account
-	for _, a := range accounts {
-		if !strings.EqualFold(a.Username, name) && a.Name != name {
+type tokenClient struct{ *external }
+
+func (e *tokenClient) Observe(ctx context.Context, cr *v1alpha1.LongLivedAccessToken) (managed.ExternalObservation, error) {
+	obs := managed.ExternalObservation{ResourceExists: true}
+	if !cr.DeletionTimestamp.IsZero() {
+		return obs, nil
+	}
+	cr.Status.SetConditions(xpv2.Unavailable())
+	p := cr.Spec.ForProvider
+	if p.Owner == (p.UserRef != nil) || p.SecretName == e.credentialSecret {
+		return obs, errors.New("invalid token holder or destination")
+	}
+	// Two declarations must not take turns revoking the same client or overwriting one Secret.
+	var peers v1alpha1.LongLivedAccessTokenList
+	if err := e.kube.List(ctx, &peers, client.InNamespace(cr.Namespace)); err != nil {
+		return obs, err
+	}
+	for _, other := range peers.Items {
+		if other.Name == cr.Name {
 			continue
 		}
-		if user.ID != "" || a.ID == "" || a.Owner || a.System || !a.Active || (a.Username != name && !(a.Username == "" && len(a.Credentials) == 0 && a.Local && slices.Equal(a.Groups, []string{readOnly}))) {
-			return account{}, fmt.Errorf("conflicting or inactive read-only account %q", name)
+		q := other.Spec.ForProvider
+		if p.SecretName == q.SecretName || (p.ClientName == q.ClientName && reflect.DeepEqual(cr.Spec.ProviderConfigReference, other.Spec.ProviderConfigReference) && reflect.DeepEqual(p.UserRef, q.UserRef)) {
+			return obs, fmt.Errorf("token conflicts with %s", other.Name)
 		}
-		user = a
 	}
-	return user, nil
+	id, err := e.loginOwner(ctx)
+	if err != nil {
+		return obs, err
+	}
+	var reader account
+	var user v1alpha1.User
+	if p.UserRef != nil {
+		if err := e.kube.Get(ctx, types.NamespacedName{Namespace: cr.Namespace, Name: p.UserRef.Name}, &user); err != nil {
+			return obs, err
+		}
+		if !user.DeletionTimestamp.IsZero() || !reflect.DeepEqual(user.Spec.ProviderConfigReference, cr.Spec.ProviderConfigReference) {
+			return obs, errors.New("expected a live User with the same provider config")
+		}
+		reader, err = e.reader(ctx, user.Spec.ForProvider.Username)
+		if err != nil {
+			return obs, err
+		}
+		if reader.ID == "" || reader.ID != user.Status.AtProvider.UserID || reader.Username == "" || !reader.confined() {
+			return obs, errors.New("waiting for the referenced read-only User")
+		}
+		id = reader.ID
+	}
+	if prev := cr.Status.AtProvider.UserID; prev != "" && id != prev {
+		return obs, errors.New("token holder changed")
+	}
+	cr.Status.AtProvider.UserID = id
+	secret := &corev1.Secret{}
+	key := types.NamespacedName{Namespace: cr.Namespace, Name: p.SecretName}
+	if err := e.kube.Get(ctx, key, secret); apierrors.IsNotFound(err) {
+		secret.Namespace, secret.Name = key.Namespace, key.Name
+		secret.Type = corev1.SecretTypeOpaque
+	} else if err != nil {
+		return obs, err
+	} else if secret.Type != corev1.SecretTypeOpaque || len(secret.Data) > 1 || (len(secret.Data) == 1 && secret.Data["token"] == nil) {
+		return obs, errors.New("expected a dedicated Opaque token Secret")
+	}
+	if token := string(secret.Data["token"]); token != "" {
+		valid, err := e.validToken(ctx, token, id, p.ClientName)
+		if err != nil {
+			return obs, err
+		}
+		if valid {
+			cr.Status.SetConditions(xpv2.Available())
+			obs.ResourceUpToDate = true
+			return obs, nil
+		}
+	}
+	if secret.Immutable != nil && *secret.Immutable {
+		return obs, fmt.Errorf("token Secret %s is immutable", secret.Name)
+	}
+	e.apply = func(ctx context.Context) error {
+		// Minting as a reader requires a temporary password. Respect the User's own policy too.
+		policies := user.Spec.ManagementPolicies
+		if p.UserRef != nil && (user.Annotations["crossplane.io/paused"] == "true" || (!slices.Contains(policies, xpv2.ManagementActionAll) && !slices.Contains(policies, xpv2.ManagementActionUpdate))) {
+			return errors.New("minting requires Update permission on the read-only User")
+		}
+		return e.mint(ctx, p, secret, reader)
+	}
+	obs.ResourceExists = secret.ResourceVersion != ""
+	return obs, nil
 }
 
-func (e *external) planTokens(ctx context.Context, cr *v1alpha1.Installation) error {
-	p := cr.Spec.ForProvider
-	if len(p.Tokens) == 0 {
-		return nil
-	}
-	var accounts []account
-	if err := e.owner.command(ctx, "config/auth/list", nil, &accounts); err != nil {
-		return err
-	}
-	obs := &cr.Status.AtProvider
-	seen := map[string]bool{}
-	for _, t := range p.Tokens {
-		if seen[t.SecretName] || t.SecretName == p.LocationSecret {
-			return errors.New("duplicate token Secret reference")
-		}
-		seen[t.SecretName] = true
-		var reader account
-		id := obs.OwnerID
-		if t.ReadOnlyUser != "" {
-			var err error
-			reader, err = readerAccount(accounts, t.ReadOnlyUser)
-			if err != nil {
-				return err
-			}
-			id = reader.ID
-			if id != "" && (!reader.Local || !slices.Equal(reader.Groups, []string{readOnly})) {
-				e.plan(obs, "permissions/"+t.ReadOnlyUser, func(ctx context.Context) error {
-					return e.owner.command(ctx, "config/auth/update", object{"user_id": reader.ID, "group_ids": []string{readOnly}, "local_only": true}, nil)
-				})
-			}
-		}
-		secret := &corev1.Secret{}
-		key := types.NamespacedName{Namespace: cr.Namespace, Name: t.SecretName}
-		err := e.kube.Get(ctx, key, secret)
-		if apierrors.IsNotFound(err) {
-			secret.Namespace, secret.Name = key.Namespace, key.Name
-			secret.Type = corev1.SecretTypeOpaque
-		} else if err != nil {
-			return err
-		}
-		if token := string(secret.Data["token"]); token != "" {
-			valid, err := e.validToken(ctx, token, id, t.ClientName)
-			if err != nil {
-				return err
-			}
-			if valid {
-				continue
-			}
-		}
-		if secret.Immutable != nil && *secret.Immutable {
-			return fmt.Errorf("token Secret %s is immutable", secret.Name)
-		}
-		e.plan(obs, "token/"+t.ClientName, func(ctx context.Context) error { return e.mint(ctx, t, secret, reader) })
-	}
-	return nil
+func (e *tokenClient) Create(ctx context.Context, _ *v1alpha1.LongLivedAccessToken) (managed.ExternalCreation, error) {
+	return managed.ExternalCreation{}, e.applyPlan(ctx)
+}
+
+func (e *tokenClient) Update(ctx context.Context, _ *v1alpha1.LongLivedAccessToken) (managed.ExternalUpdate, error) {
+	return managed.ExternalUpdate{}, e.applyPlan(ctx)
+}
+
+func (*tokenClient) Delete(context.Context, *v1alpha1.LongLivedAccessToken) (managed.ExternalDelete, error) {
+	return managed.ExternalDelete{}, nil
 }
 
 func (e *external) validToken(ctx context.Context, token, id, clientName string) (bool, error) {
@@ -133,33 +152,15 @@ func (e *external) validToken(ctx context.Context, token, id, clientName string)
 	return false, errors.New("valid token does not match the managed HA client name")
 }
 
-func (e *external) mint(ctx context.Context, t v1alpha1.AccessToken, secret *corev1.Secret, reader account) error {
+func (e *external) mint(ctx context.Context, t v1alpha1.LongLivedAccessTokenParameters, secret *corev1.Secret, reader account) error {
 	holder := &e.owner
-	if t.ReadOnlyUser != "" {
-		if reader.ID == "" {
-			var created struct{ User account }
-			err := e.owner.command(ctx, "config/auth/create", object{"name": t.ReadOnlyUser, "group_ids": []string{readOnly}, "local_only": true}, &created)
-			if err != nil {
-				return err
-			}
-			if created.User.ID == "" {
-				return errors.New("HA did not return a reader ID")
-			}
-			reader = created.User
-		}
-		// The reader's password exists for this mint only. A healthy token never needs this path.
+	if t.UserRef != nil {
 		password := rand.Text()
-		args := object{"user_id": reader.ID, "password": password}
-		op := "admin_change_password"
-		if reader.Username == "" {
-			op = "create"
-			args["username"] = t.ReadOnlyUser
-		}
-		if err := e.owner.command(ctx, "config/auth_provider/homeassistant/"+op, args, nil); err != nil {
+		if err := e.owner.command(ctx, "config/auth_provider/homeassistant/admin_change_password", object{"user_id": reader.ID, "password": password}, nil); err != nil {
 			return err
 		}
 		holder = &session{base: e.owner.base, clientID: e.owner.clientID}
-		if err := holder.login(ctx, t.ReadOnlyUser, password); err != nil {
+		if err := holder.login(ctx, reader.Username, password); err != nil {
 			return err
 		}
 		defer holder.logout(ctx)

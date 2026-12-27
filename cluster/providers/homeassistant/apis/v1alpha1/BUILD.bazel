@@ -7,8 +7,10 @@ go_library(
     srcs = [
         "doc.go",
         "installation_types.go",
+        "long_lived_access_token_types.go",
         "register.go",
         "types.go",
+        "user_types.go",
     ],
     importpath = "github.com/agentydragon/ducktape/cluster/providers/homeassistant/apis/v1alpha1",
     deps = [
@@ -38,6 +40,22 @@ controller_crds(
     name = "crds",
     gopath = ":gopath",
     importpath = "github.com/agentydragon/ducktape/cluster/providers/homeassistant/apis/v1alpha1",
+    visibility = ["//cluster:__subpackages__"],
+)
+
+genrule(
+    name = "long_lived_access_token_crd",
+    srcs = [":crds"],
+    outs = ["longlivedaccesstokens.homeassistant.m.allegedly.works.yaml"],
+    cmd = "cp $(location :crds)/homeassistant.m.allegedly.works_longlivedaccesstokens.yaml $@",
+    visibility = ["//cluster:__subpackages__"],
+)
+
+genrule(
+    name = "user_crd",
+    srcs = [":crds"],
+    outs = ["users.homeassistant.m.allegedly.works.yaml"],
+    cmd = "cp $(location :crds)/homeassistant.m.allegedly.works_users.yaml $@",
     visibility = ["//cluster:__subpackages__"],
 )
 

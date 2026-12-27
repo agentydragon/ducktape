@@ -14,6 +14,8 @@ var (
 )
 
 func init() {
+	SchemeBuilder.Register(&LongLivedAccessToken{}, &LongLivedAccessTokenList{})
+	SchemeBuilder.Register(&User{}, &UserList{})
 	SchemeBuilder.Register(&Installation{}, &InstallationList{})
 	SchemeBuilder.Register(&ProviderConfig{}, &ProviderConfigList{})
 	SchemeBuilder.Register(&ProviderConfigUsage{}, &ProviderConfigUsageList{})

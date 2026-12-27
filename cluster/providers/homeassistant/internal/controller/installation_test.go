@@ -95,7 +95,7 @@ func TestOwnerMismatch(t *testing.T) {
 }
 
 func TestPendingHTTPAcrossRestart(t *testing.T) {
-	desired := &v1alpha1.HTTPSettings{ServerHost: []string{"127.0.0.1"}, ServerPort: 8124, LoginAttemptsThreshold: -1}
+	desired := &v1alpha1.HTTPSettings{ServerHost: &[]string{"127.0.0.1"}, ServerPort: new(int32(8124)), LoginAttemptsThreshold: new(int32(-1))}
 	config := object{"server_host": []string{"127.0.0.1"}, "server_port": 8124, "trusted_proxies": nil, "cors_allowed_origins": nil, "use_x_forwarded_for": false, "use_x_frame_options": false, "login_attempts_threshold": -1, "ip_ban_enabled": false, "ssl_profile": "intermediate_v6"}
 	for _, state := range []string{"stable", "pending", "conflict"} {
 		t.Run(state, func(t *testing.T) {
@@ -132,5 +132,49 @@ func TestPendingHTTPAcrossRestart(t *testing.T) {
 				t.Fatal("would overwrite matching or conflicting settings")
 			}
 		})
+	}
+}
+
+func TestPartialConfiguration(t *testing.T) {
+	e := external{}
+	obs := &v1alpha1.InstallationObservation{}
+	if err := e.planCore(t.Context(), &v1alpha1.Installation{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.planHTTP(t.Context(), &v1alpha1.HTTPSettings{}, obs); err != nil {
+		t.Fatal(err)
+	}
+	if e.apply != nil {
+		t.Fatal("empty settings planned a write")
+	}
+	writes := make(chan object, 1)
+	e.owner = fakeWS(t, func(kind string, args object) any {
+		switch kind {
+		case "http/config":
+			return object{"stable": object{"server_port": 8124, "ip_ban_enabled": true, "ssl_profile": "modern", "cors_allowed_origins": []any{"https://example.com"}}}
+		case "http/config/configure":
+			writes <- args["config"].(object)
+		default:
+			t.Errorf("unexpected call %s", kind)
+		}
+		return nil
+	})
+	desired := &v1alpha1.HTTPSettings{IPBanEnabled: new(false), CorsAllowedOrigins: &[]string{}}
+	if err := e.planHTTP(t.Context(), desired, obs); err != nil {
+		t.Fatal(err)
+	}
+	if len(writes) != 0 {
+		t.Fatal("Observe changed settings")
+	}
+	if _, err := e.Update(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-writes:
+		if !matches(got, object{"ip_ban_enabled": false, "cors_allowed_origins": []any{}, "ssl_profile": "modern", "server_port": float64(8124)}) {
+			t.Errorf("unexpected HTTP configuration: %#v", got)
+		}
+	default:
+		t.Fatal("explicit false and empty array were ignored")
 	}
 }

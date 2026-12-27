@@ -7,6 +7,7 @@ go_library(
         "config.go",
         "installation.go",
         "tokens.go",
+        "user.go",
     ],
     importpath = "github.com/agentydragon/ducktape/cluster/providers/homeassistant/internal/controller",
     visibility = ["//cluster/providers/homeassistant:__subpackages__"],
@@ -24,6 +25,7 @@ go_library(
         "@homeassistant_crossplane_runtime//pkg/resource",
         "@homeassistant_k8s_api//core/v1:core",
         "@homeassistant_k8s_apimachinery//pkg/api/errors",
+        "@homeassistant_k8s_apimachinery//pkg/runtime/schema",
         "@homeassistant_k8s_apimachinery//pkg/types",
     ],
 )

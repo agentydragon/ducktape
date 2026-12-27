@@ -52,7 +52,7 @@ func run() error {
 	if err := provider.Setup(mgr, opts); err != nil {
 		return err
 	}
-	if err := provider.SetupInstallation(mgr, opts); err != nil {
+	if err := provider.SetupResources(mgr, opts); err != nil {
 		return err
 	}
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {

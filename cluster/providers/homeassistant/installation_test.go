@@ -61,31 +61,35 @@ func start(t *testing.T, binary string, args ...string) {
 	})
 }
 
-func readyOwner(t *testing.T, c client.Client, installation *unstructured.Unstructured) string {
+func readyID(t *testing.T, c client.Client, resource *unstructured.Unstructured) string {
 	t.Helper()
 	var owner string
 	err := wait.PollUntilContextTimeout(t.Context(), time.Second, 165*time.Second, true, func(ctx context.Context) (bool, error) {
 		if t.Failed() {
 			return false, context.Canceled
 		}
-		if err := c.Get(ctx, client.ObjectKeyFromObject(installation), installation); err != nil {
+		if err := c.Get(ctx, client.ObjectKeyFromObject(resource), resource); err != nil {
 			return false, err
 		}
-		conditions, _, err := unstructured.NestedSlice(installation.Object, "status", "conditions")
+		conditions, _, err := unstructured.NestedSlice(resource.Object, "status", "conditions")
 		if err != nil {
 			return false, err
 		}
 		for _, raw := range conditions {
 			condition := raw.(object)
 			if condition["type"] == "Ready" && condition["status"] == "True" {
-				owner, _, err = unstructured.NestedString(installation.Object, "status", "atProvider", "ownerID")
+				field := "userID"
+				if resource.GetKind() == "Installation" {
+					field = "ownerID"
+				}
+				owner, _, err = unstructured.NestedString(resource.Object, "status", "atProvider", field)
 				return owner != "", err
 			}
 		}
 		return false, nil
 	})
 	if err != nil {
-		t.Fatalf("Installation did not become ready: %v; status: %v", err, installation.Object["status"])
+		t.Fatalf("%s/%s did not become ready: %v; status: %v", resource.GetKind(), resource.GetName(), err, resource.Object["status"])
 	}
 	return owner
 }
@@ -126,56 +130,104 @@ func TestInstallation(t *testing.T) {
 		"apiVersion": apiVersion, "kind": "ProviderConfig",
 		"metadata": object{"name": "ha", "namespace": ns},
 		"spec": object{
-			"serverURL": url, "clientID": url + "/",
+			"ownerUsername": "manager", "serverURL": url, "clientID": url + "/",
 			"credentials": object{"source": "Secret", "secretRef": object{"name": "owner", "namespace": ns, "key": "password"}},
 		},
 	}}
 	if err := c.Create(t.Context(), provider); err != nil {
 		t.Fatal(err)
 	}
-	installation := func(t *testing.T, policies ...any) *unstructured.Unstructured {
+	const tokenKind = "LongLivedAccessToken"
+	for _, fields := range []object{
+		{"clientName": "missing", "secretName": "missing"},
+		{"clientName": "both", "secretName": "both", "owner": true, "userRef": object{"name": "reader"}},
+	} {
+		invalid := crdtest.Resource(apiVersion, tokenKind, "invalid", fields)
+		crdtest.RequireInvalid(t, c.Create(t.Context(), invalid))
+	}
+	reconcile := func(t *testing.T, policies ...any) []*unstructured.Unstructured {
 		t.Helper()
-		resource := crdtest.Resource(apiVersion, "Installation", "ha", object{
-			"ownerUsername": "manager", "ownerDisplayName": "Manager", "timeZone": "America/Los_Angeles",
-			"tokens": []any{
-				object{"clientName": "owner-test", "secretName": "owner-token"},
-				object{"clientName": "reader-test", "secretName": "reader-token", "readOnlyUser": "reader"},
-			},
-		})
-		spec := resource.Object["spec"].(object)
-		spec["providerConfigRef"] = object{"name": "ha", "kind": "ProviderConfig"}
-		spec["managementPolicies"] = policies
-		if err := c.Create(t.Context(), resource); err != nil {
-			t.Fatal(err)
+		resources := []*unstructured.Unstructured{
+			crdtest.Resource(apiVersion, "Installation", "ha", object{"ownerDisplayName": "Manager", "timeZone": "America/Los_Angeles"}),
+			crdtest.Resource(apiVersion, "User", "reader", object{"username": "reader"}),
+			crdtest.Resource(apiVersion, tokenKind, "owner-test", object{"clientName": "owner-test", "secretName": "owner-token", "owner": true}),
+			crdtest.Resource(apiVersion, tokenKind, "reader-test", object{"clientName": "reader-test", "secretName": "reader-token", "userRef": object{"name": "reader"}}),
 		}
 		start(t, "PROVIDER_BIN")
-		return resource
+		var owner, reader string
+		for i, r := range resources {
+			spec := r.Object["spec"].(object)
+			spec["providerConfigRef"] = object{"name": "ha", "kind": "ProviderConfig"}
+			spec["managementPolicies"] = policies
+			if err := c.Create(t.Context(), r); err != nil {
+				t.Fatal(err)
+			}
+			id := readyID(t, c, r)
+			switch i {
+			case 0:
+				owner = id
+			case 1:
+				reader = id
+			case 2:
+				if id != owner {
+					t.Fatal("owner token identity mismatch")
+				}
+			case 3:
+				if id != reader || id == owner {
+					t.Fatal("reader token identity mismatch")
+				}
+			}
+		}
+		return resources
 	}
-	var owner string
-	var versions [2]string
-	if !t.Run("Provision", func(t *testing.T) {
-		resource := installation(t, "Observe", "Create", "Update")
-		owner = readyOwner(t, c, resource)
-		versions = tokenVersions(t, c)
-		if err := c.Delete(t.Context(), resource); err != nil {
+	remove := func(t *testing.T, r *unstructured.Unstructured) {
+		t.Helper()
+		if err := c.Delete(t.Context(), r); err != nil {
 			t.Fatal(err)
 		}
 		err := wait.PollUntilContextTimeout(t.Context(), 300*time.Millisecond, 20*time.Second, true, func(ctx context.Context) (bool, error) {
-			err := c.Get(ctx, client.ObjectKeyFromObject(resource), resource)
+			err := c.Get(ctx, client.ObjectKeyFromObject(r), r)
 			return apierrors.IsNotFound(err), client.IgnoreNotFound(err)
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
+	}
+	var owner, reader string
+	var versions [2]string
+	if !t.Run("Provision", func(t *testing.T) {
+		resources := reconcile(t, "Observe", "Create", "Update")
+		owner = readyID(t, c, resources[0])
+		reader = readyID(t, c, resources[1])
+		before := tokenVersions(t, c)
+		// Lose the reader Secret, then reconcile only its token.
+		remove(t, resources[3])
+		if err := c.Delete(t.Context(), &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "reader-token"}}); err != nil {
+			t.Fatal(err)
+		}
+		token := crdtest.Resource(apiVersion, tokenKind, "reader-test", object{})
+		token.Object["spec"] = resources[3].Object["spec"]
+		if err := c.Create(t.Context(), token); err != nil {
+			t.Fatal(err)
+		}
+		if readyID(t, c, token) != reader {
+			t.Fatal("repair replaced reader")
+		}
+		versions = tokenVersions(t, c)
+		if versions[0] != before[0] || versions[1] == before[1] {
+			t.Fatal("expected only reader Secret to change")
+		}
+		resources[3] = token
+		for i := len(resources) - 1; i >= 0; i-- {
+			remove(t, resources[i])
+		}
 	}) {
 		return
 	}
-
-	// Only HA and the API server survive the restart. The new provider must discover the existing owner and tokens.
 	t.Run("Adopt", func(t *testing.T) {
-		resource := installation(t, "Observe")
-		if got := readyOwner(t, c, resource); got != owner {
-			t.Errorf("owner ID changed from %q to %q", owner, got)
+		resources := reconcile(t, "Observe")
+		if readyID(t, c, resources[0]) != owner || readyID(t, c, resources[1]) != reader {
+			t.Error("account IDs changed")
 		}
 		if got := tokenVersions(t, c); got != versions {
 			t.Errorf("token Secret versions changed from %v to %v", versions, got)

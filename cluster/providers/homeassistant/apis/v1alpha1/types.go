@@ -22,6 +22,9 @@ type ProviderCredentials struct {
 }
 
 type ProviderConfigSpec struct {
+	// +kubebuilder:validation:MinLength=1
+	OwnerUsername string `json:"ownerUsername"`
+
 	// ServerURL is the base URL of the Home Assistant server, for example
 	// http://home-assistant.home-assistant.svc:8123.
 	// +kubebuilder:validation:Pattern=`^https?://[^/]+$`

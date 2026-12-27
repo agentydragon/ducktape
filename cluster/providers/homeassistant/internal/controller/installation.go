@@ -10,6 +10,9 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
+
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/controller"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/reconciler/managed"
@@ -23,20 +26,21 @@ import (
 	"github.com/agentydragon/ducktape/cluster/providers/homeassistant/apis/v1alpha1"
 )
 
-type connector struct {
+type connector[M resource.ModernManaged] struct {
+	wrap  func(*external) managed.TypedExternalClient[M]
 	kube  client.Client
 	usage *resource.ProviderConfigUsageTracker
 }
 
-func (c *connector) Connect(ctx context.Context, cr *v1alpha1.Installation) (managed.TypedExternalClient[*v1alpha1.Installation], error) {
+func (c *connector[M]) Connect(ctx context.Context, cr M) (managed.TypedExternalClient[M], error) {
 	if err := c.usage.Track(ctx, cr); err != nil {
 		return nil, fmt.Errorf("track provider config usage: %w", err)
 	}
-	settings, password, err := providerSettings(ctx, c.kube, cr.Namespace, cr.Spec.ProviderConfigReference)
+	settings, password, err := providerSettings(ctx, c.kube, cr.GetNamespace(), cr.GetProviderConfigReference())
 	if err != nil {
 		return nil, err
 	}
-	return &external{kube: c.kube, owner: session{base: settings.ServerURL, clientID: settings.ClientID}, password: string(password)}, nil
+	return c.wrap(&external{kube: c.kube, username: settings.OwnerUsername, credentialSecret: settings.Credentials.SecretRef.Name, owner: session{base: settings.ServerURL, clientID: settings.ClientID}, password: string(password)}), nil
 }
 
 // Crossplane grants provider pods broad Secret RBAC. Do not let a managed
@@ -82,24 +86,31 @@ func providerSettings(ctx context.Context, kube client.Client, namespace string,
 	return &spec, password, nil
 }
 
-func SetupInstallation(mgr ctrl.Manager, o controller.Options) error {
+func SetupResources(mgr ctrl.Manager, o controller.Options) error {
+	if err := setupResource(mgr, o, &v1alpha1.Installation{}, v1alpha1.InstallationGroupVersionKind, func(e *external) managed.TypedExternalClient[*v1alpha1.Installation] { return e }); err != nil {
+		return err
+	}
+	if err := setupResource(mgr, o, &v1alpha1.User{}, v1alpha1.UserGroupVersionKind, func(e *external) managed.TypedExternalClient[*v1alpha1.User] { return &userClient{e} }); err != nil {
+		return err
+	}
+	return setupResource(mgr, o, &v1alpha1.LongLivedAccessToken{}, v1alpha1.LongLivedAccessTokenGroupVersionKind, func(e *external) managed.TypedExternalClient[*v1alpha1.LongLivedAccessToken] { return &tokenClient{e} })
+}
+
+func setupResource[M resource.ModernManaged](mgr ctrl.Manager, o controller.Options, cr M, kind schema.GroupVersionKind, wrap func(*external) managed.TypedExternalClient[M]) error {
 	r := managed.NewReconciler(
-		mgr, resource.ManagedKind(v1alpha1.InstallationGroupVersionKind),
-		managed.WithTypedExternalConnector[*v1alpha1.Installation](&connector{
-			kube:  mgr.GetClient(),
-			usage: resource.NewProviderConfigUsageTracker(mgr.GetClient(), &v1alpha1.ProviderConfigUsage{}),
-		}),
+		mgr, resource.ManagedKind(kind),
+		managed.WithTypedExternalConnector[M](&connector[M]{wrap: wrap, kube: mgr.GetClient(), usage: resource.NewProviderConfigUsageTracker(mgr.GetClient(), &v1alpha1.ProviderConfigUsage{})}),
 		managed.WithPollInterval(o.PollInterval),
 		managed.WithManagementPolicies(),
 	)
-	return ctrl.NewControllerManagedBy(mgr).Named("homeassistant-installation").WithOptions(o.ForControllerRuntime()).For(&v1alpha1.Installation{}).Complete(r)
+	return ctrl.NewControllerManagedBy(mgr).Named("homeassistant-" + strings.ToLower(kind.Kind)).WithOptions(o.ForControllerRuntime()).For(cr).Complete(r)
 }
 
 type external struct {
-	kube     client.Client
-	owner    session
-	password string
-	apply    func(context.Context) error
+	kube                                 client.Client
+	owner                                session
+	username, password, credentialSecret string
+	apply                                func(context.Context) error
 }
 
 func (e *external) Disconnect(ctx context.Context) error { return e.owner.logout(ctx) }
@@ -125,12 +136,15 @@ func (e *external) Observe(ctx context.Context, cr *v1alpha1.Installation) (mana
 	}
 	obs.PendingSteps = steps
 	if slices.Contains(steps, "user") {
+		if p.OwnerDisplayName == "" {
+			return exists, errors.New("owner bootstrap requires ownerDisplayName")
+		}
 		if obs.OwnerID != "" {
 			return exists, errors.New("previously observed owner missing; refusing to bootstrap a replacement")
 		}
 		return managed.ExternalObservation{ResourceExists: false}, nil
 	}
-	if err = e.owner.login(ctx, p.OwnerUsername, e.password); err != nil {
+	if err = e.owner.login(ctx, e.username, e.password); err != nil {
 		return exists, fmt.Errorf("owner login: %w", err)
 	}
 	if err = e.verify(ctx, obs); err != nil {
@@ -149,9 +163,6 @@ func (e *external) Observe(ctx context.Context, cr *v1alpha1.Installation) (mana
 		}
 	}
 	if err := e.planCore(ctx, cr); err != nil {
-		return exists, err
-	}
-	if err := e.planTokens(ctx, cr); err != nil {
 		return exists, err
 	}
 	if e.apply == nil {
@@ -178,7 +189,7 @@ func (e *external) Create(ctx context.Context, cr *v1alpha1.Installation) (manag
 		Code string `json:"auth_code"`
 	}
 	p := cr.Spec.ForProvider
-	_, err := e.owner.request(ctx, "/api/onboarding/users", object{"name": p.OwnerDisplayName, "username": p.OwnerUsername, "password": e.password, "client_id": e.owner.clientID, "language": "en"}, &created)
+	_, err := e.owner.request(ctx, "/api/onboarding/users", object{"name": p.OwnerDisplayName, "username": e.username, "password": e.password, "client_id": e.owner.clientID, "language": "en"}, &created)
 	if err == nil {
 		err = e.owner.exchange(ctx, created.Code)
 	}
@@ -208,10 +219,14 @@ func (e *external) complete(ctx context.Context, steps []string) error {
 }
 
 func (e *external) Update(ctx context.Context, _ *v1alpha1.Installation) (managed.ExternalUpdate, error) {
+	return managed.ExternalUpdate{}, e.applyPlan(ctx)
+}
+
+func (e *external) applyPlan(ctx context.Context) error {
 	if e.apply == nil {
-		return managed.ExternalUpdate{}, errors.New("no observed change to apply")
+		return errors.New("no observed change to apply")
 	}
-	return managed.ExternalUpdate{}, e.apply(ctx)
+	return e.apply(ctx)
 }
 
 func (e *external) plan(obs *v1alpha1.InstallationObservation, field string, apply func(context.Context) error) {
@@ -231,16 +246,6 @@ func matches(remote, wanted object) bool {
 }
 
 func (e *external) planHTTP(ctx context.Context, h *v1alpha1.HTTPSettings, obs *v1alpha1.InstallationObservation) error {
-	var current struct {
-		Stable, Pending object
-		Active          string `json:"active_config_type"`
-	}
-	if err := e.owner.command(ctx, "http/config", nil, &current); err != nil {
-		return err
-	}
-	if current.Stable == nil {
-		return errors.New("missing stable HTTP config")
-	}
 	// Normalize typed lists and integers to the representation decoded from JSON.
 	data, err := json.Marshal(object{
 		"server_host": h.ServerHost, "server_port": h.ServerPort, "trusted_proxies": h.TrustedProxies,
@@ -254,6 +259,24 @@ func (e *external) planHTTP(ctx context.Context, h *v1alpha1.HTTPSettings, obs *
 	var wanted object
 	if err = json.Unmarshal(data, &wanted); err != nil {
 		return err
+	}
+	for k, v := range wanted {
+		if v == nil {
+			delete(wanted, k)
+		}
+	}
+	if len(wanted) == 0 {
+		return nil
+	}
+	var current struct {
+		Stable, Pending object
+		Active          string `json:"active_config_type"`
+	}
+	if err := e.owner.command(ctx, "http/config", nil, &current); err != nil {
+		return err
+	}
+	if current.Stable == nil {
+		return errors.New("missing stable HTTP config")
 	}
 	if current.Pending != nil {
 		if !matches(current.Pending, wanted) {
@@ -279,7 +302,10 @@ func (e *external) planHTTP(ctx context.Context, h *v1alpha1.HTTPSettings, obs *
 
 func (e *external) planCore(ctx context.Context, cr *v1alpha1.Installation) error {
 	p := cr.Spec.ForProvider
-	wanted := object{"time_zone": p.TimeZone}
+	wanted := object{}
+	if p.TimeZone != "" {
+		wanted["time_zone"] = p.TimeZone
+	}
 	if p.LocationSecret != "" {
 		secret := &corev1.Secret{}
 		if err := e.kube.Get(ctx, types.NamespacedName{Namespace: cr.Namespace, Name: p.LocationSecret}, secret); err != nil {
@@ -292,6 +318,9 @@ func (e *external) planCore(ctx context.Context, cr *v1alpha1.Installation) erro
 			}
 			wanted[key] = v
 		}
+	}
+	if len(wanted) == 0 {
+		return nil
 	}
 	var current object
 	if err := e.owner.command(ctx, "get_config", nil, &current); err != nil {
