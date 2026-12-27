@@ -17,10 +17,6 @@ modules:
         - DIRECTORY_SAME_PACKAGE
         # `go_package` follows the `go_proto_library` target (`appconfig`, `publicconfig`), not the proto package.
         - PACKAGE_SAME_GO_PACKAGE
-        # Until every RPC has its own request and response message (agentplane/TODO.md).
-        - RPC_REQUEST_RESPONSE_UNIQUE
-        - RPC_REQUEST_STANDARD_NAME
-        - RPC_RESPONSE_STANDARD_NAME
         # Service names are in gRPC method paths.
         - SERVICE_SUFFIX
       ignore_only:

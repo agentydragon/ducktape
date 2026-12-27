@@ -36,10 +36,6 @@
       Remaining:
   - Use Session for the agent trace, Session view for its projection, and Thread for editable messages.
 
-- [ ] Give every RPC its own `<Rpc>Request`/`<Rpc>Response` message, then enable buf lint's
-      `RPC_REQUEST_RESPONSE_UNIQUE` (49 violations), `RPC_REQUEST_STANDARD_NAME` (22) and
-      `RPC_RESPONSE_STANDARD_NAME` (36), now excepted in the root `buf.yaml`.
-
 - [ ] Recheck staging query plans after applying the candidate indexes. Before the first GitHub
       fanout index, `EXPLAIN ANALYZE` used `github_delivery_position_repository`, filtered 271,937
       rows, read 44,975 shared blocks, and took 2.26s. After that index landed, a representative
