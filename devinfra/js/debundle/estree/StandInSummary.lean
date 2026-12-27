@@ -28,6 +28,7 @@ structure Summary where
   free : List String
   writtenImports : List String
   dependent : Bool
+  /-- Keep every literal request. The graph resolves local paths against its root URL. -/
   dynamicImports : List String
   sourceText : String
   /-- Resolved declaration units for a possible esbuild field-helper provider. -/
@@ -107,9 +108,8 @@ partial def scan (s : Scan) (n : Node) : Except String Scan := do
       let mut s := { s with dependent := true }
       if let .literal lit := source then
         let some request := lit.string? | throw "expected a string literal"
-        if ["./", "../", "/"].any (request.startsWith ·) then
-          let some span := lit.span | throw "missing dynamic import span"
-          s := { s with dynamicImports := s.dynamicImports.push (span.start, request) }
+        let some span := lit.span | throw "missing dynamic import span"
+        s := { s with dynamicImports := s.dynamicImports.push (span.start, request) }
       pure s
     | _ => pure s
   (children n).foldlM scan s
