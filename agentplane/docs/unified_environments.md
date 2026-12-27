@@ -74,6 +74,9 @@ service EnvironmentService {
 
 message CreateVolumeRequest {
   string request_id = 1;             // caller retry key, not a Volume UID
+  VolumeSpec spec = 2;
+}
+message VolumeSpec {
   string purpose = 2;                // Workspace or HarnessStore
   string layout = 3;                 // e.g. DirectoryTree
   string storage_class = 4;
@@ -82,7 +85,7 @@ message CreateVolumeRequest {
 }
 message Volume {
   string uid = 1;                    // server assigned
-  CreateVolumeRequest request = 2;
+  VolumeSpec spec = 2;
   string backing_state = 5;
   string environment_uid = 6;        // set while reserved, even when stopped
   bool deleting = 8;
@@ -132,7 +135,17 @@ message EnvironmentDescriptor {
   string uid = 34;
   string name = 35;                  // legacy discovery
   Compute compute = 36;
-  string workspace_volume_uid = 37;
+  oneof workspace {
+    string workspace_volume_uid = 37;
+    CreateEnvironmentRequest.Scratch scratch = 41;
+  }
+  oneof native_storage {
+    string harness_store_uid = 42;
+    CreateEnvironmentRequest.NoHarnessStore no_harness_store = 43;
+  }
+  optional string display_name = 44;
+  repeated string supported_operations = 45;
+  optional string resume_token = 46;
   string control_token = 38;
   string execution_token = 39;
   repeated string ready_operations = 40;
@@ -186,8 +199,7 @@ inventories. Filter before paging. A watch opens with upserts and `caught_up`, t
 removes entries by UID. Rebuild the set on reconnect. A single-resource watch can coalesce changes.
 A removal may mean loss of access. It cannot establish that storage is free.
 
-Return the accepted compute, optional display label, both Volume UIDs (HarnessStore is already
-in `configuration`), existing idle policy, desired running state, observed phase and readiness
+Return the accepted compute, optional display label, both storage choices and any attached Volume UIDs, existing idle policy, desired running state, observed phase and readiness
 reason. Distinguish supported operations from live readiness and caller eligibility. For example,
 a VM can support Codex while it is starting, and a Ready Runtime can lack a healthy Executor.
 Define a closed operation vocabulary such as `exec`, `host_codex`, `host_claude` and
@@ -234,8 +246,8 @@ Pod or VMI and checks the launcher Pod where applicable. Only then may it publis
 assignment. Gateway checks the expected peer, exact incarnation, assignment generation and
 accepted boot. Launch bytes alone prove none of these.
 
-During overlap derive legacy [SandboxDestination](../proto/identity.proto) and
-[ExactEnvironment](../proto/session.proto) from the stored UID mapping. Reject disagreements.
+Use the [placement UID](../proto/session.proto) directly. Decode older name and UID pairs only
+when reading historical data. Reject conflicting [executor bindings](../proto/identity.proto).
 Migrate those consumers, certificate checks and diagnostics before retiring the launch tuple.
 Preserve old Session receipts with their original placement data.
 
