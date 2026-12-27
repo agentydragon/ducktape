@@ -9,7 +9,8 @@ RETURNING *;
 -- name: RevokeParticipant :one
 UPDATE thread SET revoked = true
 WHERE thread_id = sqlc.arg(thread_id)
-  AND agent_name = sqlc.arg(agent_name)::text AND agent_uid = sqlc.arg(agent_uid)::text
+  AND agent_uid = sqlc.arg(agent_uid)::text
+  AND (sqlc.arg(agent_name)::text = '' OR agent_name = sqlc.arg(agent_name)::text)
 RETURNING thread_id;
 
 -- name: ListThreads :many
@@ -18,7 +19,8 @@ WITH visible AS (
     FROM thread t
     LEFT JOIN revision r ON r.thread_id = t.thread_id AND r.change_no = t.last_change
     WHERE sqlc.arg(is_operator)::boolean OR
-          (NOT t.revoked AND t.agent_name = sqlc.arg(agent_name)::text AND t.agent_uid = sqlc.arg(agent_uid)::text)
+          (NOT t.revoked AND t.agent_uid = sqlc.arg(agent_uid)::text
+               AND (sqlc.arg(agent_name)::text = '' OR t.agent_name = sqlc.arg(agent_name)::text))
 )
 SELECT sqlc.embed(t), v.updated_at::timestamptz AS last_activity_at FROM thread t JOIN visible v USING (thread_id)
 WHERE sqlc.arg(after_id)::text = '' OR
@@ -33,13 +35,15 @@ SELECT sqlc.embed(t), COALESCE(r.recorded_at, t.created_at)::timestamptz AS last
 FROM thread t LEFT JOIN revision r ON r.thread_id = t.thread_id AND r.change_no = t.last_change
 WHERE t.thread_id = sqlc.arg(thread_id)
   AND (sqlc.arg(is_operator)::boolean OR
-       (NOT revoked AND agent_name = sqlc.arg(agent_name)::text AND agent_uid = sqlc.arg(agent_uid)::text));
+       (NOT revoked AND agent_uid = sqlc.arg(agent_uid)::text
+            AND (sqlc.arg(agent_name)::text = '' OR agent_name = sqlc.arg(agent_name)::text)));
 
 -- name: LockThread :one
 SELECT * FROM thread
 WHERE thread_id = sqlc.arg(thread_id)
   AND (sqlc.arg(is_operator)::boolean OR
-       (NOT revoked AND agent_name = sqlc.arg(agent_name)::text AND agent_uid = sqlc.arg(agent_uid)::text))
+       (NOT revoked AND agent_uid = sqlc.arg(agent_uid)::text
+            AND (sqlc.arg(agent_name)::text = '' OR agent_name = sqlc.arg(agent_name)::text)))
 FOR UPDATE;
 
 -- name: GetRevision :one

@@ -41,6 +41,15 @@ func (i identities) GetIdentityUID(_ context.Context, name string) (string, bool
 	return v, ok, nil
 }
 
+func (i identities) lookupUID(uid string) (auth.Identity, bool, error) {
+	for name, current := range i {
+		if current == uid {
+			return auth.Identity{Name: name, UID: current}, true, nil
+		}
+	}
+	return auth.Identity{}, false, nil
+}
+
 func TestAuthoredThread(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
@@ -50,7 +59,8 @@ func TestAuthoredThread(t *testing.T) {
 	}
 	defer db.Close()
 	changes := wakeups.NewHub(t, database.URL, store.ChangesChannel)
-	methods, err := Methods(workload{}, identities{"coder": "uid", "other": "uid2"})
+	ids := identities{"coder": "uid", "other": "uid2"}
+	methods, err := Methods(workload{}, ids)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +70,7 @@ func TestAuthoredThread(t *testing.T) {
 		}
 	}
 	server := grpcmethods.ServeTLS(t, peertls.ThreadsURI, methods, func(g *grpc.Server) {
-		pb.RegisterThreadServiceServer(g, &Service{Store: store.New(db), Changes: changes, Timeout: 5 * time.Second, Lease: time.Minute})
+		pb.RegisterThreadServiceServer(g, &Service{Store: store.New(db, ids.lookupUID), Changes: changes, Timeout: 5 * time.Second, Lease: time.Minute})
 	}, peertls.AppURI, peertls.ActionsURI)
 	app := pb.NewThreadServiceClient(grpcmethods.AsCaller(server, peertls.AppURI))
 	actions := pb.NewThreadServiceClient(grpcmethods.AsCaller(server, peertls.ActionsURI))
@@ -202,5 +212,123 @@ func TestAuthoredThread(t *testing.T) {
 	}
 	if _, err := watch.Recv(); status.Code(err) != codes.NotFound {
 		t.Fatalf("watch after revocation: %v", err)
+	}
+}
+
+func TestThreadAgentUID(t *testing.T) {
+	ctx := t.Context()
+	db, err := postgres.Open(ctx, database.URL, 4, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	id := uuid.NewString()
+	agent := &identitypb.Identity{Name: "worker", Uid: "original"}
+	uid := &identitypb.Identity{Uid: agent.Uid}
+	wrong := &identitypb.Identity{Name: "other", Uid: agent.Uid}
+	successor := &identitypb.Identity{Name: agent.Name, Uid: "replacement"}
+	ids := identities{agent.Name: agent.Uid}
+	s := &Service{Store: store.New(db, ids.lookupUID), Timeout: 5 * time.Second}
+	create := func(ref *identitypb.Identity) (*pb.Thread, error) {
+		out, err := s.CreateThread(ctx, &pb.CreateThreadRequest{ThreadId: id, Agent: ref})
+		return out.GetThread(), err
+	}
+	revoke := func(ref *identitypb.Identity) error {
+		_, err := s.RevokeParticipant(ctx, &pb.RevokeParticipantRequest{ThreadId: id, Agent: ref})
+		return err
+	}
+	for _, ref := range []*identitypb.Identity{{Name: agent.Name}, {Uid: agent.Uid, Name: " "}} {
+		if _, err := create(ref); status.Code(err) != codes.InvalidArgument || status.Code(revoke(ref)) != codes.InvalidArgument {
+			t.Fatalf("invalid reference %v: %v", ref, err)
+		}
+	}
+	for _, ref := range []*identitypb.Identity{wrong, successor} {
+		if _, err := create(ref); status.Code(err) != codes.FailedPrecondition {
+			t.Fatalf("unverified binding %v: %v", ref, err)
+		}
+	}
+	created, err := create(uid)
+	if err != nil || !proto.Equal(created.GetAgent(), agent) {
+		t.Fatalf("resolved binding: %v %v", created, err)
+	}
+	member := store.Participant{Agent: uid}
+	post := store.Mutation{ThreadID: id, Key: "post", Body: "hello"}
+	first, err := s.Store.Write(ctx, member, post)
+	if err != nil || !proto.Equal(first.GetAgent(), agent) {
+		t.Fatalf("attribution: %v %v", first, err)
+	}
+	list, err := s.Store.List(ctx, member, "", 10)
+	if err != nil || len(list.Threads) != 1 || list.Threads[0].ThreadId != id {
+		t.Fatalf("membership: %v %v", list, err)
+	}
+
+	snapshot, err := s.Store.Read(ctx, member, &pb.ReadThreadRequest{ThreadId: id, Limit: 1})
+	if err != nil || len(snapshot.Messages) != 1 || !proto.Equal(snapshot.Messages[0], first) {
+		t.Fatalf("UID-only read: %v %v", snapshot, err)
+	}
+
+	ids[agent.Name] = successor.Uid
+	for _, ref := range []*identitypb.Identity{wrong, successor} {
+		if _, err := create(ref); status.Code(err) != codes.AlreadyExists {
+			t.Fatalf("conflicting retry %v: %v", ref, err)
+		}
+		if err := revoke(ref); status.Code(err) != codes.NotFound {
+			t.Fatalf("conflicting revocation %v: %v", ref, err)
+		}
+		p := store.Participant{Agent: ref}
+		if visible, err := s.Store.List(ctx, p, "", 10); err != nil || len(visible.Threads) != 0 {
+			t.Fatalf("list by %v: %v %v", ref, visible, err)
+		}
+		if _, err := s.Store.Read(ctx, p, &pb.ReadThreadRequest{ThreadId: id}); status.Code(failure(err)) != codes.NotFound {
+			t.Fatalf("read by %v: %v", ref, err)
+		}
+		if _, err := s.Store.Write(ctx, p, post); status.Code(failure(err)) != codes.NotFound {
+			t.Fatalf("receipt by %v: %v", ref, err)
+		}
+	}
+	if _, err := s.CreateThread(ctx, &pb.CreateThreadRequest{ThreadId: uuid.NewString(), Agent: agent}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("replaced Identity: %v", err)
+	}
+	s.Store = store.New(db, func(string) (auth.Identity, bool, error) {
+		t.Fatal("retained membership must not consult the live Identity view")
+		return auth.Identity{}, false, nil
+	})
+	for _, ref := range []*identitypb.Identity{uid, agent} {
+		if err := revoke(ref); err != nil {
+			t.Fatal(err)
+		}
+		retry, err := create(ref)
+		if err != nil || !retry.GetRevoked() || !proto.Equal(retry.GetAgent(), agent) {
+			t.Fatalf("retained binding: %v %v", retry, err)
+		}
+	}
+	if _, err := s.Store.Write(ctx, member, post); status.Code(failure(err)) != codes.NotFound {
+		t.Fatalf("revoked receipt: %v", err)
+	}
+}
+
+func TestThreadWithoutCurrentIdentities(t *testing.T) {
+	ctx := t.Context()
+	db, err := postgres.Open(ctx, database.URL, 4, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := &Service{Timeout: time.Second, Store: store.New(db, func(string) (auth.Identity, bool, error) {
+		return auth.Identity{}, false, context.DeadlineExceeded
+	})}
+	id := uuid.NewString()
+	bound := &pb.CreateThreadRequest{ThreadId: id, Agent: &identitypb.Identity{Uid: "agent"}}
+	if _, err := s.CreateThread(ctx, bound); status.Code(err) != codes.Unavailable {
+		t.Fatalf("stale Identity view: %v", err)
+	}
+	for range 2 {
+		out, err := s.CreateThread(ctx, &pb.CreateThreadRequest{ThreadId: id})
+		if err != nil || out.GetThread().GetAgent() != nil {
+			t.Fatalf("operator-only thread: %v %v", out, err)
+		}
+	}
+	if _, err := s.CreateThread(ctx, bound); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("cannot add an agent on retry: %v", err)
 	}
 }
