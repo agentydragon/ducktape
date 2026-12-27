@@ -61,9 +61,9 @@ class ScriptedAgent:
         model: str,
         upstream: ScriptedUpstream,
     ) -> ScriptedAgent:
-        assert sandbox.kubernetes_diagnostics.HasField("pod")
+        assert sandbox.uid
         agent = await Agent.create(client, dispatcher, sandbox=sandbox, harness=harness, model=model)
-        return cls(agent=agent, model=upstream.model(sandbox.kubernetes_diagnostics.pod.name, harness))
+        return cls(agent=agent, model=upstream.model(sandbox.uid, harness))
 
     async def run(self, *args: str) -> action_service_pb2.ActionRequest:
         """Run `agentplane --json ARGS` in the session and return its receipt."""
