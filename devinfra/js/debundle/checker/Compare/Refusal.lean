@@ -26,8 +26,6 @@ inductive Why where
   | lost (point : Point)
   /-- Only one order throws, or they throw differently. -/
   | throws
-  /-- One order needs more fuel, and what follows can tell. -/
-  | steps
   /-- The programs do not run the same statements in the same scopes. -/
   | scope (reason : String)
   /-- The entry exports other names or other cells. -/
@@ -40,7 +38,6 @@ def Why.label : Why → String
   | .memory _ => "memory"
   | .lost _ => "lost"
   | .throws => "throws"
-  | .steps => "steps"
   | .scope _ => "scope"
   | .exports _ => "exports"
   | .work => "work"
@@ -131,7 +128,6 @@ def Refusal.explain (r : Refusal) (show_ : Nat → String) : String :=
     | _, _ => s!"One order ends before the other. {reached}"
   | .lost p => s!"The comparison depends on {place p}, which an earlier unknown statement may have changed. {reached}"
   | .throws => s!"The two orders do not throw the same error at the same point. {reached}"
-  | .steps => s!"The two orders reach the same memory, but one needs more steps, and a bound on steps could stop only that one. {reached}"
   | .scope reason => s!"The programs are not two orders of the same statements: {reason}."
   | .exports mismatch => mismatch
   | .work => s!"The checker's own limit on work ran out. {reached}") |>.toString

@@ -30,7 +30,7 @@ private def askedFacts (ps : List HostPromise) : Probe → List LinkedUnit → L
   | _, [] => []
   | s, u :: us =>
     match summary? (promisedAnswers ps) s u with
-    | none => factsOf (Relational.early (promisedAnswers ps) s u 1).needs
+    | none => factsOf (Relational.readsBefore (promisedAnswers ps) s u)
     | some y => factsOf y.needs ++ if y.throws then [] else askedFacts ps ((s.runAll y.edits).enter 0) us
 
 private partial def anyExpr (test : ESTree.Expr → Bool) (n : ESTree.Node) : Bool :=

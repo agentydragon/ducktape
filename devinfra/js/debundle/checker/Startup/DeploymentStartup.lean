@@ -65,7 +65,7 @@ structure DeploymentStartup (promises : List HostPromise) (deployment : WindowDe
   observations : List (String × Lean.Json)
   completed : let w := (HostPromise.premisesFor promises).startupWorld deployment.world
               ∃ final, Machine.runProgram w display referenceFuel baseline = .ok () final ∧
-                Machine.runProgram w display referenceFuel candidate = .ok () final ∧
+                Machine.Suspending.Ends w display candidate (.ok () final) ∧
                 observations = deployedObservations deployment promises final
 
 /-- Installing templates on the independent decode yields the very program
@@ -76,7 +76,7 @@ def DeploymentStartup.Verified (startup : DeploymentStartup ps d baseline progra
   reinstall actual templates = .ok startup.candidate ∧
     let w := (HostPromise.premisesFor ps).startupWorld d.world
     ∃ final, Machine.runProgram w display referenceFuel baseline = .ok () final ∧
-      Machine.runProgram w display referenceFuel startup.candidate = .ok () final ∧
+      Machine.Suspending.Ends w display startup.candidate (.ok () final) ∧
       startup.observations = deployedObservations d ps final
 
 theorem DeploymentStartup.readback (startup : DeploymentStartup ps d baseline program templates display)
@@ -134,8 +134,8 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
     let some ⟨same⟩ := SyntaxMatch.programEq candidate state.layout.installed |
       throw "published layout differs from the checked installed program"
     let candidateSites ← collectionSites premises (unitsOf state.layout.link.linked)
-    have final := (state.layout.certified.runs execution.admitted state.startupDisplay referenceFuel).symm.trans
-      execution.completed
+    have final := (state.layout.certified.runs execution.admitted state.startupDisplay _).mp
+      ⟨referenceFuel, execution.completed, nofun⟩
     let observations := deployedObservations (deployment := deployment) (ps := state.promises) execution.final
     let describe := fun (sites : Array (Nat × Nat × String)) => sites.mapM fun (position, id, binding) => do
       let source ← state.locateUnitSource (GraphUnitId.ofNat id)

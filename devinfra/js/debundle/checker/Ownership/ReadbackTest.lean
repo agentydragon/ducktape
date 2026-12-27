@@ -168,7 +168,7 @@ private def physical (root : System.FilePath) (expected chosen : ChunkPlacement)
     let ⟨completed⟩ ← IO.ofExcept
       (ReferenceRun.of state.originalLink state.promises (display := state.startupDisplay)).certificate
     have matched := completed.transfer
-      (state.layout.certified.before _ completed.1 state.startupDisplay referenceFuel)
+      fun r => (state.layout.certified.before _ completed.1 state.startupDisplay r).mp
     have _startup := state.readback (placementOnly := false) read installed (fun _ => ⟨_, _, matched⟩)
     let ops := operations steps
     let _ ← IO.ofExcept (check [chosen] run.moves ops state)

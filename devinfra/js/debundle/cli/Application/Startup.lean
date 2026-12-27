@@ -213,7 +213,7 @@ def _root_.Debundle.Checker.GraphState.report (state : GraphState) (sink : Repor
     sink.failStartup (sourceBlocker run) (why ++ hint)
   | .ok ⟨completed⟩ =>
     return (⟨fun _ => ⟨_, _, completed.transfer
-      (state.layout.certified.before _ completed.1 state.startupDisplay referenceFuel)⟩⟩, execution)
+      fun r => (state.layout.certified.before _ completed.1 state.startupDisplay r).mp⟩⟩, execution)
 
 end Debundle.Cli
 
