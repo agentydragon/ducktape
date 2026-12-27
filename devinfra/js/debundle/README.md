@@ -111,7 +111,7 @@ For focused checks, with the same `p`:
 - [How the checker compares two statement orders](cli/ALGORITHM.md)
 - [Checker steps not built yet](plans/checker_steps.md)
 - [Glossary](docs/glossary.md)
-- [Results of earlier experiments](x/experiments/README.md)
+- [Results of earlier experiments](x/README.md)
 - [Lessons from earlier checkers](docs/lessons_learned.md)
 - [Lean CI speed: where RBE time goes and options](docs/lean_ci_speed.md)
 - [Kanban split by source file](integration/kanban/README.md)
