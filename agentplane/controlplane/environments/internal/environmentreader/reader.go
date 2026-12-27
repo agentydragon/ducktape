@@ -1,6 +1,6 @@
-// Package sandboxreader reads a namespace's Sandboxes by name and holds a request to the exact incarnation
+// Package environmentreader reads a namespace's Sandboxes by name and holds a request to the exact incarnation
 // it names: a name can be reused by a later Sandbox, so the UID is what says which one was meant.
-package sandboxreader
+package environmentreader
 
 import (
 	"context"
@@ -10,8 +10,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"k8s.io/apimachinery/pkg/types"
@@ -24,12 +24,12 @@ type Identity = identitypb.EnvironmentTarget
 // View is a Sandbox as read, with the identity that was checked complete.
 type View struct {
 	Identity *Identity
-	Resource *sandboxapi.Sandbox
+	Resource *environmentapi.Environment
 }
 
 // Records reads current Sandbox records without an informer cache.
 type Records interface {
-	Get(context.Context, types.NamespacedName) (*sandboxapi.Sandbox, error)
+	Get(context.Context, types.NamespacedName) (*environmentapi.Environment, error)
 }
 
 // Reader checks Sandbox incarnations and their policy Identity bindings.
@@ -84,11 +84,11 @@ func (r *Reader) Incarnation(ctx context.Context, name, uid string) (View, error
 // when the live UID matches its stored binding. It returns nil and found=true when the Sandbox
 // names none, and found=false when the Sandbox or bound Identity is unavailable or the binding is
 // unverified.
-func (r *Reader) ExecutionIdentity(ctx context.Context, sandbox *Identity) (*identitypb.Identity, bool, error) {
-	if sandbox == nil || sandbox.Namespace != r.namespace || sandbox.Name == "" || sandbox.Uid == "" {
+func (r *Reader) ExecutionIdentity(ctx context.Context, environment *Identity) (*identitypb.Identity, bool, error) {
+	if environment == nil || environment.Namespace != r.namespace || environment.Name == "" || environment.Uid == "" {
 		return nil, false, fmt.Errorf("exact Sandbox identity in namespace %q is required", r.namespace)
 	}
-	view, err := r.Incarnation(ctx, sandbox.Name, sandbox.Uid)
+	view, err := r.Incarnation(ctx, environment.Name, environment.Uid)
 	if status.Code(err) == codes.NotFound {
 		return nil, false, nil
 	}

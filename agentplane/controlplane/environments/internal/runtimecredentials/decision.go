@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	corev1 "k8s.io/api/core/v1"
@@ -28,11 +28,11 @@ type Workload struct {
 }
 
 // Binding is the incarnation the Sandbox accepted, or none.
-func Binding(sandbox *sandboxapi.Sandbox) sandboxapi.RunnerCredential {
-	if binding := sandbox.Status.RunnerCredential; binding != nil {
+func Binding(environment *environmentapi.Environment) environmentapi.RunnerCredential {
+	if binding := environment.Status.RunnerCredential; binding != nil {
 		return *binding
 	}
-	return sandboxapi.RunnerCredential{}
+	return environmentapi.RunnerCredential{}
 }
 
 // Credential decisions may request WorkloadCredentials, but never mutate a child or Sandbox.
@@ -46,7 +46,7 @@ type (
 	Revoke        struct{}
 	RecordStart   struct {
 		Issued requester.Issued
-		Kind   sandboxapi.RunnerCredentialKind
+		Kind   environmentapi.RunnerCredentialKind
 	}
 )
 
@@ -71,22 +71,22 @@ func (ReplacePod) isOutcome()    {}
 
 // Decide requests credentials and returns the child/status action for the controller. Template is
 // required only when there is no child and needsRuntime is true. Objects are never mutated.
-func (r Requests) Decide(ctx context.Context, sandbox *sandboxapi.Sandbox, w Workload, needsRuntime bool, template *recordstore.Template) (Outcome, error) {
+func (r Requests) Decide(ctx context.Context, environment *environmentapi.Environment, w Workload, needsRuntime bool, template *recordstore.Template) (Outcome, error) {
 	switch {
 	case w.Pod != nil:
-		return r.ensurePod(ctx, sandbox, w)
+		return r.ensurePod(ctx, environment, w)
 	case w.VM != nil:
-		return r.ensureVM(ctx, sandbox, w, needsRuntime)
+		return r.ensureVM(ctx, environment, w, needsRuntime)
 	case w.VMI != nil:
 		return KeepPublished{Gate: &Gate{Reason: "VMIStopping", Message: fmt.Sprintf("VMI %s is still stopping", w.VMI.Name)}}, nil
 	case !needsRuntime:
 		return Revoke{}, nil
 	}
-	kind := sandboxapi.RunnerCredentialKindPod
+	kind := environmentapi.RunnerCredentialKindPod
 	if template.Spec.VM != nil {
-		kind = sandboxapi.RunnerCredentialKindVM
+		kind = environmentapi.RunnerCredentialKindVM
 	}
-	issued, pending, err := r.RequestStart(ctx, sandbox)
+	issued, pending, err := r.RequestStart(ctx, environment)
 	if err != nil {
 		return nil, err
 	}
@@ -96,9 +96,9 @@ func (r Requests) Decide(ctx context.Context, sandbox *sandboxapi.Sandbox, w Wor
 	return RecordStart{Issued: issued, Kind: kind}, nil
 }
 
-func (r Requests) ensurePod(ctx context.Context, sandbox *sandboxapi.Sandbox, w Workload) (Outcome, error) {
+func (r Requests) ensurePod(ctx context.Context, environment *environmentapi.Environment, w Workload) (Outcome, error) {
 	pod := w.Pod
-	id := pod.Labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey]
+	id := pod.Labels[environmentapi.EnvironmentRuntimeCredentialMetadataKey]
 	if !ValidID(id) {
 		// Only the exact previously published legacy incarnation can retain its route.
 		return KeepPublished{Gate: &Gate{Reason: "RunnerCredentialMissing", Message: fmt.Sprintf("Pod %s has no controller-issued Environment Runtime credential", pod.Name)}}, nil
@@ -106,11 +106,11 @@ func (r Requests) ensurePod(ctx context.Context, sandbox *sandboxapi.Sandbox, w 
 	if pod.UID == "" {
 		return Pending{Gate: *credentialPending("RunnerCredentialPending", fmt.Sprintf("Pod %s has no assigned UID yet", pod.Name))}, nil
 	}
-	bound := Binding(sandbox)
+	bound := Binding(environment)
 	if bound.PodUID != "" && bound.PodUID != string(pod.UID) {
 		return ReplacePod{Message: fmt.Sprintf("Pod %s is not the incarnation this Sandbox accepted", pod.Name)}, nil
 	}
-	issued, changed, pending, err := r.RequestIncarnation(ctx, sandbox, registration.Pod{Name: pod.Name, UID: pod.UID})
+	issued, changed, pending, err := r.RequestIncarnation(ctx, environment, registration.Pod{Name: pod.Name, UID: pod.UID})
 	if err != nil {
 		return nil, err
 	}
@@ -127,25 +127,25 @@ func (r Requests) ensurePod(ctx context.Context, sandbox *sandboxapi.Sandbox, w 
 }
 
 // The VM annotations fence the accepted VMI independently of Sandbox status publication.
-func (r Requests) ensureVM(ctx context.Context, sandbox *sandboxapi.Sandbox, w Workload, needsRuntime bool) (Outcome, error) {
+func (r Requests) ensureVM(ctx context.Context, environment *environmentapi.Environment, w Workload, needsRuntime bool) (Outcome, error) {
 	vm := w.VM
 	if !vm.DeletionTimestamp.IsZero() {
 		return KeepPublished{}, nil
 	}
-	id := vm.Annotations[sandboxapi.EnvironmentRuntimeCredentialMetadataKey]
+	id := vm.Annotations[environmentapi.EnvironmentRuntimeCredentialMetadataKey]
 	acceptedVMI := vm.Annotations[VMIUIDAnnotation]
 	if w.VMI == nil && !VMRunning(vm) {
 		if !needsRuntime {
 			return Revoke{}, nil
 		}
-		issued, pending, err := r.RequestStart(ctx, sandbox)
+		issued, pending, err := r.RequestStart(ctx, environment)
 		if err != nil {
 			return nil, err
 		}
 		if pending != nil {
 			return Pending{Gate: *pending}, nil
 		}
-		return RecordStart{Issued: issued, Kind: sandboxapi.RunnerCredentialKindVM}, nil
+		return RecordStart{Issued: issued, Kind: environmentapi.RunnerCredentialKindVM}, nil
 	}
 	if !ValidID(id) {
 		return KeepPublished{Gate: &Gate{Reason: "RunnerCredentialRequired", Message: "Environment Runtime mTLS credentials are installed after the legacy VM stops"}}, nil
@@ -154,7 +154,7 @@ func (r Requests) ensureVM(ctx context.Context, sandbox *sandboxapi.Sandbox, w W
 	if vmi == nil {
 		return AwaitVMI{}, nil
 	}
-	if vmi.Labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey] != id {
+	if vmi.Labels[environmentapi.EnvironmentRuntimeCredentialMetadataKey] != id {
 		return HaltMismatch{Message: fmt.Sprintf("VMI %s does not carry the VM's active Environment Runtime credential", vmi.Name)}, nil
 	}
 	if acceptedVMI != "" && acceptedVMI != string(vmi.UID) {
@@ -164,7 +164,7 @@ func (r Requests) ensureVM(ctx context.Context, sandbox *sandboxapi.Sandbox, w W
 	if w.Launcher != nil {
 		binding.Launcher = &registration.Pod{Name: w.Launcher.Name, UID: w.Launcher.UID}
 	}
-	issued, changed, pending, err := r.RequestIncarnation(ctx, sandbox, binding)
+	issued, changed, pending, err := r.RequestIncarnation(ctx, environment, binding)
 	if err != nil {
 		return nil, err
 	}

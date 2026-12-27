@@ -9,7 +9,7 @@ go_library(
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/environments/client/observedstate",
-        "//agentplane/controlplane/environments/sandboxapi",
+        "//agentplane/controlplane/environments/environmentapi",
         "//agentplane/proto:environment_lifecycle_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:kubernetes_go_proto",
@@ -29,7 +29,7 @@ go_test(
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/environments/client/observedstate",
-        "//agentplane/controlplane/environments/sandboxapi",
+        "//agentplane/controlplane/environments/environmentapi",
         "@io_k8s_api//core/v1:core",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
     ],

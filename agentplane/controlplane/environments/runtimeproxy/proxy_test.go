@@ -9,9 +9,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/harness_host"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentruntimeclient"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxreader"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentreader"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -55,7 +55,7 @@ func (r *quiesceRuntime) Quiesce(_ context.Context, req *sessionpb.QuiesceReques
 
 func TestGatewayQuiesceRequiresCurrentDrainThroughReply(t *testing.T) {
 	runtime := &quiesceRuntime{}
-	id := &sandboxreader.Identity{Namespace: "test", Name: "box", Uid: "uid"}
+	id := &environmentreader.Identity{Namespace: "test", Name: "box", Uid: "uid"}
 	connection := &runtimeConnection{
 		destination: runtimeDestination{identity: id, podUID: "pod", target: "localhost:9090"},
 		podUID:      "pod", bootID: "boot", runtime: runtime,
@@ -153,10 +153,10 @@ func (h *observedHarnessHost) WatchSessions(_ *harnesshostpb.WatchSessionsReques
 	return stream.Send(&harnesshostpb.WatchSessionsResponse{Update: &harnesshostpb.WatchSessionsResponse_CaughtUp{CaughtUp: &harnesshostpb.CaughtUp{}}})
 }
 
-func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
-	f := newSandboxFixture(t)
+func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
+	f := newEnvironmentFixture(t)
 	server := f.newServer(t)
-	destination, err := server.runtimeDestination(t.Context(), f.sandbox)
+	destination, err := server.runtimeDestination(t.Context(), f.environment)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 	}
 	runtimeServer := grpc.NewServer(grpc.Creds(credentials))
 	runtime := &observedRuntime{
-		sandboxUID: string(f.sandbox.UID), incarnationUID: string(f.pod.UID), bootID: "proxy-test-boot",
+		environmentUID: string(f.environment.UID), incarnationUID: string(f.pod.UID), bootID: "proxy-test-boot",
 	}
 	host := &observedHarnessHost{watchStarted: make(chan struct{})}
 	environmentruntimepb.RegisterEnvironmentRuntimeServer(runtimeServer, runtime)
@@ -174,7 +174,7 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 	destination.target = grpcserver.Serve(t, runtimeServer)
 
 	_, observerDone, _ := runObserver(t, server, destination)
-	gateway := assignedGateway(t, awaitConnection(t, server, string(f.sandbox.UID), "proxy-test-boot", observerDone))
+	gateway := assignedGateway(t, awaitConnection(t, server, string(f.environment.UID), "proxy-test-boot", observerDone))
 	proxy := serveServer(t, server, func(s *grpc.Server) { server.RegisterProxy(s); gateway.RegisterGateway(s) })
 	client := environmentruntimepb.NewEnvironmentRuntimeClient(proxy)
 	if _, err := client.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{}); err != nil {
@@ -356,10 +356,10 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 	// The controller can still seal a live Runtime while a held suspend is visible in the
 	// Server's cache. Other proxy methods remain unavailable in that phase.
 	// The fixture controller withdraws the assignment when it suspends the Sandbox.
-	delete(gateway.observer.assignments, string(f.sandbox.UID))
-	f.sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
-	f.sandbox.Status.StopStage = ""
-	if err := f.rows.WriteStatus(t.Context(), f.sandbox); err != nil {
+	delete(gateway.observer.assignments, string(f.environment.UID))
+	f.environment.Status.OperatingMode = environmentapi.OperatingModeSuspended
+	f.environment.Status.StopStage = ""
+	if err := f.rows.WriteStatus(t.Context(), f.environment); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := client.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{}); status.Code(err) != codes.Unavailable {
@@ -377,15 +377,15 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 	if _, err := client.Quiesce(f.callerContext(peertls.AppURI), &sessionpb.QuiesceRequest{}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("app Quiesce in held suspend = %v, want PermissionDenied", err)
 	}
-	f.sandbox.Status.Incarnation.UID = "replaced-runner-uid"
-	if err := f.rows.WriteStatus(t.Context(), f.sandbox); err != nil {
+	f.environment.Status.Incarnation.UID = "replaced-runner-uid"
+	if err := f.rows.WriteStatus(t.Context(), f.environment); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := client.Quiesce(f.callerContext(peertls.SandboxControllerURI), &sessionpb.QuiesceRequest{}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("Quiesce for a replaced Runtime = %v, want Unavailable", err)
 	}
-	f.sandbox.Status.Incarnation.UID = string(f.pod.UID)
-	if err := f.rows.WriteStatus(t.Context(), f.sandbox); err != nil {
+	f.environment.Status.Incarnation.UID = string(f.pod.UID)
+	if err := f.rows.WriteStatus(t.Context(), f.environment); err != nil {
 		t.Fatal(err)
 	}
 	f.pod.Status.Conditions[0].Status = corev1.ConditionFalse
@@ -403,11 +403,11 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 	if err := f.objects.Status().Update(t.Context(), f.pod); err != nil {
 		t.Fatal(err)
 	}
-	f.sandbox.Status.OperatingMode = sandboxapi.OperatingModeRunning
-	if err := f.rows.WriteStatus(t.Context(), f.sandbox); err != nil {
+	f.environment.Status.OperatingMode = environmentapi.OperatingModeRunning
+	if err := f.rows.WriteStatus(t.Context(), f.environment); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.rows.RequestDeletion(t.Context(), f.sandbox); err != nil {
+	if err := f.rows.RequestDeletion(t.Context(), f.environment); err != nil {
 		t.Fatal(err)
 	}
 	// Observe deletion before Runtime quiescence: no new command may be forwarded,
@@ -426,7 +426,7 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 
 	// An invalidated Runtime connection ends an active HarnessHost stream with its retryable
 	// connection status instead of leaking the transport's Canceled result.
-	connection, err := server.connections.holder(string(f.sandbox.UID))
+	connection, err := server.connections.holder(string(f.environment.UID))
 	if err != nil {
 		t.Fatalf("get Runtime connection before invalidation: %v", err)
 	}

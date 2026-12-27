@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	sandboxcontroller "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/controller"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
@@ -68,7 +68,7 @@ func (w RuntimeWatcher) bindBoot(ctx context.Context, pin sandboxcontroller.Runt
 	if err != nil {
 		return "", fmt.Errorf("configure Environment Runtime transport: %w", err)
 	}
-	target := net.JoinHostPort(pin.Address, strconv.Itoa(sandboxapi.EnvironmentRuntimeServicePort))
+	target := net.JoinHostPort(pin.Address, strconv.Itoa(environmentapi.EnvironmentRuntimeServicePort))
 	conn, err := grpc.NewClient(target, observability.GRPCClientOptions(credentials,
 		grpc.WithNoProxy(),
 		grpc.WithDisableRetry(),

@@ -8,7 +8,7 @@ import (
 	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -18,7 +18,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-func sandboxView(resource *sandboxapi.Sandbox, pod *corev1.Pod) (*environmentpb.EnvironmentDescriptor, error) {
+func environmentView(resource *environmentapi.Environment, pod *corev1.Pod) (*environmentpb.EnvironmentDescriptor, error) {
 	configuration := &environmentpb.EnvironmentConfiguration{
 		Template: resource.Spec.Template, WakeOnSend: resource.Spec.WakeOnSend, InboxTags: resource.Spec.InboxTags,
 		Running: resource.Spec.Running, HarnessStoreUid: resource.Spec.HarnessStoreUID,
@@ -39,7 +39,7 @@ func sandboxView(resource *sandboxapi.Sandbox, pod *corev1.Pod) (*environmentpb.
 		}
 	}
 	observedState.Readiness = &environmentpb.Readiness{State: environmentpb.ReadinessState_READINESS_STATE_NOT_READY}
-	if condition := meta.FindStatusCondition(resource.Status.Conditions, sandboxapi.ConditionReady); condition != nil {
+	if condition := meta.FindStatusCondition(resource.Status.Conditions, environmentapi.ConditionReady); condition != nil {
 		observedState.Readiness.Reason, observedState.Readiness.Detail = condition.Reason, condition.Message
 		if condition.Status == metav1.ConditionTrue {
 			observedState.Readiness.State = environmentpb.ReadinessState_READINESS_STATE_READY
@@ -65,9 +65,9 @@ func sandboxView(resource *sandboxapi.Sandbox, pod *corev1.Pod) (*environmentpb.
 	configuration.Preset = resource.Preset
 	if resource.Status.OperatingMode != "" {
 		switch resource.Status.OperatingMode {
-		case sandboxapi.OperatingModeRunning:
+		case environmentapi.OperatingModeRunning:
 			observedState.OperatingMode = environmentpb.OperatingMode_OPERATING_MODE_RUNNING
-		case sandboxapi.OperatingModeSuspended:
+		case environmentapi.OperatingModeSuspended:
 			observedState.OperatingMode = environmentpb.OperatingMode_OPERATING_MODE_SUSPENDED
 		}
 	}
@@ -115,7 +115,7 @@ func sandboxView(resource *sandboxapi.Sandbox, pod *corev1.Pod) (*environmentpb.
 
 // View projects one Sandbox and its Pod only when the Pod is the Sandbox's currently reported
 // incarnation.
-func View(resource *sandboxapi.Sandbox, pod *corev1.Pod) (*environmentpb.EnvironmentDescriptor, error) {
+func View(resource *environmentapi.Environment, pod *corev1.Pod) (*environmentpb.EnvironmentDescriptor, error) {
 	if resource == nil {
 		return nil, fmt.Errorf("Sandbox is required")
 	}
@@ -124,7 +124,7 @@ func View(resource *sandboxapi.Sandbox, pod *corev1.Pod) (*environmentpb.Environ
 		string(pod.UID) != incarnation.UID) {
 		pod = nil
 	}
-	return sandboxView(resource, pod)
+	return environmentView(resource, pod)
 }
 
 func environmentPodView(pod *corev1.Pod) (*environmentpb.EnvironmentPod, error) {
@@ -153,11 +153,11 @@ func environmentPodView(pod *corev1.Pod) (*environmentpb.EnvironmentPod, error) 
 	return view, nil
 }
 
-func environmentPhase(resource *sandboxapi.Sandbox) environmentpb.EnvironmentPhase {
+func environmentPhase(resource *environmentapi.Environment) environmentpb.EnvironmentPhase {
 	if resource.DeletionTimestamp != nil {
 		sealed := resource.Status.StopStage == observedstate.StopStageDeleting
 		for _, condition := range resource.Status.Conditions {
-			if condition.Type == sandboxapi.ConditionQuiesced && condition.Status == metav1.ConditionTrue {
+			if condition.Type == environmentapi.ConditionQuiesced && condition.Status == metav1.ConditionTrue {
 				sealed = true
 			}
 		}
@@ -168,12 +168,12 @@ func environmentPhase(resource *sandboxapi.Sandbox) environmentpb.EnvironmentPha
 	}
 	incarnated := resource.Status.Incarnation != nil
 	switch resource.Status.OperatingMode {
-	case sandboxapi.OperatingModeRunning:
+	case environmentapi.OperatingModeRunning:
 		if incarnated {
 			return environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_RUNNING
 		}
 		return environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_CREATING
-	case sandboxapi.OperatingModeSuspended:
+	case environmentapi.OperatingModeSuspended:
 		if !incarnated || resource.Status.StopStage == observedstate.StopStageStopped {
 			return environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_SUSPENDED
 		}

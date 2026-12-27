@@ -116,7 +116,7 @@ func samplerServiceWriter(caller pusher) (storage.ServiceWriter, bool) {
 // the Sandbox controller's ownerReference names it. A record no Sandbox controls writes no history.
 func newIdentityPusher(caller auth.IdentityPrincipal) (identityPusher, error) {
 	owner, ok := caller.Workload.Owner.(auth.ControllerOwner)
-	if !ok || owner.APIVersion != reference.SandboxAPIVersion || owner.Kind != reference.SandboxKind || owner.UID == "" {
+	if !ok || owner.APIVersion != reference.EnvironmentAPIVersion || owner.Kind != reference.SandboxKind || owner.UID == "" {
 		return identityPusher{}, status.Error(codes.PermissionDenied, "the workload credential is not a Sandbox's")
 	}
 	return identityPusher{

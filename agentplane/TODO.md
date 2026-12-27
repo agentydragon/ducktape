@@ -81,7 +81,6 @@ protobuf results readable until we decide what agents should see on replay.
   - Decide one noun, Session or Thread, for the same object across the APIs.
   - Settings fields (`sandbox_namespace`, `NewSandboxDefaults`, `env/config.proto`'s `Sandbox`) wait for protobuf settings adoption: settings
     files are keyed by field name.
-  - Rename the `environments/sandboxapi` package last, once nothing uses the old names.
 
 - [ ] Replace the string-tagged PolicySet rule schema with a typed protobuf `oneof` or enum. A
       `oneof` could represent each rule's fields directly; decide how to evolve stored policies,

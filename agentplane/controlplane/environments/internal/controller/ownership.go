@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/prometheus/client_golang/prometheus"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
@@ -83,7 +83,7 @@ func (r *Reconciler) ReleaseOwnership(ctx context.Context) error {
 	return r.Rows.ReleaseController(ctx, r.Ownership.Holder)
 }
 
-func (r *Reconciler) checkOwner(ctx context.Context, sb *sandboxapi.Sandbox) error {
+func (r *Reconciler) checkOwner(ctx context.Context, sb *environmentapi.Environment) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

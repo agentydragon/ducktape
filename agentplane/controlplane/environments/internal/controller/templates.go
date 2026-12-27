@@ -17,7 +17,7 @@ type TemplateRecords interface {
 
 // templateChanges retries starts that depend on a changed template. Running
 // Sandboxes pick up the template only on their next start.
-func templateChanges(templates TemplateRecords, rows sandboxLister, namespace string) source.Source {
+func templateChanges(templates TemplateRecords, rows environmentLister, namespace string) source.Source {
 	return source.Func(func(ctx context.Context, queue workqueue.TypedRateLimitingInterface[reconcile.Request]) error {
 		// Keep the LISTEN callback nonblocking. The empty key coalesces a full
 		// resync on startup or reconnect into one scan of the namespace.
@@ -46,7 +46,7 @@ func templateChanges(templates TemplateRecords, rows sandboxLister, namespace st
 				if shutdown {
 					return
 				}
-				err := enqueueSandboxes(ctx, rows, namespace, name, queue.Add)
+				err := enqueueEnvironments(ctx, rows, namespace, name, queue.Add)
 				names.Done(name)
 				if err != nil {
 					return

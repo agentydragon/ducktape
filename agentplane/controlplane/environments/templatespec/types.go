@@ -47,14 +47,14 @@ type WorkspaceVolume struct {
 	Layout VolumeLayout                     `json:"layout"`
 }
 
-// SandboxTemplateSpec sets the Sandbox's kind: exactly one of Pod or VM.
+// EnvironmentTemplateSpec sets the Sandbox's kind: exactly one of Pod or VM.
 // +kubebuilder:validation:ExactlyOneOf=pod;vm
 // +kubebuilder:validation:XValidation:rule="!has(self.workspaceVolume) || !has(self.pod) || self.workspaceVolume.layout.type == 'DirectoryTree'",message="Pod workspaces require DirectoryTree layout"
 // +kubebuilder:validation:XValidation:rule="has(self.pod) || has(self.runtimeVolume)",message="VM templates require a Runtime volume"
 // +kubebuilder:validation:XValidation:rule="(self.stateVolume.layout.type == 'DirectoryTree' && (!has(self.runtimeVolume) || self.runtimeVolume.layout.type == 'DirectoryTree'))",message="Pod and VM state and Runtime volumes require DirectoryTree without a filesystem"
 // +kubebuilder:validation:XValidation:rule="!has(self.runtimeVolume) || (self.runtimeVolume.name != self.stateVolume.name && (!has(self.workspaceVolume) || self.workspaceVolume.name != self.runtimeVolume.name))",message="Runtime volume name must differ from state and workspace"
 // +kubebuilder:validation:XValidation:rule="!has(self.workspaceVolume) || self.workspaceVolume.name != self.stateVolume.name",message="state and workspace volumes need distinct names"
-type SandboxTemplateSpec struct {
+type EnvironmentTemplateSpec struct {
 	// +kubebuilder:validation:Schemaless
 	// +kubebuilder:pruning:PreserveUnknownFields
 	// +kubebuilder:validation:Type=object

@@ -6,12 +6,12 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/resume"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
 	environmentservice "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/service"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
@@ -40,7 +40,7 @@ func wakeExecutorClient(t *testing.T, policy *policyservicetesting.Fixture, obje
 		t.Fatal(err)
 	}
 	apiService, err := environmentservice.New(testNamespace, objects.objects, identities, runtimeconfig.Catalog{}, manager, environmentservice.Options{
-		Claims: sandboxclaims.Disabled(), WakeExecutors: sets.New(peertls.SessionsURI), Records: objects.rows, MinimumIdleSuspendAfter: time.Minute,
+		Claims: environmentclaims.Disabled(), WakeExecutors: sets.New(peertls.SessionsURI), Records: objects.rows, MinimumIdleSuspendAfter: time.Minute,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func wakeExecutorClient(t *testing.T, policy *policyservicetesting.Fixture, obje
 
 // wakeRequest asks to advance the test Sandbox past expected for requester.
 func wakeRequest(expected int64, requester *environmentpb.WakeEnvironmentRequest) *environmentpb.WakeEnvironmentRequest {
-	requester.EnvironmentUid = testSandboxUID
+	requester.EnvironmentUid = testEnvironmentUID
 	requester.ExpectedWakeGeneration = expected
 	return requester
 }
@@ -78,7 +78,7 @@ func TestWakeEnvironmentAppliesRequesterPolicyAtExpectedGeneration(t *testing.T)
 		"execution Identity": {
 			request: func(execution auth.Identity) *environmentpb.WakeEnvironmentRequest {
 				return &environmentpb.WakeEnvironmentRequest{
-					EnvironmentUid:         testSandboxUID,
+					EnvironmentUid:         testEnvironmentUID,
 					ExpectedWakeGeneration: 4,
 					Requester:              &environmentpb.WakeEnvironmentRequest_RequesterIdentityUid{RequesterIdentityUid: execution.UID},
 				}
@@ -112,7 +112,7 @@ func TestWakeEnvironmentAppliesRequesterPolicyAtExpectedGeneration(t *testing.T)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			objects := testIdentityObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 4), executionUID)
+			objects := testIdentityObjects(t, suspendedEnvironment(&environmentapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 4), executionUID)
 			policy, identity := newExecutionIdentity(t, objects)
 			response, err := wakeExecutorClient(t, policy, objects).WakeEnvironment(directContext(t, peertls.SessionsURI), tc.request(identity))
 			if status.Code(err) != tc.code {
@@ -125,7 +125,7 @@ func TestWakeEnvironmentAppliesRequesterPolicyAtExpectedGeneration(t *testing.T)
 						wake.GetState(), wake.GetReason(), wake.GetTargetGeneration(), tc.state, tc.reason, tc.generationAfter)
 				}
 			}
-			if current := objects.sandbox(t); current.Spec.WakeGeneration != tc.generationAfter {
+			if current := objects.environment(t); current.Spec.WakeGeneration != tc.generationAfter {
 				t.Fatalf("stored wake generation = %d; want %d", current.Spec.WakeGeneration, tc.generationAfter)
 			}
 		})
@@ -133,7 +133,7 @@ func TestWakeEnvironmentAppliesRequesterPolicyAtExpectedGeneration(t *testing.T)
 }
 
 func TestWakeEnvironmentAdmitsOnlyWakeExecutorsWithARequester(t *testing.T) {
-	objects := testIdentityObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 4), executionUID)
+	objects := testIdentityObjects(t, suspendedEnvironment(&environmentapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 4), executionUID)
 	policy, identity := newExecutionIdentity(t, objects)
 	service := wakeExecutorClient(t, policy, objects)
 	request := wakeRequest(4, identityRequester(identity.UID))
@@ -145,7 +145,7 @@ func TestWakeEnvironmentAdmitsOnlyWakeExecutorsWithARequester(t *testing.T) {
 	if _, err := service.WakeEnvironment(directContext(t, peertls.SessionsURI), request); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("WakeEnvironment without a requester = %v; want InvalidArgument", err)
 	}
-	if current := objects.sandbox(t); current.Spec.WakeGeneration != 4 {
+	if current := objects.environment(t); current.Spec.WakeGeneration != 4 {
 		t.Fatalf("refused wake requests wrote generation %d; want 4", current.Spec.WakeGeneration)
 	}
 }

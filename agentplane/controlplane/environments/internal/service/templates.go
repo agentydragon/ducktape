@@ -126,7 +126,7 @@ func templateUID(raw string) (uuid.UUID, error) {
 }
 
 // templateSpec decodes a requested spec strictly and checks it can start a Sandbox.
-func templateSpec(raw *structpb.Struct) (*templatespec.SandboxTemplateSpec, error) {
+func templateSpec(raw *structpb.Struct) (*templatespec.EnvironmentTemplateSpec, error) {
 	if raw == nil {
 		return nil, status.Error(codes.InvalidArgument, "spec is required")
 	}
@@ -136,7 +136,7 @@ func templateSpec(raw *structpb.Struct) (*templatespec.SandboxTemplateSpec, erro
 	}
 	decoder := json.NewDecoder(bytes.NewReader(encoded))
 	decoder.DisallowUnknownFields()
-	var spec templatespec.SandboxTemplateSpec
+	var spec templatespec.EnvironmentTemplateSpec
 	if err := decoder.Decode(&spec); err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "spec: %v", err)
 	}

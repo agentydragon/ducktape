@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecredentials"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
@@ -59,14 +59,14 @@ func newIdentityReconciler(t *testing.T, identity string, objects ...client.Obje
 	t.Helper()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"), objects...)
 	if identity != "" && identity != defaultTestIdentity {
-		recordLegacySpec(t, r, func(spec *sandboxapi.SandboxSpec) {
-			spec.Identity = &sandboxapi.IdentityRef{Name: identity}
+		recordLegacySpec(t, r, func(spec *environmentapi.EnvironmentSpec) {
+			spec.Identity = &environmentapi.IdentityRef{Name: identity}
 		})
 	} else {
-		changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) {
+		changeSpec(t, r, func(spec *environmentapi.EnvironmentSpec) {
 			spec.Identity = nil
 			if identity == defaultTestIdentity {
-				spec.Identity = &sandboxapi.IdentityRef{Name: identity, UID: defaultIdentityOf(t, r).UID}
+				spec.Identity = &environmentapi.IdentityRef{Name: identity, UID: defaultIdentityOf(t, r).UID}
 			}
 		})
 	}
@@ -79,8 +79,8 @@ func setIdentity(t *testing.T, r *Reconciler, name string) {
 	if err != nil || !found {
 		t.Fatalf("lookup Identity %s: found %v, err %v", name, found, err)
 	}
-	changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) {
-		spec.Identity = &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID}
+	changeSpec(t, r, func(spec *environmentapi.EnvironmentSpec) {
+		spec.Identity = &environmentapi.IdentityRef{Name: identity.Name, UID: identity.UID}
 	})
 }
 
@@ -98,15 +98,15 @@ func assertNoAccount(t *testing.T, c client.Client) {
 
 func recordSubject(t *testing.T, r *Reconciler) registration.Identity {
 	t.Helper()
-	return readRecord(t, r, getSandbox(t, r)).Subject
+	return readRecord(t, r, getEnvironment(t, r)).Subject
 }
 
 // registerAs registers the Sandbox's workload as acting as identity, bound to binding, as an earlier start under that
 // Identity left it.
-func registerAs(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox, identity auth.Identity, binding registration.Binding) {
+func registerAs(t *testing.T, r *Reconciler, environment *environmentapi.Environment, identity auth.Identity, binding registration.Binding) {
 	t.Helper()
 	if _, err := r.Credentials.Ensure(t.Context(), requester.Request{
-		Owner:   runtimecredentials.Owner(sandbox),
+		Owner:   runtimecredentials.Owner(environment),
 		Subject: registration.Identity{Name: identity.Name, UID: types.UID(identity.UID)},
 		Binding: binding,
 	}); err != nil {
@@ -114,7 +114,7 @@ func registerAs(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox, identi
 	}
 }
 
-func TestASandboxActingAsNoLiveIdentityStartsNothingAndCreatesNothing(t *testing.T) {
+func TestAnEnvironmentActingAsNoLiveIdentityStartsNothingAndCreatesNothing(t *testing.T) {
 	t.Parallel()
 	for name, identity := range map[string]string{"unbound": "", "naming a missing Identity": "missing-identity"} {
 		t.Run(name, func(t *testing.T) {
@@ -124,22 +124,22 @@ func TestASandboxActingAsNoLiveIdentityStartsNothingAndCreatesNothing(t *testing
 				t.Fatalf("Pod %s started with no live identity", pod.Name)
 			}
 			assertNoAccount(t, c)
-			if registered(t, r, sandboxKey) {
+			if registered(t, r, environmentKey) {
 				t.Error("a registration exists while nothing may start")
 			}
-			sandbox := getSandbox(t, r)
+			environment := getEnvironment(t, r)
 			if reason := runningReason(t, r); reason != "IdentityMissing" {
 				t.Errorf("Running reason = %s, want IdentityMissing", reason)
 			}
 			// Nothing runs, which is what admission reads to let the Sandbox be bound.
-			if sandbox.Status.StopStage != observedstate.StopStageStopped {
-				t.Errorf("stopStage = %q, want Stopped", sandbox.Status.StopStage)
+			if environment.Status.StopStage != observedstate.StopStageStopped {
+				t.Errorf("stopStage = %q, want Stopped", environment.Status.StopStage)
 			}
 		})
 	}
 }
 
-func TestASandboxActingAsALiveIdentityRunsOnTheDefaultAccountWithItsCredential(t *testing.T) {
+func TestAnEnvironmentActingAsALiveIdentityRunsOnTheDefaultAccountWithItsCredential(t *testing.T) {
 	t.Parallel()
 	r, c := newIdentityReconciler(t, "")
 	reconcileOnce(t, r)
@@ -165,44 +165,44 @@ func TestASandboxActingAsALiveIdentityRunsOnTheDefaultAccountWithItsCredential(t
 	}
 }
 
-func TestSandboxRevokesACredentialOfAnotherIdentityBeforeStart(t *testing.T) {
+func TestEnvironmentRevokesACredentialOfAnotherIdentityBeforeStart(t *testing.T) {
 	t.Parallel()
 	r, _ := newIdentityReconciler(t, "test-agent")
-	registerAs(t, r, getSandbox(t, r), policyOf(t, r).CreateIdentityAndWait(t, "other-agent"), nil)
+	registerAs(t, r, getEnvironment(t, r), policyOf(t, r).CreateIdentityAndWait(t, "other-agent"), nil)
 
-	requests, err := r.runtimeCredentialRequests(context.Background(), getSandbox(t, r))
+	requests, err := r.runtimeCredentialRequests(context.Background(), getEnvironment(t, r))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, blocked, err := requests.RequestStart(context.Background(), getSandbox(t, r))
+	_, blocked, err := requests.RequestStart(context.Background(), getEnvironment(t, r))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if blocked == nil || blocked.Reason != "IdentityChanged" {
 		t.Fatalf("RequestStart blocked = %v, want IdentityChanged", blocked)
 	}
-	if registered(t, r, sandboxKey) {
+	if registered(t, r, environmentKey) {
 		t.Error("the other Identity's registration was not revoked before the Identity is requested")
 	}
 }
 
-func TestRunningSandboxReplacesACredentialOfAnotherIdentityWithoutRetargeting(t *testing.T) {
+func TestRunningEnvironmentReplacesACredentialOfAnotherIdentityWithoutRetargeting(t *testing.T) {
 	t.Parallel()
 	r, _ := newIdentityReconciler(t, "test-agent")
-	sandbox := getSandbox(t, r)
+	environment := getEnvironment(t, r)
 	earlier := registration.Pod{Name: sandboxName, UID: "earlier-pod-uid"}
-	registerAs(t, r, sandbox, policyOf(t, r).CreateIdentityAndWait(t, "other-agent"), earlier)
-	before := readRecord(t, r, sandbox)
+	registerAs(t, r, environment, policyOf(t, r).CreateIdentityAndWait(t, "other-agent"), earlier)
+	before := readRecord(t, r, environment)
 
-	requests, err := r.runtimeCredentialRequests(context.Background(), sandbox)
+	requests, err := r.runtimeCredentialRequests(context.Background(), environment)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, changed, pending, err := requests.RequestIncarnation(context.Background(), sandbox, earlier)
+	_, changed, pending, err := requests.RequestIncarnation(context.Background(), environment, earlier)
 	if err != nil || !changed || pending != nil {
 		t.Fatalf("RequestIncarnation = changed %v, pending %v, error %v; want changed with no request", changed, pending, err)
 	}
-	if after := readRecord(t, r, sandbox); after.Subject != before.Subject || !registration.SameBinding(after.Binding, before.Binding) {
+	if after := readRecord(t, r, environment); after.Subject != before.Subject || !registration.SameBinding(after.Binding, before.Binding) {
 		t.Errorf("the registration was retargeted in place: before %+v, after %+v", before, after)
 	}
 }
@@ -217,9 +217,9 @@ func TestARunningPodWithAnUnpinnedIdentityIsNotRetargetedAndCannotRestart(t *tes
 		t.Fatalf("no Pod: %s", runningReason(t, r))
 	}
 	// A missing pin does not recover identity from the current name or this Sandbox's registration.
-	recordLegacySpec(t, r, func(spec *sandboxapi.SandboxSpec) { spec.Identity.UID = "" })
+	recordLegacySpec(t, r, func(spec *environmentapi.EnvironmentSpec) { spec.Identity.UID = "" })
 	reconcileOnce(t, r)
-	if ref := getSandbox(t, r).Spec.Identity; ref == nil || ref.UID != "" {
+	if ref := getEnvironment(t, r).Spec.Identity; ref == nil || ref.UID != "" {
 		t.Fatalf("the controller recovered a missing binding: %+v", ref)
 	}
 	if current := getPod(t, c); current == nil || current.UID != pod.UID {
@@ -248,7 +248,7 @@ func TestARunningPodWithAnUnpinnedIdentityIsNotRetargetedAndCannotRestart(t *tes
 	}
 }
 
-func TestAPodActingAsAnIdentityItsSandboxNoLongerNamesIsReplaced(t *testing.T) {
+func TestAPodActingAsAnIdentityItsEnvironmentNoLongerNamesIsReplaced(t *testing.T) {
 	t.Parallel()
 	r, c := newIdentityReconciler(t, "test-agent")
 	other := policyOf(t, r).CreateIdentityAndWait(t, "other-agent")

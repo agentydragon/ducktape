@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sqlcdb"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -29,7 +29,7 @@ func nonemptyText(v string) *string {
 
 // projectEnvironment runs after the last object write, under the same row lock.
 // Existing relational ownership, assignment and volume bindings stay authoritative.
-func projectEnvironment(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sandbox) error {
+func projectEnvironment(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.Environment) error {
 	uid := string(s.UID)
 	spec, status := s.Spec, s.Status
 	fields := sqlcdb.ProjectSpecParams{
@@ -57,7 +57,7 @@ func projectEnvironment(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sa
 		StopAcknowledged: status.SuspendedBy != nil && *status.SuspendedBy == observedstate.SuspendedByRequested,
 		Quiescing:        status.StopStage == observedstate.StopStageQuiescing, TeardownStarted: status.StopStage == observedstate.StopStageDeleting,
 		StoppedConfirmed:       status.StopStage == observedstate.StopStageStopped,
-		DeletionSessionsSealed: meta.IsStatusConditionTrue(status.Conditions, sandboxapi.ConditionQuiesced),
+		DeletionSessionsSealed: meta.IsStatusConditionTrue(status.Conditions, environmentapi.ConditionQuiesced),
 	}
 	if g := status.SuspendedAtWakeGeneration; g != nil {
 		l.IdleHoldGeneration = sql.NullInt64{Int64: *g, Valid: true}
@@ -73,7 +73,7 @@ func projectEnvironment(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sa
 	}
 	if c := status.RunnerCredential; c != nil {
 		if err := q.ProjectRunnerCredential(ctx, sqlcdb.ProjectRunnerCredentialParams{
-			EnvironmentUID: uid, PodUID: nonemptyText(c.PodUID), LastVmiUID: nonemptyText(c.LastVMIUID), IsVm: c.Kind == sandboxapi.RunnerCredentialKindVM,
+			EnvironmentUID: uid, PodUID: nonemptyText(c.PodUID), LastVmiUID: nonemptyText(c.LastVMIUID), IsVm: c.Kind == environmentapi.RunnerCredentialKindVM,
 		}); err != nil {
 			return err
 		}

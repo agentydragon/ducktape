@@ -7,10 +7,10 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	detailspb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/details"
 	legacy "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/legacy"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sqlcdb"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"google.golang.org/protobuf/proto"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -20,7 +20,7 @@ import (
 // ReplaceFields replaces a locked parent’s spec and all dependent rows in the
 // same transaction. The creation receipt and Runtime assignment belong to the
 // parent itself and survive the cascade.
-func ReplaceFields(ctx context.Context, tx *sql.Tx, s *sandboxapi.Sandbox) error {
+func ReplaceFields(ctx context.Context, tx *sql.Tx, s *environmentapi.Environment) error {
 	q := sqlcdb.New(tx)
 	if err := q.ClearEnvironmentFields(ctx, string(s.UID)); err != nil {
 		return err
@@ -28,14 +28,14 @@ func ReplaceFields(ctx context.Context, tx *sql.Tx, s *sandboxapi.Sandbox) error
 	return projectCurrent(ctx, q, s)
 }
 
-func projectCurrent(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sandbox) error {
+func projectCurrent(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.Environment) error {
 	if err := projectEnvironment(ctx, q, s); err != nil {
 		return err
 	}
 	return projectDetails(ctx, q, s)
 }
 
-func projectDetails(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sandbox) error {
+func projectDetails(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.Environment) error {
 	// The existing details column stores labels and annotations in Kubernetes
 	// protobuf format. Keep the codec at the storage boundary for rolling upgrades.
 	m := metav1.ObjectMeta{Labels: s.Labels, Annotations: s.Annotations}
@@ -97,7 +97,7 @@ func timestamp(t *time.Time) *metav1.Time {
 	return &v
 }
 
-func typedSandbox(row sqlcdb.ReadEnvironmentsRow) (*sandboxapi.Sandbox, error) {
+func typedEnvironment(row sqlcdb.ReadEnvironmentsRow) (*environmentapi.Environment, error) {
 	if row.DetailsProto == nil || !row.SpecGeneration.Valid || !row.StopAcknowledged.Valid {
 		return nil, fmt.Errorf("environment %s has incomplete projections", row.UID)
 	}
@@ -105,7 +105,7 @@ func typedSandbox(row sqlcdb.ReadEnvironmentsRow) (*sandboxapi.Sandbox, error) {
 	if err := proto.Unmarshal(row.DetailsProto, &d); err != nil {
 		return nil, err
 	}
-	var s sandboxapi.Sandbox
+	var s environmentapi.Environment
 	var metadata metav1.ObjectMeta
 	if err := metadata.Unmarshal(d.ObjectMetaProto); err != nil {
 		return nil, err
@@ -118,7 +118,7 @@ func typedSandbox(row sqlcdb.ReadEnvironmentsRow) (*sandboxapi.Sandbox, error) {
 	}
 	s.DeletionTimestamp = timestamp(row.DeleteRequestedAt)
 	s.Preset = row.Preset
-	s.Spec = sandboxapi.SandboxSpec{
+	s.Spec = environmentapi.EnvironmentSpec{
 		Template: optionalText(row.TemplateName), TemplateUID: row.TemplateUID,
 		Running: row.DesiredRunning.Bool, WakeOnSend: row.WakeOnSend.Bool,
 		WakeGeneration: row.WakeGeneration.Int64, ScopeRuntimeState: row.ScopeRuntimeState.Bool,
@@ -129,27 +129,27 @@ func typedSandbox(row sqlcdb.ReadEnvironmentsRow) (*sandboxapi.Sandbox, error) {
 		s.Spec.IdleSuspendAfter = &metav1.Duration{Duration: time.Duration(row.IdleSuspendAfterNs.Int64)}
 	}
 	if d.HasResumePolicy {
-		s.Spec.ResumePolicy = &sandboxapi.ResumePolicy{AllowOwnServiceAccount: row.AllowServiceAccountResume.Bool}
+		s.Spec.ResumePolicy = &environmentapi.ResumePolicy{AllowOwnServiceAccount: row.AllowServiceAccountResume.Bool}
 	}
 	if d.IdentityName != nil {
-		ref := &sandboxapi.IdentityRef{Name: *d.IdentityName, ClaimID: optionalText(row.ClaimID)}
+		ref := &environmentapi.IdentityRef{Name: *d.IdentityName, ClaimID: optionalText(row.ClaimID)}
 		if ref.Name == row.ActingIdentityName {
 			ref.UID = row.ActingIdentityUID
 		}
 		s.Spec.Identity = ref
 	}
 	st := &s.Status
-	st.OperatingMode = sandboxapi.OperatingMode(d.OperatingMode)
+	st.OperatingMode = environmentapi.OperatingMode(d.OperatingMode)
 	st.IdleSuspendAt = timestamp(row.IdleSuspendAt)
 	st.QuiescedIncarnation = row.QuiescedIncarnationUID
 	if row.IdleHoldGeneration.Valid {
 		st.SuspendedAtWakeGeneration = &row.IdleHoldGeneration.Int64
 	}
 	if row.IncarnationName != nil {
-		st.Incarnation = &sandboxapi.Incarnation{Name: *row.IncarnationName, UID: *row.CurrentUID}
+		st.Incarnation = &environmentapi.Incarnation{Name: *row.IncarnationName, UID: *row.CurrentUID}
 	}
 	if row.QuiesceTargetUID != nil {
-		st.QuiesceAttempt = &sandboxapi.QuiesceAttempt{RunnerPodUID: *row.QuiesceTargetUID, AttemptedAt: *timestamp(row.QuiesceAttemptedAt)}
+		st.QuiesceAttempt = &environmentapi.QuiesceAttempt{RunnerPodUID: *row.QuiesceTargetUID, AttemptedAt: *timestamp(row.QuiesceAttemptedAt)}
 	}
 	switch {
 	case row.StopAcknowledged.Bool:
@@ -168,11 +168,11 @@ func typedSandbox(row sqlcdb.ReadEnvironmentsRow) (*sandboxapi.Sandbox, error) {
 		st.StopStage = observedstate.StopStageStopped
 	}
 	if row.IsVm.Valid {
-		kind := sandboxapi.RunnerCredentialKindPod
+		kind := environmentapi.RunnerCredentialKindPod
 		if row.IsVm.Bool {
-			kind = sandboxapi.RunnerCredentialKindVM
+			kind = environmentapi.RunnerCredentialKindVM
 		}
-		st.RunnerCredential = &sandboxapi.RunnerCredential{Kind: kind, PodUID: optionalText(row.PodUID), LastVMIUID: optionalText(row.LastVmiUID)}
+		st.RunnerCredential = &environmentapi.RunnerCredential{Kind: kind, PodUID: optionalText(row.PodUID), LastVMIUID: optionalText(row.LastVmiUID)}
 	}
 	for _, data := range d.ConditionProto {
 		var c metav1.Condition
@@ -182,18 +182,18 @@ func typedSandbox(row sqlcdb.ReadEnvironmentsRow) (*sandboxapi.Sandbox, error) {
 		st.Conditions = append(st.Conditions, c)
 	}
 	for _, b := range d.IdleBlockers {
-		st.IdleSuspendBlockers = append(st.IdleSuspendBlockers, sandboxapi.AutosuspendBlocker{Reason: sandboxapi.AutosuspendBlockerReason(b.Reason), SessionID: b.SessionId})
+		st.IdleSuspendBlockers = append(st.IdleSuspendBlockers, environmentapi.AutosuspendBlocker{Reason: environmentapi.AutosuspendBlockerReason(b.Reason), SessionID: b.SessionId})
 	}
 	if v := d.Volumes; v != nil {
-		st.Volumes = &sandboxapi.SandboxVolumes{}
+		st.Volumes = &environmentapi.EnvironmentVolumes{}
 		if c := v.State; c != nil {
-			st.Volumes.State = &sandboxapi.StateBinding{Name: c.Name, UID: c.Uid, Layout: claimLayout(c)}
+			st.Volumes.State = &environmentapi.StateBinding{Name: c.Name, UID: c.Uid, Layout: claimLayout(c)}
 		}
 		if c := v.Workspace; c != nil {
-			st.Volumes.Workspace = &sandboxapi.WorkspaceBinding{Name: c.Name, UID: c.Uid, Layout: claimLayout(c)}
+			st.Volumes.Workspace = &environmentapi.WorkspaceBinding{Name: c.Name, UID: c.Uid, Layout: claimLayout(c)}
 		}
 		if c := v.Runtime; c != nil {
-			st.Volumes.Runtime = &sandboxapi.StateBinding{Name: c.Name, UID: c.Uid, Layout: claimLayout(c)}
+			st.Volumes.Runtime = &environmentapi.StateBinding{Name: c.Name, UID: c.Uid, Layout: claimLayout(c)}
 		}
 	}
 	return &s, nil
@@ -218,8 +218,8 @@ func checkInventory(ctx context.Context, tx *sql.Tx, backfill bool) error {
 		return err
 	}
 	for _, row := range rows {
-		var old sandboxapi.Sandbox
-		if err := decodeLegacySandbox(row.Object, &old); err != nil {
+		var old environmentapi.Environment
+		if err := decodeLegacyEnvironment(row.Object, &old); err != nil {
 			return err
 		}
 		if string(old.UID) != row.UID {

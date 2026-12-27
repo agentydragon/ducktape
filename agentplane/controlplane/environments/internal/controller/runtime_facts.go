@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	environmentruntimestatepb "github.com/agentydragon/ducktape/agentplane/proto/environmentruntimestatepb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 )
@@ -24,7 +24,7 @@ type EnvironmentRuntimeFacts struct {
 	Stage               QuiesceStage
 	IdleSince           *time.Time
 	SetupsRunning       bool
-	AutosuspendBlockers []sandboxapi.AutosuspendBlocker
+	AutosuspendBlockers []environmentapi.AutosuspendBlocker
 }
 
 // runtimeFactsFromProto validates a direct Runtime snapshot at the observation boundary.
@@ -50,14 +50,14 @@ func runtimeFactsFromProto(message *environmentruntimestatepb.EnvironmentRuntime
 		facts.IdleSince = &idleSince
 	}
 	for _, blocker := range message.GetAutosuspendBlockers() {
-		fact := sandboxapi.AutosuspendBlocker{Reason: sandboxapi.AutosuspendBlockerReason(blocker.GetReason())}
+		fact := environmentapi.AutosuspendBlocker{Reason: environmentapi.AutosuspendBlockerReason(blocker.GetReason())}
 		if blocker.SessionId != nil {
 			sessionID := blocker.GetSessionId()
 			fact.SessionID = &sessionID
 		}
 		facts.AutosuspendBlockers = append(facts.AutosuspendBlockers, fact)
 	}
-	if err := sandboxapi.ValidateAutosuspendBlockers(facts.AutosuspendBlockers); err != nil {
+	if err := environmentapi.ValidateAutosuspendBlockers(facts.AutosuspendBlockers); err != nil {
 		return EnvironmentRuntimeFacts{}, err
 	}
 	return facts, nil
