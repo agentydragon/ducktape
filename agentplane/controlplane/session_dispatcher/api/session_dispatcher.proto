@@ -49,32 +49,24 @@ service SessionDispatcherService {
   }
 
   rpc SubmitInput(SubmitInputRequest) returns (SubmitInputResponse) {
-    option (agentplane.proto.action) = {
-      effect: EFFECT_WRITE
-      description: "Durably submit one message to a Session by ID. Supply a fresh caller-minted `command_id` and reuse it only to recover this same command; caller Identity authority requires control of the Session’s execution Identity. The typed Dispatch receipt means stored or queued, not consumed by the agent. If the reply is uncertain, recover the Dispatch by the same command ID with `sessions__get_dispatch`, then follow the turn with `history__wait_for_turn` or read the command's History entries with `history__read_session_events`; this Action never replays the submission."
-    };
+    option (agentplane.proto.action) = { effect: EFFECT_WRITE };
+    option (agentplane.proto.agent_description) = "Durably submit one message to a Session by ID. Supply a fresh caller-minted `command_id` and reuse it only to recover this same command; caller Identity authority requires control of the Session’s execution Identity. The typed Dispatch receipt means stored or queued, not consumed by the agent. If the reply is uncertain, recover the Dispatch by the same command ID with `sessions__get_dispatch`, then follow the turn with `history__wait_for_turn` or read the command's History entries with `history__read_session_events`; this Action never replays the submission.";
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc ChangeModel(ChangeModelRequest) returns (ChangeModelResponse) {
-    option (agentplane.proto.action) = {
-      effect: EFFECT_WRITE
-      description: "Queue a model change for the Session's next turns. Supply the Session UUID, a caller-minted command UUID, and model. The result is a Dispatcher receipt, not proof that the change was applied."
-    };
+    option (agentplane.proto.action) = { effect: EFFECT_WRITE };
+    option (agentplane.proto.agent_description) = "Queue a model change for the Session's next turns. Supply the Session UUID, a caller-minted command UUID, and model. The result is a Dispatcher receipt, not proof that the change was applied.";
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc ChangeReasoningEffort(ChangeReasoningEffortRequest) returns (ChangeReasoningEffortResponse) {
-    option (agentplane.proto.action) = {
-      effect: EFFECT_WRITE
-      description: "Queue a reasoning-effort change for the Session's next turns. Supply the Session UUID, a caller-minted command UUID, and effort. The result is a Dispatcher receipt, not proof that the change was applied."
-    };
+    option (agentplane.proto.action) = { effect: EFFECT_WRITE };
+    option (agentplane.proto.agent_description) = "Queue a reasoning-effort change for the Session's next turns. Supply the Session UUID, a caller-minted command UUID, and effort. The result is a Dispatcher receipt, not proof that the change was applied.";
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // The exact turn is checked at Runtime admission, including after delayed delivery.
   rpc InterruptTurn(InterruptTurnRequest) returns (InterruptTurnResponse) {
-    option (agentplane.proto.action) = {
-      effect: EFFECT_WRITE
-      description: "Queue an interrupt for exactly the observed turn. Supply the Session UUID, opaque turn ID, and a caller-minted command UUID. The backend never redirects a stale turn ID to its successor. The Dispatch records queue and admission state, not task success. If the reply is uncertain, read the Dispatch by the same command ID with `sessions__get_dispatch`."
-    };
+    option (agentplane.proto.action) = { effect: EFFECT_WRITE };
+    option (agentplane.proto.agent_description) = "Queue an interrupt for exactly the observed turn. Supply the Session UUID, opaque turn ID, and a caller-minted command UUID. The backend never redirects a stale turn ID to its successor. The Dispatch records queue and admission state, not task success. If the reply is uncertain, read the Dispatch by the same command ID with `sessions__get_dispatch`.";
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // The app or an Identity with control access can close admission. A closed Session
@@ -106,36 +98,26 @@ service SessionDispatcherService {
   // before recording. An authorized retry with the same session_id and immutable request
   // reads the receipt. Conflicting reuse fails ALREADY_EXISTS.
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse) {
-    option (agentplane.proto.action) = {
-      effect: EFFECT_WRITE
-      legacy_name: "create"
-      description: "Create a Session with an explicit identity UID and initial spec including placement. Supply your own identity UID even for self. Submit input separately."
-    };
+    option (agentplane.proto.action) = { effect: EFFECT_WRITE legacy_name: "create" };
+    option (agentplane.proto.agent_description) = "Create a Session with an explicit identity UID and initial spec including placement. Supply your own identity UID even for self. Submit input separately.";
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Retry with the same generation and exact destination after an uncertain response.
   rpc AttachSession(AttachSessionRequest) returns (AttachSessionResponse) {
-    option (agentplane.proto.action) = {
-      effect: EFFECT_WRITE
-      legacy_name: "attach"
-      description: "Attach a detached Session to an Environment by UID. Retry only the same generation and UID after an uncertain result."
-    };
+    option (agentplane.proto.action) = { effect: EFFECT_WRITE legacy_name: "attach" };
+    option (agentplane.proto.agent_description) = "Attach a detached Session to an Environment by UID. Retry only the same generation and UID after an uncertain result.";
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc GetSession(GetSessionRequest) returns (GetSessionResponse) {
-    option (agentplane.proto.action) = {
-      effect: EFFECT_READ
-      description: "Read the Session Dispatcher's status record by Session ID under the selected authority. For the retained History summary of the same Session, call `history__get_session_summary`. The result wraps the Dispatcher Session, including its placement and materialization status. Not found can mean absent or outside the selected Identity's scope."
-    };
+    option (agentplane.proto.action) = { effect: EFFECT_READ };
+    option (agentplane.proto.agent_description) = "Read the Session Dispatcher's status record by Session ID under the selected authority. For the retained History summary of the same Session, call `history__get_session_summary`. The result wraps the Dispatcher Session, including its placement and materialization status. Not found can mean absent or outside the selected Identity's scope.";
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Discovers current Sessions, including waiting and failed materialization.
   // Uses retained owner authority and does not contact the environment or History.
   rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse) {
-    option (agentplane.proto.action) = {
-      effect: EFFECT_READ
-      description: "List one page of Session Dispatcher records visible to the selected authority. Records include waiting and failed Sessions. Continue with next_page_token as page_token under the same authority. History has a separate retained inventory."
-    };
+    option (agentplane.proto.action) = { effect: EFFECT_READ };
+    option (agentplane.proto.agent_description) = "List one page of Session Dispatcher records visible to the selected authority. Records include waiting and failed Sessions. Continue with next_page_token as page_token under the same authority. History has a separate retained inventory.";
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Current Sessions, then changed current records; the scope is ListSessions' retained owner scope.
@@ -158,10 +140,8 @@ service SessionDispatcherService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc GetDispatch(GetDispatchRequest) returns (GetDispatchResponse) {
-    option (agentplane.proto.action) = {
-      effect: EFFECT_READ
-      description: "Recover the Session Dispatcher's receipt for a command ID, including its current delivery state. Use the original command ID after an uncertain submission. Not found can mean absent or outside the selected Identity's scope."
-    };
+    option (agentplane.proto.action) = { effect: EFFECT_READ };
+    option (agentplane.proto.agent_description) = "Recover the Session Dispatcher's receipt for a command ID, including its current delivery state. Use the original command ID after an uncertain submission. Not found can mean absent or outside the selected Identity's scope.";
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Ordered full receipts for 1-16 command IDs in one authorized retained Session.
@@ -183,11 +163,9 @@ service SessionDispatcherService {
   rpc ListSessionDispatches(ListSessionDispatchesRequest) returns (ListSessionDispatchesResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // Cancel a queued command by ID. Requires control of the command's Session.
-  // QUEUED alone is insufficient: a lost reply or recovery can requeue an attempted
-  // command. Cancellation after possible forwarding fails FAILED_PRECONDITION.
   rpc CancelDispatch(CancelDispatchRequest) returns (CancelDispatchResponse) {
     option (agentplane.proto.action) = { effect: EFFECT_WRITE };
+    option (agentplane.proto.agent_description) = "Cancel a queued command by ID. Requires control of the command's Session. QUEUED alone is insufficient: a lost reply or recovery can requeue an attempted command. Cancellation after possible forwarding fails FAILED_PRECONDITION.";
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Report safe diagnostic fields for an accepted assignment.
@@ -495,7 +473,10 @@ message SetupThreadSubscriptionResponse {
 
 message CreateSessionRequest {
   // Caller-minted canonical lowercase nonzero UUID; never deliberately reuse it after deletion.
-  string session_id = 1 [(buf.validate.field).string.uuid = true];
+  string session_id = 1 [
+    (buf.validate.field).string.uuid = true,
+    (agentplane.proto.agent_field_description) = "Mint a fresh lowercase, nonzero UUID. Never reuse it after deletion."
+  ];
   reserved 2, 5;
   reserved "sandbox", "sandbox_uid";
   agentplane.proto.SessionSpec spec = 3 [(buf.validate.field).required = true];
@@ -506,7 +487,10 @@ message CreateSessionRequest {
   // Identity on creation and the retained Identity on retry. A mismatch fails creation
   // (FAILED_PRECONDITION) or conflicts with an authorized retry (ALREADY_EXISTS).
   // Naming the Identity does not authorize creation.
-  agentplane.proto.Identity identity = 9 [(buf.validate.field).required = true];
+  agentplane.proto.Identity identity = 9 [
+    (buf.validate.field).required = true,
+    (agentplane.proto.agent_field_description) = "Supply the execution Identity UID even for yourself. The name is optional."
+  ];
 }
 
 // The current materialization of a Session by its placement owner. Acceptance is durable owner
@@ -679,9 +663,12 @@ message GetSessionResponse {
 
 message ListSessionsRequest {
   // Maximum returned Sessions, 1-100; zero selects 50.
-  uint32 limit = 1 [(buf.validate.field).uint32.lte = 100, (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE];
+  uint32 limit = 1 [
+    (buf.validate.field).uint32.lte = 100, (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
+    (agentplane.proto.agent_field_description) = "Zero or omitted selects 50."
+  ];
   // Opaque continuation from a previous page. Carries no authority.
-  string page_token = 2;
+  string page_token = 2 [(agentplane.proto.agent_field_description) = "Copy next_page_token from the previous page."];
 }
 
 message ListSessionsResponse {

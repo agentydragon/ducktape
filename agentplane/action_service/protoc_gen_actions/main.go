@@ -75,12 +75,9 @@ func generate(g *protogen.GeneratedFile, file *protogen.File, svc *protogen.Serv
 			return fmt.Errorf("duplicate action %s", name)
 		}
 		seen[name] = true
-		description := a.GetDescription()
+		description := strings.TrimSpace(proto.GetExtension(m.Desc.Options(), actionpb.E_AgentDescription).(string))
 		if description == "" {
-			description = strings.TrimSpace(string(m.Comments.Leading))
-		}
-		if description == "" {
-			return fmt.Errorf("%s: missing description", name)
+			return fmt.Errorf("%s: missing agent_description", m.Desc.FullName())
 		}
 		schema, err := inputSchema(m.Input, 0)
 		if err != nil {
@@ -118,10 +115,7 @@ func inputSchema(input *protogen.Message, depth int) (object, error) {
 		}
 		// Remove translated rules from a copy, preserving all other constraints for reflection.
 		rules := proto.CloneOf(proto.GetExtension(opts, validate.E_Field).(*validate.FieldRules))
-		desc := proto.GetExtension(opts, actionpb.E_ActionDescription).(string)
-		if desc == "" {
-			desc = strings.TrimSpace(string(f.Comments.Leading))
-		}
+		desc := strings.TrimSpace(proto.GetExtension(opts, actionpb.E_AgentFieldDescription).(string))
 		prop := object{}
 
 		switch f.Desc.Kind() {

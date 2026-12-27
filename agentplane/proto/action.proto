@@ -13,8 +13,8 @@ message Action {
   Effect effect = 1;
   // TODO: remove when the frontend and policy references use Service/Method names.
   string legacy_name = 2;
-  // Replaces the RPC comment when agents need different guidance.
-  string description = 3;
+  reserved 3;
+  reserved "description";
 }
 
 extend google.protobuf.ServiceOptions {
@@ -24,10 +24,13 @@ extend google.protobuf.ServiceOptions {
 extend google.protobuf.MethodOptions {
   // Only explicitly annotated unary methods are Actions.
   Action action = 51003;
+  // Agent-facing RPC help. Required for Actions; setting it alone does not expose a method.
+  string agent_description = 51006;
 }
 
 extend google.protobuf.FieldOptions {
-  string action_description = 51004;
+  // Optional guidance beyond the field's type and validation rules.
+  string agent_field_description = 51004;
   // Exclude fields shared with other RPCs that have no meaning for this Action.
   bool action_omit = 51005;
 }
