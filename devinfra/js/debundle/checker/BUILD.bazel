@@ -448,17 +448,35 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "graph_emit",
+    testonly = False,
+    srcs = ["Graph/Emit.lean"],
+    import_prefix = "Checker",
+    module_system = True,
+    private_deps = [
+        "//devinfra/js/debundle/estree:map",
+        "//devinfra/js/debundle/split_plan:emit",
+        "//devinfra/js/debundle/split_plan:module_path",
+    ],
+    deps = [
+        "//devinfra/js/debundle/corejs:modules_module_input",
+        "//devinfra/js/debundle/corejs:syntax",
+        "//devinfra/js/debundle/estree:scan",
+    ],
+)
+
+lean_library(
     name = "graph_output",
     testonly = False,
     srcs = ["Graph/Output.lean"],
     import_prefix = "Checker",
     module_system = True,
     deps = [
+        ":graph_emit",
         ":graph_realization",
         ":graph_transition",
         ":spec_comment_placement",
         "//devinfra/js/debundle/corejs:modules_linked_input",
-        "//devinfra/js/debundle/split_plan:emit",
         "//devinfra/js/debundle/split_plan:module_files",
     ],
 )
@@ -891,13 +909,13 @@ executable_test(
     import_prefix = "Checker",
     module_system = True,
     deps = [
+        ":graph_emit",
         ":graph_rename",
         ":graph_transition",
         "//devinfra/js/debundle/corejs:modules_constructed_output",
         "//devinfra/js/debundle/estree:output_check",
         "//devinfra/js/debundle/estree:print",
         "//devinfra/js/debundle/native_js:input",
-        "//devinfra/js/debundle/split_plan:emit",
     ],
 )
 
@@ -1229,6 +1247,7 @@ executable_test(
     import_prefix = "Checker",
     module_system = True,
     deps = [
+        ":graph_emit",
         ":ownership_realization",
         "//devinfra/js/debundle/native_js:input",
         "@lean4_hash//:fast",
@@ -1460,6 +1479,7 @@ executable_test(
     import_prefix = "Checker",
     module_system = True,
     deps = [
+        ":graph_emit",
         ":graph_trace",
         ":ownership_candidate",
         ":ownership_claims",
@@ -1469,7 +1489,6 @@ executable_test(
         ":startup_reference",
         "//devinfra/js/debundle/corejs:modules_constructed_output",
         "//devinfra/js/debundle/native_js:input",
-        "//devinfra/js/debundle/split_plan:emit",
         "//devinfra/js/debundle/split_plan:module_files",
         "@lean4_hash//:fast",
         "@lean4_hash//:hex",
