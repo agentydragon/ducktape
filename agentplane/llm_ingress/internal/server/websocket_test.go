@@ -63,9 +63,9 @@ func (f *fakeResponsesSocket) snapshot() []http.Header {
 	return append([]http.Header(nil), f.requests...)
 }
 
-// A delegating central sampler's socket is relayed frame by frame with the handshake's verified
-// attribution; the relay bounds open sockets and switches no other caller's protocol.
-func TestDelegatedSamplerWebSocketIsRelayed(t *testing.T) {
+// A delegating central sampler's socket and a sandbox workload's (native Codex) are relayed frame by
+// frame with the handshake's verified attribution, and the relay bounds open sockets.
+func TestWebSocketIsRelayedWithCallerAttribution(t *testing.T) {
 	backend := newFakeResponsesSocket(t)
 	const policyNamespace = "test-websocket-ingress-policies"
 	named := workloadauthtesting.NewWorkload(t, api, policyservice.ForTest(t, policyNamespace, peertls.SessionsURI), testNamespace, "websocket-owner")
@@ -73,7 +73,11 @@ func TestDelegatedSamplerWebSocketIsRelayed(t *testing.T) {
 	callers := named.SVIDResolver(t, []string{testNamespace}, identities)
 	c := testConfig(backend.URL)
 	c.settings.CentralSamplerServices = []string{peertls.CentralSamplerURI}
-	c.settings.Attribution.Headers = []*llmingressconfig.Field{claimField("x-litellm-session-id", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_SESSION_ID)}
+	c.settings.Attribution.Headers = []*llmingressconfig.Field{
+		claimField("x-litellm-session-id", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_SESSION_ID),
+		claimField("x-test-identity", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_IDENTITY),
+		claimField("x-test-pod-name", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_POD_NAME),
+	}
 	c.settings.Websockets = &llmingressconfig.WebSockets{MaxConnections: proto.Int32(1)}
 	handler, err := newIngressHandler(c, callers, identities, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
@@ -132,12 +136,24 @@ func TestDelegatedSamplerWebSocketIsRelayed(t *testing.T) {
 	})
 	conn.CloseNow()
 
-	t.Run("direct workload", func(t *testing.T) {
-		upgrade := http.Header{"Connection": {"Upgrade"}, "Upgrade": {"websocket"}, "Sec-Websocket-Version": {"13"}, "Sec-Websocket-Key": {"dGhlIHNhbXBsZSBub25jZQ=="}}
-		response, _ := request(t, server.client(t, named.URI), http.MethodGet, server.URL+"/v1/responses", "", upgrade)
+	t.Run("sandbox workload", func(t *testing.T) {
+		conn, _, err := websocket.Dial(ctx, server.URL+"/v1/responses", &websocket.DialOptions{HTTPClient: server.client(t, named.URI)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.CloseNow()
+		const frame = `{"type":"response.create","previous_response_id":"resp_test"}`
+		if err := conn.Write(ctx, websocket.MessageText, []byte(frame)); err != nil {
+			t.Fatal(err)
+		}
+		if _, reply, err := conn.Read(ctx); err != nil || string(reply) != "echo:"+frame {
+			t.Fatalf("reply=%q err=%v", reply, err)
+		}
 		got := backend.snapshot()
-		if response.StatusCode != http.StatusOK || got[len(got)-1].Get("Upgrade") != "" {
-			t.Fatalf("status=%d last backend request=%v", response.StatusCode, got[len(got)-1])
+		handshake := got[len(got)-1]
+		if handshake.Get("Authorization") != "Bearer "+testBackendKey || handshake.Get("x-test-identity") != named.Identity.Name ||
+			handshake.Get("x-test-pod-name") != named.Principal.PodName || handshake.Get("x-litellm-session-id") != "" {
+			t.Fatalf("handshake headers=%v", handshake)
 		}
 	})
 }
