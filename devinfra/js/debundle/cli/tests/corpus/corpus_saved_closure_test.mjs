@@ -86,3 +86,46 @@ test("a queued callback sees the replacement while the saved function keeps its 
   });
   assert.deepEqual(emitted, original);
 });
+
+test("moved writers update only the intended live export, even on throw", () => {
+  const { entry, out, verdict } = runSpec("captures_writers", {
+    equivalence: "all_outcomes",
+    flags: ["--renames=on"],
+  });
+  assert.equal(verdict.status, "accepted");
+  assert.deepEqual(verdict.renames.map(({ to }) => to).sort(), ["first", "second"]);
+
+  function exercise(api) {
+    const snapshot = () => [api.left, api.right, ...api.read()];
+    const put = api.make(3);
+    const other = api.make(10);
+    const local = api.shadow(4);
+    const reason = {};
+    const before = snapshot();
+    put(5);
+    const afterWrite = snapshot();
+    const first = local(2);
+    let caught;
+    try {
+      api.fail(13, reason);
+    } catch (error) {
+      caught = error;
+    }
+    const afterThrow = snapshot();
+    other(7);
+    const second = local(3);
+    return { before, afterWrite, afterThrow, afterReuse: snapshot(), first, second, sameReason: caught === reason };
+  }
+
+  const original = observeInFreshNode(entry, exercise);
+  assert.deepEqual(original, {
+    before: [0, 0, 0, 0],
+    afterWrite: [8, 0, 8, 0],
+    afterThrow: [8, 13, 8, 13],
+    afterReuse: [17, 13, 17, 13],
+    first: 6,
+    second: 9,
+    sameReason: true,
+  });
+  assert.deepEqual(observeInFreshNode(`${out}/entry.mjs`, exercise), original);
+});
