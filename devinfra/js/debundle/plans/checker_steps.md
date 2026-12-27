@@ -48,10 +48,12 @@ that caused refusals. Trace those operations before extending coverage further. 
 missing property rule from a receiver lost after an unknown call. Prototype reads account for six of the
 ten distinct unsummarized statements.
 
-Array patterns and spread still stop at custom iterators. Top-level `while` and `for…of` have a different
-cause: lowering turns them into opaque code, which the model cannot run either.
+The [footprint interpreter](../checker/Footprint/Interpreter.lean) follows ordinary loops but still
+needs a rule for `for…of`. Array patterns and spread stop at custom iterators. Distinguish those
+limits from [lowering](../corejs/Lowering/FromESTree.lean): top-level `while` and `for…of` lower
+to CoreJS and have [execution tests](../model/corejs_ast_lowering_test.mjs).
 
-The [footprint interpreter](../checker/Footprint/Interpreter.lean) still duplicates transitions of the
+The footprint interpreter still duplicates transitions of the
 [evaluator](../corejs/Machine/Basic.lean). Try deriving footprints from evaluator operations. The
 [existing preservation proofs](../corejs/Preserve/Keeps.lean) establish visibility and preservation;
 a footprint would also need reads, edits and a result on every agreeing state.
@@ -117,9 +119,12 @@ a spec needs `ecmascript` to be accepted, or needs to move code across a patch.
 
 ## Later calls
 
-Nothing covers what clients do after startup. It would take evidence for every exported function, host callback and queued
-job. The equality at startup helps: both programs hold the same closures in the same memory, so the same later call does the
-same. A theorem would have to state which clients it covers, including ones that import a new module of the split directly.
+The [saved closure test](../cli/tests/corpus/corpus_saved_closure_test.mjs) compares alias writes,
+throws and queued reads in fresh Node processes. The [live alias test](../cli/examples/plain_trust/live_alias_test.mjs)
+checks that two initially equal exports still change independently. Use these clients to state
+[the proof obligation](design_review.md#d-proof). Define which imports clients may use, including
+whether they can import a new module of the split directly. Startup equality alone does not prove
+that arbitrary later calls, callbacks and queued jobs preserve behavior.
 
 ## Open decision
 

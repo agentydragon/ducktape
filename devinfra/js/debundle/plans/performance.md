@@ -31,7 +31,7 @@ readback and certification. Separate cold builds, spec-only edits and
 - Measure [opaque dependencies](../cli/README.md#untouched-modules-as-opaque-stand-ins)
   separately. [`startSummarizeModules`](../split_plan/ModuleFiles.lean)
   only handles [untouched files](../checker/Graph/Discover.lean) in
-  [previews](../cli/Main.lean). For a costly preview, test a declared Bazel
+  [previews](../cli/Application/Run.lean). For a costly preview, test a declared Bazel
   summary per dependency. Include its path, bytes, base URL, frontend,
   summarizer and relevant options. Exclude the layout. Require reuse after
   a spec edit, invalidation of the changed dependency and parity with
