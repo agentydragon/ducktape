@@ -54,6 +54,7 @@ func configureFacades(ctx context.Context, c settings.Config, streams *streamhtt
 			tls:     peertls.ClientTLSFromConfig(s.GetActionsTls()),
 			services: []*grpc.ServiceDesc{
 				&actionpb.ActionService_ServiceDesc,
+				&migrationspb.MigrationService_ServiceDesc,
 				&operator_action_servicepb.OperatorActionService_ServiceDesc,
 				&web_push_servicepb.WebPushService_ServiceDesc,
 			},
@@ -68,7 +69,7 @@ func configureFacades(ctx context.Context, c settings.Config, streams *streamhtt
 			name: "Session Dispatcher", upstream: &streams.DispatcherHTTP, target: s.GetSessionDispatcherTarget(),
 			timeout:  c.SessionDispatcherRequestTimeout(),
 			tls:      peertls.ClientTLSFromConfig(s.GetSessionDispatcherTls()),
-			services: []*grpc.ServiceDesc{&dispatcherpb.SessionDispatcherService_ServiceDesc},
+			services: []*grpc.ServiceDesc{&dispatcherpb.SessionDispatcherService_ServiceDesc, &migrationspb.MigrationService_ServiceDesc},
 		},
 		{
 			name: "Environment Service", upstream: &streams.EnvironmentHTTP, target: env.GetTarget(),

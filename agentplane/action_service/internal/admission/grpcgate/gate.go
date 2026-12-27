@@ -16,6 +16,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	operatoroidc "github.com/agentydragon/ducktape/agentplane/identity/operator" // The API package has an operator projection helper.
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrationstatus/migrationspb"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
@@ -74,6 +75,7 @@ const (
 )
 
 var methodPolicies = map[string]methodPolicy{
+	migrationspb.MigrationService_WatchMigrations_FullMethodName: methodOperator,
 	discovery.Method: methodServiceReaderAction,
 	action_servicepb.ActionService_WatchExecutionProfiles_FullMethodName:                      methodServiceReaderAction,
 	action_servicepb.ActionService_SubmitActionRequest_FullMethodName:                         methodAction,

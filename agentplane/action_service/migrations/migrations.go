@@ -25,5 +25,8 @@ var schema = migrate.Schema{
 	LockID: 0x4143_544E,
 }
 
+// Provider reads the Goose versions the database has applied and this binary knows.
+func Provider(db *sql.DB) (*goose.Provider, error) { return schema.Provider(db) }
+
 // Up applies this database's migrations with Goose before the service starts serving traffic.
 func Up(ctx context.Context, db *sql.DB) error { return schema.Up(ctx, db) }
