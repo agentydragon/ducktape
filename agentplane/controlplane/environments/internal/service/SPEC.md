@@ -100,11 +100,11 @@ before listing the initial inventory, which it sends as one upsert per Volume fo
 change triggers a new read of the record, reservation and pinned claim. An interrupted source
 ends the stream; reconnecting opens a replacement inventory.
 
-The CLI uses `agentplane environments volumes list` (continue with `--after`),
-`get UID` and `create UID --purpose Workspace --storage-class CLASS --bytes SIZE`.
 Use an authorized manager SVID as described by `agentplane environments --help`.
-Pass `--workspace-volume-uid` and/or `--harness-store-uid` to
-`agentplane environments create NAME --identity-uid UID --template TEMPLATE`.
+For example, `agentplane rpc environments ListVolumes '{}'` lists one page (continue with
+`afterUid`). Use `GetVolume` with `uid`, or `CreateVolume` with `uid`, `purpose`, `layout`,
+`storageClass` and `capacityBytes`. For `CreateEnvironment` supply `name`, `actingIdentityUid`,
+`template` and optional `workspaceVolumeUid` or `harnessStoreUid`.
 
 A HarnessStore supplies the state volume at `/state`. The controller passes its Volume UID
 in `launch.pb`. Suspension preserves the claim.
@@ -295,7 +295,7 @@ Malformed requests and nonempty cursors from ordinary callers fail `INVALID_ARGU
 
 ## CLI
 
-`agentplane environments list`, `get` and `resume` are documented in the
+`agentplane rpc environments ListEnvironments '{"limit":50}'`, `get` and `resume` are documented in the
 [Agent CLI](../../../../cli/SPEC.md#commands).
 
 ## Resume and ownership

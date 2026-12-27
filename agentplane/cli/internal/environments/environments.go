@@ -25,7 +25,7 @@ For manager commands use https and configure AGENTPLANE_ENVIRONMENTS_CA_FILE,
 AGENTPLANE_ENVIRONMENTS_CERT_FILE, AGENTPLANE_ENVIRONMENTS_KEY_FILE and
 AGENTPLANE_ENVIRONMENTS_CLIENT_URI instead of a bearer credential.
 Explicit resume still requires current backend policy.`,
-		a.listEnvironmentsCommand(), a.getEnvironmentCommand(), a.resumeEnvironmentCommand(), a.volumesCommand(), a.createEnvironmentCommand())
+		a.getEnvironmentCommand(), a.resumeEnvironmentCommand())
 }
 
 func (a *commands) resumeEnvironmentCommand() *cobra.Command {
@@ -109,32 +109,6 @@ func (a *commands) environmentCommand(run func(context.Context, environmentpb.En
 	return invocation.GRPCCommand(a.Invocation, "ENVIRONMENTS", environmentpb.NewEnvironmentServiceClient, run)
 }
 
-func (a *commands) listEnvironmentsCommand() *cobra.Command {
-	var limit int
-	var pageToken string
-	command := &cobra.Command{
-		Use:   "list [--limit N] [--after TOKEN]",
-		Short: "List one page of usable existing environments",
-		Long: `Lists current Sandboxes bound to the authenticated Identity. Follow the returned continuation using
---after with the same Identity. An empty list can mean the target is outside this Identity's view.
-Refresh the same Sandbox with environments get --uid UID.`,
-		Args: cobra.NoArgs,
-		RunE: a.environmentCommand(func(ctx context.Context, client environmentpb.EnvironmentServiceClient, _ []string) error {
-			if limit < 1 || limit > maxEnvironmentPage {
-				return invocation.UsageFailure("--limit must be between 1 and %d", maxEnvironmentPage)
-			}
-			response, err := client.ListEnvironments(ctx, &environmentpb.ListEnvironmentsRequest{Limit: uint32(limit), PageToken: pageToken})
-			if err != nil {
-				return invocation.GRPCFailure(ctx, err)
-			}
-			return a.showEnvironmentPage(response)
-		}),
-	}
-	command.Flags().IntVar(&limit, "limit", 50, "maximum Sandbox objects inspected (1-100)")
-	command.Flags().StringVar(&pageToken, "after", "", "continue with the previous page's next_page_token")
-	return command
-}
-
 func (a *commands) getEnvironmentCommand() *cobra.Command {
 	var byUID bool
 	cmd := &cobra.Command{
@@ -187,21 +161,6 @@ func LookupByName(ctx context.Context, client environmentpb.EnvironmentServiceCl
 		return nil, invocation.InvalidResponse("GetEnvironmentByName returned an incomplete or different target")
 	}
 	return environment, nil
-}
-
-func (a *commands) showEnvironmentPage(response *environmentpb.ListEnvironmentsResponse) error {
-	if a.JSON() {
-		return a.writeProtoJSON(response)
-	}
-	for _, environment := range response.GetItems() {
-		if _, err := fmt.Fprintln(a.Stdout(), environmentText(environment)); err != nil {
-			return invocation.ClientFailure(invocation.ExitRefused, "INTERNAL", "write stdout: %v", err)
-		}
-	}
-	if response.GetNextPageToken() != "" {
-		fmt.Fprintf(a.Stderr(), "more may follow: --after %s\n", response.GetNextPageToken())
-	}
-	return nil
 }
 
 func (a *commands) showEnvironment(environment *environmentpb.EnvironmentDescriptor) error {

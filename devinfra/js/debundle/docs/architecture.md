@@ -1,8 +1,10 @@
 # Where a split is checked
 
 Start with the [acceptance contract](../cli/SPEC.md) and [algorithm](../cli/ALGORITHM.md).
-The [entry point](../cli/Main.lean) accepts an operation log or an
-authored selector tree. [RunLog](../cli/Application/RunLog.lean)
+The [entry point](../cli/Main.lean) dispatches commands and starts
+[REPL sessions](../cli/REPL.lean). [Run](../cli/Application/Run.lean) checks
+each request and [Verdict](../cli/Reporting/Verdict.lean) renders its result.
+[RunLog](../cli/Application/RunLog.lean)
 and [RunAuthored](../cli/Application/RunAuthored.lean) share
 [startup checks](../cli/Application/Startup.lean) and
 [graph publication](../cli/Application/PublishGraph.lean).
@@ -29,6 +31,9 @@ and a separate [time budget](../checker/Startup/ExecutionBudget.lean) per phase.
    part's source. [Replay](../checker/Graph/Replay.lean) numbers failures and
    proves the accepted subsequence replays. [Reporting](../cli/Reporting/Refusal.lean)
    renders the checker-specific evidence.
+   [GraphState.init](../checker/Graph/State.lean) installs the original graph.
+   [GraphState.rename](../checker/Graph/RenameState.lean) changes display names and
+   proves that the installed programs and source rows stay fixed.
    [GraphState.apply](../checker/Graph/Transition.lean) checks transitions.
    A batch checks its final layout by [comparing the two
    orders](../checker/Compare/). [Summaries](../checker/Footprint/)
@@ -71,13 +76,19 @@ module's name is the target's `import_prefix` plus its path below the Bazel
 package: `corejs/Machine/Call.lean` is
 `CoreJS.Machine.Call`. A nested BUILD file changes that calculation.
 
-Run the dependency checks in `//devinfra/js/debundle/checker`:
+Use Bazel visibility for direct dependencies across packages. The CLI is private
+by default. Only the parent package can depend on `cli:main`. Put tests that
+need CLI internals in `cli/` so the checker never needs access to them.
 
-- `operation_log_no_checker_test`: decoding must stay independent of CoreJS.
-- `input_no_planner_test`: input handling and generic replay must stay independent
-  of the graph transition and schedule checker.
-- `graph_no_application_test`: graph transitions must stay independent of CLI
-  flags, output construction and guarantee reporting.
+Use dependency checks for paths through other targets and for boundaries
+within a package. For example:
+
+- `operation_log:operation_log_no_checker_test` keeps decoding independent of
+  the checker and CoreJS.
+- `checker:input_no_planner_test` and `cli:args_no_planner_test` keep input
+  handling independent of the graph transition and schedule checker.
+- `checker:graph_no_application_test` keeps graph transitions independent of
+  CLI code and output construction.
 
 In `//devinfra/js/debundle/corejs`, `host_promise_and_value_no_evaluation_test`
 keeps the host promise and object model independent of the evaluator, checked

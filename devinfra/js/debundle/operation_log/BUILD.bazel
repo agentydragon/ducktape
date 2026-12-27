@@ -1,11 +1,9 @@
 load("@rules_lean//lean:defs.bzl", "lean_library")
+load("//devinfra/deps:check.bzl", "assert_no_deps")
 
 package(
     default_testonly = True,
-    default_visibility = [
-        "//devinfra/js/debundle:__pkg__",
-        "//devinfra/js/debundle:__subpackages__",
-    ],
+    default_visibility = ["//devinfra/js/debundle/cli:__pkg__"],
 )
 
 lean_library(
@@ -14,6 +12,10 @@ lean_library(
     srcs = ["Operation.lean"],
     import_prefix = "OperationLog",
     module_system = True,
+    visibility = [
+        "//devinfra/js/debundle/checker:__pkg__",
+        "//devinfra/js/debundle/cli:__pkg__",
+    ],
 )
 
 lean_library(
@@ -22,6 +24,10 @@ lean_library(
     srcs = ["Fields.lean"],
     import_prefix = "OperationLog",
     module_system = True,
+    visibility = [
+        "//devinfra/js/debundle/checker:__pkg__",
+        "//devinfra/js/debundle/cli:__pkg__",
+    ],
 )
 
 lean_library(
@@ -37,4 +43,13 @@ lean_library(
 filegroup(
     name = "proof_sources",
     srcs = glob(["*.lean"]),
+)
+
+assert_no_deps(
+    name = "operation_log_no_checker_test",
+    forbidden = [
+        "//devinfra/js/debundle/checker:",
+        "//devinfra/js/debundle/corejs:",
+    ],
+    targets = ["//devinfra/js/debundle/operation_log:parse"],
 )

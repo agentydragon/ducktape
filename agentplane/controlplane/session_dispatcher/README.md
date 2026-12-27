@@ -231,13 +231,13 @@ An unknown outcome remains unknown: check the original command receipt and Histo
 before deciding whether to submit new work. The last Environment UID is provenance,
 even if a new Environment has the same name.
 
-Use `agentplane session-dispatcher list` to get the placement generation.
+Use `agentplane rpc sessions ListSessions '{"limit":50}'` to get the placement generation.
 Choose a ready Environment running as the original Identity UID, with the same
 independently retained HarnessStore and any workspace the conversation needs.
 Then run:
 
 ```sh
-agentplane session-dispatcher attach SESSION_ID GENERATION ENVIRONMENT_UID
+agentplane rpc sessions AttachSession '{"sessionId":"SESSION_ID","expectedGeneration":"GENERATION","environmentUid":"ENVIRONMENT_UID"}'
 ```
 
 The destination must prove that the previous Runtime sealed the Session on that

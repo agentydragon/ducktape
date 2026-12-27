@@ -73,7 +73,14 @@ func (i Inventory) GetEnvironmentSnapshot(ctx context.Context, name string) (dis
 	if name != i.Target.Name {
 		return dispatcher.EnvironmentSnapshot{}, false, nil
 	}
-	response, err := i.Client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: i.Target.GetUid()})
+	return i.GetEnvironmentByUID(ctx, i.Target.Uid)
+}
+
+func (i Inventory) GetEnvironmentByUID(ctx context.Context, uid string) (dispatcher.EnvironmentSnapshot, bool, error) {
+	if uid != i.Target.Uid {
+		return dispatcher.EnvironmentSnapshot{}, false, nil
+	}
+	response, err := i.Client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: uid})
 	if err != nil {
 		return dispatcher.EnvironmentSnapshot{}, false, err
 	}

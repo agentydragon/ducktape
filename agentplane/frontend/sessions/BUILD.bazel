@@ -710,7 +710,6 @@ ts_library(
         "//:node_modules/react",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/frontend/transport:client",
-        "//agentplane/history_service/api:history_service_pb",
     ],
 )
 
@@ -1092,9 +1091,9 @@ ts_library(
 )
 
 ts_library(
-    name = "thread_list",
+    name = "session_list",
     srcs = [
-        "thread_list.tsx",
+        "session_list.tsx",
     ],
     tsconfig = TSCONFIG,
     deps = [
@@ -1163,7 +1162,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":live",
-        ":thread_list",
+        ":session_list",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
@@ -1281,6 +1280,19 @@ ts_library(
 )
 
 agentplane_vitest_test(
+    name = "authored_client_test",
+    srcs = ["authored_client.test.ts"],
+    deps = [
+        ":authored_client",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/vitest",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/testing:connect_fetch",
+        "//agentplane/thread_service/api:threads_pb",
+    ],
+)
+
+agentplane_vitest_test(
     name = "authored_test",
     srcs = ["authored.test.tsx"],
     deps = [
@@ -1386,6 +1398,8 @@ ts_library(
         ":thread_status",
         ":thread_status_indicator",
         ":thread_title_css",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
         "//:node_modules/@mantine/core",
         "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
@@ -1408,6 +1422,7 @@ ts_library(
         "//agentplane/frontend/ui:last_seen",
         "//agentplane/frontend/ui:pending_mark",
         "//agentplane/frontend/ui:placeholder",
+        "//agentplane/frontend/ui:time_ago",
         "//agentplane/thread_service/api:threads_pb",
         "//util/frontend:markdown",
         "//util/frontend/transcript:message",

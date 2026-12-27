@@ -136,7 +136,7 @@ authenticated caller. In `action_service` mode Actions uses its workload SVID.
 For either mode, the caller's bound auto-approval rule must match the **resolved profile ID**, the
 Action and its arguments. A null or omitted `policy.executionProfileId` matches only unprofiled requests.
 A request without a matching rule waits for the operator, or is refused when submitted as
-`decided_only`. Use `agentplane actions policy` or MCP `get_action_policy` to inspect the caller's
+`decided_only`. Use `agentplane rpc actions GetActionPolicy '{}'` or MCP `get_action_policy` to inspect the caller's
 effective rules.
 
 For example, an executor-generated Action can receive a profile allowlist without duplicating its
@@ -558,6 +558,11 @@ and OAuth edge composition are covered by `//agentplane/action_service/cmd:integ
 `caller_service_account_namespaces` is the namespace allowlist for workload SVIDs resolved through
 PolicyService. `policy_namespace` names where Identities, PolicySets and PolicyBindings are read.
 Neither setting approves Actions or selects an MCP destination.
+
+If the policy index is unavailable, `policy_recovery_wait` bounds how long a new RPC can wait for
+recovery before admission. Omit it or set it to `0s` to fail immediately. The RPC deadline and
+service shutdown can end the wait earlier. On recovery the gate checks credentials and bindings
+again before calling the handler. A denied caller never waits for a grant.
 
 The [workload resolver](../identity/auth/) resolves a verified client certificate to the live Identity
 its WorkloadCredential names. It rechecks credential validity and the Identity incarnation on calls

@@ -85,7 +85,11 @@ class EnvironmentCluster(EnvironmentSite):
 
 @asynccontextmanager
 async def environment_cluster(
-    server: KubernetesApiServer, policy_controllers: PolicyControllers, *, name: str = ENVIRONMENT
+    server: KubernetesApiServer,
+    policy_controllers: PolicyControllers,
+    *,
+    name: str = ENVIRONMENT,
+    template: pb.CreateEnvironmentTemplateRequest | None = None,
 ) -> AsyncIterator[EnvironmentCluster]:
     """A namespace of its own on `server` with one Ready, running Sandbox `name` and its runner Pod at 127.0.0.1.
 
@@ -97,6 +101,9 @@ async def environment_cluster(
     await core.create_namespace(k8s_client.V1Namespace(metadata=k8s_client.V1ObjectMeta(name=namespace)))
     policy = await policy_controllers.serving(namespace, workload_registrations=True, observe_runtime=True)
     site = await controller_site(server, policy)
+    if template is not None:
+        await site.service.CreateEnvironmentTemplate(template, timeout=10)
+        site = replace(site, template=template.name)
     identity = await policy.create_identity(f"{name}-identity", "Sandbox fixture execution Identity")
     identity_name = identity.identity.name
     identity_uid = identity.identity.uid

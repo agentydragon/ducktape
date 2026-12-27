@@ -338,7 +338,7 @@ func TestPolicyServiceRevokeUsesTheStrictRPCWithoutFallback(t *testing.T) {
 	}
 	if client.boundRequest == nil || client.boundRequest.GetRecordUid() != string(owner.ExpectedUID) ||
 		client.boundRequest.GetPodUid() != string(owner.ExpectedPodUID) || client.boundRequest.GetCredentialId() != owner.ExpectedCredentialID ||
-		client.boundRequest.GetOwner().GetSubject().GetName() != "agent" || client.boundRequest.GetOwner().GetSubject().GetUid() != "dddddddd-dddd-4ddd-8ddd-dddddddddddd" {
+		client.boundRequest.GetOwner().GetSubject().GetName() != "" || client.boundRequest.GetOwner().GetSubject().GetUid() != "dddddddd-dddd-4ddd-8ddd-dddddddddddd" {
 		t.Fatalf("bound revoke lost its exact owner or incarnation: %+v", client.boundRequest)
 	}
 	unboundOwner := owner

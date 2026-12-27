@@ -41,7 +41,7 @@ re-evaluation; stopping approved-but-unclaimed work is an operator cancel, not a
 The Decision records binding names and `resourceVersion`s, set generations, and the leaf policy
 that matched, so it explains itself after the objects change. When the caller-admission view is
 unavailable, Identity calls are refused as `UNAVAILABLE`. A set with a rule that fails validation contributes nothing, and valid sibling
-sets can still grant. The operator's `agentplane actions policy` view shows current missing, refused
+sets can still grant. The operator's `agentplane rpc actions GetActionPolicy '{}'` view shows current missing, refused
 and resolved sets from the same index admission uses; these diagnostics are not stored on the
 PolicyBinding. The index follows PolicyService streams.
 

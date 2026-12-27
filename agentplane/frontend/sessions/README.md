@@ -1,12 +1,14 @@
 # Session frontend
 
-`home.tsx` owns the Threads landing page, and `thread_list.tsx` owns the grouped
-Thread list used there and in the sidebar. `sandbox_threads.tsx` and `new_thread_form.tsx`
-own the Thread list and creation form on a Sandbox. `thread_groups.ts`, the status indicator,
+`authored.tsx` owns the authored Thread index and messenger at `/threads` and `/threads/:id`.
+
+`home.tsx` owns the Sessions landing page, and `session_list.tsx` owns the grouped
+Session list used there and in the sidebar. `sandbox_threads.tsx` and `new_thread_form.tsx`
+own the Session list and creation form on a Sandbox. `thread_groups.ts`, the status indicator,
 and the Thread tab favicon belong with that navigation.
 Dispatcher mailbox watches and their Thread-facing badge and hook live in `../notifications`.
 
-`page.tsx` resolves the selected Thread and its live availability. `conversation.tsx`
+`page.tsx` resolves the selected Session and its live availability. `conversation.tsx`
 connects synchronization with command delivery; `composer.tsx` owns the draft, keyboard handling,
 and send/interrupt controls; `history_row_views.tsx` renders history rows,
 and `virtualized_history.tsx` adapts Thread rows to the shared `util/frontend/transcript` viewport.
@@ -21,7 +23,7 @@ outcomes. `thread_sync.ts`
 defines the view-facing contract, and `history_sync/sync.tsx` implements it over History's Events,
 which `fold/thread_fold.ts` folds into rows in the browser as History's Go fold does. `thread_cards.tsx` renders bodies and cards, while `thread_evidence.tsx`
 owns their lazy evidence paging. History rows, local commands, Thread
-status, title, chronological debug, Thread API calls, and the shell's shared Thread listing stream belong to this feature. The Session create/get/rejection and identity inventory helpers live in `session_client.ts`; the harness behavior and model catalog helpers live alongside the Thread UI because that UI owns their consumers. The sidebar shell lives in `../shell/`; HTTP transport lives in `../transport/`, and the Sandbox status model lives in `../sandboxes/sandbox_status.ts`. Generic transcript rendering lives in `util/frontend/transcript`.
+status, title, chronological debug, Thread API calls, and the shell's shared Session listing stream belong to this feature. The Session create/get/rejection and identity inventory helpers live in `session_client.ts`; the harness behavior and model catalog helpers live alongside the Thread UI because that UI owns their consumers. The sidebar shell lives in `../shell/`; HTTP transport lives in `../transport/`, and the Sandbox status model lives in `../sandboxes/sandbox_status.ts`. Generic transcript rendering lives in `util/frontend/transcript`.
 
 The Bazel targets live in `BUILD.bazel`. Import icons through [the shared UI module](../ui/icons.tsx).
 See the [scrolling guarantees](../SPEC.md#thread-history-scrolling),

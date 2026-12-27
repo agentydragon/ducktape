@@ -218,7 +218,7 @@ func (s *Service) ListPolicySetNames(ctx context.Context, _ *policypb.ListPolicy
 			return nil, unavailable(ctx, err)
 		}
 		response.Names = append(response.Names, record.Name)
-		if strings.HasSuffix(record.Name, ".launcher") || slices.ContainsFunc(set.GetOwnerReferences(), func(owner *kubernetespb.OwnerReference) bool {
+		if strings.HasSuffix(record.Name, ".launcher") || set.GetEnvironmentOwner() != nil || slices.ContainsFunc(set.GetOwnerReferences(), func(owner *kubernetespb.OwnerReference) bool {
 			return owner.GetKind() == reference.SandboxKind
 		}) {
 			response.LauncherNames = append(response.LauncherNames, record.Name)

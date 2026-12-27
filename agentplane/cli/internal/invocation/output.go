@@ -39,6 +39,11 @@ func (a *Invocation) ShowValue(value any, text string) error {
 	if !a.asJSON {
 		return a.write([]byte(text))
 	}
+	return a.ShowJSON(value)
+}
+
+// ShowJSON writes one JSON value regardless of the global output flag.
+func (a *Invocation) ShowJSON(value any) error {
 	raw, err := json.Marshal(value)
 	if err != nil {
 		return InvalidResponse("%v", err)

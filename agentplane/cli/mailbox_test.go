@@ -6,8 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
+
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -63,96 +64,14 @@ func serveMailbox(t *testing.T, servicer *mailboxServer) map[string]string {
 	t.Helper()
 	server := servicer.newServer()
 	dispatcherpb.RegisterSessionDispatcherServiceServer(server, servicer)
+	if err := discovery.Register(server, &dispatcherpb.SessionDispatcherService_ServiceDesc); err != nil {
+		t.Fatal(err)
+	}
 	return map[string]string{"AGENTPLANE_SESSIONS_URL": "http://" + grpcserver.Serve(t, server), "AGENTPLANE_SESSION_ID": "test-session"}
 }
 
 func testMailbox() *dispatcherpb.Mailbox {
 	return &dispatcherpb.Mailbox{SessionId: "test-session", MailboxId: "test-mailbox", LastCursor: 3, Acknowledged: 1, Covered: 2}
-}
-
-func TestInboxGetReportsCursorsNoticeAndWhyItWaits(t *testing.T) {
-	due := timestamppb.New(mailboxTime)
-	servicer := &mailboxServer{status: func(*dispatcherpb.GetMailboxStatusRequest) (*dispatcherpb.MailboxStatus, error) {
-		return &dispatcherpb.MailboxStatus{
-			Mailbox: testMailbox(), UnannouncedCount: 1, UnacknowledgedCount: 2, NoticeDueAt: due,
-			Wait: dispatcherpb.MailboxNoticeWait_MAILBOX_NOTICE_WAIT_DEBOUNCE,
-			LatestNotice: &dispatcherpb.MailboxNotice{
-				ThroughCursor: 2, State: dispatcherpb.DeliveryState_DELIVERY_STATE_RUNNER_ADMITTED, Reason: proto.String("test reason"),
-			},
-		}, nil
-	}}
-	code, stdout, stderr := invoke(serveMailbox(t, servicer), "notifications", "inbox", "get", "test-session")
-	if requests := received[*dispatcherpb.GetMailboxStatusRequest](&servicer.unaryLog); code != 0 || len(requests) != 1 || requests[0].GetSessionId() != "test-session" {
-		t.Fatalf("exit %d, requests %v, stderr %q", code, requests, stderr)
-	}
-	for _, want := range []string{
-		"inbox  test-mailbox", "last  3", "unannounced  1", "unacknowledged  2", "notice wait  debounce",
-		"notice due 2026-01-08T00:00:00Z", "notice through  2  runner_admitted", `reason "test reason"`,
-	} {
-		if !strings.Contains(stdout, want) {
-			t.Errorf("stdout %q does not contain %q", stdout, want)
-		}
-	}
-}
-
-func TestInboxReadPrintsEntriesWithTheirStoredContent(t *testing.T) {
-	servicer := &mailboxServer{read: func(*dispatcherpb.ReadMailboxRequest) (*dispatcherpb.ReadMailboxResponse, error) {
-		return &dispatcherpb.ReadMailboxResponse{
-			Mailbox: testMailbox(),
-			Entries: []*dispatcherpb.MailboxEntry{
-				{Cursor: 2, CreatedAt: timestamppb.New(mailboxTime), Content: &dispatcherpb.MailboxEntry_Event{Event: &dispatcherpb.MailboxEvent{
-					Provider: "github", SourceEventKey: "test-delivery", SubscriptionIds: []string{"test-sub-a", "test-sub-b"}, Payload: []byte(`{"a":"b"}`),
-				}}},
-				{Cursor: 3, CreatedAt: timestamppb.New(mailboxTime), Content: &dispatcherpb.MailboxEntry_Message{Message: &dispatcherpb.MailboxMessage{
-					MessageId: sentMessageID, Sender: &identitypb.Identity{Name: "test-sender"}, SenderEnvironmentName: "test-environment", SenderEnvironmentUid: "original-uid",
-					Body: "line one\nline two", FromSession: proto.String("test-label"),
-				}}},
-			},
-		}, nil
-	}}
-	env := serveMailbox(t, servicer)
-	code, stdout, stderr := invoke(env, "notifications", "inbox", "read", "test-session", "--after", "1", "--limit", "5")
-	reads := received[*dispatcherpb.ReadMailboxRequest](&servicer.unaryLog)
-	if code != 0 || len(reads) != 1 || reads[0].GetSessionId() != "test-session" || reads[0].GetAfterCursor() != 1 || reads[0].GetLimit() != 5 {
-		t.Fatalf("exit %d, reads %v, stderr %q", code, reads, stderr)
-	}
-	for _, want := range []string{
-		`entry 2  2026-01-08T00:00:00Z  event github "test-delivery"  subscriptions test-sub-a,test-sub-b  payload "{\"a\":\"b\"}"`,
-		`entry 3  2026-01-08T00:00:00Z  message ` + sentMessageID + `  from test-sender in environment test-environment (original-uid)  session "test-label"  body "line one\nline two"`,
-	} {
-		if !strings.Contains(stdout, want) {
-			t.Errorf("stdout %q does not contain %q", stdout, want)
-		}
-	}
-	for _, args := range [][]string{
-		{"notifications", "inbox", "read", "test-session", "--limit", "0"},
-		{"notifications", "inbox", "read", "test-session", "--limit", "101"},
-		{"notifications", "inbox", "read", "test-session", "--after", "-1"},
-	} {
-		if code, stdout, _ := invoke(env, args...); code != 2 || stdout != "" {
-			t.Errorf("%v: exit %d, stdout %q; want a usage error", args, code, stdout)
-		}
-	}
-	if reads := received[*dispatcherpb.ReadMailboxRequest](&servicer.unaryLog); len(reads) != 1 {
-		t.Errorf("%d reads after the malformed commands, want 1", len(reads))
-	}
-}
-
-func TestInboxAckAddressesTheSessionAndRequiresACursor(t *testing.T) {
-	servicer := &mailboxServer{ack: func(request *dispatcherpb.AcknowledgeMailboxRequest) (*dispatcherpb.Mailbox, error) {
-		mailbox := testMailbox()
-		mailbox.Acknowledged = request.GetThroughCursor()
-		return mailbox, nil
-	}}
-	env := serveMailbox(t, servicer)
-	if code, stdout, _ := invoke(env, "notifications", "inbox", "ack", "test-session"); code != 2 || stdout != "" {
-		t.Errorf("ack without --through: exit %d, stdout %q; want a usage error", code, stdout)
-	}
-	code, stdout, stderr := invoke(env, "notifications", "inbox", "ack", "test-session", "--through", "3")
-	acks := received[*dispatcherpb.AcknowledgeMailboxRequest](&servicer.unaryLog)
-	if code != 0 || len(acks) != 1 || acks[0].GetSessionId() != "test-session" || acks[0].GetThroughCursor() != 3 || !strings.Contains(stdout, "acknowledged  3") {
-		t.Fatalf("exit %d, acks %v, stdout %q, stderr %q", code, acks, stdout, stderr)
-	}
 }
 
 func acceptedEntry() *dispatcherpb.MailboxEntry {
@@ -262,37 +181,29 @@ func TestSendExitsWithWhatTheRefusalAsks(t *testing.T) {
 	}
 }
 
-func lookingUp(message *dispatcherpb.MailboxSentMessage, err error) *mailboxServer {
-	return &mailboxServer{lookup: func(*dispatcherpb.GetMailboxMessageRequest) (*dispatcherpb.MailboxSentMessage, error) {
-		return message, err
-	}}
-}
-
-func TestMessageShowsWhatTheSenderCanFollow(t *testing.T) {
-	servicer := lookingUp(&dispatcherpb.MailboxSentMessage{
-		MessageId: sentMessageID, SessionId: "test-recipient-session", AcceptedAt: timestamppb.New(mailboxTime), Acknowledged: true,
-	}, nil)
-	code, stdout, stderr := invoke(serveMailbox(t, servicer), "notifications", "message", sentMessageID)
-	looked := received[*dispatcherpb.GetMailboxMessageRequest](&servicer.unaryLog)
-	if code != 0 || len(looked) != 1 || looked[0].GetMessageId() != sentMessageID {
-		t.Fatalf("exit %d, lookups %v, stderr %q", code, looked, stderr)
-	}
-	for _, want := range []string{sentMessageID, "to session test-recipient-session", "accepted 2026-01-08T00:00:00Z", "acknowledged"} {
-		if !strings.Contains(stdout, want) {
-			t.Errorf("stdout %q does not contain %q", stdout, want)
+func TestReflectedInbox(t *testing.T) {
+	inbox := testMailbox()
+	env := serveMailbox(t, &mailboxServer{
+		read: func(req *dispatcherpb.ReadMailboxRequest) (*dispatcherpb.ReadMailboxResponse, error) {
+			if req.GetSessionId() != inbox.SessionId || req.GetAfterCursor() != 2 {
+				t.Errorf("read %v", req)
+			}
+			return &dispatcherpb.ReadMailboxResponse{Mailbox: inbox, Entries: []*dispatcherpb.MailboxEntry{acceptedEntry()}}, nil
+		},
+		ack: func(req *dispatcherpb.AcknowledgeMailboxRequest) (*dispatcherpb.Mailbox, error) {
+			if req.GetSessionId() != inbox.SessionId || req.GetThroughCursor() != 3 {
+				t.Errorf("ack %v", req)
+			}
+			return inbox, nil
+		},
+	})
+	for _, tc := range []struct{ method, input, contains string }{
+		{"ReadMailbox", `{"sessionId":"test-session","afterCursor":"2"}`, sentMessageID},
+		{"AcknowledgeMailbox", `{"sessionId":"test-session","throughCursor":"3"}`, "test-mailbox"},
+	} {
+		code, out, stderr := invoke(env, "rpc", "sessions", tc.method, tc.input)
+		if code != 0 || !strings.Contains(out, tc.contains) {
+			t.Errorf("%s: %d %s %s", tc.method, code, out, stderr)
 		}
-	}
-	if strings.Contains(stdout, "covered") {
-		t.Errorf("stdout %q says covered, which this message is not", stdout)
-	}
-}
-
-func TestMissingMessageKeepsJSONNullAndRejectsText(t *testing.T) {
-	env := serveMailbox(t, lookingUp(nil, nil))
-	if code, stdout, stderr := invoke(env, "notifications", "message", sentMessageID, "--json"); code != 0 || stdout != "null\n" {
-		t.Errorf("--json: exit %d, stdout %q, stderr %q; want null", code, stdout, stderr)
-	}
-	if code, stdout, stderr := invoke(env, "notifications", "message", sentMessageID); code != 1 || stdout != "" || !strings.Contains(stderr, "INTERNAL") {
-		t.Errorf("text: exit %d, stdout %q, stderr %q; want invalid response without output", code, stdout, stderr)
 	}
 }

@@ -342,6 +342,13 @@ message PolicyResourceIdentity {
   string name = 2;
   string uid = 3;
 }
+// One Environment incarnation owns this record. Only operator-managed
+// bindings can be revoked through RevokeSandboxPolicyBinding.
+message PolicyEnvironmentOwner {
+  string uid = 1;
+  bool controller_managed = 2;
+}
+
 message PolicyBinding {
   PolicyResourceIdentity identity = 1;
   int64 generation = 2;
@@ -355,6 +362,9 @@ message PolicyBinding {
   // Canonical Identity UID resolved for the subject when this binding was stored. Empty for
   // ServiceAccount subjects or records without a resolved Identity foreign key.
   string subject_identity_uid = 9;
+  // Mutually exclusive with legacy owner_references. The Identity subject
+  // and its deletion policy are independent of Environment ownership.
+  PolicyEnvironmentOwner environment_owner = 10;
 }
 
 // PolicyService resolves the referenced sets as an egress reader does. A set with any

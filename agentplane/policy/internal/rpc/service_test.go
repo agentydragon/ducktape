@@ -560,11 +560,16 @@ func TestBindingChangesReachEveryOpenStream(t *testing.T) {
 }
 
 func TestListPolicySetNamesReturnsOneSortedCallerVisibleSnapshot(t *testing.T) {
-	api, _ := fixture(t, binding("one", "alice", "base"), policySet("z-private"), policySet("base"), policySet("alpha"))
+	private := policySet("z-private")
+	private.Proto.(*recordspb.PolicySet).EnvironmentOwner = &policypb.PolicyEnvironmentOwner{Uid: uuid.NewString()}
+	api, _ := fixture(t, binding("one", "alice", "base"), private, policySet("base"), policySet("alpha"))
 
 	response, err := api["app"].ListPolicySetNames(testContext(t), &policypb.ListPolicySetNamesRequest{})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !slices.Equal(response.GetLauncherNames(), []string{"z-private"}) {
+		t.Errorf("launcher names = %v", response.GetLauncherNames())
 	}
 	if want := []string{"alpha", "base", "z-private"}; !slices.Equal(response.GetNames(), want) {
 		t.Errorf("names = %v, want %v", response.GetNames(), want)
@@ -1345,4 +1350,46 @@ func TestWatchEnvironmentCredentialReadiness(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(stream, subject.UID, false)
+}
+
+func TestRevokeTypedEnvironmentGrant(t *testing.T) {
+	ctx := testContext(t)
+	env := testEnvironment("worker", uuid.NewString())
+	identity := testIdentity("agent-worker")
+	api, state := fixture(t, identity)
+	seed := operatorBinding(env.uid)
+	stored := storedBinding(seed)
+	stored.OwnerReferences = nil
+	stored.EnvironmentOwner = &policypb.PolicyEnvironmentOwner{Uid: env.uid}
+	stored.Labels = map[string]string{resolution.IdentityUIDLabel: identity.UID}
+	seedPolicy(t, state.policies, seed)
+	client := api["app"]
+	req := &policypb.RevokeSandboxPolicyBindingRequest{EnvironmentUid: env.uid, BindingUid: seed.UID.String()}
+	_, err := client.RevokeIdentityPolicyBinding(ctx, &policypb.RevokeIdentityPolicyBindingRequest{IdentityUid: identity.UID, BindingUid: req.BindingUid})
+	wantCode(t, "Identity cannot revoke an Environment grant", err, codes.Aborted)
+	env.identityUID = uuid.NewString()
+	state.environments.record(env)
+	_, err = client.RevokeSandboxPolicyBinding(ctx, req)
+	wantCode(t, "stale Identity UID despite matching name", err, codes.NotFound)
+	env.identity, env.identityUID = "", identity.UID
+	state.environments.record(env)
+	req.EnvironmentUid = uuid.NewString()
+	_, err = client.RevokeSandboxPolicyBinding(ctx, req)
+	wantCode(t, "another Environment", err, codes.Aborted)
+	req.EnvironmentUid = env.uid
+	if _, err = client.RevokeSandboxPolicyBinding(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	_, err = client.RevokeSandboxPolicyBinding(ctx, req)
+	wantCode(t, "already revoked", err, codes.NotFound)
+}
+
+func TestControllerGrantCannotBeRevoked(t *testing.T) {
+	env := testEnvironment("worker", uuid.NewString())
+	seed := operatorBinding(env.uid)
+	storedBinding(seed).OwnerReferences = nil
+	storedBinding(seed).EnvironmentOwner = &policypb.PolicyEnvironmentOwner{Uid: env.uid, ControllerManaged: true}
+	api, _ := fixture(t, env, testIdentity("agent-worker"), seed)
+	_, err := api["app"].RevokeSandboxPolicyBinding(testContext(t), &policypb.RevokeSandboxPolicyBindingRequest{EnvironmentUid: env.uid, BindingUid: seed.UID.String()})
+	wantCode(t, "controller grant", err, codes.Aborted)
 }

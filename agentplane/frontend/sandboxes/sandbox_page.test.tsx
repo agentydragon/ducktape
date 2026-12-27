@@ -136,7 +136,7 @@ vi.mock("../policy/watch", () => ({
 }));
 
 vi.mock("../sessions/live", () => ({
-  useThreadsLive: (listing: { sandboxUID: string } | null) => ({
+  useSessionsLive: (listing: { sandboxUID: string } | null) => ({
     snapshot: Array.isArray(live.snapshot.threads)
       ? {
           threads: live.snapshot.threads,

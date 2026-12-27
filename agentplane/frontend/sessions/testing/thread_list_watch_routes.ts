@@ -5,7 +5,7 @@ import { rpcWatchRoute, type ServedRpcWatch } from "../../testing/rpc_watch";
 import type { RpcRoute } from "../../testing/connect_fetch";
 import { maskSessionSummary } from "./session_summary_mask";
 
-export interface ThreadListWatchRoutes {
+export interface SessionListWatchRoutes {
   routes: RpcRoute[];
   sessions: ServedRpcWatch<typeof SessionDispatcherService.method.watchSessions>[];
   summaries: ServedRpcWatch<typeof HistoryService.method.watchSessionSummaries>[];
@@ -18,7 +18,7 @@ export function threadListWatchRoutes(
     sessions?: () => readonly ThreadView[];
     historical?: () => readonly ThreadView[];
   } = {}
-): ThreadListWatchRoutes {
+): SessionListWatchRoutes {
   const sessions = rpcWatchRoute(SessionDispatcherService.method.watchSessions, (watch) => {
     for (const [index, thread] of (sources.sessions ?? threads)().entries()) {
       if (thread.session)

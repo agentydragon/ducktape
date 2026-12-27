@@ -49,29 +49,32 @@ function ManageBindings({
     onSuccess: () => setPicked([]),
   });
   const granting = useMutationProgress(grantChange.mutationKey);
-  function sandboxOwner(binding: PolicyBinding) {
-    return binding.ownerReferences.find(
-      (owner) =>
-        owner.kind === "Sandbox" &&
-        owner.apiVersion === "agentplane.allegedly.works/v1alpha1" &&
-        !owner.controller &&
-        owner.name &&
-        owner.uid
-    );
-  }
-  function canRevoke(binding: PolicyBinding): boolean {
-    if ("kustomize.toolkit.fluxcd.io/name" in binding.labels) return false;
-    return Boolean(
-      sandboxOwner(binding) || (binding.ownerReferences.length === 0 && binding.labels[IDENTITY_UID_LABEL] === id.uid)
-    );
+  function revokeTarget(binding: PolicyBinding) {
+    if ("kustomize.toolkit.fluxcd.io/name" in binding.labels) return;
+    const owner = binding.environmentOwner;
+    if (owner) {
+      if (owner.controllerManaged || !owner.uid || binding.ownerReferences.length) return;
+      return { revoke: revokeSandboxPolicyBinding, uid: owner.uid };
+    }
+    if (binding.ownerReferences.length) {
+      const legacy = binding.ownerReferences.find(
+        (ref) =>
+          ref.kind === "Sandbox" &&
+          ref.apiVersion === "agentplane.allegedly.works/v1alpha1" &&
+          !ref.controller &&
+          ref.name &&
+          ref.uid
+      );
+      if (legacy) return { revoke: revokeSandboxPolicyBinding, uid: legacy.uid };
+      return;
+    }
+    if (id.uid && binding.labels[IDENTITY_UID_LABEL] === id.uid) {
+      return { revoke: revokeIdentityPolicyBinding, uid: id.uid };
+    }
   }
   async function revoke(binding: PolicyBinding): Promise<void> {
-    if (!binding.identity?.uid) return;
-    const owner = sandboxOwner(binding);
-    const uid = owner ? owner.uid : id.uid;
-    if (!uid) return;
-    if (owner) await revokeSandboxPolicyBinding(uid, binding.identity.uid);
-    else await revokeIdentityPolicyBinding(uid, binding.identity.uid);
+    const target = revokeTarget(binding);
+    if (target && binding.identity?.uid) await target.revoke(target.uid, binding.identity.uid);
   }
   return (
     <Stack gap="xs">
@@ -119,7 +122,7 @@ function ManageBindings({
         bindings={bindings}
         policySets={sets}
         onRevoke={revoke}
-        canRevoke={canRevoke}
+        canRevoke={(binding) => Boolean(revokeTarget(binding))}
         revokeHeld={!current}
       />
     </Stack>

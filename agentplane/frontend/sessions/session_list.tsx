@@ -1,5 +1,5 @@
 /**
- * Threads grouped by their Sandbox, including threadless Sandboxes and retained Threads whose
+ * Sessions grouped by their Sandbox, including empty Sandboxes and retained Sessions whose
  * Sandbox no longer exists: the sidebar's navigation and the landing page's whole content.
  */
 import { SandboxStatusTrigger } from "../sandboxes/status_tooltip";
@@ -17,7 +17,7 @@ import { Placeholder, SkeletonText } from "../ui/placeholder";
 import { ChangeFailure } from "../ui/change_failure";
 import { harnessLabel } from "./model_catalog";
 import { attachedHarness } from "./harness_behavior";
-import { THREAD_PAGE, useRequiredThreadsLive, useThreadListing } from "./live";
+import { SESSION_PAGE, useRequiredSessionsLive, useSessionListing } from "./live";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
 import { IconWithBadges } from "../ui/icon_with_badges";
 import { MarkGlyph } from "../ui/mark_glyph";
@@ -77,7 +77,7 @@ function GroupStateIcon({
   );
 }
 
-function ThreadRow({
+function SessionRow({
   thread,
   sandbox,
   fresh,
@@ -253,7 +253,7 @@ function ThreadGroupSection({
         )}
       </div>
       {group.threads.map((thread) => (
-        <ThreadRow
+        <SessionRow
           key={thread.metadata.threadId}
           thread={thread}
           sandbox={group.sandbox}
@@ -270,8 +270,8 @@ function ThreadGroupSection({
 }
 
 /** The shell's one thread listing, with search, paging and an archive filter; every
- * `ThreadList` shows and edits the same listing. */
-export function ThreadList({
+ * `SessionList` shows and edits the same listing. */
+export function SessionList({
   detailed,
   onNavigate,
 }: {
@@ -285,9 +285,9 @@ export function ThreadList({
   const threadRoute = useMatch("/sessions/:threadId");
   const authoredRoute = useMatch("/threads/:id");
   const sandboxRoute = useMatch("/sandboxes/:name");
-  const live = useRequiredThreadsLive();
+  const live = useRequiredSessionsLive();
   const sandboxesLive = useRequiredSandboxesLive();
-  const { listing, setListing, searchInput, setSearchInput, setHistoricalArchived } = useThreadListing();
+  const { listing, setListing, searchInput, setSearchInput, setHistoricalArchived } = useSessionListing();
   const data = live.snapshot;
   const fresh = sessionActivityFresh(live);
   const filtersId = useId();
@@ -327,7 +327,7 @@ export function ThreadList({
         size="xs"
         checked={listing.includeArchived}
         onChange={(event) =>
-          setListing({ ...listing, includeArchived: event.currentTarget.checked, limit: THREAD_PAGE })
+          setListing({ ...listing, includeArchived: event.currentTarget.checked, limit: SESSION_PAGE })
         }
         aria-label="Show archived sessions"
       />
@@ -413,7 +413,7 @@ export function ThreadList({
           <Button
             variant="subtle"
             size="compact-xs"
-            onClick={() => setListing({ ...listing, limit: listing.limit + THREAD_PAGE })}
+            onClick={() => setListing({ ...listing, limit: listing.limit + SESSION_PAGE })}
           >
             Show more sessions
           </Button>

@@ -48,8 +48,8 @@ type Operations[M Declaration, S proto.Message] struct {
 	ResolvePreviousOnUpdate bool
 	Get                     func(ctx context.Context, name, createKey string) (Record[S], error)
 	Create                  func(ctx context.Context, name, key string, spec S) error
-	Update                  func(context.Context, Key, S) error
-	Delete                  func(context.Context, Key) error
+	Update                  func(ctx context.Context, uid string, spec S) error
+	Delete                  func(ctx context.Context, uid string) error
 }
 
 type external[M Declaration, S proto.Message] struct{ ops Operations[M, S] }
@@ -167,7 +167,7 @@ func (e external[M, S]) Update(ctx context.Context, cr M) (managed.ExternalUpdat
 	if err != nil {
 		return managed.ExternalUpdate{}, err
 	}
-	return managed.ExternalUpdate{}, e.ops.Update(ctx, key, spec)
+	return managed.ExternalUpdate{}, e.ops.Update(ctx, key.UID, spec)
 }
 
 func (e external[M, S]) Delete(ctx context.Context, cr M) (managed.ExternalDelete, error) {
@@ -175,7 +175,7 @@ func (e external[M, S]) Delete(ctx context.Context, cr M) (managed.ExternalDelet
 	if key.UID == "" {
 		return managed.ExternalDelete{}, fmt.Errorf("delete %s %q requires an observed record UID", e.ops.Kind.Kind, key.Name)
 	}
-	if err := e.ops.Delete(ctx, key); err != nil && status.Code(err) != codes.NotFound {
+	if err := e.ops.Delete(ctx, key.UID); err != nil && status.Code(err) != codes.NotFound {
 		return managed.ExternalDelete{}, fmt.Errorf("delete %s %q: %w", e.ops.Kind.Kind, key.Name, err)
 	}
 	return managed.ExternalDelete{}, nil

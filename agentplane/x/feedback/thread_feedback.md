@@ -4,7 +4,7 @@
 
 ## 2026-12-23 · Open: find a Thread independently of its Sessions
 
-[Sidebar and Home](../../frontend/sessions/thread_list.tsx) share a row for Session and
+[Sidebar and Home](../../frontend/sessions/session_list.tsx) share a row for Session and
 Thread. The row waited silently for subscription lookup. After 5 s it opened the Session
 transcript. The [messenger](../../frontend/SPEC.md#authored-threads) offered one Inspect
 Session link, suggesting a one-to-one relationship.

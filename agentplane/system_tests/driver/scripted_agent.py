@@ -84,11 +84,13 @@ class ScriptedAgent:
             async with asyncio.TaskGroup() as turns:
                 turns.create_task(self.agent.run("Show the Action policy for this Identity."))
                 request = await self.model.request()
-                await self.model.reply(request, ShellCall(call_id=call_id, command=json_command("actions", "policy")))
+                await self.model.reply(
+                    request, ShellCall(call_id=call_id, command=json_command("rpc", "actions", "GetActionPolicy", "{}"))
+                )
                 response = await self.model.request()
                 output = one(output for output in response.tool_outputs if output.call_id == call_id)
                 line = one(line for block in output.blocks for line in block.splitlines() if line.startswith("{"))
-                policy = action_service_pb2.CallerActionPolicy()
+                policy = action_service_pb2.GetActionPolicyResponse()
                 json_format.Parse(line, policy)
                 await self.model.reply(response, Text("Done."))
-            return policy
+            return policy.action_policy

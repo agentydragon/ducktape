@@ -21,7 +21,7 @@ import { useRequiredSandboxesLive } from "../sandboxes/live";
 import { useFrontendConfig } from "../app_config/frontend_config";
 import { useSessionInventory } from "../sessions/live";
 import { ThreadIndex } from "../sessions/authored";
-import { ThreadList } from "../sessions/thread_list";
+import { SessionList } from "../sessions/session_list";
 import { threadViewRecorder } from "../sessions/thread_view_recorder";
 
 // Matches sidebar.css's own phone breakpoint.
@@ -170,11 +170,11 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
               <ThreadIndex onNavigate={closeIfPhone} active={showThreads} />
             </Tabs.Panel>
             <Tabs.Panel value="sessions">
-              <ThreadList detailed={false} onNavigate={closeIfPhone} />
+              <SessionList detailed={false} onNavigate={closeIfPhone} />
             </Tabs.Panel>
           </Tabs>
         )}
-        {!enabled && <ThreadList detailed={false} onNavigate={closeIfPhone} />}
+        {!enabled && <SessionList detailed={false} onNavigate={closeIfPhone} />}
         {/* The Actions page is the queue, so the section would only repeat it there. */}
         {actionsPage === null && <ActionsSidebarSection onNavigate={closeIfPhone} />}
       </div>

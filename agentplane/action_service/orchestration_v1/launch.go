@@ -21,7 +21,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
-	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -48,8 +47,14 @@ func (e *Executor) launch(ctx context.Context, caller store.Caller, args contrac
 	}
 	// Refuse before creating the execution Identity or Sandbox. A historical
 	// ServiceAccount caller can be attributed but cannot receive a new grant.
-	if len(args.LauncherGrants) != 0 && origin.GetCallerIdentity() == nil {
+	launcherIdentity := origin.GetCallerIdentity()
+	if len(args.LauncherGrants) != 0 && launcherIdentity == nil {
 		return Launched{}, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ENVIRONMENT_REFUSED, "launcher grants require an Identity caller")
+	}
+	// EnvironmentService resolves the label from the UID or its receipt. Keep
+	// the verified pair locally for the PolicyService grant and stable launch keys.
+	if launcherIdentity != nil {
+		origin.CallerIdentity = &identitypb.Identity{Uid: launcherIdentity.Uid}
 	}
 	origin.ActionGroup, origin.LauncherGrants = e.group, args.LauncherGrants
 	// A launch is three operations: the Identity the Sandbox acts as, its PolicySets bound to that
@@ -89,7 +94,7 @@ func (e *Executor) launch(ctx context.Context, caller store.Caller, args contrac
 	case err != nil:
 		return Launched{}, fmt.Errorf("%w: reading created Environment: %w", worker.ErrOutcomeUnknown, err)
 	}
-	if err := e.grant(ctx, origin.GetCallerIdentity(), target, identity.GetIdentity().GetUid(), args.LauncherGrants); err != nil {
+	if err := e.grant(ctx, launcherIdentity, target, identity.GetIdentity().GetUid(), args.LauncherGrants); err != nil {
 		var refused *serviceexec.Refusal
 		if errors.As(err, &refused) {
 			refused.Message = fmt.Sprintf("Sandbox %q was launched, but its launcher grants were not written: %s", target.GetName(), refused.Message)
@@ -122,7 +127,8 @@ func (e *Executor) launchCaller(ctx context.Context, caller store.Caller) (*envi
 		if err != nil && status.Code(err) != codes.NotFound {
 			return nil, "", policyError("reading launcher Identity", err, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_BACKEND_REFUSED)
 		}
-		if identity := response.GetIdentity(); err == nil && caller.Identity.UID != "" && identity.GetIdentity().GetUid() == caller.Identity.UID && identity.GetDeletionTimestamp() == nil {
+		if identity := response.GetIdentity(); err == nil && caller.Identity.Name != "" && caller.Identity.UID != "" &&
+			identity.GetIdentity().GetName() == caller.Identity.Name && identity.GetIdentity().GetUid() == caller.Identity.UID && identity.GetDeletionTimestamp() == nil {
 			return &environmentpb.EnvironmentLaunchOrigin{CallerIdentity: &identitypb.Identity{Name: caller.Identity.Name, Uid: caller.Identity.UID}}, "identity:" + caller.Identity.Name + "/" + caller.Identity.UID, nil
 		}
 	}
@@ -167,7 +173,7 @@ func (e *Executor) launchIdentity(ctx context.Context, launcher string, args con
 		return identity, nil
 	}
 	if _, err := e.policy.GrantIdentityPolicyBinding(ctx, &policypb.GrantIdentityPolicyBindingRequest{
-		IdentityName: identity.GetIdentity().GetName(), IdentityUid: identity.GetIdentity().GetUid(), PolicySets: sets, IdempotencyKey: grantKey,
+		IdentityUid: identity.GetIdentity().GetUid(), PolicySets: sets, IdempotencyKey: grantKey,
 	}); err != nil {
 		return nil, policyError("granting Identity "+args.Name+" its PolicySets", err, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_LAUNCHER_GRANT_EXISTS)
 	}
@@ -240,7 +246,6 @@ func (e *Executor) grant(ctx context.Context, caller *identitypb.Identity, targe
 	}
 	request := &policypb.PutSandboxLauncherGrantRequest{
 		EnvironmentUid: target.GetUid(), Grants: grants, ExecutionIdentityUid: executionUID,
-		Subject:     &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: caller.GetName()}},
 		IdentityUid: caller.GetUid(),
 	}
 	if _, err := e.policy.PutSandboxLauncherGrant(ctx, request); err != nil {

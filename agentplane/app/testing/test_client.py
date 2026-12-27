@@ -1139,6 +1139,51 @@ async def test_get_environment_uses_the_exact_generated_route_and_uid_query() ->
     }
 
 
+async def test_get_environment_retries_a_roll_with_the_original_uid() -> None:
+    target = identity_pb2.EnvironmentTarget(name="box", uid="original")
+    seen: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        seen.append(environment_service_pb2.GetEnvironmentRequest.FromString(request.content).environment_uid)
+        if len(seen) == 1:
+            target.uid = "replacement"
+            return httpx.Response(503)
+        response = environment_service_pb2.GetEnvironmentResponse()
+        response.environment.uid = "original"
+        return httpx.Response(200, content=response.SerializeToString())
+
+    async with httpx.AsyncClient(base_url="https://app.test", transport=httpx.MockTransport(respond)) as http:
+        assert (await Client(http).get_environment(target)).uid == "original"
+    assert seen == ["original", "original"]
+
+
+@pytest.mark.parametrize(("status", "attempts"), [(503, 3), (403, 1), (404, 1)])
+async def test_get_environment_bounds_retries_and_preserves_refusals(status: int, attempts: int) -> None:
+    observed: list[tuple[str, bytes]] = []
+
+    async def unavailable(_after: int, writer: asyncio.StreamWriter) -> None:
+        await _respond(writer, f"{status} Error")
+
+    async with _app(*([unavailable] * attempts), requests=observed) as (client, _):
+        with pytest.raises(httpx.HTTPStatusError) as failure:
+            await client.get_environment(identity_pb2.EnvironmentTarget(uid="target-uid"))
+    assert failure.value.response.status_code == status
+    assert len(observed) == attempts
+
+
+async def test_create_sandbox_does_not_replay_a_lost_response() -> None:
+    observed: list[tuple[str, bytes]] = []
+
+    async def unavailable(_after: int, writer: asyncio.StreamWriter) -> None:
+        await _respond(writer, "503 Service Unavailable")
+
+    async with _app(unavailable, requests=observed) as (client, _):
+        with pytest.raises(httpx.HTTPStatusError) as failure:
+            await client.create_sandbox(environment_service_pb2.CreateEnvironmentRequest(name="box"))
+    assert failure.value.response.status_code == 503
+    assert len(observed) == 1
+
+
 async def test_create_sandbox_captures_the_exact_complete_ack_without_retrying() -> None:
     observed: list[tuple[str, bytes]] = []
     uid = "opaque-sandbox-uid"

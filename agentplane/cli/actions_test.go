@@ -212,25 +212,6 @@ func TestListFlattensTheCatalogIntoActions(t *testing.T) {
 			t.Errorf("%v: exit %d, actions %v; want exit %d and %v", tc.args, code, names, tc.wantExit, tc.want)
 		}
 	}
-	if code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "groups", "--json"); code != 0 || len(jsonLines(t, stdout)) != 2 {
-		t.Errorf("groups: exit %d, stdout %q; want one line per group", code, stdout)
-	}
-}
-
-func TestShowAndPolicyUseGeneratedCalls(t *testing.T) {
-	fake, endpoint := newActionFake(t)
-	fake.getAction = func(_ context.Context, request *action_servicepb.GetActionRequest) (*action_servicepb.GetActionResponse, error) {
-		return &action_servicepb.GetActionResponse{Action: &action_servicepb.Action{
-			Group: request.GetGroupKey(), Name: request.GetActionKey(), Description: "test description",
-			InputSchema: &structpb.Struct{Fields: map[string]*structpb.Value{}},
-		}}, nil
-	}
-	invoke(actionsEnv(endpoint), "actions", "show", "test-group/test-action")
-	invoke(actionsEnv(endpoint), "actions", "policy")
-	calls := fake.callLog()
-	if len(calls) != 2 || calls[0].method != "GetAction" || calls[1].method != "GetActionPolicy" {
-		t.Errorf("calls %+v; want GetAction and GetActionPolicy", calls)
-	}
 }
 
 func TestRequestsFollowPagesAndMapStateFilters(t *testing.T) {
@@ -321,7 +302,7 @@ func TestEventsFollowPagesFromASequence(t *testing.T) {
 
 func TestActionsSendTheConfiguredBearerAsMetadata(t *testing.T) {
 	fake, endpoint := newActionFake(t)
-	_, _, _ = invoke(actionsEnv(endpoint), "actions", "groups")
+	_, _, _ = invoke(actionsEnv(endpoint), "actions", "list")
 	calls := fake.callLog()
 	if len(calls) != 1 || !slices.Equal(calls[0].authorization, []string{"Bearer " + testCredential}) {
 		t.Errorf("calls %+v; want the credential as Authorization metadata", calls)
@@ -331,7 +312,7 @@ func TestActionsSendTheConfiguredBearerAsMetadata(t *testing.T) {
 func TestActionBaseURLRejectsAPathBeforeCallingTheService(t *testing.T) {
 	fake, endpoint := newActionFake(t)
 	env := actionsEnv(endpoint + "/prefix")
-	code, stdout, stderr := invoke(env, "actions", "groups")
+	code, stdout, stderr := invoke(env, "actions", "list")
 	if code != invocation.ExitUsage || stdout != "" || fake.count("ListActionGroups") != 0 || !strings.Contains(stderr, "must not include a path") {
 		t.Errorf("exit %d, stdout %q, stderr %q, calls %+v", code, stdout, stderr, fake.callLog())
 	}
@@ -374,5 +355,21 @@ func TestEventsDoNotPrintPartialOutputAfterALateRenderingError(t *testing.T) {
 		if code != invocation.ExitRefused || stdout != "" {
 			t.Errorf("%v: exit %d, stdout %q, stderr %q; want invalid response and no partial output", flags, code, stdout, stderr)
 		}
+	}
+}
+
+func TestShowAndPolicyUseGeneratedCalls(t *testing.T) {
+	fake, endpoint := newActionFake(t)
+	fake.getAction = func(_ context.Context, request *action_servicepb.GetActionRequest) (*action_servicepb.GetActionResponse, error) {
+		return &action_servicepb.GetActionResponse{Action: &action_servicepb.Action{
+			Group: request.GetGroupKey(), Name: request.GetActionKey(), Description: "test description",
+			InputSchema: &structpb.Struct{Fields: map[string]*structpb.Value{}},
+		}}, nil
+	}
+	invoke(actionsEnv(endpoint), "rpc", "actions", "GetAction", `{"groupKey":"test-group","actionKey":"test-action"}`)
+	invoke(actionsEnv(endpoint), "rpc", "actions", "GetActionPolicy", "{}")
+	calls := fake.callLog()
+	if len(calls) != 2 || calls[0].method != "GetAction" || calls[1].method != "GetActionPolicy" {
+		t.Errorf("calls %+v; want GetAction and GetActionPolicy", calls)
 	}
 }

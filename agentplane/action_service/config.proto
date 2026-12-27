@@ -111,6 +111,8 @@ message Settings {
   // Bounds the regex matches of one Action argument-schema validation; waiting behind other validations of the same
   // schema is not counted. 1s when unset.
   google.protobuf.Duration argument_pattern_budget = 32 [(buf.validate.field).duration.gt = {}];
+  // Total wait for policy index recovery before RPC admission. Zero or absent fails immediately.
+  google.protobuf.Duration policy_recovery_wait = 34 [(buf.validate.field).duration.gte = {}];
   agentplane.postgres.background.Runner background_migrations = 33 [(buf.validate.field).required = true];
   // Absent, no operator is admitted.
   agentplane.identity.operator.OperatorOidc operator_oidc = 11;

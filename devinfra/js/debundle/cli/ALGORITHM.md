@@ -85,6 +85,11 @@ a mixture of data and accessor fields. The checker shares the runtime's classifi
 data and accessor descriptors. A generic update preserves the existing property kind; an explicit
 `undefined` counts as a supplied field. The checker tracks successful writes to local objects with
 boolean flags and declines unsupported conversions and realm-dependent errors.
+For a resolved `Object.defineProperties` on modeled objects, the checker snapshots the source's own keys.
+It checks each current own property's enumerability and converts its descriptor in key order. Only after
+all conversions succeed does it define the properties in that same order, bypassing inherited setters.
+A conversion throw leaves getter effects but installs no definitions. A later rejected definition can
+leave earlier writes in place; the checker declines the summary when the error depends on the realm.
 Strict `delete` inspects the own descriptor without calling a getter. Logical assignment reads its reference
 once and follows the right-hand side and write only if the operator requires them. Creating a property by
 assignment requires a proven miss on the whole chain and an extensible ordinary receiver with a non-index key.

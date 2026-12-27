@@ -10,6 +10,10 @@ The directory follows the sibling convention (`cluster/providers/buildbuddy`: th
 `crossplane-provider-`); the image, Flux Kustomization, `Provider` object and SPIFFE ID carry the full
 `crossplane-provider-agentplane`.
 
+Before upgrading the provider, roll out PolicyService and EnvironmentService versions that accept UID-only
+updates and deletes for PolicySet, PolicyBinding, EgressCredential and EnvironmentTemplate. The provider uses
+names for creation and discovery and sends the observed record UID for mutations of existing records.
+
 ## Identity
 
 - The record's name is the external name (default `metadata.name`; immutable).

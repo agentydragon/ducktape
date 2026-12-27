@@ -66,7 +66,7 @@ func (f *Store[S]) Create(name, key string, spec S) error {
 
 func (f *Store[S]) Update(key records.Key, spec S) error {
 	f.updates = append(f.updates, key)
-	if f.current.Key != key {
+	if key.UID == "" || key.UID != f.current.UID {
 		return status.Error(codes.FailedPrecondition, "record UID changed")
 	}
 	f.current.Spec = spec
@@ -75,7 +75,7 @@ func (f *Store[S]) Update(key records.Key, spec S) error {
 
 func (f *Store[S]) Delete(key records.Key) error {
 	f.deletes = append(f.deletes, key)
-	if f.current.Key != key {
+	if key.UID == "" || key.UID != f.current.UID {
 		return status.Error(codes.FailedPrecondition, "record UID changed")
 	}
 	f.current = records.Record[S]{}
@@ -168,7 +168,8 @@ func CheckLifecycle[M records.Declaration, S proto.Message](t *testing.T, declar
 			t.Fatal(err)
 		}
 		f.reconcile(t, 2)
-		wantKey := records.Key{Name: Name, UID: RecordUID}
+		// Updates and deletes must carry only the observed record UID.
+		wantKey := records.Key{UID: RecordUID}
 		if updates := f.store.updates; len(updates) != 1 || updates[0] != wantKey || !proto.Equal(f.store.current.Spec, revised) {
 			t.Fatalf("after update calls %+v, current spec %v", updates, f.store.current.Spec)
 		}

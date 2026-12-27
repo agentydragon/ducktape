@@ -6,9 +6,9 @@ harness is idle, starting the harness if it stopped; it does not acknowledge the
 succeeded. A notice to a suspended Sandbox waits until the Sandbox runs again, and resumes it only when the Sandbox has
 wake on message turned on.
 
-Use `agentplane notifications inbox read` and `agentplane notifications inbox ack`; the commands call the
-Session Dispatcher, which owns your inbox, at the configured Sessions URL. Text output prints each entry's stored
-content as given, quoted; `--json` on `read` prints the full response, with payload bytes as base64.
+The Session Dispatcher owns your inbox. Its RPCs return full ProtoJSON responses.
+Read `.mailbox` and `.entries` from `ReadMailbox`; event payload bytes are base64.
+Use `.status` from `GetMailboxStatus` to check notice delivery.
 
 ## Retrieve and account for entries
 
@@ -16,9 +16,9 @@ Use your Session ID from `AGENTPLANE_SESSION_ID` to address your inbox. The noti
 `through_at_preparation`. They describe when the notice was prepared, not current inbox state.
 Acknowledgement may already have advanced and entries newer than the coverage snapshot may exist.
 
-1. Read a page with `agentplane notifications inbox read SESSION_ID --after CURSOR --limit 100`,
+1. Read a page with `agentplane rpc sessions ReadMailbox '{"sessionId":"SESSION_ID","afterCursor":"CURSOR","limit":100}'`,
    starting from `acknowledged_at_preparation` or a later acknowledgement already verified from
-   `agentplane notifications inbox get SESSION_ID`. `--after` is exclusive; 0 reads from the start. The
+   `agentplane rpc sessions GetMailboxStatus '{"sessionId":"SESSION_ID"}'`. `afterCursor` is exclusive; 0 reads from the start. The
    command is non-destructive and returns a bounded page. Continue with the last returned entry's cursor
    until caught up.
 2. Skip entries already acknowledged. Entries are never discarded while the inbox is unbounded; if a cursor you
@@ -48,7 +48,7 @@ to inbox ack could silently acknowledge unrelated entries.
 
 ## Acknowledge only handled entries
 
-Run `agentplane notifications inbox ack SESSION_ID --through CURSOR` after handling the contiguous prefix.
+Run `agentplane rpc sessions AcknowledgeMailbox '{"sessionId":"SESSION_ID","throughCursor":"CURSOR"}'` after handling the contiguous prefix.
 The command requires an explicit `--through` cursor and prints the updated inbox. Replace `CURSOR` with
 the last cursor of the contiguous prefix you actually handled. A cursor beyond the inbox's last entry is refused with `OUT_OF_RANGE`. This acknowledges
 **every** entry through it, including entries for other Actions or subscriptions; do not skip
@@ -57,7 +57,7 @@ a progress event does not mean the task finished or stop future updates.
 
 Unacknowledged entries do not cause repeated reminders. Retain deferred handling obligations rather
 than expecting another notice for the same entries. If delivery seems broken, run
-`agentplane notifications inbox get SESSION_ID`: it shows the latest notice with its delivery state and why the
+`agentplane rpc sessions GetMailboxStatus '{"sessionId":"SESSION_ID"}'`: it shows the latest notice with its delivery state and why the
 next one has not been sent (`debounce`, `notice_in_flight` or `due`), and source errors on the affected
 subscriptions are on `agentplane notifications subscriptions`.
 

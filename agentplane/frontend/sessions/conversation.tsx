@@ -23,7 +23,7 @@ import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
 import { Harness, SetupState } from "../../proto/session_pb";
 import { GrafanaIcon, LangfuseIcon } from "../ui/brand_icons";
 import { IconChevronDown, IconDotsVertical, IconHistory, SessionBox } from "../ui/icons";
-import { type JSX, useCallback, useEffect, useState } from "react";
+import { type JSX, useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 
 import { displayableError } from "../transport/client";
@@ -35,7 +35,7 @@ import { traceSearchUrl } from "../observability/trace_search";
 import { useThreadSync, type ThreadWindow } from "./thread_sync";
 import { ThreadCommandOutcome, ThreadFeedStatus } from "../../history_service/api/history_service_pb";
 import { historyRows } from "./history_rows";
-import { useRequiredThreadsLive } from "./live";
+import { useRequiredSessionsLive } from "./live";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
 import { streamRegistry, type StreamStatus, useOptionalStreamStatus } from "../transport/stream_status";
 import { RetainedDisclosureProvider } from "../../../util/frontend/transcript/retained_disclosures";
@@ -155,7 +155,7 @@ function AutosuspendHint({
   className: string;
   threadId: string;
 }): JSX.Element | null {
-  const live = useRequiredThreadsLive();
+  const live = useRequiredSessionsLive();
   if (!hint) return null;
   const title = "Autosuspend waits until all sessions on this Sandbox are idle; new work resets the timer.";
   if (hint.blockers?.length) {
@@ -269,7 +269,14 @@ function ConversationBody({
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [admissionError, setAdmissionError] = useState<string | null>(null);
   const sessionClosed = thread.session?.status?.admission === SessionStatus_Admission.CLOSED;
-  const commands = useThreadCommands(thread, entities, delivery);
+  const confirmedIds = useMemo(
+    () =>
+      new Set(
+        history.held.flatMap((row) => (row.entity.case === "confirmedInput" ? row.entity.value.originCommandIds : []))
+      ),
+    [history.held]
+  );
+  const commands = useThreadCommands(thread, confirmedIds, delivery);
   const onInputEchoLoaded = useCallback(
     (commandId: string) => void commands.store.acknowledgeEcho(commandId),
     [commands.store]
@@ -279,9 +286,9 @@ function ConversationBody({
   const controls = view?.entity.case === "viewState" ? view.entity.value.controls : null;
   const operational = view?.entity.case === "viewState" ? view.entity.value.operational : null;
   const syncWritable = history.caughtUp && history.error === null;
-  const threadsLive = useRequiredThreadsLive();
-  const activityFresh = sessionActivityFresh(threadsLive);
-  const snapshotThread = threadsLive.snapshot?.threads.find((candidate) => candidate.metadata.threadId === threadId);
+  const sessionsLive = useRequiredSessionsLive();
+  const activityFresh = sessionActivityFresh(sessionsLive);
+  const snapshotThread = sessionsLive.snapshot?.threads.find((candidate) => candidate.metadata.threadId === threadId);
   const observed = observedSession(snapshotThread, activityFresh);
   const setup = observed?.host.value?.setup;
   const threadCanAcceptInput =
@@ -388,9 +395,6 @@ function ConversationBody({
       active = false;
     };
   }, [harness]);
-  const confirmedIds = new Set(
-    entities.flatMap((row) => (row.entity.case === "confirmedInput" ? row.entity.value.originCommandIds : []))
-  );
   const localCommands = commands.local.commands;
   const commandDelivery = useOptionalStreamStatus("Command delivery", commands.local.dispatchWatch?.connection ?? null);
   const deliveryAttention = delivery.attention;
@@ -496,6 +500,7 @@ function ConversationBody({
   const localTail = (
     <>
       <PendingInputMessages
+        confirmedCommandIds={confirmedIds}
         commands={localCommands}
         entities={entities}
         localSendRows={localSendRows}

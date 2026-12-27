@@ -78,7 +78,7 @@ func (f *Fixture) DatabasePolicyBinding(t *testing.T, name string) *policypb.Pol
 func (f *Fixture) UpdateDatabasePolicySet(t *testing.T, set *policypb.PolicySet) {
 	t.Helper()
 	if _, err := f.policyManager(t).UpdatePolicySet(t.Context(), &policypb.UpdatePolicySetRequest{
-		Name: set.GetIdentity().GetName(), RecordUid: set.GetIdentity().GetUid(), Spec: set.GetSpec(),
+		RecordUid: set.GetIdentity().GetUid(), Spec: set.GetSpec(),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func (f *Fixture) UpdateDatabasePolicySet(t *testing.T, set *policypb.PolicySet)
 func (f *Fixture) DeleteDatabasePolicySet(t *testing.T, set *policypb.PolicySet) {
 	t.Helper()
 	if _, err := f.policyManager(t).DeletePolicySet(t.Context(), &policypb.DeletePolicySetRequest{
-		Name: set.GetIdentity().GetName(), RecordUid: set.GetIdentity().GetUid(),
+		RecordUid: set.GetIdentity().GetUid(),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func (f *Fixture) ReportBindingCondition(t *testing.T, name string, condition *r
 	t.Helper()
 	binding := f.DatabasePolicyBinding(t, name)
 	if _, err := f.policy.ReportPolicyBindingCondition(t.Context(), &policypb.ReportPolicyBindingConditionRequest{
-		Name: name, Uid: binding.GetIdentity().GetUid(), Generation: binding.GetGeneration(), Condition: condition,
+		Uid: binding.GetIdentity().GetUid(), Generation: binding.GetGeneration(), Condition: condition,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func (f *Fixture) SeedPolicies(t *testing.T, objects ...proto.Message) {
 func (f *Fixture) GrantIdentityPolicy(t *testing.T, identity auth.Identity, sets ...string) {
 	t.Helper()
 	if _, err := f.policy.GrantIdentityPolicyBinding(t.Context(), &policypb.GrantIdentityPolicyBindingRequest{
-		IdentityName: identity.Name, IdentityUid: identity.UID, PolicySets: sets,
+		IdentityUid: identity.UID, PolicySets: sets,
 	}); err != nil {
 		t.Fatal(err)
 	}
