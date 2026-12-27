@@ -32,11 +32,25 @@ inductive Pending where
   | promiseCatch (receiver handler : WVal)
   | forward
 
+inductive ResolverAction where
+  | resolve
+  | reject
+  deriving DecidableEq, Repr
+
+structure Resolver where
+  promise : WVal
+  action : ResolverAction
+
+structure ResolverPair where
+  resolve : HostIdentity
+  reject : HostIdentity
+  deriving DecidableEq, Repr
+
 structure State where
-  resolvers : List (HostIdentity × (WVal × Bool)) := []
+  resolvers : List (HostIdentity × Resolver) := []
   /-- Membership is the negation of the pair's shared [[AlreadyResolved]].
   Never recycle identities: already-used functions stay in resolvers. -/
-  openPairs : List (HostIdentity × HostIdentity) := []
+  openPairs : List ResolverPair := []
 
 abbrev Next := Request × Option Pending × State
 
@@ -48,12 +62,13 @@ def recognizes (name : HostIdentity) : Bool :=
     [Promise.identity, Promise.resolve, Promise.reject, Promise.prototypeThen, Promise.prototypeCatch].contains name
 
 /-- Reserve the resolving functions of `promise` (CreateResolvingFunctions, § 27.2.1.3). -/
-def State.resolving (s : State) (promise : WVal) : HostIdentity × HostIdentity × State :=
+def State.resolving (s : State) (promise : WVal) : ResolverPair × State :=
   let resolve := HostIdentity.resolver s.resolvers.length
   let reject := HostIdentity.resolver (s.resolvers.length + 1)
-  (resolve, reject, {
-    resolvers := (resolve, promise, false) :: (reject, promise, true) :: s.resolvers,
-    openPairs := (resolve, reject) :: s.openPairs })
+  let pair := { resolve, reject }
+  (pair, {
+    resolvers := (resolve, ⟨promise, .resolve⟩) :: (reject, ⟨promise, .reject⟩) :: s.resolvers,
+    openPairs := pair :: s.openPairs })
 
 /-- Resolution after the guard has been claimed. Read then before returning to
 the caller. A getter throw rejects instead of escaping the resolving function. -/
@@ -64,12 +79,14 @@ def resolveValue (promise value result : WVal) (s : State) : Next :=
 
 def invokeResolver (name : HostIdentity) (value : WVal) (s : State)
     (errorRealm : Option ErrorRealmSnapshot) : Option Next := do
-  let (promise, reject) ← s.resolvers.lookup name
-  let matchesPair := fun pair : HostIdentity × HostIdentity => pair.1 == name || pair.2 == name
+  let resolver ← s.resolvers.lookup name
+  let matchesPair := fun pair => pair.resolve == name || pair.reject == name
   unless s.openPairs.any matchesPair do return (.done (.prim .undef), none, s)
   -- Claim *before* Get: even a reentrant getter sees an inert pair.
   let claimed := { s with openPairs := s.openPairs.filter (fun pair => !matchesPair pair) }
-  if reject then return (.prim (.settlePromise true) [promise, value], some .forward, claimed)
+  if resolver.action == .reject then
+    return (.prim (.settlePromise true) [resolver.promise, value], some .forward, claimed)
+  let promise := resolver.promise
   if let .handle target := promise then
     if let .handle source := value then
       if target == source then
@@ -97,8 +114,9 @@ def start (name : HostIdentity) (receiver : WVal) (args : List WVal) (construct 
   | Promise.runThenable, promise@(.handle _), false =>
     match args with
     | [thenable@(.handle _), then_] =>
-      let (resolve, reject, s) := s.resolving promise
-      some (.call then_ thenable [.host resolve, .host reject], some (.promiseExecutor (.prim .undef) reject), s)
+      let (pair, s) := s.resolving promise
+      some (.call then_ thenable [.host pair.resolve, .host pair.reject],
+        some (.promiseExecutor (.prim .undef) pair.reject), s)
     | _ => none
   | _, _, false => invokeResolver name arg s errorRealm
   | _, _, true => none
@@ -111,8 +129,9 @@ def resume (pending : Pending) (v : WVal) (s : State) : Next :=
     | .prim (.str _) => (.throw (.error .type "Promise executor is not a function"), none, s)
     | _ => (.unknown "missing Promise executor type", none, s)
   | .promiseAllocate executor =>
-    let (resolve, reject, s) := s.resolving v
-    (.call executor (.prim .undef) [.host resolve, .host reject], some (.promiseExecutor v reject), s)
+    let (pair, s) := s.resolving v
+    (.call executor (.prim .undef) [.host pair.resolve, .host pair.reject],
+      some (.promiseExecutor v pair.reject), s)
   | .resolveBrand value =>
     match v with
     | .prim (.bool true) => (.get value (propertyKey "constructor"), some (.resolveConstructor value), s)
@@ -135,8 +154,8 @@ def resume (pending : Pending) (v : WVal) (s : State) : Next :=
       (.prim .allocatePromise [], some (.promiseReaction receiver fulfill reject), s)
     | _ => (.unknown "Promise.then requires the intrinsic species", none, s)
   | .promiseReaction receiver onFulfilled onRejected =>
-    let (resolve, reject, s) := s.resolving v
-    (.prim .performPromiseThen [receiver, onFulfilled, onRejected, v, .host resolve, .host reject],
+    let (pair, s) := s.resolving v
+    (.prim .performPromiseThen [receiver, onFulfilled, onRejected, v, .host pair.resolve, .host pair.reject],
       some (.promiseFinish v), s)
   | .promiseCatch receiver handler => (.call v receiver [.prim .undef, handler], some .forward, s)
   | .promiseStatic value true => (.prim (.settlePromise true) [v, value], some (.promiseFinish v), s)
