@@ -189,21 +189,19 @@ func testStorage(t *testing.T) *Storage {
 	if err := os.MkdirAll(filepath.Dir(workspace), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	storage.Paths = map[string]string{
-		"kernel":         filepath.Join(storage.liveDirectory, "vmlinux"),
-		"rootfs":         filepath.Join(storage.liveDirectory, "rootfs.ext4"),
-		"runner":         filepath.Join(storage.liveDirectory, "runner.img"),
-		"state":          filepath.Join(state, "disk.img"),
-		"runtime_volume": filepath.Join(root, "runtime", "disk.img"),
-		"workspace":      workspace,
-		"config":         filepath.Join(storage.liveDirectory, "config.iso"),
-		"launch":         filepath.Join(storage.liveDirectory, "launch.iso"),
-		"trust":          filepath.Join(storage.liveDirectory, "trust.iso"),
+	storage.Paths["state"] = filepath.Join(state, "disk.img")
+	storage.Paths["runtime_volume"] = filepath.Join(root, "runtime", "disk.img")
+	storage.Paths["workspace"] = workspace
+	for _, name := range []string{"rootfs", "config", "launch", "trust"} {
+		storage.Paths[name] = filepath.Join(storage.liveDirectory, filepath.Base(storage.Paths[name]))
 	}
-	for name, path := range storage.Paths {
-		if err := os.WriteFile(path, []byte(name), 0o600); err != nil {
+	for _, name := range []string{"rootfs", "state", "runtime_volume", "workspace", "config", "launch", "trust"} {
+		if err := os.WriteFile(storage.Paths[name], []byte(name), 0o600); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := storage.Prepare(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 	return storage
 }
@@ -240,15 +238,11 @@ func TestCheckpointRestoresMatchingMemoryAndDisks(t *testing.T) {
 	if err := storage.ClearActive(); err != nil {
 		t.Fatal(err)
 	}
-	unchanged, err := os.Stat(storage.Paths["runner"])
-	if err != nil {
-		t.Fatal(err)
-	}
 	// Equal-sized stale contents must be replaced with the checkpoint copy.
 	if err := os.WriteFile(storage.Paths["rootfs"], []byte("stale!"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(storage.Paths["config"]); err != nil {
+	if err := os.Remove(storage.Paths["runtime_volume"]); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(storage.Paths["state"], []byte("later state"), 0o600); err != nil {
@@ -267,19 +261,11 @@ func TestCheckpointRestoresMatchingMemoryAndDisks(t *testing.T) {
 	if err := storage.Restore(ctx, loaded); err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string]string{"rootfs": "rootfs", "config": "config", "state": "state", "workspace": "workspace"} {
+	for name, want := range map[string]string{"rootfs": "rootfs", "runtime_volume": "runtime_volume", "state": "state", "workspace": "workspace"} {
 		data, err := os.ReadFile(storage.Paths[name])
 		if err != nil || string(data) != want {
 			t.Fatalf("restored %s = %q, %v", name, data, err)
 		}
-	}
-	restored, err := os.Stat(storage.Paths["runner"])
-	if err != nil || os.SameFile(unchanged, restored) {
-		t.Fatalf("unchanged live runner disk was not replaced: %v", err)
-	}
-	runner, err := os.ReadFile(storage.Paths["runner"])
-	if err != nil || string(runner) != "runner" {
-		t.Fatalf("restored runner disk = %q, %v", runner, err)
 	}
 	generation := filepath.Join(storage.Work, manifest.Generation)
 	for name, want := range map[string]string{"memory": "RAM at suspended boundary", "vmstate": "VMM at suspended boundary"} {
@@ -343,44 +329,103 @@ func TestCheckpointMovesCapturedFilesIntoGeneration(t *testing.T) {
 	}
 }
 
-func TestCheckpointRestoresOptionalInitrdAfterLauncherRestart(t *testing.T) {
-	ctx := context.Background()
+func TestPrepareUsesMountedInputsAndPrivateRoot(t *testing.T) {
+	storage := testStorage(t)
+	boot := storage.config.GetBootDirectory()
+	if err := os.Remove(storage.Paths["rootfs"]); err != nil {
+		t.Fatal(err)
+	}
+	initrd := filepath.Join(boot, "initramfs.cpio")
+	if err := os.WriteFile(initrd, []byte("modules"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := storage.Prepare(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"kernel": filepath.Join(boot, "vmlinux"),
+		"initrd": initrd,
+		"runner": filepath.Join(storage.config.GetRunnerDirectory(), "disk", "runner.img"),
+	} {
+		if got := storage.Paths[name]; got != want {
+			t.Fatalf("%s path = %q, want %q", name, got, want)
+		}
+		if _, err := os.Stat(filepath.Join(storage.liveDirectory, filepath.Base(want))); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("unexpected staged %s: %v", name, err)
+		}
+	}
+	root := storage.Paths["rootfs"]
+	if data, err := os.ReadFile(root); err != nil || string(data) != "rootfs source" {
+		t.Fatalf("private root = %q, %v", data, err)
+	}
+	if err := os.WriteFile(root, []byte("guest write"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(boot, "rootfs.ext4")); err != nil || string(data) != "rootfs source" {
+		t.Fatalf("guest write changed seed: %q, %v", data, err)
+	}
+}
+
+func TestCheckpointReusesImmutableInputsAfterLauncherRestart(t *testing.T) {
 	storage := testStorage(t)
 	source := filepath.Join(storage.config.GetBootDirectory(), "initramfs.cpio")
 	if err := os.WriteFile(source, []byte("boot modules"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := storage.selectInitrd(); err != nil {
+	if err := storage.Prepare(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err := copyAndSync(ctx, source, storage.Paths["initrd"]); err != nil {
-		t.Fatal(err)
+	before := make(map[string]os.FileInfo)
+	for _, name := range []string{"kernel", "initrd", "runner", "config", "launch", "trust"} {
+		info, err := os.Stat(storage.Paths[name])
+		if err != nil {
+			t.Fatal(err)
+		}
+		before[name] = info
 	}
 	memory, vmstate := capture(t, storage, "snapshot", "snapshot")
-	manifest, err := storage.Checkpoint(ctx, memory, vmstate, "boot-test")
+	manifest, err := storage.Checkpoint(t.Context(), memory, vmstate, "boot-test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := manifest.Files["initrd"]; !ok {
-		t.Fatal("checkpoint omitted initramfs")
+	if len(manifest.Files) != 6 || len(manifest.InputSHA256) != len(before) {
+		t.Fatalf("unexpected checkpoint contents: %+v", manifest)
 	}
-	path := storage.Paths["initrd"]
-	if err := os.Remove(path); err != nil {
+	delete(storage.Paths, "initrd")
+	storage.inputSHA256 = nil
+	if err := storage.Restore(t.Context(), manifest); err != nil {
 		t.Fatal(err)
 	}
-	delete(storage.Paths, "initrd") // A restarted launcher has not prepared cold-boot files.
-	if err := storage.Restore(ctx, manifest); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil || string(data) != "boot modules" {
-		t.Fatalf("restored initramfs = %q, %v", data, err)
+	for name, original := range before {
+		if manifest.InputSHA256[name] != mustDigest(t, storage.Paths[name]) {
+			t.Fatalf("wrong digest for %s", name)
+		}
+		if _, err := os.Lstat(filepath.Join(storage.Work, manifest.Generation, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("generation contains immutable %s: %v", name, err)
+		}
+		if info, err := os.Stat(storage.Paths[name]); err != nil || !os.SameFile(original, info) {
+			t.Fatalf("restore replaced %s: %v", name, err)
+		}
 	}
 	if err := os.Remove(source); err != nil {
 		t.Fatal(err)
 	}
-	if err := storage.Restore(ctx, manifest); err == nil {
-		t.Fatal("restore accepted a changed boot image without its checkpoint initramfs")
+	if err := storage.Restore(t.Context(), manifest); err == nil {
+		t.Fatal("restore accepted a missing initramfs")
+	}
+}
+
+func TestCheckpointRejectsChangedBootInputs(t *testing.T) {
+	storage := testStorage(t)
+	if err := os.WriteFile(storage.Paths["runner"], []byte("runner change"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	memory, vmstate := capture(t, storage, "ram", "vmstate")
+	if _, err := storage.Checkpoint(t.Context(), memory, vmstate, "boot-test"); err == nil {
+		t.Fatal("checkpoint adopted a changed runner")
+	}
+	if _, err := os.Stat(storage.ManifestPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("invalid checkpoint published: %v", err)
 	}
 }
 
@@ -411,6 +456,15 @@ func TestRestoreValidatesEveryGenerationFileBeforeWriting(t *testing.T) {
 	}{
 		{name: "incomplete file set", change: func(_ *testing.T, manifest *Manifest, _ string) {
 			delete(manifest.Files, "workspace")
+		}},
+		{name: "unexpected disk", change: func(_ *testing.T, manifest *Manifest, _ string) {
+			manifest.Files["runner"] = FileRecord{}
+		}},
+		{name: "missing input digest", change: func(_ *testing.T, manifest *Manifest, _ string) {
+			delete(manifest.InputSHA256, "launch")
+		}},
+		{name: "unexpected input digest", change: func(_ *testing.T, manifest *Manifest, _ string) {
+			manifest.InputSHA256["other"] = manifest.InputSHA256["runner"]
 		}},
 		{name: "missing disk", change: func(t *testing.T, _ *Manifest, generation string) {
 			if err := os.Remove(filepath.Join(generation, "workspace")); err != nil {
@@ -467,6 +521,55 @@ func TestRestoreValidatesEveryGenerationFileBeforeWriting(t *testing.T) {
 	}
 }
 
+func TestRestoreRejectsChangedInputsBeforeWriting(t *testing.T) {
+	for _, name := range []string{"kernel", "runner", "config", "launch", "trust", "initrd"} {
+		t.Run(name, func(t *testing.T) {
+			storage := testStorage(t)
+			memory, vmstate := capture(t, storage, "ram", "state")
+			manifest, err := storage.Checkpoint(t.Context(), memory, vmstate, "boot-test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(storage.Paths["state"], []byte("live"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			path := storage.Paths[name]
+			switch name {
+			case "config":
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+			case "launch":
+				if err := os.Rename(path, path+".original"); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(path+".original", path); err != nil {
+					t.Fatal(err)
+				}
+			case "initrd":
+				if err := os.WriteFile(filepath.Join(storage.config.GetBootDirectory(), "initramfs.cpio"), []byte("added"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			default:
+				data, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				data[0] ^= 1 // Keep the size unchanged.
+				if err := os.WriteFile(path, data, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := storage.Restore(t.Context(), manifest); err == nil {
+				t.Fatal("restore accepted changed immutable input")
+			}
+			if data, err := os.ReadFile(storage.Paths["state"]); err != nil || string(data) != "live" {
+				t.Fatalf("restore overwrote live state: %q, %v", data, err)
+			}
+		})
+	}
+}
+
 func TestReadManifestBindsIdentityBinaryAndBootID(t *testing.T) {
 	storage := testStorage(t)
 	memory, vmstate := capture(t, storage, "ram", "vmstate")
@@ -491,6 +594,26 @@ func TestReadManifestBindsIdentityBinaryAndBootID(t *testing.T) {
 	}
 	if _, err := storage.ReadManifest(); err == nil {
 		t.Fatal("missing Firecracker binary was accepted")
+	}
+}
+
+func TestReadManifestRejectsCheckpointWithoutInputDigests(t *testing.T) {
+	storage := testStorage(t)
+	memory, vmstate := capture(t, storage, "ram", "vmstate")
+	manifest, err := storage.Checkpoint(t.Context(), memory, vmstate, "boot-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest.InputSHA256 = nil
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(storage.ManifestPath, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := storage.ReadManifest(); err == nil {
+		t.Fatal("accepted a checkpoint without immutable input digests")
 	}
 }
 

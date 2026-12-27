@@ -290,19 +290,7 @@ func (s *Supervisor) configure(ctx context.Context, api *API) error {
 	}{s.storage.Paths["kernel"], s.storage.Paths["initrd"], "console=ttyS0 reboot=k panic=1 pci=off root=/dev/vda rootwait rootfstype=ext4 rw init=" + init}); err != nil {
 		return err
 	}
-	for index, drive := range []struct {
-		name     string
-		readonly bool
-	}{
-		{"rootfs", false},
-		{"runner", true},
-		{"state", false},
-		{"workspace", false},
-		{"config", true},
-		{"launch", true},
-		{"trust", true},
-		{"runtime_volume", false},
-	} {
+	for index, drive := range guestDrives {
 		if err := api.Request(ctx, "PUT", "/drives/"+drive.name, struct {
 			ID       string `json:"drive_id"`
 			Path     string `json:"path_on_host"`
