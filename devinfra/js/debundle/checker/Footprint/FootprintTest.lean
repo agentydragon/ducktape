@@ -365,6 +365,11 @@ public def main : IO Unit := do
   check "two maps" .swap [const "a" (make "Map"), const "b" (make "Map")] (ps := members)
   check "argument writes" .keep [counter, const "seen" (make "Array" [.assign (.var "calls") (.num 1)]),
     const "read" (.var "calls")] (ps := members)
+  for (name, arg, expected) in [("negative zero", Expr.num (-0.0), Verdict.swap),
+      ("maximum length", .num 4294967295, .swap), ("string element", .str "2", .swap),
+      ("fractional length", .num 2.5, .opaque), ("length overflow", .num 4294967296, .opaque)] do
+    check s!"Array: {name}" expected [const "seen" (.call (global "Array") [arg]), label] (ps := members)
+    check s!"new Array: {name}" expected [const "seen" (make "Array" [arg]), label] (ps := members)
   -- A collection reads its iterable, and the host makes a date.
   for (name, look) in [("set of an array", make "Set" [.arr [.num 1]]), ("map of an array", make "Map" [.arr []]),
       ("invalid length", make "Array" [.num (-1)]), ("date", make "Date"), ("object", make "Object"),

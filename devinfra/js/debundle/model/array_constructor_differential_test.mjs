@@ -4,6 +4,22 @@ import vm from "node:vm";
 
 const node = Array.from(
   vm.runInNewContext(`
+    const rangeError = (f) => {try { f(); return false; } catch (e) {return e instanceof RangeError;}};
+    function singleArgument(make) {
+      function lengthIs(array, n) {
+        const d = Object.getOwnPropertyDescriptor(array, "length");
+        return Object.is(d.value, n) && d.writable && !d.enumerable && !d.configurable;
+      }
+      const zero = make(-0), max = make(4294967295), number = make(2), text = make("2");
+      const item = Object.getOwnPropertyDescriptor(text, "0");
+      return [lengthIs(zero, 0), Reflect.ownKeys(zero).length === 1,
+        lengthIs(max, 4294967295), Reflect.ownKeys(max).length === 1,
+        lengthIs(number, 2), Reflect.ownKeys(number).length === 1,
+        lengthIs(text, 1), item.value === "2" && item.writable && item.enumerable && item.configurable,
+        rangeError(() => make(-1)), rangeError(() => make(2.5)), rangeError(() => make(4294967296))];
+    }
+    const called = singleArgument(x => Array(x));
+    const constructed = singleArgument(x => new Array(x));
     const sparse = new Array(3);
     const first = [sparse.length === 3, !Object.hasOwn(sparse, "0"), !Object.hasOwn(sparse, "1")];
     sparse[1] = undefined;
@@ -22,17 +38,12 @@ const node = Array.from(
     const denseOne = [Object.hasOwn(one, "0") && one[0] === undefined, one.length === 1];
     const two = new Array(1, 2);
     const denseTwo = [two[0] === 1, two[1] === 2, two.length === 2];
-    const max = new Array(4294967295);
-    const maximum = [max.length === 4294967295, !Object.hasOwn(max, "0")];
     Object.defineProperty(Array.prototype, "0", {set(v) {}, configurable: true});
     const inherited = new Array(3);
     inherited[0] = 7;
     const setter = [!Object.hasOwn(inherited, "0"), inherited.length === 3];
     delete Array.prototype[0];
     Array.prototype.length = 0;
-    const rangeError = (f) => {try { f(); return false; } catch (e) {return e instanceof RangeError;}};
-    const ranges = [rangeError(() => new Array(2.5)), rangeError(() => Array(-1)),
-      rangeError(() => new Array(4294967296))];
     const xs = [5, 6];
     const proto = Array.prototype;
     const originalMethod = typeof proto.at === "function" && proto.at === xs.at;
@@ -94,8 +105,8 @@ const node = Array.from(
       Object.getPrototypeOf(new ClosureProto()) === native,
       Object.getPrototypeOf(new OpaqueProto()) === native,
     ];
-    [...first, ...filled, ...frozenLength, ...denseOne, ...denseTwo, ...maximum, ...setter,
-      ...ranges, ...prototype, xs.at === undefined, ...brands, ...objectPrototype, ...constructors,
+    [...called, ...constructed, ...first, ...filled, ...frozenLength, ...denseOne, ...denseTwo, ...setter,
+      ...prototype, xs.at === undefined, ...brands, ...objectPrototype, ...constructors,
       ...baseConstructors, ...opaqueConstructors, ...opaquePrototypes];
   `)
 ).map(String);
