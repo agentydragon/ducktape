@@ -13,6 +13,7 @@ import (
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
+	"github.com/agentydragon/ducktape/agentplane/policy/internal/rpc"
 	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
@@ -119,6 +120,84 @@ func TestPolicyRecordsGoWithTheirEnvironment(t *testing.T) {
 		if errors.Is(err, identitystore.ErrPolicyNotFound) == kept {
 			t.Errorf("binding %s: read %v, want it kept: %v", name, err, kept)
 		}
+	}
+}
+
+type currentEnvironment struct {
+	descriptor *environmentpb.EnvironmentDescriptor
+}
+
+func (e *currentEnvironment) GetEnvironment(_ context.Context, req *environmentpb.GetEnvironmentRequest, _ ...grpc.CallOption) (*environmentpb.GetEnvironmentResponse, error) {
+	if req.GetEnvironmentUid() != e.descriptor.GetUid() {
+		return nil, status.Error(codes.NotFound, "Environment replaced")
+	}
+	return &environmentpb.GetEnvironmentResponse{Environment: e.descriptor}, nil
+}
+
+func TestLauncherGrantCleanupAfterEnvironmentNameReuse(t *testing.T) {
+	ctx := t.Context()
+	store := openControllerStore(t)
+	identity, err := store.Create(ctx, "launcher", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid := identity.UID.String()
+	env := &currentEnvironment{descriptor: &environmentpb.EnvironmentDescriptor{Name: "target", Uid: uuid.NewString(), IdentityUid: &uid}}
+	service, err := rpc.New("policies", nil, env, nil, nil, nil, nil, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanup := &OwnerCleanup{Policies: store, Environments: env}
+	// Use the same Identity and session_read rule across both incarnations.
+	// Only the Environment owner distinguishes the otherwise identical grants.
+	req := &policypb.PutSandboxLauncherGrantRequest{EnvironmentUid: env.descriptor.Uid, IdentityUid: uid, ExecutionIdentityUid: uid, Grants: []string{"session_read"}}
+	issue := func() (uuid.UUID, uuid.UUID) {
+		t.Helper()
+		if _, err := service.PutSandboxLauncherGrant(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+		set, err := store.Policy(ctx, identitystore.Set, "target.launcher")
+		if err != nil {
+			t.Fatal(err)
+		}
+		binding, err := store.Policy(ctx, identitystore.Binding, "target.launcher")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return set.UID, binding.UID
+	}
+	oldSet, oldBinding := issue()
+	env.descriptor.Uid = uuid.NewString()
+	req.EnvironmentUid = env.descriptor.Uid
+	if _, err := service.PutSandboxLauncherGrant(ctx, req); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("replacement adopted old grant: %v", err)
+	}
+	revoke := &policypb.RevokeSandboxPolicyBindingRequest{EnvironmentUid: req.EnvironmentUid, BindingUid: oldBinding.String()}
+	if _, err := service.RevokeSandboxPolicyBinding(ctx, revoke); status.Code(err) != codes.Aborted {
+		t.Fatalf("replacement revoked old grant: %v", err)
+	}
+	if err := cleanup.refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	newSet, newBinding := issue()
+	if newSet == oldSet || newBinding == oldBinding {
+		t.Fatal("replacement reused a policy UID")
+	}
+	if err := cleanup.refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if set, binding := issue(); set != newSet || binding != newBinding {
+		t.Fatal("cleanup removed the replacement grant")
+	}
+	if _, err := service.RevokeSandboxPolicyBinding(ctx, revoke); status.Code(err) != codes.NotFound {
+		t.Fatalf("stale binding UID: %v", err)
+	}
+	revoke.BindingUid = newBinding.String()
+	if _, err := service.RevokeSandboxPolicyBinding(ctx, revoke); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Policy(ctx, identitystore.Binding, "target.launcher"); !errors.Is(err, identitystore.ErrPolicyNotFound) {
+		t.Fatalf("revoked binding: %v", err)
 	}
 }
 

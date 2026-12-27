@@ -213,11 +213,12 @@ func (f *Fixture) SeedDatabasePolicySet(t *testing.T, name string, spec *resourc
 	}
 }
 
-// StoredPolicySet is a stored PolicySet record with its owner references, which PolicyService does not serve.
+// StoredPolicySet is a stored PolicySet record with its ownership metadata, which PolicyService does not serve.
 type StoredPolicySet struct {
-	Name, UID       string
-	OwnerReferences []*kubernetespb.OwnerReference
-	Spec            *resourcepb.PolicySetSpec
+	Name, UID        string
+	EnvironmentOwner *policypb.PolicyEnvironmentOwner
+	OwnerReferences  []*kubernetespb.OwnerReference
+	Spec             *resourcepb.PolicySetSpec
 }
 
 // DatabasePolicySets reads the fixture's stored PolicySet records.
@@ -230,7 +231,10 @@ func (f *Fixture) DatabasePolicySets(t *testing.T) []StoredPolicySet {
 		if !ok {
 			t.Fatalf("PolicySet %q is stored as %T", record.Name, record.Proto)
 		}
-		result[i] = StoredPolicySet{Name: record.Name, UID: record.UID.String(), OwnerReferences: set.GetOwnerReferences(), Spec: set.GetSpec()}
+		result[i] = StoredPolicySet{
+			Name: record.Name, UID: record.UID.String(), Spec: set.GetSpec(),
+			EnvironmentOwner: set.GetEnvironmentOwner(), OwnerReferences: set.GetOwnerReferences(),
+		}
 	}
 	return result
 }

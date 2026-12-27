@@ -7,12 +7,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
+	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -451,36 +453,10 @@ func TestLauncherGrantPinsTargetAndSubject(t *testing.T) {
 	if err != nil || retry.GetBinding().GetSpec().GetSubject().GetIdentity().GetName() != "" || retry.GetBinding().GetSpec().GetSubject().GetIdentity().GetUid() != request.IdentityUid || retry.GetBinding().GetSubjectIdentityUid() != request.IdentityUid {
 		t.Fatalf("launcher binding = %v, %v", retry, err)
 	}
-	// Simulate the next writer after the reader rollout. Retrying the legacy
-	// request must reuse both records without replacing their ownership or pins.
-	if err := f.store.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
-		for _, kind := range []identitystore.PolicyKind{identitystore.Set, identitystore.Binding} {
-			record, err := tx.Policy(kind, "target.launcher")
-			if err != nil {
-				return err
-			}
-			owner := &policypb.PolicyEnvironmentOwner{Uid: environment.uid}
-			switch stored := record.Proto.(type) {
-			case *recordspb.PolicySet:
-				stored.OwnerReferences, stored.EnvironmentOwner = nil, owner
-			case *recordspb.PolicyBinding:
-				stored.OwnerReferences, stored.EnvironmentOwner = nil, owner
-			}
-			if err := tx.Update(&record); err != nil {
-				return err
-			}
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.actions.PutSandboxLauncherGrant(ctx, request); err != nil {
-		t.Fatal(err)
-	}
-	typed, err := f.provider.GetPolicyBinding(ctx, &policypb.GetPolicyBindingRequest{Name: "target.launcher"})
-	if err != nil || typed.GetBinding().GetIdentity().GetUid() != retry.GetBinding().GetIdentity().GetUid() ||
-		typed.GetBinding().GetEnvironmentOwner().GetUid() != environment.uid || len(typed.GetBinding().GetOwnerReferences()) != 0 {
-		t.Fatalf("typed launcher retry = %v, %v", typed, err)
+	binding := retry.GetBinding()
+	if !proto.Equal(binding.GetEnvironmentOwner(), &policypb.PolicyEnvironmentOwner{Uid: environment.uid}) ||
+		len(binding.GetOwnerReferences()) != 0 || binding.GetLabels()[resolution.IdentityUIDLabel] != request.IdentityUid {
+		t.Fatalf("launcher ownership = %v", binding)
 	}
 	// Neither a changed principal nor a subset of the original operations is a replay.
 	changed := proto.CloneOf(request)
@@ -499,6 +475,71 @@ func TestLauncherGrantPinsTargetAndSubject(t *testing.T) {
 	request.EnvironmentUid = uuid.NewString()
 	_, err = f.actions.PutSandboxLauncherGrant(ctx, request)
 	wantCode(t, "replacement Sandbox cannot reuse launcher grant", err, codes.NotFound)
+}
+
+func TestLauncherReplayPreservesLegacyRecords(t *testing.T) {
+	ctx := testContext(t)
+	env := &environmentRecord{namespace: policyNS, name: "target", uid: uuid.NewString(), identity: "launcher"}
+	f := openPolicyFixture(t, env)
+	req := &policypb.PutSandboxLauncherGrantRequest{
+		EnvironmentUid: env.uid, IdentityUid: f.launcherIdentity(t, "launcher"), Grants: []string{"send_message"},
+	}
+	const name = "target.launcher"
+	owners := []*kubernetespb.OwnerReference{{ApiVersion: reference.EnvironmentAPIVersion, Kind: reference.SandboxKind, Name: env.name, Uid: env.uid}}
+	spec, err := launcherPolicySpec(uuid.MustParse(env.uid), nil, req.Grants)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := newRecord(identitystore.Set, name, &recordspb.PolicySet{Generation: 1, OwnerReferences: owners, Spec: spec})
+	seedPolicy(t, f.store, &set)
+	binding := newRecord(identitystore.Binding, name, &recordspb.PolicyBinding{
+		Generation: 1, OwnerReferences: owners, Labels: map[string]string{resolution.IdentityUIDLabel: req.IdentityUid},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: req.IdentityUid}},
+			PolicySetRefs: []*resourcepb.SetReference{{Uid: set.UID.String()}},
+		},
+	})
+	seedPolicy(t, f.store, &binding)
+	replay := func() {
+		t.Helper()
+		before, err := f.store.PolicyRevision(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.actions.PutSandboxLauncherGrant(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+		if after, err := f.store.PolicyRevision(ctx); err != nil || after != before {
+			t.Fatalf("replay changed policy revision %d to %d: %v", before, after, err)
+		}
+	}
+	replay()
+
+	// Revocation leaves the legacy set in place. A new grant must reuse its
+	// exact UID without converting the set or recreating the old binding UID.
+	if _, err := f.operator.RevokeSandboxPolicyBinding(ctx, &policypb.RevokeSandboxPolicyBindingRequest{
+		EnvironmentUid: env.uid, BindingUid: binding.UID.String(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.actions.PutSandboxLauncherGrant(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := f.store.Policy(ctx, identitystore.Set, name)
+	if err != nil || kept.UID != set.UID || kept.Revision != set.Revision || !proto.Equal(kept.Proto, set.Proto) {
+		t.Fatalf("legacy set changed: %v, %v", kept, err)
+	}
+	replacement, err := f.store.Policy(ctx, identitystore.Binding, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := storedBinding(&replacement)
+	refs := stored.GetSpec().GetPolicySetRefs()
+	if replacement.UID == binding.UID || stored.GetEnvironmentOwner().GetUid() != env.uid || len(stored.GetOwnerReferences()) != 0 ||
+		len(refs) != 1 || refs[0].GetUid() != set.UID.String() {
+		t.Fatalf("replacement binding: %v", replacement)
+	}
+	replay()
 }
 
 func TestCredentialCatalogPublishesDefinitionsAndFencesWrites(t *testing.T) {

@@ -79,12 +79,8 @@ func writeEveryRecordShape(t *testing.T) (policyFixture, map[string]proto.Messag
 	if err != nil {
 		t.Fatal(err)
 	}
-	launcherBinding, err := f.provider.GetPolicyBinding(ctx, &policypb.GetPolicyBindingRequest{Name: "target.launcher"})
-	if err != nil {
-		t.Fatal(err)
-	}
 	want[launcherSet.GetPolicySet().GetIdentity().GetUid()] = &recordspb.PolicySet{
-		Generation: 1, Spec: launcherSet.GetPolicySet().GetSpec(), OwnerReferences: launcherBinding.GetBinding().GetOwnerReferences(),
+		Generation: 1, Spec: launcherSet.GetPolicySet().GetSpec(), EnvironmentOwner: &policypb.PolicyEnvironmentOwner{Uid: environment.uid},
 	}
 	for _, name := range []string{"standing", grant.GetBinding().GetIdentity().GetName(), "target.launcher"} {
 		served, err := f.provider.GetPolicyBinding(ctx, &policypb.GetPolicyBindingRequest{Name: name})
@@ -93,7 +89,7 @@ func writeEveryRecordShape(t *testing.T) (policyFixture, map[string]proto.Messag
 		}
 		binding := served.GetBinding()
 		want[binding.GetIdentity().GetUid()] = &recordspb.PolicyBinding{
-			Generation: binding.GetGeneration(), Labels: binding.GetLabels(), OwnerReferences: binding.GetOwnerReferences(),
+			Generation: binding.GetGeneration(), Labels: binding.GetLabels(), EnvironmentOwner: binding.GetEnvironmentOwner(),
 			Spec: binding.GetSpec(), Status: binding.GetStatus(),
 		}
 	}
