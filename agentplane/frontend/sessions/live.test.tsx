@@ -16,7 +16,7 @@ import { followThreadMetadata } from "../transport/thread_metadata";
 import { type ThreadMetadata, WatchThreadMetadataResponseSchema } from "../../app/api/app_service_pb";
 import { followSessionSummaries } from "../transport/history_service_client";
 import { threadView } from "./testing/state";
-import { combinedConnection, useThreadsLive } from "./live";
+import { combinedConnection, useSessionsLive } from "./live";
 
 it.each([
   {
@@ -68,11 +68,11 @@ afterEach(async () => {
 });
 
 /**
- * Mounts a probe of `useThreadsLive` over mocked watches, once the inventory, App metadata and selected
+ * Mounts a probe of `useSessionsLive` over mocked watches, once the inventory, App metadata and selected
  * summaries watches have delivered one Thread. The probe shows what `read` makes of the live Threads.
  */
 async function liveThread(
-  read: (live: ReturnType<typeof useThreadsLive>) => string,
+  read: (live: ReturnType<typeof useSessionsLive>) => string,
   options: {
     open?: boolean;
     openId?: string;
@@ -112,7 +112,7 @@ async function liveThread(
     return (
       <span>
         {read(
-          useThreadsLive(listing, options.openId ?? (options.open ? value.metadata.threadId : null), options.detailed)
+          useSessionsLive(listing, options.openId ?? (options.open ? value.metadata.threadId : null), options.detailed)
         )}
       </span>
     );
@@ -292,7 +292,7 @@ it("watches activity only for the open Thread and switches it when navigation ch
   const threads = [first, second];
   const listing = { limit: 50, search: null, includeArchived: false };
   function Probe({ open }: { open: string | null }): JSX.Element {
-    const live = useThreadsLive(listing, open);
+    const live = useSessionsLive(listing, open);
     return (
       <span>
         {live.snapshot?.threads

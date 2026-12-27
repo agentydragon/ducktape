@@ -46,7 +46,7 @@ vi.mock("../transport/connect", async (importOriginal) => ({
   },
 }));
 vi.mock("./live", () => ({
-  useRequiredThreadsLive: () => ({ snapshot: null, health: null, stream: liveStream("Threads") }),
+  useRequiredSessionsLive: () => ({ snapshot: null, health: null, stream: liveStream("Threads") }),
 }));
 vi.mock("./composer_drafts", async (importOriginal) => ({
   ...(await importOriginal<typeof ComposerDraftsModule>()),

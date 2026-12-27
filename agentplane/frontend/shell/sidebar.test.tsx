@@ -29,7 +29,7 @@ import {
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
 import { HarnessState, LaunchOutcome, SetupState, Harness } from "../../proto/session_pb";
-import { RoutedThreadsLiveProvider } from "../sessions/live";
+import { RoutedSessionsLiveProvider } from "../sessions/live";
 import { SandboxesLiveProvider } from "../sandboxes/live";
 import { Sidebar } from "./sidebar";
 import { threadViewRecorder } from "../sessions/thread_view_recorder";
@@ -236,7 +236,7 @@ async function render(
     <QueryClientProvider client={createAppQueryClient()}>
       <ActionRenderingContext.Provider value={appActionRendering}>
         <MemoryRouter initialEntries={[options.initialPath ?? "/"]}>
-          <RoutedThreadsLiveProvider>
+          <RoutedSessionsLiveProvider>
             <SandboxesLiveProvider>
               <ConnectionIndicator changes={[]} />
               <Sidebar
@@ -249,7 +249,7 @@ async function render(
                 <Route path="*" element={<LocationProbe />} />
               </Routes>
             </SandboxesLiveProvider>
-          </RoutedThreadsLiveProvider>
+          </RoutedSessionsLiveProvider>
         </MemoryRouter>
       </ActionRenderingContext.Provider>
     </QueryClientProvider>

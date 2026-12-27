@@ -35,7 +35,7 @@ import { traceSearchUrl } from "../observability/trace_search";
 import { useThreadSync, type ThreadWindow } from "./thread_sync";
 import { ThreadCommandOutcome, ThreadFeedStatus } from "../../history_service/api/history_service_pb";
 import { historyRows } from "./history_rows";
-import { useRequiredThreadsLive } from "./live";
+import { useRequiredSessionsLive } from "./live";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
 import { streamRegistry, type StreamStatus, useOptionalStreamStatus } from "../transport/stream_status";
 import { RetainedDisclosureProvider } from "../../../util/frontend/transcript/retained_disclosures";
@@ -155,7 +155,7 @@ function AutosuspendHint({
   className: string;
   threadId: string;
 }): JSX.Element | null {
-  const live = useRequiredThreadsLive();
+  const live = useRequiredSessionsLive();
   if (!hint) return null;
   const title = "Autosuspend waits until all sessions on this Sandbox are idle; new work resets the timer.";
   if (hint.blockers?.length) {
@@ -279,9 +279,9 @@ function ConversationBody({
   const controls = view?.entity.case === "viewState" ? view.entity.value.controls : null;
   const operational = view?.entity.case === "viewState" ? view.entity.value.operational : null;
   const syncWritable = history.caughtUp && history.error === null;
-  const threadsLive = useRequiredThreadsLive();
-  const activityFresh = sessionActivityFresh(threadsLive);
-  const snapshotThread = threadsLive.snapshot?.threads.find((candidate) => candidate.metadata.threadId === threadId);
+  const sessionsLive = useRequiredSessionsLive();
+  const activityFresh = sessionActivityFresh(sessionsLive);
+  const snapshotThread = sessionsLive.snapshot?.threads.find((candidate) => candidate.metadata.threadId === threadId);
   const observed = observedSession(snapshotThread, activityFresh);
   const setup = observed?.host.value?.setup;
   const threadCanAcceptInput =

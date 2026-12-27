@@ -1092,9 +1092,9 @@ ts_library(
 )
 
 ts_library(
-    name = "thread_list",
+    name = "session_list",
     srcs = [
-        "thread_list.tsx",
+        "session_list.tsx",
     ],
     tsconfig = TSCONFIG,
     deps = [
@@ -1163,7 +1163,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":live",
-        ":thread_list",
+        ":session_list",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",

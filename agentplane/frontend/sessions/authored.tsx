@@ -43,7 +43,7 @@ import { COMPOSER_MIN_ROWS, ComposerActions, DraftPicker } from "./composer";
 import { useComposerDrafts, type ComposerDraftState } from "./composer_drafts";
 import { useThreadInventory } from "./thread_inventory";
 import { useOperatorThreadStates } from "./operator_thread_states";
-import { useRequiredThreadsLive, useSessionInventory } from "./live";
+import { useRequiredSessionsLive, useSessionInventory } from "./live";
 import { threadDisplayStatus, sessionActivityFresh, observedSession } from "./thread_status";
 import { AuthoredDraftBadge, ThreadStatusIndicator } from "./thread_status_indicator";
 import {
@@ -183,7 +183,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
     return () => observer.disconnect();
   }, [active, hasNextPage, expand, items.length]);
 
-  const live = useRequiredThreadsLive();
+  const live = useRequiredSessionsLive();
   const identities = new Set(items.map(({ thread }) => thread.agent?.uid).filter(Boolean));
   const sessions = useSessionInventory();
   const candidates = (sessions?.sessions ?? []).filter((s) => identities.has(s.identity?.uid));
@@ -475,7 +475,7 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
   const [ready, setReady] = useState(() => sessionStorage.getItem(pendingThread(session)) !== id);
   const { delivery, observed, status: deliveryStatus, stale } = useDelivery(id, ready ? session : "");
   const linked = delivery !== undefined;
-  const liveThreads = useRequiredThreadsLive();
+  const liveThreads = useRequiredSessionsLive();
   const attached = linked ? liveThreads.snapshot?.threads.find((t) => t.metadata.threadId === session) : undefined;
   const fresh = !stale && sessionActivityFresh(liveThreads);
   const status = threadDisplayStatus(attached, fresh);

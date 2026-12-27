@@ -8,7 +8,7 @@ import { HashRouter, Route, Routes, useLocation, useMatch, useNavigate, useParam
 import { ActionRequests, ActionRequestsProvider } from "../actions/requests";
 import { ActionsAttentionBar } from "../actions/sidebar";
 import { Home } from "../sessions/home";
-import { RoutedThreadsLiveProvider } from "../sessions/live";
+import { RoutedSessionsLiveProvider } from "../sessions/live";
 import { SandboxesLiveProvider } from "../sandboxes/live";
 import type { SettingsTab } from "../settings/dialog";
 import { Sidebar } from "./sidebar";
@@ -266,7 +266,7 @@ export default function App({ threadSync }: { threadSync: ThreadSync }): JSX.Ele
       <ActionRenderingContext.Provider value={APP_ACTION_RENDERING}>
         <ThreadSyncContext.Provider value={threadSync}>
           <HashRouter>
-            <RoutedThreadsLiveProvider>
+            <RoutedSessionsLiveProvider>
               <SandboxesLiveProvider>
                 <DraftPresenceProvider>
                   <OperatorThreadStatesProvider>
@@ -276,7 +276,7 @@ export default function App({ threadSync }: { threadSync: ThreadSync }): JSX.Ele
                   </OperatorThreadStatesProvider>
                 </DraftPresenceProvider>
               </SandboxesLiveProvider>
-            </RoutedThreadsLiveProvider>
+            </RoutedSessionsLiveProvider>
           </HashRouter>
         </ThreadSyncContext.Provider>
       </ActionRenderingContext.Provider>
