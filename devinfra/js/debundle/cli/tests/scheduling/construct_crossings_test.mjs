@@ -5,9 +5,11 @@ import { test } from "node:test";
 import { observeModule } from "../../../test_support/observe_module.mjs";
 import { movedLeaf, runDebundle, stageMove } from "../../check_move.mjs";
 
+const requireAcceptance = process.argv.includes("--require-acceptance");
+
 // Move the prefix and the array together. Only the array crosses the statement.
 // Run each order in a fresh Node process, even when the checker publishes nothing.
-function compare(prefix, statement, element, result, before, after) {
+function compare(prefix, statement, element, result, before, after, mustAccept = false) {
   const array = `const moved = [${element}];`;
   const expose = `export const observed = [moved, ${result}];`;
   const units = [...prefix.keys(), prefix.length + 1];
@@ -20,6 +22,7 @@ function compare(prefix, statement, element, result, before, after) {
 
   const run = runDebundle(["--equivalence-only", entry, operation, out]);
   const verdict = JSON.parse(run.stdout);
+  if (mustAccept) assert.equal(run.status, 0, verdict.reason);
   if (run.status === 0) {
     assert.deepEqual(original, after);
     assert.equal(verdict.guarantee, "all_outcomes");
@@ -35,10 +38,13 @@ const base = ["const src = { a: 1 };", "const alias = src;"];
 const value = (element, result) => ({ output: "", exports: { observed: [[element], result] } });
 const write = "alias.a = 2";
 function pair(statement, result, initial, mutation, before, after, setup = []) {
-  test([...setup, statement].join(" "), () => {
-    const prefix = base.concat(setup);
+  const prefix = base.concat(setup);
+  const name = [...setup, statement].join(" ");
+  test(`independent: ${name}`, () => {
     const unchanged = value(1, initial);
-    compare(prefix, statement, "1", result, unchanged, unchanged);
+    compare(prefix, statement, "1", result, unchanged, unchanged, requireAcceptance);
+  });
+  test(`alias: ${name}`, () => {
     compare(prefix, statement, mutation, result, before, after);
   });
 }
