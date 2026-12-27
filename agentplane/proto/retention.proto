@@ -6,8 +6,6 @@ package agentplane.proto;
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 
-option go_package = "github.com/agentydragon/ducktape/agentplane/proto/retention;retentionpb";
-
 message Retention {
   message Indefinite {}
 

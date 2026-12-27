@@ -2,8 +2,6 @@ syntax = "proto3";
 
 package agentplane.proto;
 
-option go_package = "github.com/agentydragon/ducktape/agentplane/proto/kubernetes;kubernetespb";
-
 // A Kubernetes owner reference as exposed by Agentplane resource views.
 // Controller is false when Kubernetes leaves it unset.
 message OwnerReference {
