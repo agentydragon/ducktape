@@ -9,7 +9,7 @@ public import ESTree.Scan
 public section
 
 
-/-! A pure trace of a linked Operations graph, with each completed or failing
+/-! A pure trace of the linked graph, with each completed or failing
 unit resolved back to its source node. Editor-specific worlds and reporting
 stay with their caller. -/
 

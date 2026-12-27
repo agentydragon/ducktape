@@ -5,7 +5,7 @@ public import Selector.Export
 
 public section
 
-/-! Bridge in-memory selector ownership into the Operations placement model. -/
+/-! Bridge in-memory selector ownership into a graph layout. -/
 namespace Debundle.Checker.Resolved
 
 def Placement.fromSelector (placement : Selector.Export.Placement) : Placement :=

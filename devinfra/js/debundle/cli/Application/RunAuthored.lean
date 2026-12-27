@@ -392,7 +392,7 @@ private def selectionRows {tree files} (certified : List (CertifiedChunk tree fi
       return ⟨chunk.spec.chunk, chunk.file, hit.target.owner, .sourceMatch, hit.target.selectorIndex,
         hit.ordinal, hit.binding, hit.target.names.map Prod.snd⟩
 
-/-- Resolve authored selectors against the very same ASTs used by Operations.
+/-- Resolve authored selectors against the graph’s original ASTs.
 The resulting placements stay in memory throughout the matching and move path. -/
 def runAuthored (host : AuthoredSpec.HostSpec) (source : EntryFile) (out work : System.FilePath)
     (tree : AuthoredSpec.Tree) (chunkModules : List Resolved.ChunkModule)

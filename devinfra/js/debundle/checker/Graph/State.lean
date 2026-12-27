@@ -75,12 +75,11 @@ theorem CheckedLayout.certified {ps baseline originals} (layout : CheckedLayout 
     Relational.Certified (HostPromise.Worlds ps) baseline layout.installed :=
   layout.same.mono fun _ admitted _ => admitted
 
-/-- The graph between operations. Every check compares the current layout,
-`parts`, with the original one, `before` (`installed` with template objects),
-so a state depends only on the operations that were applied to it. `layout`
-is the guarantee of the last check. -/
+/-- The input graph and its checked layout. The initial layout is the
+identity. Placement compares the declared layout against the original
+program; display edits preserve that comparison. -/
 structure GraphState where
-  /-- The host promises that every move check assumes. -/
+  /-- The host promises that the layout check assumes. -/
   promises : List HostPromise
   entry : String
   nodes : Array ESTree.TopLevel
