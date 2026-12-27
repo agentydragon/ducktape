@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { parseModule } from "../../../native_js/parse_module.mjs";
 import { runDebundle } from "../../check_move.mjs";
 
 const fixtures = path.join(import.meta.dirname, "../../fixtures", "lazy_cycles");
@@ -188,4 +189,17 @@ test("--max-import-depth refuses an output whose import chain is deeper, before 
   assert.equal(existsSync(deep.out), false);
   const enough = split("two_module", "depth-3", undefined, ["--max-import-depth", "3"]);
   assert.equal(enough.status, 0, JSON.stringify(enough.verdict));
+});
+
+test("--max-import-depth checks the final graph in annotated AST mode", () => {
+  const fixture = path.join(fixtures, "two_module");
+  const ast = path.join(tmp, "entry.json");
+  writeFileSync(ast, JSON.stringify(parseModule(path.join(fixture, "entry.mjs"))));
+  const check = (limit) => runDebundle(["--max-import-depth", limit, ast, path.join(fixture, "operations.json")]);
+  const deep = check("2");
+  assert.equal(deep.status, 1, deep.stdout + deep.stderr);
+  assert.match(JSON.parse(deep.stdout).reason, /output import depth 3 exceeds --max-import-depth 2/);
+  const enough = check("3");
+  assert.equal(enough.status, 0, enough.stdout + enough.stderr);
+  assert.equal(JSON.parse(enough.stdout).scope, "ast");
 });

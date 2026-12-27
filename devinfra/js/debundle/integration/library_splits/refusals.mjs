@@ -4,10 +4,10 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { SourceTextModule } from "node:vm";
-import { parse as parseJS } from "acorn";
 import { parse, stringify } from "yaml";
 import { runSplit } from "./operations_ladder/replay.mjs";
 import { compare, observe } from "./public_surface.mjs";
+import { indexConstructs } from "./refusal_constructs.mjs";
 import { smoke } from "./smoke.mjs";
 
 const input = path.resolve(process.argv[2]);
@@ -58,23 +58,7 @@ const rows = run.stdout
 assert.equal(rows.length, batch.length, run.stderr);
 assert.equal(run.status, rows.some((row) => row.status === "rejected") ? 1 : 0, run.stderr);
 
-// The verdict names the statement, not the failing interpreter step. Classify
-// its initializer or expression without descending into unevaluated code.
-const source = readFileSync(input, "utf8");
-const { body } = parseJS(source, { ecmaVersion: "latest", sourceType: "module" });
-const units = body.flatMap((stmt) => stmt.declarations ?? [stmt]);
-function construct([start, end]) {
-  const node = units.find(
-    (u) => Buffer.byteLength(source.slice(0, u.start)) === start && Buffer.byteLength(source.slice(0, u.end)) === end
-  );
-  assert.ok(node, `no top-level unit at ${start}:${end}`);
-  const expr = node.type === "VariableDeclarator" ? node.init : (node.expression ?? node);
-  if (expr.type === "ObjectExpression" && expr.properties.some((p) => p.value?.type === "NewExpression")) {
-    return "object with new";
-  }
-  return expr.type;
-}
-
+const constructs = indexConstructs(readFileSync(input, "utf8"));
 const counts = {};
 const stops = new Map();
 for (const row of rows) {
@@ -87,9 +71,11 @@ for (const row of rows) {
     if (!stop) continue;
     const { unit, obstacle } = stop;
     const { range } = failure.units.find((u) => u.id === unit).source;
-    const reason = obstacle === "unsummarized" ? construct(range) : obstacle;
+    const site = range.join(":");
+    const reason = obstacle === "unsummarized" ? constructs.get(site) : obstacle;
+    assert.ok(reason, `no top-level unit at ${site}`);
     const sites = stops.get(reason) ?? new Set();
-    sites.add(range.join(":"));
+    sites.add(site);
     stops.set(reason, sites);
   }
 }

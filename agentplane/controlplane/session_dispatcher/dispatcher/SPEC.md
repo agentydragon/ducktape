@@ -186,6 +186,12 @@ providers retry their appends. Reads stay available.
   `Session.placement` and `Session.placement_generation` expose this snapshot
   without instructions. Generation starts at one, advances on native handoff
   and survives Runtime restart. Older servers omit it.
+- During the reader rollout, Dispatcher accepts either a legacy target or a UID string
+  (`environment_uid` on hosted placements and `executor_environment_uid` on central placements).
+  Mixed encodings are invalid, even for the same UID. Fresh UID-only requests use an authoritative
+  Environment lookup. Retained rows use their checked executor projection. The Dispatcher still
+  writes the legacy target to storage, Session responses, queued deliveries and handoff RPCs.
+  Receipt comparison normalizes private copies only. A retry after handoff uses the original UID.
 - Central sampler V1 keeps today's Sandbox-backed identity, admission, notification and wake
   semantics. Its executor environment is required and fixed for the Session. This is not an optional
   attachment API, and it does not permit a central Session to open without an environment.
@@ -208,7 +214,8 @@ providers retry their appends. Reads stay available.
   Dispatcher checks the same retained owner UID or configured service-caller authority as receipt reads; an
   Identity creator can recover its receipt only when the retained creator Identity name and UID match. An
   unauthorized caller gets `NOT_FOUND` without conflict details. The comparison is shared with
-  transactional creation and includes exact environment name/UID, the named Identity, deterministic spec bytes, and
+  transactional creation and checks the exact Environment UID, any retained and supplied names,
+  the named Identity, deterministic spec bytes after placement normalization, and
   optional setup bytes. Matching retries do not consult live environment inventory or change materialization,
   attribution or wake state. Delegated calls still pass middleware's current
   effective-identity validation and never inherit their actor's privilege. An absent row still requires

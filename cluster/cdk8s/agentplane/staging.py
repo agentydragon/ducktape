@@ -172,7 +172,7 @@ _ACTION_SERVICE_PROFILE = "action_service"
 _CALLER_ACTIONS = {
     "environments": ["get", "list", "resume"],
     "sessions": [
-        "cancel_input",
+        "cancel_dispatch",
         "change_model",
         "change_reasoning_effort",
         "create",

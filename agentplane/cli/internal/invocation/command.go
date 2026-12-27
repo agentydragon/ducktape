@@ -21,6 +21,9 @@ func Group(use, short, long string, children ...*cobra.Command) *cobra.Command {
 }
 
 // GRPCCommand connects one live command to its service and gives its handler the invocation deadline.
+// TODO: Drive simple unary commands and their help from the service descriptors.
+// Share agent-facing method and field descriptions with Actions, but select CLI methods
+// independently. Keep endpoint selection, credentials and deadlines here.
 func GRPCCommand[C any](
 	a *Invocation, group string, newClient func(grpc.ClientConnInterface) C, run func(context.Context, C, []string) error,
 ) func(*cobra.Command, []string) error {

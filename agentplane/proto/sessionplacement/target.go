@@ -34,11 +34,52 @@ func Target(placement *sessionpb.SessionPlacement) *sessionpb.ExactEnvironment {
 // A Runtime additionally checks the old scope against its own credential.
 func ValidExecutor(destination *identitypb.SandboxDestination) bool {
 	target, owner := destination.GetTarget(), destination.GetOwner()
-	if target.GetName() == "" || target.GetUid() == "" {
+	if target.GetUid() == "" {
 		return false
 	}
 	if target.GetNamespace() == "" {
 		return owner == nil
 	}
-	return owner.GetNamespace() == target.GetNamespace() && owner.GetName() == target.GetName()
+	return target.GetName() != "" && owner.GetNamespace() == target.GetNamespace() && owner.GetName() == target.GetName()
+}
+
+// DestinationUID rejects mixed encodings, even when the two UIDs agree.
+func DestinationUID(legacy *sessionpb.ExactEnvironment, uid string) string {
+	if legacy == nil {
+		return uid
+	}
+	if uid != "" {
+		return ""
+	}
+	return legacy.GetUid()
+}
+
+// TargetUID accepts either placement encoding without changing retained bytes.
+func TargetUID(p *sessionpb.SessionPlacement) string {
+	if hosted := p.GetEnvironmentHosted(); hosted != nil {
+		return DestinationUID(hosted.GetEnvironment(), hosted.GetEnvironmentUid())
+	}
+	central := p.GetCentralSamplerV1()
+	return DestinationUID(central.GetExecutorEnvironment(), central.GetExecutorEnvironmentUid())
+}
+
+// NormalizeForComparison converts a private copy for receipt comparison only.
+// Never discard unknown nested data or use the result to deliver queued work.
+func NormalizeForComparison(p *sessionpb.SessionPlacement) bool {
+	uid := TargetUID(p)
+	if uid == "" {
+		return false
+	}
+	if legacy := Target(p); legacy != nil && len(legacy.ProtoReflect().GetUnknown()) != 0 {
+		return false
+	}
+	if hosted := p.GetEnvironmentHosted(); hosted != nil {
+		hosted.Environment = nil
+		hosted.EnvironmentUid = uid
+	} else {
+		central := p.GetCentralSamplerV1()
+		central.ExecutorEnvironment = nil
+		central.ExecutorEnvironmentUid = uid
+	}
+	return true
 }

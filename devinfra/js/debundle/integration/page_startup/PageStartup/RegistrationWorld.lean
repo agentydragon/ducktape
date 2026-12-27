@@ -114,7 +114,7 @@ public def prepare {origin slot location} : M (world origin slot location) Unit 
   let desc ← alloc { proto := none, props := [("configurable", .data (.bool true) true true true),
     ("get", .data (.obj getter) true true true), ("set", .data (.obj setter) true true true)] }
   let descriptor ← toW (.obj desc)
-  defineOwn chromiumErrorConstructor "stackTraceLimit" { value := some (.num 1) }
+  defineOwn chromiumErrorConstructor "stackTraceLimit" { kind := .data (.value (.num 1) none) }
   modifyState fun s => {s with world := {s.world with state := {s.world.state with ctor, proto, descriptor}}}
 
 end PageStartup.Registration

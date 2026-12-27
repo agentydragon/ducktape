@@ -482,7 +482,7 @@ func TestDraftWakeups(t *testing.T) {
 	other.Subject = "other"
 	sibling := scope
 	sibling.ThreadID = uuid.New()
-	observe := wakeups.ObserveKeys(t, db, url, DraftChannel, DraftAccountKey(scope.Operator), DraftKey(scope), DraftAccountKey(other.Operator), DraftKey(other), DraftKey(sibling))
+	observe := wakeups.ObserveKeys(t, db, url, DraftChannel, OperatorKey(scope.Operator), DraftKey(scope), OperatorKey(other.Operator), DraftKey(other), DraftKey(sibling))
 	write := func(base, id uuid.UUID, text string, changed bool) {
 		t.Helper()
 		woke := observe(func() {
@@ -491,7 +491,7 @@ func TestDraftWakeups(t *testing.T) {
 			}
 		})
 		for key, got := range woke {
-			want := changed && (key == DraftAccountKey(scope.Operator) || key == DraftKey(scope))
+			want := changed && (key == OperatorKey(scope.Operator) || key == DraftKey(scope))
 			if got != want {
 				t.Errorf("draft wakeup %q = %t, want %t", key, got, want)
 			}
@@ -502,4 +502,95 @@ func TestDraftWakeups(t *testing.T) {
 	write(uuid.Nil, id, "hello", false)
 	write(id, uuid.Nil, "", true)
 	write(id, uuid.Nil, "", false)
+}
+
+func TestThreadSeenIsMonotonicAndPrivate(t *testing.T) {
+	store, _, _ := openStore(t)
+	ctx := t.Context()
+	scope := OperatorScope{Operator: Operator{Issuer: "issuer", Subject: "alice"}, ThreadID: uuid.New()}
+	for _, change := range []int64{2, 7, 4, 7} {
+		if err := store.AdvanceThreadSeen(ctx, scope, change); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		operator Operator
+		id       uuid.UUID
+		want     int64
+	}{
+		{scope.Operator, scope.ThreadID, 7},
+		{scope.Operator, uuid.New(), 0},
+		{Operator{Issuer: "issuer", Subject: "bob"}, scope.ThreadID, 0},
+		{Operator{Issuer: "other", Subject: "alice"}, scope.ThreadID, 0},
+	} {
+		seen, err := store.OperatorThreadStates(ctx, tc.operator)
+		if err != nil || seen[tc.id.String()].SeenChange != tc.want {
+			t.Fatalf("read positions for %+v: %v, %v", tc, seen, err)
+		}
+	}
+}
+
+func TestThreadTitlesArePrivate(t *testing.T) {
+	store, db, _ := openStore(t)
+	ctx := t.Context()
+	id := uuid.New()
+	alice := OperatorScope{Operator: Operator{Issuer: "issuer", Subject: "alice"}, ThreadID: id}
+	bob := OperatorScope{Operator: Operator{Issuer: "issuer", Subject: "bob"}, ThreadID: id}
+	set := func(scope OperatorScope, title string) {
+		t.Helper()
+		if err := store.SetThreadTitle(ctx, scope, title); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(scope OperatorScope, want OperatorThreadState) {
+		t.Helper()
+		threadStates, err := store.OperatorThreadStates(ctx, scope.Operator)
+		if err != nil || threadStates[id.String()] != want {
+			t.Fatalf("operator thread states for %v: %v, %v", scope, threadStates, err)
+		}
+	}
+	set(alice, "First")
+	check(bob, OperatorThreadState{})
+	check(OperatorScope{Operator: Operator{Issuer: "other", Subject: "alice"}, ThreadID: id}, OperatorThreadState{})
+	set(bob, "Private")
+	if err := store.AdvanceThreadSeen(ctx, alice, 7); err != nil {
+		t.Fatal(err)
+	}
+	check(alice, OperatorThreadState{Title: "First", SeenChange: 7})
+	set(alice, "Second")
+	set(alice, "Second")
+	set(alice, "")
+	check(alice, OperatorThreadState{SeenChange: 7})
+	check(bob, OperatorThreadState{Title: "Private"})
+	var history string
+	err := db.QueryRowContext(ctx, `SELECT string_agg(title, ',' ORDER BY revision)
+ FROM authored_thread_title_revision WHERE operator_issuer=$1 AND operator_subject=$2 AND thread_id=$3`, alice.Issuer, alice.Subject, id).Scan(&history)
+	if err != nil || history != "First,Second," {
+		t.Fatalf("history: %q, %v", history, err)
+	}
+}
+
+func TestOperatorThreadStateWakeups(t *testing.T) {
+	store, db, url := openStore(t)
+	scope := OperatorScope{ThreadID: uuid.New(), Operator: Operator{Issuer: "issuer", Subject: "alice"}}
+	key := OperatorKey(scope.Operator)
+	observe := wakeups.ObserveKeys(t, db, url, OperatorThreadStateChannel, key, OperatorKey(Operator{Issuer: "issuer", Subject: "bob"}))
+	check := func(changed bool, write func() error) {
+		t.Helper()
+		woke := observe(func() {
+			if err := write(); err != nil {
+				t.Fatal(err)
+			}
+		})
+		for k, got := range woke {
+			if got != (changed && k == key) {
+				t.Fatalf("key %q woke=%t, changed=%t", k, got, changed)
+			}
+		}
+	}
+	title := func() error { return store.SetThreadTitle(t.Context(), scope, "First") }
+	check(true, title)
+	check(false, title)
+	check(true, func() error { return store.AdvanceThreadSeen(t.Context(), scope, 5) })
+	check(false, func() error { return store.AdvanceThreadSeen(t.Context(), scope, 2) })
 }

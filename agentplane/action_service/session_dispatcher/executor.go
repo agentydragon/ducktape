@@ -37,6 +37,9 @@ func RequiredServicePeers(action string) serviceexec.ServicePeerRequirements {
 	return serviceexec.ServicePeerRequirements{CallerOnly: action == contract.ActionGitHubWatch}
 }
 
+// TODO: Split get_github_watch into generated PR and branch reads once the Observer
+// can verify the delegated caller's active subscription and match the observed subject.
+// A subscription ID alone must never authorize either read.
 func githubWatch(ctx context.Context, peers serviceexec.SelectedPeers, args contract.GitHubWatchArgs) (any, error) {
 	if peers.Service || peers.Dispatcher == nil || peers.Observations == nil {
 		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "GitHub watch reads require caller delegation and GitHub Observer")

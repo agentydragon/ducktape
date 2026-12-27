@@ -54,7 +54,7 @@ private def scenario : M World.probe (List String) := do
       code :=
         some (.closure (.mk (.fixed "get") .method false [] [.ret (.str "getter")]) ⟨[], .undef, none⟩ []) }
   let getter ← alloc getterObj
-  defineOwn globalObject (.str "accessor") { get := some (.obj getter), configurable := some true }
+  defineOwn globalObject (.str "accessor") { kind := .accessor (.getter (.obj getter) none), configurable := some true }
   let a ← outcome (read "lexical")
   let b ← outcome (getProp call (.obj globalObject) (.str "lexical"))
   let c ← outcome (write "mutable" (.str "after"))
@@ -82,7 +82,7 @@ private def scenario : M World.probe (List String) := do
   -- A setter can replace the binding even though the assignment throws.
   let setter ← makeFunc env (.mk (.fixed "set") .method false ["value"]
     [.expr (.assign (.member .this (.str "service")) (.var "value")), .throw (.str "changed")])
-  defineOwn globalObject (.str "install") { set := some setter, configurable := some true }
+  defineOwn globalObject (.str "install") { kind := .accessor (.setter setter), configurable := some true }
   let next ← ModelTest.runValue 10 env (.obj [])
   let completion ← attempt (write "install" next)
   let after ← read "service"

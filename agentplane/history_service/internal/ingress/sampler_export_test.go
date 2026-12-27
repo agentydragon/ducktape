@@ -258,16 +258,20 @@ func (f samplerExportFixture) openSessionExecutingAs(t *testing.T, identity *ide
 
 func (f samplerExportFixture) openSessionWithAPI(t *testing.T, identity *identitypb.Identity, api protocol.APIStyle) string {
 	t.Helper()
+	return f.openSessionWithPlacement(t, identity, api, &sessionpb.CentralSamplerV1Placement{
+		ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: "test-execution-sandbox", Uid: uuid.NewString()},
+	})
+}
+
+func (f samplerExportFixture) openSessionWithPlacement(t *testing.T, identity *identitypb.Identity, api protocol.APIStyle, placement *sessionpb.CentralSamplerV1Placement) string {
+	t.Helper()
 	platformInstructions := "Fixture Agentplane platform guidance."
-	executorUID := uuid.NewString()
 	sessionID, err := f.source.CreateSession(t.Context(), &harnesshostpb.CreateSessionRequest{
 		SessionId: uuid.NewString(),
 		Spec: &sessionpb.SessionSpec{
-			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{
-				ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: "test-execution-sandbox", Uid: executorUID},
-			}}},
-			Model: "test-model-initial",
-			Cwd:   "/test-workspace",
+			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: placement}},
+			Model:     "test-model-initial",
+			Cwd:       "/test-workspace",
 		},
 		ExecutionIdentity: identity,
 	}, api, &platformInstructions)
@@ -438,10 +442,21 @@ func (c dropJournalProofReply) ProtectPrefix(ctx context.Context, req *session_i
 }
 
 func TestBulkJournalReclamationWithHistory(t *testing.T) {
+	t.Run("named", func(t *testing.T) { testBulkReclamation(t, false) })
+	t.Run("UID only", func(t *testing.T) { testBulkReclamation(t, true) })
+}
+
+func testBulkReclamation(t *testing.T, uidOnly bool) {
 	ctx := t.Context()
 	f := newSamplerExportFixtureWithOptions(t, storage.Options{SamplerServiceActor: transport.CentralSamplerURI},
 		newSamplerExportPlan(0, 0, false), newSamplerExportPlan(0, 0, false))
-	id := f.openSession(t)
+	var id string
+	if uidOnly {
+		id = f.openSessionWithPlacement(t, &identitypb.Identity{Name: f.identity.Identity.Name, Uid: string(f.identity.Identity.UID)}, protocol.APIStyleResponses,
+			&sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: uuid.NewString()})
+	} else {
+		id = f.openSession(t)
+	}
 	if err := f.source.ChangeModels(ctx, id, 6, "before-reclamation"); err != nil {
 		t.Fatal(err)
 	}

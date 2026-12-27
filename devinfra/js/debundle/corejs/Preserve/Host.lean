@@ -99,6 +99,7 @@ theorem visible_inheritedFunctionMethod {owner key : String} {v : Val} (zero : V
   grind
 grind_pattern visible_inheritedFunctionMethod => HostPremises.inheritedFunctionMethod? owner key, Visible V v
 
+keeps_rule intrinsicHostMember
 keeps_rule hostMember
 
 end CoreJS

@@ -1271,6 +1271,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":session_client",
+        "//:node_modules/@connectrpc/connect",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/frontend/transport:connect",
         "//agentplane/frontend/transport:session_dispatcher_client",
@@ -1304,6 +1305,71 @@ agentplane_vitest_test(
     ],
 )
 
+agentplane_vitest_test(
+    name = "thread_inventory_test",
+    srcs = ["thread_inventory.test.tsx"],
+    deps = [
+        ":thread_inventory",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//agentplane/frontend/testing:topbar",
+        "//agentplane/frontend/transport:connect",
+        "//agentplane/frontend/transport:watch_collection",
+        "//agentplane/thread_service/api:threads_pb",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "operator_thread_states_test",
+    srcs = ["operator_thread_states.test.tsx"],
+    deps = [
+        ":operator_thread_states",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/frontend/testing:topbar",
+        "//agentplane/frontend/transport:connect",
+        "//agentplane/frontend/transport:watch_collection",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+ts_library(
+    name = "operator_thread_states",
+    srcs = ["operator_thread_states.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/frontend/transport:app_service_client",
+        "//agentplane/frontend/transport:connect",
+        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/frontend/transport:watch_collection",
+    ],
+)
+
+ts_library(
+    name = "thread_inventory",
+    srcs = ["thread_inventory.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":authored_client",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/transport:connect",
+        "//agentplane/frontend/transport:stream_reader",
+        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/frontend/transport:watch_collection",
+        "//agentplane/thread_service/api:threads_pb",
+    ],
+)
+
 ts_library(
     name = "authored",
     srcs = ["authored.tsx"],
@@ -1315,23 +1381,31 @@ ts_library(
         ":composer",
         ":composer_drafts",
         ":live",
+        ":operator_thread_states",
+        ":thread_inventory",
         ":thread_status",
         ":thread_status_indicator",
+        ":thread_title_css",
         "//:node_modules/@mantine/core",
         "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/react-router",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/notifications:dispatcher_subscriptions",
         "//agentplane/frontend/shell:topbar",
+        "//agentplane/frontend/transport:app_service_client",
         "//agentplane/frontend/transport:client",
         "//agentplane/frontend/transport:connect",
         "//agentplane/frontend/transport:query",
         "//agentplane/frontend/transport:session_dispatcher_client",
         "//agentplane/frontend/transport:stream_reader",
         "//agentplane/frontend/transport:stream_status",
+        "//agentplane/frontend/ui:change_failure",
         "//agentplane/frontend/ui:icons",
+        "//agentplane/frontend/ui:inline_name",
         "//agentplane/frontend/ui:last_seen",
+        "//agentplane/frontend/ui:pending_mark",
         "//agentplane/frontend/ui:placeholder",
         "//agentplane/thread_service/api:threads_pb",
         "//util/frontend:markdown",

@@ -334,8 +334,9 @@ head can mean deletion. This read does not contact GitHub or establish mutation 
 
 ## Stop or reconcile safely
 
-- `sessions__cancel_input` cancels only the named input while its exact Dispatch is still queued,
-  before delivery starts. It needs the Session and command IDs; it cannot undo delivered input.
+- `sessions__cancel_dispatch` takes only `command_id`. It requires control of the command’s Session
+  and can cancel any queued command before forwarding may have started. If the result is uncertain,
+  check `sessions__get_dispatch` with the same ID.
 - `sessions__interrupt_turn` queues an interrupt for the exact active `turn_id` you observed. It
   also needs a caller-minted command UUID. The Dispatch reports delivery;
   interruption is not rollback of effects.

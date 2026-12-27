@@ -39,9 +39,10 @@ theorem setProp_ownWritable {s : State W} {a : Addr} {o : Obj} {old : Val} {e c 
     simp [getNonProxyObj, record, plain]
   simp only [setProp, M.bind_apply, show toKey (.str key) s = .ok (.str key) s from rfl,
     direct, get, noView]
-  rw [setFromWith, setFromWithFuel.eq_1, setFromWithOutcomeFuel.eq_1]
-  simp only [M.bind_apply, inspect, direct, ordinarySetOutcome, lookup, setOnReceiverOutcome,
-    get, field, ordinarySetWithOwnDescriptorReceiver, defineOwnForSet, defineOwnWith, ordinary, ownIndexWrite, noView,
+  rw [setFromWith, setFromWithOutcome, setFromWithOutcomeFuel.eq_1]
+  simp only [M.bind_apply, inspect, direct, ordinarySetOutcome, lookup, setOnReceiverWithOutcome,
+    setOnReceiverOutcome, get, field, ordinarySetWithOwnDescriptorReceiver, defineOwnForSet,
+    defineOwnWith, ordinary, ownIndexWrite, noView,
     Option.isSome_none, Option.isNone_some, Option.getD_some, Bool.and_false, Bool.false_and,
     Bool.false_eq_true, ↓reduceIte]
   suffices put : ((writeObj a (Obj.replaceData key v e c) >>= fun _ => pure SetOutcome.applied) >>=
@@ -55,7 +56,7 @@ Restrict the name to non-indices: a typed array in the chain can absorb an index
 theorem setProp_fresh {s : State W} {a : Addr} {o : Obj} (key : String) (v : Val) (call : Call W)
     (record : s.objAt a = some o) (plain : o.proxy = none)
     (ordinary : o.array = false) (noView : o.integerView = none) (extensible : o.extensible = true)
-    (field : o.props.lookup (.str key) = none) (nonIndex : integerIndex (.str key) = none)
+    (field : o.props.lookup (.str key) = none) (nonIndex : (integerIndex (.str key)).isCanonical = false)
     (lookup : lookupProp a (.str key) s = .ok none s) :
     setProp call (.obj a) (.str key) v s = writeObj a (Obj.replaceData key v true true) s := by
   have inspect : inspectProxyLookup a (.str key) s = .ok none s := by
@@ -68,11 +69,11 @@ theorem setProp_fresh {s : State W} {a : Addr} {o : Obj} (key : String) (v : Val
     simp [getNonProxyObj, record, plain]
   simp only [setProp, M.bind_apply, show toKey (.str key) s = .ok (.str key) s from rfl,
     direct, get, noView]
-  rw [setFromWith, setFromWithFuel.eq_1, setFromWithOutcomeFuel.eq_1]
+  rw [setFromWith, setFromWithOutcome, setFromWithOutcomeFuel.eq_1]
   simp only [M.bind_apply, inspect, direct, ordinarySetOutcome, lookup,
-    inspectMissingIntegerIndex, missingIntegerIndexOwner, nonIndex, setOnReceiverOutcome,
+    inspectMissingIntegerIndex, missingIntegerIndexOwner, nonIndex, setOnReceiverWithOutcome, setOnReceiverOutcome,
     get, field, ordinarySetWithOwnDescriptorReceiver, defineOwnForSet, defineOwnWith, ordinary, extensible, ownIndexWrite,
-    Option.isSome_none, Option.isNone_some, Option.getD_some, Bool.and_false, Bool.false_and,
+    Option.isNone_some, Option.getD_some, Bool.and_false, Bool.false_and,
     Bool.false_eq_true, ↓reduceIte]
   suffices put : ((writeObj a (Obj.replaceData key v true true) >>= fun _ => pure SetOutcome.applied) >>=
     SetOutcome.requireSuccess) s = writeObj a (Obj.replaceData key v true true) s from put

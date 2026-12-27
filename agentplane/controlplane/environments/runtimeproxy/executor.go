@@ -173,7 +173,7 @@ func (g *Gateway) executionRoute(scope *executorpb.ExecutionScope, newSession bo
 		return nil, err
 	}
 	// Check the assignment before revealing a replacement incarnation.
-	if c.identity.GetName() != target.GetName() || c.identity.GetUid() != uid {
+	if c.identity.GetUid() != uid || (target.GetName() != "" && c.identity.GetName() != target.GetName()) {
 		return nil, status.Error(codes.InvalidArgument, "executor does not match the Runtime assignment")
 	}
 	if legacy := target.GetNamespace(); legacy != "" {

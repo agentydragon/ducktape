@@ -7,7 +7,7 @@ stable. Remove resolved items. Priorities live in the [work queue](../TODO.md#re
 ## Constraints
 
 - Check an [authored layout](../SPEC.md#placement-planning-is-out-of-scope).
-  Preserve [output readback](../ARCHITECTURE.md#follow-a-request).
+  Preserve [output readback](../docs/architecture.md#follow-a-request).
   Never decide on an [unproved effect table](../docs/lessons_learned.md#do-not-trust-an-unproved-effect-table).
 - Test each model change against Node and expand the pinned
   [Test262 subset](../model/README.md#test262-execution).

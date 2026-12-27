@@ -80,6 +80,9 @@ func (e *Executor) executionBackend(ctx context.Context, request store.Execution
 	return ctx, e, nil
 }
 
+// TODO: Separate preset discovery from launch. Give the preset owner a ListLaunchPresets
+// RPC and generate the read Action from it. Keep Identity creation, grants, Environment
+// creation and cleanup under one launch operation before generating its Action.
 func dispatch(ctx context.Context, request store.ExecutionRequest, e *Executor) (any, error) {
 	action := request.Action.Name
 	switch action {

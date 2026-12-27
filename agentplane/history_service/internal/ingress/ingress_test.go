@@ -460,6 +460,38 @@ func TestAWorkloadCertificateMixedWithAnUnknownBearerIsUnauthenticated(t *testin
 	}
 }
 
+func TestNativePlacementMatchesAuthenticatedEnvironment(t *testing.T) {
+	ingress := newIngress(t)
+	env := defaultRunnerOf(t).Environment
+	uid := string(env.UID)
+	named := &sessionpb.ExactEnvironment{Name: env.Name, Uid: uid}
+	for _, tc := range []struct {
+		name   string
+		legacy *sessionpb.ExactEnvironment
+		uid    string
+		valid  bool
+	}{
+		{"named", named, "", true},
+		{"UID only", nil, uid, true},
+		{"mixed", named, uid, false},
+		{"wrong UID", nil, uuid.NewString(), false},
+		{"wrong name", &sessionpb.ExactEnvironment{Name: "other", Uid: uid}, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			frame := announce(uuid.New(), 0, "")
+			frame.GetAnnounce().Spec = &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{
+				EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Harness: sessionpb.Harness_HARNESS_CODEX, Environment: tc.legacy, EnvironmentUid: tc.uid},
+			}}}
+			c := ingress.push(t, frame)
+			if tc.valid {
+				c.acknowledged(0, false)
+			} else if count, code := c.acknowledgementsUntilRefused(); count != 0 || code != codes.InvalidArgument {
+				t.Fatalf("got %d acknowledgements, %v", count, code)
+			}
+		})
+	}
+}
+
 func TestACallThatDoesNotOpenWithAnAnnouncementIsRefused(t *testing.T) {
 	upperCase := announce(uuid.New(), 0, "")
 	upperCase.GetAnnounce().SessionId = "0A1B2C3D-4E5F-4A1B-8C2D-3E4F5A6B7C8D"

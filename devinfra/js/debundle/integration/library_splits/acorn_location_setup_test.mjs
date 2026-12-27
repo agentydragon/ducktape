@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, cpSync, existsSync, readFileSync, readdirSync } from "node:fs";
+import { copyFileSync, cpSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { standardBuiltins } from "../../cli/check_move.mjs";
+import { certifyMove, movedReadingEntry, refuseSchedule, standardBuiltins } from "../../cli/check_move.mjs";
 
 const original = readFileSync(process.argv[2]);
 assert.equal(original.length, 204565);
@@ -15,55 +14,40 @@ assert.equal(
 const entry = path.join(process.env.TEST_TMPDIR, "entry.mjs");
 copyFileSync(process.argv[2], entry);
 
-function split(request, out, expectedExit) {
-  const run = spawnSync(process.env.DEBUNDLE, [...standardBuiltins, entry, request, out], {
-    encoding: "utf8",
-  });
-  assert.ifError(run.error);
-  assert.equal(run.status, expectedExit, run.stderr || run.stdout);
-  return JSON.parse(run.stdout);
+const locationNames = ["Position", "SourceLocation", "getLineInfo"];
+const before = await import(pathToFileURL(entry));
+assert.equal(Object.keys(before).length, 22);
+const expected = observe(before);
+
+// The location block can run before setup if it keeps the Position
+// constructor and the write to Position.prototype.offset together.
+async function checkLayout(request, directory, files) {
+  const out = path.join(process.env.TEST_TMPDIR, directory);
+  certifyMove(entry, request, out, standardBuiltins);
+  assert.deepEqual(readdirSync(out).sort(), files);
+  const artifacts = process.env.TEST_UNDECLARED_OUTPUTS_DIR;
+  if (artifacts) cpSync(out, path.join(artifacts, directory), { recursive: true });
+
+  const after = await import(pathToFileURL(path.join(out, "entry.mjs")));
+  assert.deepEqual(Object.keys(after), Object.keys(before));
+  assert.equal("nextLineBreak" in after, false);
+  const location = await import(pathToFileURL(path.join(out, "location.mjs")));
+  const whitespace = await import(pathToFileURL(path.join(out, "whitespace.mjs")));
+  assert.deepEqual(Object.keys(location), locationNames);
+  assert.deepEqual(Object.keys(whitespace), ["isNewLine", "nextLineBreak"]);
+  for (const name of locationNames) assert.equal(after[name], location[name]);
+  assert.equal(after.isNewLine, whitespace.isNewLine);
+  assert.equal(observe(after), expected);
 }
 
-// Leaving the setup code in entry would run Position.prototype.offset ahead of it.
-const rejected = path.join(process.env.TEST_TMPDIR, "rejected");
-const negative = split(process.argv[4], rejected, 1);
-assert.equal(negative.status, "rejected");
-// The first opaque setup statement can change as the checker learns more
-// builtins. The location block must still cross setup with different memory.
-const failure = negative.refusal.scheduleFailure;
-assert.equal(failure.why, "memory", negative.reason);
-assert.equal(failure.binding, "SourceLocation", negative.reason);
-assert.deepEqual(failure.onlyCandidate, [35, 36, 37], negative.reason);
-assert.deepEqual(failure.onlyOriginal, [], negative.reason);
-assert.equal(failure.original.unit, failure.candidate.unit, negative.reason);
-assert.ok(failure.candidate.unit < 35, negative.reason);
-assert.equal(existsSync(rejected), false);
+await checkLayout(process.argv[3], "strict-tree", ["entry.mjs", "location.mjs", "setup.mjs", "whitespace.mjs"]);
+await checkLayout(process.argv[4], "without-setup", ["entry.mjs", "location.mjs", "whitespace.mjs"]);
 
-const out = path.join(process.env.TEST_TMPDIR, "out");
-const verdict = split(process.argv[3], out, 0);
-assert.equal(verdict.status, "accepted");
-assert.equal(verdict.mode, "certified_startup");
-assert.equal(verdict.guarantee, "all_outcomes");
-assert.equal(verdict.reference.end, "normal");
-assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-assert.deepEqual(readdirSync(out).sort(), ["entry.mjs", "location.mjs", "setup.mjs", "whitespace.mjs"]);
-const artifacts = process.env.TEST_UNDECLARED_OUTPUTS_DIR;
-if (artifacts) cpSync(out, path.join(artifacts, "strict-tree"), { recursive: true });
-
-const before = await import(pathToFileURL(entry));
-const after = await import(pathToFileURL(path.join(out, "entry.mjs")));
-assert.deepEqual(Object.keys(after), Object.keys(before));
-assert.equal(Object.keys(before).length, 22);
-assert.equal("nextLineBreak" in after, false);
-const location = await import(pathToFileURL(path.join(out, "location.mjs")));
-const whitespace = await import(pathToFileURL(path.join(out, "whitespace.mjs")));
-assert.deepEqual(Object.keys(location), ["Position", "SourceLocation", "getLineInfo"]);
-assert.deepEqual(Object.keys(whitespace), ["isNewLine", "nextLineBreak"]);
-for (const name of Object.keys(location)) assert.equal(after[name], location[name]);
-assert.equal(after.isNewLine, whitespace.isNewLine);
+// Moving only the prototype write reads Position before its initialization.
+refuseSchedule(original, [36], movedReadingEntry, standardBuiltins);
 
 function observe(api) {
-  for (const name of Object.keys(location)) assert.equal(api.Parser.acorn[name], api[name]);
+  for (const name of locationNames) assert.equal(api.Parser.acorn[name], api[name]);
   const spot = api.getLineInfo("a\r\nb\u2028😀", 7);
   assert.ok(spot instanceof api.Position);
   const shifted = spot.offset(3);
@@ -102,4 +86,3 @@ function observe(api) {
   );
   return JSON.stringify({ ast, comments, tokens, failure });
 }
-assert.equal(observe(after), observe(before));

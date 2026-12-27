@@ -15,6 +15,22 @@ def descriptorInput (v : Val) : M W Addr :=
   | .obj .. | .error .. | .host .. => requireObj "property description" v
   | _ => Error.raiseTypeUnobserved "property description is not an object"
 
+/-- Classify only after all observable field reads and callable checks.
+The only rejected combination is a mixture of data and accessor fields. -/
+def Desc.fromFields? (enumerable configurable : Option Bool) (value : Option Val)
+    (writable : Option Bool) (get set : Option Val) : Option Desc :=
+  match value, writable, get, set with
+  | none, none, none, none => some ⟨.generic, enumerable, configurable⟩
+  | some v, w, none, none => some ⟨.data (.value v w), enumerable, configurable⟩
+  | none, some w, none, none => some ⟨.data (.writable w), enumerable, configurable⟩
+  | none, none, some g, s => some ⟨.accessor (.getter g s), enumerable, configurable⟩
+  | none, none, none, some s => some ⟨.accessor (.setter s), enumerable, configurable⟩
+  | _, _, _, _ => none
+
+def requireDesc : Option Desc → M W Desc
+  | some d => pure d
+  | none => Error.raiseTypeUnobserved "a property descriptor has both accessors and a value"
+
 /-- [ToPropertyDescriptor](https://tc39.es/ecma262/#sec-topropertydescriptor).
 For modeled descriptors, read each present field in order, including inherited
 getters. Reject a bad getter before looking for a setter. Check for a mixture
@@ -54,10 +70,7 @@ def toDesc (call : Call W) (v : Val) : M W Desc := do
   let writable ← flag "writable"
   let get ← callable "get"
   let set ← callable "set"
-  if (get.isSome || set.isSome) && (value.isSome || writable.isSome) then
-    Error.raiseTypeUnobserved "a property descriptor has both accessors and a value"
-  else
-    pure { value, writable, get, set, enumerable, configurable }
+  requireDesc (Desc.fromFields? enumerable configurable value writable get set)
 
 def definePropertiesKeys (source : Val) : M W (List PropertyKey) :=
   match source with

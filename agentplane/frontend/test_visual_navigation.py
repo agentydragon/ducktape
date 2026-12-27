@@ -704,6 +704,45 @@ async def test_long_thread_name_sandbox_label(view: VisualPage, app: AgentplaneF
     await view.capture()
 
 
+async def test_authored_unread_and_title(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.AUTHORED_THREADS)
+    await app.mount_app("/threads")
+    page = view.page
+    sidebar = page.get_by_role("navigation")
+    unread = sidebar.get_by_role("img", name="Unread changes")
+    await expect(unread).to_be_visible()
+    await view.capture(name="unread-thread", target=sidebar)
+    await sidebar.get_by_role("link", name=re.compile("public-coder")).click()
+    await expect(unread).to_have_count(0)
+    title = page.get_by_role("textbox", name="Thread name", exact=True)
+    await title.fill("WAL investigation")
+    await title.press("Enter")
+    await expect(sidebar.get_by_role("link", name=re.compile("WAL investigation"))).to_be_visible()
+    await expect(unread).to_have_count(0)
+    await title.fill("Discard this change")
+    await title.press("Escape")
+    await expect(title).to_have_value("WAL investigation")
+    await view.capture(name="named-thread")
+
+
+async def test_authored_live_reorder(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.AUTHORED_THREADS)
+    await app.other_thread_reply("")
+    await app.mount_app(f"/threads/demo?session={IDLE_THREAD}")
+    page = view.page
+    rows = page.get_by_role("navigation").get_by_role("tabpanel", name="Threads").get_by_role("link")
+    await expect(rows).to_have_count(2)
+    await expect(rows.first).to_contain_text("public-coder")
+    editor = page.get_by_role("textbox", name="Message", exact=True)
+    await editor.fill("Check the checkpoint times too.")
+    await app.other_thread_reply("Review complete.")
+    await expect(rows.first).to_contain_text("Review complete.")
+    await expect(rows.first.get_by_role("img", name="Unread changes")).to_be_visible()
+    await expect(rows.last).to_contain_text("public-coder")
+    await expect(editor).to_have_value("Check the checkpoint times too.")
+    await view.capture(name="live-thread-reorder")
+
+
 async def test_authored_sidebar(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.AUTHORED_THREADS)
     await app.set_flag(Flag.CENTRAL_SAMPLER_ENABLED)

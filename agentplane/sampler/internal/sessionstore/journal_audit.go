@@ -529,7 +529,7 @@ func auditHistoryBinding(ctx context.Context, tx *sql.Tx, h auditHeader, through
 	matches := func(value sql.NullString, want string) bool { return value.Valid && value.String == want }
 	if !matches(binding.SourceID, h.sourceID) || !matches(binding.WriterServiceURI, journalAuditWriter) ||
 		!matches(binding.ExecutionIdentityName, identity.GetName()) || !matches(binding.ExecutionIdentityUID, identity.GetUid()) ||
-		!matches(binding.EnvironmentName, executor.GetName()) || !matches(binding.EnvironmentUID, executor.GetUid()) {
+		(binding.EnvironmentName.Valid && executor.GetName() != "" && binding.EnvironmentName.String != executor.GetName()) || !matches(binding.EnvironmentUID, executor.GetUid()) {
 		return meta, "history_binding_mismatch", nil
 	}
 	if meta.cursor < through {

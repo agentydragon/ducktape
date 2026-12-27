@@ -47,6 +47,22 @@ func entryDigests(t *testing.T, events []*eventlogpb.EventEntry) [][]byte {
 	return digests
 }
 
+func TestJournalProtectionPinsUIDWithOptionalName(t *testing.T) {
+	events := repackTestEntries(4)
+	store, journal, storeID := protectionFixture(t, events)
+	ctx := t.Context()
+	journal.Executor.Name = "wrong"
+	_, err := store.SamplerJournalStatus(ctx, journal)
+	assertError(t, err, ErrNotFound)
+	journal.Executor.Name = ""
+	if _, _, err := store.ProtectPrefix(ctx, journal, storeID, 0, entryDigests(t, events)); err != nil {
+		t.Fatalf("UID-only prefix protection: %v", err)
+	}
+	journal.Executor.UID = uuid.NewString()
+	_, err = store.SamplerJournalStatus(ctx, journal)
+	assertError(t, err, ErrNotFound)
+}
+
 func TestSamplerJournalStatusSeparatesDataAndSnapshotCursors(t *testing.T) {
 	store, journal, _ := protectionFixture(t, repackTestEntries(4))
 	ctx := t.Context()

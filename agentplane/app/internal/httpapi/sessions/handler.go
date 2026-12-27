@@ -131,11 +131,23 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	if setupScript != nil && utf8.RuneCountInString(*setupScript) > MaxSetupScriptCharacters {
 		return nil, status.Error(codes.InvalidArgument, "setup script exceeds maximum length")
 	}
-	if exact := sessionplacement.Target(spec.GetPlacement()); exact != nil && exact.GetName() == "" {
-		exact.Name = environment.GetName()
-	}
 	if !matchesEnvironment(environment.GetName(), environment.GetUid(), spec.GetPlacement()) {
 		return nil, status.Error(codes.InvalidArgument, "Session placement does not match requested Sandbox")
+	}
+	// During reader rollout the Dispatcher may still require a named placement.
+	p := spec.GetPlacement()
+	if exact := sessionplacement.Target(p); exact != nil {
+		exact.Name = environment.GetName()
+	} else {
+		target := &sessionpb.ExactEnvironment{Name: environment.GetName(), Uid: environment.GetUid()}
+		if hosted := p.GetEnvironmentHosted(); hosted != nil {
+			hosted.Environment = target
+			hosted.EnvironmentUid = ""
+		} else {
+			central := p.GetCentralSamplerV1()
+			central.ExecutorEnvironment = target
+			central.ExecutorEnvironmentUid = ""
+		}
 	}
 	spec.Cwd = replaceSessionID(spec.GetCwd(), id.String())
 	if err := h.thread.OpenThread(ctx, id); err != nil {
@@ -162,7 +174,7 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 
 func matchesEnvironment(name, uid string, placement *sessionpb.SessionPlacement) bool {
 	target := sessionplacement.Target(placement)
-	return target.GetName() == name && target.GetUid() == uid
+	return uid != "" && sessionplacement.TargetUID(placement) == uid && (target.GetName() == "" || target.GetName() == name)
 }
 
 func sessionRPCError(err error, operation string) error {

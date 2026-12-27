@@ -30,7 +30,7 @@ service EnvironmentService {
   // those covered by read grants. The Action Service profile can see the inventory with an inventory grant.
   // Pass next_page_token as page_token under the same authority to continue. Empty pages are valid.
   rpc ListEnvironments(ListEnvironmentsRequest) returns (ListEnvironmentsResponse) {
-    option (agentplane.proto.action) = { effect: READ legacy_name: "list" };
+    option (agentplane.proto.action) = { effect: EFFECT_READ legacy_name: "list" };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Opens with one `upsert` per caller-visible Environment, then `caught_up`, then sends coalesced updates and
@@ -41,7 +41,7 @@ service EnvironmentService {
   // Select an Environment by UID.
   rpc GetEnvironment(GetEnvironmentRequest) returns (GetEnvironmentResponse) {
     option (agentplane.proto.action) = {
-      effect: READ
+      effect: EFFECT_READ
       legacy_name: "get"
       description: "Refresh an Environment by UID. NOT_FOUND can mean absent, replaced, or outside your visibility."
     };
@@ -83,7 +83,7 @@ service EnvironmentService {
   }
   rpc ResumeEnvironment(ResumeEnvironmentRequest) returns (ResumeEnvironmentResponse) {
     option (agentplane.proto.action) = {
-      effect: WRITE
+      effect: EFFECT_WRITE
       legacy_name: "resume"
       description: "Request resume using the UID and resume_token from a fresh environments__get. Acceptance does not mean readiness. After an uncertain reply, refresh the descriptor before deciding whether to resume again."
     };

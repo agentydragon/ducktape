@@ -54,12 +54,16 @@ message ExactEnvironment {
 
 message EnvironmentHostedPlacement {
   ExactEnvironment environment = 1;
+  // Reader rollout: accept either encoding. Writers still use the message above.
+  string environment_uid = 3;
   // Only CLAUDE or CODEX is valid. Native harness storage selection is a separate contract.
   Harness harness = 2;
 }
 
 message CentralSamplerV1Placement {
   ExactEnvironment executor_environment = 1;
+  // Reader rollout: accept either encoding. Writers still use the message above.
+  string executor_environment_uid = 2;
 }
 
 enum HarnessState {

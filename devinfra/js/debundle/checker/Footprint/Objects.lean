@@ -57,9 +57,8 @@ private def readDescriptor? (n : Nat) (call : Invoke n) (base : Val) (p : Option
   | _ => failure
 
 /-- A getter runs with the original receiver, including for an inherited property. -/
-private def getFrom? (n : Nat) (call : Invoke n) (a : Addr) (k : PropertyKey) :
+private def getFromLookup? (n : Nat) (call : Invoke n) {a : Addr} {k : PropertyKey} (lookup : Lookup s a k) :
     Search (Run s (fun w => (getFrom (Machine.call n) a (.obj a) k : M w Val))) := do
-  let lookup ← lookup? s a k
   let read ← readDescriptor? n call (.obj a) lookup.descriptor
   return ⟨merge lookup.reads read.reads, read.edits, read.outcome, fun w t region agree => by
     have info := lookup.correct t (agree.mono fun _ mem => mem_merge.mpr (.inl mem))
@@ -68,6 +67,10 @@ private def getFrom? (n : Nat) (call : Invoke n) (a : Addr) (k : PropertyKey) :
     rw [getFrom_of_noProxy _ _ info.1]
     simp only [getOrdinaryFromWith, M.bind_apply, info.2]
     exact body.2 (host.mono fun _ mem => mem_merge.mpr (.inr mem))⟩
+
+private def getFrom? (n : Nat) (call : Invoke n) (a : Addr) (k : PropertyKey) :
+    Search (Run s (fun w => (getFrom (Machine.call n) a (.obj a) k : M w Val))) := do
+  getFromLookup? n call (← lookup? s a k)
 
 /-- Full ordinary lookup after the symbolic own-property fast path. -/
 def readProperty? (n : Nat) (call : Invoke n) (a : Addr) (key : Val) :
@@ -86,7 +89,7 @@ def setProperty? (n : Nat) (base key v : Val) :
       match field : o.props.lookup (.str name) with
       | none =>
         if ok : text = (name : JSString) ∧ a.region ≠ 0 ∧ o.proxy = none ∧ o.array = false ∧
-            o.integerView = none ∧ o.extensible = true ∧ integerIndex (.str name) = none then do
+            o.integerView = none ∧ o.extensible = true ∧ (integerIndex (.str name)).isCanonical = false then do
           let result ← lookup? s a (.str name)
           if absent : result.descriptor = none then
             let f := Obj.withWrite (Obj.replaceData name v true true)
@@ -191,9 +194,13 @@ private def field? (n : Nat) (call : Invoke n) (a : Addr) (k : String) :
   let info ← lookup? s a k
   let found : Run s (fun w => (lookupProp a k : M w (Option Property))) :=
     ⟨info.reads, [], .ok info.descriptor, fun _ t _ agree => ⟨trivial, fun _ => (info.correct t agree).2⟩⟩
+  -- Presence leaves the state unchanged. Reuse its evidence only for this Get:
+  -- a getter can change the descriptor before the next field is examined.
   found.bind fun _ =>
-    Run.branch (fun _ => do (← readProperty? n call a (.str k)).then_ fun _ _ => blind_pure _)
-      fun _ => return .ret none
+    Run.branch (fun _ => do
+      let read : Run s (fun w => (getProp (Machine.call n) (.obj a) (.str k) : M w Val)) :=
+        (← getFromLookup? n call info).cast fun _ _ _ _ => rfl
+      read.then_ fun _ _ => blind_pure _) fun _ => return .ret none
 
 private def flag? (n : Nat) (call : Invoke n) (a : Addr) (k : String) :
     Search (Run s (fun w => (do
@@ -225,6 +232,11 @@ private def accessor? (n : Nat) (call : Invoke n) (a : Addr) (k : String) :
         fun _ => Run.branch (fun _ => return .ret _) fun _ => failure).cast fun _ _ _ _ => rfl
     | _ => failure
 
+private def requireDesc? (d : Option Desc) : Search (Run s (fun w => (requireDesc d : M w Desc))) :=
+  match d with
+  | some desc => return .ret desc
+  | none => failure
+
 private def toDesc? (n : Nat) (call : Invoke n) (a : Addr) :
     Search (Run s (fun w => (toDesc (Machine.call n) (.obj a) : M w Desc))) := do
   (← flag? n call a "enumerable").bind fun _ => do
@@ -232,8 +244,7 @@ private def toDesc? (n : Nat) (call : Invoke n) (a : Addr) :
       (← field? n call a "value").bind fun _ => do
         (← flag? n call a "writable").bind fun _ => do
           (← accessor? n call a "get").bind fun _ => do
-            (← accessor? n call a "set").bind fun _ =>
-              Run.branch (fun _ => failure) fun _ => return .ret _
+            (← accessor? n call a "set").bind fun _ => requireDesc? _
 
 /-- Use the evaluator's descriptor conversion and DefineOwnProperty branches.
 Refuse unsupported conversions and realm-dependent TypeError creation. -/

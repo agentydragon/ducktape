@@ -1,5 +1,6 @@
 module
 
+import Cli.Application.Publish
 import Cli.Application.RunAuthored
 import Cli.Application.RunLog
 import Cli.Args
@@ -63,7 +64,7 @@ An authored placement with a `startup` deployment section also requires
 normal startup and matching observations in that deployment before publication.
 Its evidence is reported only after the output passes readback. -/
 private def runOne (flagged : Flags) (args : List String)
-    (trial : Option (IO.Ref (Option TrialInput))) (selectorsOnly : Bool := false)
+    (mode : AuthoredMode)
     (proposalIndex : Option Nat := none) (session := false) (emit : Json → IO Unit := writeVerdict) : IO UInt32 := do
   let kept ← IO.mkRef ({} : Receipt.History)
   let refusal ← IO.mkRef (none : Option LogRefusal)
@@ -76,7 +77,7 @@ private def runOne (flagged : Flags) (args : List String)
       proposalIndex.toList.map fun index => ("index", Lean.toJson index)
     IO.eprintln event.compress
     (← IO.getStderr).flush
-  if trial.isSome && (!authored || flagged.goal != .equivalence || flagged.frameMap ||
+  if mode.isTrial && (!authored || flagged.goal != .equivalence || flagged.frameMap ||
       flagged.maxImportDepth.isSome) then
     emitFinding "refusal" (Json.mkObj [("reason", .str
       "trials require --equivalence-only and an authored spec without publication or report flags")])
@@ -97,7 +98,7 @@ private def runOne (flagged : Flags) (args : List String)
   if flagged.errorRealm.isSome && flagged.deployment.isSome then
     emit (verdict "rejected" [("reason", .str "--reference-error-realm conflicts with --deployment")])
     return 1
-  let input ← if authored then some <$> (readAuthored args trial.isSome).toBaseIO else pure none
+  let input ← if authored then some <$> (readAuthored args mode.isTrial).toBaseIO else pure none
   -- An error in the spec is reported below, after the errors in the flags.
   let selected : Except String AuthoredSpec.HostSpec := match input with
     | some (.ok input) => input.host flagged session
@@ -173,10 +174,10 @@ private def runOne (flagged : Flags) (args : List String)
             ("guarantees", .arr (proved.map Proved.toJson).toArray)] ++
           (if hostEntries.isEmpty then [] else [("hostEntries", .arr (hostEntries.map (·.toJson)).toArray)]) ++ reference.toList.map (("reference", ·))
     return fields
-  let finish {physical} (done : Completion guarantees.toCheckContext physical) (extra : List (String × Json)) : IO UInt32 := do
+  let finish {physical} (done : Completion guarantees.toCheckContext physical) : IO UInt32 := do
     let refusedAny := !(← kept.get).refused.isEmpty
     let scope := if physical then "files" else "ast"
-    let fields := extra ++ [("modules", Lean.toJson ((done.program.modules.map (·.name)).filter fun name =>
+    let fields := [("modules", Lean.toJson ((done.program.modules.map (·.name)).filter fun name =>
         !SplitPlan.hostModuleName name)),
       ("scope", .str scope), ("presentation", .str "common_display")]
     let fields := if guarantees.goal == .equivalence then fields else
@@ -226,13 +227,14 @@ private def runOne (flagged : Flags) (args : List String)
       let done ← IO.FS.withTempDir fun work => do
         let source ← if session then EntryFile.locate entry flagged.graphRoot else authoredInput.locate chunkModules
         runAuthored host source (outDir.getD work) work tree chunkModules standIns
-          flagged.maxImportDepth renameMembers kept refusal selectorFailure selectorSelection guarantees trial selectorsOnly
+          flagged.maxImportDepth renameMembers kept refusal selectorFailure selectorSelection guarantees mode
       match done with
       | some result =>
         Runtime.forget result
-        return ← finish result []
+        return ← finish result
       | none =>
-        emit (verdict "provisional" (← report [("scope", .str (if selectorsOnly then "selectors" else "layout"))]))
+        let scope := if mode matches .selectors _ then "selectors" else "layout"
+        emit (verdict "provisional" (← report [("scope", .str scope)]))
         return 0
     if deployment.startup?.isSome then
       throw (IO.userError "deployment startup replay requires an authored selector spec")
@@ -268,16 +270,14 @@ private def runOne (flagged : Flags) (args : List String)
           profile := deployment.profile }
         let input ← IO.ofExcept (graph.push file)
         let ⟨_, graph, _, _, _⟩ ← checkedGraphLog promises module input requests [] false refusal guarantees record
+        IO.ofExcept (checkImportDepth graph.val.checked.program flagged.maxImportDepth)
         return ⟨graph.val.checked.program, nofun, fun strict =>
           ⟨guarantees.toCheckContext.normalStartup, .ast graph (graph.property strict)⟩⟩
       | some path => do
         let out ← IO.ofExcept (outputDirectory path)
         runSource host (← EntryFile.locate sourcePath flagged.graphRoot) out work requests standIns keepGoing
           flagged.maxImportDepth refusal guarantees record
-    let single := match requests with
-      | [.move request] => [("source", Json.str request.source), ("target", Json.str request.target)]
-      | _ => []
-    finish done single
+    finish done
   catch e =>
     if (← refusal.get).isNone then
       guarantees.finding "refusal" (Json.mkObj [("reason", .str e.toString)])
@@ -322,7 +322,7 @@ private def executeReplTry (flagged : Flags) (entry snapshot : String)
     (request.manifest.toList.flatMap fun path => ["--modules-manifest", path]) ++
     (request.chunks.toList.flatMap fun chunk => ["--chunk", chunk]) ++ [entry]
   let emitted ← IO.mkRef (none : Option Json)
-  let _ ← runOne flagged args (some cache) (session := true) (emit := fun result => emitted.set (some result))
+  let _ ← runOne flagged args (.trial cache) (session := true) (emit := fun result => emitted.set (some result))
   let some checkerVerdict ← emitted.get |
     return replResult request.id snapshot "error" [("reason", .str "checker returned no verdict")]
   let status := (checkerVerdict.getObjValAs? String "status").toOption.getD ""
@@ -339,7 +339,7 @@ private def runRepl (flagged : Flags) (entry : String) : IO UInt32 := do
     throw (IO.userError "--repl requires equivalence trials without deployment, reference or publication flags")
   let load ← prepareAuthoredInput (← EntryFile.locate entry flagged.graphRoot) flagged.host .openWorldReferences
     (renameMembers := flagged.renames.getD false)
-  let cache ← IO.mkRef (some (← load []))
+  let cache ← IO.mkRef (some (← (← load []).startLink))
   let nonce ← IO.monoNanosNow
   let snapshot := s!"snapshot-{nonce}"
   IO.println (Json.mkObj [
@@ -379,13 +379,15 @@ def main (args : List String) : IO UInt32 := do
       catch e =>
         IO.eprintln e.toString
         return 1
-    | "--trial-only" :: spec => runOne options spec (some (← IO.mkRef none))
+    | "--trial-only" :: spec => runOne options spec (.trial (← IO.mkRef none))
     | "--trial-batch" :: tail | "--selector-batch" :: tail =>
       let mode := rest.headD ""
       let [file, entry] := tail | throw (IO.userError s!"expected {mode} FILE ENTRY")
       let rows ← IO.ofExcept (← readJson file).getArr?
       if rows.isEmpty then throw (IO.userError "expected a nonempty array of trial arguments")
-      let cache ← IO.mkRef (none : Option TrialInput)
+      let batch : AuthoredMode ← if mode == "--selector-batch" then
+        pure (.selectors (← IO.mkRef none))
+      else pure (.trial (← IO.mkRef none))
       let mut code : UInt32 := 0
       for (row, index) in rows.zipIdx 1 do
         let started ← IO.monoNanosNow
@@ -400,7 +402,7 @@ def main (args : List String) : IO UInt32 := do
           IO.println (verdict "rejected" [("reason", .str why)]).compress
           code := 1
         | .ok spec =>
-          status ← runOne options (spec ++ [entry]) (some cache) (mode == "--selector-batch") (some index)
+          status ← runOne options (spec ++ [entry]) batch (some index)
           if status != 0 then code := 1
         let elapsedMs := ((← IO.monoNanosNow) - started) / 1000000
         let event := Json.mkObj [
@@ -412,7 +414,7 @@ def main (args : List String) : IO UInt32 := do
         (← IO.getStderr).flush
         (← IO.getStdout).flush
       return code
-    | _ => runOne options rest none
+    | _ => runOne options rest .publish
   catch e =>
     IO.println (verdict "rejected" [("reason", .str e.toString)]).compress
     return 1

@@ -111,6 +111,7 @@ import {
   SystemComponentState,
   ListModelsResponseSchema,
   WatchThreadMetadataResponseSchema,
+  WatchOperatorThreadStatesResponseSchema,
 } from "../../app/api/app_service_pb";
 import { HeadlampSchema } from "../../app/public_config_pb";
 import { ItemKind, TurnStatus } from "../../proto/event_pb";
@@ -894,6 +895,15 @@ registerRoutes(
 let postGate: Promise<void> | undefined;
 let releasePost: (() => void) | undefined;
 const postKeys: string[] = [];
+let otherReply: string | undefined;
+let threadTitle = "";
+let seenChange = 0n;
+const authoredMetadata = (threadId: string) => ({
+  threadId,
+  agent: { name: "public-coder", uid: "demo-coder" },
+  lastChange: 3n + BigInt(postedMessages.length),
+  lastActivityAt: { seconds: 2n },
+});
 const postedMessages: { messageId: string; position: bigint; revision: bigint; body: string }[] = [];
 registerRoutes(
   ...notificationRoutes((flag) => flags.has(flag)),
@@ -910,25 +920,66 @@ registerRoutes(
       ? [{ source: { provider: { case: "threads" as const, value: { threadId: "demo" } } }, accepted: true }]
       : [],
   })),
-  rpcRoute(ThreadService.method.listThreads, () => ({
-    threads: [{ threadId: "demo", agent: { name: "public-coder", uid: "demo-coder" } }],
-  })),
+  rpcRoute(AppService.method.watchOperatorThreadStates, (_, signal) => {
+    const frames = () => [
+      create(WatchOperatorThreadStatesResponseSchema, {
+        frame: { case: "upsert", value: { threadId: "demo", seenChange, title: threadTitle } },
+      }),
+      create(WatchOperatorThreadStatesResponseSchema, { frame: { case: "caughtUp", value: {} } }),
+    ];
+    return liveRpcWatch(AppService.method.watchOperatorThreadStates, frames(), frames, signal);
+  }),
+  rpcRoute(AppService.method.markThreadSeen, ({ seenChange: change }) => {
+    if (change > seenChange) seenChange = change;
+    publishStreams(AppService.method.watchOperatorThreadStates);
+    return {};
+  }),
+  rpcRoute(AppService.method.setThreadTitle, ({ title }) => {
+    threadTitle = title;
+    publishStreams(AppService.method.watchOperatorThreadStates);
+    return {};
+  }),
+  rpcRoute(ThreadService.method.watchThreads, (_, signal) => {
+    const frames = () => [
+      { frame: { case: "upsert" as const, value: authoredMetadata("demo") } },
+      ...(otherReply === undefined
+        ? []
+        : [
+            {
+              frame: {
+                case: "upsert" as const,
+                value: {
+                  threadId: "other",
+                  agent: { name: "reviewer", uid: "demo-reviewer" },
+                  lastActivityAt: { seconds: otherReply ? 3n : 1n },
+                  lastChange: otherReply ? 1n : 0n,
+                },
+              },
+            },
+          ]),
+      { frame: { case: "caughtUp" as const, value: {} } },
+    ];
+    return liveRpcWatch(ThreadService.method.watchThreads, frames(), frames, signal);
+  }),
   rpcRoute(ThreadService.method.readThread, ({ threadId }) => ({
-    thread: { threadId, agent: { name: "public-coder" } },
-    messages: [
-      ...postedMessages,
-      {
-        messageId: "second",
-        position: 2n,
-        revision: 1n,
-        agent: { name: "public-coder" },
-        body: "The spike starts at the **database restart**. I’m checking the writers.",
-      },
-      { messageId: "first", position: 1n, revision: 2n, body: "Compare the last **two days** of WAL growth." },
-    ],
+    thread: authoredMetadata(threadId),
+    messages:
+      threadId === "other"
+        ? [{ messageId: "reply", position: 1n, revision: 1n, body: otherReply ?? "" }]
+        : [
+            ...postedMessages,
+            {
+              messageId: "second",
+              position: 2n,
+              revision: 1n,
+              agent: { name: "public-coder" },
+              body: "The spike starts at the **database restart**. I’m checking the writers.",
+            },
+            { messageId: "first", position: 1n, revision: 2n, body: "Compare the last **two days** of WAL growth." },
+          ],
   })),
   rpcRoute(ThreadService.method.watchThread, ({ threadId }, signal) => {
-    const checkpoint = { thread: { threadId, agent: { name: "public-coder" } } };
+    const checkpoint = { thread: authoredMetadata(threadId) };
     return liveRpcWatch(
       ThreadService.method.watchThread,
       [checkpoint],
@@ -945,6 +996,7 @@ registerRoutes(
     const message = { messageId: position, position: BigInt(position), revision: 1n, body: text };
     postedMessages.unshift(message);
     publishStreams(ThreadService.method.watchThread);
+    publishStreams(ThreadService.method.watchThreads);
     return { message };
   }),
   rpcRoute(ThreadService.method.readThreadMessage, () => ({
@@ -1139,6 +1191,10 @@ const visualHarness = {
   dispatcherActivityHost: addDispatcherActivityHost,
   addSession: addDispatcherSession,
   postKeys,
+  otherThreadReply(body: string): void {
+    otherReply = body;
+    publishStreams(ThreadService.method.watchThreads);
+  },
   holdPosts(hold: boolean): void {
     if (hold)
       postGate = new Promise<void>((resolve) => {

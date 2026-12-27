@@ -24,11 +24,13 @@ import (
 
 // ResolveRetryNames recovers routing names from an admission owned by this
 // caller. CreateSession still compares the complete admission, including both
-// requested UIDs. New sessions require Dispatcher to provide the routing data.
+// requested UIDs. A UID-only executor needs no routing name.
 func (s *Store) ResolveRetryNames(ctx context.Context, request *harnesshostpb.CreateSessionRequest, ownerKey string) (*harnesshostpb.CreateSessionRequest, error) {
-	target := request.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment()
+	placement := request.GetSpec().GetPlacement()
+	target := placement.GetCentralSamplerV1().GetExecutorEnvironment()
 	identity := request.GetExecutionIdentity()
-	if target.GetUid() == "" || identity.GetUid() == "" || (target.Name != "" && identity.Name != "") {
+	if placement.GetCentralSamplerV1() == nil || sessionplacement.TargetUID(placement) == "" || identity.GetUid() == "" ||
+		((target == nil || target.Name != "") && identity.Name != "") {
 		return request, nil
 	}
 	if ownerKey == "" {
@@ -46,7 +48,7 @@ func (s *Store) ResolveRetryNames(ctx context.Context, request *harnesshostpb.Cr
 		return nil, err
 	}
 	retry := proto.CloneOf(request)
-	if target.Name == "" {
+	if target != nil && target.Name == "" {
 		retry.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironment.Name = previous.GetExecutor().GetTarget().GetName()
 	}
 	if identity.Name == "" {
@@ -75,36 +77,51 @@ func sameAdmission(previous, admission *sessionconfig.Configuration) bool {
 		legacy.Owner = nil
 		legacy.Target.Namespace = ""
 	}
+	// The first admission owns the executor encoding and journal binding.
+	// Compare across encodings only when one side uses the new UID field.
+	a, b := previous.GetSpec().GetPlacement(), admission.GetSpec().GetPlacement()
+	if (sessionplacement.Target(a) == nil) != (sessionplacement.Target(b) == nil) {
+		if !matchesExecutor(a, left) || !matchesExecutor(b, right) ||
+			!sessionplacement.NormalizeForComparison(a) || !sessionplacement.NormalizeForComparison(b) {
+			return false
+		}
+		if left.Target.Name == "" || right.Target.Name == "" {
+			left.Target.Name, right.Target.Name = "", ""
+		}
+	}
 	return proto.Equal(previous, admission)
 }
 
 // NewConfiguration derives the durable executor binding from a HarnessHost request.
 // Only the first successful Executor OpenSession establishes the incarnation fence.
 func NewConfiguration(request *harnesshostpb.CreateSessionRequest) (*sessionconfig.Configuration, error) {
-	environment := request.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment()
-	if environment.GetName() == "" || environment.GetUid() == "" {
+	placement := request.GetSpec().GetPlacement()
+	environment := placement.GetCentralSamplerV1().GetExecutorEnvironment()
+	uid := sessionplacement.TargetUID(placement)
+	if placement.GetCentralSamplerV1() == nil || uid == "" || (environment != nil && environment.Name == "") {
 		return nil, protocol.ErrInvalid
 	}
 	return &sessionconfig.Configuration{
 		SessionId: request.GetSessionId(), Spec: proto.CloneOf(request.GetSpec()),
 		SetupScript: request.SetupScript, ExecutionIdentity: request.GetExecutionIdentity(),
 		Executor: &identitypb.SandboxDestination{
-			Target: &identitypb.EnvironmentTarget{Name: environment.GetName(), Uid: environment.GetUid()},
+			Target: &identitypb.EnvironmentTarget{Name: environment.GetName(), Uid: uid},
 		},
 	}, nil
+}
+
+func matchesExecutor(placement *sessionpb.SessionPlacement, executor *identitypb.SandboxDestination) bool {
+	legacy := placement.GetCentralSamplerV1().GetExecutorEnvironment()
+	return placement.GetCentralSamplerV1() != nil && sessionplacement.ValidExecutor(executor) &&
+		sessionplacement.TargetUID(placement) == executor.GetTarget().GetUid() &&
+		(legacy == nil || (legacy.Name != "" && legacy.Name == executor.GetTarget().GetName()))
 }
 
 func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Configuration, ownerKey string, api protocol.APIStyle, platformInstructions *string) (*Session, error) {
 	if request == nil || request.GetSessionId() == "" || request.GetSpec() == nil || ownerKey == "" || (platformInstructions != nil && strings.TrimSpace(*platformInstructions) == "") {
 		return nil, protocol.ErrInvalid
 	}
-	executor := request.GetExecutor()
-	if !sessionplacement.ValidExecutor(executor) {
-		return nil, protocol.ErrInvalid
-	}
-	placement := request.GetSpec().GetPlacement().GetCentralSamplerV1()
-	if placement == nil || placement.GetExecutorEnvironment().GetName() != executor.GetTarget().GetName() ||
-		placement.GetExecutorEnvironment().GetUid() != executor.GetTarget().GetUid() {
+	if !matchesExecutor(request.GetSpec().GetPlacement(), request.GetExecutor()) {
 		return nil, protocol.ErrInvalid
 	}
 	if identity := request.GetExecutionIdentity(); identity == nil || identity.GetName() == "" || identity.GetUid() == "" {

@@ -411,12 +411,19 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 		t.Fatalf("unbound open used stale Runtime holder: %v", err)
 	}
 	c.bootID = "boot"
-	if _, connection, stop, err := server.executionConnection(t.Context(), unbound, true); err != nil {
-		t.Fatalf("unbound open did not resolve current Runtime: %v", err)
-	} else {
+	for _, destination := range []*identitypb.SandboxDestination{
+		scope.Destination,
+		{Target: &identitypb.EnvironmentTarget{Name: identity.Name, Uid: identity.Uid}},
+		{Target: &identitypb.EnvironmentTarget{Uid: identity.Uid}},
+	} {
+		unbound.Destination = destination
+		_, connection, stop, err := server.executionConnection(t.Context(), unbound, true)
+		if err != nil {
+			t.Fatalf("unbound open for %v did not resolve current Runtime: %v", destination, err)
+		}
 		stop()
-		if connection.podUID != string(f.pod.UID) {
-			t.Fatalf("bound stale Runtime: %q", connection.podUID)
+		if connection != c {
+			t.Fatalf("bound wrong Runtime for %v", destination)
 		}
 	}
 	_, _, _, err = server.executionConnection(t.Context(), scope, false)

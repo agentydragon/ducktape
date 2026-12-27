@@ -1,0 +1,25 @@
+--- a/lean/private/rules.bzl
++++ b/lean/private/rules.bzl
+@@ -152,6 +152,11 @@ def _lean_library_impl(ctx):
+     outputs = []
+     oleans = []
+     objects = []
++    for src in ctx.files.native_srcs:
++        obj = ctx.actions.declare_file(out_dir + "native/" + src.basename + ".o")
++        _compile_c(ctx, tc, src, obj)
++        objects.append(obj)
++
+     modules = []
+     module_oleans = []
+     parts_list = []
+@@ -250,6 +255,10 @@ lean_library = rule(
+             providers = [LeanInfo],
+             doc = "`lean_library` targets whose modules these sources import.",
+         ),
++        "native_srcs": attr.label_list(
++            allow_files = [".c"],
++            doc = "C implementations of extern declarations, compiled with the Lean toolchain.",
++        ),
+         "private_deps": attr.label_list(
+             providers = [LeanInfo],
+             doc = "`lean_library` targets that module-system sources import only with a plain " +

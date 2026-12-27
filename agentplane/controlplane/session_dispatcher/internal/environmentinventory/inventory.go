@@ -284,14 +284,35 @@ func (i *Inventory) GetEnvironment(ctx context.Context, snapshot dispatcher.Envi
 	if snapshot.Name == "" || snapshot.UID == "" {
 		return nil, false, errors.New("Environment name and UID are required")
 	}
-	environment, err := i.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: snapshot.UID})
+	environment, found, err := i.byUID(ctx, snapshot.UID)
+	if found && environment.GetName() != snapshot.Name {
+		return nil, false, errors.New("EnvironmentService answered for another Environment")
+	}
+	return environment, found, err
+}
+
+// GetEnvironmentByUID resolves a placement without relying on a watched name
+// or using a stale same-name replacement to complete the target.
+func (i *Inventory) GetEnvironmentByUID(ctx context.Context, uid string) (dispatcher.EnvironmentSnapshot, bool, error) {
+	environment, found, err := i.byUID(ctx, uid)
+	if err != nil || !found {
+		return dispatcher.EnvironmentSnapshot{}, false, err
+	}
+	return i.environmentSnapshot(environment), true, nil
+}
+
+func (i *Inventory) byUID(ctx context.Context, uid string) (*environmentpb.EnvironmentDescriptor, bool, error) {
+	if uid == "" {
+		return nil, false, errors.New("Environment UID is required")
+	}
+	environment, err := i.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: uid})
 	if status.Code(err) == codes.NotFound {
 		return nil, false, nil
 	}
 	if err != nil {
 		return nil, false, err
 	}
-	if environment.GetName() != snapshot.Name || environment.GetUid() != snapshot.UID {
+	if environment.GetName() == "" || environment.GetUid() != uid {
 		return nil, false, errors.New("EnvironmentService answered for another Environment")
 	}
 	return environment, true, nil

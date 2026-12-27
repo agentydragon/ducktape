@@ -26,7 +26,7 @@ For combined Dispatcher and History reads, use agentplane guide /actions/session
 func (a *commands) dispatcherCommand() *cobra.Command {
 	return invocation.Group("session-dispatcher", "Call the Session Dispatcher", dispatcherHelp,
 		a.createSessionCommand(), a.attachSessionCommand(), a.listSessionsCommand(), a.submitInputCommand(), a.getDispatchCommand(),
-		a.cancelInputCommand(), a.interruptTurnCommand())
+		a.cancelDispatchCommand(), a.interruptTurnCommand())
 }
 
 func (a *commands) sessionCommand(run func(context.Context, dispatcherpb.SessionDispatcherServiceClient, []string) error) func(*cobra.Command, []string) error {
@@ -166,13 +166,18 @@ The command prints the Session resource and materialization status reported by D
 
 func createPlacementTarget(placement *sessionpb.SessionPlacement) (*sessionpb.ExactEnvironment, error) {
 	if target := sessionplacement.Target(placement); target != nil {
+		if hosted := placement.GetEnvironmentHosted(); hosted.GetEnvironmentUid() != "" || placement.GetCentralSamplerV1().GetExecutorEnvironmentUid() != "" {
+			return nil, invocation.UsageFailure("mixed placement encodings")
+		}
 		return target, nil
 	}
-	target := &sessionpb.ExactEnvironment{}
+	target := &sessionpb.ExactEnvironment{Uid: sessionplacement.TargetUID(placement)}
 	switch {
 	case placement.GetEnvironmentHosted() != nil:
+		placement.GetEnvironmentHosted().EnvironmentUid = ""
 		placement.GetEnvironmentHosted().Environment = target
 	case placement.GetCentralSamplerV1() != nil:
+		placement.GetCentralSamplerV1().ExecutorEnvironmentUid = ""
 		placement.GetCentralSamplerV1().ExecutorEnvironment = target
 	default:
 		return nil, invocation.UsageFailure("--spec must select a placement kind")
@@ -302,12 +307,12 @@ func (a *commands) getDispatchCommand() *cobra.Command {
 	}
 }
 
-func (a *commands) cancelInputCommand() *cobra.Command {
+func (a *commands) cancelDispatchCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "cancel-input COMMAND_ID",
-		Short: "Cancel an input before delivery begins",
-		Long: `Calls SessionDispatcherService.CancelDispatch for the caller-held input COMMAND_ID. It only cancels while the
-Dispatcher has not begun forwarding the input. QUEUED alone does not prove cancellability after a
+		Use:   "cancel-dispatch COMMAND_ID",
+		Short: "Cancel a queued command before delivery begins",
+		Long: `Calls SessionDispatcherService.CancelDispatch for the caller-held COMMAND_ID. It only cancels while the
+Dispatcher has not begun forwarding the command. QUEUED alone does not prove cancellability after a
 lost reply. After an unknown outcome, use get-dispatch with the same COMMAND_ID.`,
 		Args: cobra.ExactArgs(1),
 		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherServiceClient, args []string) error {
@@ -385,14 +390,15 @@ func sessionLine(session *dispatcherpb.Session) (string, error) {
 		return "", invocation.InvalidResponse("no materialization status in the Session")
 	}
 	target := sessionplacement.Target(session.GetPlacement())
-	if target.GetName() == "" || target.GetUid() == "" {
+	uid := sessionplacement.TargetUID(session.GetPlacement())
+	if uid == "" {
 		return "", invocation.InvalidResponse("no exact environment target in the Session")
 	}
 	line := invocation.Fields(
 		session.GetSessionId(),
 		invocation.EnumSuffix(session.GetStatus().GetMaterialization().String(), "MATERIALIZATION_"),
 		target.GetName(),
-		"Kubernetes Sandbox UID "+target.GetUid(),
+		"Kubernetes Sandbox UID "+uid,
 	)
 	if session.GetStatus().GetDetached() {
 		line += invocation.Fields("detached", "previous Environment")

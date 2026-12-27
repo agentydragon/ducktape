@@ -124,3 +124,18 @@ func TestLiveEnvironmentRequiresExactNameAndUID(t *testing.T) {
 		t.Fatal("accepted a same-name replacement")
 	}
 }
+
+func TestResolvePlacementByUIDRequiresExactLiveResponse(t *testing.T) {
+	live := idleSuspended()
+	inventory := &Inventory{environments: exactSource{result: live}}
+	view, found, err := inventory.GetEnvironmentByUID(t.Context(), live.Uid)
+	if err != nil || !found || view.UID != live.Uid || view.Name != live.Name {
+		t.Fatalf("live UID lookup: %+v, %v, %v", view, found, err)
+	}
+	for _, wrong := range []*environmentpb.EnvironmentDescriptor{nil, {Name: live.Name, Uid: "replacement"}, {Uid: live.Uid}} {
+		inventory.environments = exactSource{result: wrong}
+		if _, found, err := inventory.GetEnvironmentByUID(t.Context(), live.Uid); err == nil || found {
+			t.Fatalf("accepted response %v", wrong)
+		}
+	}
+}

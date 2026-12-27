@@ -12,12 +12,13 @@ import {
   Title,
   VisuallyHidden,
 } from "@mantine/core";
-import { useInfiniteQuery, useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
-import { type JSX, useState, useEffect, useRef } from "react";
+import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
+import { type JSX, useCallback, useState, useEffect, useRef } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { Markdown } from "../../../util/frontend/markdown";
 import { VirtualizedHistory } from "../../../util/frontend/transcript/virtualized_history";
 import type { Message, Thread } from "../../thread_service/api/threads_pb";
+import { followDispatcherSubscriptions } from "../notifications/dispatcher_subscriptions";
 import { followConnect } from "../transport/connect";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
 import type { MailboxSubscription } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
@@ -29,11 +30,18 @@ import { TopbarTitle } from "../shell/topbar";
 import { interruptTurn } from "./client";
 import { UserMessage } from "../../../util/frontend/transcript/message";
 import "./authored.css";
+import "./thread_title.css";
+import { appServiceClient } from "../transport/app_service_client";
+import { InlineName } from "../ui/inline_name";
+import { PendingMark } from "../ui/pending_mark";
+import { ChangeFailure } from "../ui/change_failure";
 import { IconArchive, IconPencil } from "../ui/icons";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonText } from "../ui/placeholder";
 import { COMPOSER_MIN_ROWS, ComposerActions, DraftPicker } from "./composer";
 import { useComposerDrafts, type ComposerDraftState } from "./composer_drafts";
+import { useThreadInventory } from "./thread_inventory";
+import { useOperatorThreadStates } from "./operator_thread_states";
 import { useRequiredThreadsLive } from "./live";
 import { threadDisplayStatus, sessionActivityFresh, observedSession } from "./thread_status";
 import { ThreadStatusIndicator } from "./thread_status_indicator";
@@ -43,8 +51,6 @@ import {
   currentAttachment,
   deliveryStopped,
   followMessages,
-  listThreads,
-  THREAD_PAGE_SIZE,
   pendingThread,
   publish,
   readThread,
@@ -91,52 +97,104 @@ export function BackToThread({ session, id }: { session: string; id: string }): 
   );
 }
 
+// One watch per candidate Session, independent of how many loaded Threads share its Identity.
+function SessionLinks({
+  session,
+  report,
+}: {
+  session: string;
+  report: (session: string, items: MailboxSubscription[] | null) => void;
+}): null {
+  const [connection, setConnection] = useState<StreamConnection | null>(null);
+  useEffect(() => {
+    const subscriptions = new Map<string, MailboxSubscription>();
+    let timer: number | undefined;
+    function publishLinks() {
+      window.clearTimeout(timer);
+      let next = Infinity;
+      for (const sub of subscriptions.values()) {
+        if (sub.expiresAt && !deliveryStopped(sub)) next = Math.min(next, Number(sub.expiresAt.seconds) * 1000);
+      }
+      report(session, [...subscriptions.values()]);
+      if (Number.isFinite(next)) timer = window.setTimeout(publishLinks, Math.min(2147483647, next - Date.now()));
+    }
+    const stop = followDispatcherSubscriptions(
+      session,
+      (sub) => {
+        if (!attachedID(sub)) return;
+        subscriptions.set(sub.subscriptionId, sub);
+        publishLinks();
+      },
+      () => {
+        subscriptions.clear();
+        publishLinks();
+      },
+      setConnection
+    );
+    return () => {
+      stop();
+      window.clearTimeout(timer);
+      report(session, null);
+    };
+  }, [session, report]);
+  useOptionalStreamStatus("Thread attachments", connection);
+  return null;
+}
+
 export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => void; active?: boolean }): JSX.Element {
   const [search, setSearch] = useState("");
   const location = useLocation();
   const compact = !!onNavigate;
   const [waitingSince] = useState(() => streamRegistry.now());
-  const { data, error, isFetching, hasNextPage, fetchNextPage, refetch, isFetchNextPageError } = useInfiniteQuery({
-    queryKey: ["authored-index"],
-    enabled: active,
-    staleTime: 0,
-    refetchOnWindowFocus: true,
-    gcTime: 0,
-    initialPageParam: "",
-    queryFn: async ({ pageParam }) => {
-      const threads = await listThreads(pageParam);
-      return Promise.all(
-        threads.map(async (thread) => ({
-          thread,
-          preview: (await readThread(thread.threadId, undefined, 1)).messages[0]?.body ?? "No messages yet",
-        }))
-      );
-    },
-    getNextPageParam: (page) => (page.length === THREAD_PAGE_SIZE ? page.at(-1)?.thread.threadId : undefined),
+  const inventory = useThreadInventory();
+  const threads = inventory?.items ?? [];
+  const previews = useQueries({
+    queries: threads.map((thread) => ({
+      queryKey: ["thread-preview", thread.threadId, thread.lastChange.toString()],
+      enabled: active && thread.lastChange > 0n,
+      staleTime: Infinity,
+      queryFn: async () => (await readThread(thread.threadId, undefined, 1)).messages[0]?.body ?? "No messages yet",
+    })),
   });
-  const items = data?.pages.flat() ?? [];
+  const items = threads.map((thread, i) => ({
+    thread,
+    preview:
+      thread.lastChange === 0n
+        ? "No messages yet"
+        : (previews[i]?.data ?? (previews[i]?.error ? "Preview unavailable" : "")),
+  }));
+  const hasNextPage = inventory?.more;
+  const expand = inventory?.expand;
+  const { rows: threadStates, status } = useOperatorThreadStates();
+  function unread(thread: Thread) {
+    const change = threadStates?.get(thread.threadId)?.seenChange ?? 0n;
+    return threadStates !== null && change < thread.lastChange ? (
+      <span role="img" aria-label="Unread changes" className="authored-unread" />
+    ) : null;
+  }
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!active || !end.current || !hasNextPage || isFetching || error) return;
+    if (!active || !end.current || !hasNextPage || !expand) return;
     const observer = new IntersectionObserver(([entry]) => {
-      if (entry?.isIntersecting) void fetchNextPage({ cancelRefetch: false });
+      if (entry?.isIntersecting) expand();
     });
     observer.observe(end.current);
     return () => observer.disconnect();
-  }, [active, hasNextPage, isFetching, error, fetchNextPage, items.length]);
+  }, [active, hasNextPage, expand, items.length]);
 
   const live = useRequiredThreadsLive();
   const identities = new Set(items.map(({ thread }) => thread.agent?.uid).filter(Boolean));
   const candidates = (live.snapshot?.threads ?? []).filter((t) => identities.has(t.session?.identity?.uid));
-  const links = useQueries({
-    queries: candidates.map(({ metadata }) => ({
-      queryKey: ["authored-links", metadata.threadId],
-      enabled: active,
-      queryFn: ({ signal }: { signal: AbortSignal }) => attachments(metadata.threadId, signal),
-      staleTime: 30000,
-      gcTime: 60000,
-    })),
-  });
+  const [subscriptions, setSubscriptions] = useState(new Map<string, MailboxSubscription[]>());
+  const report = useCallback((session: string, items: MailboxSubscription[] | null) => {
+    setSubscriptions((old) => {
+      const next = new Map(old);
+      if (items) next.set(session, items);
+      else next.delete(session);
+      return next;
+    });
+  }, []);
+  const links = candidates.map(({ metadata }) => ({ data: subscriptions.get(metadata.threadId) }));
   function indicators(id: string) {
     return candidates.map((candidate, index) => {
       if (!links[index]?.data?.some((sub) => attachedID(sub) === id && !deliveryStopped(sub) && sub.accepted !== false))
@@ -152,9 +210,16 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
   }
   const rows = (
     <>
+      {active &&
+        candidates.map(({ metadata }) => (
+          <SessionLinks key={metadata.threadId} session={metadata.threadId} report={report} />
+        ))}
       {items
         .filter(({ thread, preview }) =>
-          [thread.threadId, thread.agent?.name, preview].join(" ").toLowerCase().includes(search.toLowerCase().trim())
+          [thread.threadId, threadStates?.get(thread.threadId)?.title, thread.agent?.name, preview]
+            .join(" ")
+            .toLowerCase()
+            .includes(search.toLowerCase().trim())
         )
         .map(({ thread, preview }) =>
           compact ? (
@@ -169,10 +234,12 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
               size="xs"
               underline="never"
             >
+              {unread(thread)}
               {indicators(thread.threadId)}
               <div className="agentplane-thread-list-row-text">
                 <span className="agentplane-thread-list-row-name">
-                  {thread.agent?.name} · {thread.threadId.slice(0, 8)}
+                  {threadStates?.get(thread.threadId)?.title ||
+                    `${thread.agent?.name ?? "Thread"} · ${thread.threadId.slice(0, 8)}`}
                 </span>
                 <Text component="div" c="dimmed" w="100%">
                   <Markdown singleLine size="xs" source={preview} />
@@ -182,22 +249,18 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
           ) : (
             <Paper key={thread.threadId} p="md" withBorder>
               <Group gap="xs">
+                {unread(thread)}
                 {indicators(thread.threadId)}
                 <Anchor component={Link} to={"/threads/" + thread.threadId}>
-                  {thread.agent?.name} · {thread.threadId.slice(0, 8)}
+                  {threadStates?.get(thread.threadId)?.title ||
+                    `${thread.agent?.name ?? "Thread"} · ${thread.threadId.slice(0, 8)}`}
                 </Anchor>
               </Group>
               <Markdown singleLine source={preview} />
             </Paper>
           )
         )}
-      {error && (
-        <Text role="alert">
-          {displayableError(error)}{" "}
-          <Button onClick={() => void (isFetchNextPageError ? fetchNextPage() : refetch())}>Retry</Button>
-        </Text>
-      )}
-      {isFetching && items.length === 0 ? (
+      {!inventory?.items ? (
         <Placeholder
           waitingFor="Authored Threads"
           since={waitingSince}
@@ -211,17 +274,20 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
             </Paper>
           )}
         />
-      ) : !items.length && !error ? (
+      ) : !items.length ? (
         <Text>No authored Threads yet.</Text>
       ) : (
-        hasNextPage && (
-          <div ref={end} style={{ minHeight: 1, flexShrink: 0 }}>
-            {isFetching && "Loading older threads…"}
-          </div>
-        )
+        hasNextPage && <div ref={end} style={{ minHeight: 1, flexShrink: 0 }}></div>
       )}
     </>
   );
+  const stale =
+    inventory?.items && inventory.status.standing !== "current"
+      ? inventory.status
+      : status && threadStates && status.standing !== "current"
+        ? status
+        : null;
+  const results = stale ? <LastSeen status={stale}>{rows}</LastSeen> : rows;
   return compact ? (
     <div className="agentplane-thread-list">
       <div className="agentplane-thread-list-filters">
@@ -233,13 +299,13 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
           onChange={(e) => setSearch(e.currentTarget.value)}
         />
       </div>
-      <div className="agentplane-thread-list-results">{rows}</div>
+      <div className="agentplane-thread-list-results">{results}</div>
     </div>
   ) : (
     <Stack w="100%">
       <TopbarTitle>Authored Threads</TopbarTitle>
       <Title order={2}>Authored Threads</Title>
-      {rows}
+      {results}
     </Stack>
   );
 }
@@ -319,6 +385,46 @@ function useDelivery(id: string, session: string) {
   return { delivery, observed, status, stale: !caughtUp || connection?.phase !== "live" };
 }
 
+// Only the end of the actual conversation acknowledges a checkpoint. Virtualization
+// may mount an overscan row before it scrolls into view.
+function ThreadReadMarker({ id, change }: { id: string; change: bigint }): JSX.Element {
+  const target = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!target.current || !change) return;
+    let visible = false;
+    let timer: number | undefined;
+    let sent = false;
+    function schedule() {
+      window.clearTimeout(timer);
+      if (!sent && visible && document.visibilityState === "visible" && document.hasFocus())
+        timer = window.setTimeout(() => {
+          sent = true;
+          void appServiceClient.markThreadSeen({ threadId: id, seenChange: change }).catch(() => {
+            sent = false;
+          });
+        }, 400);
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = !!entry?.isIntersecting;
+      schedule();
+    });
+    observer.observe(target.current);
+    window.addEventListener("focus", schedule);
+    window.addEventListener("blur", schedule);
+    window.addEventListener("online", schedule);
+    document.addEventListener("visibilitychange", schedule);
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", schedule);
+      window.removeEventListener("blur", schedule);
+      window.removeEventListener("online", schedule);
+      document.removeEventListener("visibilitychange", schedule);
+    };
+  }, [id, change]);
+  return <div ref={target} aria-hidden="true" style={{ height: 1 }} />;
+}
+
 function Messenger({ id, session, drafts }: { id: string; session: string; drafts: ComposerDraftState }): JSX.Element {
   const client = useQueryClient();
   const [ready, setReady] = useState(() => sessionStorage.getItem(pendingThread(session)) !== id);
@@ -391,10 +497,13 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
     });
   }, [id, limit, ready]);
 
+  const threadStates = useOperatorThreadStates();
+  const changeTitle = itemMutation("authored-thread", id, "rename", "Rename Thread");
+  const rename = useMutation({
+    ...changeTitle,
+    mutationFn: (name: string | null) => appServiceClient.setThreadTitle({ threadId: id, title: name ?? "" }),
+  });
   const lastChange = thread?.lastChange;
-  useEffect(() => {
-    if (lastChange !== undefined) void client.invalidateQueries({ queryKey: ["authored-index"] });
-  }, [client, lastChange]);
 
   function updateEdit(text: string, target: Message | null) {
     editKey.current = "";
@@ -433,9 +542,19 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
           {linked && <ThreadStatusIndicator threadId={session} {...status} />}
           {/* The status mark waits for the subscription that links this Thread to its Session. */}
           {!observed && session !== "" && <Placeholder waitingFor="Thread delivery" since={waitingSince} shape="dot" />}
-          <Anchor size="sm" component={Link} to="/threads" aria-label="Authored Threads" truncate>
-            {attached?.metadata.name || thread?.agent?.name || "Thread"}
+          <Anchor size="sm" component={Link} to="/threads" aria-label="Authored Threads">
+            Threads
           </Anchor>
+          <InlineName
+            className="agentplane-thread-title-name"
+            label="Thread name"
+            name={threadStates.rows?.get(id)?.title || null}
+            placeholder={thread?.agent?.name || "Thread"}
+            maxLength={200}
+            disabled={!thread || !threadStates.current}
+            mark={<PendingMark mutationKey={changeTitle.mutationKey} />}
+            onCommit={(name) => rename.mutate(name)}
+          />
           {linked && (
             <Anchor
               component={Link}
@@ -449,6 +568,7 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
           )}
         </Group>
       </TopbarTitle>
+      <ChangeFailure error={useMutationProgress(changeTitle.mutationKey).error} />
       {observed && delivery !== "" && deliveryStatus && (
         <LastSeen status={deliveryStatus}>
           <Text size="sm" c="dimmed">
@@ -541,6 +661,9 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
                       >
                         <Markdown source={m.body} openLinksInNewTab />
                       </UserMessage>
+                    )}
+                    {m.messageId === messages.at(-1)?.messageId && !!lastChange && (
+                      <ThreadReadMarker id={id} change={lastChange} />
                     )}
                   </Stack>
                 );

@@ -1,5 +1,7 @@
 module
 
+public import Std.Data.HashSet.Basic
+
 @[expose] public section
 
 /-!
@@ -92,11 +94,6 @@ def parseNat (chars : List Char) : Option Nat :=
     chars.foldlM (fun total char =>
       if isAsciiDigit char then some (total * 10 + (char.toNat - '0'.toNat)) else none) 0
 
-def uniqueAppend (seen values : List Nat) : List Nat :=
-  values.foldl (fun result value => if result.contains value then result else result ++ [value]) seen
-
-def appendAll (left right : List Nat) : List Nat := uniqueAppend left right
-
 def escapedClassPart : List Char → Except String (ClassPart × List Char)
   | [] => .error "trailing backslash in regex"
   | 'd' :: rest => .ok (.digit, rest)
@@ -114,17 +111,6 @@ def partMatches (part : ClassPart) (char : Char) : Bool :=
   | .literal expected => char == expected
   | .range first last => first.toNat ≤ char.toNat && char.toNat ≤ last.toNat
   | .digit => isRegexDigit char
-
-def classMatches (cls : CharacterClass) (char : Char) : Bool :=
-  let included := cls.parts.any (fun part => partMatches part char)
-  if cls.negated then !included else included
-
-def charMatches (regex : Regex) (char : Char) : Bool :=
-  match regex with
-  | .literal expected => char == expected
-  | .any => char != '\n'
-  | .characterClass cls => classMatches cls char
-  | _ => false
 
 def parseExactRepetition : List Char → Except String (Repetition × List Char)
   | '{' :: tail => do
@@ -249,79 +235,93 @@ def compile (pattern : String) : Except String Compiled := do
   | ')' :: _ => .error "unexpected closing group"
   | _ => .error "unexpected regex input after parsed expression"
 
-mutual
-  partial def applyAt (fuel : Nat) (regex : Regex) (input : Array Char)
-      (positions : List Nat) : Except String (List Nat) := do
-    positions.foldlM (fun output position => do
-      let ends ← evaluate fuel regex input position
-      pure (appendAll output ends)) []
+/-- A single counter for the whole search. In particular, backtracking does
+not restore spent work, and exhaustion cannot be mistaken for a non-match. -/
+abbrev Work := StateT Nat (Except String)
 
-  partial def repeatExactly (fuel : Nat) (inner : Regex) (input : Array Char) :
-      Nat → List Nat → Except String (List Nat)
-    | 0, positions => .ok positions
-    | count + 1, positions => do
-        if fuel == 0 then throw "regex match exceeded the matcher work budget"
-        let next ← applyAt (fuel - 1) inner input positions
-        repeatExactly (fuel - 1) inner input count next
+def spend : Work Unit := do
+  let remaining ← get
+  if remaining == 0 then throw "regex match exceeded the matcher work budget"
+  set (remaining - 1)
 
-  partial def repeatClosure (fuel queueFuel : Nat) (inner : Regex)
-      (input : Array Char) : List Nat → List Nat → List Nat → Except String (List Nat)
-    | todo, seen, accepted =>
-        match todo with
-        | [] => .ok accepted
-        | position :: rest => do
-            if fuel == 0 || queueFuel == 0 then
-              throw "regex match exceeded the finite input-position budget"
-            let next ← evaluate (fuel - 1) inner input position
-            let fresh := uniqueAppend [] (next.filter (fun value => !seen.contains value))
-            repeatClosure (fuel - 1) (queueFuel - 1) inner input
-              (rest ++ fresh) (appendAll seen next) (appendAll accepted next)
+def charMatches (regex : Regex) (char : Char) : Work Bool := do
+  match regex with
+  | .literal expected => return char == expected
+  | .any => return char != '\n'
+  | .characterClass cls =>
+    for part in cls.parts do
+      spend
+      if partMatches part char then return !cls.negated
+    return cls.negated
+  | _ => return false
 
-  partial def evaluate (fuel : Nat) (regex : Regex) (input : Array Char)
-      (position : Nat) : Except String (List Nat) := do
-    match fuel with
-    | 0 => .error "regex expression nesting exceeded the matcher budget"
-    | fuel + 1 =>
-        match regex with
-        | .empty => .ok [position]
-        | .literal _ | .any | .characterClass _ =>
-            match input[position]? with
-            | some char => .ok (if charMatches regex char then [position + 1] else [])
-            | none => .ok []
-        | .beginText => .ok (if position == 0 then [position] else [])
-        | .endText => .ok (if position == input.size then [position] else [])
-        | .sequence parts =>
-            parts.foldlM (fun positions part => applyAt fuel part input positions) [position]
-        | .alternative branches =>
-            branches.foldlM (fun positions branch => do
-              let ends ← evaluate fuel branch input position
-              pure (appendAll positions ends)) []
-        | .repeat inner repetition =>
-            match repetition with
-            | .optional => do
-                let once ← evaluate fuel inner input position
-                .ok (appendAll [position] once)
-            | .exact count => repeatExactly fuel inner input count [position]
-            | .zeroOrMore => do
-                let ends ← repeatClosure fuel (input.size + 2) inner input [position] [position] []
-                .ok (appendAll [position] ends)
-            | .oneOrMore =>
-                repeatClosure fuel (input.size + 2) inner input [position] [position] []
-end
+/-- End positions are a set: there are no captures or priority-sensitive
+results. Charge even duplicate candidates when merging sibling paths. -/
+def collectEnds (items : List α) (visit : α → Work (List Nat)) : Work (List Nat) := do
+  if let [item] := items then return ← visit item
+  let mut seen : Std.HashSet Nat := {}
+  for item in items do
+    for pos in ← visit item do
+      spend
+      seen := seen.insert pos
+  return seen.toList
 
-/-- Match an already-compiled regex against the entire haystack search space. -/
+partial def evaluate (regex : Regex) (input : Array Char) (position : Nat) : Work (List Nat) := do
+  spend
+  match regex with
+  | .empty => return [position]
+  | .literal _ | .any | .characterClass _ =>
+    let some char := input[position]? | return []
+    return if ← charMatches regex char then [position + 1] else []
+  | .beginText => return if position == 0 then [position] else []
+  | .endText => return if position == input.size then [position] else []
+  | .sequence parts =>
+    let mut positions := [position]
+    for part in parts do
+      if positions.isEmpty then break
+      positions ← collectEnds positions (evaluate part input)
+    return positions
+  | .alternative branches => collectEnds branches fun branch => evaluate branch input position
+  | .repeat inner .optional =>
+    collectEnds [Regex.empty, inner] fun branch => evaluate branch input position
+  | .repeat inner (.exact count) =>
+    let mut positions := [position]
+    for _ in [0:count] do
+      if positions.isEmpty then break
+      positions ← collectEnds positions (evaluate inner input)
+    return positions
+  | .repeat inner kind =>
+    let mut accepted : Std.HashSet Nat := {}
+    if let .zeroOrMore := kind then accepted := accepted.insert position
+    let mut pending := [position]
+    -- Expand each reachable position once. A nullable inner expression can
+    -- accept the starting position even for +, but need not expand it again.
+    for _ in [0:input.size + 1] do
+      let pos :: rest := pending | break
+      pending := rest
+      for dest in ← evaluate inner input pos do
+        spend
+        unless accepted.contains dest do
+          accepted := accepted.insert dest
+          if dest != position then pending := dest :: pending
+    return accepted.toList
+
+def search (pattern : Compiled) (input : Array Char) : Work Bool := do
+  for start in [0:input.size + 1] do
+    let ends ← evaluate pattern.root input start
+    if !ends.isEmpty then return true
+  return false
+
+/-- Allow a fixed amount of repetition work even on short inputs, plus a
+linear scan per pattern character with room for merging end positions.
+Cap the entire search so large inputs cannot buy unbounded backtracking. -/
 def matchesCompiled (pattern : Compiled) (value : String) : Except String Bool := do
   let input := value.toList.toArray
-  let starts := List.range (input.size + 1)
-  starts.foldlM (fun found start => do
-    if found then
-      pure true
-    else
-      let fuel := pattern.depth * (input.size + 2) + 2048
-      let ends ← evaluate fuel pattern.root input start
-      pure (!ends.isEmpty)) false
+  let budget := min 1000000 (16384 + 8 * pattern.depth * (input.size + 2))
+  let (found, _) ← (search pattern input).run budget
+  return found
 
-/-- Parse and match a pattern in one step. Prefer `compile` plus `matches` for repeated use. -/
+/-- Parse and match a pattern in one step. Prefer `compile` plus `matchesCompiled` for repeated use. -/
 def matchesPattern (pattern value : String) : Except String Bool := do
   matchesCompiled (← compile pattern) value
 

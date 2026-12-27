@@ -29,7 +29,13 @@ async def test_lazy_scoped_evidence_and_native_expansion(
     history: History,
     operator_auth: dict[str, str],
 ) -> None:
-    source = ReplicationSource()
+    thread = await event_logs.seed(SANDBOX, SESSION)
+    seeded = await event_logs.session_summary(thread)
+    assert seeded is not None
+    assert seeded.environment_uid
+    assert seeded.environment_name
+    source = ReplicationSource(sandbox_uid=seeded.environment_uid)
+    source.attached.spec.placement.environment_hosted.environment.name = seeded.environment_name
     source.append(event_pb2.Event(harness_started=event_pb2.HarnessStarted(pid=123)))
     source.append(event_pb2.Event(turn_started=event_pb2.TurnStarted(turn_id="turn", model="test-model")))
     source.append(event_pb2.Event(native=event_pb2.Native(direction=event_pb2.DIRECTION_FROM_HARNESS, line="first")))
@@ -52,7 +58,6 @@ async def test_lazy_scoped_evidence_and_native_expansion(
     source.append(
         event_pb2.Event(item_started=event_pb2.ItemStarted(item_id="second", kind=event_pb2.ITEM_KIND_ASSISTANT_TEXT))
     )
-    thread = await event_logs.seed(SANDBOX, SESSION)
     await history.set_attached(thread, source.attached)
     await history.record(thread, source.entries)
     scope = await content.session_summary(thread)

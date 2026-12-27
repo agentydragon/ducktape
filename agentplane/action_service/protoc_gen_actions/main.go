@@ -64,7 +64,7 @@ func generate(g *protogen.GeneratedFile, file *protogen.File, svc *protogen.Serv
 		if a == nil {
 			continue
 		}
-		if m.Desc.IsStreamingClient() || m.Desc.IsStreamingServer() || (a.GetEffect() != actionpb.Action_READ && a.GetEffect() != actionpb.Action_WRITE) {
+		if m.Desc.IsStreamingClient() || m.Desc.IsStreamingServer() || (a.GetEffect() != actionpb.Action_EFFECT_READ && a.GetEffect() != actionpb.Action_EFFECT_WRITE) {
 			return fmt.Errorf("%s: expected unary READ or WRITE", m.GoName)
 		}
 		name := a.GetLegacyName()
@@ -90,7 +90,7 @@ func generate(g *protogen.GeneratedFile, file *protogen.File, svc *protogen.Serv
 		if err != nil {
 			return err
 		}
-		g.P(strconv.Quote(name), ": serviceexec.Bind(", strconv.Quote(m.GoName), ",", strconv.Quote(description), ",", strconv.Quote(string(document)), ",", a.GetEffect() == actionpb.Action_READ, ",pb.", svc.GoName, "Client.", m.GoName, "),")
+		g.P(strconv.Quote(name), ": serviceexec.Bind(", strconv.Quote(m.GoName), ",", strconv.Quote(description), ",", strconv.Quote(string(document)), ",", a.GetEffect() == actionpb.Action_EFFECT_READ, ",pb.", svc.GoName, "Client.", m.GoName, "),")
 	}
 	g.P("}")
 	return nil

@@ -324,18 +324,14 @@ private partial def patternRoles (pattern : Selector.Match.Pattern) : Array (Sel
     return out
   | _ => #[]
 
-private def stableUnique (values : Array String) : Array String := Id.run do
-  let mut result := #[]
-  for value in values do
-    if !result.contains value then result := result.push value
-  return result
-
 private def patternFreeNames (pattern : Selector.Match.Pattern) : Array String :=
   let roles := patternRoles pattern
-  let bound := stableUnique (roles.filterMap fun
-    | (.binding, name) => some name
-    | _ => none)
-  stableUnique (roles.filterMap fun
+  -- A reference may precede its binding in the pattern.
+  let bound := roles.foldl (init := ({} : Std.HashSet String)) fun bound role =>
+    match role with
+    | (.binding, name) => bound.insert name
+    | _ => bound
+  Selector.Resolution.unique (roles.filterMap fun
     | (.reference, name) => if bound.contains name then none else some name
     | _ => none)
 
@@ -470,23 +466,27 @@ private def makeRows (context : SourceContext) (template : Program) (targets : A
       candidateStatements := candidateStatements.insert statement
     let sortedCandidateStatements := candidateStatements.toArray.toList.mergeSort
       (fun left right => Selector.Source.StatementIndex.toNat left ≤ Selector.Source.StatementIndex.toNat right) |>.toArray
-    let mut work := 0
+    let trySubject (subject : Selector.Match.Subject) := do
+      Selector.Align.spend "selector single-declarator match budget exhausted"
+      matchItem itemPattern subject initial
+    let mut remaining := budget
     for statement in sortedCandidateStatements do
       let statementNat := Selector.Source.StatementIndex.toNat statement
       let statementUnits := context.unitsByStatement[statementNat]?.getD #[]
       let isSplit := statementUnits.size > 1
       if !isSplit then
         unless matchingStatements.contains statement do continue
-        if work >= budget then throw "selector single-declarator match budget exhausted"
-        work := work + 1
-        match ← matchItem itemPattern context.subjects[statementNat]! initial with
+        let (result, left) ← (trySubject context.subjects[statementNat]!).run remaining
+        remaining := left
+        match result with
         | none => pure ()
         | some state => rows ← appendMatch context targets exports state rows
       else
         for ordinal in matchingUnitsByStatement.getD statement #[] do
-          if work >= budget then throw "selector single-declarator match budget exhausted"
-          work := work + 1
-          match ← matchItem itemPattern context.unitSubjects[Selector.Source.SourceUnitOrdinal.toNat ordinal]! initial with
+          let subject := context.unitSubjects[Selector.Source.SourceUnitOrdinal.toNat ordinal]!
+          let (result, left) ← (trySubject subject).run remaining
+          remaining := left
+          match result with
           | none => pure ()
           | some state => rows ← appendMatch context targets exports state rows
   else
@@ -713,7 +713,7 @@ structure PreparedChunk where
   context : SourceContext
   drafts : Array Draft
 
-def prepareChunk (input : ChunkProgram) (budget := 100000) (useIndex := true) :
+def prepareChunk (input : ChunkProgram) (budget := Selector.Match.defaultBudget) (useIndex := true) :
     Except String PreparedChunk := do
   let sorted := input.modules.toList.mergeSort fun a b => a.path ≤ b.path
   let input := { input with modules := sorted.toArray }
@@ -771,7 +771,7 @@ def PreparedChunk.classify (prepared : PreparedChunk) (extra : ExtraPins := {}) 
 
 /-- Build candidate rows for each chunk. Each input owns one original parsed
 program and all logical module specs that refer to that source. -/
-def generate (inputs : Array ChunkProgram) (budget := 100000) (useIndex := true) :
+def generate (inputs : Array ChunkProgram) (budget := Selector.Match.defaultBudget) (useIndex := true) :
     Except String (Array ChunkCandidates) := do
   let mut chunks : Std.HashSet String := {}
   for input in inputs do
@@ -822,7 +822,7 @@ def settleCandidates (chunk : ChunkCandidates) : Except String (Array Selector.R
 candidate rows and the settled results, including deferred anchor replays. This
 is intended for tests and corpus audits; normal resolution should call
 `generate` once with its default indexed path. -/
-def assertIndexEquivalent (inputs : Array ChunkProgram) (budget := 100000) : Except String Unit := do
+def assertIndexEquivalent (inputs : Array ChunkProgram) (budget := Selector.Match.defaultBudget) : Except String Unit := do
   let indexed ← generate inputs budget true
   let exhaustive ← generate inputs budget false
   unless indexed.size == exhaustive.size do

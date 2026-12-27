@@ -190,6 +190,9 @@ class AgentplaneFixture:
             [session_id, activity],
         )
 
+    async def other_thread_reply(self, body: str) -> None:
+        await self.page.evaluate("body => window.agentplaneVisual.otherThreadReply(body)", body)
+
     async def hold_posts(self, hold: bool) -> None:
         await self.page.evaluate("hold => window.agentplaneVisual.holdPosts(hold)", hold)
 
