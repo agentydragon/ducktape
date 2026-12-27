@@ -24,6 +24,23 @@ companion or CLI change therefore republishes the runner disk image but not the 
 image. The `agentplane-cli` artifact pin still feeds the Action sandbox images, which rebuild on
 any pin bump.
 
+### Removing the writable Runtime claim
+
+Publish the runner disk and the NixOS guest before switching templates. Verify the image
+references in the rendered workloads. The new runner ignores an old `runtime_dir` setting.
+Older runners require that setting, and older guests require the `runtime` virtiofs tag at
+`/runtime` during boot. A Pod restart or a VM replacement can expose a mismatched pair.
+
+Before resuming existing environments, check the saved template and its image pins against
+the mounted configuration. Check that the controller and template schema accept only the
+intended state and workspace bindings. Verify that both claims keep their UIDs across a
+replacement and that a Session can continue. Inventory old claims and their contents before
+any cleanup. Removing a mount does not authorize deleting a claim.
+
+To roll back, restore the previous template schema, controller bindings, mounts and settings
+before using an older runner or guest. Verify the original claim identities and Runtime
+readiness after reconciliation.
+
 ## KubeVirt VM workspace disk
 
 The guest declares `/state/workspaces` in NixOS `fileSystems` as ext4 with `autoFormat`:
