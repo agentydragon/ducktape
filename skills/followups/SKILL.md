@@ -56,7 +56,10 @@ Answering rules:
 
 ## Check whether transcript recovery is needed
 
-Before generating followups, follow the `session_logs` skill's `/followups`
+In Agentplane, use the `session_logs` Agentplane procedure. Track the Session cursor
+and authored Thread change instead of the local transcript statistics below.
+
+For local CLI sessions, follow the `session_logs` skill's `/followups`
 procedure (it decides whether to reuse, skip or replay the transcript) for this
 agent's own harness, even if the other harness's directory also exists. Record
 the session ID/path, compaction count, malformed-record count, and whether the
